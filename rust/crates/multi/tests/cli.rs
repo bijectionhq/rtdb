@@ -51,7 +51,10 @@ fn hosted_roles_require_application_configuration_before_opening_resources() {
 #[test]
 fn classic_cell_provisioning_and_keeper_commands_are_retired() {
     let binary = env!("CARGO_BIN_EXE_rtdb-multi");
-    for command in ["create", "install", "logkeeper", "place-journals"] {
+    for command in [
+        "create", "install", "logkeeper", "place-journals", "decommission-logkeeper",
+        "release-journal-copy", "init-storage", "replay-broker", "custody-domain",
+    ] {
         let result = Command::new(binary).arg(command).output().unwrap();
         assert!(!result.status.success());
         let stderr = String::from_utf8(result.stderr).unwrap();
@@ -101,4 +104,19 @@ fn controller_refuses_classic_journal_placement() {
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(stderr.contains("Use Logkeeper repair to change journal placement"), "{stderr}");
+}
+
+#[test]
+fn classic_cell_archive_and_transfer_commands_are_retired() {
+    let binary = env!("CARGO_BIN_EXE_rtdb-multi");
+    for command in [
+        "capture", "restore", "stage-checkpoint", "read-checkpoint-stage",
+        "move-cell", "cancel-cell-move", "prepare-cell-transfer", "activate-cell-transfer",
+        "schedule-recovery-disposal", "recovery-disposal", "audit", "audit-log", "audit-acceptance",
+    ] {
+        let output = Command::new(binary).arg(command).output().unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains(&format!("Unknown command {command}")), "{stderr}");
+    }
 }

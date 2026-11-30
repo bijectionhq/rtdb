@@ -20,52 +20,30 @@ const HELP: &str = "RTDB multi\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi initialize-directory --state PATH\n\
        rtdb-multi directory --state PATH --listen ADDR\n\
-       rtdb-multi custody-domain --domain UUID --action FILE --replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE [--replay-broker-custody-token-file FILE]
 \
-       rtdb-multi replay-broker --directory DIR --listen ADDR --payload-storage-root PATH --payload-keys PATH --serving-storage-root PATH --token-file FILE [--transfer-token-file FILE] [--custody-token-file FILE] --config FILE [--ecs-cluster ARN]\n\
-       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--ecs-cluster ARN] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--replay-broker HOST:PORT --replay-broker-name DNS --replay-broker-ca FILE --replay-broker-token-file FILE] [--max-tail-rows N] [--isolation | --compaction-worker] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE]\n\
-       rtdb-multi init-storage --storage-root PATH --keys PATH\n\
-       rtdb-multi enroll-terminal-storage --storage-root URL --qualification FILE\n\
+       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] [--cell-secret FILE]\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR [--cell-secret FILE]\n\
        rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--cell NAME --cell-map ADDR] [--cell-secret FILE] [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
                           [--disposal-token-file FILE]\n\
        rtdb-multi cell-map --listen ADDR [--dynamodb-prefix PREFIX]\n\
-       rtdb-multi move-cell --cell-map ADDR --name NAME --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH [--ecs-cluster ARN]\n\
-       rtdb-multi cancel-cell-move --cell-map ADDR --name NAME --generation UUID --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH\n\
-       rtdb-multi prepare-cell-transfer [--transfer FILE | --transfer-bucket BUCKET --transfer-digest SHA256] --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH [--ecs-cluster ARN]\n\
-       rtdb-multi activate-cell-transfer [--transfer FILE | --transfer-bucket BUCKET --transfer-digest SHA256] --from CELL --from-directory DIR --from-storage-root PATH --from-keys PATH --to CELL --to-directory DIR --to-storage-root PATH --to-keys PATH\n\
        rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] [--read-sessions-per-node N --max-read-width N] [--cell-secret FILE]\n\
        rtdb-multi reaper --directory DIR --storage-root PATH --config FILE --cell-secret FILE [--application-recovery-config FILE]\n\
        rtdb-multi list --directory DIR\n\
        rtdb-multi drain --directory DIR --member ID\n\
-       rtdb-multi decommission-logkeeper --directory DIR --member ID\n\
-       rtdb-multi release-journal-copy --directory DIR --name NAME --member ID\n\
        rtdb-multi roll-engine --directory DIR --version VERSION\n\
        rtdb-multi status --directory DIR [--target-per-node N] [--placements-only]\n\
        rtdb-multi observe-holder --directory DIR --id UUID --incarnation N\n\
        rtdb-multi move-observed-holder --directory DIR --observation FILE --to MEMBER [--cell-secret FILE]\n\
-       rtdb-multi audience-writer-handoff --directory DIR --cell-secret FILE --action ACTION --handoff FILE --from MEMBER --to MEMBER --incarnation N --maximum-clock-error-ns N --switch-deadline-ns N --incumbent-drain-until-ns N\n\
-       rtdb-multi audit --directory DIR --keys PATH --name NAME [--require-quorum]\n\
-       rtdb-multi audit-acceptance --directory DIR --keys PATH --id UUID --incarnation N --log-epoch N --replica-offset N\n\
-       rtdb-multi audit-log --data PATH --stream STREAM [--from LSN --through LSN] [--prefix-report FILE] [--expect DIGEST]\n\
        rtdb-multi move --directory DIR --name NAME --to MEMBER [--cell-secret FILE]\n\
        rtdb-multi pin-engine --directory DIR --name NAME (--version VERSION | --clear)\n\
        rtdb-multi read-width --directory DIR --name NAME --width N\n\
        rtdb-multi unquarantine --directory DIR --name NAME\n\
        rtdb-multi disposal --directory DIR --id UUID\n\
-       rtdb-multi schedule-recovery-disposal --directory DIR --id UUID\n\
-       rtdb-multi recovery-disposal --directory DIR --id UUID\n\
-       rtdb-multi capture --directory DIR --storage-root PATH --archive-root PATH --keys PATH --id UUID --operation UUID [--ecs-cluster ARN --cell-secret FILE]\n\
-       rtdb-multi stage-checkpoint --directory DIR --archive-root PATH --storage-root PATH --keys PATH --stage-request FILE [--ecs-cluster ARN]\n\
-       rtdb-multi read-checkpoint-stage --directory DIR --storage-root PATH --keys PATH --id UUID --operation UUID --manifest-sha256 SHA256 --certificate FILE --private-key FILE --password-file FILE --ready-file FILE [--ecs-cluster ARN] [--parent-stdin]\n\
-       rtdb-multi restore --directory DIR --storage-root PATH --archive-root PATH --keys PATH --id UUID --operation UUID [--ecs-cluster ARN]\n\n\
-       rtdb-multi deletion-key --keys PATH\n\n\
-       rtdb-multi verify-deletion --record PATH --public-key KEY\n\n\
 DIR is HOST:PORT of a directory server, or dynamodb:PREFIX for DynamoDB tables named PREFIX-deployments, PREFIX-deployment-names, PREFIX-members and PREFIX-stopped-tasks\n\
 MAP is HOST:PORT of a cell-map server, or dynamodb:PREFIX for tables named PREFIX-cells and PREFIX-placements.\n\
 DynamoDB requires the `dynamodb` feature. RTDB_DYNAMODB_ENDPOINT points at DynamoDB Local.\n\
-For --keys, use a private directory, local-broker:PATH, a dynamodb:TABLE locator, or s3://BUCKET?region=REGION for a never-versioned key vault.\n";
+";
 
 fn main() {
     let runtime = match tokio::runtime::Builder::new_multi_thread().thread_stack_size(rtdb_node::WORKER_STACK_BYTES).enable_all().build() {
@@ -112,194 +90,6 @@ fn application_configuration(arguments: &Arguments) -> Result<NodeConfiguration>
     Ok(configuration)
 }
 
-fn hosted_task(arguments: &Arguments) -> Result<Option<rtdb_directory::HostedTask>> {
-    let Some(cluster) = arguments.optional("ecs-cluster") else {
-        if arguments.present("ecs-cluster") { return Err(usage("--ecs-cluster needs the installed cluster ARN".into())); }
-        return Ok(None);
-    };
-    let task = std::env::var("RTDB_ECS_TASK_ARN")
-        .map_err(|_| usage("The hosted entrypoint must supply the current ECS task ARN".into()))?;
-    Ok(Some(rtdb_directory::HostedTask::new(cluster, &task)?))
-}
-
-const TRANSFER_DOCUMENT_BYTES: u64 = 8192;
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HostedTransferBinding {
-    cell: String,
-    cluster: String,
-    directory: String,
-    storage: String,
-    keys: String,
-    exchange: String,
-    attempt_gate: String,
-}
-
-async fn admit_hosted_transfer(command: &str, arguments: &Arguments) -> Result<()> {
-    let encoded = match std::env::var("RTDB_TRANSFER_BINDING") {
-        Ok(encoded) => encoded,
-        Err(std::env::VarError::NotPresent) if !arguments.present("transfer-attempt") => return Ok(()),
-        Err(_) => return Err(usage("Invalid installed RTDB transfer binding".into())),
-    };
-    let binding: HostedTransferBinding = serde_json::from_str(&encoded)
-        .map_err(|_| usage("Invalid installed RTDB transfer binding".into()))?;
-    for (flag, installed) in [
-        ("to", binding.cell),
-        ("ecs-cluster", binding.cluster),
-        ("to-directory", binding.directory),
-        ("to-storage-root", binding.storage),
-        ("to-keys", binding.keys),
-        ("transfer-bucket", binding.exchange),
-    ] {
-        if arguments.optional(flag) != Some(installed.as_str()) {
-            return Err(usage(format!("Hosted transfer --{flag} differs from its installed destination")));
-        }
-    }
-    if matches!(command, "move-cell" | "cancel-cell-move") || arguments.present("transfer") {
-        return Err(usage("The hosted task requires a catalog-managed transfer exchange".into()));
-    }
-    let expected_gate = arguments.required("to-directory")?.strip_prefix("dynamodb:")
-        .map(|prefix| format!("{prefix}-stopped-tasks"));
-    if expected_gate.as_deref() != Some(binding.attempt_gate.as_str()) {
-        return Err(usage("The hosted transfer attempt gate differs from its installed directory".into()));
-    }
-    let attempt = required_uuid(arguments, "transfer-attempt")?;
-    let task = hosted_task(arguments)?
-        .ok_or_else(|| usage("The hosted transfer requires its exact ECS task ARN".into()))?;
-    claim_transfer_attempt(&binding.attempt_gate, attempt, &task).await
-}
-
-#[cfg(feature = "dynamodb")]
-async fn claim_transfer_attempt(table: &str, attempt: uuid::Uuid, task: &rtdb_directory::HostedTask) -> Result<()> {
-    use aws_sdk_dynamodb::types::{AttributeValue, ReturnValuesOnConditionCheckFailure};
-
-    let client = aws_sdk_dynamodb::Client::new(&aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await);
-    let id = format!("transfer-attempt-{attempt}");
-    let result = client.put_item()
-        .table_name(table)
-        .item("id", AttributeValue::S(id))
-        .item("task_arn", AttributeValue::S(task.task_arn().to_owned()))
-        .condition_expression("attribute_not_exists(id)")
-        .return_values_on_condition_check_failure(ReturnValuesOnConditionCheckFailure::AllOld)
-        .send().await;
-    match result {
-        Ok(_) => Ok(()),
-        Err(error) => {
-            let Some(aws_sdk_dynamodb::operation::put_item::PutItemError::ConditionalCheckFailedException(occupied)) = error.as_service_error() else {
-                return Err(Anomaly::new(
-                    rtdb_types::AnomalyCategory::Unavailable,
-                    "rtdb.multi/transfer-attempt",
-                    format!("Could not admit the hosted transfer attempt: {error}"),
-                ));
-            };
-            // An SDK retry after a lost reply can recover its own claim.
-            let owner = occupied.item().and_then(|item| item.get("task_arn")).and_then(|value| value.as_s().ok());
-            if owner.is_some_and(|arn| arn == task.task_arn()) {
-                return Ok(());
-            }
-            Err(usage("The hosted transfer attempt is closed or claimed by another task".into()))
-        }
-    }
-}
-
-#[cfg(not(feature = "dynamodb"))]
-async fn claim_transfer_attempt(_: &str, _: uuid::Uuid, _: &rtdb_directory::HostedTask) -> Result<()> {
-    Err(Anomaly::unsupported("rtdb.multi/dynamodb", "Hosted transfers require the dynamodb feature"))
-}
-
-struct TransferExchange {
-    store: Arc<dyn rtdb_storage::ObjectStore>,
-    io: Arc<rtdb_storage::IoRegion>,
-    digest: String,
-}
-
-impl TransferExchange {
-    async fn open(arguments: &Arguments) -> Result<Option<Self>> {
-        let remote = arguments.present("transfer-bucket") || arguments.present("transfer-digest");
-        if remote == arguments.present("transfer") {
-            return Err(usage("A transfer needs one local file or a private bucket and request digest".into()));
-        }
-        if !remote {
-            return Ok(None);
-        }
-        let bucket = arguments.required("transfer-bucket")?;
-        let valid_bucket = (3..=63).contains(&bucket.len())
-            && bucket.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'.'))
-            && bucket.as_bytes()[0].is_ascii_alphanumeric()
-            && bucket.as_bytes()[bucket.len() - 1].is_ascii_alphanumeric();
-        let digest = arguments.required("transfer-digest")?;
-        if !valid_bucket || digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
-            return Err(usage("Invalid transfer exchange namespace or request digest".into()));
-        }
-        let io = rtdb_storage::IoRegion::new();
-        let root = rtdb_storage::ObjectKey::new(format!("rtdb-transfers/{digest}"))?;
-        let store = rtdb_s3::S3Config::new(bucket).open(&root, &BTreeMap::new(), io.clone()).await?;
-        Ok(Some(Self { store, io, digest: digest.to_owned() }))
-    }
-
-    async fn read_request(&self) -> Result<Vec<u8>> {
-        let key = rtdb_storage::ObjectKey::new("request.json")?;
-        let size = self.store.head(&key).await?.size;
-        if size == 0 || size > TRANSFER_DOCUMENT_BYTES {
-            return Err(usage("The exchanged transfer request exceeds its size bound".into()));
-        }
-        let bytes = self.store.get_range(&key, 0..size).await?;
-        let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
-        let actual: String = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
-        if bytes.len() as u64 != size || actual != self.digest {
-            return Err(usage("The exchanged transfer request has another digest".into()));
-        }
-        Ok(bytes.to_vec())
-    }
-}
-
-async fn transfer_document<T: serde::de::DeserializeOwned>(
-    arguments: &Arguments,
-    exchange: Option<&TransferExchange>,
-) -> Result<T> {
-    let bytes = match exchange {
-        Some(exchange) => exchange.read_request().await?,
-        None => {
-            let file = std::fs::File::open(arguments.required("transfer")?).map_err(io)?;
-            let mut bytes = Vec::new();
-            file.take(TRANSFER_DOCUMENT_BYTES + 1).read_to_end(&mut bytes).map_err(io)?;
-            if bytes.len() as u64 > TRANSFER_DOCUMENT_BYTES {
-                return Err(usage("The cell transfer document exceeds its size limit".into()));
-            }
-            bytes
-        },
-    };
-    serde_json::from_slice(&bytes).map_err(|_| usage("Invalid cell transfer document".into()))
-}
-
-async fn execute_managed_transfer(
-    command: &str,
-    arguments: &Arguments,
-    from: &admin::CellHandle<'_>,
-    to: &admin::CellHandle<'_>,
-) -> Result<()> {
-    let exchange = TransferExchange::open(arguments).await?;
-    let result = async {
-        let receipt = if command == "prepare-cell-transfer" {
-            let intent = transfer_document(arguments, exchange.as_ref()).await?;
-            admin::prepare_managed_cell_transfer(from, to, &intent, 4 << 20, hosted_task(arguments)?).await?
-        } else {
-            let prepared = transfer_document(arguments, exchange.as_ref()).await?;
-            admin::activate_managed_cell_transfer(from, to, &prepared).await?;
-            prepared
-        };
-        if exchange.is_none() {
-            println!("{}", serde_json::to_string(&receipt).expect("a transfer receipt serializes"));
-        }
-        Ok(())
-    }.await;
-    if let Some(exchange) = exchange {
-        exchange.io.close_and_wait().await;
-    }
-    result
-}
-
 fn installation_id(arguments: &Arguments) -> Result<uuid::Uuid> {
     required_uuid(arguments, "id")
 }
@@ -308,16 +98,6 @@ fn required_uuid(arguments: &Arguments, name: &str) -> Result<uuid::Uuid> {
     let raw_id = arguments.required(name)?;
     uuid::Uuid::parse_str(raw_id).ok().filter(|id| !id.is_nil() && id.to_string() == raw_id)
         .ok_or_else(|| usage(format!("--{name} must be a canonical, nonzero UUID")))
-}
-
-fn watch_parent(arguments: &Arguments, cancellation: &CancellationToken) {
-    if arguments.present("parent-stdin") {
-        let stop = cancellation.clone();
-        std::thread::spawn(move || {
-            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-            stop.cancel();
-        });
-    }
 }
 
 async fn run(arguments: Vec<String>) -> Result<()> {
@@ -341,17 +121,15 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             hosted_protocol: u32,
             #[serde(skip_serializing_if = "Option::is_none")]
             capabilities: Option<HostedCapabilities>,
-            held_root_catalog: bool,
-            installed_authority_fence: bool,
             pgwire_arrow_copy_out: bool,
         }
         let report = MultiBuildInfo {
             provenance: rtdb_types::compiled_build_info(),
-            hosted_protocol: if cfg!(feature = "s3-key-vault") { 227 } else { 56 },
+            hosted_protocol: if cfg!(feature = "dynamodb") { 227 } else { 56 },
             // Bijection speaks only the ordered-bytes store; scoped store
             // grants admit its workload issuer's fence and provisioning
             // sessions inside their key scopes.
-            capabilities: cfg!(feature = "s3-key-vault").then_some(HostedCapabilities {
+            capabilities: cfg!(feature = "dynamodb").then_some(HostedCapabilities {
                 api: rtdb_flight_sql::STORE_API,
                 features: [
                     rtdb_flight_sql::STORE_SCOPED_GRANTS_FEATURE,
@@ -361,8 +139,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 ],
             }),
             pgwire_arrow_copy_out: true,
-            held_root_catalog: true,
-            installed_authority_fence: true,
         };
         let mut output = std::io::stdout().lock();
         serde_json::to_writer(&mut output, &report).map_err(|error| io(std::io::Error::other(error)))?;
@@ -386,47 +162,16 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             tracing::info!("directory listening on {}", listener.local_addr().map_err(io)?);
             rtdb_directory::serve(listener, directory, cancellation).await
         }
-        "replay-broker" => {
-            let serving = CellStorage::parse(arguments.required("serving-storage-root")?)?;
-            let storage = CellStorage::parse(arguments.required("payload-storage-root")?)?;
-            let key_store = key_service(arguments.required("payload-keys")?).await?;
-            let settings = NodeConfiguration::from_yaml(
-                &std::fs::read_to_string(arguments.required("config")?).map_err(io)?,
-            )?;
-            let tls = settings.server.and_then(|server| server.ssl)
-                .ok_or_else(|| usage("The replay broker configuration must provide server.ssl".into()))?;
-            let tls = rtdb_server::tls::load(&tls, &rtdb_columnar::MemoryBudget::new(16 << 20))?;
-            let service = rtdb_multi::replay_broker::Service::new(
-                directory(arguments.required("directory")?).await?, storage, &serving, key_store,
-                std::path::Path::new(arguments.required("token-file")?),
-                arguments.optional("transfer-token-file").map(std::path::Path::new),
-                arguments.optional("custody-token-file").map(std::path::Path::new), hosted_task(&arguments)?,
-            )?;
-            let listener = tokio::net::TcpListener::bind(arguments.address("listen", "127.0.0.1:0")?)
-                .await.map_err(io)?;
-            service.serve(listener, tls, cancellation).await
-        }
-        "custody-domain" => {
-            let broker = replay_broker_client(&arguments, "")?.ok_or_else(|| usage("The custody command requires the original broker route".into()))?;
-            let domain = uuid::Uuid::parse_str(arguments.required("domain")?).map_err(|error| usage(error.to_string()))?;
-            let file = std::fs::File::open(arguments.required("action")?).map_err(io)?;
-            let command = serde_json::from_reader(file).map_err(|error| usage(error.to_string()))?;
-            let receipt = broker.custody_domain(domain, command).await?;
-            println!("{}", serde_json::to_string(&receipt).map_err(|error| usage(error.to_string()))?);
-            Ok(())
-        }
         "node" => {
             let configuration = application_configuration(&arguments)?;
-            for flag in ["keys", "s3-write-role", "sts-endpoint", "s3-compat-write-policy"] {
+            for flag in ["keys", "s3-write-role", "sts-endpoint", "s3-compat-write-policy", "ecs-cluster", "max-tail-rows", "compaction-worker", "replay-broker"] {
                 if arguments.present(flag) {
                     return Err(usage(format!("--{flag} is unavailable on an application journal node")));
                 }
             }
             let directory = directory(arguments.required("directory")?).await?;
             let mut agent = AgentOptions::new(CellStorage::parse(arguments.required("storage-root")?)?);
-            agent.replay_broker = replay_broker_client(&arguments, "")?;
             agent.activations_per_second = arguments.number("activations-per-second", agent.activations_per_second)?;
-            agent.max_tail_rows = arguments.optional("max-tail-rows").map(|count| count.parse()).transpose().map_err(|_| usage("--max-tail-rows must be a number".into()))?;
             agent.max_active = arguments.optional("max-active").map(|count| count.parse()).transpose().map_err(|_| usage("--max-active must be a number".into()))?;
             agent.park_after = arguments.optional("park-after").map(|seconds| seconds.parse().map(Duration::from_secs)).transpose().map_err(|_| usage("--park-after must be a number of seconds".into()))?;
             if arguments.present("resident-idle-after") {
@@ -437,14 +182,13 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             agent.min_residency = Duration::from_secs(arguments.number("min-residency", 0)?);
             let node = process::start_node(directory, process::NodeSettings {
                 advertise_host: arguments.optional("advertise-host").map(str::to_owned),
-                hosted_task: hosted_task(&arguments)?,
                 configuration, allocation_limit_bytes: arguments.number("memory-limit", 1usize << 30)?, control: arguments.address("control", "127.0.0.1:0")?,
                 availability_zone: arguments.optional("zone").unwrap_or("local").into(),
                 engine_version: if arguments.present("engine-version") { Some(arguments.required("engine-version")?.to_owned()) } else { None },
-                agent, lease: LeaseOptions::default(), claim_wait: Duration::from_millis(2),
-                pool: if arguments.present("isolation") { rtdb_directory::MemberPool::Isolation } else if arguments.present("compaction-worker") { rtdb_directory::MemberPool::Compaction } else { rtdb_directory::MemberPool::General },
+                agent, lease: LeaseOptions::default(),
+                pool: if arguments.present("isolation") { rtdb_directory::MemberPool::Isolation } else { rtdb_directory::MemberPool::General },
                 local_compaction: !arguments.present("no-local-compaction"), capabilities: cell_secret(&arguments)?,
-                classic_keys: None, cache_dir: PathBuf::from(arguments.required("cache")?),
+                cache_dir: PathBuf::from(arguments.required("cache")?),
             }).await?;
             tracing::info!("node {} serving pgwire on {}, control on {}", node.lease.id(), node.pgwire_address, node.control_address);
             cancellation.cancelled().await;
@@ -467,18 +211,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 _ => Err(usage("The node did not acknowledge application maintenance".into())),
             }
         }
-        "init-storage" => {
-            let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-            let namespaces = admin::initialize_storage(&storage, key_service(arguments.required("keys")?).await?.as_ref()).await?;
-            println!("{}", serde_json::to_string(&namespaces).expect("storage namespaces serialize"));
-            Ok(())
-        }
-        "enroll-terminal-storage" => {
-            let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-            let evidence = std::fs::read(arguments.required("qualification")?).map_err(io)?;
-            println!("{}", admin::enroll_terminal_storage(&storage, evidence.into()).await?);
-            Ok(())
-        }
         "gateway" => {
             let configuration = application_configuration(&arguments)?;
             let settings = configuration.server.as_ref().and_then(|server| server.ssl.as_ref())
@@ -488,7 +220,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let listener = tokio::net::TcpListener::bind(arguments.address("listen", "127.0.0.1:5432")?).await.map_err(io)?;
             tracing::info!("gateway listening on {}", listener.local_addr().map_err(io)?);
             let mut options = gateway::GatewayOptions {
-                capabilities: cell_secret(&arguments)?, tls: Some(tls.clone()), application_only: true,
+                capabilities: cell_secret(&arguments)?, tls: Some(tls.clone()),
                 ..Default::default()
             };
             options.maximum_connections = arguments.number("max-connections", options.maximum_connections)?;
@@ -580,34 +312,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             tracing::info!("cell map listening on {}", listener.local_addr().map_err(io)?);
             rtdb_multi::cells::serve(listener, map, cancellation).await
         }
-        "move-cell" | "cancel-cell-move" | "prepare-cell-transfer" | "activate-cell-transfer" => {
-            admit_hosted_transfer(&command, &arguments).await?;
-            let (from_directory, to_directory) = (directory(arguments.required("from-directory")?).await?, directory(arguments.required("to-directory")?).await?);
-            let from_storage = CellStorage::parse(arguments.required("from-storage-root")?)?;
-            let to_storage = CellStorage::parse(arguments.required("to-storage-root")?)?;
-            let from_keys = key_service(arguments.required("from-keys")?).await?;
-            let to_keys = key_service(arguments.required("to-keys")?).await?;
-            let from_broker = replay_broker_client(&arguments, "from-")?;
-            let to_broker = replay_broker_client(&arguments, "to-")?;
-            let from = admin::CellHandle { name: arguments.required("from")?, directory: &from_directory, storage: &from_storage, keys: from_keys.as_ref(), broker: from_broker.as_ref(), maximum_deployments: usize::MAX };
-            let to = admin::CellHandle { name: arguments.required("to")?, directory: &to_directory, storage: &to_storage, keys: to_keys.as_ref(), broker: to_broker.as_ref(), maximum_deployments: usize::MAX };
-            match command.as_str() {
-                "move-cell" => {
-                    let map = rtdb_multi::cells::RemoteCellMap::new(arguments.required("cell-map")?);
-                    let record = admin::move_cell(map.as_ref(), &from, &to, arguments.required("name")?, 4 << 20, hosted_task(&arguments)?).await?;
-                    println!("{}", serde_json::to_string_pretty(&record).expect("a record serializes"));
-                },
-                "cancel-cell-move" => {
-                    let map = rtdb_multi::cells::RemoteCellMap::new(arguments.required("cell-map")?);
-                    admin::cancel_cell_move(map.as_ref(), &from, &to, arguments.required("name")?, required_uuid(&arguments, "generation")?).await?;
-                },
-                "prepare-cell-transfer" | "activate-cell-transfer" => {
-                    execute_managed_transfer(&command, &arguments, &from, &to).await?;
-                },
-                _ => unreachable!(),
-            }
-            Ok(())
-        }
         "reaper" => {
             if arguments.present("recovery-listen") || arguments.present("recovery-config") || arguments.present("recovery-token-file") {
                 return Err(usage("Configure signed recovery with --application-recovery-config".into()));
@@ -646,39 +350,6 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             println!("{}", serde_json::to_string(&successor).expect("a holder observation serializes"));
             Ok(())
         }
-        "audience-writer-handoff" => {
-            use rtdb_directory::{MemberId, WriterHandoff, WriterHandoffPlan, WRITER_HANDOFF_BYTES};
-            use rtdb_multi::control::WriterHandoffAction;
-            let action = match arguments.required("action")? {
-                "prepare" => WriterHandoffAction::Prepare,
-                "switch" => WriterHandoffAction::Switch,
-                "read" => WriterHandoffAction::Read,
-                "abandon" => WriterHandoffAction::Abandon,
-                _ => return Err(usage("Expected prepare, switch, read or abandon".into())),
-            };
-            let mut bytes = Vec::with_capacity(WRITER_HANDOFF_BYTES);
-            std::fs::File::open(arguments.required("handoff")?).map_err(io)?
-                .take(WRITER_HANDOFF_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(io)?;
-            let identity = WriterHandoff::decode(&bytes).ok_or_else(|| usage("Invalid canonical writer handoff".into()))?;
-            let number = |name| -> Result<u64> {
-                arguments.required(name)?.parse().map_err(|_| usage(format!("Invalid --{name}")))
-            };
-            let plan = WriterHandoffPlan {
-                identity,
-                incumbent: MemberId(arguments.required("from")?.into()),
-                successor: MemberId(arguments.required("to")?.into()),
-                incarnation: number("incarnation")?,
-                maximum_clock_error_ns: number("maximum-clock-error-ns")?,
-                switch_deadline_ns: number("switch-deadline-ns")?,
-                incumbent_drain_until_ns: number("incumbent-drain-until-ns")?,
-            };
-            let directory = directory(arguments.required("directory")?).await?;
-            let control = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
-            let witness = admin::audience_writer_handoff(directory.as_ref(), plan, action, &control).await?;
-            use std::io::Write as _;
-            std::io::stdout().lock().write_all(&witness).map_err(io)?;
-            Ok(())
-        }
         "pin-engine" => {
             let version = match (arguments.present("clear"), arguments.present("version")) {
                 (false, true) => Some(arguments.required("version")?),
@@ -701,119 +372,11 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let directory = directory(arguments.required("directory")?).await?;
             admin::unquarantine(directory.as_ref(), arguments.required("name")?).await.map(|_| ())
         }
-        "deletion-key" => {
-            println!("{}", key_service(arguments.required("keys")?).await?.deletion_verification_key().await?);
-            Ok(())
-        }
-        "verify-deletion" => {
-            let contents = std::fs::read(arguments.required("record")?).map_err(io)?;
-            let receipt = serde_json::from_slice(&contents).map_err(|error| usage(format!("Invalid deletion receipt: {error}")))?;
-            rtdb_multi::keys::verify_deletion(&receipt, arguments.required("public-key")?)?;
-            println!("Deletion receipt signature verified");
-            Ok(())
-        }
         "disposal" => {
             let directory = directory(arguments.required("directory")?).await?;
             let id = installation_id(&arguments)?;
             let receipt = directory.deployment(&id.to_string()).await?.and_then(|record| record.disposal);
             println!("{}", serde_json::to_string_pretty(&receipt).expect("a receipt serializes"));
-            Ok(())
-        }
-        "schedule-recovery-disposal" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let scheduled = rtdb_multi::archive::begin_retirement(
-                directory.as_ref(), installation_id(&arguments)?,
-            ).await?;
-            println!("{}", serde_json::to_string_pretty(&scheduled).expect("archive retirement serializes"));
-            Ok(())
-        }
-        "recovery-disposal" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let id = installation_id(&arguments)?;
-            let receipt = directory.deployment(&id.to_string()).await?.and_then(|record| record.archive_retirement);
-            println!("{}", serde_json::to_string_pretty(&receipt).expect("archive retirement serializes"));
-            Ok(())
-        }
-        "capture" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-            let archive = CellStorage::parse(arguments.required("archive-root")?)?;
-            let keys = key_service(arguments.required("keys")?).await?;
-            let id = installation_id(&arguments)?;
-            let operation = required_uuid(&arguments, "operation")?;
-            let task = hosted_task(&arguments)?;
-            let flushed = if task.is_some() {
-                let original = directory.deployment(&id.to_string()).await?
-                    .ok_or_else(|| usage("The capture's installation is unavailable".into()))?;
-                if original.checkpoint_captures.contains_key(&operation) {
-                    None
-                } else if original.holder.is_none() && original.checkpoint.is_some() {
-                    Some(original)
-                } else {
-                    Some(admin::flush_checkpoint(directory.as_ref(), &original,
-                        &rtdb_multi::control::ControlKey(cell_secret(&arguments)?)).await?)
-                }
-            } else { None };
-            let capture = rtdb_multi::archive::capture(
-                directory, &storage, &archive, keys.as_ref(),
-                id, operation, task, flushed.as_ref(),
-            ).await?;
-            println!("{}", serde_json::to_string_pretty(&capture).expect("a capture serializes"));
-            Ok(())
-        }
-        "stage-checkpoint" => {
-            if std::env::var_os("RTDB_TRANSFER_BINDING").is_some() {
-                return Err(usage("Checkpoint staging requires the original archive operator".into()));
-            }
-            let file = std::fs::File::open(arguments.required("stage-request")?).map_err(io)?;
-            let mut body = Vec::new();
-            file.take(TRANSFER_DOCUMENT_BYTES + 1).read_to_end(&mut body).map_err(io)?;
-            if body.len() as u64 > TRANSFER_DOCUMENT_BYTES {
-                return Err(usage("The checkpoint stage request exceeds its size limit".into()));
-            }
-            let intent = serde_json::from_slice(&body)
-                .map_err(|_| usage("Invalid checkpoint stage request".into()))?;
-            let directory = directory(arguments.required("directory")?).await?;
-            let archive = CellStorage::parse(arguments.required("archive-root")?)?;
-            let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-            let keys = key_service(arguments.required("keys")?).await?;
-            let receipt = rtdb_multi::archive::stage_checkpoint(
-                directory, &archive, &storage, keys.as_ref(), intent, hosted_task(&arguments)?,
-            ).await?;
-            println!("{}", serde_json::to_string(&receipt).expect("a stage receipt serializes"));
-            Ok(())
-        }
-        "read-checkpoint-stage" => {
-            if std::env::var_os("RTDB_TRANSFER_BINDING").is_some() {
-                return Err(usage("Checkpoint inspection requires a recovery operator".into()));
-            }
-            let directory = directory(arguments.required("directory")?).await?;
-            let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-            let keys = key_service(arguments.required("keys")?).await?;
-            let settings = rtdb_multi::archive::StagedReaderSettings {
-                destination: installation_id(&arguments)?,
-                operation: required_uuid(&arguments, "operation")?,
-                manifest_sha256: arguments.required("manifest-sha256")?.to_owned(),
-                certificate: arguments.required("certificate")?.into(),
-                private_key: arguments.required("private-key")?.into(),
-                password_file: arguments.required("password-file")?.into(),
-                ready_file: arguments.required("ready-file")?.into(),
-            };
-            watch_parent(&arguments, &cancellation);
-            rtdb_multi::archive::serve_staged_checkpoint(
-                directory, &storage, keys.as_ref(), settings, hosted_task(&arguments)?, cancellation,
-            ).await
-        }
-        "restore" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-            let archive = CellStorage::parse(arguments.required("archive-root")?)?;
-            let keys = key_service(arguments.required("keys")?).await?;
-            let recovery = rtdb_multi::archive::restore(
-                directory.as_ref(), &storage, &archive, keys.as_ref(),
-                installation_id(&arguments)?, required_uuid(&arguments, "operation")?, 4 << 20, hosted_task(&arguments)?.as_ref(),
-            ).await?;
-            println!("{}", serde_json::to_string_pretty(&recovery).expect("a restore receipt serializes"));
             Ok(())
         }
         "status" => {
@@ -838,84 +401,9 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             println!("{}", serde_json::to_string(&observation).expect("a holder observation serializes"));
             Ok(())
         }
-        "audit" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let report = admin::audit(directory.as_ref(), key_service(arguments.required("keys")?).await?.as_ref(), arguments.required("name")?, 4 << 20).await?;
-            println!("{}", serde_json::to_string_pretty(&report).expect("a report serializes"));
-            if !report.violations.is_empty() { return Err(Anomaly::fault("rtdb.multi/audit", format!("{} violations", report.violations.len()))); }
-            if arguments.present("require-quorum") && report.replica_digests.len() < report.required_replica_quorum {
-                return Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/audit-quorum", "A write quorum could not verify a common committed interval"));
-            }
-            Ok(())
-        }
-        "audit-acceptance" => {
-            let authority = installation_id(&arguments)?;
-            let incarnation = arguments.required("incarnation")?.parse()
-                .map_err(|_| usage("--incarnation must be a positive integer".into()))?;
-            let log_epoch = arguments.required("log-epoch")?.parse()
-                .map_err(|_| usage("--log-epoch must be a nonnegative integer".into()))?;
-            let offset = arguments.required("replica-offset")?.parse()
-                .map_err(|_| usage("--replica-offset must be a nonnegative integer".into()))?;
-            let directory = directory(arguments.required("directory")?).await?;
-            let keys = key_service(arguments.required("keys")?).await?;
-            let report = admin::audit_acceptance_quorum(directory.as_ref(), keys.as_ref(), authority,
-                incarnation, log_epoch, offset, 4 << 20).await?;
-            println!("{}", serde_json::to_string_pretty(&report).expect("an acceptance audit serializes"));
-            Ok(())
-        }
-        "audit-log" => {
-            #[derive(serde::Deserialize)]
-            struct PrefixReport { stream: String, interval: [i64; 2], digest: String }
-
-            let data = PathBuf::from(arguments.required("data")?);
-            let stream = arguments.required("stream")?.to_owned();
-            let interval = match (arguments.present("from"), arguments.present("through")) {
-                (true, true) => Some([
-                    arguments.required("from")?.parse::<i64>().map_err(|_| usage("--from must be a log position".into()))?,
-                    arguments.required("through")?.parse::<i64>().map_err(|_| usage("--through must be a log position".into()))?,
-                ]),
-                (false, false) => None,
-                _ => return Err(usage("--from and --through must be supplied together".into())),
-            };
-            let prefix = if arguments.present("prefix-report") {
-                let file = std::fs::File::open(arguments.required("prefix-report")?).map_err(io)?;
-                let report: PrefixReport = serde_json::from_reader(file)
-                    .map_err(|error| usage(format!("Invalid journal prefix report: {error}")))?;
-                Some(rtdb_logkeeper::JournalDigest { stream: report.stream, interval: report.interval, digest: report.digest })
-            } else {
-                None
-            };
-            let journal_stream = stream.clone();
-            let proof = tokio::task::spawn_blocking(move || rtdb_logkeeper::inspect_retained_with_prefix(&data, &journal_stream, interval, prefix.as_ref())).await
-                .map_err(|error| Anomaly::fault("rtdb.multi/audit-log", error.to_string()))??;
-            println!("{}", serde_json::json!({"stream": stream, "interval": proof.as_ref().map(|proof| proof.interval),
-                "digest": proof.as_ref().map(|proof| &proof.digest)}));
-            if arguments.present("expect") {
-                let expected = arguments.required("expect")?;
-                if proof.is_none_or(|proof| proof.digest != expected) {
-                    return Err(Anomaly::fault("rtdb.multi/audit-log", "The retained journal digest differs from the expected value"));
-                }
-            }
-            Ok(())
-        }
         "drain" => {
             let directory = directory(arguments.required("directory")?).await?;
             admin::drain(directory.as_ref(), &rtdb_directory::MemberId(arguments.required("member")?.into())).await?;
-            Ok(())
-        }
-        "decommission-logkeeper" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let member = admin::decommission_logkeeper(directory.as_ref(), &rtdb_directory::MemberId(arguments.required("member")?.into())).await?;
-            println!("{}", serde_json::to_string_pretty(&member).expect("a member record serializes"));
-            Ok(())
-        }
-        "release-journal-copy" => {
-            let directory = directory(arguments.required("directory")?).await?;
-            let name = arguments.required("name")?;
-            let record = directory.deployment_by_name(name).await?
-                .ok_or_else(|| rtdb_types::Anomaly::incorrect("rtdb.multi/unknown-deployment", format!("No deployment is named {name}")))?;
-            let released = admin::release_journal_copy(directory.as_ref(), &record.id, &rtdb_directory::MemberId(arguments.required("member")?.into())).await?;
-            println!("{}", serde_json::to_string_pretty(&released).expect("a deployment record serializes"));
             Ok(())
         }
         "list" => {
@@ -946,61 +434,6 @@ async fn shutdown_signal() {
 /// The cell secret from `--cell-secret FILE`, shared by a cell's gateways and nodes; without one, reconnection needs nodes that trust the gateway.
 fn cell_secret(arguments: &Arguments) -> Result<Option<Arc<rtdb_multi::capability::CellSecret>>> {
     arguments.optional("cell-secret").map(|path| rtdb_multi::capability::CellSecret::from_file(std::path::Path::new(path)).map(Arc::new)).transpose()
-}
-
-fn replay_broker_client(arguments: &Arguments, prefix: &str) -> Result<Option<rtdb_multi::replay_broker::Client>> {
-    let endpoint = format!("{prefix}replay-broker");
-    let server_name = format!("{prefix}replay-broker-name");
-    let ca = format!("{prefix}replay-broker-ca");
-    let token = format!("{prefix}replay-broker-token-file");
-    let transfer_token = format!("{prefix}replay-broker-transfer-token-file");
-    let custody_token = format!("{prefix}replay-broker-custody-token-file");
-    if [&endpoint, &server_name, &ca, &token, &transfer_token, &custody_token].iter().all(|flag| !arguments.present(flag)) {
-        return Ok(None);
-    }
-    rtdb_multi::replay_broker::Client::from_files(
-        arguments.required(&endpoint)?, arguments.required(&server_name)?,
-        std::path::Path::new(arguments.required(&ca)?), std::path::Path::new(arguments.required(&token)?),
-        arguments.optional(&transfer_token).map(std::path::Path::new),
-        arguments.optional(&custody_token).map(std::path::Path::new),
-    ).map(Some)
-}
-
-async fn key_service(specification: &str) -> Result<Arc<dyn rtdb_multi::keys::KeyService>> {
-    if let Some(path) = specification.strip_prefix("local-broker:") {
-        return Ok(Arc::new(rtdb_multi::keys::LocalKeyService::with_archive_broker(path)?));
-    }
-    if let Some(table) = specification.strip_prefix("dynamodb:") {
-        return dynamo_keys(table).await;
-    }
-    if specification.starts_with("s3://") {
-        return s3_keys(specification).await;
-    }
-    Ok(Arc::new(rtdb_multi::keys::LocalKeyService::new(specification)?))
-}
-
-#[cfg(feature = "s3-key-vault")]
-async fn s3_keys(specification: &str) -> Result<Arc<dyn rtdb_multi::keys::KeyService>> {
-    Ok(Arc::new(rtdb_multi::keys::s3::S3KeyService::open(specification).await?))
-}
-
-#[cfg(not(feature = "s3-key-vault"))]
-async fn s3_keys(_: &str) -> Result<Arc<dyn rtdb_multi::keys::KeyService>> {
-    Err(Anomaly::unsupported("rtdb.multi/s3-key-vault", "This binary was built without the s3-key-vault feature"))
-}
-
-#[cfg(feature = "dynamodb")]
-async fn dynamo_keys(table: &str) -> Result<Arc<dyn rtdb_multi::keys::KeyService>> {
-    let client = match std::env::var("RTDB_DYNAMODB_ENDPOINT") {
-        Ok(endpoint) => rtdb_directory::DynamoDirectory::local_client(&endpoint),
-        Err(_) => aws_sdk_dynamodb::Client::new(&aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await),
-    };
-    Ok(Arc::new(rtdb_multi::keys::dynamo::DynamoKeyService::new(client, table.to_owned())?))
-}
-
-#[cfg(not(feature = "dynamodb"))]
-async fn dynamo_keys(_: &str) -> Result<Arc<dyn rtdb_multi::keys::KeyService>> {
-    Err(Anomaly::unsupported("rtdb.multi/dynamodb", "This binary was built without the dynamodb feature"))
 }
 
 async fn cell_map(spec: &str) -> Result<Arc<dyn CellMap>> {

@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, convert::Infallible, io, net::IpAddr, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
+use std::{convert::Infallible, io, net::IpAddr, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::Bytes;
@@ -39,7 +39,6 @@ struct Target {
     holder: MemberId,
     epoch: u64,
     address: String,
-    replica: Option<FreshReplica>,
     fresh: bool,
 }
 
@@ -53,13 +52,6 @@ impl Target {
     fn confirm_drain_endpoint(&self, reported: &str) -> std::result::Result<(), Status> {
         if self.address == reported { Ok(()) } else { Err(moved()) }
     }
-}
-
-#[derive(Serialize, Deserialize)]
-struct FreshReplica {
-    stream: String,
-    log_epoch: i32,
-    storage_prefix: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -77,7 +69,6 @@ struct DrainRoute {
 
 struct Router {
     directory: Arc<dyn Directory>,
-    application_only: bool,
     control: control::ControlKey,
     secret: Arc<CellSecret>,
     routes: Cipher,
@@ -146,7 +137,7 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
     // The writer's cutoff closes its HTTP/2 socket. Keep that socket out
     // of the pool so it cannot fence unrelated requests.
     let isolated_watch_transport = client.pool_max_idle_per_host(0).build(connector);
-    let router = Arc::new(Router { directory, application_only: options.application_only, control: control::ControlKey(Some(Arc::clone(secret))),
+    let router = Arc::new(Router { directory, control: control::ControlKey(Some(Arc::clone(secret))),
         secret: Arc::clone(secret), routes: secret.flight_session_cipher()?, transport, isolated_watch_transport,
         calls: Arc::new(Semaphore::new(limit)),
         deployments: Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment)),
@@ -218,63 +209,40 @@ impl Router {
             return self.fresh_target(name, installation).await;
         }
         let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
-            .filter(|record| (!self.application_only || record.ensemble.is_empty())
+            .filter(|record| record.ensemble.is_empty()
                 && installation.is_none_or(|expected| expected.to_string() == record.id))
             .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
         if record.writer_pool().is_none() { return Err(moved()); }
         let holder = admin::ensure_held(self.directory.as_ref(), name, &self.control).await
             .map_err(|_| Status::unavailable("The Flight SQL deployment has no available writer"))?;
         let (current, member) = tokio::try_join!(self.directory.deployment(&record.id), self.directory.member(&holder)).map_err(directory_error)?;
-        let current = current.filter(|record| (!self.application_only || record.ensemble.is_empty()) && record.writer_pool().is_some() && record.holder.as_ref() == Some(&holder)).ok_or_else(moved)?;
+        let current = current.filter(|record| record.ensemble.is_empty() && record.writer_pool().is_some() && record.holder.as_ref() == Some(&holder)).ok_or_else(moved)?;
         let member = member.filter(|member| holder_is_current(&current, member)).ok_or_else(moved)?;
         let control = member.control_address.as_deref().ok_or_else(moved)?;
         let reply = control::call(control, &control::Request::FlightEndpoint, self.timeout, &self.control).await
             .map_err(|_| Status::unavailable("The holder did not report a Flight SQL endpoint"))?;
         let control::Response::FlightEndpoint { address } = reply else { return Err(Status::unavailable("The holder has no Flight SQL endpoint")); };
         let target = Target { name: current.name.clone(), deployment: current.id.clone(), holder, epoch: current.epoch,
-            address, replica: None, fresh: false };
+            address, fresh: false };
         Ok(target)
     }
 
-    /// Resolve an eligible subscriber and let the receiver establish its own cut.
+    /// Bind fresh reads to the current writer and let it establish the read cut.
     async fn fresh_target(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<Target, Status> {
         let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
-            .filter(|record| (!self.application_only || record.ensemble.is_empty())
+            .filter(|record| record.ensemble.is_empty()
                 && installation.is_none_or(|expected| expected.to_string() == record.id))
             .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
-        if rtdb_directory::classic_flight::excludes_unclassified(&record) { return Err(classic_flight_refusal()); }
         if !record.linearizable_reads || record.lifecycle != Lifecycle::Live || record.move_from.is_some() {
             return Err(moved());
         }
-        let members: BTreeMap<_, _> = self.directory.members().await.map_err(directory_error)?
-            .into_iter().map(|member| (member.id.clone(), member)).collect();
-        for replica in crate::deployment::read_replicas(&record, &members, now_ms()) {
-            let Some(control) = replica.control_address.as_deref() else { continue; };
-            let subscription = control::Request::SubscribeFresh { name: name.to_owned() };
-            if !matches!(control::call(control, &subscription, self.timeout, &self.control).await,
-                Ok(control::Response::Subscribed { .. }))
-            {
-                continue;
-            }
-            let Ok(control::Response::FlightEndpoint { address }) = control::call(
-                control, &control::Request::FlightEndpoint, self.timeout, &self.control,
-            ).await else { continue; };
-            let target = Target {
-                name: record.name.clone(), deployment: record.id.clone(),
-                holder: replica.id.clone(), epoch: record.epoch, address, fresh: true,
-                replica: Some(FreshReplica {
-                    stream: record.stream("replica"), log_epoch: record.log_epoch,
-                    storage_prefix: record.storage_prefix(),
-                }),
-            };
-            if self.validate(&target).await.is_ok() { return Ok(target); }
-        }
-        let holder = record.holder.as_ref().and_then(|holder| members.get(holder))
+        let holder = record.holder.as_ref().ok_or_else(moved)?;
+        let holder = self.directory.member(holder).await.map_err(directory_error)?
             .filter(|holder| holder_is_current(&record, holder)).ok_or_else(moved)?;
         let control = holder.control_address.as_deref().ok_or_else(moved)?;
         let target = Target {
             name: record.name, deployment: record.id, holder: holder.id.clone(), epoch: record.epoch,
-            address: self.reported_flight_endpoint(control).await?, replica: None, fresh: true,
+            address: self.reported_flight_endpoint(control).await?, fresh: true,
         };
         self.validate(&target).await?;
         Ok(target)
@@ -288,26 +256,11 @@ impl Router {
     }
 
     async fn validate(&self, target: &Target) -> std::result::Result<(), Status> {
-        if let Some(replica) = &target.replica {
-            let Some(record) = self.directory.deployment(&target.deployment).await.map_err(directory_error)? else { return Err(moved()); };
-            if rtdb_directory::classic_flight::excludes_unclassified(&record) { return Err(classic_flight_refusal()); }
-            if (self.application_only && !record.ensemble.is_empty()) || record.name != target.name || record.epoch != target.epoch || record.log_epoch != replica.log_epoch
-                || record.stream("replica") != replica.stream || record.storage_prefix() != replica.storage_prefix
-                || !record.linearizable_reads || record.lifecycle != Lifecycle::Live || record.move_from.is_some()
-            {
-                return Err(moved());
-            }
-            let members: BTreeMap<_, _> = self.directory.members().await.map_err(directory_error)?
-                .into_iter().map(|member| (member.id.clone(), member)).collect();
-            return if crate::deployment::read_replicas(&record, &members, now_ms())
-                .iter().any(|member| member.id == target.holder) { Ok(()) } else { Err(moved()) };
-        }
-        let (record, member) = tokio::try_join!(self.directory.deployment(&target.deployment), self.directory.member(&target.holder)).map_err(directory_error)?;
-        if target.fresh && record.as_ref().is_some_and(rtdb_directory::classic_flight::excludes_unclassified) {
-            return Err(classic_flight_refusal());
-        }
+        let (record, member) = tokio::try_join!(
+            self.directory.deployment(&target.deployment), self.directory.member(&target.holder),
+        ).map_err(directory_error)?;
         record.zip(member).filter(|(record, member)| {
-            (!self.application_only || record.ensemble.is_empty()) && record.name == target.name && record.epoch == target.epoch && holder_is_current(record, member)
+            record.ensemble.is_empty() && record.name == target.name && record.epoch == target.epoch && holder_is_current(record, member)
         }).ok_or_else(moved)?;
         Ok(())
     }
@@ -418,12 +371,7 @@ impl Router {
             headers.insert(header::COOKIE, header_value(&format!("{COOKIE}={session}"))?);
             if has_bearer { headers.insert(header::AUTHORIZATION, header_value(&format!("Bearer {session}"))?); }
         } else {
-            let peer = match &target.replica {
-                Some(replica) => self.secret.fresh_flight_peer(
-                    &target.deployment, target.epoch, replica.log_epoch, &replica.stream, &replica.storage_prefix, remote,
-                ),
-                None => self.secret.flight_peer(&target.deployment, target.epoch, target.fresh, remote),
-            };
+            let peer = self.secret.flight_peer(&target.deployment, target.epoch, target.fresh, remote);
             headers.insert(FORWARDED_PEER_HEADER, header_value(&peer)?);
         }
         let path = request.uri().path_and_query().ok_or_else(|| Status::invalid_argument("Invalid Flight SQL request path"))?.clone();
@@ -536,14 +484,13 @@ fn header_value(value: &str) -> std::result::Result<HeaderValue, Status> {
 }
 
 fn moved() -> Status { Status::unavailable("The Flight SQL placement changed. Establish a new session.") }
-fn classic_flight_refusal() -> Status { Status::failed_precondition("The Classic Original excludes unclassified FreshFlight") }
 #[cfg(test)]
 #[test]
 fn a_fresh_writer_fallback_acknowledges_the_requested_read_route() {
     for fresh in [false, true] {
         let target = Target {
             name: "db".into(), deployment: "deployment".into(), holder: MemberId("writer".into()),
-            epoch: 1, address: "127.0.0.1:5432".into(), replica: None, fresh,
+            epoch: 1, address: "127.0.0.1:5432".into(), fresh,
         };
         let mut headers = HeaderMap::new();
         target.acknowledge_fresh(&mut headers);
@@ -570,7 +517,7 @@ async fn drain_tickets_admit_only_one_canonical_close_action() {
 fn a_close_only_route_keeps_its_original_endpoint() {
     let ticket = Target {
         name: "db".into(), deployment: "deployment".into(), holder: MemberId("original".into()),
-        epoch: 3, address: "127.0.0.1:3000".into(), replica: None, fresh: false,
+        epoch: 3, address: "127.0.0.1:3000".into(), fresh: false,
     };
     assert!(ticket.confirm_drain_endpoint("127.0.0.1:3000").is_ok());
     assert!(ticket.confirm_drain_endpoint("127.0.0.1:3001").is_err());

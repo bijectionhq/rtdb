@@ -72,7 +72,6 @@ pub struct MultiServing {
     features: Vec<&'static str>,
     memory: Arc<MemoryBudget>,
     route: Option<Arc<dyn MultiWriteRoute>>,
-    classic_workload_fence: Option<workload::Fence>,
     ranked_schedule: Mutex<Option<Instant>>,
 }
 
@@ -377,13 +376,6 @@ impl MultiServing {
         Ok(())
     }
 
-    fn check_appointment_origin(&self, appointment: &workload::ManagedAppointment) -> Result<()> {
-        if self.classic_workload_fence.as_ref().is_some_and(|imported| !appointment.fence().at_or_after_import(imported)) {
-            return Err(workload::denied());
-        }
-        Ok(())
-    }
-
     pub async fn assign_follower(self: &Arc<Self>) -> Result<MultiFollower> {
         let owner = Arc::new(());
         let mut database = self.database.lock().await;
@@ -592,7 +584,6 @@ impl MultiServing {
             writes,
             memory,
             route: None,
-            classic_workload_fence: None,
             ranked_schedule: Mutex::new(None),
         }
     }
@@ -602,18 +593,12 @@ impl MultiServing {
         self
     }
 
-    pub fn with_classic_workload_fence(mut self, fence: workload::Fence) -> Self {
-        self.classic_workload_fence = Some(fence);
-        self
-    }
-
     /// Applies the authorized request only under this node's active writer lease.
     /// Peer ingress calls this entry point and cannot submit a second forwarding attempt.
     pub async fn transact_local(
         &self, mut request: Transact, scope: Option<ServingScope>,
     ) -> Result<Receipt> {
         self.serve(async {
-            if self.classic_workload_fence.is_some() { return Err(workload::denied()); }
             require_ordinary_request(&request)?;
             if request.uses_custody() || request.uses_erasure() {
                 self.require_unmanaged_effects()?;
@@ -650,39 +635,14 @@ impl MultiServing {
     }
 
     /// Accepts only the narrow ordered response-release command from an admitted peer.
-    pub async fn managed_workload_local(&self, mut request: workload::Request) -> Result<workload::Reply> {
+    pub async fn managed_workload_local(&self, request: workload::Request) -> Result<workload::Reply> {
         self.require_unmanaged_effects()?;
         self.serve(async {
             if matches!(&request.operation, workload::Operation::Submit {
                 authority: workload::Authority::OriginalFamilyWrite { .. } | workload::Authority::ProvisionBranch { .. }, ..
             } | workload::Operation::Status { family: workload::Family::OriginalFamilyWrite, .. }
-                | workload::Operation::ImportedStatus { family: workload::Family::OriginalFamilyWrite, .. }
-                | workload::Operation::Settle { family: workload::Family::OriginalFamilyWrite, .. }
-                | workload::Operation::ImportedSettle { family: workload::Family::OriginalFamilyWrite, .. }) {
+                | workload::Operation::Settle { family: workload::Family::OriginalFamilyWrite, .. }) {
                 return Err(workload::denied());
-            }
-            if let Some(expected) = &self.classic_workload_fence {
-                if let workload::Operation::Status { key, family } = &request.operation {
-                    request.operation = workload::Operation::ImportedStatus {
-                        key: key.clone(), family: *family, after: Basis::from_bytes(&expected.applied.basis)?,
-                    };
-                    return self.writes.workload(request).await;
-                }
-                if let workload::Operation::Settle { key, family, digest } = &request.operation {
-                    request.operation = workload::Operation::ImportedSettle {
-                        key: key.clone(), family: *family, digest: *digest,
-                        after: Basis::from_bytes(&expected.applied.basis)?,
-                    };
-                    return self.writes.workload(request).await;
-                }
-                let covered = match &request.operation {
-                    workload::Operation::Submit { authority, .. } => authority.permits_imported_workload(expected),
-                    workload::Operation::Observe(fence) | workload::Operation::ReadRoot { fence, .. }
-                    | workload::Operation::ReadCustody { fence, .. } => fence.at_or_after_import(expected),
-                    workload::Operation::Predecessor(predecessor) => predecessor.fence.at_or_after_import(expected),
-                    _ => false,
-                };
-                if !covered { return Err(workload::denied()); }
             }
             self.writes.workload(request).await
         }).await
@@ -691,7 +651,7 @@ impl MultiServing {
     pub async fn submit_response_local(&self, request: Transact) -> Result<Receipt> {
         self.require_unmanaged_effects()?;
         self.serve(async {
-            if self.classic_workload_fence.is_some() || !request.is_response_release() {
+            if !request.is_response_release() {
                 return Err(crate::serving::custody_release::release_unavailable());
             }
             self.writes.transact(request).await
@@ -743,7 +703,6 @@ impl MultiServing {
 
 #[async_trait]
 impl ServingDriver for MultiServing {
-    fn classic_workload_fence(&self) -> Option<&workload::Fence> { self.classic_workload_fence.as_ref() }
     fn incarnation(&self) -> [u8; 16] {
         self.incarnation
     }
@@ -861,33 +820,19 @@ impl ServingDriver for MultiServing {
         }).await
     }
 
-    async fn managed_original_family(&self, mut request: workload::Request,
+    async fn managed_original_family(&self, request: workload::Request,
                                      cancellation: &CancellationToken) -> Result<workload::Reply> {
         self.require_unmanaged_effects()?;
         self.serve(async {
-            let imported = self.classic_workload_fence.as_ref();
-            let after = imported.map(|fence| Basis::from_bytes(&fence.applied.basis)).transpose()?;
             match &request.operation {
-                workload::Operation::ReadRoot { fence, .. }
-                    if imported.is_none_or(|origin| fence.at_or_after_import(origin)) => {}
-                workload::Operation::Submit { authority: workload::Authority::OriginalFamilyWrite { fence, writer, created, .. }, .. }
-                    if imported.is_none_or(|origin| fence.covers_imported_family_line(origin, writer, *created)) => {}
-                workload::Operation::Submit { authority: workload::Authority::ProvisionBranch { fence, .. }, .. }
-                    if imported.is_none_or(|origin| fence.at_or_after_import(origin)) => {}
-                workload::Operation::Status { key, family: family @ workload::Family::OriginalFamilyWrite } => {
-                    if let Some(after) = after {
-                        request.operation = workload::Operation::ImportedStatus { key: key.clone(), family: *family, after };
-                    }
+                workload::Operation::ReadRoot { .. }
+                | workload::Operation::Submit {
+                    authority: workload::Authority::OriginalFamilyWrite { .. } | workload::Authority::ProvisionBranch { .. }, ..
                 }
+                | workload::Operation::Status { family: workload::Family::OriginalFamilyWrite, .. } => {}
                 _ => return Err(workload::denied()),
             }
-            let reply = cancellation.run_until_cancelled(self.writes.workload(request)).await.ok_or_else(interrupted)??;
-            if let (Some(after), workload::Reply::Receipt(receipt)) = (after, &reply)
-                && (receipt.basis.incarnation() != after.incarnation() || receipt.basis <= after)
-            {
-                return Err(workload::denied());
-            }
-            Ok(reply)
+            cancellation.run_until_cancelled(self.writes.workload(request)).await.ok_or_else(interrupted)?
         }).await
     }
 
@@ -895,10 +840,7 @@ impl ServingDriver for MultiServing {
         now: Timestamp, cancellation: &CancellationToken) -> Result<QueryView> {
         self.serve(async {
             let At::Exactly(basis) = source.at else { return Err(workload::denied()); };
-            let imported = self.classic_workload_fence.as_ref().map(|fence| Basis::from_bytes(&fence.applied.basis)).transpose()?;
-            if source.layer != Layer::Merged || basis < review.created
-                || imported.is_some_and(|after| review.created.incarnation() != after.incarnation() || review.created <= after)
-            {
+            if source.layer != Layer::Merged || basis < review.created {
                 return Err(workload::denied());
             }
             cancellation.run_until_cancelled(async {
@@ -931,7 +873,6 @@ impl ServingDriver for MultiServing {
 
     async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
         self.require_unmanaged_effects()?;
-        self.check_appointment_origin(appointment)?;
         self.database.lock().await.managed_appointment_ready(appointment).await
     }
 
@@ -939,7 +880,6 @@ impl ServingDriver for MultiServing {
         &self, appointment: &workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         self.serve(async {
-            self.check_appointment_origin(appointment)?;
             cancellation.run_until_cancelled(async {
                 self.database.lock().await.managed_appointment_status(appointment, key).await
             }).await.ok_or_else(interrupted)?
@@ -1077,9 +1017,6 @@ impl ServingDriver for MultiServing {
     async fn enter_held_store_read(
         &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::journal::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
-        if self.classic_workload_fence.is_some() {
-            return Err(workload::denied());
-        }
         cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_read(at, retention_window, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?
     }
@@ -1087,9 +1024,6 @@ impl ServingDriver for MultiServing {
     async fn enter_held_store_watch(
         &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::journal::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
-        if self.classic_workload_fence.is_some() {
-            return Err(workload::denied());
-        }
         cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_watch(after, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?
     }
@@ -1106,8 +1040,7 @@ impl ServingDriver for MultiServing {
     }
 
     async fn supports_store_purge_floor(&self) -> bool {
-        self.classic_workload_fence.is_none()
-            && self.serve(async { Ok(self.is_writer().await) }).await.unwrap_or(false)
+        self.serve(async { Ok(self.is_writer().await) }).await.unwrap_or(false)
     }
 
     async fn supports_store_version_holds(&self) -> bool {
@@ -1117,9 +1050,6 @@ impl ServingDriver for MultiServing {
     async fn store_version_hold(
         &self, reader: [u8; 32], request: StoreVersionHoldRequest, cancellation: &CancellationToken,
     ) -> Result<StoreVersionHoldReply> {
-        if self.classic_workload_fence.is_some() {
-            return Err(workload::denied());
-        }
         cancellation.run_until_cancelled(self.serve(self.writes.store_version_hold(reader, request)))
             .await.ok_or_else(interrupted)?
     }
@@ -1128,9 +1058,6 @@ impl ServingDriver for MultiServing {
         &self, since: Basis, keep_from: u64, retention_micros: i64, reads: Vec<KeyRange>, writer: StoreWriterClaim,
         memory: Arc<MemoryReservation>, cancellation: &CancellationToken,
     ) -> Result<()> {
-        if self.classic_workload_fence.is_some() {
-            return Err(workload::denied());
-        }
         cancellation.run_until_cancelled(self.serve(
             self.writes.publish_store_purge_floor(since, keep_from, retention_micros, reads, Some(writer), memory),
         )).await.ok_or_else(interrupted)?
@@ -1224,14 +1151,13 @@ impl ServingDriver for MultiServing {
 
     async fn supports_timed_store_append(&self) -> bool {
         matches!(self.access, ServingAccess::Activated(_))
-            && self.classic_workload_fence.is_none()
             && self.database.lock().await.supports_timed_store_append()
     }
 
     async fn append_timed_store(
         &self, request: TimedStoreAppend, cancellation: &CancellationToken,
     ) -> Result<TimedStoreReceipt> {
-        if !matches!(self.access, ServingAccess::Activated(_)) || self.classic_workload_fence.is_some() {
+        if !matches!(self.access, ServingAccess::Activated(_)) {
             return Err(rtdb_tx::transact::funding_kernel_unavailable());
         }
         self.serve(async {
@@ -1348,10 +1274,6 @@ impl ServingDriver for MultiServing {
 
     async fn original_line_creation_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
-            if let Some(imported) = &self.classic_workload_fence {
-                let after = Basis::from_bytes(&imported.applied.basis)?;
-                if basis.incarnation() != after.incarnation() || basis <= after { return Err(workload::denied()); }
-            }
             cancellation.run_until_cancelled(async {
                 self.database.lock().await.original_line_creation_receipt(key, basis).await
             }).await.ok_or_else(interrupted)?

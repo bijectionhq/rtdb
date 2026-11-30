@@ -1,11 +1,9 @@
-//! Seeded simulations of an RTDB Multi cell's storage lifecycles and gateway sessions.
+//! Seeded simulations of RTDB Multi gateway sessions.
 //!
-//! `storage` checks deployment objects through forks, reaping, deletion and cell moves.
 //! `sessions` checks gateway sessions over backends that die or refuse requests.
 
 mod rng;
 pub mod sessions;
-pub mod storage;
 
 /// A safety property failed: the seed replays it, and the trace shows the steps leading up to it.
 #[derive(Clone, Debug)]
@@ -26,11 +24,6 @@ impl std::fmt::Display for Violation {
 }
 
 impl std::error::Error for Violation {}
-
-/// Runs the storage-lifecycle simulation (`storage`), printing the seed and the last events if it finds a violation.
-pub fn run_storage(seed: u64, steps: usize) -> Result<storage::Summary, Violation> {
-    storage::run_with(storage::Config::new(seed, steps)).inspect_err(|violation| eprintln!("{violation}"))
-}
 
 /// Runs the gateway-session simulation (`sessions`), printing the seed and the last events if it finds a violation.
 pub fn run_sessions(seed: u64, steps: usize) -> Result<sessions::Summary, Violation> {

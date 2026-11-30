@@ -402,9 +402,6 @@ impl Node {
         if matches!(self.factory.options.membership, Membership::Placed) && local.is_none() {
             return Err(lost_placement(database));
         }
-        if let Some(local) = &local {
-            require_ordinary_attachment(local)?;
-        }
         identity.authorize_database(database, access)?;
         Ok(local)
     }
@@ -414,7 +411,6 @@ impl Node {
         self.ensure_open()?;
         identity.authorize_database(&database, DatabaseAccess::Read)?;
         let local = self.catalog.database(&database)?;
-        require_ordinary_attachment(&local)?;
         let placement = self.catalog.is_placed().then(|| Arc::downgrade(&local));
         let memory = Arc::clone(self.memory());
         let service = Arc::new(NativeSessionService { node: self.clone(), identity, database: database.clone(), placement, memory });
@@ -4493,13 +4489,6 @@ impl NativeSession {
         drop(_metadata);
         query.execute_arrow_pages(context, batch.clone(), arguments.types()).await
     }
-}
-
-fn require_ordinary_attachment(database: &Database) -> Result<()> {
-    if database.serving_driver().is_some_and(|driver| driver.classic_workload_fence().is_some()) {
-        return Err(rtdb_tx::transact::workload::denied());
-    }
-    Ok(())
 }
 
 pub(crate) struct NativeSessionService {

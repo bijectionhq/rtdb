@@ -5,8 +5,6 @@ locals {
   peer_port                  = 3001
   multi                      = var.mode == "multi"
   custom_multi_configuration = local.multi && var.multi_configuration_secret != null
-  classic_candidate          = local.multi ? var.classic_candidate_ingress : null
-  classic_opening            = local.multi ? var.classic_opening_ingress : null
   native_dependent_custody   = local.multi ? var.native_dependent_custody : null
   native_dependent_ingress   = try(local.native_dependent_custody.ingress, null)
   native_dependent_directory = "/run/rtdb/native-dependent-custody"
@@ -16,15 +14,11 @@ locals {
   node_ports = concat(
     [{ containerPort = local.flight_port, protocol = "tcp" }],
     local.multi ? [{ containerPort = local.peer_port, protocol = "tcp" }] : [],
-    local.classic_candidate == null ? [] : [{ containerPort = local.classic_candidate.port, protocol = "tcp" }],
-    local.classic_opening == null ? [] : [{ containerPort = local.classic_opening.port, protocol = "tcp" }],
     local.native_dependent_ingress == null ? [] : [{ containerPort = local.native_dependent_ingress.port, protocol = "tcp" }]
   )
   secrets = merge(
     { RTDB_ROOT_PASSWORD = var.root_password_secret },
     local.custom_multi_configuration ? { RTDB_MULTI_CONFIG_YAML = var.multi_configuration_secret } : {},
-    local.classic_candidate == null ? {} : { RTDB_CLASSIC_CANDIDATE_INGRESS_CONFIG = local.classic_candidate.configuration_secret },
-    local.classic_opening == null ? {} : { RTDB_CLASSIC_OPENING_INGRESS_CONFIG = local.classic_opening.configuration_secret },
     local.multi && var.journal_binding_secret != null ? { RTDB_JOURNAL_BINDING = var.journal_binding_secret } : {}
   )
   multi_command = concat(
@@ -45,10 +39,6 @@ locals {
     } : {
     RTDB_KAFKA_BOOTSTRAP = var.kafka_bootstrap
     RTDB_KAFKA_TOPIC     = var.kafka_topic
-    }, local.classic_candidate == null ? {} : {
-    RTDB_CLASSIC_CANDIDATE_INGRESS_PORT = tostring(local.classic_candidate.port)
-    }, local.classic_opening == null ? {} : {
-    RTDB_CLASSIC_OPENING_INGRESS_PORT = tostring(local.classic_opening.port)
     }, local.native_dependent_custody == null ? {} : {
     RTDB_NATIVE_DEPENDENT_CUSTODY_FILE = "${local.native_dependent_directory}/installation.json"
     RTDB_NATIVE_DEPENDENT_CUSTODY_PORT = tostring(local.native_dependent_ingress == null ? 0 : local.native_dependent_ingress.port)
@@ -179,14 +169,6 @@ resource "aws_ecs_task_definition" "node" {
       error_message = "A Multi configuration secret requires Multi mode."
     }
     precondition {
-      condition     = local.multi || var.classic_candidate_ingress == null
-      error_message = "Classic candidate ingress requires Multi mode."
-    }
-    precondition {
-      condition     = var.classic_opening_ingress == null || (local.multi && (local.classic_candidate == null || try(local.classic_candidate.port != local.classic_opening.port && local.classic_candidate.configuration_secret != local.classic_opening.configuration_secret, false)))
-      error_message = "Classic opening ingress requires Multi mode and a listener and secret distinct from the Classic candidate ingress."
-    }
-    precondition {
       condition     = local.multi || var.native_dependent_custody == null
       error_message = "Native dependent custody requires Multi mode."
     }
@@ -198,13 +180,6 @@ resource "aws_ecs_task_definition" "node" {
         ), false
       )
       error_message = "Original replay approvals require a custom Multi configuration and a separate approval access point."
-    }
-    precondition {
-      condition = local.native_dependent_ingress == null || try(
-        local.native_dependent_ingress.port != try(local.classic_candidate.port, null) &&
-        local.native_dependent_ingress.port != try(local.classic_opening.port, null), false
-      )
-      error_message = "Native dependent custody ingress needs a private port distinct from the Classic recovery listeners."
     }
   }
   tags = var.tags
@@ -240,7 +215,6 @@ resource "aws_ecs_service" "node" {
     aws_lb_listener.flight,
     aws_vpc_security_group_ingress_rule.node,
     aws_vpc_security_group_ingress_rule.write_peers,
-    aws_vpc_security_group_ingress_rule.classic_candidate,
     aws_vpc_security_group_ingress_rule.native_dependent_custody,
     aws_iam_role_policy.native_dependent_custody,
     aws_vpc_security_group_ingress_rule.original_private_replay_approvals,

@@ -1,5 +1,8 @@
 # RTDB Multi on keeper-hosted consensus streams
 
+Historical design and qualification record.
+The current deployment contract is [RTDB Multi on the writer-driven journal](rtdb-multi-writer-driven.md).
+
 Historical design. The native Multi runtime now uses the [writer-driven journal](rtdb-multi-writer-driven.md).
 
 RTDB Multi can run on Logkeeper's keeper-hosted consensus streams. In that

@@ -1,0 +1,47 @@
+{
+  "summary": "Directory handoff readback must confirm the exact successor epoch returned by authenticated activation.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "holder_handoff"
+  ],
+  "min_verified_functions": 1,
+  "controls": {
+    "expose-later-holding": {
+      "defect": "An unrelated later holding on the same member confirms the original move.",
+      "mutate": [
+        {
+          "file": "rust/crates/multi/src/admin/holder_handoff.rs",
+          "find": "    predecessor < settled && settled == observed\n}",
+          "replace": "    predecessor < settled && settled <= observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/multi/src/admin/holder_handoff.rs",
+          "function": "exact_holder_handoff",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 0
+    },
+    "reuse-original-holding": {
+      "defect": "The incumbent holding can be presented as a completed move.",
+      "mutate": [
+        {
+          "file": "rust/crates/multi/src/admin/holder_handoff.rs",
+          "find": "    predecessor < settled && settled == observed\n}",
+          "replace": "    predecessor <= settled && settled == observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/multi/src/admin/holder_handoff.rs",
+          "function": "exact_holder_handoff",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 0
+    }
+  }
+}

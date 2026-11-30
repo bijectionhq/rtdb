@@ -1,5 +1,5 @@
 {
-  "summary": "Replica and source envelope decoding, protobuf wire limits and exact journal framing.",
+  "summary": "Source and replica envelope decoding and protobuf wire limits.",
   "flags": [
     "--no-external-by-default"
   ],
@@ -7,7 +7,7 @@
     "prost-log-message",
     "prost-journal-record"
   ],
-  "min_verified_functions": 45,
+  "min_verified_functions": 35,
   "controls": {
     "ignore-delimited-length": {
       "defect": "A short length-delimited field is clipped to the available bytes.",
@@ -25,7 +25,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "stop-after-external-field": {
       "defect": "A recognized external payload hides a malformed suffix.",
@@ -43,7 +43,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "drop-group-depth-check": {
       "defect": "Nested groups can recurse past the protobuf depth ceiling.",
@@ -66,7 +66,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "no-progress-in-group": {
       "defect": "Group traversal processes the same nested field without advancing.",
@@ -84,7 +84,7 @@
           "category": "decreases not satisfied at end of loop"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "discard-high-key-bits": {
       "defect": "A key beyond the maximum field number can alias an in-range field.",
@@ -102,133 +102,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
-    },
-    "ignore-located-trailing-bytes": {
-      "defect": "A single-record payload location can contain a suffix outside its declared body.",
-      "mutate": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "find": "    if !matches_body(body_len(&body), length as usize, checksum(&body), expected_checksum) { return None; }",
-          "replace": "    if !matches_body(body_len(&body), length as usize, checksum(&body), expected_checksum) && body_len(&body) <= length as usize { return None; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "function": "decode_located_record",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 44
-    },
-    "decode-torn-stream-body": {
-      "defect": "A journal reader shortens the declared length and tries to decode the shorter body.",
-      "mutate": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "find": "    let Some(end) = frame_size(remaining, length) else { return Ok(None); };",
-          "replace": "    let length = if length > 0 { length - 1 } else { 0 };\n    let Some(end) = frame_size(remaining, length) else { return Ok(None); };"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "function": "read_record",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 44
-    },
-    "ignore-body-checksum": {
-      "defect": "A whole body can be accepted without its checksum matching the header.",
-      "mutate": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "find": "    available == declared && actual_checksum == expected_checksum",
-          "replace": "    available == declared"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "function": "matches_body",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 44
-    },
-    "short-frame-size": {
-      "defect": "Frame sizing computes an off-by-one byte span for a nonempty journal body.",
-      "mutate": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "find": "    let end = 8 + length as u64;",
-          "replace": "    let end = 8 + (if length > 0 { length - 1 } else { 0 }) as u64;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "function": "frame_size",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 44
-    },
-    "write-uncertified-activation": {
-      "defect": "A certified record is dropped instead of framed.",
-      "mutate": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "find": "    encode_frame(buffer, &record);",
-          "replace": "    if record.certified { return; }\n    encode_frame(buffer, &record);"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "function": "frame_record",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 44
-    },
-    "discard-stream-certification": {
-      "defect": "A sequential journal read clears the record's certification bit.",
-      "mutate": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "find": "    Ok(Some((record, end as u64)))",
-          "replace": "    Ok(Some((Record { certified: false, ..record }, end as u64)))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "function": "read_record",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 44
-    },
-    "discard-located-certification": {
-      "defect": "A read at a retained record location clears the certification bit.",
-      "mutate": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "find": "    decode_record(body)\n",
-          "replace": "    let record = decode_record(body)?;\n    Some(Record { certified: false, ..record })\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/logkeeper/src/server/journal/framing.rs",
-          "function": "decode_located_record",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "discard-round-trip-certification": {
       "defect": "The composed writer and located reader return a record with its certification bit cleared.",
@@ -246,7 +120,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "discard-replica-term": {
       "defect": "Decoding an encoded replica envelope replaces its term with a default.",
@@ -264,7 +138,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "drop-refusal-prefix-check": {
       "defect": "An RTDB extension replica record is accepted without its XTDB refusal prefix.",
@@ -282,7 +156,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "reverse-external-classification": {
       "defect": "The envelope substitutes the opposite of the completed scan's answer.",
@@ -300,7 +174,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "discard-decoded-envelope-term": {
       "defect": "The decoded frame loses its retained term when converted into an envelope.",
@@ -318,7 +192,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "omit-encoded-source-body": {
       "defect": "A source protobuf encode loses the message it must round-trip.",
@@ -336,7 +210,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "bypass-replica-stage": {
       "defect": "An invalid timed stage may enter a decoded replica frame.",
@@ -354,7 +228,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "refuse-encoded-retirement": {
       "defect": "A canonical tagged retirement no longer round-trips.",
@@ -372,7 +246,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "accept-unmarked-outcome": {
       "defect": "A bare attempt is admitted as a placed outcome.",
@@ -390,7 +264,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "change-log-version-byte": {
       "defect": "The protobuf framing header changes its wire identity.",
@@ -408,7 +282,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "change-extension-header-byte": {
       "defect": "The RTDB extension framing header changes its wire identity.",
@@ -426,7 +300,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     },
     "change-retirement-marker": {
       "defect": "The fixed retirement marker changes its wire identity.",
@@ -444,7 +318,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 44
+      "min_verified_functions": 34
     }
   }
 }

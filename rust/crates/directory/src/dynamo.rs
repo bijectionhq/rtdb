@@ -10,7 +10,7 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::installed_reservation::dynamo::{EXACT_VERSION, ID, INSTALLED_JOURNAL, NEW_ITEM, VERSION, reservation_fields};
+use crate::installed_reservation::dynamo::{EXACT_VERSION, ID, INSTALLED_JOURNAL, NEW_ITEM, VERSION};
 use async_trait::async_trait;
 use aws_sdk_dynamodb::Client;
 use aws_sdk_dynamodb::error::{DisplayErrorContext, ProvideErrorMetadata, SdkError};
@@ -25,14 +25,9 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReferenceDisposal, ReplaceOutcome, HostedTask, LineageChange, LineageRetirement, LineageState, MemberId, MemberRecord, REFERENCE_REVISION_PREFIX, Version, exists, require_deployment_name};
-use crate::lineage::{disposal_changed, lineage_busy};
+use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReplaceOutcome, HostedTask, MemberId, MemberRecord, Version, exists, require_deployment_name};
 use crate::{OCCUPANCY_KEY, reserved_deployment_name};
-use crate::{
-    CheckpointTransferActivation, CheckpointTransferBootstrap, CheckpointTransferFence, CheckpointTransferReplica, CheckpointTransferSelection, CheckpointTransferTerminal,
-    prepare_checkpoint_transfer, prepare_checkpoint_transfer_activation, prepare_checkpoint_transfer_bootstrap, prepare_checkpoint_transfer_replica, prepare_checkpoint_transfer_terminal,
-    classic_flight, installed_journal_id, require_transfer_update, transfer_changed,
-};
+use crate::{require_transfer_update, transfer_changed};
 
 mod application_work;
 mod parked;
@@ -56,7 +51,6 @@ const OCCUPIES_SLOT: &str = "occupies_slot";
 const EPOCH: &str = "epoch";
 const HOLDER: &str = "holder";
 const RECORD: &str = "record";
-const LINEAGE_VERSION: &str = "lineage_version";
 const CHECKPOINT_TRANSFER_FENCE: &str = "checkpoint_transfer_fence";
 const CLASSIC_FLIGHT: &str = "classic_flight";
 const WRITER_HANDOFF: &str = "writer_handoff";
@@ -269,19 +263,6 @@ impl DynamoDirectory {
 fn journal_eligibility_changed(deployment: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/journal-eligibility-changed",
         format!("A logkeeper that deployment {deployment} newly names changed its eligibility during the write"))
-}
-
-async fn write_conditional_transaction(client: &Client, items: Vec<TransactWriteItem>) -> Result<bool> {
-    use aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError;
-    match client.transact_write_items().set_transact_items(Some(items)).send().await {
-        Ok(_) => Ok(true),
-        Err(error) => match error.as_service_error() {
-            Some(TransactWriteItemsError::TransactionCanceledException(refusal))
-                if refusal.cancellation_reasons().iter().any(|reason|
-                    matches!(reason.code(), Some("ConditionalCheckFailed" | "TransactionConflict"))) => Ok(false),
-            _ => Err(sdk_anomaly("TransactWriteItems", error)),
-        },
-    }
 }
 
 async fn scan_items(client: &Client, table: &str) -> Result<Vec<Item>> {
@@ -532,17 +513,6 @@ impl DynamoDirectory {
         }
     }
 
-    fn require_deployment_version(&self, id: &str, expected_parent: Version) -> Result<TransactWriteItem> {
-        let condition = ConditionCheck::builder().table_name(&self.tables.deployments)
-            .key(ID, AttributeValue::S(id.to_owned()))
-            .condition_expression(EXACT_VERSION)
-            .expression_attribute_names("#v", VERSION)
-            .expression_attribute_values(":expected", number(expected_parent))
-            .build().map_err(build_fault)?;
-        Ok(TransactWriteItem::builder().condition_check(condition).build())
-    }
-
-    /// Condition checks holding each logkeeper `next` newly names at the eligibility epoch it was observed accepting references at (`JournalReferenceRequiresCurrentEligibility`).
     async fn journal_fence(&self, current: Option<&DeploymentRecord>, next: &DeploymentRecord) -> Result<Vec<TransactWriteItem>> {
         if !crate::may_add_journal_references(current, next) { return Ok(Vec::new()); }
         let members = self.members().await?;
@@ -621,59 +591,6 @@ impl DynamoDirectory {
         }
         Some(ReplaceOutcome::Refused(journal_eligibility_changed(&record.id)))
     }
-
-    async fn write_retirement(&self, items: Vec<TransactWriteItem>) -> Result<bool> {
-        write_conditional_transaction(&self.client, items).await
-    }
-
-    async fn write_owner_and_lineage(&self, record: DeploymentRecord, expected: Version,
-        current: &LineageState, next: &LineageState) -> Result<Cas<DeploymentRecord>> {
-        let put = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record)?))
-            .condition_expression(EXACT_VERSION).expression_attribute_names("#v", VERSION)
-            .expression_attribute_values(":expected", number(expected)).build().map_err(build_fault)?;
-        let stored = self.deployment(&record.id).await?;
-        let fence = self.journal_fence(stored.as_ref(), &record).await?;
-        let mut items = vec![
-            TransactWriteItem::builder().put(put).build(),
-            self.write_lineage(&record.lineage, next, current.version())?,
-        ];
-        items.extend(fence);
-        items.extend(self.occupancy_update(crate::occupancy_changed(stored.as_ref(), &record), None)?);
-        if self.write_retirement(items).await? {
-            Ok(Cas::Applied(record))
-        } else {
-            Ok(Cas::Conflict(self.deployment(&record.id).await?))
-        }
-    }
-
-    async fn read_lineage(&self, lineage: &str) -> Result<LineageState> {
-        let key = format!("{REFERENCE_REVISION_PREFIX}{lineage}");
-        let Some(item) = self.get(&self.tables.deployment_names, NAME, &key).await? else {
-            return Ok(LineageState::default());
-        };
-        let version = number_attribute(&item, LINEAGE_VERSION)?;
-        let state: LineageState = decode_record(&item)?;
-        if state.version() != version {
-            return Err(Anomaly::fault("rtdb.directory/lineage-state", "The stored lineage state has inconsistent versions"));
-        }
-        Ok(state)
-    }
-
-    fn write_lineage(&self, lineage: &str, next: &LineageState, expected: Version) -> Result<TransactWriteItem> {
-        let item = Item::from([
-            (NAME.to_owned(), AttributeValue::S(format!("{REFERENCE_REVISION_PREFIX}{lineage}"))),
-            (LINEAGE_VERSION.to_owned(), number(next.version())),
-            (RECORD.to_owned(), blob(next)?),
-        ]);
-        let put = Put::builder().table_name(&self.tables.deployment_names).set_item(Some(item));
-        let put = if expected == 0 {
-            put.condition_expression("attribute_not_exists(#n)").expression_attribute_names("#n", NAME)
-        } else {
-            put.condition_expression("#v = :expected").expression_attribute_names("#v", LINEAGE_VERSION)
-                .expression_attribute_values(":expected", number(expected))
-        };
-        Ok(TransactWriteItem::builder().put(put.build().map_err(build_fault)?).build())
-    }
 }
 
 #[async_trait]
@@ -713,45 +630,6 @@ impl Directory for DynamoDirectory {
         }
     }
 
-    async fn reserve_installed_journal(&self, id: uuid::Uuid) -> Result<()> {
-        let id = installed_journal_id(id)?;
-        // The reservation occupies the deployment key without a version that could pass a deployment CAS.
-        let [key, marker] = reservation_fields();
-        let reservation = Item::from([
-            (key.to_owned(), AttributeValue::S(id.clone())),
-            (marker.to_owned(), AttributeValue::Bool(true)),
-        ]);
-        let table = &self.tables.deployments;
-        if self.put_new(table, reservation).await?
-            || self.get(table, ID, &id).await?.as_ref().is_some_and(is_installed_journal)
-        {
-            return Ok(());
-        }
-        Err(exists("Deployment", &id))
-    }
-
-    async fn installed_journal_reservations(&self) -> Result<Vec<uuid::Uuid>> {
-        let mut start = None;
-        let mut reservations = Vec::new();
-        loop {
-            let page = self.client.scan().table_name(&self.tables.deployments)
-                .projection_expression("#id")
-                .filter_expression("#installed = :installed")
-                .expression_attribute_names("#id", ID)
-                .expression_attribute_names("#installed", INSTALLED_JOURNAL)
-                .expression_attribute_values(":installed", AttributeValue::Bool(true))
-                .set_exclusive_start_key(start)
-                .send().await.map_err(|error| sdk_anomaly("Scan", error))?;
-            for item in page.items() {
-                reservations.push(crate::decode_installed_journal_id(string_attribute(item, ID)?)?);
-            }
-            start = page.last_evaluated_key().filter(|key| !key.is_empty()).cloned();
-            if start.is_none() {
-                return Ok(reservations);
-            }
-        }
-    }
-
     async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
         self.insert_deployment(record, None, None).await
     }
@@ -780,83 +658,6 @@ impl Directory for DynamoDirectory {
         if reserved_deployment_name(name) { return Ok(false); }
         let Some(named) = self.get(&self.tables.deployment_names, NAME, name).await? else { return Ok(false); };
         Ok(!named.contains_key(ID) && number_attribute(&named, CLOSED_CREATION)? >= attempt.get())
-    }
-
-    async fn lineage_state(&self, lineage: &str) -> Result<LineageState> {
-        self.read_lineage(lineage).await
-    }
-
-    async fn change_lineage(&self, lineage: &str, change: LineageChange) -> Result<LineageState> {
-        for _ in 0..8 {
-            let state = self.read_lineage(lineage).await?;
-            let next = state.changed(change.clone())?;
-            if next == state { return Ok(state); }
-            let item = self.write_lineage(lineage, &next, state.version())?;
-            match self.client.transact_write_items().transact_items(item).send().await {
-                Ok(_) => return Ok(next),
-                Err(error) => {
-                    if let Some(aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError::TransactionCanceledException(cancelled)) = error.as_service_error()
-                        && cancelled.cancellation_reasons().iter().any(|reason|
-                            matches!(reason.code(), Some("ConditionalCheckFailed" | "TransactionConflict")))
-                    {
-                        continue;
-                    }
-                    return Err(sdk_anomaly("TransactWriteItems", error));
-                }
-            }
-        }
-        Err(lineage_busy())
-    }
-
-    async fn authorize_owned_retirement(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<LineageState> {
-        let owner = self.deployment(id).await?.filter(|owner| owner.version == expected).ok_or_else(lineage_busy)?;
-        let current = self.read_lineage(&owner.lineage).await?;
-        let next = current.authorize_exact_owned(&owner, &retirement)?;
-        if current == next { return Ok(next); }
-        let items = vec![
-            self.require_deployment_version(id, expected)?,
-            self.write_lineage(&owner.lineage, &next, current.version())?,
-        ];
-        if !self.write_retirement(items).await? { return Err(lineage_busy()); }
-        Ok(next)
-    }
-
-    async fn settle_owned_version(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<Cas<DeploymentRecord>> {
-        let Some(owner) = self.deployment(id).await? else { return Ok(Cas::Conflict(None)); };
-        if owner.version != expected { return Ok(Cas::Conflict(Some(owner))); }
-        let current = self.read_lineage(&owner.lineage).await?;
-        let (next, next_lineage) = current.settle_exact_owned(&owner, &retirement)?;
-        require_transfer_update(&owner, &next)?;
-        self.write_owner_and_lineage(next, expected, &current, &next_lineage).await
-    }
-
-    async fn begin_reference_disposal(&self, id: &str, expected: Version) -> Result<ReferenceDisposal> {
-        let owner = self.deployment(id).await?.filter(|owner| owner.version == expected).ok_or_else(disposal_changed)?;
-        let current = self.read_lineage(&owner.lineage).await?;
-        let (permit, next) = current.begin_disposal(&owner)?;
-        if current == next {
-            return Ok(permit);
-        }
-        let items = vec![
-            self.require_deployment_version(id, expected)?,
-            self.write_lineage(&owner.lineage, &next, current.version())?,
-        ];
-        if !self.write_retirement(items).await? {
-            return Err(lineage_busy());
-        }
-        Ok(permit)
-    }
-
-    async fn settle_reference_disposal(&self, permit: &ReferenceDisposal, mut record: DeploymentRecord, expected: Version) -> Result<Cas<DeploymentRecord>> {
-        let Some(owner) = self.deployment(&record.id).await? else { return Ok(Cas::Conflict(None)); };
-        if owner.version != expected {
-            return Ok(Cas::Conflict(Some(owner)));
-        }
-        require_transfer_update(&owner, &record)?;
-        let current = self.read_lineage(&permit.lineage).await?;
-        let next = current.finish_disposal(permit, &owner, &record)?;
-        record.version = expected + 1;
-        self.write_owner_and_lineage(record, expected, &current, &next).await
     }
 
     async fn hosted_task_stopped(&self, task: &HostedTask) -> Result<bool> {
@@ -926,150 +727,6 @@ impl Directory for DynamoDirectory {
         }
         held.sort_by(|left, right| left.id.cmp(&right.id));
         Ok(held)
-    }
-
-    async fn rebind_classic_flight(&self, previous: &classic_flight::Commission, replacement: &classic_flight::Commission) -> Result<()> {
-        let id = replacement.intent.source.to_string();
-        let source = self.deployment(&id).await?.ok_or_else(classic_flight::conflict)?;
-        if classic_flight::commission(&source) == Some(replacement) { return Ok(()); }
-        let excluded_id = previous.intent.destination.to_string();
-        let scratch_id = replacement.intent.destination.to_string();
-        let (excluded, scratch) = tokio::try_join!(self.deployment(&excluded_id), self.deployment(&scratch_id))?;
-        let excluded = excluded.ok_or_else(classic_flight::conflict)?;
-        let rebound = classic_flight::prepare_rebind(&source, &excluded, scratch.as_ref(), previous, replacement)?;
-        let put = Put::builder().table_name(&self.tables.deployments)
-            .set_item(Some(deployment_item(&rebound)?))
-            .condition_expression(EXACT_VERSION)
-            .expression_attribute_names("#v", VERSION)
-            .expression_attribute_values(":expected", number(source.version))
-            .build().map_err(build_fault)?;
-        let replacement_check = if let Some(scratch) = scratch {
-            self.require_deployment_version(&scratch_id, scratch.version)?
-        } else {
-            let missing = ConditionCheck::builder().table_name(&self.tables.deployments)
-                .key(ID, AttributeValue::S(scratch_id))
-                .condition_expression(NEW_ITEM)
-                .expression_attribute_names("#id", ID)
-                .build().map_err(build_fault)?;
-            TransactWriteItem::builder().condition_check(missing).build()
-        };
-        let mut items = vec![
-            self.require_deployment_version(&excluded_id, excluded.version)?,
-            replacement_check,
-            TransactWriteItem::builder().put(put).build(),
-        ];
-        items.extend(self.journal_fence(Some(&source), &rebound).await?);
-        if self.write_retirement(items).await? || self.deployment(&id).await?.as_ref().and_then(classic_flight::commission) == Some(replacement) {
-            return Ok(());
-        }
-        Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.directory/classic-flight-rebind",
-            "The Classic Flight commission or a scratch revision changed during rebind"))
-    }
-
-    async fn fence_checkpoint_transfer(&self, selection: &CheckpointTransferSelection) -> Result<CheckpointTransferFence> {
-        let source = self.deployment(&selection.stage.intent.source.to_string()).await?
-            .ok_or_else(transfer_changed)?;
-        let destination = self.deployment(&selection.stage.intent.destination.to_string()).await?
-            .ok_or_else(transfer_changed)?;
-        let (fenced, held, fence) = prepare_checkpoint_transfer(&source, &destination, selection)?;
-        if fenced.version == source.version { return Ok(fence); }
-        let mut items = Vec::with_capacity(2);
-        for (record, expected) in [(&fenced, source.version), (&held, destination.version)] {
-            let put = Put::builder().table_name(&self.tables.deployments)
-                .set_item(Some(deployment_item(record)?))
-                .condition_expression(EXACT_VERSION)
-                .expression_attribute_names("#v", VERSION)
-                .expression_attribute_values(":expected", number(expected))
-                .build().map_err(build_fault)?;
-            items.push(TransactWriteItem::builder().put(put).build());
-        }
-        items.extend(self.journal_fence(Some(&source), &fenced).await?);
-        items.extend(self.journal_fence(Some(&destination), &held).await?);
-        if !self.write_retirement(items).await? { return Err(transfer_changed()); }
-        Ok(fence)
-    }
-
-    async fn record_checkpoint_transfer_terminal(&self, terminal: &CheckpointTransferTerminal) -> Result<CheckpointTransferTerminal> {
-        let id = terminal.fence.destination.intent.source.to_string();
-        let source = self.deployment(&id).await?.ok_or_else(transfer_changed)?;
-        let next = prepare_checkpoint_transfer_terminal(&source, terminal)?;
-        if next.version == source.version { return Ok(terminal.clone()); }
-        let put = Put::builder().table_name(&self.tables.deployments)
-            .set_item(Some(deployment_item(&next)?))
-            .condition_expression(EXACT_VERSION)
-            .expression_attribute_names("#v", VERSION)
-            .expression_attribute_values(":expected", number(source.version))
-            .build().map_err(build_fault)?;
-        let mut items = vec![TransactWriteItem::builder().put(put).build()];
-        items.extend(self.journal_fence(Some(&source), &next).await?);
-        if !self.write_retirement(items).await? {
-            return Err(transfer_changed());
-        }
-        Ok(terminal.clone())
-    }
-
-    async fn record_checkpoint_transfer_bootstrap(&self, bootstrap: &CheckpointTransferBootstrap) -> Result<CheckpointTransferBootstrap> {
-        let intent = &bootstrap.terminal.fence.destination.intent;
-        let source = self.deployment(&intent.source.to_string()).await?.ok_or_else(transfer_changed)?;
-        let destination = self.deployment(&intent.destination.to_string()).await?.ok_or_else(transfer_changed)?;
-        let next = prepare_checkpoint_transfer_bootstrap(&source, &destination, bootstrap)?;
-        if next.version == destination.version { return Ok(bootstrap.clone()); }
-        let put = Put::builder().table_name(&self.tables.deployments)
-            .set_item(Some(deployment_item(&next)?))
-            .condition_expression(EXACT_VERSION)
-            .expression_attribute_names("#v", VERSION)
-            .expression_attribute_values(":expected", number(destination.version))
-            .build().map_err(build_fault)?;
-        let source_check = self.require_deployment_version(&source.id, source.version)?;
-        let mut items = vec![source_check, TransactWriteItem::builder().put(put).build()];
-        items.extend(self.journal_fence(Some(&destination), &next).await?);
-        if !self.write_retirement(items).await? {
-            return Err(transfer_changed());
-        }
-        Ok(bootstrap.clone())
-    }
-
-    async fn reserve_checkpoint_transfer_replica(&self, replica: &CheckpointTransferReplica) -> Result<CheckpointTransferReplica> {
-        let intent = &replica.bootstrap.terminal.fence.destination.intent;
-        let source = self.deployment(&intent.source.to_string()).await?.ok_or_else(transfer_changed)?;
-        let destination = self.deployment(&intent.destination.to_string()).await?.ok_or_else(transfer_changed)?;
-        let next = prepare_checkpoint_transfer_replica(&source, &destination, replica)?;
-        let reserved = next.checkpoint_transfer_replica.as_deref().ok_or_else(transfer_changed)?.clone();
-        if next.version == destination.version { return Ok(reserved); }
-        let put = Put::builder().table_name(&self.tables.deployments)
-            .set_item(Some(deployment_item(&next)?))
-            .condition_expression(EXACT_VERSION)
-            .expression_attribute_names("#v", VERSION)
-            .expression_attribute_values(":expected", number(destination.version))
-            .build().map_err(build_fault)?;
-        let source_check = self.require_deployment_version(&source.id, source.version)?;
-        let mut items = vec![source_check, TransactWriteItem::builder().put(put).build()];
-        items.extend(self.journal_fence(Some(&destination), &next).await?);
-        if !self.write_retirement(items).await? {
-            return Err(transfer_changed());
-        }
-        Ok(reserved)
-    }
-
-    async fn activate_checkpoint_transfer(&self, activation: &CheckpointTransferActivation) -> Result<CheckpointTransferActivation> {
-        let intent = &activation.replica.bootstrap.terminal.fence.destination.intent;
-        let source = self.deployment(&intent.source.to_string()).await?.ok_or_else(transfer_changed)?;
-        let destination = self.deployment(&intent.destination.to_string()).await?.ok_or_else(transfer_changed)?;
-        let next = prepare_checkpoint_transfer_activation(&source, &destination, activation)?;
-        if next.version == destination.version { return Ok(activation.clone()); }
-        let put = Put::builder().table_name(&self.tables.deployments)
-            .set_item(Some(deployment_item(&next)?))
-            .condition_expression(EXACT_VERSION)
-            .expression_attribute_names("#v", VERSION)
-            .expression_attribute_values(":expected", number(destination.version))
-            .build().map_err(build_fault)?;
-        let source_check = self.require_deployment_version(&source.id, source.version)?;
-        let mut items = vec![source_check, TransactWriteItem::builder().put(put).build()];
-        items.extend(self.journal_fence(Some(&destination), &next).await?);
-        if !self.write_retirement(items).await? {
-            return Err(transfer_changed());
-        }
-        Ok(activation.clone())
     }
 
     async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {

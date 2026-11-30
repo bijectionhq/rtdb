@@ -199,7 +199,6 @@ impl Service {
             .original_family(&call.database, route.authority(), self.0.node.now())
             .map_err(error::anomaly)?;
         let database = catalog.database(&call.database).map_err(error::anomaly)?;
-        call.require_imported_workload(&database)?;
         if !installed_native_authority(&database)
             || !database.wire_tokens_supported()
             || !database.serving_driver().is_some_and(|driver| {

@@ -20,7 +20,7 @@ mod installed_reservation;
 mod application_work;
 use application_work::{ApplicationWork, ApplicationWorkIndex};
 pub use application_work::{ApplicationCheckpointProbe, CompletedApplicationCheckpoint};
-pub mod classic_flight;
+mod classic_flight;
 pub mod feed;
 pub mod policy;
 pub mod ordered_index;
@@ -1689,12 +1689,6 @@ pub trait Directory: Send + Sync {
     async fn publish_receiver_clock(&self, _domain: uuid::Uuid, _publisher: uuid::Uuid, _observation: rtdb_types::Timestamp) -> Result<()> {
         Err(Anomaly::unsupported("rtdb.directory/clock-authority", "The directory has no receiver clock authority"))
     }
-    /// Permanently excludes an installed journal's deployment ID from directory admission.
-    async fn reserve_installed_journal(&self, id: uuid::Uuid) -> Result<()>;
-    /// Returns candidate IDs. A voter route is required to establish an installed deployment.
-    async fn installed_journal_reservations(&self) -> Result<Vec<uuid::Uuid>> {
-        Err(Anomaly::unsupported("rtdb.directory/installed-journal-reservations", "The directory does not expose installed journal reservations"))
-    }
     /// Stores a new deployment; refuses if its id or name is taken.
     async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord>;
     async fn deployment_occupancy(&self) -> Result<u64> {
@@ -1714,14 +1708,6 @@ pub trait Directory: Send + Sync {
     async fn admit_replacement(&self, _record: DeploymentRecord, _expected: Version, _limit: u64) -> ReplaceOutcome<DeploymentRecord> {
         ReplaceOutcome::Refused(Anomaly::unsupported("rtdb.directory/occupancy", "The directory has no replacement admission authority"))
     }
-    async fn lineage_state(&self, lineage: &str) -> Result<LineageState>;
-    /// Authorizes the reserved effect against the owner revision that established its fence.
-    async fn authorize_owned_retirement(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<LineageState>;
-    /// Removes the provider-confirmed retirement fence and reopens the lineage together.
-    async fn settle_owned_version(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<Cas<DeploymentRecord>>;
-    async fn begin_reference_disposal(&self, id: &str, expected: Version) -> Result<ReferenceDisposal>;
-    async fn settle_reference_disposal(&self, permit: &ReferenceDisposal, record: DeploymentRecord, expected: Version) -> Result<Cas<DeploymentRecord>>;
-    async fn change_lineage(&self, lineage: &str, change: LineageChange) -> Result<LineageState>;
     async fn deployment(&self, id: &str) -> Result<Option<DeploymentRecord>>;
     async fn deployment_by_name(&self, name: &str) -> Result<Option<DeploymentRecord>>;
     async fn deployments(&self) -> Result<Vec<DeploymentRecord>>;
@@ -1745,37 +1731,6 @@ pub trait Directory: Send + Sync {
     /// The name of a deployment never changes.
     async fn replace_deployment(&self, record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord>;
 
-    async fn rebind_classic_flight(&self, _previous: &classic_flight::Commission, _replacement: &classic_flight::Commission) -> Result<()> {
-        Err(Anomaly::unsupported("rtdb.directory/classic-flight-rebind", "This directory cannot rebind a Classic Flight commission"))
-    }
-
-    /// Fences only the exact source writer, while reserving the exact staged target atomically.
-    /// The caller must still drain and seal the original source log at the returned epoch.
-    async fn fence_checkpoint_transfer(&self, _selection: &CheckpointTransferSelection) -> Result<CheckpointTransferFence> {
-        Err(Anomaly::fault("rtdb.directory/unsupported-checkpoint-transfer", "This Directory cannot fence a checkpoint transfer"))
-    }
-
-    /// Records a terminal receipt minted by the installed source recovery owner.
-    async fn record_checkpoint_transfer_terminal(&self, _terminal: &CheckpointTransferTerminal) -> Result<CheckpointTransferTerminal> {
-        Err(Anomaly::fault("rtdb.directory/unsupported-checkpoint-transfer", "This Directory cannot record a checkpoint transfer"))
-    }
-
-    /// Orders the staged replay artifact against the original durable source receipt.
-    async fn record_checkpoint_transfer_bootstrap(&self, _bootstrap: &CheckpointTransferBootstrap) -> Result<CheckpointTransferBootstrap> {
-        Err(Anomaly::fault("rtdb.directory/unsupported-checkpoint-transfer", "This Directory cannot order a transfer bootstrap"))
-    }
-
-    /// Binds the target replica journals before a genesis can write to them.
-    async fn reserve_checkpoint_transfer_replica(&self, _replica: &CheckpointTransferReplica) -> Result<CheckpointTransferReplica> {
-        Err(Anomaly::fault("rtdb.directory/unsupported-checkpoint-transfer", "This Directory cannot reserve a transfer replica genesis"))
-    }
-
-    /// Consumes a verified replica reservation and enables its held target in the same order.
-    async fn activate_checkpoint_transfer(&self, _activation: &CheckpointTransferActivation) -> Result<CheckpointTransferActivation> {
-        Err(Anomaly::fault("rtdb.directory/unsupported-checkpoint-transfer", "This Directory cannot activate a checkpoint transfer"))
-    }
-
-    /// Stores a new member; refuses if its id is taken.
     async fn register_member(&self, record: MemberRecord) -> Result<MemberRecord>;
     async fn member(&self, id: &MemberId) -> Result<Option<MemberRecord>>;
     async fn members(&self) -> Result<Vec<MemberRecord>>;
@@ -1796,16 +1751,6 @@ pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis() as i64).unwrap_or(0)
 }
 
-fn decode_installed_journal_id(id: &str) -> Result<uuid::Uuid> {
-    let parsed = uuid::Uuid::parse_str(id).ok().filter(|parsed| !parsed.is_nil());
-    parsed.ok_or_else(|| Anomaly::fault("rtdb.directory/installed-journal-id", "An installed journal reservation has an invalid deployment ID"))
-}
-
-fn installed_journal_id(id: uuid::Uuid) -> Result<String> {
-    if id.is_nil() { return Err(Anomaly::incorrect("rtdb.directory/installed-journal-id", "An installed journal needs a nonzero deployment ID")); }
-    Ok(id.to_string())
-}
-
 pub fn exists(what: &str, key: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/exists", format!("{what} already exists: {key}")).with_context("key", key.into())
 }
@@ -1813,7 +1758,6 @@ pub fn exists(what: &str, key: &str) -> Anomaly {
 mod reference_revision;
 mod lineage;
 pub use lineage::{ExactRetirementGrant, ForkPreparation, LineageChange, LineageRetirement, LineageState, PreparationOwner, ReferenceDisposal, RetirementWork};
-use lineage::lineage_busy;
 
 mod receiver_clock;
 mod receiver_clock_step;
@@ -1858,222 +1802,6 @@ pub fn require_deployment_name(name: &str) -> Result<()> {
 
 fn transfer_changed() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/checkpoint-transfer", "The source checkpoint or reserved destination stage changed")
-}
-
-fn prepare_checkpoint_transfer(
-    source: &DeploymentRecord, destination: &DeploymentRecord, selection: &CheckpointTransferSelection,
-) -> Result<(DeploymentRecord, DeploymentRecord, CheckpointTransferFence)> {
-    let stage = &selection.stage;
-    let intent = &stage.intent;
-    let capture = source.checkpoint_captures.get(&intent.capture).ok_or_else(transfer_changed)?;
-    if source.id != intent.source.to_string() || destination.id != intent.destination.to_string()
-        || source.id == destination.id || source.org != intent.org || destination.org != intent.org
-        || destination.name != intent.name || intent.operation.is_nil()
-        || intent.capture.is_nil() || !stage.transfer_only || stage.staged_manifest_sha256.is_none()
-        || source.incarnation != stage.source_incarnation || source.log_epoch != stage.source_log_epoch
-        || source.checkpoint != Some(stage.checkpoint) || stage.checkpoint.root_sha256.is_none()
-        || capture.checkpoint != stage.checkpoint || capture.incarnation != source.incarnation
-        || capture.log_epoch != source.log_epoch || !capture.media_bound || capture.remote_disposal.is_some()
-        || capture.manifest_sha256.as_deref() != Some(intent.source_manifest_sha256.as_str())
-        || source.archive_retirement.is_some() || source.checkpoint_capture_retirements.contains_key(&intent.capture)
-        || destination.checkpoint_stage.as_deref() != Some(stage)
-        || destination.lifecycle != Lifecycle::Restoring || destination.holder.is_some()
-        || destination.parent.is_some()
-    {
-        return Err(transfer_changed());
-    }
-    if let Some(fence) = source.checkpoint_transfer_fence.as_deref() {
-        if fence.destination == *stage && destination.checkpoint_transfer_fence.as_deref() == Some(fence)
-            && source.lifecycle == Lifecycle::Restoring && source.epoch == fence.fenced_writer_epoch
-            && fence.drained_source_through == selection.drained_source_through
-        {
-            return Ok((source.clone(), destination.clone(), fence.clone()));
-        }
-        return Err(transfer_changed());
-    }
-    match (intent.classic_migration, selection.drained_source_through) {
-        (Some(migration), Some(drained)) if !migration.destination.is_nil()
-            && migration.source.incarnation == source.incarnation
-            && migration.source.log_epoch == source.log_epoch && migration.source.writer_epoch == source.epoch
-            && source.holder.is_some() && drained >= stage.checkpoint.source => {}
-        (None, None) => {}
-        _ => return Err(transfer_changed()),
-    }
-    if source.version != selection.source_version || destination.version != selection.destination_version
-        || source.writer_pool().is_none() || source.parent.is_some() || source.move_from.is_some()
-        || source.cell_move.is_some() || source.checkpoint_stage.is_some()
-        || source.placement_move.is_some()
-        || source.checkpoint_recovery.as_deref().is_some_and(|recovery| recovery.completed_at_ms.is_none())
-        || source.has_live_suffix_pins(now_ms()) || destination.checkpoint_transfer_fence.is_some()
-        || source.checkpoint_worlds.values().any(|world| world.until.0 > now_ms().saturating_mul(1000))
-    {
-        return Err(transfer_changed());
-    }
-    let mut source = source.clone();
-    let mut destination = destination.clone();
-    let fenced_at = source.version.checked_add(1).ok_or_else(transfer_changed)?;
-    let catalog_provider = if source.storage_regions.values().any(|region| ClassicCatalogProvider::HostedS3.owns(region)) {
-        ClassicCatalogProvider::HostedS3
-    } else {
-        ClassicCatalogProvider::Local
-    };
-    source.classic_catalog_drain = source.storage_namespaces.filter(|_| {
-        intent.classic_migration.is_some() && source.catalog_readers.len() <= 512
-            && source.catalog_readers.values().all(|reader| {
-                reader.replica_epoch == source.log_epoch
-                    && source.storage_regions.get(&reader.owner).is_some_and(|region| catalog_provider.owns(region))
-            })
-    }).map(|namespaces| Box::new(ClassicCatalogDrain {
-        cohort: ClassicCatalogCohort {
-            fenced_at, provider: catalog_provider, residence: source.storage_prefix(), namespaces,
-            readers: source.catalog_readers.keys().copied().collect(),
-        },
-        drained_at: None,
-    }));
-    let fence = CheckpointTransferFence {
-        destination: stage.clone(), source_writer_epoch: source.epoch,
-        fenced_writer_epoch: source.epoch.checked_add(1).ok_or_else(transfer_changed)?,
-        drained_source_through: selection.drained_source_through,
-    };
-    classic_flight::freeze(&mut source, &fence, fenced_at)?;
-    source.lifecycle = Lifecycle::Restoring;
-    source.epoch = fence.fenced_writer_epoch;
-    source.holder = None;
-    source.resident_idle = None;
-    source.placement_move = None;
-    source.version = fenced_at;
-    destination.version = destination.version.checked_add(1).ok_or_else(transfer_changed)?;
-    source.checkpoint_transfer_fence = Some(Box::new(fence.clone()));
-    destination.checkpoint_transfer_fence = Some(Box::new(fence.clone()));
-    Ok((source, destination, fence))
-}
-
-fn prepare_checkpoint_transfer_terminal(
-    source: &DeploymentRecord, terminal: &CheckpointTransferTerminal,
-) -> Result<DeploymentRecord> {
-    let stage = &terminal.fence.destination;
-    if source.id != stage.intent.source.to_string() || source.lifecycle != Lifecycle::Restoring
-        || source.checkpoint_transfer_fence.as_deref() != Some(&terminal.fence)
-        || source.epoch != terminal.fence.fenced_writer_epoch
-        || terminal.replica_through < stage.checkpoint.boundary
-        || terminal.source_through < stage.checkpoint.source
-        || terminal.basis.system_time.0 < stage.checkpoint.system_time
-        || terminal.replica_sha256.is_some() != (terminal.replica_through > stage.checkpoint.boundary)
-    {
-        return Err(transfer_changed());
-    }
-    if stage.intent.classic_migration.is_some()
-        && (source.holder.is_some() || !source.catalog_readers.is_empty() || !source.local_publications.is_empty()
-            || terminal.fence.drained_source_through.is_none_or(|drained| terminal.source_through < drained))
-    {
-        return Err(transfer_changed());
-    }
-    if let Some(debt) = &terminal.placed_debt {
-        let slot = rtdb_types::PlacedReservation::decode(&debt.reservation)?;
-        let epoch = rtdb_types::StorageEpoch(stage.source_log_epoch);
-        if debt.term <= 0 || debt.reserved_at <= stage.checkpoint.boundary
-            || debt.reserved_at > terminal.replica_through
-            || slot.attempt.position().epoch() != epoch
-            || slot.attempt.position().offset() <= terminal.source_through
-        {
-            return Err(transfer_changed());
-        }
-    }
-    if let Some(existing) = source.checkpoint_transfer_terminal.as_deref() {
-        return if existing == terminal { Ok(source.clone()) } else { Err(transfer_changed()) };
-    }
-    let mut next = source.clone();
-    next.version = next.version.checked_add(1).ok_or_else(transfer_changed)?;
-    next.checkpoint_transfer_terminal = Some(Box::new(terminal.clone()));
-    Ok(next)
-}
-
-fn prepare_checkpoint_transfer_bootstrap(
-    source: &DeploymentRecord, destination: &DeploymentRecord, bootstrap: &CheckpointTransferBootstrap,
-) -> Result<DeploymentRecord> {
-    let terminal = &bootstrap.terminal;
-    let stage = &terminal.fence.destination;
-    if source.id != stage.intent.source.to_string() || destination.id != stage.intent.destination.to_string()
-        || source.checkpoint_transfer_terminal.as_deref() != Some(terminal)
-        || source.checkpoint_transfer_fence.as_deref() != Some(&terminal.fence)
-        || source.lifecycle != Lifecycle::Restoring || source.epoch != terminal.fence.fenced_writer_epoch
-        || destination.checkpoint_transfer_fence.as_deref() != Some(&terminal.fence)
-        || destination.checkpoint_stage.as_deref() != Some(stage)
-        || destination.lifecycle != Lifecycle::Restoring || destination.holder.is_some()
-        || !destination.ensemble.is_empty() || destination.checkpoint.is_some()
-    {
-        return Err(transfer_changed());
-    }
-    if let Some(existing) = destination.checkpoint_transfer_bootstrap.as_deref() {
-        return if existing == bootstrap { Ok(destination.clone()) } else { Err(transfer_changed()) };
-    }
-    let mut next = destination.clone();
-    next.version = next.version.checked_add(1).ok_or_else(transfer_changed)?;
-    next.checkpoint_transfer_bootstrap = Some(Box::new(bootstrap.clone()));
-    Ok(next)
-}
-
-fn prepare_checkpoint_transfer_replica(
-    source: &DeploymentRecord, destination: &DeploymentRecord, replica: &CheckpointTransferReplica,
-) -> Result<DeploymentRecord> {
-    if replica.bootstrap.terminal.fence.destination.intent.classic_migration.is_some()
-        || destination.checkpoint_transfer_bootstrap.as_deref() != Some(&replica.bootstrap)
-        || prepare_checkpoint_transfer_bootstrap(source, destination, &replica.bootstrap)?.version != destination.version
-        || replica.ensemble.is_empty() || replica.ensemble.len() != replica.journals.len()
-        || replica.ensemble.iter().collect::<BTreeSet<_>>().len() != replica.ensemble.len()
-        || replica.journals.iter().collect::<BTreeSet<_>>().len() != replica.journals.len()
-        || replica.ensemble.iter().zip(&replica.journals).any(|(member, endpoint)| member.as_str() != endpoint.journal())
-    {
-        return Err(transfer_changed());
-    }
-    if destination.checkpoint_transfer_replica.is_some() { return Ok(destination.clone()); }
-    let mut next = destination.clone();
-    next.version = next.version.checked_add(1).ok_or_else(transfer_changed)?;
-    next.checkpoint_transfer_replica = Some(Box::new(replica.clone()));
-    Ok(next)
-}
-
-fn prepare_checkpoint_transfer_activation(
-    source: &DeploymentRecord, destination: &DeploymentRecord, activation: &CheckpointTransferActivation,
-) -> Result<DeploymentRecord> {
-    let replica = &activation.replica;
-    let terminal = &replica.bootstrap.terminal;
-    let stage = &terminal.fence.destination;
-    if source.id != stage.intent.source.to_string()
-        || source.checkpoint_transfer_terminal.as_deref() != Some(terminal)
-        || source.checkpoint_transfer_fence.as_deref() != Some(&terminal.fence)
-        || source.lifecycle != Lifecycle::Restoring || source.epoch != terminal.fence.fenced_writer_epoch
-        || destination.id != stage.intent.destination.to_string()
-        || destination.checkpoint_transfer_replica.as_deref() != Some(replica)
-    {
-        return Err(transfer_changed());
-    }
-    if let Some(existing) = destination.checkpoint_transfer_activation.as_deref() {
-        return if existing == activation { Ok(destination.clone()) } else { Err(transfer_changed()) };
-    }
-    if prepare_checkpoint_transfer_replica(source, destination, replica)?.version != destination.version
-        || !destination.storage_regions.is_empty()
-        || terminal.fence.fenced_writer_epoch.checked_add(1).is_none()
-    {
-        return Err(transfer_changed());
-    }
-    let next_source = terminal.source_through.checked_add(1)
-        .filter(|next| *next >= 0)
-        .ok_or_else(transfer_changed)?;
-    rtdb_types::SourcePosition::from_epoch_offset(rtdb_types::StorageEpoch(stage.source_log_epoch), next_source)?;
-    let mut next = destination.clone();
-    next.version = next.version.checked_add(1).ok_or_else(transfer_changed)?;
-    next.checkpoint_transfer_activation = Some(Box::new(activation.clone()));
-    next.checkpoint_stage = None;
-    next.lifecycle = Lifecycle::Live;
-    next.epoch = terminal.fence.fenced_writer_epoch;
-    next.log_epoch = stage.source_log_epoch;
-    next.ensemble.clone_from(&replica.ensemble);
-    next.replica_journals = replica.journals.iter().cloned().collect();
-    next.checkpoint = Some(stage.checkpoint);
-    next.recovery_manifest_sha256 = Some(activation.recovery_manifest_sha256);
-    next.checkpoint_decision = None;
-    Ok(next)
 }
 
 fn require_transfer_update(current: &DeploymentRecord, next: &DeploymentRecord) -> Result<()> {
@@ -2177,10 +1905,6 @@ struct MemoryState {
     names: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     closed_creations: BTreeMap<String, NonZeroU64>,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    installed_journals: BTreeSet<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    reference_revisions: BTreeMap<String, LineageState>,
     #[serde(skip)]
     held: BTreeMap<MemberId, BTreeSet<String>>,
     #[serde(skip)]
@@ -2249,9 +1973,7 @@ impl MemoryDirectory {
         require_deployment_name(&record.name)?;
         record.require_install_attempt(attempt)?;
         if record.classic_flight.is_some() || record.classic_catalog_drain.is_some() || record.checkpoint_transfer_fence.is_some() || record.checkpoint_transfer_terminal.is_some() || record.checkpoint_transfer_bootstrap.is_some() || record.checkpoint_transfer_replica.is_some() || record.checkpoint_transfer_activation.is_some() { return Err(transfer_changed()); }
-        if !installed_reservation::memory_allows_insert(
-            state.installed_journals.contains(&record.id), state.deployments.contains_key(&record.id),
-        ) {
+        if state.deployments.contains_key(&record.id) {
             return Err(exists("Deployment", &record.id));
         }
         if state.names.contains_key(&record.name) { return Err(exists("Deployment name", &record.name)); }
@@ -2281,12 +2003,12 @@ impl MemoryDirectory {
         Ok(record)
     }
 
-    fn replace_record(&self, mut record: DeploymentRecord, expected: Version, disposal: Option<&ReferenceDisposal>, limit: Option<u64>) -> ReplaceOutcome<DeploymentRecord> {
+    fn replace_record(&self, mut record: DeploymentRecord, expected: Version, limit: Option<u64>) -> ReplaceOutcome<DeploymentRecord> {
         let mut state = match self.state() {
             Ok(state) => state,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
-        let MemoryState { deployments, occupancy, held, reference_revisions, members, .. } = &mut *state;
+        let MemoryState { deployments, occupancy, held, members, .. } = &mut *state;
         let Some(current) = deployments.get(&record.id) else { return ReplaceOutcome::Conflict(None); };
         if current.version != expected { return ReplaceOutcome::Conflict(Some(current.as_ref().clone())); }
         if let Some(limit) = limit {
@@ -2301,14 +2023,6 @@ impl MemoryDirectory {
         if let Err(error) = require_transfer_update(current, &record) { return ReplaceOutcome::Refused(error); }
         if let Err(error) = require_writer_handoff_update(current, &record) { return ReplaceOutcome::Refused(error); }
         if let Err(error) = journal_fence(Some(current), &record, members.values()) { return ReplaceOutcome::Refused(error); }
-        if let Some(permit) = disposal {
-            let references = reference_revisions.get(&permit.lineage).cloned().unwrap_or_default();
-            let next = match references.finish_disposal(permit, current, &record) {
-                Ok(next) => next,
-                Err(error) => return ReplaceOutcome::Refused(error),
-            };
-            reference_revisions.insert(permit.lineage.clone(), next);
-        }
         if current.holder != record.holder {
             if let Some(previous) = current.holder.clone()
                 && let Some(existing) = held.get_mut(&previous)
@@ -2346,17 +2060,6 @@ impl Directory for MemoryDirectory {
         Ok(())
     }
 
-    async fn reserve_installed_journal(&self, id: uuid::Uuid) -> Result<()> {
-        let id = installed_journal_id(id)?;
-        let mut state = self.state()?;
-        if !installed_reservation::memory_allows_reservation(state.deployments.contains_key(&id)) { return Err(exists("Deployment", &id)); }
-        if state.installed_journals.insert(id) { self.persist(&mut state)?; }
-        Ok(())
-    }
-    async fn installed_journal_reservations(&self) -> Result<Vec<uuid::Uuid>> {
-        self.state()?.installed_journals.iter().map(|id| decode_installed_journal_id(id)).collect()
-    }
-
     async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
         self.insert_deployment(record, None, None)
     }
@@ -2375,61 +2078,6 @@ impl Directory for MemoryDirectory {
         Ok(self.state()?.closed_creations.get(name).is_some_and(|closed| *closed >= attempt))
     }
 
-    async fn lineage_state(&self, lineage: &str) -> Result<LineageState> {
-        Ok(self.state()?.reference_revisions.get(lineage).cloned().unwrap_or_default())
-    }
-    async fn change_lineage(&self, lineage: &str, change: LineageChange) -> Result<LineageState> {
-        let mut state = self.state()?;
-        let current = state.reference_revisions.get(lineage).cloned().unwrap_or_default();
-        let next = current.changed(change)?;
-        if next != current {
-            state.reference_revisions.insert(lineage.to_owned(), next.clone());
-            self.persist(&mut state)?;
-        }
-        Ok(next)
-    }
-    async fn authorize_owned_retirement(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<LineageState> {
-        let mut state = self.state()?;
-        let owner = state.deployments.get(id).filter(|owner| owner.version == expected).ok_or_else(lineage_busy)?;
-        let lineage = owner.lineage.clone();
-        let current = state.reference_revisions.get(&lineage).cloned().unwrap_or_default();
-        let next = current.authorize_exact_owned(owner, &retirement)?;
-        if next != current {
-            state.reference_revisions.insert(lineage, next.clone());
-            self.persist(&mut state)?;
-        }
-        Ok(next)
-    }
-    async fn settle_owned_version(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<Cas<DeploymentRecord>> {
-        let mut state = self.state()?;
-        let Some(owner) = state.deployments.get(id) else { return Ok(Cas::Conflict(None)); };
-        if owner.version != expected { return Ok(Cas::Conflict(Some(owner.as_ref().clone()))); }
-        let lineage = owner.lineage.clone();
-        let current = state.reference_revisions.get(&lineage).cloned().unwrap_or_default();
-        let (next, next_lineage) = current.settle_exact_owned(owner, &retirement)?;
-        require_transfer_update(owner, &next)?;
-        state.fence_journals(&next)?;
-        state.store_deployment(&next);
-        state.reference_revisions.insert(lineage, next_lineage);
-        self.persist(&mut state)?;
-        self.changes.publish(next.clone());
-        Ok(Cas::Applied(next))
-    }
-    async fn begin_reference_disposal(&self, id: &str, expected: Version) -> Result<ReferenceDisposal> {
-        let mut state = self.state()?;
-        let owner = state.deployments.get(id).filter(|owner| owner.version == expected).ok_or_else(lineage::disposal_changed)?;
-        let lineage = owner.lineage.clone();
-        let current = state.reference_revisions.get(&lineage).cloned().unwrap_or_default();
-        let (permit, next) = current.begin_disposal(owner)?;
-        if current != next {
-            state.reference_revisions.insert(lineage, next);
-            self.persist(&mut state)?;
-        }
-        Ok(permit)
-    }
-    async fn settle_reference_disposal(&self, permit: &ReferenceDisposal, record: DeploymentRecord, expected: Version) -> Result<Cas<DeploymentRecord>> {
-        self.replace_record(record, expected, Some(permit), None).into_cas()
-    }
     async fn deployment(&self, id: &str) -> Result<Option<DeploymentRecord>> { Ok(self.state()?.deployments.get(id).map(Box::as_ref).cloned()) }
     async fn deployment_by_name(&self, name: &str) -> Result<Option<DeploymentRecord>> {
         if reserved_deployment_name(name) { return Ok(None); }
@@ -2464,114 +2112,11 @@ impl Directory for MemoryDirectory {
         let state = self.state()?;
         Ok(state.held.get(member).into_iter().flatten().map(|id| state.deployments[id].as_ref().clone()).collect())
     }
-    async fn rebind_classic_flight(&self, previous: &classic_flight::Commission, replacement: &classic_flight::Commission) -> Result<()> {
-        let mut state = self.state()?;
-        let id = replacement.intent.source.to_string();
-        let source = state.deployments.get(&id).ok_or_else(classic_flight::conflict)?;
-        if classic_flight::commission(source) == Some(replacement) { return Ok(()); }
-        let excluded = state.deployments.get(&previous.intent.destination.to_string()).ok_or_else(classic_flight::conflict)?;
-        let scratch_id = replacement.intent.destination.to_string();
-        if state.installed_journals.contains(&scratch_id) { return Err(classic_flight::conflict()); }
-        let scratch = state.deployments.get(&scratch_id).map(Box::as_ref);
-        let rebound = classic_flight::prepare_rebind(source, excluded, scratch, previous, replacement)?;
-        state.fence_journals(&rebound)?;
-        state.store_deployment(&rebound);
-        self.persist(&mut state)?;
-        self.changes.publish(rebound);
-        Ok(())
-    }
-    async fn fence_checkpoint_transfer(&self, selection: &CheckpointTransferSelection) -> Result<CheckpointTransferFence> {
-        let mut state = self.state()?;
-        let source_id = selection.stage.intent.source.to_string();
-        let destination_id = selection.stage.intent.destination.to_string();
-        let source = state.deployments.get(&source_id).ok_or_else(transfer_changed)?;
-        let destination = state.deployments.get(&destination_id).ok_or_else(transfer_changed)?;
-        let (fenced, held, fence) = prepare_checkpoint_transfer(source, destination, selection)?;
-        if fenced.version == source.version { return Ok(fence); }
-        state.fence_journals(&fenced)?;
-        state.fence_journals(&held)?;
-        if let Some(previous) = source.holder.clone()
-            && let Some(installations) = state.held.get_mut(&previous)
-        {
-            installations.remove(&source_id);
-            if installations.is_empty() { state.held.remove(&previous); }
-        }
-        state.store_deployment(&fenced);
-        state.store_deployment(&held);
-        self.persist(&mut state)?;
-        self.changes.publish(fenced);
-        self.changes.publish(held);
-        Ok(fence)
-    }
-
-    async fn record_checkpoint_transfer_terminal(&self, terminal: &CheckpointTransferTerminal) -> Result<CheckpointTransferTerminal> {
-        let mut state = self.state()?;
-        let id = terminal.fence.destination.intent.source.to_string();
-        let source = state.deployments.get(&id).ok_or_else(transfer_changed)?;
-        let next = prepare_checkpoint_transfer_terminal(source, terminal)?;
-        if next.version != source.version {
-            state.fence_journals(&next)?;
-            state.store_deployment(&next);
-            self.persist(&mut state)?;
-            self.changes.publish(next);
-        }
-        Ok(terminal.clone())
-    }
-
-    async fn record_checkpoint_transfer_bootstrap(&self, bootstrap: &CheckpointTransferBootstrap) -> Result<CheckpointTransferBootstrap> {
-        let mut state = self.state()?;
-        let intent = &bootstrap.terminal.fence.destination.intent;
-        let source = state.deployments.get(&intent.source.to_string()).ok_or_else(transfer_changed)?;
-        let id = intent.destination.to_string();
-        let destination = state.deployments.get(&id).ok_or_else(transfer_changed)?;
-        let next = prepare_checkpoint_transfer_bootstrap(source, destination, bootstrap)?;
-        if next.version != destination.version {
-            state.fence_journals(&next)?;
-            state.store_deployment(&next);
-            self.persist(&mut state)?;
-            self.changes.publish(next);
-        }
-        Ok(bootstrap.clone())
-    }
-
-    async fn reserve_checkpoint_transfer_replica(&self, replica: &CheckpointTransferReplica) -> Result<CheckpointTransferReplica> {
-        let mut state = self.state()?;
-        let intent = &replica.bootstrap.terminal.fence.destination.intent;
-        let source = state.deployments.get(&intent.source.to_string()).ok_or_else(transfer_changed)?;
-        let id = intent.destination.to_string();
-        let destination = state.deployments.get(&id).ok_or_else(transfer_changed)?;
-        let next = prepare_checkpoint_transfer_replica(source, destination, replica)?;
-        let reserved = next.checkpoint_transfer_replica.as_deref().ok_or_else(transfer_changed)?.clone();
-        if next.version != destination.version {
-            state.fence_journals(&next)?;
-            state.store_deployment(&next);
-            self.persist(&mut state)?;
-            self.changes.publish(next);
-        }
-        Ok(reserved)
-    }
-
-    async fn activate_checkpoint_transfer(&self, activation: &CheckpointTransferActivation) -> Result<CheckpointTransferActivation> {
-        let mut state = self.state()?;
-        let intent = &activation.replica.bootstrap.terminal.fence.destination.intent;
-        let source = state.deployments.get(&intent.source.to_string()).ok_or_else(transfer_changed)?;
-        let id = intent.destination.to_string();
-        let destination = state.deployments.get(&id).ok_or_else(transfer_changed)?;
-        let next = prepare_checkpoint_transfer_activation(source, destination, activation)?;
-        if next.version != destination.version {
-            state.fence_journals(&next)?;
-            state.store_deployment(&next);
-            self.persist(&mut state)?;
-            self.changes.publish(next);
-        }
-        Ok(activation.clone())
-    }
-
     async fn replace_deployment(&self, record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, None, None)
+        self.replace_record(record, expected, None)
     }
     async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, None, Some(limit))
+        self.replace_record(record, expected, Some(limit))
     }
     async fn register_member(&self, mut record: MemberRecord) -> Result<MemberRecord> {
         let mut state = self.state()?;
@@ -2627,139 +2172,6 @@ mod tests {
         directory.replace_deployment(installed, version).await.into_cas().unwrap().applied().unwrap();
         assert_eq!(directory.deployment_occupancy().await.unwrap(), 0);
         directory.admit_deployment(record("next"), 1).await.unwrap();
-    }
-
-    #[test]
-    fn classic_migration_seal_requires_the_exact_writer_drain_and_preserves_the_source_pin() {
-        let mut source = DeploymentRecord::new("classic", "acme", vec![], 0);
-        source.epoch = 4;
-        source.log_epoch = 2;
-        source.holder = Some(MemberId::fresh());
-        source.storage_namespaces = Some(StorageNamespaces { objects: uuid::Uuid::new_v4(), keys: [7; 32] });
-        let owner = uuid::Uuid::new_v4();
-        source.storage_regions.insert(owner, StorageRegion::Local {
-            archive: None, checkpoint_suffix: None, repair_archive: None, tracks_ordered_index_pages: true,
-            checkpoint_metadata_from: None, checkpoint_replay_from: None,
-        });
-        let ticket = uuid::Uuid::new_v4();
-        source.catalog_readers.insert(ticket, CatalogReader {
-            owner, storage_root: "original".into(), replica_epoch: source.log_epoch,
-            cut: None, catalog_file_paths: None,
-        });
-        let checkpoint = Checkpoint { block: 2, boundary: 10, source: 8, system_time: 20, root_sha256: Some([1; 32]) };
-        source.checkpoint = Some(checkpoint);
-        let capture = uuid::Uuid::new_v4();
-        source.checkpoint_captures.insert(capture, CheckpointCapture {
-            archive: "archive".into(), key_namespace: None, incarnation: source.incarnation,
-            log_epoch: source.log_epoch, checkpoint, automatic_fork: false, world_replay: None,
-            media_bound: true, manifest_sha256: Some("capture".into()), remote_disposal: None,
-        });
-        let mut target = DeploymentRecord::new("stage", "acme", vec![], 0);
-        target.lifecycle = Lifecycle::Restoring;
-        let stage = CheckpointStage {
-            intent: CheckpointStageIntent {
-                operation: uuid::Uuid::new_v4(), source: source.id.parse().unwrap(), capture,
-                source_manifest_sha256: "capture".into(), destination: target.id.parse().unwrap(),
-                name: target.name.clone(), org: target.org.clone(),
-                classic_migration: Some(ClassicMigration {
-                    source: ClassicMigrationSource {
-                        incarnation: source.incarnation, log_epoch: source.log_epoch, writer_epoch: source.epoch,
-                    },
-                    destination: source.id.parse().unwrap(),
-                }),
-            },
-            source_incarnation: source.incarnation, source_log_epoch: source.log_epoch, checkpoint,
-            media: CellMedia { objects: [2; 32], keys: "keys".into() }, transfer_only: true,
-            staged_manifest_sha256: Some("stage".into()),
-        };
-        target.checkpoint_stage = Some(Box::new(stage.clone()));
-        let mut selection = CheckpointTransferSelection {
-            stage, source_version: source.version, destination_version: target.version, drained_source_through: None,
-        };
-        assert!(prepare_checkpoint_transfer(&source, &target, &selection).is_err());
-        selection.drained_source_through = Some(7);
-        assert!(prepare_checkpoint_transfer(&source, &target, &selection).is_err());
-        selection.drained_source_through = Some(11);
-        classic_flight::check_transfer_order(&source, &target, &selection);
-        let mut replaced = source.clone();
-        replaced.epoch += 1;
-        assert!(prepare_checkpoint_transfer(&replaced, &target, &selection).is_err());
-        let (mut closed, held, fence) = prepare_checkpoint_transfer(&source, &target, &selection).unwrap();
-        assert_eq!(closed.lifecycle, Lifecycle::Restoring);
-        assert!(closed.holder.is_none() && held.holder.is_none());
-        let cohort = &closed.classic_catalog_drain.as_ref().unwrap().cohort;
-        assert_eq!(cohort.fenced_at, closed.version);
-        assert_eq!(cohort.readers, [ticket]);
-        assert_eq!(cohort.provider, ClassicCatalogProvider::Local);
-        assert!(held.classic_catalog_drain.is_none());
-
-        let task = HostedTask::new(
-            "arn:aws:ecs:us-east-1:123456789012:cluster/source",
-            "arn:aws:ecs:us-east-1:123456789012:task/source/abcdef0123456789abcdef0123456789",
-        ).unwrap();
-        let mut hosted = source.clone();
-        hosted.storage_regions.insert(owner, StorageRegion::Remote {
-            tracks_ordered_index_pages: true, checkpoint_metadata_from: None, checkpoint_replay_from: None,
-            archive: None, archive_source: None, checkpoint_suffix: None, repair_archive: None,
-            owner: Some(task), closed: false, publications: BTreeMap::new(),
-        });
-        let (hosted_closed, _, _) = prepare_checkpoint_transfer(&hosted, &target, &selection).unwrap();
-        let hosted_cohort = &hosted_closed.classic_catalog_drain.as_ref().unwrap().cohort;
-        assert_eq!(hosted_cohort.readers, [ticket]);
-        assert_eq!(hosted_cohort.provider, ClassicCatalogProvider::HostedS3);
-        let mut unnamed = hosted.clone();
-        let Some(StorageRegion::Remote { owner: task, .. }) = unnamed.storage_regions.get_mut(&owner)
-            else { panic!("expected a hosted serving region"); };
-        *task = None;
-        let (unnamed_closed, _, _) = prepare_checkpoint_transfer(&unnamed, &target, &selection).unwrap();
-        assert!(unnamed_closed.classic_catalog_drain.is_none());
-        let mut late_reader = closed.clone();
-        late_reader.catalog_readers.insert(uuid::Uuid::new_v4(), source.catalog_readers[&ticket].clone());
-        assert!(require_transfer_update(&closed, &late_reader).is_err());
-        let mut premature_drain = closed.clone();
-        premature_drain.classic_catalog_drain.as_mut().unwrap().drained_at = Some(closed.version + 1);
-        assert!(require_transfer_update(&closed, &premature_drain).is_err());
-        assert_eq!(prepare_checkpoint_transfer(&closed, &held, &selection).unwrap().2, fence);
-        let mut changed_target = selection.stage.clone();
-        changed_target.intent.classic_migration.as_mut().unwrap().destination = uuid::Uuid::new_v4();
-        let changed = CheckpointTransferSelection { stage: changed_target, ..selection };
-        assert!(prepare_checkpoint_transfer(&closed, &held, &changed).is_err());
-        selection.drained_source_through = Some(12);
-        assert!(prepare_checkpoint_transfer(&closed, &held, &selection).is_err());
-
-        let mut terminal = CheckpointTransferTerminal {
-            fence, replica_through: 14, source_through: 10,
-            basis: rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(11), system_time: rtdb_types::Timestamp(25) },
-            placed_debt: None, replica_sha256: Some([3; 32]), lifetime_floors_sha256: [4; 32],
-        };
-        assert!(prepare_checkpoint_transfer_terminal(&closed, &terminal).is_err());
-        terminal.source_through = 11;
-        assert!(prepare_checkpoint_transfer_terminal(&closed, &terminal).is_err());
-        closed.catalog_readers.remove(&ticket);
-        closed.storage_regions.remove(&owner);
-        let mut drained = closed.clone();
-        drained.classic_catalog_drain.as_mut().unwrap().drained_at = Some(closed.version + 1);
-        assert!(require_transfer_update(&closed, &drained).is_ok());
-        drained.version += 1;
-        assert!(require_transfer_update(&drained, &closed).is_err());
-        let closed = drained;
-        let sealed = prepare_checkpoint_transfer_terminal(&closed, &terminal).unwrap();
-        assert_eq!(closed.classic_catalog_drain, sealed.classic_catalog_drain);
-        assert_eq!(prepare_checkpoint_transfer_terminal(&sealed, &terminal).unwrap(), sealed);
-        let mut discarded = sealed.clone();
-        discarded.checkpoint_captures.remove(&capture);
-        assert!(require_transfer_update(&sealed, &discarded).is_err());
-        let bootstrap = CheckpointTransferBootstrap { terminal, ciphertext_sha256: [5; 32] };
-        let staged = prepare_checkpoint_transfer_bootstrap(&sealed, &held, &bootstrap).unwrap();
-        assert_eq!(prepare_checkpoint_transfer_bootstrap(&sealed, &staged, &bootstrap).unwrap(), staged);
-        let journal = MemberId::fresh();
-        let replica = CheckpointTransferReplica {
-            bootstrap, ensemble: vec![journal.clone()],
-            journals: vec![JournalEndpoint {
-                address: "keeper:5000".into(), journal: journal.0,
-            }],
-        };
-        assert!(prepare_checkpoint_transfer_replica(&sealed, &staged, &replica).is_err());
     }
 
     #[tokio::test]
@@ -2827,58 +2239,6 @@ mod tests {
         read_back.install_attempt = Some(first);
         let version = read_back.version;
         assert_eq!(directory.replace_deployment(read_back, version).await.refused().unwrap().code, "rtdb.directory/install-attempt");
-        drop(directory);
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[tokio::test]
-    async fn an_installed_journal_reservation_survives_directory_restart() {
-        let root = std::env::temp_dir().join(format!("rtdb-installed-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&root).unwrap();
-        MemoryDirectory::initialize(&root).unwrap();
-        let attempted = DeploymentRecord::new("installed", "acme", vec![], 0);
-        let directory = MemoryDirectory::open(&root).unwrap();
-        directory.reserve_installed_journal(attempted.id.parse().unwrap()).await.unwrap();
-        drop(directory);
-
-        let directory = MemoryDirectory::open(&root).unwrap();
-        let id = attempted.id.parse::<uuid::Uuid>().unwrap();
-        assert_eq!(directory.create_deployment(attempted).await.unwrap_err().code, "rtdb.directory/exists");
-        assert!(directory.deployments().await.unwrap().is_empty());
-        directory.create_deployment(DeploymentRecord::new("ordinary", "acme", vec![], 0)).await.unwrap();
-        assert_eq!(directory.installed_journal_reservations().await.unwrap(), [id]);
-        drop(directory);
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn a_local_directory_refuses_a_revision_only_lineage() {
-        let encoded = serde_json::json!({
-            "deployments": {},
-            "names": {},
-            "reference_revisions": { "old-lineage": 2 },
-            "members": {}
-        });
-        assert!(serde_json::from_value::<MemoryState>(encoded).is_err());
-    }
-
-    #[tokio::test]
-    async fn a_local_lineage_reservation_survives_reopening_the_directory() {
-        let root = std::env::temp_dir().join(format!("rtdb-lineage-{}", uuid::Uuid::new_v4()));
-        let lineage = "retained-lineage";
-        std::fs::create_dir(&root).unwrap();
-        MemoryDirectory::initialize(&root).unwrap();
-        let directory = MemoryDirectory::open(&root).unwrap();
-        let retirement = LineageRetirement { token: uuid::Uuid::new_v4(), source: "retained-residence".into(), work: RetirementWork::Local { local_volume: [1; 32] } };
-        directory.change_lineage(lineage, LineageChange::ReserveRetirement {
-            retirement: retirement.clone(), observed_references: 0, generation: 0,
-        }).await.unwrap();
-        drop(directory);
-        let directory = MemoryDirectory::open(&root).unwrap();
-        let state = directory.lineage_state(lineage).await.unwrap();
-        assert_eq!(state.retirement(), Some(&retirement));
-        assert_eq!(state.reference_revision(), 0);
-        assert_eq!(state.retirement_generation(), 1);
         drop(directory);
         std::fs::remove_dir_all(root).unwrap();
     }

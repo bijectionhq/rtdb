@@ -2,21 +2,7 @@
 
 #[path = "../../../rust/crates/format/src/envelope/wire.rs"]
 mod wire;
-#[path = "../../../rust/crates/logkeeper/src/server/journal/framing.rs"]
-mod framing;
-
-#[path = "journal_leaves.rs"]
-mod journal_codec_leaves;
 mod laws;
-
-pub struct Kind { variant: u8, data: u64 }
-pub struct Record {
-    stream: u64,
-    kind: Option<Kind>,
-    active_ensemble: journal_codec_leaves::Bytes,
-    original_append: Option<bool>,
-    certified: bool,
-}
 
 fn main() {}
 

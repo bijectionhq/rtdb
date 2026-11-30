@@ -55,7 +55,6 @@ rtdb-ffi = { path = "crates/ffi" }
 rtdb-tls = { path = "crates/tls" }
 rtdb-affinity = { path = "crates/affinity" }
 rtdb-directory = { path = "crates/directory" }
-rtdb-logkeeper = { path = "crates/logkeeper" }
 rtdb-lineage = { path = "crates/lineage" }
 journal-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "14b150cc96f0d699716fa629b46499c27444a9de" }
 journal-history = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "14b150cc96f0d699716fa629b46499c27444a9de" }

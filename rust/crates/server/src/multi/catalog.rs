@@ -12,9 +12,6 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
-use super::classic_ingress::{HeldReady, ReadySelection};
-use super::classic_opening::{self, Phase as OpeningPhase, Record as OpeningRecord, Transition as OpeningTransition, Witness as OpeningWitness};
-
 pub(super) struct Catalog {
     database: Mutex<MultiDatabase>,
     incarnation: Uuid,
@@ -32,12 +29,6 @@ pub(super) struct Deployment {
 pub(super) enum Status {
     Reserved,
     Ready,
-    ClassicCandidate {
-        request: [u8; 32],
-        projection: [u8; 32],
-        held: Option<Box<ReadySelection>>,
-        opening: Option<Box<OpeningRecord>>,
-    },
     TransferPending(Transfer),
     TransferReady {
         request: [u8; 32],
@@ -181,8 +172,6 @@ impl Catalog {
         self.database.lock().await.transact(request).await
     }
 
-    pub(super) fn incarnation(&self) -> Uuid { self.incarnation }
-
     pub(super) fn deployment_id(&self, name: &str) -> Uuid {
         identity(b"deployment", self.incarnation, name)
     }
@@ -220,7 +209,7 @@ impl Catalog {
         let view = index.view(MAIN_BRANCH, At::Latest, Layer::Local, at)?;
         let row = view.row(&table(), &EntityId::String(name.to_owned()), at).ok_or_else(conflict)?;
         let image = row.image_at(at).ok_or_else(invalid_catalog)?;
-        let deployment = decode_deployment(name, row.cut.basis, &image.cells)?;
+        let deployment = decode_deployment(row.cut.basis, &image.cells)?;
         control.check_generation(generation).await?;
         check_identity(deployment, database)
     }
@@ -228,99 +217,6 @@ impl Catalog {
     /// Selects a stable incarnation before any provisioner opens its data stream.
     pub(super) async fn reserve(&self, name: &str, database: Uuid) -> Result<Deployment> {
         self.reserve_status(name, database, Status::Reserved).await
-    }
-
-    pub(super) async fn reserve_classic_candidate(
-        &self, name: &str, database: Uuid, request: [u8; 32], projection: [u8; 32],
-    ) -> Result<Deployment> {
-        let status = Status::ClassicCandidate { request, projection, held: None, opening: None };
-        let selected = self.reserve_status(name, database, status).await?;
-        if !matches!(&selected.status,
-            Status::ClassicCandidate { request: prior, projection: original, .. }
-                if *prior == request && *original == projection)
-        {
-            return Err(conflict());
-        }
-        Ok(selected)
-    }
-
-    pub(super) async fn classic_held_ready(
-        &self, name: &str, database: Uuid, binding: [u8; 32], ready: &ReadySelection, record: bool,
-    ) -> Result<Option<HeldReady>> {
-        if !ready.valid_for(self.incarnation, database) {
-            return Err(conflict());
-        }
-        let mut control = self.database.lock().await;
-        let mut selected = check_identity(find(&mut control, name).await?, database)?;
-        if let Status::ClassicCandidate { request, projection, held: None, opening: None } = &selected.status
-            && *request == binding && selected.written == ready.reserved_at
-        {
-            if !record { return Ok(None); }
-            let status = Status::ClassicCandidate {
-                request: binding, projection: *projection, held: Some(Box::new(ready.clone())), opening: None,
-            };
-            write(self, &mut control, name, database, status, Version::Written(selected.written)).await?;
-            selected = check_identity(find(&mut control, name).await?, database)?;
-        }
-        match selected.status {
-            Status::ClassicCandidate { request, held: Some(prior), opening: None, .. }
-                if request == binding && prior.as_ref() == ready => Ok(Some(HeldReady {
-                    binding_sha256: binding,
-                    ready: *prior,
-                    recorded_at: selected.written,
-                })),
-            _ => Err(conflict()),
-        }
-    }
-
-    pub(super) async fn classic_opening(
-        &self, witness: &OpeningWitness, transition: OpeningTransition,
-    ) -> Result<Option<(OpeningRecord, Basis)>> {
-        if !witness.valid(self.incarnation) { return Err(classic_opening::denied()); }
-        let name = witness.name();
-        let database = witness.database();
-        let mut control = self.database.lock().await;
-        let selected = check_identity(find(&mut control, name).await?, database)?;
-        let Status::ClassicCandidate { request, projection, held: Some(held), opening } = selected.status
-            else { return Err(classic_opening::denied()); };
-        if request != witness.held_ready.binding_sha256 || *held != witness.held_ready.ready {
-            return Err(classic_opening::denied());
-        }
-        let next = if let Some(prior) = opening {
-            if &prior.witness != witness { return Err(classic_opening::denied()); }
-            match (transition, &prior.phase) {
-                (OpeningTransition::Finish { profile, fence }, OpeningPhase::Opening { profile: retained })
-                    if profile == *retained && witness.valid_fence(&fence) => {
-                    OpeningPhase::Opened { profile, workload_fence: fence }
-                }
-                (OpeningTransition::Finish { profile, fence }, OpeningPhase::Opened { profile: retained, workload_fence })
-                    if profile == *retained && &fence == workload_fence => {
-                    return Ok(Some((*prior, selected.written)));
-                }
-                (OpeningTransition::Reserve(profile), OpeningPhase::Opening { profile: retained })
-                    if profile == *retained => return Ok(Some((*prior, selected.written))),
-                (OpeningTransition::Observe, _)
-                | (OpeningTransition::Reserve(_) | OpeningTransition::Exclude, OpeningPhase::Excluded)
-                | (OpeningTransition::Reserve(_), OpeningPhase::Opened { .. }) => return Ok(Some((*prior, selected.written))),
-                _ => return Err(classic_opening::denied()),
-            }
-        } else {
-            if selected.written != witness.held_ready.recorded_at { return Err(classic_opening::denied()); }
-            match transition {
-                OpeningTransition::Observe => return Ok(None),
-                OpeningTransition::Reserve(profile) if profile != [0; 32] => OpeningPhase::Opening { profile },
-                OpeningTransition::Exclude => OpeningPhase::Excluded,
-                _ => return Err(classic_opening::denied()),
-            }
-        };
-        let expected = OpeningRecord { witness: witness.clone(), phase: next };
-        let status = Status::ClassicCandidate { request, projection, held: Some(held), opening: Some(Box::new(expected.clone())) };
-        write(self, &mut control, name, database, status, Version::Written(selected.written)).await?;
-        let selected = check_identity(find(&mut control, name).await?, database)?;
-        match selected.status {
-            Status::ClassicCandidate { opening: Some(record), .. } if *record == expected => Ok(Some((*record, selected.written))),
-            _ => Err(classic_opening::denied()),
-        }
     }
 
     pub(super) async fn reserve_transfer(
@@ -656,36 +552,18 @@ async fn read(control: &mut MultiDatabase) -> Result<BTreeMap<String, Deployment
         };
         let row = view.row(&table, id, at).ok_or_else(invalid_catalog)?;
         let image = row.image_at(at).ok_or_else(invalid_catalog)?;
-        entries.insert(name.clone(), decode_deployment(name, row.cut.basis, &image.cells)?);
+        entries.insert(name.clone(), decode_deployment(row.cut.basis, &image.cells)?);
     }
     control.check_generation(generation).await?;
     Ok(entries)
 }
 
-fn decode_deployment(name: &str, written: Basis, cells: &StructFields<Value>) -> Result<Deployment> {
+fn decode_deployment(written: Basis, cells: &StructFields<Value>) -> Result<Deployment> {
     let (Some(Value::Uuid(database)), Some(Value::Bool(ready))) = (cells.get("database"), cells.get("ready")) else {
         return Err(invalid_catalog());
     };
     let status = decode_status(*ready, *database, cells)?;
     let database = Uuid::from_bytes(*database);
-    let catalog = Uuid::from_bytes(written.incarnation());
-    if let Status::ClassicCandidate { held: Some(held), .. } = &status
-        && (!held.valid_for(catalog, database) || held.reserved_at >= written)
-    {
-        return Err(invalid_catalog());
-    }
-    if let Status::ClassicCandidate { request, held, opening: Some(opening), .. } = &status {
-        let witness = &opening.witness;
-        if !witness.valid(catalog) || witness.name() != name || witness.database() != database
-            || witness.held_ready.binding_sha256 != *request
-            || held.as_deref() != Some(&witness.held_ready.ready)
-            || witness.held_ready.recorded_at >= written
-            || matches!(&opening.phase, OpeningPhase::Opening { profile } | OpeningPhase::Opened { profile, .. } if *profile == [0; 32])
-            || matches!(&opening.phase, OpeningPhase::Opened { workload_fence, .. } if !witness.valid_fence(workload_fence))
-        {
-            return Err(invalid_catalog());
-        }
-    }
     if let Status::ManagedTransferReady { transfer, .. } = &status {
         let reserved_at = transfer.reservation.reserved_at;
         if reserved_at.incarnation() != written.incarnation() || reserved_at >= written {
@@ -693,6 +571,22 @@ fn decode_deployment(name: &str, written: Basis, cells: &StructFields<Value>) ->
         }
     }
     Ok(Deployment { database, status, written })
+}
+
+#[cfg(test)]
+#[test]
+fn an_unrecognized_catalog_state_cannot_decode_as_an_ordinary_deployment() {
+    let database = [1; 16];
+    for (ready, expected) in [(false, Status::Reserved), (true, Status::Ready)] {
+        let mut cells = StructFields::from([
+            ("_id".into(), Value::Utf8("deployment".into())),
+            ("database".into(), Value::Uuid(database)),
+            ("ready".into(), Value::Bool(ready)),
+        ]);
+        assert_eq!(decode_status(ready, database, &cells).unwrap(), expected);
+        cells.insert("unknown_stage".into(), Value::Bool(true));
+        assert!(decode_status(ready, database, &cells).is_err());
+    }
 }
 
 async fn find(control: &mut MultiDatabase, name: &str) -> Result<Deployment> {
@@ -706,24 +600,6 @@ async fn find(control: &mut MultiDatabase, name: &str) -> Result<Deployment> {
 }
 
 fn decode_status(ready: bool, database: [u8; 16], cells: &StructFields<Value>) -> Result<Status> {
-    if let Some(request) = cells.get("classic_request") {
-        let (false, Value::Binary(request), Some(Value::Binary(projection))) =
-            (ready, request, cells.get("classic_projection")) else { return Err(invalid_catalog()); };
-        let request = request.as_slice().try_into().map_err(|_| invalid_catalog())?;
-        let projection = projection.as_slice().try_into().map_err(|_| invalid_catalog())?;
-        if request == [0; 32] || projection == [0; 32] { return Err(invalid_catalog()); }
-        let held = match cells.get("classic_held_ready") {
-            None => None,
-            Some(Value::Binary(bytes)) => Some(serde_json::from_slice(bytes).map_err(|_| invalid_catalog())?),
-            _ => return Err(invalid_catalog()),
-        };
-        let opening = match cells.get("classic_opening") {
-            None => None,
-            Some(Value::Binary(bytes)) => Some(serde_json::from_slice(bytes).map_err(|_| invalid_catalog())?),
-            _ => return Err(invalid_catalog()),
-        };
-        return Ok(Status::ClassicCandidate { request, projection, held, opening });
-    }
     if let Some(request) = cells.get("transfer_request") {
         let Value::Binary(request) = request else {
             return Err(invalid_catalog());
@@ -767,7 +643,7 @@ fn decode_status(ready: bool, database: [u8; 16], cells: &StructFields<Value>) -
         cells.get("generation"),
         cells.get("destroy_after"),
     ) {
-        (None, None, None) if cells.get("confirmed").is_none() => {
+        (None, None, None) if cells.len() == 3 && cells.get("_id").is_some() => {
             return Ok(if ready {
                 Status::Ready
             } else {
@@ -901,28 +777,6 @@ async fn write(
     let phase = match status {
         Status::Reserved => b"reserve".to_vec(),
         Status::Ready => b"ready".to_vec(),
-        Status::ClassicCandidate { request, projection, held, opening } => {
-            cells.insert("classic_request".into(), Cell::Value(Value::Binary(request.to_vec())));
-            cells.insert("classic_projection".into(), Cell::Value(Value::Binary(projection.to_vec())));
-            if let Some(held) = held {
-                let bytes = serde_json::to_vec(&held).map_err(|_| invalid_catalog())?;
-                cells.insert("classic_held_ready".into(), Cell::Value(Value::Binary(bytes)));
-                if let Some(opening) = opening {
-                    let phase = match opening.phase {
-                        OpeningPhase::Opening { .. } => b"classic-opening".as_slice(),
-                        OpeningPhase::Opened { .. } => b"classic-opened".as_slice(),
-                        OpeningPhase::Excluded => b"classic-open-excluded".as_slice(),
-                    };
-                    let bytes = serde_json::to_vec(&opening).map_err(|_| invalid_catalog())?;
-                    cells.insert("classic_opening".into(), Cell::Value(Value::Binary(bytes)));
-                    phase.to_vec()
-                } else {
-                    b"classic-held-ready".to_vec()
-                }
-            } else {
-                b"classic-candidate".to_vec()
-            }
-        }
         Status::TransferPending(transfer) => {
             cells.insert(
                 "transfer_request".into(),

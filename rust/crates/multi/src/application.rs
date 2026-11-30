@@ -16,7 +16,7 @@ use rtdb_server::{
         root_stream::connect_journal,
     },
 };
-use rtdb_storage::{IoRegion, ObjectKey, ObjectStore};
+use rtdb_storage::{IoRegion, ObjectStore};
 use rtdb_stream_journal::{Journal, StreamId, StreamJournal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -82,11 +82,7 @@ impl CellApplication {
     }
 
     async fn objects(&self, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
-        match &self.storage {
-            CellStorage::Local { .. } => self.storage.bucket_with_sync(io, self.apple_sync).await,
-            // Hosted Stage, verification and serving use the same application object root.
-            CellStorage::S3 { config } => config.open(&ObjectKey::new("multi")?, &BTreeMap::new(), io).await,
-        }
+        self.storage.open(io, self.apple_sync).await
     }
 
     pub(crate) async fn storage_namespaces(&self) -> Result<StorageNamespaces> {

@@ -1,5 +1,8 @@
 # Local Multi qualification
 
+Historical design and qualification record.
+The current deployment contract is [RTDB Multi on the writer-driven journal](rtdb-multi-writer-driven.md).
+
 Use the selected prebuilt `rtdb` with the `multi` feature and the corresponding `bijection-backend`.
 The fixture uses the native Multi engine with three durable loopback Logkeeper keepers, a filesystem object store and local generation keys.
 It serves the `xtdb` attachment over password-authenticated Flight on IPv4 loopback.

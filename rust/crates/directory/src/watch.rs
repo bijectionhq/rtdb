@@ -97,16 +97,7 @@ mod tests {
 
     #[async_trait]
     impl Directory for Scripted {
-        async fn reserve_installed_journal(&self, id: uuid::Uuid) -> Result<()> { self.inner.reserve_installed_journal(id).await }
         async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> { self.inner.create_deployment(record).await }
-        async fn lineage_state(&self, lineage: &str) -> Result<crate::LineageState> { self.inner.lineage_state(lineage).await }
-        async fn change_lineage(&self, lineage: &str, change: crate::LineageChange) -> Result<crate::LineageState> { self.inner.change_lineage(lineage, change).await }
-        async fn authorize_owned_retirement(&self, id: &str, expected: crate::Version, retirement: crate::LineageRetirement) -> Result<crate::LineageState> {
-            self.inner.authorize_owned_retirement(id, expected, retirement).await
-        }
-        async fn settle_owned_version(&self, id: &str, expected: crate::Version, retirement: crate::LineageRetirement) -> Result<crate::Cas<DeploymentRecord>> { self.inner.settle_owned_version(id, expected, retirement).await }
-        async fn begin_reference_disposal(&self, id: &str, expected: crate::Version) -> Result<crate::ReferenceDisposal> { self.inner.begin_reference_disposal(id, expected).await }
-        async fn settle_reference_disposal(&self, permit: &crate::ReferenceDisposal, record: DeploymentRecord, expected: crate::Version) -> Result<crate::Cas<DeploymentRecord>> { self.inner.settle_reference_disposal(permit, record, expected).await }
         async fn deployment(&self, id: &str) -> Result<Option<DeploymentRecord>> {
             let next = { let mut replies = self.replies.lock(); (!replies.is_empty()).then(|| replies.remove(0)) };
             match next { Some(record) => Ok(Some(record)), None => self.inner.deployment(id).await }

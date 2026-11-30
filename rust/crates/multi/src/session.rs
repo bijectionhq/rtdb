@@ -171,7 +171,6 @@ fn pump(mut reader: impl AsyncRead + Unpin + Send + 'static, memory: Arc<MemoryB
 pub trait Router: Send + Sync {
     /// A connection to an eligible backend, its control address, and its placement epoch.
     async fn route(&self) -> Result<(TcpStream, Option<String>, u64)>;
-    async fn route_holder(&self) -> Result<(TcpStream, Option<String>, u64)>;
     /// Keeps a routed backend warm for the duration of its connection.
     fn start_touching(&self, _address: String) -> Option<Arc<dyn Send + Sync>> { None }
 }
@@ -317,7 +316,6 @@ pub struct Session {
     answered: bool,
     /// Whether the pending command went to a backend lost before any reply reached the client, so that it may have run there.
     lost_unanswered: bool,
-    prefer_holder: bool,
     /// Whether the gateway assigns a command key on this route.
     keyed: bool,
     /// The key of the pending command, which began while the session was idle.
@@ -327,7 +325,7 @@ pub struct Session {
 impl Session {
     pub fn new(startup: Bytes, router: Arc<dyn Router>, directory: Arc<dyn Directory>, deployment: String, grants: Option<Grants>, keyed: bool) -> Self {
         let record = rtdb_directory::watch_deployment(directory, deployment, RECONNECT_RETRY_DELAY);
-        Self { startup, frame_memory: MemoryBudget::new(DEFAULT_GATEWAY_FRAME_BYTES), replay_window: RECONNECT_WITHIN, command_key_age: COMMAND_KEY_AGE, expected_installation: None, grants, authenticated: None, greeting: Greeting::default(), router, record, prepared: BTreeMap::new(), next_statement_order: 0, await_token: None, settings: None, status: Status::Busy, pending: Vec::new(), prepared_responses: 0, answered: false, lost_unanswered: false, prefer_holder: false, keyed, key: None }
+        Self { startup, frame_memory: MemoryBudget::new(DEFAULT_GATEWAY_FRAME_BYTES), replay_window: RECONNECT_WITHIN, command_key_age: COMMAND_KEY_AGE, expected_installation: None, grants, authenticated: None, greeting: Greeting::default(), router, record, prepared: BTreeMap::new(), next_statement_order: 0, await_token: None, settings: None, status: Status::Busy, pending: Vec::new(), prepared_responses: 0, answered: false, lost_unanswered: false, keyed, key: None }
     }
 
     pub(crate) fn with_frame_memory(mut self, memory: Arc<MemoryBudget>) -> Self {
@@ -372,7 +370,7 @@ impl Session {
     }
 
     async fn connect_once(&mut self, supersede: Option<u64>) -> Result<Backend> {
-        let (mut stream, control, epoch) = if self.prefer_holder { self.router.route_holder().await? } else { self.router.route().await? };
+        let (mut stream, control, epoch) = self.router.route().await?;
         if supersede.is_some_and(|previous| epoch <= previous) {
             return Err(lost("routing still points to the holder that closed storage"));
         }
@@ -616,11 +614,10 @@ impl Session {
                                 Refusal::Replica(error) if frame.body.first() != Some(&b'I') => {
                                     client_write.write_all(&error.encode()).await.map_err(io)?;
                                 }
-                                rejected => {
+                                _ => {
                                     if self.keyed && !backend.as_ref().is_some_and(|current| self.replayable(current.keys)) {
                                         break Err(lost("the command cannot be safely replayed; its outcome is unknown"));
                                     }
-                                    self.prefer_holder |= matches!(rejected, Refusal::Replica(_));
                                     backend = Some(self.replay(None, replay_deadline.expect("a refused command has a deadline")).await?);
                                     continue;
                                 }
@@ -996,7 +993,6 @@ mod tests {
         async fn route(&self) -> Result<(TcpStream, Option<String>, u64)> {
             Ok((self.0.lock().await.take().expect("routed once"), None, 0))
         }
-        async fn route_holder(&self) -> Result<(TcpStream, Option<String>, u64)> { self.route().await }
     }
 
     async fn pair(listener: &TcpListener) -> (TcpStream, TcpStream) {
@@ -1005,16 +1001,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_an_implicit_read_retries_on_the_holder_after_replica_refusal() {
+    async fn only_an_implicit_read_retries_after_a_fresh_read_refusal() {
         struct HolderRoute(tokio::sync::Mutex<Option<TcpStream>>);
 
         #[async_trait::async_trait]
         impl Router for HolderRoute {
             async fn route(&self) -> Result<(TcpStream, Option<String>, u64)> {
-                panic!("a fresh-read refusal must route directly to the holder");
-            }
-
-            async fn route_holder(&self) -> Result<(TcpStream, Option<String>, u64)> {
                 Ok((self.0.lock().await.take().expect("a holder retry"), None, 0))
             }
         }
@@ -1611,7 +1603,6 @@ mod tests {
             let (stream, epoch) = self.0.lock().await.pop_front().expect("a route is available");
             Ok((stream, None, epoch))
         }
-        async fn route_holder(&self) -> Result<(TcpStream, Option<String>, u64)> { self.route().await }
     }
 
     async fn assert_retry_after_backend_error(failure: BackendFailure) {

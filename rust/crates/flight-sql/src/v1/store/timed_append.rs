@@ -103,12 +103,10 @@ impl Service {
         if driver.incarnation() != incarnation {
             return Err(Status::failed_precondition("The timed Store incarnation changed"));
         }
-        if database.read_only() || !clock.supports_timed_store(incarnation)
-            || self.classic_flight_excluded(Some(database)).await?
-        {
+        if database.read_only() || !clock.supports_timed_store(incarnation) {
             return Err(unavailable());
         }
-        if driver.classic_workload_fence().is_some() || !driver.supports_timed_store_append().await {
+        if !driver.supports_timed_store_append().await {
             return Err(unavailable());
         }
         Ok(())

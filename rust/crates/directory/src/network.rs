@@ -22,7 +22,7 @@ use tokio::sync::{Semaphore, broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReferenceDisposal, ReplaceOutcome, LineageChange, LineageRetirement, LineageState, MemberId, MemberRecord, StorageNamespaces, Version};
+use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReplaceOutcome, MemberId, MemberRecord, StorageNamespaces, Version};
 
 /// A longer line closes the connection rather than growing the buffer without bound.
 const MAX_LINE: u64 = 64 << 20;
@@ -53,14 +53,6 @@ enum Op {
     AdmitDeployment { record: DeploymentRecord, limit: u64 },
     AdmitFleetDeployment { record: DeploymentRecord, limit: u64, attempt: NonZeroU64 },
     FleetCreationClosed { name: String, attempt: NonZeroU64 },
-    LineageState { lineage: String },
-    BeginReferenceDisposal { id: String, expected: Version },
-    AuthorizeOwnedRetirement { id: String, expected: Version, retirement: LineageRetirement },
-    SettleOwnedVersion { id: String, expected: Version, retirement: LineageRetirement },
-    SettleReferenceDisposal { permit: ReferenceDisposal, record: DeploymentRecord, expected: Version },
-    ChangeLineage { lineage: String, change: LineageChange },
-    ReserveInstalledJournal { id: uuid::Uuid },
-    InstalledJournalReservations,
     Deployment { id: String },
     DeploymentByName { name: String },
     Deployments,
@@ -79,7 +71,7 @@ enum Op {
 impl Op {
     /// A read may be resent after a lost connection; a write may already have applied.
     fn is_read(&self) -> bool {
-        matches!(self, Self::ReceiverClock { .. } | Self::InstalledJournalReservations | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::FleetCreationClosed { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members | Self::LineageState { .. })
+        matches!(self, Self::ReceiverClock { .. } | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::FleetCreationClosed { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members)
     }
 }
 
@@ -88,8 +80,6 @@ impl Op {
 enum Reply {
     ReceiverClock(Option<crate::ReceiverClockSample>),
     ReceiverClockPublished,
-    InstalledJournalReserved,
-    ReservedJournals(Vec<uuid::Uuid>),
     Deployment(DeploymentRecord),
     OptionalDeployment(Option<DeploymentRecord>),
     Deployments(Vec<DeploymentRecord>),
@@ -97,10 +87,7 @@ enum Reply {
     ApplicationCheckpointCompleted(bool),
     DeploymentOccupancy(u64),
     FleetCreationClosed(bool),
-    DeploymentCas(Cas<DeploymentRecord>),
     DeploymentReplace(ReplaceOutcome<DeploymentRecord>),
-    LineageState(LineageState),
-    ReferenceDisposal(ReferenceDisposal),
     Member(MemberRecord),
     OptionalMember(Option<MemberRecord>),
     Members(Vec<MemberRecord>),
@@ -142,22 +129,11 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
             directory.publish_receiver_clock(domain, publisher, observation).await?;
             Reply::ReceiverClockPublished
         }
-        Op::ReserveInstalledJournal { id } => {
-            directory.reserve_installed_journal(id).await?;
-            Reply::InstalledJournalReserved
-        }
-        Op::InstalledJournalReservations => Reply::ReservedJournals(directory.installed_journal_reservations().await?),
         Op::CreateDeployment { record } => Reply::Deployment(directory.create_deployment(record).await?),
         Op::DeploymentOccupancy => Reply::DeploymentOccupancy(directory.deployment_occupancy().await?),
         Op::AdmitDeployment { record, limit } => Reply::Deployment(directory.admit_deployment(record, limit).await?),
         Op::AdmitFleetDeployment { record, limit, attempt } => Reply::Deployment(directory.admit_fleet_deployment(record, limit, attempt).await?),
         Op::FleetCreationClosed { name, attempt } => Reply::FleetCreationClosed(directory.fleet_creation_closed(&name, attempt).await?),
-        Op::LineageState { lineage } => Reply::LineageState(directory.lineage_state(&lineage).await?),
-        Op::BeginReferenceDisposal { id, expected } => Reply::ReferenceDisposal(directory.begin_reference_disposal(&id, expected).await?),
-        Op::AuthorizeOwnedRetirement { id, expected, retirement } => Reply::LineageState(directory.authorize_owned_retirement(&id, expected, retirement).await?),
-        Op::SettleOwnedVersion { id, expected, retirement } => Reply::DeploymentCas(directory.settle_owned_version(&id, expected, retirement).await?),
-        Op::SettleReferenceDisposal { permit, record, expected } => Reply::DeploymentCas(directory.settle_reference_disposal(&permit, record, expected).await?),
-        Op::ChangeLineage { lineage, change } => Reply::LineageState(directory.change_lineage(&lineage, change).await?),
         Op::Deployment { id } => Reply::OptionalDeployment(directory.deployment(&id).await?),
         Op::DeploymentByName { name } => Reply::OptionalDeployment(directory.deployment_by_name(&name).await?),
         Op::Deployments => Reply::Deployments(directory.deployments().await?),
@@ -589,18 +565,6 @@ impl Directory for RemoteDirectory {
         }
     }
 
-    async fn reserve_installed_journal(&self, id: uuid::Uuid) -> Result<()> {
-        match self.call(Op::ReserveInstalledJournal { id }).await? {
-            Reply::InstalledJournalReserved => Ok(()),
-            other => Err(protocol(other)),
-        }
-    }
-    async fn installed_journal_reservations(&self) -> Result<Vec<uuid::Uuid>> {
-        match self.call(Op::InstalledJournalReservations).await? {
-            Reply::ReservedJournals(ids) => Ok(ids),
-            other => Err(protocol(other)),
-        }
-    }
     async fn deployment_occupancy(&self) -> Result<u64> {
         match self.call(Op::DeploymentOccupancy).await? { Reply::DeploymentOccupancy(count) => Ok(count), other => Err(protocol(other)) }
     }
@@ -615,28 +579,6 @@ impl Directory for RemoteDirectory {
     }
     async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
         match self.call(Op::CreateDeployment { record }).await? { Reply::Deployment(record) => Ok(record), other => Err(protocol(other)) }
-    }
-    async fn lineage_state(&self, lineage: &str) -> Result<LineageState> {
-        match self.call(Op::LineageState { lineage: lineage.to_owned() }).await? { Reply::LineageState(state) => Ok(state), other => Err(protocol(other)) }
-    }
-    async fn change_lineage(&self, lineage: &str, change: LineageChange) -> Result<LineageState> {
-        match self.call(Op::ChangeLineage { lineage: lineage.to_owned(), change }).await? { Reply::LineageState(state) => Ok(state), other => Err(protocol(other)) }
-    }
-    async fn authorize_owned_retirement(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<LineageState> {
-        match self.call(Op::AuthorizeOwnedRetirement { id: id.to_owned(), expected, retirement }).await? {
-            Reply::LineageState(state) => Ok(state), other => Err(protocol(other)),
-        }
-    }
-    async fn settle_owned_version(&self, id: &str, expected: Version, retirement: LineageRetirement) -> Result<Cas<DeploymentRecord>> {
-        match self.call(Op::SettleOwnedVersion { id: id.to_owned(), expected, retirement }).await? {
-            Reply::DeploymentCas(result) => Ok(result), other => Err(protocol(other)),
-        }
-    }
-    async fn begin_reference_disposal(&self, id: &str, expected: Version) -> Result<ReferenceDisposal> {
-        match self.call(Op::BeginReferenceDisposal { id: id.to_owned(), expected }).await? { Reply::ReferenceDisposal(permit) => Ok(permit), other => Err(protocol(other)) }
-    }
-    async fn settle_reference_disposal(&self, permit: &ReferenceDisposal, record: DeploymentRecord, expected: Version) -> Result<Cas<DeploymentRecord>> {
-        match self.call(Op::SettleReferenceDisposal { permit: permit.clone(), record, expected }).await? { Reply::DeploymentCas(result) => Ok(result), other => Err(protocol(other)) }
     }
     async fn deployment(&self, id: &str) -> Result<Option<DeploymentRecord>> {
         match self.call(Op::Deployment { id: id.to_owned() }).await? { Reply::OptionalDeployment(record) => Ok(record), other => Err(protocol(other)) }

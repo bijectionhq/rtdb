@@ -116,7 +116,6 @@ impl CallKind {
 }
 pub(crate) struct Call {
     service: Service,
-    kind: CallKind,
     pub session: Arc<Session>,
     pub minted: bool,
     pub database: String,
@@ -166,49 +165,6 @@ impl Call {
     #[cfg(feature = "multi")]
     pub(crate) fn take_store_reply(&mut self) -> Result<Option<crate::v1::store::StoreReplyGuard>, Status> {
         Ok(self.store_reply.get_mut().map_err(|_| Status::internal("Store reply ownership is unavailable"))?.take())
-    }
-
-    pub(crate) fn require_imported_workload(&self, database: &rtdb_node::Database) -> Result<(), Status> {
-        let Some(driver) = database.serving_driver() else { return Ok(()); };
-        let Some(fence) = driver.classic_workload_fence() else { return Ok(()); };
-        let caller = &self.session.caller;
-        let appointment = caller.verified_credential && self.kind.allows_funded_appointment()
-            && caller.principal.workload_grant()
-                .and_then(|grant| grant.funded_appointment(&self.database, driver.incarnation(), self.service.0.node.now()).ok())
-                .is_some_and(|appointment| appointment.fence().at_or_after_import(fence));
-        if appointment { return Ok(()); }
-        let allowed = caller.verified_credential && caller.principal.workload_grant()
-            .and_then(|grant| grant.assignment(&self.database, driver.incarnation(), self.service.0.node.now()).ok())
-            .is_some_and(|(authority, _, _)| authority.permits_imported_workload(fence)
-                || matches!(self.kind, CallKind::Handshake | CallKind::TxStatus)
-                    && matches!(authority, rtdb_tx::transact::workload::Authority::ReceiptRecovery { .. })
-                || matches!(self.kind, CallKind::Handshake | CallKind::ManagedWorkload)
-                    && matches!(authority, rtdb_tx::transact::workload::Authority::AttemptSettlement { .. }));
-        let allowed = allowed || (caller.verified_credential && self.kind.allows_original_family()
-            && self.service.0.config.custody_providers.get(&self.database).is_some_and(|route| {
-                caller.principal.workload_grant()
-                    .and_then(|grant| grant.original_family(&self.database, route.authority(), self.service.0.node.now()).ok())
-                    .is_some_and(|(scope, _, _)| rtdb_types::rtdb_v1::Basis::from_bytes(&scope.created)
-                        .is_ok_and(|created| scope.fence.covers_imported_family_line(fence, &scope.writer, created)))
-            }));
-        let allowed = allowed || (caller.verified_credential && self.kind.allows_original_family_readback()
-            && self.service.0.config.custody_providers.get(&self.database).is_some_and(|route| {
-                caller.principal.workload_grant()
-                    .and_then(|grant| grant.original_family_readback(&self.database, route.authority(), self.service.0.node.now()).ok())
-                    .is_some_and(|(scope, _, _)| rtdb_types::rtdb_v1::Basis::from_bytes(&scope.line.created)
-                        .is_ok_and(|created| scope.line.fence.covers_imported_family_line(fence, &scope.line.writer, created)))
-            }));
-        let allowed = allowed || (caller.verified_credential
-            && matches!(self.kind, CallKind::Handshake | CallKind::V1OriginalPrivateReplay)
-            && self.service.0.config.custody_providers.get(&self.database).is_some_and(|route| {
-                route.private_replay_configured()
-                    && route.owner().is_some() && caller.principal.user_id() == route.owner()
-                    && caller.principal.workload_grant().is_some_and(|grant| grant.admit_original_custody(
-                        &self.database, route.authority(), rtdb_auth::OriginalCustodyOperation::PrivateReplay,
-                        self.service.0.node.now(),
-                    ).is_ok())
-            }));
-        if allowed { Ok(()) } else { Err(Status::permission_denied("This deployment requires its exact imported workload assignment")) }
     }
 
     pub(crate) fn handoff(&self, grant: PlaintextDelivery, relay: Option<DeliveryDeadline>) -> Result<(), Status> {
@@ -355,12 +311,6 @@ impl Service {
     }
     pub async fn call<T>(&self, request: &Request<T>, body_bytes: usize) -> Result<Call, Status> {
         self.call_with_kind(request, body_bytes, CallKind::Ordinary).await
-    }
-    pub(crate) async fn classic_flight_excluded(&self, attachment: Option<&rtdb_node::Database>) -> Result<bool, Status> {
-        match self.0.config.classic_flight_exclusion.as_ref().zip(attachment) {
-            Some((policy, attachment)) => policy.excludes_unclassified(attachment).await.map_err(status),
-            None => Ok(false),
-        }
     }
     async fn call_with_kind<T>(&self, request: &Request<T>, body_bytes: usize, kind: CallKind) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
@@ -563,9 +513,6 @@ impl Service {
                 Some(incarnation) => Some(self.admit_timed_store_handshake(&caller, placed_name()?, incarnation).await?),
                 None => placement,
             };
-            if fresh_replica && self.classic_flight_excluded(placement.as_deref()).await? {
-                return Err(classic_flight_refusal());
-            }
             let store_release = if store_handshake {
                 if caller.principal.label_scope().is_some()
                     || caller.principal.workload_grant().is_some_and(|grant| !grant.is_store_grant() && !grant.is_placement_fence())
@@ -610,7 +557,7 @@ impl Service {
         let store_read = store_read.then(|| session.enter_store_read()).transpose()?;
         let delivery_route = request.metadata().get(crate::GATEWAY_ANSWER_DEADLINE_HEADER);
         let isolated_watch = delivery_route.is_some_and(|header| header == crate::ISOLATED_WATCH_FORWARD);
-        let call = Call { service: self.clone(), kind, session, minted, database, cancellation: self.0.cancellation.child_token(),
+        let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
             admission, _lease: Some(lease), _active_call: active_call, store_read, _reservation: reservation,
             #[cfg(feature = "multi")]
             store_reply: std::sync::Mutex::new(None),
@@ -618,11 +565,6 @@ impl Service {
             routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),
             #[cfg(feature = "multi")]
             isolated_watch };
-        if !store_close && self.0.node.catalog().is_managed()
-            && let Ok(attached) = self.0.node.catalog().database(&call.database)
-        {
-            call.require_imported_workload(&attached)?;
-        }
         self.publish(); Ok(call)
     }
     pub async fn admit_database(&self, database: &str) -> Result<bool, Status> {
@@ -898,10 +840,6 @@ impl FlightService for Service {
         };
         rtdb_types::boxed(|| self.action(call, request.into_inner())).await
     }
-}
-
-fn classic_flight_refusal() -> Status {
-    Status::failed_precondition("The Classic Original excludes unclassified FreshFlight")
 }
 
 fn follower_refusal() -> Status {

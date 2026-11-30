@@ -295,7 +295,7 @@ impl Peer {
                 let attached = node.catalog().database(name).map_err(PeerError::Other)?;
                 let serving = attached.serving_driver().ok_or_else(PeerError::unavailable)?;
                 if serving.incarnation() != frame.incarnation { return Err(PeerError::unavailable()); }
-                let writer = runtime.workload_driver(name, incarnation).await.map_err(PeerError::Other)?;
+                let writer = runtime.ready_driver(name, incarnation).await.map_err(PeerError::Other)?;
                 if !std::ptr::addr_eq(serving, writer.as_ref() as &dyn ServingDriver) {
                     return Err(PeerError::unavailable());
                 }

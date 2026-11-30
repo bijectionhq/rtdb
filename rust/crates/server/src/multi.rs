@@ -43,13 +43,9 @@ pub use rtdb_flight_sql::NativeFollowerAssignment;
 
 pub mod activation;
 mod catalog;
-pub mod classic_ingress;
-mod classic_migration;
-pub(crate) mod classic_opening;
 pub(crate) mod dependent_custody;
 #[cfg(all(test, unix))]
 mod journal_binding_tests;
-pub use classic_migration::ClassicCandidate;
 mod managed_transfer;
 mod native_checkpoint;
 pub use native_checkpoint::NativeDependentCustodyAuthority;
@@ -129,8 +125,6 @@ pub struct MultiRuntime {
     native_dependent_ingress: Option<Arc<dependent_custody::Ingress>>,
     managed_operations: TaskTracker,
     follower: Option<NativeFollowerAssignment>,
-    classic_ingress: Option<Arc<classic_ingress::Ingress>>,
-    classic_opening_ingress: Option<Arc<classic_opening::Ingress>>,
 }
 
 impl MultiRuntime {
@@ -382,8 +376,6 @@ impl MultiRuntime {
         let mut runtime = Self::open(config, memory, databases, backends, follower).await?;
         if runtime.follower.is_none() && runtime.backends.activation.is_none() {
             runtime.native_checkpoint_source = Some(native_checkpoint::NativeCheckpointSource);
-            runtime.classic_ingress = classic_ingress::Ingress::installed()?;
-            runtime.classic_opening_ingress = classic_opening::Ingress::installed()?;
             dependent_custody::install(&mut runtime)?;
         }
         Ok(runtime)
@@ -496,8 +488,6 @@ impl MultiRuntime {
             native_dependent_ingress: None,
             managed_operations: TaskTracker::new(),
             follower,
-            classic_ingress: None,
-            classic_opening_ingress: None,
         })
     }
 
@@ -612,31 +602,6 @@ impl MultiRuntime {
             .filter(|entry| entry.status.ready() && entry.database == database)
             .ok_or_else(unknown_deployment)?;
         self.ensure_driver(name, entry.database).await
-    }
-
-    async fn workload_driver(&self, name: &str, database: Uuid) -> Result<Arc<MultiServing>> {
-        let entry = self.catalog.read().await?.remove(name).filter(|entry| entry.database == database)
-            .ok_or_else(unknown_deployment)?;
-        if let Status::ClassicCandidate { opening: Some(record), .. } = &entry.status
-            && let classic_opening::Phase::Opened { profile, workload_fence } = &record.phase
-        {
-            self.require_opening_profile(profile)?;
-            self.ensure_driver_for(name, database, Some(workload_fence)).await
-        } else if entry.status.ready() {
-            self.ensure_driver(name, database).await
-        } else {
-            Err(unknown_deployment())
-        }
-    }
-
-    fn require_opening_profile(&self, expected: &[u8; 32]) -> Result<()> {
-        if self.peer.as_ref().and_then(|peer| peer.workload_profile())
-            .is_some_and(|profile| &profile.identity == expected)
-        {
-            Ok(())
-        } else {
-            Err(classic_opening::denied())
-        }
     }
 
     async fn transfer(
@@ -900,7 +865,7 @@ impl MultiRuntime {
             .remove(name)
             .ok_or_else(unknown_deployment)?;
         let selected = match &selected.status {
-            Status::Reserved | Status::TransferPending(_) | Status::ClassicCandidate { .. } => {
+            Status::Reserved | Status::TransferPending(_) => {
                 return Err(Anomaly::new(
                     AnomalyCategory::Busy,
                     "rtdb/deployment-provisioning",
@@ -1018,10 +983,6 @@ impl MultiRuntime {
         }
         tokio::select! {
             result = self.drive_databases(node, stop) => result,
-            result = async { self.classic_ingress.as_ref().expect("Classic ingress enabled").serve(self, stop).await },
-                if self.classic_ingress.is_some() => result,
-            result = async { self.classic_opening_ingress.as_ref().expect("Classic opening ingress enabled").serve(self, stop).await },
-                if self.classic_opening_ingress.is_some() => result,
             result = async { self.native_dependent_ingress.as_ref().expect("Native dependent custody ingress enabled").serve(self, node, stop).await },
                 if self.native_dependent_ingress.is_some() => result,
             result = self.drive_managed_transfers(stop),
@@ -1287,17 +1248,7 @@ impl MultiRuntime {
         let local_lifecycle = self.backends.activation.is_none();
         match &entry.status {
             Status::Reserved if !writer => return Ok(()),
-            Status::ClassicCandidate { .. } | Status::TransferPending(_) if !local_lifecycle => return Ok(()),
-            Status::ClassicCandidate { opening: Some(record), .. } => {
-                if let classic_opening::Phase::Opened { profile, workload_fence } = &record.phase
-                    && self.require_opening_profile(profile).is_ok()
-                {
-                    self.ensure_driver_for(name, entry.database, Some(workload_fence)).await?;
-                    self.attach(node, name).await?;
-                }
-                return Ok(());
-            }
-            Status::ClassicCandidate { .. } => return Ok(()),
+            Status::TransferPending(_) if !local_lifecycle => return Ok(()),
             Status::TransferPending(pending) if matches!(pending.export, TransferExport::Managed { .. }) => return Ok(()),
             Status::TransferPending(pending) => {
                 if writer {
@@ -1380,12 +1331,6 @@ impl MultiRuntime {
     }
 
     async fn ensure_driver(&self, name: &str, id: Uuid) -> Result<Arc<MultiServing>> {
-        self.ensure_driver_for(name, id, None).await
-    }
-
-    async fn ensure_driver_for(&self, name: &str, id: Uuid,
-        fence: Option<&rtdb_tx::transact::workload::Fence>,
-    ) -> Result<Arc<MultiServing>> {
         if let Some(driver) = self
             .databases
             .read()
@@ -1393,7 +1338,6 @@ impl MultiRuntime {
             .get(name)
         {
             check_incarnation(driver, id)?;
-            if driver.classic_workload_fence() != fence { return Err(catalog::conflict()); }
             return Ok(Arc::clone(driver));
         }
         let mut database = open_database_for_name(&self.backends, &self.kms, id, DatabaseOpen::Required, Some(name)).await?;
@@ -1406,19 +1350,9 @@ impl MultiRuntime {
             .entry(name.to_owned())
             .or_insert_with(|| {
                 inserted = true;
-                if let Some(fence) = fence {
-                    let driver = MultiServing::new(database, Arc::clone(&self.memory))
-                        .with_classic_workload_fence(fence.clone());
-                    Arc::new(match &self.peer {
-                        Some(peer) => driver.with_write_route(peer.database(name)),
-                        None => driver,
-                    })
-                } else {
-                    serving_driver(database, name, &self.memory, self.peer.as_ref())
-                }
+                serving_driver(database, name, &self.memory, self.peer.as_ref())
             });
         check_incarnation(driver, id)?;
-        if driver.classic_workload_fence() != fence { return Err(catalog::conflict()); }
         let driver = Arc::clone(driver);
         drop(databases);
         if inserted {

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use rtdb_directory::{Cas, Directory, LogkeeperDecommission, MemberId, MemberRecord, MemberRole, MemberState, now_ms};
+use rtdb_directory::{Cas, Directory, MemberId, MemberRecord, MemberRole, MemberState, now_ms};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -52,69 +52,6 @@ impl MemberLease {
         Ok(Arc::new(Self { directory, record: Mutex::new(record), options, lost: CancellationToken::new() }))
     }
 
-    // This caller retains the exclusive journal lock while reclaiming the
-    // directory entry and serving. Only the original journal can recover it.
-    pub(crate) async fn reclaim_logkeeper(
-        directory: Arc<dyn Directory>,
-        registration: Registration,
-        id: MemberId,
-        stable_address: bool,
-        options: LeaseOptions,
-    ) -> Result<Arc<Self>> {
-        let mut candidate = registration.record(id);
-        let conflict = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/logkeeper-identity",
-            "The durable logkeeper identity or address is already installed for another journal");
-        let address_in_use = |record: &MemberRecord, other: &MemberRecord| {
-            other.role == MemberRole::Logkeeper && other.id != record.id && other.address == record.address
-        };
-        if stable_address && directory.members().await?.iter().any(|other| address_in_use(&candidate, other)) {
-            return Err(conflict());
-        }
-        candidate.state = MemberState::Joining;
-        let mut draining = false;
-        let mut record = tokio::time::timeout(options.lease + options.heartbeat, async {
-            loop {
-                let previous = directory.member(&candidate.id).await?;
-                let now = now_ms();
-                candidate.lease_expires_at_ms = now + options.lease.as_millis() as i64;
-                let Some(previous) = previous else { return directory.register_member(candidate.clone()).await; };
-                if previous.role != MemberRole::Logkeeper || (stable_address && previous.address != candidate.address) {
-                    return Err(conflict());
-                }
-                if matches!(previous.decommission, Some(LogkeeperDecommission::Decommissioned { .. })) {
-                    return Err(Anomaly::incorrect("rtdb.multi/logkeeper-decommissioned",
-                        format!("Logkeeper {} was decommissioned and cannot rejoin the cell", previous.id)));
-                }
-                if !previous.is_live(now) {
-                    draining = previous.state == MemberState::Draining;
-                    candidate.follow(&previous);
-                    if let Cas::Applied(record) = directory.replace_member(candidate.clone(), previous.version).await? {
-                        return Ok(record);
-                    }
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                } else {
-                    // Sleep directly until the previous lease expires instead of polling every 100 ms.
-                    let remaining_ms = previous.lease_expires_at_ms.saturating_sub(now).max(1) as u64;
-                    tokio::time::sleep(Duration::from_millis(remaining_ms)).await;
-                }
-            }
-        }).await.map_err(|_| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/logkeeper-lease",
-            "The logkeeper's previous membership has not expired"))??;
-        if stable_address && directory.members().await?.iter().any(|other| address_in_use(&record, other)) {
-            return Err(conflict());
-        }
-        let version = record.version;
-        let reclaimed = record.clone();
-        // An operator's drain of the journal outlives the process that serves it.
-        record.state = if draining { MemberState::Draining } else { MemberState::Eligible };
-        record.follow(&reclaimed);
-        record.lease_expires_at_ms = now_ms() + options.lease.as_millis() as i64;
-        let Cas::Applied(record) = directory.replace_member(record, version).await? else {
-            return Err(conflict());
-        };
-        Ok(Arc::new(Self { directory, record: Mutex::new(record), options, lost: CancellationToken::new() }))
-    }
-
     pub fn id(&self) -> MemberId { self.record.lock().id.clone() }
     pub fn record(&self) -> MemberRecord { self.record.lock().clone() }
 
@@ -147,17 +84,6 @@ impl MemberLease {
         next.lease_expires_at_ms = now_ms() + self.options.lease.as_millis() as i64;
         match self.directory.replace_member(next, current.version).await? {
             Cas::Applied(stored) => { *self.record.lock() = stored; Ok(true) }
-            Cas::Conflict(Some(stored)) if current.role == MemberRole::Logkeeper && stored.state == MemberState::Draining
-                && stored.address == current.address && stored.lease_expires_at_ms == current.lease_expires_at_ms =>
-            {
-                let mut next = stored.clone();
-                next.lease_expires_at_ms = now_ms() + self.options.lease.as_millis() as i64;
-                match self.directory.replace_member(next, stored.version).await? {
-                    Cas::Applied(stored) => { *self.record.lock() = stored; Ok(true) }
-                    Cas::Conflict(_) => Ok(false),
-                }
-            }
-            Cas::Conflict(_) if current.role == MemberRole::Logkeeper => Ok(false),
             Cas::Conflict(Some(stored)) if stored.state == MemberState::Dead || stored.state == MemberState::Retired => Ok(false),
             Cas::Conflict(Some(stored)) => {
                 // The controller moved this member's state (draining, say); keep its state and renew on top of it.
@@ -182,17 +108,12 @@ impl MemberLease {
         let mut current = self.record();
         for _ in 0..8 {
             let mut next = current.clone();
-            if current.role == MemberRole::Logkeeper && current.state == MemberState::Draining {
-                next.lease_expires_at_ms = now_ms();
-            } else {
-                next.state = MemberState::Retired;
-            }
+            next.state = MemberState::Retired;
             next.follow(&current);
             match self.directory.replace_member(next, current.version).await? {
                 Cas::Applied(stored) => { *self.record.lock() = stored; return Ok(()); }
                 // A drain moved a node's record after this lease last read it.
-                Cas::Conflict(Some(stored)) if stored.role != MemberRole::Logkeeper
-                    && !matches!(stored.state, MemberState::Dead | MemberState::Retired) => current = stored,
+                Cas::Conflict(Some(stored)) if !matches!(stored.state, MemberState::Dead | MemberState::Retired) => current = stored,
                 Cas::Conflict(_) => return Ok(()),
             }
         }

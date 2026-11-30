@@ -14,22 +14,10 @@ use crate::{config::NodeConfiguration, health::{HealthConfig, HealthDriver, Heal
 /// What a node placed by an outside authority needs beyond its configuration.
 pub struct PlacedOptions {
     pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
-    /// Log factories for the placed databases' logs, by protobuf type name.
-    pub log_factories: Vec<(String, Arc<dyn rtdb_node::LogFactory>)>,
-    /// Storage factories for the placed databases' object stores, by protobuf type name.
-    pub storage_factories: Vec<(String, Arc<dyn rtdb_node::RemoteStorageFactory>)>,
-    /// Asked before every query whether the node may still serve its database.
     pub read_fence: Option<Arc<dyn rtdb_node::ReadFence>>,
-    /// Splits the placed databases' large scans into fragments read by the nodes they belong to.
-    pub scan_fragmenter: Option<Arc<dyn rtdb_query::ScanFragmenter>>,
-    /// Publishes compactions this node's read-only databases produce through their writers elsewhere.
-    pub compaction_relay: Option<Arc<dyn rtdb_node::CompactionRelay>>,
-    /// How long a placed holder waits on an empty replica read before claiming.
-    pub claim_wait: Duration,
     /// Accepts capabilities minted by the cell's gateways in place of a password.
     pub capabilities: Option<Arc<dyn rtdb_pgwire::CapabilityVerifier>>,
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
-    pub classic_flight_exclusion: Option<Arc<dyn rtdb_flight_sql::ClassicFlightExclusion>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -135,12 +123,6 @@ impl ServerDriver {
         Self::open_installed_with_clock(config, limit, resources, tls.map(Arc::new), clock).await
     }
 
-    /// Opens a node whose databases an outside placement authority attaches and detaches, with no primary database.
-    /// Its holders claim as soon as they reach the tip and append nothing while idle.
-    pub async fn open_placed(config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions) -> Result<(ServerHandle, Self)> {
-        Self::open_mode(config, allocation_limit_bytes, memory, false, None, Some(placed), Backend::Configured(None, None), None).await
-    }
-
     /// Opens the placed application engine, optionally with its direct, private timed Store writer listener.
     #[cfg(feature = "multi")]
     pub async fn open_placed_application(
@@ -163,7 +145,7 @@ impl ServerDriver {
         config: NodeConfiguration, allocation_limit_bytes: usize, memory: Arc<MemoryBudget>, placed: PlacedOptions,
         tls: Option<Tls>, clock: Option<Arc<rtdb_node::CertifiedDecisionClock>>,
     ) -> Result<(ServerHandle, Self)> {
-        if config.journal.is_none() || !placed.log_factories.is_empty() || !placed.storage_factories.is_empty() {
+        if config.journal.is_none() {
             return Err(Anomaly::incorrect("rtdb.server/placed-application", "A placed application node requires a bound journal and its native storage"));
         }
         Self::open_mode(
@@ -289,13 +271,8 @@ impl ServerDriver {
             return Err(Anomaly::incorrect("rtdb.auth/managed-workload-oidc-config", "Managed workload OIDC requires a native Multi runtime"));
         }
         let mut options = config.node_options(allocation_limit_bytes)?;
-        if let Some(placed) = &placed {
+        if placed.is_some() {
             options.membership = rtdb_node::Membership::Placed;
-            options.replication.claim_wait = Some(placed.claim_wait);
-            options.replication.idle_heartbeat = false;
-            options.replication.hosted_deferred_checkpoints = config.multi_checkpoints.deferred == Some(true);
-            // A placed deployment's tail lives on its logkeepers, which keep tails short: no record waits longer than this for its block.
-            options.replication.flush_timeout = options.replication.flush_timeout.min(Duration::from_secs(15 * 60));
         }
         if memory.limit_bytes() != options.execution_memory_bytes { return Err(Anomaly::incorrect("rtdb.server/invalid-memory-budget", "Supplied execution budget differs from the configured allocation split")); }
         if compactor_only { options.replication.may_lead = false; }
@@ -326,23 +303,16 @@ impl ServerDriver {
                 (*resources, rtdb_node::ExternalSources::new(), Vec::new(), None, None, tls)
             }
         };
-        let mut resources = match transaction_clock {
+        let resources = match transaction_clock {
             Some(clock) => resources.with_log_clock(clock),
             None => resources,
         };
-        let compaction_relay = placed.as_ref().and_then(|placed| placed.compaction_relay.clone());
         let decision_clock = certified_clock.map(|clock| clock as Arc<dyn rtdb_tx::DecisionClock>)
             .or_else(|| placed.as_ref().and_then(|placed| placed.decision_clock.clone()));
         let read_fence = placed.as_ref().and_then(|placed| placed.read_fence.clone());
-        let scan_fragmenter = placed.as_ref().and_then(|placed| placed.scan_fragmenter.clone());
         let capabilities = placed.as_ref().and_then(|placed| placed.capabilities.clone());
         let flight_peer = placed.as_ref().and_then(|placed| placed.flight_peer.clone());
-        let classic_flight_exclusion = placed.as_ref().and_then(|placed| placed.classic_flight_exclusion.clone());
         let gateway_session_state = placed.is_some();
-        if let Some(placed) = placed {
-            for (protobuf_type, factory) in placed.log_factories { resources = resources.register_log(protobuf_type, factory)?; }
-            for (protobuf_type, factory) in placed.storage_factories { resources = resources.register_storage(protobuf_type, factory)?; }
-        }
         let resources = match override_resources {
             Some(install) => install(resources),
             None => Arc::new(resources) as Arc<dyn ResourceFactory>,
@@ -350,7 +320,7 @@ impl ServerDriver {
         if resources.journal_native_sql() && let rtdb_node::Membership::Fixed(initial) = &mut options.membership {
             options.membership = rtdb_node::Membership::Managed(std::mem::take(initial));
         }
-        let mut services = NodeServices { resources, external_sources, execution_observer: Some(metrics.clone()), tracer, compaction_relay, read_fence, scan_fragmenter, decision_clock,
+        let mut services = NodeServices { resources, external_sources, execution_observer: Some(metrics.clone()), tracer, read_fence, decision_clock,
             ..NodeServices::local_with_search_format(authority, metrics.clone(), auth.clone(), metrics.clone(), config.search.write_format) };
         if !config.search.enabled { services.scan_accelerators.clear(); }
         let (node, driver) = Node::open_with_memory(options, services, memory).await?;
@@ -419,7 +389,7 @@ impl ServerDriver {
             let ordinary = rtdb_flight_sql::FlightConfig { address: address(&settings.host, settings.port).await?,
                 transaction_idle_timeout: settings.transaction_idle_timeout, prepared_statement_idle_timeout: settings.prepared_statement_idle_timeout,
                 session_idle_timeout: settings.session_idle_timeout, session_unclaimed_timeout: settings.session_unclaimed_timeout, playground: config.playground,
-                forwarded_peer: flight_peer, classic_flight_exclusion, store_only: settings.store_only, custody_providers,
+                forwarded_peer: flight_peer, store_only: settings.store_only, custody_providers,
                 #[cfg(feature = "multi")]
                 timed_store_writer: _timed_store_writer,
                 #[cfg(feature = "multi")]

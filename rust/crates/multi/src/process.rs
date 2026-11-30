@@ -1,4 +1,4 @@
-//! Assembling the cell's processes: a node (server, agent, lease, control listener) and a logkeeper (server and lease).
+//! Starts the cell's application nodes and maintenance reaper.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -6,21 +6,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_directory::{Directory, MemberId, MemberRole};
+use rtdb_directory::{Directory, MemberRole};
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle, config::NodeConfiguration};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::net::TcpListener;
 use tokio::task::JoinSet;
 use tokio_util::sync::{CancellationToken, DropGuard};
-use tokio_util::task::TaskTracker;
 
 use crate::agent::{AgentOptions, NodeAgent};
-use crate::deployment::LOGKEEPER_LOG_TYPE;
 use crate::lease::{LeaseOptions, MemberLease, Registration};
-use crate::logs::LogkeeperLogFactory;
 
-pub(crate) const MAXIMUM_LOG_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
-const PLACED_FLUSH_INTERVAL_LIMIT: Duration = Duration::from_secs(15 * 60);
 const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const NODE_DRAIN_TIMEOUT: Duration = Duration::from_secs(45);
 const NODE_RETIRE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -31,14 +26,11 @@ pub struct NodeSettings {
     pub control: SocketAddr,
     /// The address peers use when the listeners bind on all interfaces.
     pub advertise_host: Option<String>,
-    pub hosted_task: Option<rtdb_directory::HostedTask>,
     pub availability_zone: String,
     pub engine_version: Option<String>,
     pub agent: AgentOptions,
     pub lease: LeaseOptions,
     pub pool: rtdb_directory::MemberPool,
-    pub claim_wait: Duration,
-    pub classic_keys: Option<Arc<dyn crate::keys::KeyService>>,
     /// Where this node keeps its cache of the cell's objects.
     pub cache_dir: PathBuf,
     /// Whether this node's holders compact their own deployments; off when the cell has compaction workers.
@@ -51,14 +43,11 @@ pub struct NodeSettings {
 pub struct RunningNode {
     pub server: ServerHandle,
     pub agent: Arc<NodeAgent>,
-    pub fragmenter: Arc<crate::fragments::CellFragmenter>,
     pub lease: Arc<MemberLease>,
     pub control_address: SocketAddr,
     pub pgwire_address: SocketAddr,
     cancellation: CancellationToken,
     lease_cancellation: CancellationToken,
-    storage_regions: TaskTracker,
-    release_cancellation: CancellationToken,
     tasks: JoinSet<Result<()>>,
     // Dropping the JoinSet aborts the async tasks but cannot abort the receiver clock's blocking thread, which would then hold the caller's runtime shutdown forever.
     _stop_clock_on_drop: DropGuard,
@@ -67,105 +56,29 @@ pub struct RunningNode {
 pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSettings) -> Result<RunningNode> {
     let engine_version = settings.engine_version.take().unwrap_or_else(|| ENGINE_VERSION.into());
     crate::admin::validate_engine_version(&engine_version)?;
-    if settings.configuration.journal.is_some() && settings.agent.s3_write_role.is_some() {
-        return Err(Anomaly::incorrect("rtdb.multi/application-storage", "An application journal node requires direct access to its object namespace"));
-    }
-    let scoped_writes = match (&settings.agent.s3_write_role, &settings.agent.storage) {
-        (Some(role), crate::deployment::CellStorage::S3 { config }) => {
-            let issuer = Box::pin(rtdb_s3::ScopedS3Writes::new(&role.arn, config.region.as_deref(), role.sts_endpoint.as_deref(),
-                role.require_conditional_put)).await?;
-            Some(Arc::new(crate::store::ScopedCellWrites::new(issuer)))
-        }
-        (Some(_), _) => return Err(Anomaly::incorrect("rtdb.multi/scoped-storage", "A scoped S3 write role requires S3 cell storage")),
-        (None, _) => None,
-    };
-    let apple_sync = settings.configuration.apple_sync;
-    settings.agent.apple_sync = apple_sync;
-    let (application, storage_namespaces) = match (&settings.configuration.journal, &settings.classic_keys) {
-        (Some(binding), None) => {
-            let application = Arc::new(crate::application::CellApplication::connect(
-                binding, &settings.configuration, settings.agent.storage.clone(),
-            ).await?);
-            let storage_namespaces = application.storage_namespaces().await?;
-            (Some(application), storage_namespaces)
-        }
-        (None, Some(keys)) => {
-            let bucket = Box::pin(settings.agent.storage.bucket_with_sync(rtdb_storage::IoRegion::new(), apple_sync)).await?;
-            let storage_namespaces = if scoped_writes.is_some() {
-                let objects = crate::deployment::existing_storage_namespace(bucket.as_ref()).await?
-                    .ok_or_else(|| Anomaly::incorrect("rtdb.multi/storage-namespace-missing", "Initialize the cell object namespace before starting a scoped writer"))?;
-                rtdb_directory::StorageNamespaces { objects, keys: keys.namespace_id().await? }
-            } else {
-                crate::deployment::storage_namespaces(bucket.as_ref(), keys.as_ref()).await?
-            };
-            (None, storage_namespaces)
-        }
-        _ => return Err(Anomaly::incorrect("rtdb.multi/node-key-authority", "Configure an application journal or a Classic key service")),
-    };
+    let binding = settings.configuration.journal.as_ref().ok_or_else(|| {
+        Anomaly::incorrect("rtdb.multi/application-journal", "The cell node requires a bound application journal")
+    })?;
+    let application = Arc::new(crate::application::CellApplication::connect(
+        binding, &settings.configuration, settings.agent.storage.clone(),
+    ).await?);
+    let storage_namespaces = application.storage_namespaces().await?;
     if settings.configuration.disk_cache.is_none() {
         settings.configuration.disk_cache = Some(rtdb_server::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }
     if !settings.local_compaction && settings.pool != rtdb_directory::MemberPool::Compaction { settings.configuration.compactor.threads = 0; }
-    settings.agent.compaction_worker = settings.pool == rtdb_directory::MemberPool::Compaction;
-    settings.configuration.indexer.flush_duration = settings.configuration.indexer.flush_duration.min(PLACED_FLUSH_INTERVAL_LIMIT);
     let options = settings.configuration.node_options(settings.allocation_limit_bytes)?;
     let memory = MemoryBudget::new(options.execution_memory_bytes);
-    let writers: crate::logs::Writers = Default::default();
-    let storage_regions = TaskTracker::new();
-    let release_cancellation = CancellationToken::new();
     let fence = Arc::new(FenceSlot { agent: Default::default() });
-    let cache_bytes = settings.configuration.disk_cache.as_ref().and_then(|cache| cache.maximum_bytes).unwrap_or(u64::MAX);
-    let fragmenter = crate::fragments::CellFragmenter::new(Arc::clone(&directory), storage_namespaces.objects, &settings.agent.fragments, cache_bytes, settings.capabilities.clone());
     let receiver_clock = crate::receiver_clock::ReceiverClock::new(Arc::clone(&directory), storage_namespaces.objects);
     let decision_clock: Arc<dyn rtdb_node::DecisionClock> = receiver_clock.clone();
     let publish_clock = settings.pool == rtdb_directory::MemberPool::General;
-    let mut placed = PlacedOptions {
+    let placed = PlacedOptions {
         decision_clock: Some(decision_clock),
-        log_factories: Vec::new(),
-        storage_factories: Vec::new(),
-        claim_wait: settings.claim_wait,
         capabilities: settings.capabilities.clone().map(|secret| secret as Arc<dyn rtdb_pgwire::CapabilityVerifier>),
         flight_peer: settings.capabilities.clone().map(|secret| secret as Arc<dyn rtdb_flight_sql::FlightPeerVerifier>),
-        classic_flight_exclusion: application.is_none().then(|| {
-            Arc::new(crate::classic_flight::ReceiverExclusion::new(Arc::clone(&directory))) as Arc<dyn rtdb_flight_sql::ClassicFlightExclusion>
-        }),
         read_fence: Some(fence.clone() as Arc<dyn rtdb_node::ReadFence>),
-        scan_fragmenter: application.is_none().then(|| fragmenter.clone() as Arc<dyn rtdb_query::ScanFragmenter>),
-        compaction_relay: match (application.is_none() && settings.pool == rtdb_directory::MemberPool::Compaction, &settings.capabilities) {
-            (true, Some(secret)) => Some(Arc::new(crate::relay::HolderRelay { directory: Arc::clone(&directory), secret: Arc::clone(secret) }) as Arc<dyn rtdb_node::CompactionRelay>),
-            (true, None) => return Err(Anomaly::incorrect("rtdb.multi/no-cell-secret", "A compaction worker publishes through holders, which needs the cell's secret")),
-            (false, _) => None,
-        },
     };
-    if let Some(keys) = &settings.classic_keys {
-        let local_witnesses = matches!(&settings.agent.storage, crate::deployment::CellStorage::Local { .. })
-            .then(|| crate::store::LocalWitnessPool::new(Arc::clone(keys), &storage_regions));
-        let holds = Arc::new(crate::recovery_holds::RecoveryHolds {
-            directory: Arc::clone(&directory),
-            keys: Arc::clone(keys),
-            broker: settings.agent.replay_broker.clone(),
-            custody: if local_witnesses.is_some() { rtdb_directory::ReplayCustody::Local }
-                else { rtdb_directory::ReplayCustody::Hosted { owner: settings.hosted_task.clone() } },
-            tasks: storage_regions.clone(),
-            stop: release_cancellation.child_token(),
-        });
-        let storage = Arc::new(crate::store::CellStoreFactory {
-            directory: Arc::clone(&directory),
-            keys: Arc::clone(keys),
-            storage_namespaces,
-            scoped_writes: scoped_writes.clone(),
-            hosted_task: settings.hosted_task,
-            storage_regions: storage_regions.clone(),
-            release_stop: release_cancellation.child_token(),
-            local_witnesses,
-            replay_broker: settings.agent.replay_broker.clone(),
-            apple_sync,
-        });
-        placed.log_factories.push((LOGKEEPER_LOG_TYPE.into(), LogkeeperLogFactory::new(
-            MAXIMUM_LOG_MESSAGE_BYTES, Arc::clone(&writers), holds,
-        )));
-        placed.storage_factories.push((crate::store::CELL_STORAGE_TYPE.into(), storage));
-    }
     let relay_limit = settings.configuration.server.as_ref()
         .filter(|_| settings.capabilities.is_some() && !settings.configuration.auth.uses_remote_address())
         .map(|server| server.connections);
@@ -177,11 +90,9 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
         flight.host = address.to_string();
     }
     let private_store = settings.configuration.flight_sql.as_ref().is_some_and(|flight| flight.kernel_timed_store_principal.is_some());
-    let (server, driver) = if application.is_some() {
-        Box::pin(ServerDriver::open_placed_application(settings.configuration, settings.allocation_limit_bytes, memory, placed)).await?
-    } else {
-        Box::pin(ServerDriver::open_placed(settings.configuration, settings.allocation_limit_bytes, memory, placed)).await?
-    };
+    let (server, driver) = Box::pin(ServerDriver::open_placed_application(
+        settings.configuration, settings.allocation_limit_bytes, memory, placed,
+    )).await?;
     let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-pgwire", "A cell node needs a pgwire listener"))?;
     let pgwire_address = pgwire.address();
     let control = TcpListener::bind(settings.control).await.map_err(io)?;
@@ -193,9 +104,10 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     let lease = MemberLease::register(Arc::clone(&directory), Registration {
         role: MemberRole::Node, address: pgwire_endpoint.clone(), control_address: Some(control_endpoint), availability_zone: settings.availability_zone, pool: settings.pool, engine_version, storage_namespaces: Some(storage_namespaces),
     }, settings.lease).await?;
-    if let Some(writes) = scoped_writes { writes.set_member(lease.id()); }
-    fragmenter.set_member(lease.id());
-    let agent = NodeAgent::new(directory, settings.classic_keys, server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint, settings.agent, storage_namespaces, writers, settings.capabilities.clone(), application);
+    let agent = NodeAgent::new(
+        directory, server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint,
+        settings.agent, storage_namespaces, settings.capabilities.clone(), application,
+    );
     let _ = fence.agent.set(Arc::downgrade(&agent));
     let cancellation = CancellationToken::new();
     let lease_cancellation = CancellationToken::new();
@@ -216,7 +128,7 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
         cancellation.clone(), pgwire_address, relay_limit, pgwire.watch_status(),
     ));
     let _stop_clock_on_drop = lease_cancellation.clone().drop_guard();
-    Ok(RunningNode { server, agent, fragmenter, lease, control_address, pgwire_address, cancellation, lease_cancellation, storage_regions, release_cancellation, tasks, _stop_clock_on_drop })
+    Ok(RunningNode { server, agent, lease, control_address, pgwire_address, cancellation, lease_cancellation, tasks, _stop_clock_on_drop })
 }
 
 /// Polls parked native application deployments and commissions checkpoint maintenance through their node agents.
@@ -282,18 +194,6 @@ impl RunningNode {
             }
         }
         self.agent.close_application_residences().await;
-        self.agent.drop_subscriptions();
-        self.storage_regions.close();
-        if tokio::time::timeout(Duration::from_secs(10), self.storage_regions.wait()).await.is_err() {
-            self.release_cancellation.cancel();
-            let _ = tokio::time::timeout(Duration::from_secs(1), self.storage_regions.wait()).await;
-            failure.get_or_insert_with(|| Anomaly::new(
-                AnomalyCategory::Unavailable,
-                "rtdb.multi/storage-release-pending",
-                "The directory has not confirmed all serving storage region releases",
-            ));
-        }
-        self.release_cancellation.cancel();
         failure.map_or(Ok(()), Err)
     }
 }
@@ -326,79 +226,6 @@ fn stopped_agent() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, "The placement agent is unavailable")
 }
 
-pub struct LogkeeperSettings {
-    pub listen: SocketAddr,
-    /// Stable DNS name of the disk, so ensembles can still reach it after a process restart.
-    pub advertise_host: Option<String>,
-    pub data_dir: PathBuf,
-    pub fsync: bool,
-    pub cache_bytes: usize,
-    pub availability_zone: String,
-    pub lease: LeaseOptions,
-}
-
-pub struct RunningLogkeeper {
-    pub address: SocketAddr,
-    pub lease: Arc<MemberLease>,
-    cancellation: CancellationToken,
-    tasks: JoinSet<Result<()>>,
-}
-
-pub async fn start_logkeeper(directory: Arc<dyn Directory>, settings: LogkeeperSettings) -> Result<RunningLogkeeper> {
-    start_logkeeper_with_sync(directory, settings, rtdb_storage::AppleSync::Full).await
-}
-
-pub async fn start_logkeeper_with_sync(
-    directory: Arc<dyn Directory>,
-    settings: LogkeeperSettings,
-    apple_sync: rtdb_storage::AppleSync,
-) -> Result<RunningLogkeeper> {
-    let listener = TcpListener::bind(settings.listen).await.map_err(io)?;
-    let address = listener.local_addr().map_err(io)?;
-    let endpoint = advertised(address, settings.advertise_host.as_deref())?;
-    let (journal, identity) = rtdb_logkeeper::PreparedJournal::open_for_member(
-        rtdb_logkeeper::ServerOptions::new(settings.data_dir, settings.fsync, settings.cache_bytes)
-            .with_apple_sync(apple_sync),
-    ).await?;
-    if !uuid::Uuid::parse_str(&identity).is_ok_and(|id| !id.is_nil() && id.to_string() == identity) {
-        return Err(Anomaly::incorrect("rtdb.multi/logkeeper-identity", "The retained journal member ID is invalid"));
-    }
-    let lease = MemberLease::reclaim_logkeeper(directory, Registration {
-        role: MemberRole::Logkeeper, address: endpoint, control_address: None,
-        availability_zone: settings.availability_zone, engine_version: ENGINE_VERSION.into(), pool: Default::default(), storage_namespaces: None,
-    }, MemberId(identity), settings.advertise_host.is_some(), settings.lease).await?;
-    let cancellation = CancellationToken::new();
-    let mut tasks = JoinSet::new();
-    tasks.spawn(journal.serve(listener, cancellation.clone()));
-    { let lease = Arc::clone(&lease); let cancellation = cancellation.clone(); tasks.spawn(async move { lease.run(cancellation).await; Ok(()) }); }
-    Ok(RunningLogkeeper { address, lease, cancellation, tasks })
-}
-
-impl RunningLogkeeper {
-    pub async fn run_until(mut self, shutdown: CancellationToken) -> Result<()> {
-        let failure = tokio::select! {
-            _ = shutdown.cancelled() => None,
-            exited = self.tasks.join_next() => Some(match exited {
-                Some(Ok(Err(error))) => error,
-                Some(Err(error)) => Anomaly::fault("rtdb.multi/logkeeper-task", error.to_string()),
-                Some(Ok(Ok(()))) | None => Anomaly::fault("rtdb.multi/logkeeper-stopped", "Logkeeper terminated before shutdown"),
-            }),
-        };
-        let stopped = self.stop().await;
-        failure.map_or(stopped, Err)
-    }
-
-    pub async fn stop(mut self) -> Result<()> {
-        self.cancellation.cancel();
-        let mut failure = None;
-        while let Some(result) = self.tasks.join_next().await {
-            if let Ok(Err(error)) = result { failure.get_or_insert(error); }
-        }
-        let retired = self.lease.retire().await;
-        failure.map_or(retired, Err)
-    }
-}
-
 fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
     let invalid = || Anomaly::incorrect("rtdb.multi/advertise", "A wildcard listener needs a routable advertised IP or DNS name");
     match host {
@@ -425,7 +252,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn a_classic_node_requires_a_key_service_before_registering() {
+    async fn a_cell_node_requires_an_application_journal_before_registering() {
         let directory = rtdb_directory::MemoryDirectory::new();
         let data = tempfile::tempdir().unwrap();
         let storage = crate::deployment::CellStorage::parse(data.path().to_str().unwrap()).unwrap();
@@ -434,76 +261,18 @@ mod tests {
             allocation_limit_bytes: 1 << 30,
             control: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
-            hosted_task: None,
             availability_zone: "local".into(),
             engine_version: None,
             agent: AgentOptions::new(storage),
             lease: LeaseOptions::default(),
             pool: rtdb_directory::MemberPool::General,
-            claim_wait: Duration::from_millis(2),
-            classic_keys: None,
             cache_dir: data.path().join("cache"),
             local_compaction: true,
             capabilities: None,
         };
         let result = start_node(directory.clone(), settings).await;
-        assert_eq!(result.err().unwrap().code, "rtdb.multi/node-key-authority");
+        assert_eq!(result.err().unwrap().code, "rtdb.multi/application-journal");
         assert!(directory.members().await.unwrap().is_empty());
-    }
-
-    #[tokio::test]
-    async fn a_locked_journal_is_never_advertised_as_a_second_logkeeper() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let data = tempfile::tempdir().unwrap();
-        let settings = || LogkeeperSettings {
-            listen: "127.0.0.1:0".parse().unwrap(),
-            advertise_host: None,
-            data_dir: data.path().to_owned(),
-            fsync: true,
-            cache_bytes: 1 << 20,
-            availability_zone: "local".into(),
-            lease: LeaseOptions::default(),
-        };
-        let original = start_logkeeper(directory.clone(), settings()).await.unwrap();
-        let id = original.lease.id();
-        let installed = crate::admin::install_deployment(directory.as_ref(), uuid::Uuid::new_v4(), "test", "local", 1).await.unwrap();
-        assert_eq!(installed.ensemble, vec![id.clone()]);
-        assert!(start_logkeeper(directory.clone(), settings()).await.is_err());
-        assert_eq!(directory.members().await.unwrap().len(), 1);
-        original.stop().await.unwrap();
-        let replacement = start_logkeeper(directory.clone(), settings()).await.unwrap();
-        assert_eq!(replacement.lease.id(), id);
-        let record = directory.member(&id).await.unwrap().unwrap();
-        assert!(record.is_live(rtdb_directory::now_ms()));
-        assert_eq!(record.address, replacement.address.to_string());
-        assert_eq!(directory.members().await.unwrap().len(), 1);
-        replacement.stop().await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_different_journal_cannot_take_an_existing_logkeeper_address() {
-        let directory = rtdb_directory::MemoryDirectory::new();
-        let data = tempfile::tempdir().unwrap();
-        let empty = tempfile::tempdir().unwrap();
-        let settings = |path: &std::path::Path, listen| LogkeeperSettings {
-            listen,
-            advertise_host: Some("keeper.test.internal".into()),
-            data_dir: path.to_owned(),
-            fsync: true,
-            cache_bytes: 1 << 20,
-            availability_zone: "test".into(),
-            lease: LeaseOptions::default(),
-        };
-        let running = start_logkeeper(directory.clone(), settings(data.path(), "127.0.0.1:0".parse().unwrap())).await.unwrap();
-        let listen = running.address;
-        let id = running.lease.id();
-        running.stop().await.unwrap();
-
-        assert!(start_logkeeper(directory.clone(), settings(empty.path(), listen)).await.is_err());
-        assert_eq!(directory.members().await.unwrap().len(), 1);
-        let restarted = start_logkeeper(directory.clone(), settings(data.path(), listen)).await.unwrap();
-        assert_eq!(restarted.lease.id(), id);
-        restarted.stop().await.unwrap();
     }
 
     #[test]

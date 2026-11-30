@@ -127,10 +127,7 @@ async fn tls_round_trip(placed: bool) {
         database.create().await.unwrap();
         let driver = Arc::new(MultiServing::new(database, memory.clone()));
         let options = crate::PlacedOptions {
-            decision_clock: None, log_factories: Vec::new(), storage_factories: Vec::new(),
-            claim_wait: Duration::from_millis(2), capabilities: None, flight_peer: None,
-            classic_flight_exclusion: None,
-            read_fence: None, scan_fragmenter: None, compaction_relay: None,
+            decision_clock: None, capabilities: None, flight_peer: None, read_fence: None,
         };
         let (handle, server) = crate::ServerDriver::open_placed_application_with_clock(
             config, limit, memory, options, Some(Arc::new(tls)), Some(clock),

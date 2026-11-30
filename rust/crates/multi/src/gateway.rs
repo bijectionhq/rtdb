@@ -27,7 +27,6 @@ use crate::member_roster::{MemberRoster, Members};
 const SSL_REQUEST: i32 = 80877103;
 const WRITER_DIAL_TIMEOUT: Duration = Duration::from_secs(1);
 const WRITER_STAGGER: Duration = Duration::from_millis(100);
-const READER_STAGGER: Duration = Duration::from_secs(1);
 const WRITER_CONTROL_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_PENDING_CANDIDATES: usize = 4;
 const GSSENC_REQUEST: i32 = 80877104;
@@ -50,7 +49,6 @@ pub(crate) fn database_selector(selector: &str) -> Result<(&str, Option<Uuid>)> 
 pub struct GatewayOptions {
     /// The cell map and this gateway's cell, so a connection for a deployment living elsewhere is forwarded there.
     pub cells: Option<(Arc<dyn crate::cells::CellMap>, String)>,
-    pub application_only: bool,
     pub control_timeout: Duration,
     /// When set, every frontend must negotiate TLS before startup.
     pub tls: Option<Arc<rustls::ServerConfig>>,
@@ -69,7 +67,7 @@ pub struct GatewayOptions {
 impl Default for GatewayOptions {
     fn default() -> Self {
         Self {
-            cells: None, application_only: false, tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
+            cells: None, tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
             control_timeout: Duration::from_secs(35), touch_interval: Duration::from_secs(10),
             maximum_connections: 4096, maximum_connections_per_deployment: 256,
             maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities: None,
@@ -119,7 +117,6 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
     let deployments = Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment));
     let heartbeats = Arc::new(Heartbeats::default());
     let roster = Arc::new(MemberRoster::default());
-    let mut connection_index = 0usize;
     let tasks = TaskTracker::new();
     let sessions = CancellationToken::new();
     let _cancel_sessions = sessions.clone().drop_guard();
@@ -138,13 +135,11 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
         let heartbeats = Arc::clone(&heartbeats);
         let roster = Arc::clone(&roster);
         let cancellation = sessions.child_token();
-        let index = connection_index;
-        connection_index = connection_index.wrapping_add(1);
         tasks.spawn(async move {
             let _permit = permit;
             tokio::select! {
                 _ = cancellation.cancelled() => {}
-                _ = connection(client, directory, options, cancellation.clone(), heartbeats, roster, deployments, frame_memory, index) => {}
+                _ = connection(client, directory, options, cancellation.clone(), heartbeats, roster, deployments, frame_memory) => {}
             }
         });
     }
@@ -163,16 +158,15 @@ const RELAY_ANSWER_DEADLINE_PARAMETER: &str = "rtdb.relay_answer_deadline";
 struct Startup { bytes: Vec<u8>, parameters: BTreeMap<String, String> }
 
 impl Startup {
-    /// Whether the client asked to read the deployment as of its checkpoint (`rtdb.read=snapshot`, as a parameter or in `options`), which any node may serve from object storage.
+    /// Whether startup requests a read-only snapshot.
     fn snapshot(&self) -> bool {
         self.parameters.get(SNAPSHOT_PARAMETER).is_some_and(|value| value == "snapshot")
             || self.parameters.get("options").is_some_and(|options| options.split_whitespace().any(|option| option.trim_start_matches("-c").split_once('=')
                 .is_some_and(|(key, value)| matches!(key.trim(), SNAPSHOT_PARAMETER | "rtdb_read") && value == "snapshot")))
     }
 
-    /// Whether the client asked for a read-only session, which a log-fed replica may serve.
+    /// Whether startup requests a read-only session.
     fn read_only(&self) -> bool {
-        if self.snapshot() { return true; }
         let on = |value: &str| matches!(value.trim().to_ascii_lowercase().as_str(), "on" | "true" | "1" | "yes");
         self.parameters.get("default_transaction_read_only").is_some_and(|value| on(value))
             || self.parameters.get("target_session_attrs").is_some_and(|value| matches!(value.as_str(), "read-only" | "prefer-standby" | "standby"))
@@ -187,7 +181,7 @@ type Client = Box<dyn Transport>;
 
 async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: GatewayOptions, cancellation: CancellationToken,
                     heartbeats: Arc<Heartbeats>, roster: Arc<MemberRoster>, deployments: Arc<DeploymentConnections>,
-                    frame_memory: Arc<MemoryBudget>, connection_index: usize) -> Result<()> {
+                    frame_memory: Arc<MemoryBudget>) -> Result<()> {
     let startup_deadline = tokio::time::Instant::now() + options.startup_timeout;
     let startup = tokio::time::timeout_at(startup_deadline, read_startup(Box::new(rtdb_storage::sealing::DeliveryIo::new(client)), options.tls.clone()));
     let Some(result) = cancellation.run_until_cancelled(startup).await else { return Ok(()); };
@@ -232,19 +226,21 @@ async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: G
     }
     startup.parameters.insert(rtdb_pgwire::GATEWAY_AWAIT_TOKEN_PARAMETER.into(), "on".into());
     startup.parameters.insert(rtdb_pgwire::GATEWAY_SETTINGS_PARAMETER.into(), "on".into());
-    let snapshot = startup.snapshot();
+    if startup.snapshot() {
+        return refuse(&mut client, "0A000", "Checkpoint snapshot routing is unavailable for signed applications").await;
+    }
     let read_only = startup.read_only();
     startup.parameters.remove(rtdb_pgwire::GATEWAY_REPLICA_READ_PARAMETER);
-    if read_only && !snapshot {
+    if read_only {
         startup.parameters.insert(rtdb_pgwire::GATEWAY_REPLICA_READ_PARAMETER.into(), "on".into());
     }
     startup.bytes = encode_startup(&startup.parameters);
     let mut router = GatewayRouter {
         directory: Arc::clone(&directory), name,
         deployment: expected.map(|id| id.hyphenated().to_string()),
-        read_only, snapshot, options: options.clone(), heartbeats, roster, connection_index,
+        options: options.clone(), heartbeats, roster,
     };
-    let route_initial = tokio::time::timeout_at(startup_deadline, router.route_with_record(false)).await;
+    let route_initial = tokio::time::timeout_at(startup_deadline, router.route_with_record()).await;
     let (server, control, epoch, deployment) = match route_initial {
         Ok(Ok(route)) => route,
         Err(_) => return refuse(&mut client, "57P03", "Timed out routing startup to the deployment's holder").await,
@@ -276,12 +272,9 @@ struct GatewayRouter {
     directory: Arc<dyn Directory>,
     name: String,
     deployment: Option<String>,
-    read_only: bool,
-    snapshot: bool,
     options: GatewayOptions,
     heartbeats: Arc<Heartbeats>,
     roster: Arc<MemberRoster>,
-    connection_index: usize,
 }
 
 type HeartbeatTarget = (String, String);
@@ -296,13 +289,6 @@ struct Heartbeat {
 }
 
 impl Heartbeats {
-    fn sort_by_sessions(&self, deployment: &str, candidates: &mut [&MemberRecord]) {
-        let active = self.0.lock();
-        candidates.sort_by_cached_key(|candidate| candidate.control_address.as_ref()
-            .and_then(|address| active.get(&(deployment.to_owned(), address.clone())))
-            .map_or(0, Weak::strong_count));
-    }
-
     fn register(self: &Arc<Self>, deployment: &str, address: String, options: &GatewayOptions) -> Arc<Heartbeat> {
         let target = (deployment.to_owned(), address);
         let mut active = self.0.lock();
@@ -338,20 +324,15 @@ impl Drop for Heartbeat {
 }
 
 impl GatewayRouter {
-    async fn route_with_record(&self, prefer_holder: bool) -> Result<(TcpStream, Option<String>, u64, String)> {
-        control::retry_activation(self.options.control_timeout, || route(self, prefer_holder)).await
+    async fn route_with_record(&self) -> Result<(TcpStream, Option<String>, u64, String)> {
+        control::retry_activation(self.options.control_timeout, || route(self)).await
     }
 }
 
 #[async_trait::async_trait]
 impl crate::session::Router for GatewayRouter {
     async fn route(&self) -> Result<(TcpStream, Option<String>, u64)> {
-        let (stream, control, epoch, _) = self.route_with_record(false).await?;
-        Ok((stream, control, epoch))
-    }
-
-    async fn route_holder(&self) -> Result<(TcpStream, Option<String>, u64)> {
-        let (stream, control, epoch, _) = self.route_with_record(true).await?;
+        let (stream, control, epoch, _) = self.route_with_record().await?;
         Ok((stream, control, epoch))
     }
 
@@ -361,13 +342,13 @@ impl crate::session::Router for GatewayRouter {
 }
 
 /// The open connection to the deployment's holder, and that holder's control address.
-async fn route(router: &GatewayRouter, prefer_holder: bool) -> Result<(TcpStream, Option<String>, u64, String)> {
+async fn route(router: &GatewayRouter) -> Result<(TcpStream, Option<String>, u64, String)> {
     let directory = &router.directory;
     let name = router.name.as_str();
     let options = &router.options;
     let record = directory.deployment_by_name(name).await?
         .ok_or_else(|| Anomaly::incorrect("rtdb.multi/unknown-deployment", format!("No deployment is named {name}")))?;
-    if options.application_only && !record.ensemble.is_empty() {
+    if !record.ensemble.is_empty() {
         return Err(Anomaly::unsupported("rtdb.multi/classic-deployment", "The gateway requires a signed application deployment"));
     }
     if router.deployment.as_deref().is_some_and(|id| id != record.id.as_str()) {
@@ -378,38 +359,6 @@ async fn route(router: &GatewayRouter, prefer_holder: bool) -> Result<(TcpStream
         Lifecycle::Moving => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/moving", format!("{name} is moving to another cell; retry shortly"))),
         Lifecycle::Restoring => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/restoring", format!("{name}'s checkpoint is being restored; retry shortly"))),
         Lifecycle::Deleting | Lifecycle::Deleted => return Err(Anomaly::incorrect("rtdb.multi/deleted", format!("{name} has been deleted"))),
-    }
-    let try_snapshot = !prefer_holder && router.snapshot && record.checkpoint.is_some() && record.lifecycle == Lifecycle::Live;
-    let try_replica = !prefer_holder && router.read_only && record.read_width > 1 && record.lifecycle == Lifecycle::Live;
-    if try_snapshot || try_replica {
-        let members = router.roster.read(directory).await?;
-        if try_snapshot {
-            let request = Request::Snapshot { name: name.to_owned() };
-            if let Ok(route) = first_candidate(snapshot_readers(&record, &members), READER_STAGGER, |member| {
-                attach_reader(directory.as_ref(), &record, &member.id, request.clone(), options)
-            }).await {
-                return Ok(route);
-            }
-            if let Some(holder) = &record.holder
-                && let Ok(route) = attach_reader(directory.as_ref(), &record, holder, request, options).await
-            {
-                return Ok(route);
-            }
-        }
-        if try_replica {
-            let mut readers = crate::deployment::read_replicas(&record, &members, now_ms());
-            let count = readers.len();
-            if count > 1 {
-                readers.rotate_left(router.connection_index % count);
-                router.heartbeats.sort_by_sessions(name, &mut readers);
-            }
-            let request = Request::SubscribePgwire { name: name.to_owned(), fresh: record.linearizable_reads };
-            if let Ok(route) = first_candidate(readers, READER_STAGGER, |member| {
-                attach_reader(directory.as_ref(), &record, &member.id, request.clone(), options)
-            }).await {
-                return Ok(route);
-            }
-        }
     }
     if let Some(holder) = &record.holder
         && let Some(member) = directory.member(holder).await?
@@ -491,21 +440,6 @@ fn writer_changed() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, control::CLAIM_CONTENDED, "The deployment's writer placement changed during routing")
 }
 
-async fn attach_reader(directory: &dyn Directory, record: &DeploymentRecord, candidate: &MemberId, request: Request,
-                       options: &GatewayOptions) -> Result<(TcpStream, Option<String>, u64, String)> {
-    let snapshot = matches!(request, Request::Snapshot { .. });
-    let Some(member) = directory.member(candidate).await? else { return Err(no_route_node()) };
-    let now = now_ms();
-    let eligible = if snapshot { member.may_receive_placements(now) && member.pool == rtdb_directory::MemberPool::General }
-        else { record.may_place_on(&member, now) && record.storage_namespaces.is_none_or(|namespaces| member.storage_namespaces == Some(namespaces)) };
-    let Some(control) = member.control_address.filter(|_| eligible) else { return Err(no_route_node()) };
-    let key = control::ControlKey(options.capabilities.clone());
-    let (response, probe) = control::call_with_pgwire_probe(&control, request, options.control_timeout, &key).await?;
-    let Response::Subscribed { address } = response else { return Err(no_route_node()) };
-    let stream = connect_serving(&address, &control, probe, options).await?;
-    Ok((stream, Some(control), record.epoch, record.id.clone()))
-}
-
 async fn activate_candidate(address: &str, request: Request, wait: Duration, key: &control::ControlKey) -> Result<(Response, Option<u64>)> {
     control::call_with_pgwire_probe(address, request, wait, key).await.map_err(|error| {
         if control::unreachable_control(&error.code) { control_unreachable() } else { error }
@@ -532,7 +466,7 @@ async fn attach_writer(directory: &dyn Directory, record: &DeploymentRecord, can
             let stream = connect_serving(&address, &control, probe, options).await?;
             let (fresh, member) = tokio::try_join!(directory.deployment(&record.id), directory.member(&member_id))?;
             if !matches!((fresh, member), (Some(fresh), Some(member))
-                if (!options.application_only || fresh.ensemble.is_empty())
+                if fresh.ensemble.is_empty()
                     && fresh.epoch == epoch && fresh.holder.as_ref() == Some(&member.id)
                     && matches!(fresh.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
                     && fresh.may_hold_on(&member, now_ms()) && member.control_address.as_deref() == Some(control.as_str()))
@@ -544,15 +478,6 @@ async fn attach_writer(directory: &dyn Directory, record: &DeploymentRecord, can
         Response::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
         _ => Err(control_unreachable()),
     }
-}
-
-fn snapshot_readers<'a>(record: &DeploymentRecord, members: &'a Members) -> Vec<&'a MemberRecord> {
-    let now = now_ms();
-    let nodes: Vec<_> = members.values().filter(|member| {
-        record.holder.as_ref() != Some(&member.id) && member.pool == rtdb_directory::MemberPool::General
-            && member.may_receive_placements(now) && member.control_address.is_some()
-    }).collect();
-    rtdb_affinity::rank(&record.storage_identity(), &nodes, |member| member.id.as_str()).into_iter().copied().collect()
 }
 
 fn writer_candidates<'a>(record: &DeploymentRecord, members: &'a Members) -> Vec<&'a MemberRecord> {
@@ -728,14 +653,11 @@ mod tests {
             directory,
             name: "shop".into(),
             deployment: None,
-            read_only: false,
-            snapshot: false,
-            options: GatewayOptions { application_only: true, ..GatewayOptions::default() },
+            options: GatewayOptions::default(),
             heartbeats: Arc::default(),
             roster: Arc::default(),
-            connection_index: 0,
         };
-        assert_eq!(route(&router, false).await.unwrap_err().code, "rtdb.multi/classic-deployment");
+        assert_eq!(route(&router).await.unwrap_err().code, "rtdb.multi/classic-deployment");
     }
 
     #[tokio::test]
@@ -744,8 +666,8 @@ mod tests {
         directory.create_deployment(DeploymentRecord::new("shop", "acme", Vec::new(), 0)).await.unwrap();
         let router = GatewayRouter {
             directory, name: "shop".into(), deployment: Some("original".into()),
-            read_only: false, snapshot: false, options: GatewayOptions::default(), heartbeats: Arc::new(Heartbeats::default()),
-            roster: Arc::default(), connection_index: 0,
+            options: GatewayOptions::default(), heartbeats: Arc::new(Heartbeats::default()),
+            roster: Arc::default(),
         };
         let result = crate::session::Router::route(&router).await;
         assert_eq!(result.unwrap_err().code, "rtdb.multi/install-identity");
@@ -814,10 +736,10 @@ mod tests {
         }), control::ControlKey::default(), stop.clone()));
         let router = GatewayRouter {
             directory, name: deployment.name.clone(), deployment: Some(deployment.id),
-            read_only: false, snapshot: false, options: GatewayOptions::default(),
-            heartbeats: Arc::new(Heartbeats::default()), roster: Arc::default(), connection_index: 0,
+            options: GatewayOptions::default(),
+            heartbeats: Arc::new(Heartbeats::default()), roster: Arc::default(),
         };
-        let (server, control, epoch, _) = route(&router, false).await.unwrap();
+        let (server, control, epoch, _) = route(&router).await.unwrap();
         assert_eq!(server.peer_addr().unwrap(), ready.local_addr().unwrap());
         assert_eq!(control.as_deref(), Some(target_address.to_string().as_str()));
         assert_eq!(epoch, moved_epoch);
@@ -826,7 +748,7 @@ mod tests {
         current.epoch += 1;
         let version = current.version;
         router.directory.replace_deployment(current, version).await.applied().unwrap();
-        assert_eq!(route(&router, false).await.unwrap_err().code, control::CLAIM_CONTENDED);
+        assert_eq!(route(&router).await.unwrap_err().code, control::CLAIM_CONTENDED);
 
         stop.cancel();
         source.await.unwrap().unwrap();

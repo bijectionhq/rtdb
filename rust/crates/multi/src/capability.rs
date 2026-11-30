@@ -9,7 +9,6 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ring::hmac;
 use ring::rand::{SecureRandom, SystemRandom};
-use rtdb_format::database::proto::database_config;
 use rtdb_pgwire::{CapabilityVerifier, VerifiedCapability};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -59,12 +58,6 @@ impl CellSecret {
         self.mint(&flight_peer_scope(deployment, epoch, fresh), &peer.to_string(), true, Duration::from_secs(60))
     }
 
-    pub(crate) fn fresh_flight_peer(
-        &self, deployment: &str, epoch: u64, log_epoch: i32, stream: &str, storage_prefix: &str, peer: IpAddr,
-    ) -> String {
-        self.mint(&fresh_flight_peer_scope(deployment, epoch, log_epoch, stream, storage_prefix), &peer.to_string(), true, Duration::from_secs(60))
-    }
-
     /// A capability for `principal` on `deployment`, valid for `ttl`.
     pub fn mint(&self, deployment: &str, principal: &str, read_only: bool, ttl: Duration) -> String {
         let claims = Claims { deployment: deployment.into(), principal: principal.into(), read_only, expires_at_ms: rtdb_directory::now_ms() + ttl.as_millis() as i64 };
@@ -99,59 +92,25 @@ impl std::fmt::Debug for CellSecret {
 impl rtdb_flight_sql::FlightPeerVerifier for CellSecret {
     fn verify(&self, proof: &str, attachment: &rtdb_node::Database) -> Result<(IpAddr, bool)> {
         let (deployment, epoch) = attachment_identity(attachment)?;
-        let (peer, fresh) = match epoch {
-            Some(epoch) => {
-                let verify = |fresh| <Self as CapabilityVerifier>::verify(self, proof, &flight_peer_scope(&deployment, epoch, fresh));
-                match verify(true) {
-                    Ok(peer) => (peer, true),
-                    Err(_) => (verify(false)?, false),
-                }
-            }
-            None => {
-                let storage = attachment_storage(attachment)?;
-                let Some(database_config::Log::OtherLog(log)) = &attachment.configuration().log else {
-                    return Err(refused("The Flight SQL attachment has no fresh replica log"));
-                };
-                let log: crate::deployment::LogkeeperLogConfig = serde_json::from_slice(&log.value)
-                    .map_err(|_| refused("The Flight SQL attachment has an invalid replica log"))?;
-                if storage.compactor || storage.snapshot_block.is_some() || !log.require_read_index || log.deployment != deployment {
-                    return Err(refused("The Flight SQL attachment has no active read index"));
-                }
-                let scope = fresh_flight_peer_scope(&deployment, log.epoch, log.log_epoch, &log.replica_stream, &storage.prefix);
-                (<Self as CapabilityVerifier>::verify(self, proof, &scope)?, true)
-            }
+        let verify = |fresh| <Self as CapabilityVerifier>::verify(self, proof, &flight_peer_scope(&deployment, epoch, fresh));
+        let (peer, fresh) = match verify(true) {
+            Ok(peer) => (peer, true),
+            Err(_) => (verify(false)?, false),
         };
         let address = peer.principal.parse().map_err(|_| refused("The Flight SQL peer address is invalid"))?;
         Ok((address, fresh))
     }
 }
 
-fn attachment_identity(attachment: &rtdb_node::Database) -> Result<(String, Option<u64>)> {
-    if let Some(placement) = attachment.application_placement() {
-        return Ok((placement.installation.to_string(), Some(placement.directory_epoch)));
-    }
-    let config = attachment_storage(attachment)?;
-    Ok((config.deployment, config.writer_epoch))
-}
-
-pub(crate) fn attachment_storage(attachment: &rtdb_node::Database) -> Result<crate::store::CellStoreConfig> {
-    let Some(database_config::Storage::RemoteStorage(remote)) = &attachment.configuration().storage else {
-        return Err(refused("The attachment has no cell storage identity"));
-    };
-    let config = remote.object_store.as_ref().filter(|config| config.type_url.rsplit('/').next() == Some(crate::store::CELL_STORAGE_TYPE))
-        .ok_or_else(|| refused("The attachment has no cell storage identity"))?;
-    serde_json::from_slice(&config.value).map_err(|_| refused("The attachment has an invalid cell storage identity"))
+fn attachment_identity(attachment: &rtdb_node::Database) -> Result<(String, u64)> {
+    let placement = attachment.application_placement()
+        .ok_or_else(|| refused("The attachment has no signed application placement"))?;
+    Ok((placement.installation.to_string(), placement.directory_epoch))
 }
 
 fn flight_peer_scope(deployment: &str, epoch: u64, fresh: bool) -> String {
     let role = if fresh { "fresh-holder" } else { "holder" };
     format!("~flight/{role}/{deployment}/{epoch}")
-}
-
-fn fresh_flight_peer_scope(deployment: &str, epoch: u64, log_epoch: i32, stream: &str, prefix: &str) -> String {
-    let route = serde_json::to_string(&(deployment, epoch, log_epoch, stream, prefix))
-        .expect("Flight replica coordinates serialize");
-    format!("~flight/fresh/{route}")
 }
 
 const NODE_PRINCIPAL: &str = "~cell-node";

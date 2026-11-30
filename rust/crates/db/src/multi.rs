@@ -23,7 +23,6 @@ use crate::{
 };
 
 mod backup;
-mod classic_migration;
 mod deferred;
 pub(crate) mod hold;
 mod pin;
@@ -37,7 +36,6 @@ pub(crate) mod store_hold;
 mod timed_store;
 mod timing;
 pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
-pub use classic_migration::{ClassicInstallation, classic_import_basis};
 pub use pin::{NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport};
 pub use pipeline::WritePipeline;
 pub use ranked::{RankedBuild, RankedFiles, RankedPublication};

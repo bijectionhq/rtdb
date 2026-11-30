@@ -73,42 +73,6 @@ pub struct Fence {
     pub applied: Applied,
 }
 
-impl Fence {
-    /// Bound a workload to the imported placement or a later ordered fence.
-    /// The writer still verifies the actual receipt and the current control row.
-    pub fn at_or_after_import(&self, imported: &Self) -> bool {
-        if self == imported {
-            return true;
-        }
-        let (Ok(basis), Ok(origin)) = (
-            Basis::from_bytes(&self.applied.basis),
-            Basis::from_bytes(&imported.applied.basis),
-        ) else {
-            return false;
-        };
-        basis.incarnation() == origin.incarnation()
-            && basis > origin
-            && self.placement.epoch > imported.placement.epoch
-            && self.applied.system_time_micros > imported.applied.system_time_micros
-    }
-
-    pub fn covers_imported_family_line(&self, imported: &Self, writer: &Applied, created: Basis) -> bool {
-        let (Ok(placement), Ok(written)) = (Basis::from_bytes(&self.applied.basis), Basis::from_bytes(&writer.basis)) else {
-            return false;
-        };
-        self.at_or_after_import(imported)
-            && written.incarnation() == placement.incarnation() && written > placement
-            && created.incarnation() == placement.incarnation() && created > written
-    }
-}
-
-pub struct ImportedPlacement {
-    point: Point,
-    placement: Placement,
-    decision: [u8; 32],
-    application_cut: BranchCut,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Predecessor {
@@ -221,21 +185,6 @@ pub enum Authority {
 }
 
 impl Authority {
-    pub fn permits_imported_workload(&self, imported: &Fence) -> bool {
-        let fence = match self {
-            Self::ClaimWriter { fence } | Self::ReadRoot { fence, .. }
-            | Self::ReadCustody { fence, .. } | Self::Write { fence, .. }
-            | Self::CustodyWrite { fence, .. } | Self::ProvisionBranch { fence, .. } | Self::CloseWriter { fence, .. }
-            | Self::CloseWriterGuarded { fence, .. } | Self::CloseEmptyAssignment { fence, .. }
-            | Self::ObservePlacement { fence }
-            | Self::AdvancePlacement { previous: Previous::Vacant { fence }, .. } => fence,
-            Self::AdvancePlacement { previous: Previous::Closed { predecessor }, .. }
-            | Self::PredecessorEvidence { predecessor } => &predecessor.fence,
-            _ => return false,
-        };
-        fence.at_or_after_import(imported)
-    }
-
     pub fn valid(&self, incarnation: [u8; 16]) -> bool {
         let applied = |value: &Applied| {
             valid_key(&value.key)
@@ -440,20 +389,9 @@ pub enum Operation {
         family: Family,
         digest: [u8; 32],
     },
-    ImportedSettle {
-        key: Vec<u8>,
-        family: Family,
-        digest: [u8; 32],
-        after: Basis,
-    },
     Status {
         key: Vec<u8>,
         family: Family,
-    },
-    ImportedStatus {
-        key: Vec<u8>,
-        family: Family,
-        after: Basis,
     },
     Observe(Fence),
     ReadRoot {
@@ -500,7 +438,6 @@ pub struct Admission {
 enum Ordering {
     Timed(Timestamp),
     Settle,
-    ImportedPlacement,
 }
 
 pub enum Prepared {
@@ -511,74 +448,6 @@ pub enum Prepared {
     },
 }
 
-impl ImportedPlacement {
-    pub fn new(point: Point, placement: Placement, decision: [u8; 32], basis: Basis, system_time: Timestamp) -> Self {
-        Self { point, placement, decision, application_cut: BranchCut { basis, system_time } }
-    }
-
-    fn namespace(&self) -> [u8; 32] {
-        Sha256::digest(b"rtdb.multi/classic-imported-placement/v1").into()
-    }
-
-    fn commitment(&self) -> Result<Commitment> {
-        let mut digest = Sha256::new();
-        digest.update(b"rtdb.multi/classic-imported-placement/fence/v1\0");
-        digest.update(serde_json::to_vec(&(&self.point, &self.placement, self.decision, self.application_cut)).map_err(|_| denied())?);
-        Ok(Commitment { family: Family::AdvancePlacement, digest: digest.finalize().into() })
-    }
-
-    pub fn recover(&self, state: &TransactState, now: Timestamp) -> Result<Option<Fence>> {
-        let namespace = self.namespace();
-        let Some(receipt) = state.recover_workload(namespace, &self.decision, self.commitment()?)? else {
-            return Ok(None);
-        };
-        let fence = Fence {
-            placement: self.placement.clone(),
-            applied: Applied {
-                namespace, key: self.decision.to_vec(), basis: receipt.basis.to_bytes(),
-                system_time_micros: receipt.system_time.0,
-            },
-        };
-        self.point.fence(state, &fence, now.max(receipt.system_time))?;
-        Ok(Some(fence))
-    }
-
-    pub fn prepare(&self, state: &TransactState, now: Timestamp) -> Result<(Transact, Admission)> {
-        if self.decision == [0; 32] || !self.placement.valid() || self.placement.assignment.is_none()
-            || now < self.point.valid_at || state.has_applied_workload_placement()
-        {
-            return Err(denied());
-        }
-        let view = state.index.view(MAIN_BRANCH, At::Latest, Layer::Local, now)?;
-        if view.table(&self.point.table).is_some_and(|table| table.ttl_micros.is_some()
-            || table.visibility.is_some() || table.dropped)
-        {
-            return Err(denied());
-        }
-        let prior = state.index.view(MAIN_BRANCH, At::Exactly(self.application_cut.basis), Layer::Local, now)?;
-        let row = view.row(&self.point.table, &self.point.id, self.point.valid_at).ok_or_else(denied)?;
-        let original = prior.row(&self.point.table, &self.point.id, self.point.valid_at);
-        let image = row.image_at(self.point.valid_at).ok_or_else(denied)?;
-        let cells = &image.cells;
-        let incarnation = state.index.head().basis.incarnation();
-        let original_epoch = self.placement.epoch.checked_sub(1).ok_or_else(denied)?;
-        if prior.cut() != self.application_cut || original != Some(row) || original_epoch == 0
-            || image.custody_group.is_some() || image.custody_payload.is_some()
-            || cells.get("incarnation") != Some(&Value::Binary(incarnation.to_vec()))
-            || cells.get("kind") != Some(&Value::Utf8("hosted".into()))
-            || cells.get("placement_epoch") != Some(&Value::Utf8(format!("{original_epoch:020}")))
-            || !matches!(cells.get("placement_assignment"), Some(Value::Binary(assignment)) if assignment.len() == 16 && assignment.as_slice() != [0; 16].as_slice())
-            || cells.get("writer") != Some(&Value::Utf8(String::new()))
-        {
-            return Err(denied());
-        }
-        let mut transaction = empty_transaction(self.decision.to_vec());
-        self.point.write_placement(&mut transaction, incarnation,
-            &self.placement, Cell::TxBasis, String::new(), None)?;
-        Ok((transaction, Admission { namespace: self.namespace(), ordering: Ordering::ImportedPlacement, commitment: self.commitment()? }))
-    }
-}
-
 impl Request {
     pub fn prepare(&self, state: &TransactState, now: Timestamp) -> Result<Prepared> {
         self.check_expiry(now)?;
@@ -586,15 +455,6 @@ impl Request {
             Operation::Status { key, family } => {
                 let stored = state.workload_receipt(self.namespace, key)?;
                 if stored.workload != Some(*family) {
-                    return Err(super::unknown_receipt());
-                }
-                Ok(Prepared::Answer(Reply::Receipt(replay(&stored.receipt))))
-            }
-            Operation::ImportedStatus { key, family, after } => {
-                let stored = state.workload_receipt(self.namespace, key)?;
-                if stored.workload != Some(*family) || stored.receipt.basis.incarnation() != after.incarnation()
-                    || stored.receipt.basis <= *after
-                {
                     return Err(super::unknown_receipt());
                 }
                 Ok(Prepared::Answer(Reply::Receipt(replay(&stored.receipt))))
@@ -643,13 +503,7 @@ impl Request {
                 key,
                 family,
                 digest,
-            } => self.prepare_settlement(state, key, *family, *digest, None),
-            Operation::ImportedSettle {
-                key,
-                family,
-                digest,
-                after,
-            } => self.prepare_settlement(state, key, *family, *digest, Some(*after)),
+            } => self.prepare_settlement(state, key, *family, *digest),
             Operation::Submit {
                 key,
                 authority,
@@ -715,22 +569,12 @@ impl Request {
         key: &[u8],
         family: Family,
         digest: [u8; 32],
-        after: Option<Basis>,
     ) -> Result<Prepared> {
         if family == Family::OriginalFamilyWrite {
             return Err(denied());
         }
-        let head = state.index.head().basis;
-        if after.is_some_and(|after| head.incarnation() != after.incarnation() || head < after) {
-            return Err(stale());
-        }
         let commitment = Commitment { family, digest };
         if let Some(receipt) = state.recover_workload(self.namespace, key, commitment)? {
-            if after.is_some_and(|after| {
-                receipt.basis.incarnation() != after.incarnation() || receipt.basis <= after
-            }) {
-                return Err(super::unknown_receipt());
-            }
             return Ok(Prepared::Answer(Reply::Receipt(receipt)));
         }
         Ok(Prepared::Append {
@@ -1357,7 +1201,7 @@ impl Admission {
     pub fn cutoff(&self) -> Option<Timestamp> {
         match self.ordering {
             Ordering::Timed(until) => Some(until),
-            Ordering::Settle | Ordering::ImportedPlacement => None,
+            Ordering::Settle => None,
         }
     }
 

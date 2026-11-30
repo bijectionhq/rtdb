@@ -1,5 +1,8 @@
 # RTDB multi: implementation plan
 
+Historical design and qualification record.
+The current deployment contract is [RTDB Multi on the writer-driven journal](rtdb-multi-writer-driven.md).
+
 This plan takes RTDB from today's single-cluster model to the endgame specified in [`allium/rtdb-multi.allium`](../../allium/rtdb-multi.allium): an unbounded number of deployments on shared, autoscaling cells, each deployment costing in proportion to its activity.
 It is delivered as one long-running branch, `rtdb-multi`, merged as one PR, built from small commits that each carry their own tests and spec changes.
 

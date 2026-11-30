@@ -123,7 +123,6 @@ pub(super) struct ReplayHold {
     authorization_sha256: [u8; 32],
     authorization: Authorization,
     fence: Fence,
-    imported: Option<Fence>,
     writer: Applied,
     point: Point,
     created: Basis,
@@ -308,9 +307,6 @@ impl ReplayHold {
             return Err(denied());
         }
         let driver = database.serving_driver().ok_or_else(denied)?;
-        if driver.classic_workload_fence() != self.imported.as_ref() {
-            return Err(denied());
-        }
         let writer = operation
             .mounted
             .original_writer_fence()
@@ -565,7 +561,6 @@ impl FamilyCall<'_> {
             }
         }
         let key_generation = verified.proof.key_generation.ok_or_else(denied)?;
-        let imported = driver.classic_workload_fence().cloned();
         let acquired_at = SystemClock.now();
         let receipt = hash(
             &serde_json::to_vec(&(
@@ -574,7 +569,6 @@ impl FamilyCall<'_> {
                 digest,
                 self.authority,
                 self.family,
-                &imported,
                 key_generation,
                 expires_at,
                 acquired_at,
@@ -589,7 +583,6 @@ impl FamilyCall<'_> {
             authorization_sha256,
             authorization,
             fence: managed.scope.fence.clone(),
-            imported,
             writer: managed.scope.writer.clone(),
             point: (*managed.point).clone(),
             created: managed.created()?,
