@@ -45,7 +45,7 @@ pub(crate) struct PrimaryProbe {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum PrimaryMetadataPhase { Directory, Encode }
+pub(crate) enum PrimaryPhase { Directory, MetadataEncode, TableSketch, WriterSetup, WriterFinish }
 
 #[cfg(feature = "checkpoint-bench")]
 #[derive(Clone, Copy, serde::Serialize)]
@@ -78,6 +78,9 @@ struct PrimarySample {
     metadata_ipc_ns: u64,
     page_directory: PhaseTime,
     metadata_encode: PhaseTime,
+    table_sketch: PhaseTime,
+    writer_setup: PhaseTime,
+    writer_finish: PhaseTime,
 }
 
 impl PrimaryProbe {
@@ -130,12 +133,15 @@ impl PrimaryProbe {
         }
     }
 
-    pub(crate) fn metadata<T>(&mut self, _phase: PrimaryMetadataPhase, work: impl FnOnce() -> T) -> T {
+    pub(crate) fn measure<T>(&mut self, _phase: PrimaryPhase, work: impl FnOnce() -> T) -> T {
         #[cfg(feature = "checkpoint-bench")]
         if self.enabled {
             let phase = match _phase {
-                PrimaryMetadataPhase::Directory => &mut self.sample.page_directory,
-                PrimaryMetadataPhase::Encode => &mut self.sample.metadata_encode,
+                PrimaryPhase::Directory => &mut self.sample.page_directory,
+                PrimaryPhase::MetadataEncode => &mut self.sample.metadata_encode,
+                PrimaryPhase::TableSketch => &mut self.sample.table_sketch,
+                PrimaryPhase::WriterSetup => &mut self.sample.writer_setup,
+                PrimaryPhase::WriterFinish => &mut self.sample.writer_finish,
             };
             let started = ThreadMark::now();
             let result = work();
@@ -150,7 +156,34 @@ pub(crate) struct BlockProbe {
     #[cfg(feature = "checkpoint-bench")]
     primary: Option<PrimarySample>,
     #[cfg(feature = "checkpoint-bench")]
-    last_worker: Option<(u64, PrimarySample)>,
+    last_worker: Option<(WorkerWindow, PrimarySample)>,
+    #[cfg(feature = "checkpoint-bench")]
+    staging: PrimaryStaging,
+}
+
+#[cfg(feature = "checkpoint-bench")]
+#[derive(Clone, Copy, serde::Serialize)]
+struct WorkerWindow {
+    started_ns: u64,
+    finished_ns: u64,
+}
+
+#[cfg(feature = "checkpoint-bench")]
+#[derive(Default, serde::Serialize)]
+struct PrimaryStaging {
+    parallel: Option<WorkerDispatch>,
+    buffer_handoff_wall_ns: u64,
+    artefact_lookup_wall_ns: u64,
+}
+
+#[cfg(feature = "checkpoint-bench")]
+#[derive(serde::Serialize)]
+struct WorkerDispatch {
+    workers: usize,
+    blocking_queue_wall_ns: u64,
+    launch_wall_ns: u64,
+    join_tail_wall_ns: u64,
+    resume_wall_ns: u64,
 }
 
 impl BlockProbe {
@@ -160,6 +193,8 @@ impl BlockProbe {
             primary: _enabled.then(Default::default),
             #[cfg(feature = "checkpoint-bench")]
             last_worker: None,
+            #[cfg(feature = "checkpoint-bench")]
+            staging: PrimaryStaging::default(),
         }
     }
 
@@ -170,7 +205,7 @@ impl BlockProbe {
         false
     }
 
-    pub(crate) fn record(&mut self, _worker: PrimaryProbe, _finished_ns: u64) {
+    pub(crate) fn record(&mut self, _worker: PrimaryProbe, _started_ns: u64, _finished_ns: u64) {
         #[cfg(feature = "checkpoint-bench")]
         if let Some(total) = &mut self.primary {
             let sample = _worker.sample;
@@ -187,10 +222,36 @@ impl BlockProbe {
             total.metadata_ipc_ns += sample.metadata_ipc_ns;
             total.page_directory.merge(sample.page_directory);
             total.metadata_encode.merge(sample.metadata_encode);
-            if self.last_worker.is_none_or(|(finish, _)| finish < _finished_ns) {
-                self.last_worker = Some((_finished_ns, sample));
+            total.table_sketch.merge(sample.table_sketch);
+            total.writer_setup.merge(sample.writer_setup);
+            total.writer_finish.merge(sample.writer_finish);
+            if self.last_worker.is_none_or(|(window, _)| window.finished_ns < _finished_ns) {
+                self.last_worker = Some((WorkerWindow { started_ns: _started_ns, finished_ns: _finished_ns }, sample));
             }
         }
+    }
+
+    pub(crate) fn joined_workers(&mut self, _workers: usize, _submitted: u64, _entered: u64, _launched: u64, _joined: u64, _resumed: u64) {
+        #[cfg(feature = "checkpoint-bench")]
+        if let Some((last_worker, _)) = self.last_worker {
+            self.staging.parallel = Some(WorkerDispatch {
+                workers: _workers,
+                blocking_queue_wall_ns: _entered.saturating_sub(_submitted),
+                launch_wall_ns: _launched.saturating_sub(_entered),
+                join_tail_wall_ns: _joined.saturating_sub(last_worker.finished_ns),
+                resume_wall_ns: _resumed.saturating_sub(_joined),
+            });
+        }
+    }
+
+    pub(crate) fn handed_off_buffers(&mut self, _started: Mark) {
+        #[cfg(feature = "checkpoint-bench")]
+        { self.staging.buffer_handoff_wall_ns = _started.elapsed_ns(); }
+    }
+
+    pub(crate) fn looked_up_artefacts(&mut self, _started: Mark) {
+        #[cfg(feature = "checkpoint-bench")]
+        { self.staging.artefact_lookup_wall_ns = _started.elapsed_ns(); }
     }
 
     pub(crate) fn emit(&self, _block: BlockIndex, _tries: usize, _primary_wall_ns: u64, _catalog_wall_ns: u64, _publish_wall_ns: u64) {
@@ -204,7 +265,9 @@ impl BlockProbe {
                 "publish_wall_ns": _publish_wall_ns,
                 "page_directory_mode": page_directory_mode(),
                 "primary": primary,
+                "primary_staging": &self.staging,
                 "last_worker": self.last_worker.map(|(_, worker)| worker),
+                "last_worker_window": self.last_worker.map(|(window, _)| window),
             }));
         }
     }
@@ -337,3 +400,21 @@ fn thread_cpu_ns() -> Option<u64> {
 
 #[cfg(all(feature = "checkpoint-bench", not(any(target_os = "linux", target_os = "macos"))))]
 fn thread_cpu_ns() -> Option<u64> { None }
+
+#[cfg(all(test, feature = "checkpoint-bench"))]
+#[test]
+fn checkpoint_staging_probe_excludes_worker_time_from_join_tail() {
+    let mut probe = BlockProbe::new(true);
+    probe.record(PrimaryProbe::new(true), 7, 30);
+    probe.record(PrimaryProbe::new(true), 13, 25);
+    probe.joined_workers(2, 1, 3, 12, 33, 35);
+
+    let (last, _) = probe.last_worker.unwrap();
+    assert_eq!((last.started_ns, last.finished_ns), (7, 30));
+    let dispatch = probe.staging.parallel.unwrap();
+    assert_eq!(dispatch.workers, 2);
+    assert_eq!(dispatch.blocking_queue_wall_ns, 2);
+    assert_eq!(dispatch.launch_wall_ns, 9);
+    assert_eq!(dispatch.join_tail_wall_ns, 3);
+    assert_eq!(dispatch.resume_wall_ns, 2);
+}

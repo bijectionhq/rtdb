@@ -17,7 +17,7 @@ use rtdb_types::{Anomaly, BlockIndex, ReplicaPosition, Result, SourcePosition, S
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::checkpoint_bench::{BlockProbe, CatalogEncoding, CatalogProbe, Mark, PrimaryMetadataPhase, PrimaryProbe};
+use crate::checkpoint_bench::{BlockProbe, CatalogEncoding, CatalogProbe, Mark, PrimaryPhase, PrimaryProbe};
 #[cfg(feature = "checkpoint-bench")]
 use crate::checkpoint_bench::{PageDirectoryMode, page_directory_mode};
 use crate::logs::PartitionReplay;
@@ -760,7 +760,9 @@ impl BlockStore {
             ).await?,
             None => BTreeMap::new(),
         };
+        let artefact_lookup_started = Mark::start(probe.enabled());
         self.read_staged_primary_artefacts(&table_catalog, index, &mut staged_primaries, cancellation).await?;
+        probe.looked_up_artefacts(artefact_lookup_started);
         let segment_memory = publication.as_ref().filter(|batch| batch.uses_segments())
             .map(|_| parallel_staging_budget(&self.memory));
         let mut tries = BTreeMap::new();
@@ -783,13 +785,15 @@ impl BlockStore {
             let mut batch = publication.as_mut().filter(|_| !release_receipt_l0);
             if let Some(batch) = batch.as_mut() && let Some(memory) = &segment_memory {
                 let mut primary_probe = PrimaryProbe::new(probe.enabled());
+                let worker_started = primary_started.elapsed_ns();
                 match stage_segment_primary(live, prepared.prepared_table(table), memory, cancellation, &mut primary_probe).await {
                     Ok((mut notice, data, metadata)) => {
+                        let worker_finished = primary_started.elapsed_ns();
                         let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie))?;
                         batch.stage_segment_bytes([(data_key, data), (metadata_key, metadata)])?;
                         notice.artefacts = self.staged_table_artefacts(entry, index).await?.unwrap_or_default();
                         tries.insert(table.clone(), vec![notice]);
-                        probe.record(primary_probe, primary_started.elapsed_ns());
+                        probe.record(primary_probe, worker_started, worker_finished);
                         continue;
                     }
                     Err(error) if error.code == "rtdb/memory-budget-exceeded" => (),
@@ -1006,43 +1010,57 @@ impl BlockStore {
         let notices = if publication.uses_segments() {
             let prepared = prepared.clone();
             let measure = probe.enabled();
-            let staged = tokio::task::spawn_blocking(move || std::thread::scope(|scope| {
-                let mut workers = Vec::new();
-                for (tables, keys) in jobs.chunks(tables_per_worker).zip(groups) {
-                    let (memory, cancellation, captured) = (&memory, &cancellation, &captured);
-                    let prepared = &prepared;
-                    workers.push(std::thread::Builder::new().spawn_scoped(scope, move || {
-                        futures::executor::block_on(async {
-                            let mut objects = Vec::with_capacity(keys.len());
-                            let mut notices = Vec::with_capacity(tables.len());
-                            let mut keys = keys.into_iter();
-                            let mut worker = PrimaryProbe::new(measure);
-                            for live in tables {
-                                check_cancelled(cancellation)?;
-                                let metadata = captured.as_ref().map(|prepared| prepared.prepare_table_metadata(live.table()))
-                                    .transpose()?.flatten();
-                                let (notice, data, bytes) = stage_segment_primary(live, prepared.prepared_table(live.table()), memory, cancellation, &mut worker).await?;
-                                objects.push((keys.next().expect("L0 data key"), data));
-                                objects.push((keys.next().expect("L0 metadata key"), bytes));
-                                notices.push((live.table().clone(), notice, metadata));
-                            }
-                            Ok((objects, notices, worker, primary_started.elapsed_ns()))
-                        })
-                    }).map_err(io_error)?);
-                }
-                workers.into_iter().map(|worker| worker.join().map_err(|_| invalid("Segment staging worker panicked"))?)
-                    .collect::<Result<Vec<_>>>()
-            })).await.map_err(io_error)?;
+            let submitted_ns = primary_started.elapsed_ns();
+            let staged = tokio::task::spawn_blocking(move || {
+                let entered_ns = primary_started.elapsed_ns();
+                let (staged, launched_ns) = std::thread::scope(|scope| {
+                    let mut workers = Vec::new();
+                    for (tables, keys) in jobs.chunks(tables_per_worker).zip(groups) {
+                        let (memory, cancellation, captured) = (&memory, &cancellation, &captured);
+                        let prepared = &prepared;
+                        workers.push(std::thread::Builder::new().spawn_scoped(scope, move || {
+                            let started_ns = primary_started.elapsed_ns();
+                            futures::executor::block_on(async {
+                                let mut objects = Vec::with_capacity(keys.len());
+                                let mut notices = Vec::with_capacity(tables.len());
+                                let mut keys = keys.into_iter();
+                                let mut worker = PrimaryProbe::new(measure);
+                                for live in tables {
+                                    check_cancelled(cancellation)?;
+                                    let metadata = worker.measure(PrimaryPhase::TableSketch, || {
+                                        captured.as_ref().map(|prepared| prepared.prepare_table_metadata(live.table())).transpose()
+                                    })?.flatten();
+                                    let (notice, data, bytes) = stage_segment_primary(live, prepared.prepared_table(live.table()), memory, cancellation, &mut worker).await?;
+                                    objects.push((keys.next().expect("L0 data key"), data));
+                                    objects.push((keys.next().expect("L0 metadata key"), bytes));
+                                    notices.push((live.table().clone(), notice, metadata));
+                                }
+                                Ok((objects, notices, worker, started_ns, primary_started.elapsed_ns()))
+                            })
+                        }).map_err(io_error)?);
+                    }
+                    let launched_ns = primary_started.elapsed_ns();
+                    let staged = workers.into_iter().map(|worker| worker.join().map_err(|_| invalid("Segment staging worker panicked"))?)
+                        .collect::<Result<Vec<_>>>()?;
+                    Ok::<_, Anomaly>((staged, launched_ns))
+                })?;
+                Ok::<_, Anomaly>((staged, entered_ns, launched_ns, primary_started.elapsed_ns()))
+            }).await.map_err(io_error)?;
+            let resumed_ns = primary_started.elapsed_ns();
             match staged {
-                Ok(staged) => {
+                Ok((staged, entered_ns, launched_ns, joined_ns)) => {
+                    let workers = staged.len();
+                    let handoff_started = Mark::start(measure);
                     let mut objects = Vec::new();
                     let mut notices = Vec::new();
-                    for (group, prepared, worker, finished_ns) in staged {
-                        probe.record(worker, finished_ns);
+                    for (group, prepared, worker, started_ns, finished_ns) in staged {
+                        probe.record(worker, started_ns, finished_ns);
                         objects.extend(group);
                         notices.push(prepared);
                     }
+                    probe.joined_workers(workers, submitted_ns, entered_ns, launched_ns, joined_ns, resumed_ns);
                     publication.stage_segment_bytes(objects)?;
+                    probe.handed_off_buffers(handoff_started);
                     Some(notices)
                 }
                 Err(error) if error.code == "rtdb/memory-budget-exceeded" => None,
@@ -1255,9 +1273,13 @@ async fn stage_segment_primary(live: &rtdb_index::LiveTable, prepared: Option<&P
     let mut metadata = MetadataBuilder::new(false, false);
     let mut retained = Vec::new();
     let encoded = async {
-        let pages = live.block_pages(memory)?;
+        let sink = &mut data;
+        let (pages, mut writer) = probe.measure(PrimaryPhase::WriterSetup, || {
+            let pages = live.block_pages(memory)?;
+            let writer = ArrowFileEncoder::new(sink, pages.schema(), memory)?;
+            Ok::<_, Anomaly>((pages, writer))
+        })?;
         let earlier = prepared.and_then(|prepared| prepared.pages_for(&pages));
-        let mut writer = ArrowFileEncoder::new(&mut data, pages.schema(), memory)?;
         let mut write = |page: CheckpointPage<'_>| {
             #[cfg(feature = "checkpoint-bench")]
             let start = writer.position();
@@ -1271,12 +1293,12 @@ async fn stage_segment_primary(live: &rtdb_index::LiveTable, prepared: Option<&P
             Ok(0)
         };
         write_node(live.trie().root(), &pages, earlier.as_ref(), memory, &mut write, &mut metadata, &mut retained, cancellation, probe).await?;
-        writer.finish()?;
+        probe.measure(PrimaryPhase::WriterFinish, || writer.finish())?;
         Ok(())
     }.await;
     let (data, ()) = data.finish(encoded)?;
     let metadata_started = probe.mark();
-    let directory = probe.metadata(PrimaryMetadataPhase::Directory, || {
+    let directory = probe.measure(PrimaryPhase::Directory, || {
         #[cfg(feature = "checkpoint-bench")]
         match page_directory_mode() {
             PageDirectoryMode::Legacy => {
@@ -1289,7 +1311,7 @@ async fn stage_segment_primary(live: &rtdb_index::LiveTable, prepared: Option<&P
         }
         PageDirectory::capture_bytes(data.as_ref(), memory)
     })?;
-    let (mut charge, bytes, summary) = probe.metadata(PrimaryMetadataPhase::Encode, || {
+    let (mut charge, bytes, summary) = probe.measure(PrimaryPhase::MetadataEncode, || {
         let charge = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
         let (metadata, summary) = metadata.finish()?;
         let bytes = metadata.with_page_directory(&directory)?.write()?;
