@@ -4264,6 +4264,27 @@ async fn cold_residences_replay_a_later_checkpoint_while_holds_preserve_the_old_
 }
 
 #[tokio::test]
+async fn checkpoint_byte_budget_builds_a_new_replay_image_when_a_hold_keeps_the_floor() {
+    const QUOTA: u64 = 128 << 10;
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
+    writer.stream.stream_quota_bytes = Some(QUOTA);
+    writer.hold_journal([1; 16], Lsn(1), None).await.unwrap();
+    let first = writer.capture_checkpoint(1).await.unwrap().unwrap();
+    let first = writer.checkpoint_builder().build(first).await.unwrap();
+    assert!(matches!(writer.announce_checkpoint(first).await.unwrap(), deferred::Announcement::Retained(_)));
+    assert!(writer.capture_checkpoint(32_768).await.unwrap().is_none());
+
+    let value = "x".repeat(17 << 10);
+    writer.transact(&put(1, 1, &value)).await.unwrap();
+    writer.transact(&put(2, 2, &value)).await.unwrap();
+    let cut = writer.state().head;
+    assert_eq!(writer.capture_checkpoint(32_768).await.unwrap().unwrap().through(), cut);
+    assert_eq!(writer.retained_floor(), Some(Lsn(1)));
+}
+
+#[tokio::test]
 async fn checkpoint_byte_budget_recovers_signed_retained_bytes_and_admits_writes_after_trim() {
     const QUOTA: u64 = 64 << 10;
     const RECORD_LIMIT: u64 = 131_072;

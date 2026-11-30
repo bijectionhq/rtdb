@@ -11,7 +11,7 @@ use ring::{
 use rtdb_db::HoldRef;
 use rtdb_storage::{ObjectKey, ObjectVersionHold, remote::decode_provider_key};
 use rtdb_stream_journal::{
-    Journal as _, StreamJournal,
+    Genesis, Journal as _, StreamJournal,
     testing::{Cluster, Options, genesis},
     text::{genesis_to_text, stream_to_text},
 };
@@ -29,18 +29,29 @@ async fn bound_journal(cluster: &Cluster, path: &Path) -> (Arc<StreamJournal>, A
     let journal = Arc::new(StreamJournal::for_cluster(cluster, PRINCIPAL).unwrap());
     let genesis = genesis(cluster, 9);
     let root = journal.create(genesis.clone()).await.unwrap();
+    write_binding(cluster, path, &genesis);
+    let bindings = root_stream::RootStream::connect(journal.clone(), root, genesis).await.unwrap();
+    (journal, bindings)
+}
+
+async fn bound_activation_namespace(cluster: &Cluster, path: &Path) {
+    let journal = StreamJournal::for_cluster(cluster, PRINCIPAL).unwrap();
+    let genesis = journal.namespace_genesis().await.unwrap();
+    journal.create(genesis.clone()).await.unwrap();
+    write_binding(cluster, path, &genesis);
+}
+
+fn write_binding(cluster: &Cluster, path: &Path, genesis: &Genesis) {
     write_json(
         path,
         &json!({
             "url": cluster.url(),
             "anchor": cluster.anchor_file(),
             "tls_dir": cluster.credentials_dir(PRINCIPAL),
-            "root": stream_to_text(root),
-            "root_genesis": genesis_to_text(&genesis),
+            "root": stream_to_text(genesis.stream_id()),
+            "root_genesis": genesis_to_text(genesis),
         }),
     );
-    let bindings = root_stream::RootStream::connect(journal.clone(), root, genesis).await.unwrap();
-    (journal, bindings)
 }
 
 fn write_json(path: &Path, document: &Value) {
@@ -188,7 +199,7 @@ async fn stage_round_trip(source_state: SourceState) {
     let mut control_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let mut source_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let mut destination_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
-    bound_journal(&control_cluster, &control_file).await;
+    bound_activation_namespace(&control_cluster, &control_file).await;
     let control_profile = files.path().join("activation.json");
     write_json(&control_profile, &json!({"shards": [&control_file]}));
     let (identity, _) = ActivationAuthority::profile_identity(&control_profile).unwrap();

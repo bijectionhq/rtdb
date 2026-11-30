@@ -5,6 +5,7 @@ use rtdb_directory::{
     MemberPool, MemberRole, MemoryDirectory, StorageNamespaces, WriterAssignment,
 };
 use rtdb_stream_journal::{
+    Genesis, Journal as _, StreamJournal,
     testing::{Cluster, Options, genesis},
     text::{genesis_to_text, stream_to_text},
 };
@@ -28,9 +29,8 @@ use crate::{
 struct Ping;
 const PRINCIPAL: &str = "urn:logkeeper:client:writer-retirement-test";
 
-fn binding(cluster: &Cluster, path: &Path) -> JournalFile {
+fn binding(cluster: &Cluster, path: &Path, root: Genesis) -> JournalFile {
     cluster.credentials(PRINCIPAL).unwrap();
-    let root = genesis(cluster, 42);
     std::fs::write(
         path,
         json!({
@@ -156,8 +156,11 @@ async fn signed_writer_owner_replays_an_exact_empty_retirement_over_unix() {
     let activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let data = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let control_path = dir.path().join("control.json");
-    let activation_binding = binding(&activation, &control_path);
-    let application = binding(&data, &dir.path().join("application.json"));
+    let control = StreamJournal::for_cluster(&activation, PRINCIPAL).unwrap();
+    let namespace = control.namespace_genesis().await.unwrap();
+    control.create(namespace.clone()).await.unwrap();
+    let activation_binding = binding(&activation, &control_path, namespace);
+    let application = binding(&data, &dir.path().join("application.json"), genesis(&data, 42));
     let profile = dir.path().join("profile.json");
     std::fs::write(&profile, json!({ "shards": [control_path] }).to_string()).unwrap();
     let mut anchor = Vec::new();

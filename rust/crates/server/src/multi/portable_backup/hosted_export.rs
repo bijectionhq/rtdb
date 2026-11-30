@@ -144,8 +144,9 @@ mod tests {
         let root_genesis = genesis(&keepers, 27);
         let home = tempfile::tempdir().unwrap();
         let control = Cluster::start(Options::new([CONTROL])).await.unwrap();
-        control.credentials(CONTROL).unwrap();
-        let control_root = genesis(&control, 31);
+        let control_writer = StreamJournal::for_cluster(&control, CONTROL).unwrap();
+        let control_root = control_writer.namespace_genesis().await.unwrap();
+        control_writer.create(control_root.clone()).await.unwrap();
         let control_journal = home.path().join("control.json");
         fs::write(&control_journal, json!({
             "url": control.url(), "anchor": control.anchor_file(),

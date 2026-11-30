@@ -258,6 +258,7 @@ pub(crate) struct Committed {
     pub(crate) projected: bool,
     pub(crate) base: Option<ReplayBase>,
     pub(crate) latest_checkpoint: Option<ReplayBase>,
+    pub(crate) checkpoint_suffix_bytes: u64,
     pub(crate) head: Lsn,
     pub(crate) epoch: Epoch,
     pub(crate) generation: u64,
@@ -290,6 +291,7 @@ impl Committed {
             projected: false,
             base: None,
             latest_checkpoint: None,
+            checkpoint_suffix_bytes: 0,
             head: Lsn(floor.0 - 1),
             epoch: Epoch(0),
             generation: 1,
@@ -808,6 +810,8 @@ impl Committed {
                 if !checkpoint.restore && self.latest_checkpoint.as_ref()
                     .is_none_or(|current| checkpoint.through >= current.checkpoint.through)
                 {
+                    self.checkpoint_suffix_bytes = self.replay_charge_after(Lsn(checkpoint.through))
+                        .map_or(0, |(_, bytes)| bytes);
                     self.latest_checkpoint = Some(ReplayBase { announced: lsn, checkpoint: checkpoint.clone() });
                 }
                 checkpoint.key_generation
@@ -961,6 +965,9 @@ impl Committed {
         self.records.push(entry.record);
         self.record_charges.push_back(charge);
         self.retained_bytes += charge;
+        if self.latest_checkpoint.is_some() {
+            self.checkpoint_suffix_bytes += charge;
+        }
         if let (Some(receipt), Some(effects)) = (&receipt, effects)
             && !effects.is_empty()
         {

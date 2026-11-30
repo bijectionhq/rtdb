@@ -981,7 +981,7 @@ async fn activation_renewal_rechecks_closed_grants_and_a_successor_revision() {
 }
 
 #[tokio::test]
-async fn activation_renewal_refuses_an_old_revision_of_the_same_incarnation() {
+async fn activation_refuses_an_unsigned_revision_for_the_same_incarnation() {
     let control = Control::start().await;
     let identity = Uuid::new_v4();
     let operator = control.authority(identity).await;
@@ -998,16 +998,17 @@ async fn activation_renewal_refuses_an_old_revision_of_the_same_incarnation() {
     assert!(old_grant.check().is_err());
 
     let next = Binding { revision: original.revision + 1, ..original };
-    operator.change(NAME, |state| {
+    let error = operator.change(NAME, |state| {
         let mut state = state.unwrap().clone();
         assert!(state.grants_closed);
         state.binding = next;
         state.grants_closed = false;
         Ok(Some(state))
-    }).await.unwrap();
+    }).await.unwrap_err();
 
+    assert_eq!(error.code, "rtdb/activation-state");
+    assert_eq!(operator.binding(NAME).await.unwrap(), original);
     assert_eq!(serving.acquire().await.unwrap_err().code, "rtdb/activation-fenced");
-    reader.serving_authority(NAME, next).unwrap().acquire().await.unwrap();
 }
 
 #[tokio::test]

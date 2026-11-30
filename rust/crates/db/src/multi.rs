@@ -901,7 +901,8 @@ impl MultiDatabase {
         self.checkpoint_due(limit) && state.latest_checkpoint.as_ref()
             .filter(|base| base.checkpoint.key_generation == state.generation
                 && base.checkpoint.through >= state.journal_floor.0)
-            .is_none_or(|base| state.head.0.saturating_sub(base.checkpoint.through) >= limit.max(2))
+            .is_none_or(|base| state.head.0.saturating_sub(base.checkpoint.through) >= limit.max(2)
+                || self.stream.stream_quota_bytes.is_some_and(|quota| state.checkpoint_suffix_bytes >= quota.div_ceil(2)))
     }
 
     fn checkpoint_settled(&self) -> bool {
