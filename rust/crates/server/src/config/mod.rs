@@ -6,6 +6,8 @@ mod bounded;
 mod receiver_clock;
 mod host_zone;
 #[cfg(feature = "multi")]
+mod hosted;
+#[cfg(feature = "multi")]
 mod journal;
 pub(crate) mod properties;
 
@@ -21,6 +23,8 @@ pub use crate::custody_provider::Settings as CustodyProviderSettings;
 pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument, ProcessEnvironment};
 pub use properties::object_sort_properties;
 pub use host_zone::host_timezone_from;
+#[cfg(feature = "multi")]
+pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 #[cfg(feature = "multi")]
 pub use journal::JournalFile;
 #[cfg(all(feature = "multi", feature = "s3"))]
@@ -161,6 +165,15 @@ impl NodeConfiguration {
     }
 
     pub fn from_yaml(text: &str) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), false) }
+    #[cfg(feature = "multi")]
+    pub fn from_hosted_yaml(text: &str) -> Result<Self> {
+        let environment = |name: &str| std::env::var(name).ok();
+        let mut value = parse_yaml(text)?;
+        hosted::check(&value)?;
+        resolve_env_vars(&mut value, &environment)?;
+        Self::from_value(value, &environment, false)
+    }
+
     pub fn from_ingest_yaml(text: &str) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), true) }
     pub fn from_yaml_with_environment(text: &str, environment: &impl Fn(&str) -> Option<String>, ingest: bool) -> Result<Self> {
         let mut value = if text.trim().is_empty() { Yaml::Mapping(Default::default()) } else { parse_yaml(text)? };

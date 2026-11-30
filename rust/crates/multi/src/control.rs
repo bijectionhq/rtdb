@@ -143,9 +143,16 @@ impl ControlKey {
     }
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum Protocol {
+    #[serde(rename = "rtdb-multi-control-v1")]
+    V1,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Envelope {
+    protocol: Protocol,
     #[serde(skip_serializing_if = "Option::is_none")]
     control_grant: Option<String>,
     request: Request,
@@ -154,6 +161,7 @@ struct Envelope {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reply {
+    protocol: Protocol,
     #[serde(skip_serializing_if = "Option::is_none")]
     startup_probe_overflows: Option<u64>,
     response: Response,
@@ -215,7 +223,7 @@ async fn serve_on(listener: TcpListener, handler: Arc<dyn Handler>, key: Control
                                 if let Ok(Ok(mut destination)) = tokio::time::timeout(Duration::from_secs(1), TcpStream::connect(address)).await {
                                     let _ = stream.set_nodelay(true);
                                     let _ = destination.set_nodelay(true);
-                                    if write_message(&mut stream, &Reply { startup_probe_overflows: None, response: Response::Done }).await.is_ok() {
+                                    if write_message(&mut stream, &Reply { protocol: Protocol::V1, startup_probe_overflows: None, response: Response::Done }).await.is_ok() {
                                         stop.run_until_cancelled(tokio::io::copy_bidirectional(&mut stream, &mut destination)).await;
                                     }
                                     return;
@@ -235,7 +243,7 @@ async fn serve_on(listener: TcpListener, handler: Arc<dyn Handler>, key: Control
                 },
                 Err(error) => Response::refused(&error),
             };
-            let _ = write_message(&mut stream, &Reply { startup_probe_overflows, response }).await;
+            let _ = write_message(&mut stream, &Reply { protocol: Protocol::V1, startup_probe_overflows, response }).await;
         });
     }
 }
@@ -247,7 +255,7 @@ async fn read_request(stream: &mut TcpStream, key: &ControlKey) -> Result<Reques
     if !line.ends_with('\n') {
         return Err(Anomaly::incorrect("rtdb.multi/control-request", "Invalid control request frame"));
     }
-    let Envelope { control_grant, request } = serde_json::from_str::<Envelope>(&line)
+    let Envelope { protocol: Protocol::V1, control_grant, request } = serde_json::from_str::<Envelope>(&line)
         .map_err(|error| Anomaly::incorrect("rtdb.multi/control-request", error.to_string()))?;
     key.admit(control_grant.as_deref())?;
     Ok(request)
@@ -256,7 +264,7 @@ async fn read_request(stream: &mut TcpStream, key: &ControlKey) -> Result<Reques
 async fn exchange(address: &str, request: Request, timeout: Duration, key: &ControlKey) -> Result<(TcpStream, Reply)> {
     let transfer = async {
         let mut stream = TcpStream::connect(address).await.map_err(io)?;
-        write_message(&mut stream, &Envelope { control_grant: key.grant(), request }).await.map_err(io)?;
+        write_message(&mut stream, &Envelope { protocol: Protocol::V1, control_grant: key.grant(), request }).await.map_err(io)?;
         let response = read_reply(&mut BufReader::new(&mut stream), address).await?;
         Ok((stream, response))
     };
@@ -304,7 +312,7 @@ mod tests {
 
     #[test]
     fn control_accepts_activation_and_rejects_retired_commands() {
-        let request = serde_json::from_str::<Envelope>(r#"{"request":{"activate":{"name":"shop"}}}"#);
+        let request = serde_json::from_str::<Envelope>(r#"{"protocol":"rtdb-multi-control-v1","request":{"activate":{"name":"shop"}}}"#);
         assert!(matches!(request, Ok(Envelope { request: Request::Activate { name }, .. }) if name == "shop"));
 
         for op in ["activate_ordered", "flush", "fence_classic_migration", "scan_scoped_fragment", "writer_handoff"] {
@@ -317,18 +325,22 @@ mod tests {
     #[test]
     fn control_rejects_fields_outside_the_envelope_and_operation() {
         for request in [
-            r#"{"request":"ping","extra":false}"#,
-            r#"{"request":{"ping":{"extra":false}}}"#,
-            r#"{"request":{"activate":{"name":"shop","extra":false}}}"#,
-            r#"{"request":{"holding_loads":{}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v1","request":"ping","extra":false}"#,
+            r#"{"protocol":"rtdb-multi-control-v1","request":{"ping":{"extra":false}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v1","request":{"activate":{"name":"shop","extra":false}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v1","request":{"holding_loads":{}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v0","request":"ping"}"#,
+            r#"{"request":"ping"}"#,
             r#"{"op":"activate","name":"shop"}"#,
         ] {
             assert!(serde_json::from_str::<Envelope>(request).is_err(), "{request}");
         }
         for response in [
-            r#"{"response":"done","extra":false}"#,
-            r#"{"response":{"done":{"extra":false}}}"#,
-            r#"{"response":{"held":{"epoch":1,"address":"127.0.0.1:42","extra":false}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v1","response":"done","extra":false}"#,
+            r#"{"protocol":"rtdb-multi-control-v1","response":{"done":{"extra":false}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v1","response":{"held":{"epoch":1,"address":"127.0.0.1:42","extra":false}}}"#,
+            r#"{"protocol":"rtdb-multi-control-v0","response":"done"}"#,
+            r#"{"response":"done"}"#,
             r#"{"outcome":"done"}"#,
         ] {
             assert!(serde_json::from_str::<Reply>(response).is_err(), "{response}");

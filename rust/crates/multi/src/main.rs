@@ -148,7 +148,7 @@ impl Arguments {
 
 fn application_configuration(arguments: &Arguments) -> Result<NodeConfiguration> {
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
-    let configuration = NodeConfiguration::from_yaml(&yaml)?;
+    let configuration = NodeConfiguration::from_hosted_yaml(&yaml)?;
     if configuration.journal.is_none() {
         return Err(usage("Configure a signed application journal through --config".into()));
     }
@@ -177,20 +177,23 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         #[derive(serde::Serialize)]
         struct HostedCapabilities {
             api: &'static str,
-            features: [&'static str; 4],
+            features: [&'static str; 5],
         }
         #[derive(serde::Serialize)]
         struct MultiBuildInfo {
             #[serde(flatten)]
             provenance: rtdb_types::BuildInfo,
             hosted_protocol: u32,
+            hosted_configuration_fields: serde_json::Value,
             #[serde(skip_serializing_if = "Option::is_none")]
             capabilities: Option<HostedCapabilities>,
             pgwire_arrow_copy_out: bool,
         }
         let report = MultiBuildInfo {
             provenance: rtdb_types::compiled_build_info(),
-            hosted_protocol: if cfg!(feature = "dynamodb") { 227 } else { 56 },
+            hosted_protocol: if cfg!(feature = "dynamodb") { 228 } else { 57 },
+            hosted_configuration_fields: serde_json::from_str(rtdb_server::config::HOSTED_CONFIGURATION_FIELDS)
+                .expect("the embedded hosted configuration contract is valid JSON"),
             // Bijection speaks only the ordered-bytes store; scoped store
             // grants admit its workload issuer's fence and provisioning
             // sessions inside their key scopes.
@@ -201,6 +204,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     "store.funded-journal-v1",
                     "store.signed-application-v1",
                     "store.hosted-recovery-v1",
+                    "store.writer-handoff-v1",
                 ],
             }),
             pgwire_arrow_copy_out: true,

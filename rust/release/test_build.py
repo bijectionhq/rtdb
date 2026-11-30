@@ -115,18 +115,25 @@ class ReleaseSelectionTests(unittest.TestCase):
             self.assertEqual(git(cache, "rev-list", "--count", revision), "1")
 
     def test_multi_image_hosted_protocol_matches_compiled_protocol(self):
-        image = {"Config": {"Labels": {"io.rtdb.hosted-protocol": "8"}}}
-        release.verify_hosted_protocol(image, {"hosted_protocol": 8})
-        for invalid in [{}, {"hosted_protocol": 7}, {"hosted_protocol": True}]:
+        labels = {"io.rtdb.hosted-protocol": "228", "io.rtdb.hosted-config-fields": '{"query":{"spillLimitBytes":true}}'}
+        image = {"Config": {"Labels": labels}}
+        compiled = {"hosted_protocol": 228, "hosted_configuration_fields": {"query": {"spillLimitBytes": True}}}
+        release.verify_hosted_protocol(image, compiled)
+        for protocol in [None, 227, True]:
             with self.assertRaises(ValueError):
-                release.verify_hosted_protocol(image, invalid)
+                release.verify_hosted_protocol(image, {**compiled, "hosted_protocol": protocol})
         with self.assertRaises(ValueError):
-            release.verify_hosted_protocol({}, {"hosted_protocol": 8})
+            release.verify_hosted_protocol({}, compiled)
+        for fields in [None, {"query": {}}, "query"]:
+            with self.assertRaises(ValueError):
+                release.verify_hosted_protocol(image, {**compiled, "hosted_configuration_fields": fields})
 
     def test_multi_image_attests_only_compiled_hosted_features(self):
         hosted = {"api": "rtdb.store.v1", "features": ["store.scoped-grants"]}
-        compiled = {"hosted_protocol": 227, "capabilities": hosted}
-        labels = {"io.rtdb.hosted-protocol": "227", "io.rtdb.capabilities": json.dumps(hosted)}
+        fields = {"query": {"spillLimitBytes": True}}
+        compiled = {"hosted_protocol": 228, "hosted_configuration_fields": fields, "capabilities": hosted}
+        labels = {"io.rtdb.hosted-protocol": "228", "io.rtdb.hosted-config-fields": json.dumps(fields),
+                  "io.rtdb.capabilities": json.dumps(hosted)}
         image = {"Config": {"Labels": labels}}
         release.verify_hosted_protocol(image, compiled)
         for attestation in [None, "not json", json.dumps({"api": "rtdb.store.v1", "features": []})]:

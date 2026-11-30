@@ -142,6 +142,9 @@ def verify_hosted_protocol(image, compiled):
     arrow_label = labels.get("io.rtdb.pgwire-arrow-copy-out")
     if (arrow is not None or arrow_label is not None) and (arrow is not True or arrow_label != "true"):
         raise ValueError("packaged multi image Arrow COPY OUT differs from its executable")
+    fields = compiled.get("hosted_configuration_fields")
+    if not isinstance(fields, dict) or json.loads(labels.get("io.rtdb.hosted-config-fields", "null")) != fields:
+        raise ValueError("packaged multi image configuration fields differ from its executable")
     capabilities = compiled.get("capabilities")
     attestation = labels.get("io.rtdb.capabilities")
     if capabilities is not None or attestation is not None:
@@ -332,6 +335,8 @@ def build(args):
                     command += ["--build-arg", "CARGO_BUILD_JOBS=" + build_jobs]
                 if args.variant == "multi":
                     command += ["--target", "multi"]
+                    fields = json.loads((source_directory / "rust/crates/server/src/config/hosted-fields.json").read_text())
+                    command += ["--label", "io.rtdb.hosted-config-fields=" + json.dumps(fields, separators=(",", ":"))]
                 if "rtdb-server/all-backends" in features:
                     command += ["--label", "io.rtdb.recovery-reader=signed-journal-v2"]
             else:

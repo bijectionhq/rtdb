@@ -1,0 +1,70 @@
+use rtdb_format::config::Yaml;
+use serde_json::Value;
+
+use super::invalid;
+use rtdb_types::Result;
+
+/// Structural contract shared by the Multi launcher and image release consumers.
+pub const HOSTED_CONFIGURATION_FIELDS: &str = include_str!("hosted-fields.json");
+
+pub(super) fn check(document: &Yaml) -> Result<()> {
+    let fields = serde_json::from_str(HOSTED_CONFIGURATION_FIELDS)
+        .expect("the embedded hosted configuration contract is valid JSON");
+    check_value(document, &fields)
+}
+
+fn check_value(value: &Yaml, fields: &Value) -> Result<()> {
+    let rejected = || invalid("Unexpected field, tag, or value shape in hosted RTDB configuration");
+    if let Some(tags) = fields.get("$tags") {
+        let Yaml::Tagged(value) = value else { return Err(rejected()); };
+        let tag = value.tag.to_string();
+        let selected = tags.get(tag.as_str()).ok_or_else(rejected)?;
+        return check_value(&value.value, selected);
+    }
+
+    match (value, fields) {
+        (Yaml::Null, _) => Ok(()),
+        (Yaml::Tagged(value), Value::Bool(true)) if value.tag == "Env" => {
+            rtdb_format::config::scalar_string(&value.value, "!Env").map(|_| ())
+        }
+        (Yaml::Bool(_) | Yaml::Number(_) | Yaml::String(_), Value::Bool(true)) => Ok(()),
+        (Yaml::Mapping(values), Value::Object(keys)) => {
+            for (name, value) in values {
+                let name = name.as_str().ok_or_else(rejected)?;
+                let field = keys.get(name).or_else(|| keys.get("*")).ok_or_else(rejected)?;
+                check_value(value, field)?;
+            }
+            Ok(())
+        }
+        (Yaml::Sequence(values), Value::Array(item)) if item.len() == 1 => {
+            values.iter().try_for_each(|value| check_value(value, &item[0]))
+        }
+        _ => Err(rejected()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_format::config::parse_yaml;
+
+    #[test]
+    fn hosted_fields_check_nested_settings_and_provider_tags() {
+        for yaml in [
+            "query: {spillLimitBytes: 123}",
+            "authn: !UserList {users: {principal: !BCrypt fixture}}",
+            "storage: !Remote {objectStore: !S3 {bucket: !Env BUCKET}}",
+            "logClusters: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
+        ] {
+            check(&parse_yaml(yaml).unwrap()).unwrap();
+        }
+        for yaml in [
+            "query: {spillLimitByte: 123}",
+            "authn: !UserList {user: {principal: !BCrypt fixture}}",
+            "storage: !Remote {objectStore: !S3 {buckets: fixture}}",
+            "modules: [!Other {}]",
+        ] {
+            assert!(check(&parse_yaml(yaml).unwrap()).is_err());
+        }
+    }
+}

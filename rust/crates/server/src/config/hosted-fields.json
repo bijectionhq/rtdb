@@ -1,0 +1,123 @@
+{
+  "authn": {"$tags": {
+    "!SingleRootUser": {"password": true},
+    "!UserList": {
+      "users": {"*": {"$tags": {"!Argon2id": true, "!BCrypt": true}}},
+      "grants": {"*": {"*": true}},
+      "rules": [{"method": true, "user": true, "remoteAddress": true}]
+    },
+    "!OpenIdConnect": {
+      "issuerUrl": true, "issuerCaCertificate": true, "clientId": true, "clientSecret": true,
+      "rules": [{"method": true, "user": true, "remoteAddress": true}],
+      "workloadGrants": {
+        "audience": true, "clientIdPrefix": true,
+        "assignment": {"relation": true, "rowId": true, "validAtMicros": true}
+      }
+    },
+    "!ManagedWorkloadOidc": {
+      "create": {"issuerUrl": true, "issuerCaCertificate": true, "audience": true, "clientIdPrefix": true},
+      "assignment": {
+        "issuerUrl": true, "issuerCaCertificate": true, "audience": true, "clientIdPrefix": true,
+        "authorityPoint": {"relation": true, "rowId": true, "validAtMicros": true},
+        "fundedAppointmentClientIdPrefix": true
+      },
+      "scopedAudience": {"issuerUrl": true, "issuerCaCertificate": true, "clientIdPrefix": true},
+      "originalFamily": {"issuerUrl": true, "issuerCaCertificate": true, "audience": true, "clientIdPrefix": true},
+      "originalFamilyReadback": {"issuerUrl": true, "issuerCaCertificate": true, "audience": true, "clientIdPrefix": true}
+    }
+  }},
+  "compactor": {"threads": true, "automatic": true, "optIn221": true},
+  "defaultCheckpointRestoreDirectory": true,
+  "defaultKafkaErasure": true,
+  "defaultLocalErasure": true,
+  "defaultTz": true,
+  "defaultV1Serving": true,
+  "deploymentAdminPrincipals": [true],
+  "deploymentCreatePrincipals": [true],
+  "diskCache": {"path": true, "maxSizeBytes": true, "maxSizeRatio": true},
+  "flightSql": {
+    "host": true, "port": true, "kernelTimedStorePrincipal": true, "kernelTimedStoreTlsDirectory": true,
+    "transactionIdleTimeout": true, "preparedStatementIdleTimeout": true,
+    "sessionIdleTimeout": true, "sessionUnclaimedTimeout": true,
+    "custodyProviders": [{
+      "database": true, "owner": true, "endpoint": true, "bearerToken": true, "writerTable": true,
+      "writerId": true, "writerValidAtMicros": true, "incarnation": true, "sourceHistory": true,
+      "installation": true, "registry": true, "originalWriter": true, "providerPublicKey": true,
+      "caCertificate": true, "originalFamilyVault": true, "originalFamilyLineRegistry": true,
+      "originalFamilyAuthoringKey": true, "originalFamilyAuthoringControls": [true],
+      "originalFamilyReadbackLayout": {
+        "carrier": true, "memberMapping": true, "admission": true, "businessReceipt": true,
+        "execution": true, "publication": true, "rootVersion": true
+      },
+      "originalPrivateReplay": {"approvalPublicKey": true, "approvalDirectory": true}
+    }]
+  },
+  "fundedReceiverClock": {
+    "installationFile": true, "domain": true, "placementEpoch": true, "purpose": true,
+    "transport": {"socket": true, "verificationKey": true, "evidenceSha256": true, "timeoutMillis": true}
+  },
+  "garbageCollector": {"enabled": true, "blocksToKeep": true, "garbageLifetime": true},
+  "healthz": {"host": true, "port": true},
+  "indexer": {
+    "logLimit": true, "pageLimit": true, "rowsPerBlock": true, "flushDuration": true,
+    "skipTxs": [true], "enabled": true, "optimisticConflictLimit": true
+  },
+  "journal": true,
+  "log": {"$tags": {
+    "!InMemory": {"epoch": true, "replayBufferSize": true},
+    "!Local": {"epoch": true, "path": true, "useInstantSourceForNonTx": true},
+    "!Kafka": {
+      "epoch": true, "cluster": true, "topic": true, "replicaCluster": true,
+      "replicaTopic": true, "autoCreateTopic": true
+    }
+  }},
+  "logClusters": {"*": {"$tags": {
+    "!Kafka": {
+      "bootstrapServers": true, "propertiesMap": {"*": true}, "propertiesFile": true, "schemaRegistryUrl": true
+    },
+    "!S3": {"accessKey": true, "secretKey": true},
+    "!AzureBlob": {"connectionString": true, "storageAccountKey": true},
+    "!Postgres": {"hostname": true, "port": true, "database": true, "username": true, "password": true}
+  }}},
+  "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},
+  "modules": [{"$tags": {
+    "!CloudWatch": {"namespace": true},
+    "!AzureMonitor": {"connectionString": true}
+  }}],
+  "nodeId": true,
+  "query": {"spillLimitBytes": true},
+  "readOnlyDatabases": true,
+  "remotes": {"*": {"$tags": {
+    "!Kafka": {
+      "bootstrapServers": true, "propertiesMap": {"*": true}, "propertiesFile": true, "schemaRegistryUrl": true
+    },
+    "!S3": {"accessKey": true, "secretKey": true},
+    "!AzureBlob": {"connectionString": true, "storageAccountKey": true},
+    "!Postgres": {"hostname": true, "port": true, "database": true, "username": true, "password": true}
+  }}},
+  "search": {"enabled": true, "threads": true, "writeFormat": true},
+  "server": {
+    "host": true, "port": true, "readOnlyPort": true, "numThreads": true,
+    "ssl": {"keyStore": true, "keyStorePassword": true}
+  },
+  "skipDbs": [true],
+  "storage": {"$tags": {
+    "!InMemory": {"epoch": true},
+    "!Local": {"epoch": true, "path": true},
+    "!Remote": {"epoch": true, "objectStore": {"$tags": {
+      "!S3": {
+        "bucket": true, "region": true, "prefix": true, "endpoint": true,
+        "pathStyleAccessEnabled": true, "remote": true, "keyLayout": true,
+        "credentials": {"accessKey": true, "secretKey": true}
+      },
+      "!Azure": {
+        "storageAccount": true, "container": true, "prefix": true, "storageAccountKey": true,
+        "userManagedIdentityClientId": true, "storageAccountEndpoint": true, "remote": true
+      },
+      "!GoogleCloud": {"projectId": true, "bucket": true, "prefix": true}
+    }}}
+  }},
+  "tracer": {
+    "enabled": true, "endpoint": true, "serviceName": true, "queryTracing": true, "transactionTracing": true
+  }
+}
