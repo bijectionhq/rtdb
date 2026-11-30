@@ -166,11 +166,8 @@ pub struct MultiRuntime {
 
 impl MultiRuntime {
     pub(crate) fn timed_original_writes_configured(&self) -> bool {
-        if let Streams::Bound { history, .. } = &self.backends.streams {
-            return history.maximum_timed_original_bytes().is_some();
-        }
-        self.backends.batch.as_ref()
-            .and_then(|batch| batch.maximum_timed_original_bytes()).is_some()
+        matches!(&self.backends.streams, Streams::Bound { history, .. }
+            if history.maximum_timed_original_bytes().is_some())
     }
 
     /// Binds an existing local replica to a private listener for the lifetime of one cell assignment.
