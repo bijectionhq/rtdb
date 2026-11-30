@@ -62,8 +62,16 @@ fn read_buffer(
     compression_codec: Option<CompressionCodec>,
     decompression_context: &mut DecompressionContext,
 ) -> Result<Buffer, ArrowError> {
-    let start_offset = buf.offset() as usize;
-    let buf_data = a_data.slice_with_length(start_offset, buf.length() as usize);
+    // RTDB: a buffer the message places outside its body is an error, not a slicing panic.
+    let start_offset = usize::try_from(buf.offset()).ok();
+    let length = usize::try_from(buf.length()).ok();
+    let (Some(start_offset), Some(length)) = (start_offset, length) else {
+        return Err(ArrowError::IpcError(format!("Arrow buffer has a negative offset {} or length {}", buf.offset(), buf.length())));
+    };
+    if start_offset.checked_add(length).is_none_or(|end| end > a_data.len()) {
+        return Err(ArrowError::IpcError(format!("Arrow buffer {start_offset}+{length} lies outside its {}-byte body", a_data.len())));
+    }
+    let buf_data = a_data.slice_with_length(start_offset, length);
     // corner case: empty buffer
     match (buf_data.is_empty(), compression_codec) {
         (true, _) | (_, None) => Ok(buf_data),
@@ -207,12 +215,19 @@ impl RecordBatchDecoder<'_> {
                 }
 
                 let type_ids: ScalarBuffer<i8> =
-                    self.next_buffer()?.slice_with_length(0, len).into();
+                    sized_buffer(self.next_buffer()?, len, "union type ids")?.into();
 
                 let value_offsets = match mode {
                     UnionMode::Dense => {
-                        let offsets: ScalarBuffer<i32> =
-                            self.next_buffer()?.slice_with_length(0, len * 4).into();
+                        let offsets = sized_buffer(self.next_buffer()?, len.checked_mul(4).ok_or_else(|| {
+                            ArrowError::IpcError("Arrow union length overflows its offsets".to_string())
+                        })?, "union offsets")?;
+                        // RTDB: a misaligned offsets buffer is copied rather than asserted on.
+                        let offsets: ScalarBuffer<i32> = if offsets.as_ptr().align_offset(std::mem::align_of::<i32>()) == 0 {
+                            offsets.into()
+                        } else {
+                            Buffer::from_slice_ref(offsets.as_slice()).into()
+                        };
                         Some(offsets)
                     }
                     UnionMode::Sparse => None,
@@ -223,6 +238,10 @@ impl RecordBatchDecoder<'_> {
                 for (_id, field) in fields.iter() {
                     let child = self.create_array(field, variadic_counts)?;
                     children.push(child);
+                }
+
+                if *mode == UnionMode::Sparse {
+                    exact_child_lengths(&children, len, "sparse union")?;
                 }
 
                 let array = if self.skip_validation.get() {
@@ -302,6 +321,12 @@ impl RecordBatchDecoder<'_> {
         if self.skip_validation.get() {
             // SAFETY: flag can only be set via unsafe code
             unsafe { builder = builder.skip_validation(true) }
+            let data = builder.build()?;
+            // RTDB: buffer sizes and null counts, checked before `make_array` asserts on the former or a slice
+            // recomputes the latter; values stay unvalidated.
+            data.validate()?;
+            data.validate_nulls()?;
+            return Ok(make_array(data));
         };
         Ok(make_array(builder.build()?))
     }
@@ -374,7 +399,7 @@ impl RecordBatchDecoder<'_> {
         let skip_validation = self.skip_validation.get();
 
         let nulls = if null_count > 0 {
-            let validity_buffer = BooleanBuffer::new(null_buffer, 0, len);
+            let validity_buffer = BooleanBuffer::new(sized_buffer(null_buffer, len.div_ceil(8), "struct validity")?, 0, len);
             let null_buffer = if skip_validation {
                 // safety: flag can only be set via unsafe code
                 unsafe { NullBuffer::new_unchecked(validity_buffer, null_count) }
@@ -401,6 +426,8 @@ impl RecordBatchDecoder<'_> {
             // if we have zero fields
             return Ok(Arc::new(StructArray::new_empty_fields(len, nulls)));
         }
+
+        exact_child_lengths(&struct_arrays, len, "struct")?;
 
         let struct_array = if skip_validation {
             // safety: flag can only be set via unsafe code
@@ -742,6 +769,22 @@ impl<'a> RecordBatchDecoder<'a> {
             }
         };
         Ok(())
+    }
+}
+
+/// RTDB: the first `bytes` of `buffer`, or an error where the IPC message declares a shorter buffer.
+fn sized_buffer(buffer: Buffer, bytes: usize, what: &str) -> Result<Buffer, ArrowError> {
+    if buffer.len() < bytes {
+        return Err(ArrowError::IpcError(format!("Arrow {what} buffer holds {} bytes, needing {bytes}", buffer.len())));
+    }
+    Ok(buffer.slice_with_length(0, bytes))
+}
+
+/// RTDB: children that do not have exactly their parent's length, which the unchecked constructors would truncate.
+fn exact_child_lengths(children: &[ArrayRef], len: usize, what: &str) -> Result<(), ArrowError> {
+    match children.iter().find(|child| child.len() != len) {
+        Some(child) => Err(ArrowError::IpcError(format!("Arrow {what} child holds {} rows, needing {len}", child.len()))),
+        None => Ok(()),
     }
 }
 

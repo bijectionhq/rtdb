@@ -2912,6 +2912,70 @@ fn legacy_file_range_keeps_funded_backing_after_null_count_normalization() {
     }
 }
 
+/// One page of `batch` in the Java layout or arrow-rs's own, with its decoder and block range.
+#[cfg(test)]
+fn single_page_file(batch: &RecordBatch, java_layout: bool) -> (Vec<u8>, PageDecoder, Range<usize>) {
+    let bytes = if java_layout {
+        write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap()
+    } else {
+        let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
+        writer.write(batch).unwrap();
+        writer.into_inner().unwrap()
+    };
+    let tail = bytes.len() - 10;
+    let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
+    let pages = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
+    let range = pages.page_range(0).unwrap();
+    let range = range.start as usize..range.end as usize;
+    (bytes, pages, range)
+}
+
+/// Overwrites the declared length of field node `node` and of buffer `buffer` in page 0's header.
+#[cfg(test)]
+fn declare_lengths(bytes: &mut [u8], range: &Range<usize>, pages: &PageDecoder, node: Option<(usize, i64)>, buffer: Option<(usize, i64)>) {
+    let (node_at, buffer_at) = {
+        let block = &bytes[range.clone()];
+        let (header, _) = block_message(pages.block(0).unwrap(), block).unwrap();
+        let batch = arrow_ipc::root_as_message(&block[header]).unwrap().header_as_record_batch().unwrap();
+        let base = bytes.as_ptr() as usize;
+        (node.map(|(index, _)| batch.nodes().unwrap().get(index).0.as_ptr() as usize - base),
+         buffer.map(|(index, _)| batch.buffers().unwrap().get(index).0.as_ptr() as usize - base + 8))
+    };
+    for (at, value) in [(node_at, node.map(|(_, value)| value)), (buffer_at, buffer.map(|(_, value)| value))] {
+        if let (Some(at), Some(value)) = (at, value) { bytes[at..at + 8].copy_from_slice(&value.to_le_bytes()); }
+    }
+}
+
+#[test]
+fn pages_declaring_short_buffers_or_mismatched_children_fail_to_decode() {
+    use arrow_array::{Int32Array, Int64Array, StringArray, StructArray};
+    use arrow_schema::Field;
+
+    let structure = StructArray::from(vec![
+        (Arc::new(Field::new("x", DataType::Int32, true)), Arc::new(Int32Array::from(vec![Some(1), None, Some(3)])) as ArrayRef),
+        (Arc::new(Field::new("y", DataType::Int32, true)), Arc::new(Int32Array::from(vec![Some(4), None, Some(6)])) as ArrayRef),
+    ]);
+    let integers = || Arc::new(Int64Array::from(vec![Some(1), None, Some(3)])) as ArrayRef;
+    // A Java-layout page's null counts come from its bitmaps, and an empty bitmap there means no nulls.
+    let cases: [(&str, ArrayRef, Option<(usize, i64)>, Option<(usize, i64)>, &[bool]); 6] = [
+        ("short integer values", integers(), None, Some((1, 8)), &[true, false]),
+        ("integer values past the body", integers(), None, Some((1, 1 << 20)), &[true, false]),
+        ("a validity bitmap shorter than its declared nulls", integers(), None, Some((0, 0)), &[false]),
+        ("a column longer than its validity bitmap", integers(), Some((0, 64)), None, &[true, false]),
+        ("short string offsets", Arc::new(StringArray::from(vec![Some("ab"), None, Some("cd")])), None, Some((1, 4)), &[true, false]),
+        ("a struct child longer than its struct", Arc::new(structure), Some((2, 4)), Some((4, 16)), &[true, false]),
+    ];
+    for (case, column, node, buffer, layouts) in cases {
+        let batch = RecordBatch::try_from_iter([("value", column)]).unwrap();
+        for &java_layout in layouts {
+            let (mut bytes, pages, range) = single_page_file(&batch, java_layout);
+            declare_lengths(&mut bytes, &range, &pages, node, buffer);
+            let decoded = pages.decode_page(0, Buffer::from(bytes[range.clone()].to_vec()));
+            assert!(decoded.is_err(), "{case} (Java layout: {java_layout}) decoded as {decoded:?}");
+        }
+    }
+}
+
 #[test]
 fn ipc_file_pages_lend_retained_blocks_at_every_eight_byte_alignment() {
     use arrow_array::Int64Array;

@@ -2209,6 +2209,16 @@ impl ArrayDataBuilder {
             skip_validation,
         } = self;
 
+        // RTDB: a validity buffer too short for its array is an error, not a `BooleanBuffer` assertion.
+        if let Some(buffer) = &null_bit_buffer {
+            let needed = offset.checked_add(len);
+            if buffer.len().checked_mul(8).is_none_or(|bits| needed.is_none_or(|needed| bits < needed)) {
+                return Err(ArrowError::InvalidArgumentError(format!(
+                    "Validity buffer of {} bytes is too short for {len} values at offset {offset} of {data_type}",
+                    buffer.len()
+                )));
+            }
+        }
         let nulls = nulls
             .or_else(|| {
                 let buffer = null_bit_buffer?;
