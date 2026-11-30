@@ -28,7 +28,7 @@ pub mod dynamo;
 
 pub use feed::ChangeFeed;
 mod writer;
-pub use writer::{AssignedWriter, WriterAdmission, WriterAssignment};
+pub use writer::{AssignedWriter, WriterAdmission, WriterAssignment, WriterHandoffPin};
 pub use policy::{claim, effective_holder, park, suspend_holding};
 pub use watch::watch_deployment;
 #[cfg(feature = "network")]
@@ -172,6 +172,8 @@ pub struct DeploymentRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub placement_move: Option<PlacementMove>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub writer_handoff_pin: Option<WriterHandoffPin>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_namespaces: Option<StorageNamespaces>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine_pin: Option<String>,
@@ -221,6 +223,7 @@ impl DeploymentRecord {
             activation_crashes: 0,
             created_at_ms: now_ms,
             placement_move: None,
+            writer_handoff_pin: None,
             storage_namespaces: None,
             engine_pin: None,
             disposal: None,
@@ -268,6 +271,14 @@ impl DeploymentRecord {
 
     pub fn active_move(&self, now_ms: i64) -> Option<&PlacementMove> {
         self.placement_move.as_ref().filter(|reservation| reservation.expires_at_ms > now_ms)
+    }
+
+    pub fn has_current_writer_handoff_pin(&self) -> bool {
+        self.writer_handoff_pin.as_ref().is_some_and(|pin| pin.holds(self))
+    }
+
+    fn displaced_writer_pin(&self, next: &Self) -> Option<&WriterHandoffPin> {
+        self.writer_handoff_pin.as_ref().filter(|pin| pin.holds(self) && !pin.holds(next))
     }
 
     /// The affinity key of a residence, stable across writer epochs.
@@ -393,6 +404,10 @@ pub trait Directory: Send + Sync {
     async fn claim_owned_deployment(&self, _record: DeploymentRecord, _expected: Version, _writer: &WriterAssignment) -> ReplaceOutcome<DeploymentRecord> {
         ReplaceOutcome::Refused(Anomaly::unsupported("rtdb.directory/writer-claim", "The directory has no atomic owned writer claim"))
     }
+    /// Releases the exact successor pin after the caller reads signed terminal custody evidence.
+    async fn clear_writer_handoff_pin(&self, _deployment: &str, _expected: Version, _pin: &WriterHandoffPin) -> ReplaceOutcome<DeploymentRecord> {
+        ReplaceOutcome::Refused(Anomaly::unsupported("rtdb.directory/writer-handoff-pin", "The directory has no exact writer handoff release"))
+    }
 
     async fn register_member(&self, record: MemberRecord) -> Result<MemberRecord>;
     async fn member(&self, id: &MemberId) -> Result<Option<MemberRecord>>;
@@ -457,9 +472,70 @@ pub fn require_deployment_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord) -> Result<()> {
+#[derive(Clone, Copy)]
+enum DeploymentWrite<'a> {
+    Ordinary,
+    FillSlot(u64),
+    OwnedClaim(&'a WriterAssignment),
+    ClearWriterPin,
+}
+
+impl<'a> DeploymentWrite<'a> {
+    fn limit(self) -> Option<u64> {
+        match self { Self::FillSlot(limit) => Some(limit), _ => None }
+    }
+
+    fn writer(self) -> Option<&'a WriterAssignment> {
+        match self { Self::OwnedClaim(writer) => Some(writer), _ => None }
+    }
+}
+
+fn pinned_handoff() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/writer-handoff-pin", "The signed writer handoff still holds this placement")
+}
+
+fn writer_handoff_release(current: Result<Option<DeploymentRecord>>, expected: Version, pin: &WriterHandoffPin)
+    -> std::result::Result<DeploymentRecord, ReplaceOutcome<DeploymentRecord>>
+{
+    let Some(mut record) = current.map_err(ReplaceOutcome::Refused)? else { return Err(ReplaceOutcome::Conflict(None)); };
+    if record.version != expected { return Err(ReplaceOutcome::Conflict(Some(record))); }
+    if record.writer_handoff_pin.as_ref() != Some(pin) { return Err(ReplaceOutcome::Refused(pinned_handoff())); }
+    record.writer_handoff_pin = None;
+    Ok(record)
+}
+
+fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord, write: DeploymentWrite<'_>) -> Result<()> {
     if current.install_attempt != next.install_attempt {
         return Err(install_attempt_changed());
+    }
+    let previous = current.writer_handoff_pin.as_ref();
+    let proposed = next.writer_handoff_pin.as_ref();
+    if matches!(write, DeploymentWrite::ClearWriterPin) {
+        return (previous.is_some() && proposed.is_none()).then_some(()).ok_or_else(pinned_handoff);
+    }
+    if let Some(pin) = previous {
+        if proposed != Some(pin) || current.incarnation != next.incarnation {
+            return Err(pinned_handoff());
+        }
+        if pin.holds(current) {
+            let failover = next.holder.is_some() && next.holder != current.holder
+                && current.epoch.checked_add(1) == Some(next.epoch);
+            if (!pin.holds(next) && !failover)
+                || next.resident_idle.is_some() || next.placement_move.is_some()
+                || current.storage_namespaces != next.storage_namespaces
+                || current.lifecycle != next.lifecycle || current.engine_pin != next.engine_pin
+                || next.application_retirement_requested
+            {
+                return Err(pinned_handoff());
+            }
+        }
+    } else if let Some(pin) = proposed
+        && (!pin.valid() || !pin.holds(current) || !pin.holds(next)
+            || current.incarnation != next.incarnation || current.lifecycle != next.lifecycle
+            || next.writer_pool().is_none() || next.is_resident_idle() || next.placement_move.is_some()
+            || next.application_retirement_requested)
+    {
+        return Err(pinned_handoff());
     }
     Ok(())
 }
@@ -542,6 +618,7 @@ impl MemoryDirectory {
         Ok(())
     }
     fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>) -> Result<DeploymentRecord> {
+        if record.writer_handoff_pin.is_some() { return Err(pinned_handoff()); }
         let mut state = self.state()?;
         require_deployment_name(&record.name)?;
         record.require_install_attempt(attempt)?;
@@ -574,20 +651,20 @@ impl MemoryDirectory {
         Ok(record)
     }
 
-    fn replace_record(&self, mut record: DeploymentRecord, expected: Version, limit: Option<u64>, writer: Option<&WriterAssignment>) -> ReplaceOutcome<DeploymentRecord> {
+    fn replace_record(&self, mut record: DeploymentRecord, expected: Version, write: DeploymentWrite<'_>) -> ReplaceOutcome<DeploymentRecord> {
         let mut state = match self.state() {
             Ok(state) => state,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
-        if let Some(writer) = writer
+        if let Some(writer) = write.writer()
             && let Err(error) = writer.require_claim(&record, state.members.get(&writer.member()))
         {
             return ReplaceOutcome::Refused(error);
         }
-        let MemoryState { deployments, occupancy, held, .. } = &mut *state;
+        let MemoryState { deployments, occupancy, held, members, .. } = &mut *state;
         let Some(current) = deployments.get(&record.id) else { return ReplaceOutcome::Conflict(None); };
         if current.version != expected { return ReplaceOutcome::Conflict(Some(current.as_ref().clone())); }
-        if let Some(limit) = limit {
+        if let Some(limit) = write.limit() {
             if occupancy_changed(Some(current), &record) != 1 {
                 return ReplaceOutcome::Refused(replacement_without_new_slot());
             }
@@ -596,7 +673,12 @@ impl MemoryDirectory {
         if current.name != record.name {
             return ReplaceOutcome::Refused(Anomaly::incorrect("rtdb.directory/rename", "A deployment's name never changes"));
         }
-        if let Err(error) = require_deployment_update(current, &record) { return ReplaceOutcome::Refused(error); }
+        if let Err(error) = require_deployment_update(current, &record, write) { return ReplaceOutcome::Refused(error); }
+        if current.displaced_writer_pin(&record).is_some_and(|pin| {
+            members.get(&pin.target).is_some_and(|member| current.may_hold_on(member, now_ms()))
+        }) {
+            return ReplaceOutcome::Refused(pinned_handoff());
+        }
         if current.holder != record.holder {
             if let Some(previous) = current.holder.clone()
                 && let Some(existing) = held.get_mut(&previous)
@@ -687,14 +769,21 @@ impl Directory for MemoryDirectory {
         Ok(state.held.get(member).into_iter().flatten().map(|id| state.deployments[id].as_ref().clone()).collect())
     }
     async fn replace_deployment(&self, record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, None, None)
+        self.replace_record(record, expected, DeploymentWrite::Ordinary)
     }
 
     async fn claim_owned_deployment(&self, record: DeploymentRecord, expected: Version, writer: &WriterAssignment) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, None, Some(writer))
+        self.replace_record(record, expected, DeploymentWrite::OwnedClaim(writer))
+    }
+
+    async fn clear_writer_handoff_pin(&self, deployment: &str, expected: Version, pin: &WriterHandoffPin) -> ReplaceOutcome<DeploymentRecord> {
+        match writer_handoff_release(self.deployment(deployment).await, expected, pin) {
+            Ok(record) => self.replace_record(record, expected, DeploymentWrite::ClearWriterPin),
+            Err(outcome) => outcome,
+        }
     }
     async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, Some(limit), None)
+        self.replace_record(record, expected, DeploymentWrite::FillSlot(limit))
     }
     async fn register_member(&self, mut record: MemberRecord) -> Result<MemberRecord> {
         record.validate_writer_registration()?;
@@ -844,5 +933,10 @@ mod tests {
     #[tokio::test]
     async fn atomic_owned_writer_claim_on_memory() {
         contract::atomic_owned_writer_claim(MemoryDirectory::new().as_ref()).await;
+    }
+
+    #[tokio::test]
+    async fn installed_writer_handoff_pin_on_memory() {
+        contract::installed_writer_handoff_pin(MemoryDirectory::new().as_ref()).await;
     }
 }

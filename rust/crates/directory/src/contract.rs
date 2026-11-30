@@ -6,6 +6,56 @@ use std::sync::Arc;
 use crate::{claim, now_ms, park, Cas, DeploymentRecord, Directory, Lifecycle, ReplaceOutcome, MemberId, MemberRecord, MemberRole, MemberState};
 
 #[cfg(test)]
+pub(crate) async fn installed_writer_handoff_pin(directory: &dyn Directory) {
+    use crate::WriterHandoffPin;
+    let pin = WriterHandoffPin {
+        operation: uuid::Uuid::new_v4(), source: MemberId::fresh(), source_epoch: 1,
+        target: MemberId::fresh(), target_epoch: 3, hold: [1; 16],
+    };
+    let target = directory.register_member(MemberRecord {
+        id: pin.target.clone(), assigned_writer: None, role: MemberRole::Node,
+        address: "127.0.0.1:1".into(), control_address: None, availability_zone: "local-a".into(),
+        engine_version: "0".into(), lease_expires_at_ms: now_ms() + 60_000, state: MemberState::Eligible,
+        drain_target_engine: None, pool: Default::default(), storage_namespaces: None, version: 0,
+    }).await.unwrap();
+    let created = directory.create_deployment(DeploymentRecord::new(format!("pinned-{}", pin.operation), "acme", 0)).await.unwrap();
+    let mut serving = created.clone();
+    serving.holder = Some(pin.target.clone());
+    serving.epoch = pin.target_epoch;
+    let serving = directory.replace_deployment(serving, created.version).await.applied().unwrap();
+    let mut pinned = serving.clone();
+    pinned.writer_handoff_pin = Some(pin.clone());
+    let pinned = directory.replace_deployment(pinned, serving.version).await.applied().unwrap();
+
+    assert!(pinned.has_current_writer_handoff_pin());
+    assert!(park(&pinned, &pin.target, pin.target_epoch).is_none());
+    let mut removed = pinned.clone();
+    removed.writer_handoff_pin = None;
+    assert_eq!(directory.replace_deployment(removed, pinned.version).await.refused().unwrap().code, "rtdb.directory/writer-handoff-pin");
+    let mut dropped_holder = pinned.clone();
+    dropped_holder.holder = None;
+    dropped_holder.epoch += 1;
+    assert_eq!(directory.replace_deployment(dropped_holder, pinned.version).await.refused().unwrap().code, "rtdb.directory/writer-handoff-pin");
+
+    let mut replacement = pinned.clone();
+    replacement.holder = Some(MemberId::fresh());
+    replacement.epoch += 1;
+    assert_eq!(directory.replace_deployment(replacement.clone(), pinned.version).await.refused().unwrap().code, "rtdb.directory/writer-handoff-pin");
+    let mut dead = target.clone();
+    dead.state = MemberState::Dead;
+    directory.replace_member(dead, target.version).await.unwrap().applied().unwrap();
+    let replacement = directory.replace_deployment(replacement, pinned.version).await.applied().unwrap();
+    assert_eq!(replacement.writer_handoff_pin.as_ref(), Some(&pin));
+    assert!(!replacement.has_current_writer_handoff_pin());
+    let mut wrong = pin.clone();
+    wrong.operation = uuid::Uuid::new_v4();
+    assert!(directory.clear_writer_handoff_pin(&replacement.id, replacement.version, &wrong).await.refused().is_some());
+    let released = directory.clear_writer_handoff_pin(&replacement.id, replacement.version, &pin).await.applied().unwrap();
+    assert_eq!(released.writer_handoff_pin, None);
+    assert_eq!(released.holder, replacement.holder);
+}
+
+#[cfg(test)]
 pub(crate) async fn atomic_owned_writer_claim(directory: &dyn Directory) {
     use crate::{AssignedWriter, WriterAdmission, WriterAssignment};
     use uuid::Uuid;

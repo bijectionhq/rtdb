@@ -18,6 +18,32 @@ pub struct WriterAssignment {
     pub zone: String,
 }
 
+/// Keeps the replayed successor in place until the signed retirement releases custody.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriterHandoffPin {
+    pub operation: Uuid,
+    pub source: MemberId,
+    pub source_epoch: u64,
+    pub target: MemberId,
+    pub target_epoch: u64,
+    pub hold: [u8; 16],
+}
+
+impl WriterHandoffPin {
+    pub(crate) fn valid(&self) -> bool {
+        !self.operation.is_nil()
+            && self.source != self.target
+            && self.source_epoch != 0
+            && self.source_epoch.checked_add(2) == Some(self.target_epoch)
+            && self.hold != [0; 16]
+    }
+
+    pub(crate) fn holds(&self, deployment: &DeploymentRecord) -> bool {
+        deployment.holder.as_ref() == Some(&self.target) && deployment.epoch == self.target_epoch
+    }
+}
+
 impl WriterAssignment {
     pub fn validate(&self) -> Result<()> {
         let service_fields: Vec<_> = self.service_arn.splitn(6, ':').collect();

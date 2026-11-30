@@ -45,11 +45,11 @@ struct PackedApplicationCheckpoint {
 pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
     let DeploymentRecord {
         id: _, name: _, org, install_attempt, incarnation, lifecycle, epoch: _, holder, resident_idle,
-        activation_crashes, created_at_ms, placement_move, storage_namespaces,
+        activation_crashes, created_at_ms, placement_move, writer_handoff_pin, storage_namespaces,
         engine_pin, disposal, application_retirement_requested, completed_application_checkpoint,
         application_checkpoint_recovery_revision, version: _,
     } = record;
-    if holder.is_some() || resident_idle.is_some() || placement_move.is_some() || disposal.is_some()
+    if holder.is_some() || resident_idle.is_some() || placement_move.is_some() || writer_handoff_pin.is_some() || disposal.is_some()
         || *application_retirement_requested || !matches!(lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
     {
         return None;
@@ -128,6 +128,7 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
         activation_crashes: packed.activation_crashes,
         created_at_ms: packed.created_at_ms,
         placement_move: None,
+        writer_handoff_pin: None,
         storage_namespaces,
         engine_pin: packed.engine_pin,
         disposal: None,

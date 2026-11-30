@@ -24,7 +24,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Cas, ChangeFeed, DeploymentRecord, Directory, ReplaceOutcome, MemberId, MemberRecord, MemberState, Version, WriterAdmission, WriterAssignment, exists, require_deployment_name};
+use crate::{Cas, ChangeFeed, DeploymentRecord, DeploymentWrite, Directory, ReplaceOutcome, MemberId, MemberRecord, MemberState, Version, WriterAdmission, WriterAssignment, WriterHandoffPin, exists, pinned_handoff, require_deployment_name, writer_handoff_release};
 use crate::{OCCUPANCY_KEY, reserved_deployment_name};
 use crate::require_deployment_update;
 
@@ -439,6 +439,7 @@ impl DynamoDirectory {
     }
 
     async fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>) -> Result<DeploymentRecord> {
+        if record.writer_handoff_pin.is_some() { return Err(pinned_handoff()); }
         require_deployment_name(&record.name)?;
         record.require_install_attempt(attempt)?;
         record.version = 1;
@@ -517,7 +518,24 @@ impl DynamoDirectory {
         Ok(TransactWriteItem::builder().condition_check(guard).build())
     }
 
-    async fn replace_record(&self, mut record: DeploymentRecord, expected: Version, limit: Option<u64>, writer: Option<&WriterAssignment>) -> ReplaceOutcome<DeploymentRecord> {
+    async fn check_writer_pin_departure(&self, current: &DeploymentRecord, next: &DeploymentRecord) -> Result<Option<TransactWriteItem>> {
+        let Some(pin) = current.displaced_writer_pin(next) else { return Ok(None); };
+        let member = self.member(&pin.target).await?;
+        if member.as_ref().is_some_and(|member| current.may_hold_on(member, crate::now_ms())) {
+            return Err(pinned_handoff());
+        }
+        let check = ConditionCheck::builder().table_name(&self.tables.members)
+            .key(ID, AttributeValue::S(pin.target.0.clone()));
+        let check = if let Some(member) = member {
+            check.condition_expression(EXACT_VERSION).expression_attribute_names("#v", VERSION)
+                .expression_attribute_values(":expected", number(member.version))
+        } else {
+            check.condition_expression(NEW_ITEM).expression_attribute_names("#id", ID)
+        };
+        Ok(Some(TransactWriteItem::builder().condition_check(check.build().map_err(build_fault)?).build()))
+    }
+
+    async fn replace_record(&self, mut record: DeploymentRecord, expected: Version, write: DeploymentWrite<'_>) -> ReplaceOutcome<DeploymentRecord> {
         let current = match self.deployment(&record.id).await {
             Ok(Some(current)) => current,
             Ok(None) => return ReplaceOutcome::Conflict(None),
@@ -527,9 +545,11 @@ impl DynamoDirectory {
         if current.name != record.name {
             return ReplaceOutcome::Refused(Anomaly::incorrect("rtdb.directory/rename", "A deployment's name never changes"));
         }
-        if let Err(error) = require_deployment_update(&current, &record) {
+        if let Err(error) = require_deployment_update(&current, &record, write) {
             return ReplaceOutcome::Refused(error);
         }
+        let limit = write.limit();
+        let writer = write.writer();
         let delta = crate::occupancy_changed(Some(&current), &record);
         if limit.is_some() && delta != 1 {
             return ReplaceOutcome::Refused(crate::replacement_without_new_slot());
@@ -538,12 +558,16 @@ impl DynamoDirectory {
             Ok(update) => update,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
+        let pin_departure = match self.check_writer_pin_departure(&current, &record).await {
+            Ok(check) => check,
+            Err(error) => return ReplaceOutcome::Refused(error),
+        };
         record.version = expected + 1;
         let item = match deployment_item(&record) {
             Ok(item) => item,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
-        if occupancy.is_none() && writer.is_none() {
+        if occupancy.is_none() && writer.is_none() && pin_departure.is_none() {
             return match self.put_conditional(&self.tables.deployments, item, expected, None).await {
                 PutConditional::Applied => ReplaceOutcome::Applied(record),
                 PutConditional::Refused(error) => ReplaceOutcome::Refused(error),
@@ -570,6 +594,8 @@ impl DynamoDirectory {
                 Err(error) => return ReplaceOutcome::Refused(error),
             }
         }
+        let pin_index = pin_departure.as_ref().map(|_| items.len());
+        items.extend(pin_departure);
         let occupancy_index = items.len();
         items.extend(occupancy);
         for _ in 0..8 {
@@ -587,6 +613,9 @@ impl DynamoDirectory {
                         }
                         if writer.is_some() && reason(1) == Some("ConditionalCheckFailed") {
                             return ReplaceOutcome::Refused(crate::writer::claim_closed());
+                        }
+                        if pin_index.is_some_and(|index| reason(index) == Some("ConditionalCheckFailed")) {
+                            return ReplaceOutcome::Refused(pinned_handoff());
                         }
                         if limit.is_some() && reason(occupancy_index) == Some("ConditionalCheckFailed") {
                             return ReplaceOutcome::Refused(crate::cell_full());
@@ -731,15 +760,22 @@ impl Directory for DynamoDirectory {
     }
 
     async fn admit_replacement(&self, record: DeploymentRecord, expected: Version, limit: u64) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, Some(limit), None).await
+        self.replace_record(record, expected, DeploymentWrite::FillSlot(limit)).await
     }
 
     async fn replace_deployment(&self, record: DeploymentRecord, expected: Version) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, None, None).await
+        self.replace_record(record, expected, DeploymentWrite::Ordinary).await
     }
 
     async fn claim_owned_deployment(&self, record: DeploymentRecord, expected: Version, writer: &WriterAssignment) -> ReplaceOutcome<DeploymentRecord> {
-        self.replace_record(record, expected, None, Some(writer)).await
+        self.replace_record(record, expected, DeploymentWrite::OwnedClaim(writer)).await
+    }
+
+    async fn clear_writer_handoff_pin(&self, deployment: &str, expected: Version, pin: &WriterHandoffPin) -> ReplaceOutcome<DeploymentRecord> {
+        match writer_handoff_release(self.deployment(deployment).await, expected, pin) {
+            Ok(record) => self.replace_record(record, expected, DeploymentWrite::ClearWriterPin).await,
+            Err(outcome) => outcome,
+        }
     }
 
     async fn register_member(&self, mut record: MemberRecord) -> Result<MemberRecord> {
@@ -824,6 +860,12 @@ mod tests {
     async fn atomic_owned_writer_claim_on_dynamodb() {
         let Some(directory) = local().await else { return };
         contract::atomic_owned_writer_claim(&directory).await;
+    }
+
+    #[tokio::test]
+    async fn installed_writer_handoff_pin_on_dynamodb() {
+        let Some(directory) = local().await else { return };
+        contract::installed_writer_handoff_pin(&directory).await;
     }
 
     #[tokio::test]

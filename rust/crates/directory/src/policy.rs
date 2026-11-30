@@ -16,6 +16,7 @@ pub fn effective_holder<'a>(record: &'a DeploymentRecord, members: &BTreeMap<Mem
 /// A live holder other than the claimant blocks the claim; the claimant's own stale holding does not, so a restarted member's successor process can reclaim.
 pub fn claim(record: &DeploymentRecord, claimant: &MemberId, members: &BTreeMap<MemberId, MemberRecord>, now_ms: i64) -> Option<DeploymentRecord> {
     members.get(claimant).filter(|member| record.may_place_on(member, now_ms))?;
+    if record.has_current_writer_handoff_pin() && record.holder.as_ref() == Some(claimant) { return None; }
     // A move reserves the claim only while its target is eligible to take this deployment.
     if record.active_move(now_ms).is_some_and(|intent| &intent.target != claimant
         && members.get(&intent.target).is_some_and(|target| record.may_place_on(target, now_ms))) {
@@ -32,7 +33,7 @@ pub fn claim(record: &DeploymentRecord, claimant: &MemberId, members: &BTreeMap<
 
 /// The record that releases the deployment from `holder` at `epoch`: no holder, and the epoch bumped so the released holder's writes are fenced.
 pub fn park(record: &DeploymentRecord, holder: &MemberId, epoch: u64) -> Option<DeploymentRecord> {
-    if record.holder.as_ref() != Some(holder) || record.epoch != epoch { return None; }
+    if record.holder.as_ref() != Some(holder) || record.epoch != epoch || record.has_current_writer_handoff_pin() { return None; }
     let mut next = record.clone();
     next.epoch += 1;
     next.holder = None;

@@ -111,6 +111,12 @@ contract HostedMulti {
         -- The same member record moves from Used to an immutable Closing operation and no later claim can commit for it.
         -- A placement granted before Closing remains visible to the retiring writer until released or transferred.
 
+    @invariant InstalledWriterHandoffPin
+        -- A placement pin binds the replayed successor epoch to the original operation and signed source hold.
+        -- Voluntary removal and lifecycle changes cannot displace the pinned successor.
+        -- An unavailable successor can be replaced only while its observed Directory state still permits failover. The retained pin preserves the original custody identity.
+        -- Signed terminal evidence authorizes the caller to clear only the matching pin.
+
     @invariant GatewayReplayHandshake
         -- The Pgwire gateway requires the bounded replay permit protocol on its first and replacement backend connections.
         -- After an ambiguous holder failure, only a single unanswered simple query with an unexpired permit or non-executing setup frames can be replayed.
