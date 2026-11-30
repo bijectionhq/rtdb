@@ -5,6 +5,7 @@ import xtdb.encodeToBytes
 import xtdb.query.ParsedStatement
 import com.google.protobuf.Any as ProtoAny
 import com.google.protobuf.ByteString
+import com.google.protobuf.UnsafeByteOperations
 import com.google.protobuf.Message
 import com.google.protobuf.UnknownFieldSet
 import org.apache.arrow.flight.*
@@ -542,7 +543,7 @@ class XtdbProducer(
             val resultBuilder = ActionCreatePreparedStatementResult.newBuilder()
                 .setPreparedStatementHandle(psId)
                 .setParameterSchema(
-                    ByteString.copyFrom(xtdbStmt.parameterSchema.serializeAsMessageInterruptibly())
+                    UnsafeByteOperations.unsafeWrap(xtdbStmt.parameterSchema.serializeAsMessageInterruptibly())
                 )
 
             val isUpdate = xtdbStmt.isUpdate
@@ -550,7 +551,7 @@ class XtdbProducer(
                 resultBuilder.setUnknownFields(IS_UPDATE)
             } else {
                 resultBuilder.setDatasetSchema(
-                    ByteString.copyFrom(xtdbStmt.executeSchema().serializeAsMessageInterruptibly())
+                    UnsafeByteOperations.unsafeWrap(xtdbStmt.executeSchema().serializeAsMessageInterruptibly())
                 )
             }
 

@@ -3,6 +3,7 @@ package xtdb.catalog
 import xtdb.table.FinishedBlock
 import xtdb.table.BlockMetadata
 import com.google.protobuf.ByteString
+import com.google.protobuf.UnsafeByteOperations
 import kotlinx.coroutines.flow.StateFlow
 import xtdb.util.mapState
 import org.apache.arrow.vector.types.pojo.Schema
@@ -434,7 +435,7 @@ class TableCatalog(private val flow: StateFlow<State>) {
                 .apply {
                     // the schema and the hll map are what a reader predating the tree finds the columns by,
                     // so they keep being written until a release can assume every node reads `columns`
-                    this.arrowSchema = ByteString.copyFrom(schema.serializeAsMessageInterruptibly())
+                    this.arrowSchema = UnsafeByteOperations.unsafeWrap(schema.serializeAsMessageInterruptibly())
                     this.rowCount = rowCount
                     putAllColumnNameToHll(hlls.mapValues { (_, hll) -> ByteString.copyFrom(hll.duplicate()) })
                     addAllPartitions(partitions)
