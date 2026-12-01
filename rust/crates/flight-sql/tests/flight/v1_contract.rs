@@ -609,6 +609,293 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
 }
 
 #[tokio::test]
+async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
+    use rtdb_crypt::{Generation, Kms, LocalKms};
+    use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
+    use rtdb_storage::cache::BufferPool;
+    use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
+
+    let installation = uuid::Uuid::new_v4();
+    let instance = uuid::Uuid::new_v4();
+    let database = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
+    let kms_time = Arc::new(AtomicI64::new(0));
+    let kms: Arc<dyn Kms> = Arc::new(LocalKms::new({
+        let time = Arc::clone(&kms_time);
+        move || time.load(Ordering::SeqCst)
+    }));
+    let token_gen = Generation { database, number: 0 };
+    let data_gen = Generation { database, number: 1 };
+    let successor_gen = Generation { database, number: 2 };
+    let token_key = rtdb_crypt::tokens::TokenKey::create(kms.as_ref(), token_gen).await.unwrap();
+    kms.create(data_gen).await.unwrap();
+    kms.create(successor_gen).await.unwrap();
+
+    let tokens = rtdb_crypt::tokens::TokenAuthority::new(database, Arc::clone(&kms), Arc::new(FixtureTokenKeys(token_key)));
+    let memory = MemoryBudget::new(1 << 27);
+    let inner = Arc::new(AppliedFixture {
+        state: std::sync::Mutex::new(rtdb_tx::transact::TransactState::new(FIXTURE_INCARNATION)),
+        tokens,
+        memory: Arc::clone(&memory),
+        admission: Default::default(),
+        hold_first: std::sync::atomic::AtomicBool::new(false),
+        waiting: Default::default(),
+        release: Default::default(),
+    });
+
+    struct FencedExactDriver {
+        inner: Arc<AppliedFixture>,
+        kms: Arc<dyn Kms>,
+        database: uuid::Uuid,
+        active_generation: AtomicU64,
+        delivery_calls: AtomicUsize,
+        pause_on_call: AtomicUsize,
+        paused: tokio::sync::Notify,
+        resume: tokio::sync::Notify,
+    }
+
+    #[async_trait]
+    impl rtdb_node::serving::ServingDriver for FencedExactDriver {
+        fn incarnation(&self) -> [u8; 16] { self.inner.incarnation() }
+        fn token_authority(&self) -> Option<rtdb_crypt::tokens::TokenAuthority> { self.inner.token_authority() }
+        fn features(&self) -> &[&str] { self.inner.features() }
+
+        async fn query(
+            &self,
+            source: rtdb_node::serving::QuerySource,
+            track: bool,
+            now: Timestamp,
+            cancellation: &tokio_util::sync::CancellationToken,
+        ) -> Result<rtdb_node::serving::QueryView> {
+            let mut view = self.inner.query(source, track, now, cancellation).await?;
+            view.key_generation = Some(self.active_generation.load(Ordering::SeqCst));
+            Ok(view)
+        }
+
+        async fn check_read_delivery(
+            &self,
+            generation: Option<u64>,
+            _groups: &std::collections::BTreeSet<[u8; 16]>,
+            _cancellation: &tokio_util::sync::CancellationToken,
+        ) -> Result<()> {
+            let call = self.delivery_calls.fetch_add(1, Ordering::SeqCst) + 1;
+            if call == self.pause_on_call.load(Ordering::SeqCst) {
+                self.paused.notify_one();
+                self.resume.notified().await;
+            }
+            if let Some(number) = generation {
+                self.kms.check_readable(Generation { database: self.database, number }).await?;
+            }
+            Ok(())
+        }
+
+        async fn transact(
+            &self,
+            request: rtdb_tx::transact::Transact,
+            cancellation: &tokio_util::sync::CancellationToken,
+        ) -> Result<rtdb_tx::transact::Receipt> {
+            self.inner.transact(request, cancellation).await
+        }
+
+        async fn tx_status(
+            &self,
+            key: &[u8],
+            cancellation: &tokio_util::sync::CancellationToken,
+        ) -> Result<rtdb_tx::transact::Receipt> {
+            self.inner.tx_status(key, cancellation).await
+        }
+
+        async fn changes(
+            &self,
+            request: rtdb_node::serving::Changes,
+            cancellation: &tokio_util::sync::CancellationToken,
+        ) -> Result<rtdb_node::serving::ChangePage> {
+            self.inner.changes(request, cancellation).await
+        }
+    }
+
+    let fenced = Arc::new(FencedExactDriver {
+        inner: Arc::clone(&inner),
+        kms: Arc::clone(&kms),
+        database,
+        active_generation: AtomicU64::new(data_gen.number),
+        delivery_calls: AtomicUsize::new(0),
+        pause_on_call: AtomicUsize::new(0),
+        paused: tokio::sync::Notify::new(),
+        resume: tokio::sync::Notify::new(),
+    });
+
+    #[derive(Debug)]
+    struct ExactPeer { installation: uuid::Uuid, instance: uuid::Uuid }
+    impl rtdb_flight_sql::FlightPeerVerifier for ExactPeer {
+        fn verify(&self, _: &str, _: &rtdb_node::Database) -> Result<(std::net::IpAddr, bool)> {
+            Ok((std::net::Ipv4Addr::LOCALHOST.into(), false))
+        }
+        fn verify_exact_replica(&self, proof: &str) -> Result<Option<(std::net::IpAddr, uuid::Uuid, uuid::Uuid)>> {
+            Ok((proof == "exact-replica").then_some((std::net::Ipv4Addr::LOCALHOST.into(), self.installation, self.instance)))
+        }
+    }
+
+    struct Resolver(std::sync::Mutex<Option<ExactReplicaAttachment>>);
+    impl std::fmt::Debug for Resolver {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("Resolver") }
+    }
+    impl ExactReplicaResolver for Resolver {
+        fn resolve(&self, database: &str, installation: uuid::Uuid, instance: uuid::Uuid) -> Option<ExactReplicaAttachment> {
+            self.0.lock().unwrap().as_ref()
+                .filter(|item| item.database == database && item.installation == installation && item.instance == instance)
+                .cloned()
+        }
+    }
+
+    let attachment = |attached_instance| ExactReplicaAttachment {
+        database: "replica-only".into(),
+        installation,
+        instance: attached_instance,
+        driver: fenced.clone(),
+        storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 0)),
+        memory: Arc::clone(&memory),
+        cpu: None,
+    };
+    let resolver = Arc::new(Resolver(std::sync::Mutex::new(Some(attachment(instance)))));
+    let resources = Arc::new(AppliedFixtureResources {
+        native: Default::default(),
+        driver: Arc::clone(&inner),
+        provisioned: None,
+    });
+    let config = FlightConfig {
+        forwarded_peer: Some(Arc::new(ExactPeer { installation, instance })),
+        exact_replicas: Some(resolver.clone()),
+        ..Default::default()
+    };
+    let running = Running::start_with_resources(
+        Some("secret"), config, &["writer-db"], None, Default::default(), None, Some(resources),
+    ).await;
+
+    let mut writer = Client::connect_with_peer(
+        &running.server, Some("xtdb:secret"), Some("writer-db"), Some("writer"),
+    ).await;
+    async fn commit(writer: &mut Client, id: i64, key_byte: u8) -> v1::Basis {
+        let request = v1::TransactRequest {
+            key: vec![key_byte; 16],
+            ops: vec![v1::Op {
+                op: Some(v1::op::Op::Put(v1::Put {
+                    branch: "main".into(),
+                    table: "items".into(),
+                    rows: vec![v1::Row {
+                        cells: [
+                            ("_id".into(), integer_cell(id)),
+                            ("n".into(), integer_cell(id * 10)),
+                        ].into(),
+                        ..Default::default()
+                    }],
+                    if_absent: false,
+                })),
+            }],
+            ..Default::default()
+        };
+        let reply = writer.action("rtdb.v1.Transact", request.encode_to_vec().into()).await.unwrap();
+        v1::Receipt::decode(reply[0].body.as_ref()).unwrap().basis.unwrap()
+    }
+    let first = commit(&mut writer, 1, 1).await;
+    let _second = commit(&mut writer, 2, 2).await;
+
+    let mut replica = Client::connect_with_peer(
+        &running.server, Some("xtdb:secret"), Some("replica-only"), Some("exact-replica"),
+    ).await;
+    let multi_batch_query = v1::QueryRequest {
+        source: Some(v1::Source {
+            branch: "main".into(),
+            at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
+            layer: v1::Layer::Merged as i32,
+        }),
+        sql: "SELECT _id, n FROM items WHERE _id = 1 UNION ALL SELECT _id, n FROM items WHERE _id = 2".into(),
+        ..Default::default()
+    };
+    async fn open_stream(
+        client: &mut Client, request: v1::QueryRequest,
+    ) -> std::result::Result<tonic::Streaming<FlightData>, Status> {
+        let command = Any {
+            type_url: v1::QueryRequest::type_url(),
+            value: request.encode_to_vec().into(),
+        };
+        let ticket = client.request(Ticket { ticket: command.encode_to_vec().into() });
+        Ok(client.client.do_get(ticket).await?.into_inner())
+    }
+
+    fenced.delivery_calls.store(0, Ordering::SeqCst);
+    fenced.pause_on_call.store(3, Ordering::SeqCst);
+    let mut stream = open_stream(&mut replica, multi_batch_query.clone()).await.unwrap();
+    let schema_frame = stream.next().await.unwrap().unwrap();
+    assert!(arrow_ipc::root_as_message(&schema_frame.data_header).unwrap().header_as_schema().is_some());
+    let first_batch_frame = stream.next().await.unwrap().unwrap();
+    let batch_one: Vec<RecordBatch> = arrow_flight::decode::FlightRecordBatchStream::new_from_flight_data(
+        futures::stream::iter([Ok(schema_frame), Ok(first_batch_frame)]),
+    ).try_collect().await.unwrap();
+    assert!(!ints(&batch_one).is_empty());
+
+    tokio::time::timeout(Duration::from_secs(5), fenced.paused.notified()).await.unwrap();
+    kms.retire(data_gen, 10).await.unwrap();
+    kms_time.store(10, Ordering::SeqCst);
+    fenced.resume.notify_one();
+
+    let mid_stream_err = stream.next().await.unwrap().unwrap_err();
+    assert_eq!(mid_stream_err.code(), tonic::Code::NotFound);
+    error(mid_stream_err, v1::AnomalyCategory::NotFound, "rtdb/erased-under-view");
+
+    fenced.pause_on_call.store(0, Ordering::SeqCst);
+    let retired_err = get::<_, v1::QueryTrailer>(&mut replica, multi_batch_query.clone()).await.unwrap_err();
+    assert_eq!(retired_err.code(), tonic::Code::NotFound);
+    error(retired_err, v1::AnomalyCategory::NotFound, "rtdb/erased-under-view");
+
+    fenced.active_generation.store(successor_gen.number, Ordering::SeqCst);
+    let (batches, _): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, multi_batch_query.clone()).await.unwrap();
+    let mut ids = ints(&batches);
+    ids.sort();
+    assert_eq!(ids, vec![1, 2]);
+
+    fenced.delivery_calls.store(0, Ordering::SeqCst);
+    fenced.pause_on_call.store(3, Ordering::SeqCst);
+    let mut stream = open_stream(&mut replica, multi_batch_query.clone()).await.unwrap();
+    let schema_frame = stream.next().await.unwrap().unwrap();
+    let first_batch_frame = stream.next().await.unwrap().unwrap();
+    let batch_one: Vec<RecordBatch> = arrow_flight::decode::FlightRecordBatchStream::new_from_flight_data(
+        futures::stream::iter([Ok(schema_frame), Ok(first_batch_frame)]),
+    ).try_collect().await.unwrap();
+    assert!(!ints(&batch_one).is_empty());
+
+    tokio::time::timeout(Duration::from_secs(5), fenced.paused.notified()).await.unwrap();
+    *resolver.0.lock().unwrap() = Some(attachment(uuid::Uuid::new_v4()));
+    fenced.resume.notify_one();
+
+    let revoked_err = stream.next().await.unwrap().unwrap_err();
+    assert_eq!(revoked_err.code(), tonic::Code::Unavailable);
+
+    fenced.pause_on_call.store(0, Ordering::SeqCst);
+    *resolver.0.lock().unwrap() = Some(attachment(instance));
+    let paged_query = |after: Vec<u8>| v1::QueryRequest {
+        source: Some(v1::Source {
+            branch: "main".into(),
+            at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(first.clone())) }),
+            layer: v1::Layer::Merged as i32,
+        }),
+        sql: "SELECT _id, n FROM items ORDER BY _id".into(),
+        page: Some(v1::Page { limit: 1, after }),
+        ..Default::default()
+    };
+    let (batches, page_one): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, paged_query(Vec::new())).await.unwrap();
+    assert_eq!(ints(&batches), vec![1]);
+    let token = page_one.next.expect("continuation token");
+
+    kms.retire(token_gen, 20).await.unwrap();
+    kms_time.store(20, Ordering::SeqCst);
+    let token_err = get::<_, v1::QueryTrailer>(&mut replica, paged_query(token)).await.unwrap_err();
+    assert_eq!(token_err.code(), tonic::Code::NotFound);
+    error(token_err, v1::AnomalyCategory::NotFound, "rtdb/erased-under-view");
+
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
     use rtdb_auth::{GrantedAccess, Method, MethodRule, PasswordHash};
     use rtdb_flight_sql::rtdb::store::v1::StoreAccessDenial;
