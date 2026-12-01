@@ -3739,7 +3739,7 @@ fn assert_same_replay(kept: &MultiDatabase, fresh: &MultiDatabase) {
     assert_eq!((kept.lease, kept.released, kept.records.len()), (fresh.lease, fresh.released, fresh.records.len()));
     assert_eq!(kept.base.as_ref().map(|base| (base.announced, base.checkpoint.clone())),
         fresh.base.as_ref().map(|base| (base.announced, base.checkpoint.clone())));
-    assert_eq!(kept.effects.len(), fresh.effects.len());
+    assert_eq!(kept.retained_effects().0.len(), fresh.retained_effects().0.len());
     assert_eq!(kept.transactions.encode_checkpoint().unwrap(), fresh.transactions.encode_checkpoint().unwrap());
 }
 
