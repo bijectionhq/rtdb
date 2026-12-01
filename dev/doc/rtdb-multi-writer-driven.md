@@ -1432,6 +1432,12 @@ Seed 8 checks reduced-core prepared replay and a local reopen with all source ke
 Seed 13 removes one required filesystem object after the reduced core verifies the full cut, then requires typed refusal at the same cut with the same eligible keepers.
 Reduced-core schedules also attempt the old writer's append after the new epoch seals and verify that the authenticated head stays unchanged.
 
+`multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes` holds a manifest upload reply after the objects have stored it and a Store write reply after three signed keepers have chosen the write.
+It takes one keeper offline, moves writer authority at a virtual lease deadline, then resolves the old replies in the seed's order.
+The successor refuses the stale checkpoint, publishes its own checkpoint, preserves the contiguous suffix and serves a cold read checked against the ordered-map model.
+The test starts two fresh test processes with the same `RTDB_DST_SEED` and compares their JSON Lines observations byte for byte.
+Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db --lib multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact`.
+
 ## 5. Guarantee matrix
 
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |

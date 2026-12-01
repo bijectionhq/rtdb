@@ -4120,6 +4120,7 @@ async fn stopping_the_pipeline_cancels_a_deferred_checkpoint_upload() {
 }
 
 struct PausedCheckpointUpload {
+    after_put: bool,
     store: Arc<MemoryStore>,
     started: Notify,
     resume: Notify,
@@ -4127,18 +4128,26 @@ struct PausedCheckpointUpload {
 
 impl PausedCheckpointUpload {
     fn new(store: Arc<MemoryStore>) -> Self {
-        Self { store, started: Notify::new(), resume: Notify::new() }
+        Self { after_put: false, store, started: Notify::new(), resume: Notify::new() }
     }
 }
 
 #[async_trait::async_trait]
 impl ObjectStore for PausedCheckpointUpload {
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> {
-        if key.to_string().parse::<ObjectId>().is_ok_and(|id| id.kind == ObjectKind::Manifest) {
-            self.started.notify_one();
-            self.resume.notified().await;
+        if !key.to_string().parse::<ObjectId>().is_ok_and(|id| id.kind == ObjectKind::Manifest) {
+            return self.store.put(key, bytes).await;
         }
-        self.store.put(key, bytes).await
+        let pending = if self.after_put {
+            self.store.put(key, bytes).await?;
+            None
+        } else {
+            Some(bytes)
+        };
+        self.started.notify_one();
+        self.resume.notified().await;
+        if let Some(bytes) = pending { self.store.put(key, bytes).await?; }
+        Ok(())
     }
 
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_store::StoredObject> {

@@ -25,6 +25,7 @@ use crate::{
     },
 };
 
+mod checkpoint_handoff;
 mod oracle;
 mod generated;
 mod prepared_history;
