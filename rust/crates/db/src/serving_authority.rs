@@ -9,10 +9,16 @@ pub trait ServingAuthority: Send + Sync {
 
     /// Maps a retained predecessor position onto this serving incarnation.
     fn translate_read_floor(&self, _basis: Basis) -> BoxFuture<'_, Result<Basis>> {
-        Box::pin(async { Err(Anomaly::incorrect(
-            "rtdb/foreign-basis", "The basis belongs to another database incarnation",
-        )) })
+        Box::pin(async { Err(foreign_basis()) })
     }
+
+    fn translate_exact_basis(&self, _basis: Basis) -> BoxFuture<'_, Result<Basis>> {
+        Box::pin(async { Err(foreign_basis()) })
+    }
+}
+
+fn foreign_basis() -> Anomaly {
+    Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation")
 }
 
 #[derive(Clone)]
