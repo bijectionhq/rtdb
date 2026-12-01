@@ -1,4 +1,4 @@
-use std::{future::Future, io::{self, IoSlice}, net::SocketAddr, pin::Pin, sync::{Arc, Mutex}, task::{Context, Poll}};
+use std::{convert::Infallible, future::Future, io::{self, IoSlice}, net::SocketAddr, pin::Pin, sync::{Arc, Mutex}, task::{Context, Poll}};
 #[cfg(feature = "multi")]
 use std::net::IpAddr;
 use arrow_flight::flight_service_server::FlightServiceServer;
@@ -11,7 +11,7 @@ use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream},
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
 use tokio_stream::wrappers::TcpListenerStream;
 use tokio_util::sync::CancellationToken;
-use tonic::transport::server::{Connected, TcpConnectInfo};
+use tonic::{body::Body, codegen::{Service as HttpService, http}, server::NamedService, transport::server::{Connected, TcpConnectInfo}};
 use crate::{FlightConfig, service::Service};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -132,7 +132,12 @@ impl ServerDriver {
     }
 
     #[cfg(feature = "dst")]
-    pub(crate) async fn run_dst(self, incoming: tokio::sync::mpsc::Receiver<crate::dst::ScheduledStream>) -> Result<()> {
+    pub(crate) async fn run_dst(
+        self,
+        incoming: tokio::sync::mpsc::Receiver<tokio::io::DuplexStream>,
+        io: rtdb_journal_logkeeper::testing::dst::Io,
+        placement: u64,
+    ) -> Result<()> {
         let cancellation = self.service.0.cancellation.clone();
         let address = self.service.0.config.address;
         let incoming = tokio_stream::wrappers::ReceiverStream::new(incoming).map(move |stream| Ok(ConnectionIo {
@@ -140,7 +145,8 @@ impl ServerDriver {
             stream: FlightEgressIo::new(stream, Arc::new(FlightEgress::default())),
             cancellation: Box::pin(cancellation.clone().cancelled_owned()),
         }));
-        self.run_incoming(incoming).await
+        let service = crate::dst::ScheduledFlight::new(self.grpc_service(), io, placement);
+        self.run_incoming(incoming, service).await
     }
 
     pub async fn run(mut self) -> Result<()> {
@@ -154,6 +160,7 @@ impl ServerDriver {
                 cancellation: Box::pin(incoming_cancel.clone().cancelled_owned()),
             }))
         });
+        let service = self.grpc_service();
         match self.tls.take() {
             Some(tls) => {
                 let incoming = incoming.map(move |connection| {
@@ -165,23 +172,29 @@ impl ServerDriver {
                         }
                     }
                 }).buffer_unordered(32).filter_map(std::future::ready);
-                self.run_incoming(incoming).await
+                self.run_incoming(incoming, service).await
             }
-            None => self.run_incoming(incoming).await,
+            None => self.run_incoming(incoming, service).await,
         }
     }
 
-    async fn run_incoming<I>(self, incoming: impl Stream<Item = io::Result<I>> + Send + 'static) -> Result<()>
-    where
-        I: AsyncRead + AsyncWrite + Connected<ConnectInfo = FlightConnectInfo> + Send + Unpin + 'static,
-    {
-        let cancellation = self.service.0.cancellation.clone();
-        let maximum = self.service.0.config.maximum_message_bytes;
+    fn grpc_service(&self) -> crate::trace_scope::TraceScope<FlightServiceServer<Service>> {
         let server = FlightServiceServer::new(self.service.clone())
             .max_decoding_message_size(self.service.request_bytes())
-            .max_encoding_message_size(maximum);
+            .max_encoding_message_size(self.service.0.config.maximum_message_bytes);
+        crate::trace_scope::TraceScope(server)
+    }
+
+    async fn run_incoming<I, S>(self, incoming: impl Stream<Item = io::Result<I>> + Send + 'static, service: S) -> Result<()>
+    where
+        I: AsyncRead + AsyncWrite + Connected<ConnectInfo = FlightConnectInfo> + Send + Unpin + 'static,
+        S: HttpService<http::Request<Body>, Response = http::Response<Body>, Error = Infallible>
+            + NamedService + Clone + Send + Sync + 'static,
+        S::Future: Send + 'static,
+    {
+        let cancellation = self.service.0.cancellation.clone();
         let mut http = tonic::transport::Server::builder().http2_max_header_list_size(8192);
-        let server = http.add_service(crate::trace_scope::TraceScope(server));
+        let server = http.add_service(service);
         let serving = server.serve_with_incoming_shutdown(incoming, cancellation.clone().cancelled_owned());
         tokio::pin!(serving);
         let mut sweep = tokio::time::interval(self.service.0.config.sweep_interval);

@@ -11,7 +11,7 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    task::{Context, Poll, ready},
+    task::{Context, Poll},
     time::Duration,
 };
 
@@ -41,12 +41,18 @@ use rtdb_types::{Anomaly, MemoryBudget, TableRef, Timestamp};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::{
-    io::{AsyncRead, AsyncWrite, DuplexStream, ReadBuf},
+    io::DuplexStream,
     sync::mpsc,
     task::JoinHandle,
     time::{self, Instant},
 };
-use tonic::transport::{Channel, Endpoint};
+use tonic::{
+    Status,
+    body::Body,
+    codegen::{Service, http},
+    server::NamedService,
+    transport::{Channel, Endpoint},
+};
 use uuid::Uuid;
 
 use crate::{FlightConfig, ServerDriver, ServerHandle};
@@ -153,13 +159,11 @@ impl Fixture {
         }
         let multi =
             Arc::new(MultiServing::new(multi, MemoryBudget::new(MEMORY)).with_residence_gate());
-        let Role::Writer(epoch) = multi
-            .tick_starting_writer(&Assigned {
-                preferred: Some(node_ip),
-                known: true,
-            })
-            .await?
-        else {
+        let assignment = Assigned {
+            preferred: Some(node_ip),
+            known: true,
+        };
+        let Role::Writer(epoch) = multi.tick_starting_writer(&assignment).await? else {
             anyhow::bail!("RTDB residence {placement} did not acquire the writer lease");
         };
         Residence::start(
@@ -169,11 +173,13 @@ impl Fixture {
             epoch.0,
             multi,
             self.clock.clone(),
+            assignment,
+            self.io.clone(),
         )
         .await
     }
 
-    /// Opens an independent HTTP/2 connection over scheduled in-memory byte streams.
+    /// Opens an independent HTTP/2 connection over an in-memory byte stream.
     pub async fn channel(&self) -> Result<Channel> {
         let residence = self
             .residence
@@ -189,26 +195,13 @@ impl Fixture {
             let connection = connections.fetch_add(1, Ordering::Relaxed);
             async move {
                 let endpoint = format!("flight/{placement}/{connection}");
-                io.complete(Effect::new(Owner::Host, endpoint.clone(), "flight.connect"))
+                io.complete(Effect::new(Owner::Host, endpoint, "flight.connect"))
                     .await?;
                 let (client, server) = tokio::io::duplex(128 << 10);
-                incoming
-                    .send(ScheduledStream::new(
-                        server,
-                        io.clone(),
-                        Owner::Rtdb,
-                        endpoint.clone(),
-                    ))
-                    .await
-                    .map_err(|_| {
-                        io::Error::new(io::ErrorKind::ConnectionRefused, "RTDB residence is closed")
-                    })?;
-                Ok::<_, io::Error>(TokioIo::new(ScheduledStream::new(
-                    client,
-                    io,
-                    Owner::Host,
-                    endpoint,
-                )))
+                incoming.send(server).await.map_err(|_| {
+                    io::Error::new(io::ErrorKind::ConnectionRefused, "RTDB residence is closed")
+                })?;
+                Ok::<_, io::Error>(TokioIo::new(client))
             }
         });
         Ok(Endpoint::from_static("http://dst.invalid")
@@ -359,7 +352,8 @@ struct Residence {
     node_task: JoinHandle<rtdb_types::Result<()>>,
     flight: ServerHandle,
     flight_task: JoinHandle<rtdb_types::Result<()>>,
-    incoming: mpsc::Sender<ScheduledStream>,
+    renewal: JoinHandle<Result<()>>,
+    incoming: mpsc::Sender<DuplexStream>,
 }
 
 impl Residence {
@@ -370,6 +364,8 @@ impl Residence {
         epoch: u64,
         multi: Arc<MultiServing>,
         clock: Arc<VirtualClock>,
+        assignment: Assigned,
+        io: Io,
     ) -> Result<Self> {
         let authenticator = Authenticator::open(
             AuthConfig::SingleRootUser {
@@ -416,6 +412,29 @@ impl Residence {
         };
         let (flight, server) = ServerDriver::for_dst(config, node.clone(), authenticator, clock)?;
         let (incoming, connections) = mpsc::channel(16);
+        let renewal = tokio::spawn({
+            let multi = multi.clone();
+            let io = io.clone();
+            async move {
+                loop {
+                    let delay = multi
+                        .next_deadline(&assignment)
+                        .await
+                        .context("The placed writer stopped scheduling lease renewal")?;
+                    time::sleep(delay).await;
+                    io.complete(Effect::new(
+                        Owner::Rtdb,
+                        format!("multi/{placement}"),
+                        "lease.renew",
+                    ))
+                    .await?;
+                    ensure!(
+                        matches!(multi.tick(&assignment).await?, Role::Writer(current) if current.0 == epoch),
+                        "RTDB residence {placement} lost writer epoch {epoch}"
+                    );
+                }
+            }
+        });
         let residence = Self {
             placement,
             principal,
@@ -425,7 +444,8 @@ impl Residence {
             flight,
             incoming,
             node_task: tokio::spawn(driver.run()),
-            flight_task: tokio::spawn(server.run_dst(connections)),
+            flight_task: tokio::spawn(server.run_dst(connections, io, placement)),
+            renewal,
         };
         residence
             .node
@@ -443,6 +463,7 @@ impl Residence {
     }
 
     async fn crash(mut self) -> Result<()> {
+        self.renewal.abort();
         self.flight_task.abort();
         self.node_task.abort();
         for task in [&mut self.flight_task, &mut self.node_task] {
@@ -452,10 +473,11 @@ impl Residence {
                 Err(error) => return Err(error.into()),
             }
         }
-        Ok(())
+        self.stop_renewal().await
     }
 
     async fn stop(mut self) -> Result<()> {
+        let renewal = self.stop_renewal().await;
         self.flight.shutdown();
         let flight = (&mut self.flight_task).await;
         let multi = self.multi.close_residence().await;
@@ -464,12 +486,22 @@ impl Residence {
         flight??;
         multi?;
         node??;
-        Ok(())
+        renewal
+    }
+
+    async fn stop_renewal(&mut self) -> Result<()> {
+        self.renewal.abort();
+        match (&mut self.renewal).await {
+            Ok(result) => result,
+            Err(error) if error.is_cancelled() => Ok(()),
+            Err(error) => Err(error.into()),
+        }
     }
 }
 
 impl Drop for Residence {
     fn drop(&mut self) {
+        self.renewal.abort();
         self.flight_task.abort();
         self.node_task.abort();
     }
@@ -588,117 +620,138 @@ impl ObjectStore for ScheduledObjects {
     }
 }
 
-type Completion = Pin<Box<dyn Future<Output = io::Result<()>> + Send>>;
-
-enum WritePermit {
-    Idle,
-    Waiting(Completion),
-    Granted,
-}
-
-pub(crate) struct ScheduledStream {
-    stream: DuplexStream,
+/// Schedule Flight exchanges at request and response delivery. HTTP/2 control
+/// frames and write fragmentation stay inside the socketless transport.
+#[derive(Clone)]
+pub(crate) struct ScheduledFlight<S> {
+    inner: S,
     io: Io,
-    owner: Owner,
-    endpoint: String,
-    permit: WritePermit,
+    placement: u64,
+    request_sequence: Arc<AtomicU64>,
 }
 
-impl ScheduledStream {
-    fn new(stream: DuplexStream, io: Io, owner: Owner, endpoint: String) -> Self {
+impl<S> ScheduledFlight<S> {
+    pub(crate) fn new(inner: S, io: Io, placement: u64) -> Self {
         Self {
-            stream,
+            inner,
             io,
-            owner,
-            endpoint,
-            permit: WritePermit::Idle,
+            placement,
+            request_sequence: Arc::new(AtomicU64::new(0)),
         }
     }
 }
 
-impl AsyncRead for ScheduledStream {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buffer: &mut ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_read(cx, buffer)
-    }
+impl<S: NamedService> NamedService for ScheduledFlight<S> {
+    const NAME: &'static str = S::NAME;
 }
 
-impl AsyncWrite for ScheduledStream {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        bytes: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        if bytes.is_empty() {
-            return Poll::Ready(Ok(0));
-        }
-        if matches!(self.permit, WritePermit::Idle) {
-            let effect = Effect::new(self.owner, self.endpoint.clone(), "flight.write");
-            let io = self.io.clone();
-            self.permit = WritePermit::Waiting(Box::pin(async move { io.complete(effect).await }));
-        }
-        if let WritePermit::Waiting(completion) = &mut self.permit {
-            let result = ready!(completion.as_mut().poll(cx));
-            self.permit = WritePermit::Idle;
-            result?;
-            self.permit = WritePermit::Granted;
-        }
-        let result = ready!(Pin::new(&mut self.stream).poll_write(cx, bytes));
-        self.permit = WritePermit::Idle;
-        Poll::Ready(result)
+impl<S, B> Service<http::Request<B>> for ScheduledFlight<S>
+where
+    B: Send + 'static,
+    S: Service<http::Request<B>, Response = http::Response<Body>> + Clone + Send + 'static,
+    S::Future: Send + 'static,
+{
+    type Response = http::Response<Body>;
+    type Error = S::Error;
+    type Future = Pin<Box<dyn Future<Output = Result<Self::Response, Self::Error>> + Send>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        self.inner.poll_ready(context)
     }
 
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_flush(cx)
-    }
+    fn call(&mut self, request: http::Request<B>) -> Self::Future {
+        let sequence = self.request_sequence.fetch_add(1, Ordering::Relaxed);
+        let endpoint = format!(
+            "flight/{}/{sequence}{}",
+            self.placement,
+            request.uri().path()
+        );
+        let io = self.io.clone();
+        let replacement = self.inner.clone();
+        let mut service = std::mem::replace(&mut self.inner, replacement);
 
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_shutdown(cx)
+        Box::pin(async move {
+            if io
+                .complete(Effect::new(Owner::Host, &endpoint, "flight.request"))
+                .await
+                .is_err()
+            {
+                return Ok(Status::unavailable("Scheduled Flight request loss").into_http());
+            }
+            let response = service.call(request).await?;
+            if io
+                .complete(Effect::new(Owner::Rtdb, endpoint, "flight.reply"))
+                .await
+                .is_err()
+            {
+                return Ok(Status::unavailable("Scheduled Flight reply loss").into_http());
+            }
+            Ok(response)
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_journal_logkeeper::testing::dst::{Outcome, Scheduler};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use rtdb_journal_logkeeper::testing::dst::{Outcome, Quiescence, Scheduler};
 
-    #[tokio::test(start_paused = true)]
-    async fn scheduled_flight_write_keeps_lost_bytes_out_of_duplex() {
-        let (mut scheduler, io) = Scheduler::new(0);
-        let (write, mut read) = tokio::io::duplex(16);
-        let mut write = ScheduledStream::new(write, io, Owner::Rtdb, "flight/1/0".into());
-        let mut effects = 0;
-        let transferred = scheduler
-            .drive(
-                async {
-                    assert!(write.write_all(b"lost").await.is_err());
-                    write.write_all(b"delivered").await.unwrap();
-                    write.shutdown().await.unwrap();
-                    let mut received = Vec::new();
-                    read.read_to_end(&mut received).await.unwrap();
-                    received
-                },
-                None,
-                |effect| {
-                    assert_eq!(
-                        *effect,
-                        Effect::new(Owner::Rtdb, "flight/1/0", "flight.write")
-                    );
-                    effects += 1;
-                    if effects == 1 {
-                        Outcome::Lose
-                    } else {
-                        Outcome::Complete
+    #[test]
+    fn scheduled_flight_loses_requests_before_and_replies_after_service() {
+        let quiescence = Quiescence::default();
+        let mut runtime = tokio::runtime::Builder::new_current_thread();
+        quiescence.install(&mut runtime);
+        runtime
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap()
+            .block_on(async {
+                let (mut scheduler, io) = Scheduler::new(0, quiescence);
+                let invoked = Arc::new(AtomicU64::new(0));
+                let application = tower::service_fn({
+                    let invoked = invoked.clone();
+                    move |_: http::Request<()>| {
+                        invoked.fetch_add(1, Ordering::Relaxed);
+                        std::future::ready(Ok::<_, std::convert::Infallible>(http::Response::new(
+                            Body::empty(),
+                        )))
                     }
-                },
-            )
-            .await
-            .unwrap();
-        assert_eq!(effects, 2);
-        assert_eq!(transferred, b"delivered");
+                });
+                let mut service = ScheduledFlight::new(application, io, 1);
+                let result = scheduler
+                    .drive(
+                        async {
+                            let request =
+                                || http::Request::builder().uri("/test").body(()).unwrap();
+                            for expected in [
+                                Some("Scheduled Flight request loss"),
+                                Some("Scheduled Flight reply loss"),
+                                None,
+                            ] {
+                                let response = service.call(request()).await.unwrap();
+                                let status = Status::from_header_map(response.headers());
+                                assert_eq!(status.as_ref().map(Status::message), expected);
+                                if let Some(status) = status {
+                                    assert_eq!(status.code(), tonic::Code::Unavailable);
+                                }
+                            }
+                        },
+                        None,
+                        |effect| {
+                            if (effect.owner == Owner::Host && effect.endpoint == "flight/1/0/test")
+                                || (effect.owner == Owner::Rtdb
+                                    && effect.endpoint == "flight/1/1/test")
+                            {
+                                Outcome::Lose
+                            } else {
+                                Outcome::Complete
+                            }
+                        },
+                    )
+                    .await;
+                result.unwrap();
+                assert_eq!(invoked.load(Ordering::Relaxed), 2);
+            });
     }
 }
