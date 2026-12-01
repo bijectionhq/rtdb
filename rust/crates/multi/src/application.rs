@@ -41,7 +41,7 @@ pub(crate) struct CellApplication {
     object_io: Arc<IoLane>,
     prepared_checkpoints: Arc<rtdb_db::PreparedCheckpointCache>,
     #[cfg(feature = "dst")]
-    object_store_hook: Option<crate::process::ObjectStoreHook>,
+    simulation: Option<crate::process::HostedSimulation>,
 }
 
 pub(crate) struct ApplicationResidence {
@@ -79,7 +79,7 @@ impl CellApplication {
             object_io: IoLane::cell(),
             prepared_checkpoints: Arc::default(),
             #[cfg(feature = "dst")]
-            object_store_hook: None,
+            simulation: None,
         })
     }
 
@@ -95,7 +95,7 @@ impl CellApplication {
             object_io: IoLane::cell(),
             prepared_checkpoints: Arc::default(),
             #[cfg(feature = "dst")]
-            object_store_hook: None,
+            simulation: None,
         })
     }
 
@@ -128,8 +128,8 @@ impl CellApplication {
     }
 
     #[cfg(feature = "dst")]
-    pub(crate) fn with_object_store_hook(mut self, hook: Option<crate::process::ObjectStoreHook>) -> Self {
-        self.object_store_hook = hook;
+    pub(crate) fn with_simulation(mut self, simulation: Option<crate::process::HostedSimulation>) -> Self {
+        self.simulation = simulation;
         self
     }
 
@@ -143,8 +143,8 @@ impl CellApplication {
     async fn serving_objects(&self, name: &str, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
         let store = self.objects(Some(name), Arc::clone(&io)).await?;
         #[cfg(feature = "dst")]
-        let store = match &self.object_store_hook {
-            Some(hook) => hook(store),
+        let store = match &self.simulation {
+            Some(simulation) => (simulation.wrap_objects)(store),
             None => store,
         };
         match &self.cached {
@@ -329,12 +329,15 @@ impl CellApplication {
         &self, incarnation: Uuid, stream: StreamId, scope: ActivationScope, store: Arc<dyn ObjectStore>,
     ) -> Result<MultiDatabase> {
         let journal = self.journal.clone();
+        let clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync> = Arc::new(|| SystemClock.now());
+        #[cfg(feature = "dst")]
+        let clock = self.simulation.as_ref().map_or(clock, |simulation| simulation.journal_clock.clone());
         Ok(MultiDatabase::new(
             MultiOptions {
                 database: incarnation, stream, node: local_address(), lease_micros: HOSTED_WRITER_LEASE_MICROS,
                 drift_micros: HOSTED_WRITER_DRIFT_MICROS,
             },
-            journal, store, self.kms.clone(), Arc::new(|| SystemClock.now()),
+            journal, store, self.kms.clone(), clock,
         )?.with_history_journal(self.journal.clone())
             .with_keeper_clock(self.journal.clone())
             .with_row_custody()?

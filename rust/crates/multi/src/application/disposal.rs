@@ -98,7 +98,7 @@ impl CellApplication {
             cached: None, apple_sync: rtdb_server::config::apple_sync(&|key| std::env::var(key).ok())?,
             object_io: rtdb_storage::IoLane::cell(), prepared_checkpoints: Arc::default(),
             #[cfg(feature = "dst")]
-            object_store_hook: None,
+            simulation: None,
         };
         let io = IoRegion::new();
         let result = application.dispose_pool_predecessor(&request, &io).await;
@@ -171,7 +171,7 @@ impl CellApplication {
             object_io: rtdb_storage::IoLane::cell(),
             prepared_checkpoints: Arc::default(),
             #[cfg(feature = "dst")]
-            object_store_hook: None,
+            simulation: None,
         })
     }
 

@@ -7,6 +7,8 @@ use tokio::task::JoinSet;
 
 use super::*;
 
+pub(super) const JOURNAL_CLOCK: &str = "journal-clock-micros";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum CompletionOrder { ObjectFirst, JournalFirst }
@@ -18,19 +20,27 @@ pub(super) struct Schedule {
     pub seed: u64,
     pub keeper_slot: usize,
     pub order: CompletionOrder,
+    #[serde(default = "journal_advance")]
+    journal_advance_micros: i64,
+}
+
+fn journal_advance() -> i64 {
+    use rtdb_server::multi::activation::{HOSTED_WRITER_DRIFT_MICROS, HOSTED_WRITER_LEASE_MICROS};
+    HOSTED_WRITER_LEASE_MICROS + 4 * HOSTED_WRITER_DRIFT_MICROS
 }
 
 impl Schedule {
     pub fn from_seed(seed: u64) -> Self {
         let keeper_slot = (seed % 3) as usize;
         let order = if seed / 3 % 2 == 0 { CompletionOrder::ObjectFirst } else { CompletionOrder::JournalFirst };
-        Self { schema_version: 1, seed, keeper_slot, order }
+        Self { schema_version: 1, seed, keeper_slot, order, journal_advance_micros: journal_advance() }
     }
 
     pub fn read(path: &Path) -> Self {
         let schedule: Self = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!(schedule.schema_version, 1);
         assert!(schedule.keeper_slot < 3);
+        assert!((journal_advance()..=10_000_000).contains(&schedule.journal_advance_micros));
         schedule
     }
 }
@@ -162,7 +172,14 @@ pub(super) async fn run_node(
     let decorate = Arc::new(move |store| -> Arc<dyn ObjectStore> {
         Arc::new(ManifestGate { store, gate: manifest.clone() })
     });
-    let node = rtdb_multi::process::start_node_with_object_store_hook(directory, settings, clock, decorate).await.unwrap();
+    let journal_offset = gates.parent().unwrap().join(JOURNAL_CLOCK);
+    let journal_clock = Arc::new(move || {
+        use rtdb_node::{Clock, SystemClock};
+        let offset: i64 = std::fs::read_to_string(&journal_offset).unwrap().parse().unwrap();
+        rtdb_types::Timestamp(SystemClock.now().0 + offset)
+    });
+    let simulation = rtdb_multi::process::HostedSimulation { wrap_objects: decorate, journal_clock };
+    let node = rtdb_multi::process::start_simulated_node(directory, settings, clock, simulation).await.unwrap();
     while !gates.join("stop-renewing").exists() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -301,6 +318,8 @@ impl HostedCell<'_> {
         std::fs::write(source_root.join("stop-renewing"), []).unwrap();
         until(|| source_root.join("renewals-stopped").exists().then_some(()), "source to stop renewing").await;
         let expires = self.directory.member(&self.source.id).await.unwrap().unwrap().lease_expires_at_ms;
+        set_placement_time(&self.root.join(JOURNAL_CLOCK), schedule.journal_advance_micros);
+        observations.record(json!({"signed_writer_clock_advanced_micros": schedule.journal_advance_micros}));
         set_placement_time(&self.root.join("placement-time"), expires);
         tokio::time::timeout(Duration::from_secs(5), async {
             while !self.directory.member(&self.successor.id).await.unwrap().unwrap().is_live(expires) {

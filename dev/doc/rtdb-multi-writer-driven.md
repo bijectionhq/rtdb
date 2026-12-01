@@ -1480,6 +1480,7 @@ Use `RTDB_DST_SEED` to choose a keeper slot and `RTDB_DST_ARTIFACTS` to save the
 Set `RTDB_DST_EXPECT_TRACE` to compare with a saved observation file.
 
 `dst::scheduled_hosted_handoff_replays_across_processes` holds the old writer's filesystem manifest and signed Store append replies, then expires its placement while one keeper is down.
+The scheduler advances both placement time and the application clock offset shared by the two nodes and the signed keepers.
 The directory proxy pauses the replacement claim reply after the directory applies the compare and replace.
 A separate read verifies the actual placement, and an independent signed Logkeeper proof verifies the withheld Store write.
 The scheduler releases the old replies in the saved schedule's order after the successor seals.

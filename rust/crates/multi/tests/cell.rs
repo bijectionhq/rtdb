@@ -524,6 +524,15 @@ async fn signed_regional_holding(handoff: Handoff) {
     };
     let mut options = Options::new([PRINCIPAL]).timed();
     if let Some(seed) = handoff.virtual_seed() { options = options.seed(seed); }
+    #[cfg(feature = "dst")]
+    let mut application = if handoff.scheduled() {
+        let path = root.path().join(dst::JOURNAL_CLOCK);
+        set_placement_time(&path, 0);
+        Cluster::start_with_clock_offset_file(options, path).await.unwrap()
+    } else {
+        Cluster::start(options).await.unwrap()
+    };
+    #[cfg(not(feature = "dst"))]
     let mut application = Cluster::start(options).await.unwrap();
     let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let application_binding = root.path().join("application.json");
