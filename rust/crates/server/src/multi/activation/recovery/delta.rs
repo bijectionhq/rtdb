@@ -7,7 +7,11 @@ use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ActivationAuthority, LossPolicy, Operation, SourceFence, State, clock::GrantExpiry, conflict, unavailable};
+use super::super::{HostedDurability, HostedSourceDrainWork};
+use super::{ActivationAuthority, HostedRecoverySource, LossPolicy, Operation, SourceFence, State, clock::GrantExpiry, conflict, unavailable};
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -28,7 +32,7 @@ pub(crate) struct PreparedMove {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub(in crate::multi) enum SourceAdmission {
-    Checking { attempt: Uuid, grant_expiry: Option<GrantExpiry> },
+    Checking { attempt: Uuid, grant_expiry: Option<GrantExpiry>, is_drained: bool },
     Refreshing,
     Reserved { cut: SignedApplicationCut, floor: Lsn, usage: PreparedDelta },
 }
@@ -47,6 +51,22 @@ impl PreparedMove {
 }
 
 impl State {
+    fn checking_delta(&self, operation: Operation, attempt: Uuid) -> Result<(Option<GrantExpiry>, bool)> {
+        self.pending(operation)?;
+        match self.prepared_move.as_ref().and_then(|prepared| prepared.admission) {
+            Some(SourceAdmission::Checking { attempt: current, grant_expiry, is_drained }) if current == attempt =>
+                Ok((grant_expiry, is_drained)),
+            _ => Err(conflict()),
+        }
+    }
+
+    pub(in crate::multi::activation) fn prepared_source_needing_drain(&self, order: Operation, attempt: Uuid) -> Option<HostedRecoverySource> {
+        self.pending(order).ok()?.planned?;
+        let (_, is_drained) = self.checking_delta(order, attempt).ok()?;
+        if is_drained { return None; }
+        self.source_residence(order).ok()
+    }
+
     pub(in crate::multi) fn valid_prepared_move(&self) -> bool {
         let Some(prepared) = &self.prepared_move else { return true; };
         let Some(pending) = self.recovery else { return false; };
@@ -60,8 +80,9 @@ impl State {
         }
         match prepared.admission {
             None | Some(SourceAdmission::Refreshing) => !self.grants_closed,
-            Some(SourceAdmission::Checking { attempt, grant_expiry }) =>
-                !self.grants_closed && !attempt.is_nil() && grant_expiry.is_none_or(GrantExpiry::valid),
+            Some(SourceAdmission::Checking { attempt, grant_expiry, is_drained }) =>
+                !self.grants_closed && !attempt.is_nil() && grant_expiry.is_none_or(GrantExpiry::valid)
+                    && (!is_drained || pending.planned.is_some()),
             Some(SourceAdmission::Reserved { cut, floor, usage }) => cut.valid()
                 && floor != Lsn(0) && floor <= base.through
                 && cut.journal == base.journal && cut.stream == base.stream
@@ -82,6 +103,39 @@ pub(in crate::multi) fn delta_required() -> Anomaly {
 }
 
 impl ActivationAuthority {
+    pub async fn prepared_source_draining(
+        &self, work: &HostedSourceDrainWork, installation: Uuid, org: &str, media: HostedDurability,
+    ) -> Result<bool> {
+        let Some(attempt) = work.prepared_attempt else { return Ok(false); };
+        if self.serving_cell != Some(work.source.serving_cell) { return Ok(false); }
+        let (head, record) = self.read_record(&work.database).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        if state.prepared_source_needing_drain(work.source.order, attempt) != Some(work.source)
+            || state.current_durability() != Some(media)
+        { return Ok(false); }
+        state.hosted_reservation(installation, org)?;
+        self.control_proof(&work.database, self.control_stream(&work.database)?, head, &bytes).await?;
+        Ok(true)
+    }
+
+    pub async fn record_prepared_source_drained(&self, work: &HostedSourceDrainWork, media: HostedDurability) -> Result<()> {
+        let attempt = work.prepared_attempt.ok_or_else(conflict)?;
+        if self.serving_cell != Some(work.source.serving_cell) { return Err(conflict()); }
+        self.change(&work.database, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            let (grant_expiry, is_drained) = state.checking_delta(work.source.order, attempt)?;
+            if state.source_residence(work.source.order)? != work.source || state.current_durability() != Some(media) {
+                return Err(conflict());
+            }
+            if is_drained { return Ok(None); }
+            if state.prepared_source_needing_drain(work.source.order, attempt) != Some(work.source) { return Err(conflict()); }
+            let mut next = state.clone();
+            next.prepared_move.as_mut().ok_or_else(conflict)?.admission =
+                Some(SourceAdmission::Checking { attempt, grant_expiry, is_drained: true });
+            Ok(Some(next))
+        }).await.map(drop)
+    }
+
     pub(in crate::multi) async fn record_prepared_watermark(
         &self, name: &str, operation: Operation, budget: PreparedDelta, watermark: PreparedWatermark,
     ) -> Result<()> {
@@ -129,7 +183,7 @@ impl ActivationAuthority {
             if state.grants_closed || state.retirement.is_some() { return Err(conflict()); }
             let mut next = state.clone();
             next.prepared_move.as_mut().ok_or_else(conflict)?.admission =
-                Some(SourceAdmission::Checking { attempt, grant_expiry: None });
+                Some(SourceAdmission::Checking { attempt, grant_expiry: None, is_drained: false });
             Ok(Some(next))
         }).await?;
         let admission = state.prepared_move.and_then(|prepared| prepared.admission).ok_or_else(conflict)?;
@@ -144,28 +198,34 @@ impl ActivationAuthority {
     ) -> Result<SignedApplicationCut> {
         let (_, observed) = self.read(name).await?;
         let observed = observed.ok_or_else(unavailable)?;
-        let expiry = checked_expiry(&observed, operation, attempt)?;
+        let (expiry, _) = observed.checking_delta(operation, attempt)?;
         let observed_at = (self.clock)();
         let started = Instant::now();
-        let expiry = match expiry {
-            Some(expiry) => Some(expiry),
-            None => {
-                let expiry = self.record_delta_grant_expiry(name, operation, attempt).await?;
-                if expiry.is_some() {
-                    tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
-                        "Prepared source grant expiry recorded");
-                }
-                expiry
-            }
+        let elapsed = async {
+            let expiry = match expiry {
+                Some(expiry) => Some(expiry),
+                None => self.record_delta_grant_expiry(name, operation, attempt).await?,
+            };
+            self.wait_for_grant_expiry(name, observed_at, expiry).await
         };
-        let evidence = self.wait_for_grant_expiry(name, observed_at, expiry).await?;
-        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
-            phase = "wait_out_prepared_grants", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-            evidence, "Prepared source grant wait completed");
-        let (_, state) = self.read(name).await?;
-        let state = state.ok_or_else(unavailable)?;
-        checked_expiry(&state, operation, attempt)?;
-        let prepared = state.prepared_move.ok_or_else(delta_required)?;
+        let (state, evidence) = if observed.pending(operation)?.planned.is_some() {
+            let proof = async {
+                self.queue_prepared_source_drain(name, operation, attempt).await?;
+                self.wait_for_source_state(name, |state| state.checking_delta(operation, attempt).map(|(_, is_drained)| is_drained)).await
+            };
+            tokio::select! {
+                Ok(state) = proof => (state, "source_release"),
+                evidence = elapsed => (self.read(name).await?.1.ok_or_else(unavailable)?, evidence?),
+            }
+        } else {
+            let evidence = elapsed.await?;
+            (self.read(name).await?.1.ok_or_else(unavailable)?, evidence)
+        };
+        state.checking_delta(operation, attempt)?;
+        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id, %attempt,
+            phase = "drain_prepared_source_grants", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+            succeeded = true, evidence, "recovery phase");
+        let prepared = state.prepared_move.as_ref().ok_or_else(delta_required)?;
         let base = prepared.watermark.cut;
         if source.anchor().journal().0 != base.journal { return Err(conflict()); }
         let floor = state.floor.map(|floor| floor.source);
@@ -176,13 +236,19 @@ impl ActivationAuthority {
         let Some(expiry) = self.certify_grant_expiry(name).await else { return Ok(None); };
         let state = self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
-            if checked_expiry(state, operation, attempt)?.is_some() { return Ok(None); }
+            let (grant_expiry, is_drained) = state.checking_delta(operation, attempt)?;
+            if grant_expiry.is_some() || is_drained { return Ok(None); }
             let mut next = state.clone();
             next.prepared_move.as_mut().ok_or_else(conflict)?.admission =
-                Some(SourceAdmission::Checking { attempt, grant_expiry: Some(expiry) });
+                Some(SourceAdmission::Checking { attempt, grant_expiry: Some(expiry), is_drained });
             Ok(Some(next))
         }).await?;
-        checked_expiry(&state, operation, attempt)
+        let (expiry, _) = state.checking_delta(operation, attempt)?;
+        if expiry.is_some() {
+            tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                "Prepared source grant expiry recorded");
+        }
+        Ok(expiry)
     }
 
     pub(in crate::multi) async fn finish_delta_reservation(
@@ -209,13 +275,5 @@ impl ActivationAuthority {
             Ok(Some(next))
         }).await?;
         state.prepared_move.and_then(|prepared| prepared.admission).ok_or_else(conflict)
-    }
-}
-
-fn checked_expiry(state: &State, operation: Operation, attempt: Uuid) -> Result<Option<GrantExpiry>> {
-    state.pending(operation)?;
-    match state.prepared_move.as_ref().and_then(|prepared| prepared.admission) {
-        Some(SourceAdmission::Checking { attempt: current, grant_expiry }) if current == attempt => Ok(grant_expiry),
-        _ => Err(conflict()),
     }
 }

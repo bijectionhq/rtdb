@@ -4,11 +4,14 @@ use std::{num::NonZeroU64, time::Duration};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, RecoveryStandby, ReplaceOutcome, StorageNamespaces};
-use rtdb_server::multi::activation::{HostedDurability, HostedRecoveryOrder, HostedRecoveryPlacement, HostedRecoverySource, HostedReservation};
+use rtdb_server::multi::activation::{HostedDurability, HostedRecoveryOrder, HostedRecoveryPlacement, HostedRecoverySource,
+    HostedReservation, HostedSourceDrainWork};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use super::{CellApplication, install_conflict, same_installation};
+#[cfg(unix)]
+use crate::control::{self, ControlKey, Request};
 
 impl CellApplication {
     pub(crate) fn expire_prepared_checkpoints(&self) {
@@ -98,7 +101,7 @@ impl CellApplication {
 
     #[cfg(unix)]
     pub(super) async fn reap_source_drains(
-        &self, directory: &dyn Directory, namespaces: StorageNamespaces, cancellation: &CancellationToken,
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, control: &ControlKey, cancellation: &CancellationToken,
     ) {
         let media = match HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys) {
             Ok(media) => media,
@@ -110,7 +113,11 @@ impl CellApplication {
         let run = self.authority.run_source_drain_queue(cancellation, |work| async move {
             let attempted = async {
                 if let Some(reservation) = self.authority.resolve_source_drain(&work, media).await? {
-                    self.observe_source_grants(directory, &work.database, &reservation, work.source, namespaces, media).await?;
+                    if work.prepared_attempt.is_some() {
+                        self.observe_prepared_source_grants(directory, &work, &reservation, namespaces, media, control).await?;
+                    } else {
+                        self.observe_source_grants(directory, &work.database, &reservation, work.source, namespaces, media).await?;
+                    }
                 }
                 Ok::<_, Anomaly>(())
             }.await;
@@ -122,6 +129,38 @@ impl CellApplication {
         if let Err(error) = Box::pin(run).await {
             tracing::warn!(code = %error.code, "Source drain unavailable");
         }
+    }
+
+    pub(crate) async fn prepared_source_draining(&self, work: &HostedSourceDrainWork, record: &DeploymentRecord) -> Result<bool> {
+        let Some(namespaces) = record.storage_namespaces else { return Ok(false); };
+        let installation = record.id.parse().map_err(|_| install_conflict())?;
+        if !matches_prepared_source(record, installation, &record.org, work.source, namespaces) { return Ok(false); }
+        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
+        self.authority.prepared_source_draining(work, installation, &record.org, media).await
+    }
+
+    #[cfg(unix)]
+    async fn observe_prepared_source_grants(
+        &self, directory: &dyn Directory, work: &HostedSourceDrainWork, reservation: &HostedReservation,
+        namespaces: StorageNamespaces, media: HostedDurability, control: &ControlKey,
+    ) -> Result<()> {
+        let enrolled = || async {
+            Ok::<_, Anomaly>(directory.deployment_by_name(&work.database).await?.filter(|record| {
+                matches_prepared_source(record, reservation.installation, &reservation.org, work.source, namespaces)
+            }).and_then(|record| record.serving_residences))
+        };
+        // This read follows the certified pause. A later registration cannot renew a grant for this attempt.
+        let Some(cohort) = enrolled().await? else { return Ok(()); };
+        futures::future::join_all(cohort.iter().map(|residence| async move {
+            let request = Request::ReleasePreparedSource { work: work.clone(), residence: residence.instance };
+            let _ = control::call(&residence.control_address, &request, Duration::from_secs(2), control).await;
+        })).await;
+        if enrolled().await?.is_some_and(|remaining| remaining.is_empty()) {
+            self.authority.record_prepared_source_drained(work, media).await?;
+            tracing::info!(target: "rtdb::recovery", operation_id = %work.source.order.operation_id,
+                "Prepared source grants drained");
+        }
+        Ok(())
     }
 
     pub(crate) async fn release_recovery(
@@ -151,6 +190,13 @@ fn matches_recovery_source(
                 && record.recovery_standby.map(|standby| standby.operation) == source.recovery_operation,
             _ => false,
         }
+}
+
+fn matches_prepared_source(
+    record: &DeploymentRecord, installation: Uuid, org: &str, source: HostedRecoverySource, namespaces: StorageNamespaces,
+) -> bool {
+    matches_recovery_source(record, installation, org, source, namespaces) && record.writer_pool().is_some()
+        && !record.application_retirement_requested && record.writer_handoff_pin.is_none()
 }
 
 async fn fence_source_enrollment(

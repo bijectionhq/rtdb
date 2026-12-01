@@ -29,6 +29,7 @@ pub use installation::{HostedActiveBinding, HostedRecoveryPlacement, HostedReser
 mod placement;
 pub use placement::{HostedParkOrder, HostedParkState, HostedWakeOrder, HostedWakeReplacement};
 pub use recovery::{HostedRecoverySource, Operation as HostedRecoveryOrder};
+pub use recovery_work::HostedSourceDrainWork;
 pub(super) mod destination;
 pub(crate) mod operator;
 #[cfg(test)]
@@ -633,7 +634,9 @@ impl ActivationAuthority {
         let (head, record) = self.read_record(name).await?;
         let (state, bytes) = record.ok_or_else(unavailable)?;
         let starting = state.starting_wake().filter(|wake| Some(wake.cell) == self.serving_cell);
-        if starting.is_none() && (state.status().grants_closed || state.serving_cell() != self.serving_cell) {
+        if starting.is_none() && (state.status().grants_closed || state.serving_cell() != self.serving_cell
+            || state.prepared_move.as_ref().is_some_and(recovery::PreparedMove::admission_paused))
+        {
             return Ok(None);
         }
 

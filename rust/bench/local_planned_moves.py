@@ -37,6 +37,7 @@ CONCURRENT_CASE = "unattended-concurrent-custody"
 SATURATED_CASE = "unattended-saturated-custody"
 BOUNDED_DELTA_CASE = "bounded-prepared-delta"
 DURABLE_MOVE_CASES = ("durable-prepared-move-restarts", "durable-prepared-move-expiry")
+PREPARED_DRAIN_CASES = ("durable-move-healthy", "durable-move-source-loss")
 LOAD_CASES = ("unattended-load", "unattended-load-broker-restart", RETIREMENT_CASE)
 PREPARED_REPLAY_CASES = {"unattended-prepared-replay": 1, "unattended-prepared-replay-restart": 65}
 UNATTENDED_CASES = (
@@ -46,7 +47,8 @@ UNATTENDED_CASES = (
 INDEPENDENT_CASES = (
     "independent-custody", "independent-custody-source-expiry", "independent-custody-broker-restart", *UNATTENDED_CASES,
 )
-CASES = (*INDEPENDENT_CASES, CONCURRENT_CASE, SATURATED_CASE, BOUNDED_DELTA_CASE, *DURABLE_MOVE_CASES, "source-release", "grant-expiry")
+CASES = (*INDEPENDENT_CASES, CONCURRENT_CASE, SATURATED_CASE, BOUNDED_DELTA_CASE, *DURABLE_MOVE_CASES,
+         *PREPARED_DRAIN_CASES, "source-release", "grant-expiry")
 WRITE_GRANT_EXPIRY = "RTDB_ACTIVATION_WRITE_GRANT_EXPIRY"
 SCALE_TAIL_WRITES = 8
 SCALE_TAIL_WRITES_PER_SECOND = 10
@@ -1476,11 +1478,20 @@ def durable_prepared_move(fixture, *, expire):
             raise RuntimeError(f"The source paused without its exact charged standby: {standby}")
         if not expire and pending["prepared_move"]["watermark"]["cut"]["through"] <= initial["cut"]["through"]:
             raise RuntimeError(f"The reaper paused grants without refreshing the expired tail: {pending}")
+        if expire:
+            wait_until(lambda: reaper_event(reaper, log, "Source drain queued", operation), "the prepared source work item")
         kill(reaper)
 
         if expire:
             if not provider_versions(fixture, pending["candidate"], "staged-candidate-versions", ""):
                 raise RuntimeError("The expired plan must have staged destination objects to clean up")
+            source_reaper, source_log = fixture.start_reaper("source-reaper", source["directory"], "source")
+            wait_until(lambda: reaper_event(source_reaper, source_log, "Prepared source grants drained", operation),
+                       "the source drain after destination reaper loss")
+            drained = control("drained", "recovery-status")
+            if (drained["grants_closed"] or drained["prepared_move"]["drained_attempt"]
+                    != pending["prepared_move"]["admission"]["checking"]):
+                raise RuntimeError(f"Expected a drained source with a reversible pause: {drained}")
             time.sleep(max(0, deadline / 1_000 - time.time()) + 0.1)
         else:
             blocked_prefixes.append(f"/{destination['bucket']}/multi/db/{pending['candidate']}/")
@@ -1498,7 +1509,8 @@ def durable_prepared_move(fixture, *, expire):
                 raise RuntimeError("Expiry stranded the source pause or destination capacity")
             if provider_versions(fixture, pending["candidate"], "expired-candidate-versions", ""):
                 raise RuntimeError("Expiry left staged files in the destination")
-            return {"operation_id": operation, "source_resumed": True, "standby_released": True,
+            return {"operation_id": operation, "source_drained_before_expiry": True,
+                    "source_resumed": True, "standby_released": True,
                     "pause_to_source_resume_authorization_seconds": resumed_at - paused_at}
 
         try:
@@ -1534,6 +1546,59 @@ def durable_prepared_move(fixture, *, expire):
         return {**result, **report, "reservation": reserved, "reaper_restarts": 2, "exact_basis_reads": True,
                 "initial_watermark": initial["cut"], "refreshed_watermark": pending["prepared_move"]["watermark"]["cut"],
                 "post_seal_reaper_downtime_seconds": post_seal_downtime}
+
+
+def prepared_source_drain(fixture, *, lose_source, baseline):
+    source_node, _, _, _ = prepare_cells(fixture, shared=False)
+    source, destination = (fixture.cells[name] for name in ("source", "destination"))
+    gateways = flight_pair(fixture)
+    writes = load_history(gateways[0], 4)
+    operation = str(uuid.uuid4())
+    plan, _, control, _ = move_commands(fixture, operation)
+    fixture.configure_hosted_recovery(planned_move_capacity=1)
+
+    with planned_load(fixture, operation, gateways, writes[0], exact_reads=True) as load:
+        load.wait_warm("source", WINDOW)
+        first_probe = load.probe("source")
+        if not baseline and not lose_source:
+            fixture.start_reaper("source-reaper", source["directory"], "source")
+        deadline = int(time.time() * 1_000) + 60_000
+        control("plan", "plan-recovery", "--cell-id", destination["id"], "--delta-records", "256",
+                "--delta-bytes", str(8 << 20), "--expires-at-unix-ms", str(deadline))
+        reaper, log = fixture.start_reaper("destination-reaper", destination["directory"])
+        if lose_source:
+            wait_until(lambda: reaper_event(reaper, log, "Source drain queued", operation), "the prepared source work item")
+            source_node.kill()
+            if source_node.wait(timeout=10) != -signal.SIGKILL:
+                raise RuntimeError("The source process exited before the fault")
+            fixture.start_reaper("source-reaper", source["directory"], "source")
+        acknowledged = wait_until(lambda: reaper_event(reaper, log, "Hosted recovery work acknowledged", operation),
+                                  "publication of the prepared move")
+        pause = reaper_event(reaper, log, "Prepared recovery paused source grants", operation)
+        if pause is None:
+            raise RuntimeError("The move skipped the durable source pause")
+        paused_at = reaper_event_time(pause) - (time.time() - time.monotonic())
+        publication = reaper_event(reaper, log, "Hosted recovery publication started", operation)
+        directory_update = reaper_event(reaper, log, "Hosted recovery directory update started", operation)
+        published = control("published", "recovery-status")
+        result = published_result(published, operation, plan["source"], published["binding"]["incarnation"], None)
+        load.wait_warm("destination", 1)
+        report = load.finish(writes, first_probe, paused_at, result)
+        phases = recovery_phases(log, operation)
+        drains = [phase for phase in phases if phase["phase"] == "drain_prepared_source_grants"]
+        if not baseline or drains:
+            expires = lose_source or baseline
+            evidence = "elapsed_clock" if expires else "source_release"
+            if (len(drains) != 1 or drains[0].get("evidence") != evidence
+                    or (drains[0]["elapsed_ms"] >= GRANT_WINDOW_MS) != expires):
+                raise RuntimeError(f"Expected the {evidence} drain path: {drains}")
+        for field in tuple(report):
+            if field.startswith("freeze_to_"):
+                report[f"source_pause_to_{field[len('freeze_to_'):]}"] = report.pop(field)
+        return {**result, **report, "pause_to_activation_seconds": reaper_event_time(acknowledged) - reaper_event_time(pause),
+                "activation_publication_seconds": reaper_event_time(directory_update) - reaper_event_time(publication),
+                "directory_activation_seconds": reaper_event_time(acknowledged) - reaper_event_time(directory_update),
+                "phases": phases, "baseline": baseline, "source_lost": lose_source}
 
 
 def source_drain(fixture, expiry):
@@ -1607,12 +1672,15 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--object-store-scratch", type=Path, required=True)
     parser.add_argument("--case", choices=(*CASES, UPGRADE_CASE), action="append", dest="cases")
+    parser.add_argument("--prepared-drain-baseline", action="store_true", help="Run the healthy move with the source reaper stopped")
     parser.add_argument("--legacy-rtdb", type=Path, help="Pre-expiry Multi binary for the reader-first upgrade case")
     parser.add_argument("--history-writes", type=int, action="append", help="Run the cutover scaling profile at this prepared history size")
     parser.add_argument("--wide-row-bytes", type=int, default=0, help="Add a deterministic binary payload of this size to each scaling-profile row")
     parser.add_argument("--cold-restart", action="store_true", help="Restart the destination and withdraw source custody in the scaling profile")
     args = parser.parse_args()
     cases = args.cases or CASES
+    if args.prepared_drain_baseline and cases != ["durable-move-healthy"]:
+        parser.error("--prepared-drain-baseline requires --case durable-move-healthy")
     sizes = args.history_writes
     if sizes and (args.cases or len(set(sizes)) != len(sizes) or min(sizes) < 1):
         parser.error("Provide distinct positive history sizes without --case")
@@ -1662,6 +1730,9 @@ def main():
                     result = bounded_delta_move(fixture)
                 elif case in DURABLE_MOVE_CASES:
                     result = durable_prepared_move(fixture, expire=case == "durable-prepared-move-expiry")
+                elif case in PREPARED_DRAIN_CASES:
+                    result = prepared_source_drain(fixture, lose_source=case == "durable-move-source-loss",
+                                                   baseline=args.prepared_drain_baseline)
                 elif case in INDEPENDENT_CASES:
                     result = independent_move(fixture, helper, case, size, payload_bytes=args.wide_row_bytes)
                 else:

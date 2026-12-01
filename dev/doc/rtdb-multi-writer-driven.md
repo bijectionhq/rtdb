@@ -288,10 +288,15 @@ Supply `--delta-records`, `--delta-bytes`, and an absolute Unix deadline in mill
 The destination route's recovery configuration sets `planned_move_capacity` to the destination installer's `--install-capacity`.
 The existing reaper captures a signed live export, pre-stages the candidate, reserves standby capacity and refreshes the exact prepared watermark if the tail has grown.
 It resumes an interrupted source pause from the signed reservation check and freezes only the reserved cut.
+The serving source cell's reaper picks up the exact pause attempt and asks every registered residence to stop admission and drain its work.
+The drained writer releases its directory holding at the exact epoch before detaching, so a client can open a fresh residence if the plan expires.
+After the certified pause, the source reaper uses a complete empty directory census to sign the drain for that attempt.
+The destination can then fence the old writer immediately.
+A missing process, incomplete census or unavailable source reaper leaves the conservative grant window in force.
+The proof is valid only for the paused attempt that produced it.
 Before a committed freeze, the reaper cancels an expired operation, reopens source grants and retires the abandoned standby and staging allocation.
 After freeze, reaper replacement continues the same signed recovery regardless of the pre-freeze deadline.
 A retry of the same accepted plan or published operation uses its original operation ID.
-Enable planned moves after the activation readers and destination reapers support the new record.
 
 For a manual planned move, begin a lossless recovery and export a portable archive from the live source with `multi-backup export-hosted`.
 Finish any selected same-domain wake for the installation before beginning cross-domain recovery.

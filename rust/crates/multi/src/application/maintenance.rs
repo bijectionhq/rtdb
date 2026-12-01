@@ -42,7 +42,7 @@ impl CellApplication {
                     self.reap_prepared_checkpoints(directory.as_ref(), namespaces, &control, recovery, &cancellation).await;
                 }
             };
-            let source_drains = self.reap_source_drains(directory.as_ref(), namespaces, &cancellation);
+            let source_drains = self.reap_source_drains(directory.as_ref(), namespaces, &control, &cancellation);
             tokio::join!(maintenance, recoveries, warm, source_drains, moves);
         }
         #[cfg(not(unix))]

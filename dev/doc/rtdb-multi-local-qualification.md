@@ -459,6 +459,12 @@ It kills the destination reaper during the durable admission pause and again at 
 It starts the final replacement after the pre-freeze deadline and verifies that publication keeps the reserved cut.
 The client follows the single signed successor, checks its history for every acknowledged write and measures the time from the first source grant pause to the first successor acknowledgment.
 The `durable-prepared-move-expiry` case restarts the reaper after the pre-freeze deadline and requires resumed writes at the original binding and release of standby capacity and staged custody.
+It lets the source finish its cooperative drain while the destination reaper is down, so resumption requires a fresh serving residence after cancellation.
+The `durable-move-healthy` case measures the source drain, final replay, object custody and directory activation under continuous writes and exact-basis reads.
+It requires the signed source drain to authorize the fence before the grant window elapses.
+Use `--prepared-drain-baseline` with that case to measure the same workload on the grant-window path with the source reaper stopped.
+The `durable-move-source-loss` case kills the source node after the exact drain request is queued and verifies elapsed-clock fallback, one successor and zero lost acknowledgments.
+The focused Rust `prepared_source_drain` test holds a real append reply across the pause and checks that an earlier attempt's evidence cannot release the current fence.
 The source release case adds a late attachment and trims the source journal, exercising recovery from the newer retained checkpoint.
 
 Run the reader-first upgrade case with a Multi binary whose activation schema predates the grant expiry field.

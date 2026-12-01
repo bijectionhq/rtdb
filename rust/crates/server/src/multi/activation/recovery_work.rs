@@ -96,6 +96,8 @@ impl RecoveryWork {
 pub struct HostedSourceDrainWork {
     pub database: String,
     pub source: HostedRecoverySource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepared_attempt: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -382,7 +384,19 @@ impl ActivationAuthority {
         let state = state.ok_or_else(unavailable)?;
         if !matches!(work.decision(route, &state)?, WorkDecision::Continue) { return Ok(()); }
         let Some(source) = state.source_needing_drain(work.operation()) else { return Ok(()); };
-        let request = HostedSourceDrainWork { database: work.database.clone(), source };
+        self.queue_source_drain(HostedSourceDrainWork { database: work.database.clone(), source, prepared_attempt: None }).await
+    }
+
+    pub(super) async fn queue_prepared_source_drain(&self, name: &str, order: Operation, attempt: Uuid) -> Result<()> {
+        self.access.require_operator()?;
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        let Some(source) = state.prepared_source_needing_drain(order, attempt) else { return Ok(()); };
+        self.queue_source_drain(HostedSourceDrainWork { database: name.to_owned(), source, prepared_attempt: Some(attempt) }).await
+    }
+
+    async fn queue_source_drain(&self, request: HostedSourceDrainWork) -> Result<()> {
+        let source = request.source;
         let index = self.shard_number(&request.database)?;
         let changed = self.change_queued_work(index, self.source_drain_key(source.serving_cell, index)?, &request, true).await?;
         if changed {
@@ -411,7 +425,11 @@ impl ActivationAuthority {
         let (state, bytes) = record.ok_or_else(unavailable)?;
         let stream = self.control_stream(&work.database)?;
         self.control_proof(&work.database, stream, head, &bytes).await?;
-        if state.source_needing_drain(work.source.order) != Some(work.source) {
+        let selected = match work.prepared_attempt {
+            Some(attempt) => state.prepared_source_needing_drain(work.source.order, attempt),
+            None => state.source_needing_drain(work.source.order),
+        };
+        if selected != Some(work.source) {
             let index = self.shard_number(&work.database)?;
             self.change_queued_work(index, self.source_drain_key(work.source.serving_cell, index)?, work, false).await?;
             return Ok(None);

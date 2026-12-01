@@ -474,10 +474,17 @@ contract HostedMulti {
         -- A tail that exceeds the budget at the observed live cut leaves source grants open.
         -- Before pausing admission, the requester durably queues work for the exact recovery and verified watermark.
         -- The recovery worker can resume that work across coordinator replacement, including an already committed pause.
-        -- Reservation pauses issuance of source serving grants, waits for outstanding grants to expire, and fences the source epoch to settle admitted appends.
+        -- Reservation pauses issuance of source serving grants for its exact attempt before observing source residence enrollment.
+        -- A residence discharges its registration after its local admission closes and admitted work and provider I/O drain.
+        -- The drained writer releases its exact directory holding so cancellation can admit a fresh residence.
+        -- The source reaper certifies a complete empty census for the paused attempt while its signed serving assignment still matches.
+        -- A verified drain for the current attempt authorizes an early source epoch fence.
+        -- An incomplete census, missing residence, or unavailable source reaper requires grant expiry before the fence.
         -- A quorum clock bound taken after the pause fixes a durable expiry for that admission attempt.
-        -- A replacement can use the recorded expiry through a fresh quorum clock proof.
+        -- A replacement can confirm the recorded expiry through a fresh quorum clock proof.
         -- Without that proof the worker waits a full conservative window from its own observation of the pause.
+        -- The epoch fence settles admitted appends before the final budget check.
+        -- A later reservation attempt requires its own drain evidence.
         -- The certified tail must fit the record and byte budgets and preserve the base's reachable object identities.
         -- A failed final check releases the pause before the worker refreshes the watermark for a later reservation request.
         -- A successful reservation lets the worker freeze and run the existing installation workflow.

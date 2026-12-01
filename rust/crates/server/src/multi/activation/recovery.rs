@@ -362,6 +362,10 @@ impl State {
         if !self.grants_closed || !pending.source_close_required || !pending.standby_reserved {
             return Err(conflict());
         }
+        self.source_residence(order)
+    }
+
+    fn source_residence(&self, order: Operation) -> Result<HostedRecoverySource> {
         let reservation = self.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).ok_or_else(conflict)?;
         let serving_operation = self.serving_operation();
         Ok(HostedRecoverySource {
@@ -705,12 +709,19 @@ impl ActivationAuthority {
     }
 
     async fn wait_for_released_grants(&self, name: &str, operation: Operation) -> Result<State> {
+        self.wait_for_source_state(name, |state| {
+            Ok(state.publication_status(operation)?.is_some() || state.pending(operation)?.source_exclusion.is_some())
+        }).await
+    }
+
+    async fn wait_for_source_state(&self, name: &str, ready: impl Fn(&State) -> Result<bool>) -> Result<State> {
         let stream = self.control_stream(name)?;
         let journal = &self.shard(name).await?.journal;
         loop {
-            let (head, state) = self.read(name).await?;
-            let state = state.ok_or_else(unavailable)?;
-            if state.publication_status(operation)?.is_some() || state.pending(operation)?.source_exclusion.is_some() {
+            let (head, record) = self.read_record(name).await?;
+            let (state, bytes) = record.ok_or_else(unavailable)?;
+            if ready(&state)? {
+                self.control_proof(name, stream, head, &bytes).await?;
                 return Ok(state);
             }
             let next = Lsn(head.0.checked_add(1).ok_or_else(corrupt)?);

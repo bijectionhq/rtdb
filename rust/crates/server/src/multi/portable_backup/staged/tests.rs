@@ -272,12 +272,13 @@ impl tracing::Subscriber for RecoveryIo {
     fn exit(&self, _: &tracing::span::Id) {}
     fn event(&self, event: &tracing::Event<'_>) {
         #[derive(Default)]
-        struct Fields { message: String, appended: bool, quorum_expiry: bool }
+        struct Fields { message: String, appended: bool, prepared_drain: bool, quorum_expiry: bool }
         impl tracing::field::Visit for Fields {
             fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
                 match field.name() {
                     "message" => self.message = format!("{value:?}"),
                     "refusal" => self.appended = format!("{value:?}") == "None",
+                    "phase" => self.prepared_drain = format!("{value:?}") == "\"drain_prepared_source_grants\"",
                     "evidence" => self.quorum_expiry = format!("{value:?}") == "\"quorum_clock\"",
                     _ => {}
                 }
@@ -308,7 +309,7 @@ impl tracing::Subscriber for RecoveryIo {
                 }
                 return;
             }
-            "Prepared source grant wait completed" if fields.quorum_expiry => &self.quorum_expiry_waits,
+            "recovery phase" if fields.prepared_drain && fields.quorum_expiry => &self.quorum_expiry_waits,
             "Prepared delta reservation ready to freeze" => {
                 if let Some((InterruptAt::DeltaReserved, path)) = &self.interrupt {
                     signal_installer_interruption(path, None);

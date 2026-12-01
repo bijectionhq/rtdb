@@ -55,6 +55,7 @@ pub enum Request {
     ParkForMove { name: String, epoch: u64, ticket: MoveTicket },
     ParkForHoldingHandoff { name: String, holding: crate::holder_handoff_evidence::HoldingMove },
     ReleaseRegionalSource { source: RegionalSource },
+    ReleasePreparedSource { work: rtdb_server::multi::activation::HostedSourceDrainWork, residence: uuid::Uuid },
     PrepareRegionalWriter { request: RegionalWriterRequest },
     WarmRecovery { name: String, order: rtdb_server::multi::activation::HostedRecoveryOrder, offer: rtdb_db::PreparedCheckpointOffer },
     QuiesceOwnedWriter { request: crate::writer_quiescence::OwnedWriterClose, challenge: uuid::Uuid },

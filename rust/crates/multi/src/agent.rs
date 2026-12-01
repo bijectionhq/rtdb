@@ -712,12 +712,22 @@ impl NodeAgent {
     }
 
     async fn release_failed_holding(&self, id: &str, epoch: u64) {
+        let _ = self.release_directory_holding(id, epoch).await;
+    }
+
+    async fn release_directory_holding(&self, id: &str, epoch: u64) -> Result<()> {
+        let member = self.member();
         for _ in 0..4 {
-            let Ok(Some(record)) = self.directory.deployment(id).await else { return };
-            if record.has_current_writer_handoff_pin() { return; }
-            let Some(next) = park(&record, &self.member(), epoch) else { return };
-            if let ReplaceOutcome::Applied(_) = self.directory.replace_deployment(next, record.version).await { return; }
+            let Some(record) = self.directory.deployment(id).await? else { return Ok(()); };
+            if record.epoch != epoch || record.holder.as_ref() != Some(&member) { return Ok(()); }
+            let next = park(&record, &member, epoch).ok_or_else(crate::application::not_held)?;
+            match self.directory.replace_deployment(next, record.version).await {
+                ReplaceOutcome::Applied(_) => return Ok(()),
+                ReplaceOutcome::Refused(error) => return Err(error),
+                ReplaceOutcome::Conflict(_) | ReplaceOutcome::Unknown(_) => (),
+            }
         }
+        Err(crate::application::not_held())
     }
 
     /// Stops running `name` on this node, waiting for its resources to drain so the name can be opened again.
@@ -860,24 +870,50 @@ impl NodeAgent {
         {
             return Err(not_held());
         }
+        self.release_source_residence(&current, source.park.binding, source.park.serving_epoch, source.residence, false).await?;
+        Ok(Response::RegionalSourceReleased { proof: self.secret.sign_route(&source.confirmation()) })
+    }
+
+    async fn release_prepared_source(
+        &self, work: &rtdb_server::multi::activation::HostedSourceDrainWork, instance: uuid::Uuid,
+    ) -> Result<Response> {
+        use crate::application::not_held;
+        let turn = self.turn(&work.database);
+        let _turn = turn.lock().await;
+        let current = self.record(&work.database).await?;
+        if current.storage_namespaces != Some(self.storage_namespaces)
+            || current.serving_residences.as_ref().is_none_or(|cohort| !cohort.iter().any(|entry| entry.instance == instance))
+            || !self.application.prepared_source_draining(work, &current).await?
+        { return Err(not_held()); }
+        self.release_source_residence(&current, work.source.order.predecessor, work.source.serving_epoch, instance, true).await?;
+        Ok(Response::Done)
+    }
+
+    async fn release_source_residence(
+        &self, current: &DeploymentRecord, binding: rtdb_server::multi::activation::Binding, serving_epoch: u64, instance: uuid::Uuid,
+        release_holding: bool,
+    ) -> Result<()> {
+        let name = &current.name;
         let matches = |residence: &ApplicationResidence| {
             residence.placement.deployment == current.id
-                && residence.incarnation() == source.park.binding.incarnation
-                && residence.activation_revision == source.park.binding.revision
-                && residence.serving_epoch == source.park.serving_epoch
-                && residence.registration.as_ref().is_some_and(|registered| registered.instance() == source.residence)
+                && residence.incarnation() == binding.incarnation
+                && residence.activation_revision == binding.revision
+                && residence.serving_epoch == serving_epoch
+                && residence.registration.as_ref().is_some_and(|registered| registered.instance() == instance)
         };
-        let active = self.holdings.lock().get(&source.name).filter(|local| matches(&local.application))
-            .map(|local| local.application.clone());
-        if let Some(residence) = active {
-            residence.driver.close_residence().await?;
-            self.stop_released_holding(&source.name, &residence).await;
+        let active = self.holdings.lock().get(name).filter(|local| matches(&local.application))
+            .map(|local| (local.epoch, local.application.clone()));
+        if let Some((epoch, residence)) = active {
+            residence.driver.drain_residence().await?;
+            if release_holding { self.release_directory_holding(&current.id, epoch).await?; }
+            residence.driver.shutdown_writer().await?;
+            self.stop_released_holding(name, &residence).await;
             residence.release_registration().await?;
         } else {
-            let warm = self.warm.as_ref().filter(|warm| warm.matches(&source.name, matches)).ok_or_else(not_held)?;
-            warm.close(&source.name).await?;
+            let warm = self.warm.as_ref().filter(|warm| warm.matches(name, matches)).ok_or_else(crate::application::not_held)?;
+            warm.close(name).await?;
         }
-        Ok(Response::RegionalSourceReleased { proof: self.secret.sign_route(&source.confirmation()) })
+        Ok(())
     }
 
     async fn park_holding(&self, name: &str, moving: Option<(u64, &MoveTicket)>) -> Result<Response> {
@@ -1572,6 +1608,7 @@ impl Handler for NodeAgent {
             Request::QuiesceOwnedWriter { request, challenge } => self.quiesce_owned_writer(request, challenge).await,
             Request::ParkForHoldingHandoff { name, holding } => self.park_for_holding_handoff(&name, &holding).await,
             Request::ReleaseRegionalSource { source } => self.release_regional_source(&source).await,
+            Request::ReleasePreparedSource { work, residence } => self.release_prepared_source(&work, residence).await,
             Request::PrepareRegionalWriter { request } => self.prepare_regional_writer(&request).await,
             Request::WarmRecovery { name, order, offer } => async {
                 let record = self.record(&name).await?;
