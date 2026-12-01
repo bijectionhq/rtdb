@@ -151,9 +151,9 @@ fn scalar(array: ArrayRef) -> v1::Cell {
     v1::Cell { value: Some(v1::cell::Value::ArrowIpc(bytes)) }
 }
 
-async fn flight_receipt(
-    address: std::net::SocketAddr, installation: Uuid, action: &str, body: impl prost::Message,
-) -> v1::Receipt {
+async fn flight_session(
+    address: std::net::SocketAddr, installation: Uuid,
+) -> (FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>) {
     let channel = tonic::transport::Channel::from_shared(format!("http://{address}"))
         .unwrap().connect().await.unwrap();
     let mut flight = FlightServiceClient::new(channel);
@@ -165,28 +165,47 @@ async fn flight_receipt(
     let bearer = accepted.metadata().get("authorization").unwrap().clone();
     let mut greeting = accepted.into_inner();
     while greeting.message().await.unwrap().is_some() {}
-    let mut request = tonic::Request::new(Action { r#type: action.into(), body: body.encode_to_vec().into() });
-    request.metadata_mut().insert("authorization", bearer);
-    let mut response = flight.do_action(request).await.unwrap().into_inner();
-    let receipt = v1::Receipt::decode(response.message().await.unwrap().unwrap().body).unwrap();
-    assert!(matches!(receipt.outcome, Some(v1::receipt::Outcome::Then(_))), "{receipt:?}");
-    assert!(response.message().await.unwrap().is_none());
-    receipt
+    (flight, bearer)
 }
 
-async fn write_item(address: std::net::SocketAddr, installation: Uuid, id: i64, label: &str) -> v1::Receipt {
+async fn request_receipt(
+    flight: &mut FlightServiceClient<tonic::transport::Channel>,
+    bearer: &tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+    action: &str, body: impl prost::Message,
+) -> Result<v1::Receipt, tonic::Status> {
+    let mut request = tonic::Request::new(Action { r#type: action.into(), body: body.encode_to_vec().into() });
+    request.set_timeout(Duration::from_secs(10));
+    request.metadata_mut().insert("authorization", bearer.clone());
+    let mut response = flight.do_action(request).await?.into_inner();
+    let receipt = v1::Receipt::decode(response.message().await?.expect("Flight receipt").body).unwrap();
+    assert!(matches!(receipt.outcome, Some(v1::receipt::Outcome::Then(_))), "{receipt:?}");
+    assert!(response.message().await?.is_none());
+    Ok(receipt)
+}
+
+async fn flight_receipt(
+    address: std::net::SocketAddr, installation: Uuid, action: &str, body: impl prost::Message,
+) -> v1::Receipt {
+    let (mut flight, bearer) = flight_session(address, installation).await;
+    request_receipt(&mut flight, &bearer, action, body).await.unwrap()
+}
+
+fn item_transaction(id: i64, label: &str) -> v1::TransactRequest {
     let row = v1::Row { cells: [
         ("_id".into(), scalar(Arc::new(Int64Array::from(vec![id])))),
         ("label".into(), scalar(Arc::new(StringArray::from(vec![label])))),
     ].into(), ..Default::default() };
-    let transaction = v1::TransactRequest {
+    v1::TransactRequest {
         key: Uuid::new_v4().as_bytes().to_vec(),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
             branch: "main".into(), table: "items".into(), rows: vec![row], ..Default::default()
         })) }],
         ..Default::default()
-    };
-    flight_receipt(address, installation, "rtdb.v1.Transact", transaction).await
+    }
+}
+
+async fn write_item(address: std::net::SocketAddr, installation: Uuid, id: i64, label: &str) -> v1::Receipt {
+    flight_receipt(address, installation, "rtdb.v1.Transact", item_transaction(id, label)).await
 }
 
 async fn query_labels(client: &Client, sql: &str) -> Vec<String> {
@@ -353,7 +372,7 @@ async fn signed_regional_holding(handoff: Handoff) {
 
     let placed = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
     assert_eq!(placed.id, authority.to_string());
-    let source = placed.holder.unwrap();
+    let source = placed.holder.clone().unwrap();
     let source_control = members.iter().find(|member| member.id == source).unwrap().control_address.as_ref().unwrap();
     let response = control::call(source_control, &Request::MaintainApplication {
         name: DATABASE.into(), parked: None,
@@ -389,6 +408,7 @@ async fn signed_regional_holding(handoff: Handoff) {
         return;
     }
     let destination = &members.iter().find(|member| member.id != source).unwrap().id;
+    let mut overlapping_writes = Vec::new();
     if owned {
         if resident_idle {
             tokio::time::timeout(Duration::from_secs(8), async {
@@ -478,7 +498,55 @@ async fn signed_regional_holding(handoff: Handoff) {
         request.operation = Uuid::new_v4();
         assert!(admin::move_owned_holding(directory.as_ref(), &request, &control_key).await.is_err());
     } else {
-        admin::move_deployment(directory.as_ref(), DATABASE, destination, &control_key).await.unwrap();
+        let original = admin::observe_holder(directory.as_ref(), authority, 1).await.unwrap();
+        let (mut former_flight, former_bearer) = flight_session(flight, authority).await;
+        let stale_directory = MemoryDirectory::new();
+        let mut stale_member = directory.member(&source).await.unwrap().unwrap();
+        stale_member.lease_expires_at_ms = i64::MAX;
+        stale_directory.register_member(stale_member).await.unwrap();
+        stale_directory.create_deployment(placed.clone()).await.unwrap();
+        let stale_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let stale_address = stale_listener.local_addr().unwrap();
+        let stale_stop = stop.child_token();
+        let stale_options = gateway::GatewayOptions::new(control_key.0.clone());
+        let stale_gateway = tokio::spawn(flight_gateway::serve(stale_listener, stale_directory, stale_options, stale_stop.clone()));
+        let finished = CancellationToken::new();
+        let (acknowledged, moved) = tokio::join!(
+            async {
+                let mut acknowledged = Vec::new();
+                for id in 10.. {
+                    let label = format!("during-move-{id}");
+                    match request_receipt(&mut former_flight, &former_bearer, "rtdb.v1.Transact", item_transaction(id, &label)).await {
+                        Ok(receipt) => acknowledged.push((id, label, receipt)),
+                        Err(status) if status.code() == tonic::Code::Unavailable => break,
+                        Err(status) => panic!("Flight write during handoff: {status}"),
+                    }
+                    if finished.is_cancelled() { break; }
+                }
+                acknowledged
+            },
+            async {
+                let moved = admin::move_observed_holder(directory.as_ref(), &original, destination, &control_key).await;
+                finished.cancel();
+                moved
+            },
+        );
+        let moved = moved.unwrap();
+        assert_eq!(&moved.holder, destination);
+        assert!(moved.epoch > original.epoch);
+        let stale = request_receipt(&mut former_flight, &former_bearer, "rtdb.v1.Transact", item_transaction(4, "stale")).await.unwrap_err();
+        assert_eq!(stale.code(), tonic::Code::Unavailable);
+        assert_eq!(stale.message(), "The Flight SQL placement changed. Establish a new session.");
+        let channel = tonic::transport::Channel::from_shared(format!("http://{stale_address}"))
+            .unwrap().connect().await.unwrap();
+        let refused = request_receipt(&mut FlightServiceClient::new(channel), &former_bearer,
+                                      "rtdb.v1.Transact", item_transaction(5, "stale-directory")).await.unwrap_err();
+        assert!(matches!(refused.code(), tonic::Code::Unauthenticated | tonic::Code::Unavailable), "{refused}");
+        assert_ne!(refused.message(), stale.message());
+        assert!(matches!(control::call(source_control, &Request::Ping, Duration::from_secs(5), &control_key).await.unwrap(), Response::Done));
+        stale_stop.cancel();
+        stale_gateway.await.unwrap().unwrap();
+        overlapping_writes = acknowledged;
     }
     let moved = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
     assert_eq!(moved.holder.as_ref(), Some(destination));
@@ -488,8 +556,17 @@ async fn signed_regional_holding(handoff: Handoff) {
     assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 1").await, ["checkpoint"]);
     let successor = write_item(flight, authority, 3, "successor").await;
     await_sql_clock(&client, &successor).await;
-    assert_eq!(query_labels(&client, "SELECT label FROM items ORDER BY _id").await, ["checkpoint", "suffix", "successor"]);
-    for committed in [checkpointed, suffix, successor] {
+    let mut labels = vec!["checkpoint".to_owned(), "suffix".to_owned(), "successor".to_owned()];
+    labels.extend(overlapping_writes.iter().map(|(_, label, _)| label.clone()));
+    let greatest = overlapping_writes.last().map(|(_, _, receipt)| receipt).unwrap_or(&successor);
+    await_sql_clock(&client, greatest).await;
+    assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id < 10 ORDER BY _id").await, labels[..3]);
+    let acknowledged_ids = overlapping_writes.iter().map(|(id, _, _)| id.to_string()).collect::<Vec<_>>();
+    if !acknowledged_ids.is_empty() {
+        let sql = format!("SELECT label FROM items WHERE _id IN ({}) ORDER BY _id", acknowledged_ids.join(","));
+        assert_eq!(query_labels(&client, &sql).await, labels[3..]);
+    }
+    for committed in [checkpointed, suffix, successor].into_iter().chain(overlapping_writes.into_iter().map(|(_, _, receipt)| receipt)) {
         let retry = v1::TxStatusRequest { key: committed.key.clone() };
         let replayed = flight_receipt(flight, authority, "rtdb.v1.TxStatus", retry).await;
         assert_eq!(replayed.key, committed.key);

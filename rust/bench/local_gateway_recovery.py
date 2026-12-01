@@ -614,7 +614,7 @@ class LocalCase:
     def storage(self, cell):
         return f"s3://{cell['bucket']}?region={REGION}&endpoint={self.object_endpoint}&path_style=true"
 
-    def start_cell(self, name, binding):
+    def start_cell(self, name, binding, *, node_options=()):
         cell = self.cells[name]
         cell["vault"].mkdir(mode=0o700)
         cache = self.root / f"{name}-cache"
@@ -640,7 +640,7 @@ flightSql:
         node = self.process(f"{name}-node", self.multi, "node", "--directory", cell["directory"],
                             "--storage-root", self.storage(cell), "--cache", cache,
                             "--config", config, "--control", cell["control"], "--cell-secret", self.secret,
-                            "--zone", f"local-{name}", environment=self.cell_environment(cell))
+                            "--zone", f"local-{name}", *node_options, environment=self.cell_environment(cell))
 
         def member():
             if node.poll() is not None:
@@ -649,7 +649,7 @@ flightSql:
 
         return wait_until(member, f"{name} node registration")
 
-    def start_gateway(self, name, binding):
+    def start_gateway(self, name, binding, *, install_capacity=None):
         cell = self.cells[name]
         pgwire = cell.get("pgwire", self.pgwire)
         flight_endpoint = cell.get("flight", self.flight)
@@ -665,15 +665,17 @@ server:
         if name == "source" or self.case in REGIONAL_CASES:
             command.extend(["--install-listen", installer, "--install-token-file", self.token,
                             "--install-org", INSTALL_ORG, "--storage-root", self.storage(cell)])
-        if self.case in REGIONAL_CASES:
-            command.extend(["--install-capacity", "1"])
+        if self.case in REGIONAL_CASES and install_capacity is None:
+            install_capacity = 1
+        if install_capacity is not None:
+            command.extend(["--install-capacity", str(install_capacity)])
         process = self.process(f"{name}-gateway", *command, environment=self.cell_environment(cell))
         wait_until(lambda: exchange(flight_endpoint), f"{name} Flight gateway")
         return process
 
-    def regional_request(self, name, operation, **fields):
-        installer = self.cells[name]["installer"]
-        wait_until(lambda: exchange(installer), f"{name} regional installer")
+    def regional_request(self, cell_name, operation, **fields):
+        installer = self.cells[cell_name]["installer"]
+        wait_until(lambda: exchange(installer), f"{cell_name} regional installer")
         tls = ssl.create_default_context(cafile=str(self.certificate))
         return exchange(installer, {
             "operation": operation, "token": self.token.read_text(), "name": self.name, "org": INSTALL_ORG,

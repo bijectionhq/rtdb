@@ -361,6 +361,26 @@ Qualify the installed profile and the standalone deployment with these cases.
 
 These cases require the actual receiver and keeper mounts and remain pending local qualification.
 
+## Cell residency under replay load
+
+Use the Multi, server and keeper fixture binaries from one locked Cargo build and the same loopback dependencies as the gateway recovery drill.
+
+```sh
+python3 rust/bench/local_cell_scalability.py --target-dir rust/target \
+  --output /tmp/rtdb-residency-evidence --parked 0 8 32 \
+  --writes-per-second 20 --samples 100 --wake-burst 4
+```
+
+Each population uses the same foreground commit schedule.
+The runner admits real signed installations, writes a checkpoint and a later acknowledged row to the wake cohort, and waits for every cohort member to release its holder.
+The steady phase writes to the foreground installation alone.
+The wake phase starts the same foreground load concurrently with reads that require those parked installations to recover their acknowledged rows.
+The report includes the sample counts, median and p99 latency, as well as directory file bytes and total local keeper fixture file bytes at each population.
+It records commit and wake failures separately and keeps every scheduled attempt in the totals.
+Scheduled-start latency includes load-generator backlog that a closed-loop service time would hide.
+File sizes include the journal history accumulated by the earlier phases.
+The numbers describe the local RTDB storage path and its build profile.
+
 ## Gateway recovery under write load
 
 Run the complete loopback exercise on macOS or Linux with Cargo, PyArrow, MinIO, the AWS CLI, and OpenSSL 3 on the local machine.
