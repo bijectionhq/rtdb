@@ -155,6 +155,7 @@ contract HostedMulti {
         -- The directory gives preference to one compute member.
         -- The hosted gateway routes reads and writes to the current holder.
         -- Only a writer with the current sealed epoch and RTDB lease can commit to the stream.
+        -- The controller checks member liveness independently of planned placement moves.
 
     @invariant BoundedPlacementAdvice
         -- A compute member reports aggregate pressure for its current holdings.

@@ -643,24 +643,89 @@ fn log_controller_error<T>(task: &str, result: Result<T>) {
 }
 
 pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOptions, cancellation: CancellationToken) {
-    let mut failures = BTreeMap::new();
-    loop {
-        tokio::select! {
-            _ = cancellation.cancelled() => return,
-            _ = tokio::time::sleep(options.interval) => {
-                log_controller_error("reap_members", reap_members(directory.as_ref(), options.grace).await);
-                if options.suspicion_probes > 0 {
-                    log_controller_error("confirm_suspicions", confirm_suspicions(directory.as_ref(), &mut failures, &options).await);
-                }
-                if options.rebalance_moves > 0 {
-                    if options.load_limits.enabled() {
-                        log_controller_error("load_rebalance", crate::load::rebalance(directory.as_ref(), options.rebalance_moves, options.load_limits, &options.control).await);
-                    } else {
-                        log_controller_error("rebalance", rebalance(directory.as_ref(), options.rebalance_moves, &options.control).await);
-                    }
-                }
+    let liveness = async {
+        let mut failures = BTreeMap::new();
+        while cancellation.run_until_cancelled(tokio::time::sleep(options.interval)).await.is_some() {
+            log_controller_error("reap_members", reap_members(directory.as_ref(), options.grace).await);
+            if options.suspicion_probes > 0 {
+                log_controller_error("confirm_suspicions", confirm_suspicions(directory.as_ref(), &mut failures, &options).await);
             }
         }
+    };
+    let placement = async {
+        if options.rebalance_moves == 0 { return; }
+        while cancellation.run_until_cancelled(tokio::time::sleep(options.interval)).await.is_some() {
+            if options.load_limits.enabled() {
+                log_controller_error("load_rebalance", crate::load::rebalance(directory.as_ref(), options.rebalance_moves, options.load_limits, &options.control).await);
+            } else {
+                log_controller_error("rebalance", rebalance(directory.as_ref(), options.rebalance_moves, &options.control).await);
+            }
+        }
+    };
+    tokio::join!(liveness, placement);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{num::NonZeroU64, sync::Arc, time::Duration};
+
+    use rtdb_directory::{Directory, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, MemoryDirectory, now_ms};
+    use tokio::{net::TcpListener, sync::Notify};
+    use tokio_util::sync::CancellationToken;
+
+    use super::{ControllerOptions, run_controller};
+    use crate::{capability::CellSecret, control::{self, ControlKey, Handler, Request, Response}, load::LoadLimits};
+
+    struct PausedPressure {
+        pending: Notify,
+        release: CancellationToken,
+    }
+
+    #[async_trait::async_trait]
+    impl Handler for PausedPressure {
+        async fn handle(&self, request: Request) -> Response {
+            assert!(matches!(request, Request::PlacementPressure { .. }));
+            self.pending.notify_one();
+            self.release.cancelled().await;
+            Response::PlacementPressure { sample: None }
+        }
+    }
+
+    #[tokio::test]
+    async fn controller_reaps_an_expired_member_while_a_placement_probe_waits() {
+        let directory = MemoryDirectory::new();
+        let control = ControlKey(CellSecret::generate().unwrap().into());
+        let options = ControllerOptions {
+            interval: Duration::from_millis(20), grace: Duration::ZERO, suspicion_probes: 0, rebalance_moves: 1,
+            load_limits: LoadLimits { tail_bytes: NonZeroU64::new(1), ..Default::default() },
+            ..ControllerOptions::new(control.clone())
+        };
+        let stop = CancellationToken::new();
+        let _stop = stop.clone().drop_guard();
+        let probe = Arc::new(PausedPressure { pending: Notify::new(), release: CancellationToken::new() });
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let make_member = |id: &str, lease, address| MemberRecord {
+            id: MemberId(id.into()), role: MemberRole::Node, state: MemberState::Eligible,
+            availability_zone: "local".into(), address: String::new(), control_address: address,
+            lease_expires_at_ms: lease, pool: MemberPool::General, assigned_writer: None,
+            drain_target_engine: None, engine_version: String::new(), storage_namespaces: None, version: 1,
+        };
+        directory.register_member(make_member("paused", now_ms() + 60_000, Some(listener.local_addr().unwrap().to_string())))
+            .await.unwrap();
+        let server = tokio::spawn(control::serve(listener, probe.clone(), control, stop.clone()));
+        let observe_reaping = async {
+            tokio::time::timeout(Duration::from_secs(2), probe.pending.notified()).await.unwrap();
+            let expired = directory.register_member(make_member("expired", now_ms(), None)).await.unwrap();
+            tokio::time::timeout(Duration::from_secs(1), async {
+                while directory.member(&expired.id).await.unwrap().unwrap().state != MemberState::Dead {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.unwrap();
+            probe.release.cancel();
+            stop.cancel();
+        };
+        tokio::join!(run_controller(directory.clone(), options, stop.clone()), observe_reaping);
+        server.await.unwrap().unwrap();
     }
 }
 
