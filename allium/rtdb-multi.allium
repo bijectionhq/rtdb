@@ -296,9 +296,14 @@ contract HostedMulti {
         -- Every retry of the same operation adopts the recorded destination.
         -- A superseded operation cannot reopen, and its selected destination remains available by its exact operation identity.
         -- A recovery uses a fresh successor and an eligible certified source cut.
-        -- Activation records completed grant drain for the exact pending recovery after observing committed closure and waiting out the conservative grant window.
-        -- Staging, sealing and publication reuse that evidence for the same operation across process restarts.
-        -- An operation without matching drain evidence waits out the window before relying on grant closure.
+        -- Closing open grants for a funded lossless recovery to another custody cell records that its source incarnation must close permanently.
+        -- Superseding that operation preserves the lossless requirement and any certified source cut.
+        -- The source keepers recover the exact committed prefix and certify a close that prevents further appends under every writer epoch.
+        -- The close preserves the retained recovery records until independent predecessor disposal.
+        -- The final installer can use the certified close while previously issued serving grants expire.
+        -- Publication requires signed evidence that the conservative grant window elapsed after committed grant closure for the exact operation.
+        -- A coordinator can count that window from its local observation of signed closure.
+        -- A coordinator without the observation or signed drain evidence waits out the full window.
         -- Publication records the retired incarnation by its exact identity and excludes all previous incarnations from future selections.
         -- Activation publishes the exact verified destination before granting it serving.
         -- A reaper that publishes a recovery attempts to open the destination placement for the signed successor in the same pass.

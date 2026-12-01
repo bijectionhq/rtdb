@@ -98,6 +98,13 @@ listener belongs on the trusted cell network.
 
 The source directory records the fence epoch and destination before copying a cell transfer. Once the destination has its serving objects and key, it records the arrival and waits for routing to move and for the source to become a tombstone. Its first holder copies the sealed tail onto its logkeepers before accepting writes. Retrying a lost routing response continues that same transfer.
 
+A funded lossless move to another custody cell can finish its final copy while outstanding source grants expire.
+The source journal certifies an exact final cut, rejects new appends under every writer epoch and retains the readable prefix for recovery.
+The destination can serve only after the grant window has elapsed, the final installation has verified key and object custody, and activation has published the successor.
+A coordinator that loses its local observation of grant closure waits the full window unless signed activation already records its expiry.
+Removing the publication wait for a reachable source requires durable release evidence for every residence holding a serving grant.
+The residence census used for same-custody parking provides that evidence for park orders.
+
 `rtdb-multi schedule-disposal --id UUID` fences an installation once in the
 directory. A reaper configured with the cell's key service completes that
 accepted request after the caller exits. `rtdb-multi delete --id UUID` can

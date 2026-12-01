@@ -363,6 +363,12 @@ impl StreamJournal {
         self.writer.sample_clock(stream).await
     }
 
+    /// Close record admission permanently and return the authenticated final prefix.
+    pub async fn close(&self, stream: StreamId) -> Result<AuthenticatedCut> {
+        let head = self.writer.close(stream).await?;
+        self.cut(stream, head).await
+    }
+
     /// A verified cut of `stream` at exactly `size`, once some certified head
     /// covers it.
     pub async fn cut(&self, stream: StreamId, size: Lsn) -> Result<AuthenticatedCut> {

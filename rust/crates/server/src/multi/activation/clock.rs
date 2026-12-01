@@ -22,6 +22,10 @@ const fn rate_margin_micros(window: u64) -> u64 {
 
 pub(super) async fn wait_out(clock: &ElapsedClock, window: Duration) -> Result<()> {
     let started = clock().ok_or_else(unavailable)?;
+    wait_from(clock, started, window).await
+}
+
+pub(super) async fn wait_from(clock: &ElapsedClock, started: Duration, window: Duration) -> Result<()> {
     loop {
         let elapsed = clock()
             .and_then(|now| now.checked_sub(started))

@@ -17,7 +17,7 @@ pub use signed::{
     verify_signed_settlement,
 };
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
     pub incarnation: Uuid,

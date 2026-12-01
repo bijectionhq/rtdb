@@ -72,6 +72,7 @@ pub struct ActivationAuthority {
     serving_cell: Option<Uuid>,
     access: Access,
     clock: Arc<ElapsedClock>,
+    recovery_grant_windows: recovery::GrantWindows,
 }
 
 #[derive(Clone, Copy)]
@@ -485,6 +486,7 @@ impl ActivationAuthority {
             serving_cell: None,
             access,
             clock,
+            recovery_grant_windows: recovery::GrantWindows::default(),
         }))
     }
 
