@@ -73,18 +73,14 @@ struct RetainedEffects {
 
 impl RetainedEffects {
     fn push(&mut self, group: AppliedEffects) {
-        for key in group.store_keys() {
-            self.store_touches.record(key, group.cut.basis.position());
-        }
+        self.store_touches.record_group(group.store_keys(), group.cut.basis.position());
         self.groups.push(group);
     }
 
     fn trim_before(&mut self, position: u64) {
         let trimmed = self.groups.partition_point(|group| group.cut.basis.position() < position);
         for group in self.groups.drain(..trimmed) {
-            for key in group.store_keys() {
-                self.store_touches.forget(key, group.cut.basis.position());
-            }
+            self.store_touches.forget_group(group.store_keys(), group.cut.basis.position());
         }
     }
 }

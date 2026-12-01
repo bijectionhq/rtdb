@@ -5,6 +5,12 @@
     "contract": "A source or replica message decodes against the whole supplied buffer. Valid unknown fields are consumed, malformed fields fail, and an encoder-produced message round-trips within the supported nesting depth.",
     "conformance": "generated_source_decoding_rejects_an_incomplete_field_after_a_known_body and replica_decoding_consumes_unknown_fields_and_rejects_malformed_suffixes"
   },
+  "imbl-watch-keys": {
+    "model": "rust/crates/index/src/branches/store/watch/key_index.rs",
+    "dependency": "imbl 7.0.2",
+    "contract": "OrdMap lookup uses the exact borrowed byte key and a returned mutable reference updates only that entry. Insertion and removal use the supplied byte key and preserve all other mappings.",
+    "conformance": "store_watch_retires_all_group_keys_without_removing_later_or_unmatched_touches"
+  },
   "imbl-watch-positions": {
     "model": "rust/crates/index/src/branches/store/watch/positions.rs",
     "dependency": "imbl 7.0.2",

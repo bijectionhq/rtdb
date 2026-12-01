@@ -6,10 +6,12 @@ use rtdb_types::{EntityId, Result, TableRef};
 use super::{KeyRange, STORE_RELATION, STORE_SCHEMA};
 
 mod decision;
+mod key_index;
 mod positions;
 mod scan;
 pub use decision::StoreTouch;
-use positions::{LaterPositions, Positions, singleton};
+use key_index::KeyPositions;
+use positions::{LaterPositions, Positions};
 
 pub fn store_key<'a>(table: &TableRef, id: &'a EntityId) -> Option<&'a [u8]> {
     match id {
@@ -32,26 +34,40 @@ impl LaterPositions for OrdSet<u64> {
     }
 }
 
+impl KeyPositions<OrdSet<u64>> for OrdMap<Vec<u8>, Positions<OrdSet<u64>>> {
+    fn positions_mut<'a>(&'a mut self, key: &[u8]) -> Option<&'a mut Positions<OrdSet<u64>>> {
+        self.get_mut(key)
+    }
+
+    fn insert_key(&mut self, key: &[u8], positions: Positions<OrdSet<u64>>) {
+        self.insert(key.to_vec(), positions);
+    }
+
+    fn remove_key(&mut self, key: &[u8]) {
+        self.remove(key);
+    }
+}
+
 /// A derived index over retained Store effects, fed in commit order.
 #[derive(Clone, Default)]
 pub struct StoreWatchIndex(OrdMap<Vec<u8>, Positions<OrdSet<u64>>>);
 
 impl StoreWatchIndex {
     pub fn record(&mut self, key: &[u8], position: u64) {
-        if let Some(positions) = self.0.get_mut(key) {
-            positions.record(position);
-        } else {
-            self.0.insert(key.to_vec(), singleton(position));
-        }
+        key_index::record(&mut self.0, key, position);
     }
 
     /// Drop a touch when its group leaves the retained prefix.
     pub fn forget(&mut self, key: &[u8], position: u64) {
-        if let Some(positions) = self.0.get_mut(key)
-            && !positions.forget(position)
-        {
-            self.0.remove(key);
-        }
+        key_index::forget(&mut self.0, key, position);
+    }
+
+    pub fn record_group<'a>(&mut self, keys: impl Iterator<Item = &'a [u8]>, position: u64) {
+        key_index::apply_group(&mut self.0, keys, position, true);
+    }
+
+    pub fn forget_group<'a>(&mut self, keys: impl Iterator<Item = &'a [u8]>, position: u64) {
+        key_index::apply_group(&mut self.0, keys, position, false);
     }
 
     pub fn first_touch(&self, ranges: &[KeyRange], after: u64) -> Result<Option<StoreTouch>> {
@@ -142,6 +158,22 @@ mod tests {
         assert_eq!(index.positions_in(&range[0]).count(), 0);
         let neighbor = [KeyRange { start: b"b".to_vec(), end: Some(b"c".to_vec()) }];
         assert_eq!(index.first_touch(&neighbor, 0).unwrap().map(|touch| touch.position), Some(12));
+    }
+
+    #[test]
+    fn store_watch_retires_all_group_keys_without_removing_later_or_unmatched_touches() {
+        let mut index = StoreWatchIndex::default();
+        let group = [b"a".as_slice(), b"b".as_slice(), b"a".as_slice()];
+        index.record_group(group.into_iter(), 11);
+        index.record(b"c", 11);
+        index.record_group(group.into_iter(), 12);
+        index.forget_group(group.into_iter(), 11);
+
+        let first = KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
+        let second = KeyRange { start: b"b".to_vec(), end: Some(b"c".to_vec()) };
+        let outside = KeyRange { start: b"c".to_vec(), end: Some(b"d".to_vec()) };
+        assert_eq!(index.first_touch(&[first, second], 0).unwrap(), Some(StoreTouch { position: 12, matched_ranges: vec![0, 1] }));
+        assert_eq!(index.first_touch(&[outside], 0).unwrap(), Some(StoreTouch { position: 11, matched_ranges: vec![0] }));
     }
 
     #[test]

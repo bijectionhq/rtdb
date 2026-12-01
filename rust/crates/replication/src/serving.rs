@@ -909,13 +909,9 @@ impl NativeServing {
             if retained.len() == MAX_CHANGE_GROUPS {
                 let (cut, writes) = retained.pop_front().expect("full retained groups");
                 view.floor = cut.basis;
-                for key in store_change_keys(&writes) {
-                    view.store_touches.forget(key, cut.basis.position());
-                }
+                view.store_touches.forget_group(store_change_keys(&writes), cut.basis.position());
             }
-            for key in store_change_keys(&changes) {
-                view.store_touches.record(key, cut.basis.position());
-            }
+            view.store_touches.record_group(store_change_keys(&changes), cut.basis.position());
             retained.push_back((cut, changes));
         });
     }

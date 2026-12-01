@@ -1,0 +1,92 @@
+{
+  "summary": "The production Watch byte-key map update applies the exact position change to every supplied group key and preserves every other mapping.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode", "silent",
+    "--crate-type=lib",
+    "--verify-module", "key_index",
+    "--verify-module", "positions",
+    "--verify-root"
+  ],
+  "foreign_contracts": ["imbl-watch-keys", "imbl-watch-positions"],
+  "min_verified_functions": 11,
+  "controls": {
+    "insert_at_the_wrong_byte_key": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "find": "        map.insert_key(key, singleton(position));",
+        "replace": "        map.insert_key(&[], singleton(position));"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "function": "record",
+        "category": "postcondition not satisfied"
+      }, {
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "function": "record",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 10
+    },
+    "remove_the_key_with_live_positions": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "find": "        if !positions.forget(position) {",
+        "replace": "        if positions.forget(position) {"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "function": "forget",
+        "category": "postcondition not satisfied"
+      }, {
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "function": "forget",
+        "category": "postcondition not satisfied"
+      }, {
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "function": "forget",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 10
+    },
+    "skip_later_group_keys": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "find": "            extend_group(initial, before, map.entries(), key_set(prefix), key@, position, adding);\n        };",
+        "replace": "            extend_group(initial, before, map.entries(), key_set(prefix), key@, position, adding);\n        };\n        return;"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "function": "apply_group",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 10
+    },
+    "record_the_wrong_group_position": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "find": "            record(map, key, position);",
+        "replace": "            record(map, key, 0);"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "function": "apply_group",
+        "category": "precondition not satisfied"
+      }],
+      "min_verified_functions": 10
+    },
+    "restore_instead_of_retiring_a_group_key": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "find": "            forget(map, key, position);",
+        "replace": "            record(map, key, position);"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/key_index.rs",
+        "function": "apply_group",
+        "category": "precondition not satisfied"
+      }],
+      "min_verified_functions": 10
+    }
+  }
+}
