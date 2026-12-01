@@ -39,7 +39,17 @@ fn placed_timed_store_round_trips_over_exact_tls_flight() {
     run_tls_round_trip(true);
 }
 
+#[cfg(unix)]
+#[test]
+fn placed_installations_commit_timed_store_through_one_listener() {
+    run_tls_fixture(shared_listener_round_trip());
+}
+
 fn run_tls_round_trip(placed: bool) {
+    run_tls_fixture(tls_round_trip(placed));
+}
+
+fn run_tls_fixture(fixture: impl std::future::Future<Output = ()> + Send + 'static) {
     std::thread::Builder::new()
         .stack_size(rtdb_node::WORKER_STACK_BYTES)
         .spawn(move || {
@@ -50,7 +60,7 @@ fn run_tls_round_trip(placed: bool) {
                 .build()
                 .unwrap()
                 .block_on(async {
-                    tokio::time::timeout(Duration::from_secs(90), tls_round_trip(placed))
+                    tokio::time::timeout(Duration::from_secs(90), fixture)
                         .await
                         .expect("local timed Store fixture did not finish");
                 });
@@ -189,13 +199,13 @@ async fn tls_round_trip(placed: bool) {
     .unwrap();
 
     assert_eq!(
-        handshake(&mut client, Uuid::new_v4())
+        handshake(&mut client, DEVELOPMENT_DATABASE, Uuid::new_v4())
             .await
             .unwrap_err()
             .code(),
         Code::FailedPrecondition
     );
-    let accepted = handshake(&mut client, incarnation).await.unwrap();
+    let accepted = handshake(&mut client, DEVELOPMENT_DATABASE, incarnation).await.unwrap();
     assert_eq!(accepted.metadata().get(TIMED_CAPABILITY).unwrap(), "1");
     assert_eq!(
         accepted
@@ -219,8 +229,8 @@ async fn tls_round_trip(placed: bool) {
     let mut handshake_body = accepted.into_inner();
     assert!(handshake_body.message().await.unwrap().is_none());
 
-    let writer_fence = claim_writer(&mut client, &bearer, incarnation).await;
-    let read = read_store(&mut client, &bearer, incarnation).await;
+    let writer_fence = claim_writer(&mut client, DEVELOPMENT_DATABASE, &bearer, incarnation).await;
+    let read = read_store(&mut client, DEVELOPMENT_DATABASE, &bearer, incarnation).await;
     assert_eq!(read.incarnation.as_slice(), incarnation.as_bytes());
     assert!(read.pages[0].entries.is_empty());
 
@@ -233,7 +243,7 @@ async fn tls_round_trip(placed: bool) {
         receiver_digest,
         &writer_fence,
     );
-    let (send, mut output) = exchange(&mut client, &bearer, begin.clone()).await;
+    let (send, mut output) = exchange(&mut client, DEVELOPMENT_DATABASE, &bearer, begin.clone()).await;
     let challenge = prepared(&mut output).await;
     assert_eq!(challenge.lsn, before.0 + 2);
     assert_eq!(application.head(journal_stream).await.unwrap(), before);
@@ -259,7 +269,7 @@ async fn tls_round_trip(placed: bool) {
         receiver_digest,
         &writer_fence,
     );
-    let (send, mut output) = exchange(&mut client, &bearer, begin.clone()).await;
+    let (send, mut output) = exchange(&mut client, DEVELOPMENT_DATABASE, &bearer, begin.clone()).await;
     let challenge = prepared(&mut output).await;
     assert_eq!(challenge.journal.as_slice(), application_journal.0.as_bytes());
     assert_eq!(challenge.stream.as_slice(), journal_stream.0.to_be_bytes());
@@ -293,7 +303,7 @@ async fn tls_round_trip(placed: bool) {
     assert!(output.message().await.unwrap().is_none());
 
     let at = Lsn(challenge.lsn);
-    let (send, mut replay) = exchange(&mut client, &bearer, begin).await;
+    let (send, mut replay) = exchange(&mut client, DEVELOPMENT_DATABASE, &bearer, begin).await;
     assert_status(
         replay.message().await.unwrap_err(),
         Code::Aborted,
@@ -311,7 +321,7 @@ async fn tls_round_trip(placed: bool) {
         leaf.timing.unwrap().exclusive_cutoff_micros,
         challenge.journal_before_micros
     );
-    let read = read_store(&mut client, &bearer, incarnation).await;
+    let read = read_store(&mut client, DEVELOPMENT_DATABASE, &bearer, incarnation).await;
     let entries = &read.pages[0].entries;
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].key, AUTHORIZATION_KEY);
@@ -329,6 +339,164 @@ async fn tls_round_trip(placed: bool) {
     drop(handle);
     host.close().await;
     keepers.shutdown().await.unwrap();
+}
+
+#[cfg(unix)]
+async fn shared_listener_round_trip() {
+    use std::os::unix::fs::PermissionsExt as _;
+    use tokio::{io::{AsyncReadExt as _, AsyncWriteExt as _}, net::UnixListener};
+
+    struct Installation {
+        name: &'static str,
+        incarnation: Uuid,
+        digest: [u8; 32],
+        driver: Arc<MultiServing>,
+        keepers: Cluster,
+        journal: Arc<StreamJournal>,
+        stream: rtdb_stream_journal::StreamId,
+    }
+
+    let mount = tempfile::tempdir().unwrap();
+    let socket = mount.path().join("clock.sock");
+    let issuer = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+    let signer = Ed25519KeyPair::from_seed_unchecked(&[8; 32]).unwrap();
+    let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let mut config = NodeConfiguration::from_yaml_with_environment(&format!(
+        "flightSql:\n  host: 127.0.0.1\n  port: 0\n  kernelTimedStorePrincipal: xtdb\nfundedReceiverClockFleet:\n  installationDirectory: {}\n  issuer: \"{}\"\n  purpose: bijection.rtdb.durable-acceptance-clock.v4\n  cell: local-test\n  image: local-test\n  transport:\n    socket: {}\n    verificationKey: \"{}\"\n    timeoutMillis: 1000\n",
+        mount.path().display(), hex(issuer.public_key().as_ref()), socket.display(), hex(signer.public_key().as_ref()),
+    ), &|name| (name == "XTDB_PASSWORD").then(|| "secret".into()), false).unwrap();
+    let limit = 256 << 20;
+    let memory = MemoryBudget::new(config.node_options(limit).unwrap().execution_memory_bytes);
+    let control = super::testing::Control::start().await;
+    let authority = control.authority(Uuid::new_v4()).await;
+    let mut installations = Vec::new();
+    let mut prefixes = Vec::new();
+    for name in ["fleet-a", "fleet-b"] {
+        let incarnation = Uuid::new_v4();
+        let deployment = Uuid::new_v4();
+        let domain = Uuid::new_v4();
+        let (envelope, certificate) = signed_receiver(&issuer, incarnation, deployment);
+        std::fs::write(mount.path().join(format!("{incarnation}.json")),
+            json!({ "domain": domain, "certificate": envelope, "service_scope": "ab".repeat(32) }).to_string()).unwrap();
+        let digest = certificate.digest();
+        let mut prefix = b"rtdb/native/receiver-clock/v1\0bijection.rtdb.durable-acceptance-clock.v4\0".to_vec();
+        prefix.extend_from_slice(incarnation.as_bytes());
+        prefix.extend_from_slice(domain.as_bytes());
+        prefix.extend_from_slice(&digest);
+        prefix.extend_from_slice(&[0xcd; 32]);
+        prefixes.push(prefix);
+
+        let keepers = Cluster::start(Options::new([PRINCIPAL]).timed_for_receiver(digest)).await.unwrap();
+        let journal = Arc::new(StreamJournal::for_cluster(&keepers, PRINCIPAL).unwrap());
+        let genesis = journal.genesis().await.unwrap();
+        let root_id = journal.create(genesis.clone()).await.unwrap();
+        if config.journal.is_none() {
+            let identity = keepers.credentials(PRINCIPAL).unwrap();
+            config.journal = Some(crate::config::JournalFile {
+                url: keepers.url().to_string(), anchor: journal.anchor().clone(),
+                tls_dir: identity.certificate.parent().unwrap().to_owned(),
+                root: root_id, root_genesis: genesis.clone(), stream_quota_bytes: None,
+            });
+        }
+        let stream = RootStream::connect(journal.clone(), root_id, genesis).await.unwrap()
+            .bind(BindingKey::Incarnation { incarnation }).await.unwrap();
+        let binding = authority.bootstrap(name, incarnation).await.unwrap();
+        let database = MultiDatabase::new(
+            MultiOptions {
+                database: incarnation, stream, node: Ipv4Addr::LOCALHOST.into(), lease_micros: WRITER_LEASE_MICROS,
+                drift_micros: CLOCK_DRIFT_MICROS,
+            },
+            journal.clone(), Arc::new(rtdb_storage::MemoryStore::default()),
+            Arc::new(rtdb_crypt::LocalKms::new(|| SystemClock.now().0)), Arc::new(|| SystemClock.now()),
+        ).unwrap().with_activation_scope(authority.scope(name).unwrap()).unwrap()
+            .with_serving_authority(authority.serving_authority(name, binding).unwrap())
+            .with_history_journal(journal.clone());
+        database.create().await.unwrap();
+        let driver = Arc::new(MultiServing::new(database, memory.clone()));
+        installations.push((deployment, Installation { name, incarnation, digest, driver, keepers, journal, stream }));
+    }
+
+    let listener = UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o660)).unwrap();
+    let clock = tokio::spawn(async move {
+        let mut sequence = 0u64;
+        loop {
+            let (mut client, _) = listener.accept().await.unwrap();
+            let mut request = vec![0; prefixes[0].len() + 32];
+            client.read_exact(&mut request).await.unwrap();
+            assert!(prefixes.iter().any(|prefix| request.starts_with(prefix)));
+            sequence += 1;
+            let sample = u64::try_from(SystemClock.now().0).unwrap() * 1_000;
+            let reading: Vec<_> = [1u64, sequence, sample, 1].into_iter().flat_map(u64::to_be_bytes).collect();
+            request.extend_from_slice(&reading);
+            client.write_all(&reading).await.unwrap();
+            client.write_all(signer.sign(&request).as_ref()).await.unwrap();
+            client.shutdown().await.unwrap();
+        }
+    });
+    let identity = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+    let pem = identity.cert.pem();
+    let tls = crate::tls::from_pem_identity(pem.as_bytes(), identity.signing_key.serialize_pem().as_bytes()).unwrap();
+    let placed = crate::PlacedOptions { decision_clock: None, capabilities: None, flight_peer: None, read_fence: None };
+    let (handle, server) = crate::ServerDriver::open_placed_application_with_clock(
+        config, limit, memory, placed, Some(Arc::new(tls)), None,
+    ).await.unwrap();
+    let server = tokio::spawn(server.run());
+    for (deployment, installation) in &installations {
+        let node = handle.node();
+        let permit = node.try_reserve_placed_open().unwrap().unwrap();
+        node.attach_multi(installation.name.into(), installation.driver.clone(), rtdb_node::ApplicationPlacement {
+            installation: *deployment, directory_epoch: 1,
+        }, permit).await.unwrap();
+    }
+    let address = handle.addresses().flight_sql.unwrap();
+    let client = FlightServiceClient::new(Endpoint::from_shared(format!("https://{address}")).unwrap().tls_config(
+        ClientTlsConfig::new().domain_name("localhost").ca_certificate(Certificate::from_pem(pem)),
+    ).unwrap().connect().await.unwrap());
+    let commit = async |mut client: FlightServiceClient<Channel>, installation: &Installation, other_incarnation: Uuid| {
+        let Installation { name, incarnation, digest, journal, stream, driver, .. } = installation;
+        let assigned = rtdb_db::Assigned { preferred: Some(Ipv4Addr::LOCALHOST.into()), known: true };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !matches!(driver.tick(&assigned).await.unwrap(), rtdb_db::Role::Writer(_)) {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.unwrap();
+        assert_eq!(handshake(&mut client, name, other_incarnation).await.unwrap_err().code(), Code::FailedPrecondition);
+        let session = handshake(&mut client, name, *incarnation).await.unwrap();
+        let bearer = session.metadata().get("authorization").unwrap().clone();
+        assert!(session.into_inner().message().await.unwrap().is_none());
+        let fence = claim_writer(&mut client, name, &bearer, *incarnation).await;
+        let read = read_store(&mut client, name, &bearer, *incarnation).await;
+        let begin = append_pair(*incarnation, read.at, *journal.anchor().journal().0.as_bytes(), *digest, &fence);
+        let mut confirmation = begin.preview.clone().unwrap();
+        let (input, mut output) = exchange(&mut client, name, &bearer, begin).await;
+        let challenge = prepared(&mut output).await;
+        assert_eq!(challenge.receiver_certificate_sha256.as_slice(), digest);
+        confirmation.writes[0].value = Some(challenge.payload_sha256.clone());
+        input.send(frame(store::timed_append_input::Message::Confirm(confirmation))).await.unwrap();
+        drop(input);
+        let store::timed_append_output::Message::Committed(receipt) = reply(&mut output).await else { panic!("expected a receipt"); };
+        assert_eq!(receipt.original, Some(challenge.clone()));
+        assert!(output.message().await.unwrap().is_none());
+        let proof = journal.inclusion(*stream, Lsn(challenge.lsn), Lsn(challenge.lsn)).await.unwrap();
+        let leaf = proof.verify(journal.anchor()).unwrap();
+        assert_eq!(leaf.stream, *stream);
+        assert_eq!(leaf.payload_sha256.as_slice(), challenge.payload_sha256);
+        let read = read_store(&mut client, name, &bearer, *incarnation).await;
+        assert_eq!(read.pages[0].entries[1].value.as_deref(), Some(b"value".as_slice()));
+    };
+    tokio::join!(
+        commit(client.clone(), &installations[0].1, installations[1].1.incarnation),
+        commit(client, &installations[1].1, installations[0].1.incarnation),
+    );
+    handle.shutdown();
+    server.await.unwrap().unwrap();
+    drop(handle);
+    for (_, mut installation) in installations {
+        installation.driver.shutdown_writer().await.unwrap();
+        installation.keepers.shutdown().await.unwrap();
+    }
+    clock.abort();
 }
 
 enum TimedHost {
@@ -420,10 +588,14 @@ impl DecisionClock for LiveReceiver {
 
 fn receiver_certificate(source: Uuid) -> VerifiedReceiverCertificate {
     let signer = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+    signed_receiver(&signer, source, Uuid::new_v4()).1
+}
+
+fn signed_receiver(signer: &Ed25519KeyPair, source: Uuid, deployment: Uuid) -> (String, VerifiedReceiverCertificate) {
     let binding = ReceiverCertificateBinding {
         issuer: signer.public_key().as_ref().try_into().unwrap(),
         purpose: "bijection.rtdb.durable-acceptance-clock.v4",
-        deployment: Uuid::new_v4(),
+        deployment,
         source,
         cell: "local-test",
         image: "local-test",
@@ -444,17 +616,19 @@ fn receiver_certificate(source: Uuid) -> VerifiedReceiverCertificate {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     let envelope = json!({ "statement": statement, "signature": signature }).to_string();
-    VerifiedReceiverCertificate::verify(envelope.as_bytes(), binding).unwrap()
+    let verified = VerifiedReceiverCertificate::verify(envelope.as_bytes(), binding).unwrap();
+    (envelope, verified)
 }
 
 async fn handshake(
     client: &mut FlightServiceClient<Channel>,
+    database: &'static str,
     incarnation: Uuid,
 ) -> std::result::Result<Response<Streaming<HandshakeResponse>>, Status> {
     let mut request = Request::new(futures::stream::iter([HandshakeRequest::default()]));
     request.metadata_mut().insert(
         "x-xtdb-database",
-        MetadataValue::from_static(DEVELOPMENT_DATABASE),
+        MetadataValue::from_static(database),
     );
     request.metadata_mut().insert(
         "authorization",
@@ -476,6 +650,7 @@ async fn handshake(
 
 async fn claim_writer(
     client: &mut FlightServiceClient<Channel>,
+    database: &'static str,
     bearer: &MetadataValue<Ascii>,
     incarnation: Uuid,
 ) -> store::WriterFence {
@@ -491,6 +666,7 @@ async fn claim_writer(
             r#type: "rtdb.store.v1.ClaimWriter".into(),
             body: claim.encode_to_vec().into(),
         },
+        database,
         bearer,
     );
     let mut output = client.do_action(request).await.unwrap().into_inner();
@@ -509,6 +685,7 @@ async fn claim_writer(
 
 async fn read_store(
     client: &mut FlightServiceClient<Channel>,
+    database: &'static str,
     bearer: &MetadataValue<Ascii>,
     incarnation: Uuid,
 ) -> store::ReadReply {
@@ -526,6 +703,7 @@ async fn read_store(
             r#type: "rtdb.store.v1.Read".into(),
             body: read.encode_to_vec().into(),
         },
+        database,
         bearer,
     );
     let mut output = client.do_action(request).await.unwrap().into_inner();
@@ -534,11 +712,11 @@ async fn read_store(
     read
 }
 
-fn writer_request<T>(input: T, bearer: &MetadataValue<Ascii>) -> Request<T> {
+fn writer_request<T>(input: T, database: &'static str, bearer: &MetadataValue<Ascii>) -> Request<T> {
     let mut request = Request::new(input);
     request.metadata_mut().insert(
         "x-xtdb-database",
-        MetadataValue::from_static(DEVELOPMENT_DATABASE),
+        MetadataValue::from_static(database),
     );
     request
         .metadata_mut()
@@ -584,6 +762,7 @@ fn append_pair(
 
 async fn exchange(
     client: &mut FlightServiceClient<Channel>,
+    database: &'static str,
     bearer: &MetadataValue<Ascii>,
     begin: store::TimedAppendBegin,
 ) -> (mpsc::Sender<FlightData>, Streaming<FlightData>) {
@@ -594,7 +773,7 @@ async fn exchange(
     let input = futures::stream::unfold(receive, |mut receiver| async {
         receiver.recv().await.map(|frame| (frame, receiver))
     });
-    let mut request = writer_request(input, bearer);
+    let mut request = writer_request(input, database, bearer);
     request.metadata_mut().insert(
         "x-rtdb-store-exchange",
         MetadataValue::from_static("timed-append-v1"),
