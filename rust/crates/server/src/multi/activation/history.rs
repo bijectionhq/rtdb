@@ -120,8 +120,18 @@ async fn retired(reader: &mut index::Reader<'_, State>, incarnation: Uuid) -> Re
     checked_retired_publication(state, incarnation).map(|_| true)
 }
 
+enum PredecessorBasis { Floor, Exact }
+
 impl ActivationAuthority {
     pub(super) async fn translate_read_floor(&self, name: &str, binding: Binding, basis: Basis) -> Result<Basis> {
+        self.translate_predecessor_basis(name, binding, basis, PredecessorBasis::Floor).await
+    }
+
+    pub(super) async fn translate_exact_basis(&self, name: &str, binding: Binding, basis: Basis) -> Result<Basis> {
+        self.translate_predecessor_basis(name, binding, basis, PredecessorBasis::Exact).await
+    }
+
+    async fn translate_predecessor_basis(&self, name: &str, binding: Binding, basis: Basis, selection: PredecessorBasis) -> Result<Basis> {
         let foreign = || Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation");
         if self.control_anchor(name).is_none() { return Err(foreign()); }
         let stream = self.control_stream(name)?;
@@ -150,6 +160,11 @@ impl ActivationAuthority {
                 return Err(corrupt());
             }
             self.control_proof(name, stream, at, bytes).await?;
+            if matches!(selection, PredecessorBasis::Exact) && !publication.predecessor_was_sealed() {
+                return Err(Anomaly::incorrect(
+                    "rtdb/basis-history-replaced", "The requested basis crosses a recovery with an unknown tail",
+                ));
+            }
             if !publication.retains_read_floor(basis.position()) {
                 return Err(Anomaly::incorrect(
                     "rtdb/basis-unavailable", "The requested basis is beyond the prefix retained by recovery",
