@@ -486,8 +486,10 @@ python3 rust/bench/local_planned_moves.py --target-dir rust/target/release \
 ```
 
 The fixture writes deterministic binary payloads, probes a missing key, and compares a narrow point query with one requesting the payload.
-The 512-row case with 4,096-byte payloads requires the narrow point to use one compact data range.
-It checks the exact payload before and after full recovery.
+The 512-row case with 4,096-byte payloads requires one compact data range for the narrow point and one additional range of at most two sealed frames when selecting the payload.
+It checks the exact prepared and certified-tail payloads and a prepared binary null.
+It queries the prepared version after a successor write replaces the payload with null.
+It also verifies that a successor delete hides the prepared value before recovering the complete writer state and comparing the exact payload again.
 
 The local `unknown-tail-fence` case stops source quorum after writing past a deliberately stale survivor.
 It checks retained rows, status by original idempotency key and read floors, then restores the old keepers.

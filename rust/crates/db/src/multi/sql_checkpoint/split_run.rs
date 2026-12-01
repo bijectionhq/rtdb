@@ -25,6 +25,10 @@ struct Piece {
 }
 
 impl SplitRun {
+    pub(super) fn covers_value(&self, range: &Range<u64>) -> bool {
+        range.end <= self.length && self.pieces(range).is_empty()
+    }
+
     pub(super) fn open(
         length: u64, scan_key: ObjectKey, scan_length: u64, buffers: impl IntoIterator<Item = SplitBuffer>,
     ) -> Result<Self> {
@@ -302,6 +306,9 @@ impl ObjectStore for SplitRunStore {
     }
     fn scan_projection(&self, key: &ObjectKey, columns: &[String]) -> Option<ScanProjection> {
         self.inner.scan_projection(key, columns)
+    }
+    fn point_projection(&self, key: &ObjectKey, columns: &[String]) -> Option<rtdb_storage::PointProjection> {
+        self.inner.point_projection(key, columns)
     }
     fn scan_column_nullness(&self, key: &ObjectKey, page: usize, column: &str) -> Option<(usize, ColumnNullness<'_>)> {
         self.inner.scan_column_nullness(key, page, column)

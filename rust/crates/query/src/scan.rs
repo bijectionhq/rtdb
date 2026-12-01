@@ -21,7 +21,7 @@ use rtdb_format::page_directory::PageDirectory;
 use rtdb_format::run_index::{PointDirectory, PointNode};
 use rtdb_index::{CatalogTrie, IndexBatch, LiveTable, LocatedRows, RowSource, Snapshot, TrieState};
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
-use rtdb_storage::{FrameRange, ObjectKey, ReadPriority, ScanProjection, cache::{BufferPool, CacheLease, Cached, View}};
+use rtdb_storage::{FrameRange, ObjectKey, PointProjection, ReadPriority, ScanProjection, cache::{BufferPool, CacheLease, Cached, View}};
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, HOSTED_RECEIPT_TX_ID, OWNED_EVENT_POSITION_COLUMN,
@@ -801,6 +801,7 @@ pub(crate) struct PointPages {
 struct PointPage {
     batch: EventBatch,
     charge: Arc<MemoryReservation>,
+    projection: Option<PointProjection>,
 }
 
 impl PointPages {
@@ -810,11 +811,11 @@ impl PointPages {
         Self { put_columns, pages: parking_lot::Mutex::new(BTreeMap::new()) }
     }
 
-    fn keep(&self, key: PointPageKey, batch: &EventBatch, charge: Arc<MemoryReservation>) {
+    fn keep(&self, key: PointPageKey, batch: &EventBatch, charge: Arc<MemoryReservation>, projection: Option<PointProjection>) {
         let mut pages = self.pages.lock();
         let bytes = pages.values().fold(charge.bytes(), |bytes, page| bytes.saturating_add(page.charge.bytes()));
         if bytes <= charge.budget().limit_bytes() / 8 {
-            pages.insert(key, PointPage { batch: batch.clone(), charge });
+            pages.insert(key, PointPage { batch: batch.clone(), charge, projection });
         }
     }
 
@@ -822,9 +823,34 @@ impl PointPages {
         self.pages.lock().retain(|(trie, page), _| inputs.get(trie).is_some_and(|pages| pages.contains(page)));
     }
 
-    fn take(&self, trie: &TrieKey, page: u32) -> Result<Option<Arc<IndexBatch>>> {
+    fn take(&self, trie: &TrieKey, page: u32, has_point_values: bool) -> Result<Option<Arc<IndexBatch>>> {
         let Some(held) = self.pages.lock().remove(&(trie.clone(), page)) else { return Ok(None); };
+        if held.projection.is_some() && !has_point_values { return Ok(None); }
         IndexBatch::from_owned(OwnedBatch::with_reservation(held.batch.arrow().clone(), held.charge)?).map(Some)
+    }
+
+    async fn read_values(
+        &self, trie: &TrieKey, page: u32, row: u32, slug: &TableSlug, storage: &BufferPool, memory: &Arc<MemoryBudget>,
+    ) -> Result<BTreeMap<String, (crate::columnar::ArrowVector, Arc<MemoryReservation>)>> {
+        let projection = self.pages.lock().get(&(trie.clone(), page)).and_then(|held| held.projection.clone());
+        let Some(projection) = projection else { return Ok(BTreeMap::new()); };
+        let key = ObjectKey::new(slug.data_key(trie))?;
+        let mut columns = BTreeMap::new();
+        for column in projection.columns {
+            let value = projection.values.get(&column, page as usize, row as usize)?;
+            let logical = value.logical_type();
+            let length = value.range.as_ref().map_or(0, |range| range.end - range.start);
+            let length = usize::try_from(length).map_err(|error| invalid("point-value", error))?;
+            let charge = memory.reserve(length.saturating_mul(2).saturating_add(1024))?;
+            let bytes = match value.range.clone().filter(|range| !range.is_empty()) {
+                Some(range) => Some(storage.scan_known_range(&key, projection.length, None, range, ReadPriority::Interactive, memory).await?),
+                None => None,
+            };
+            let value = value.decode(bytes.as_ref().map_or(&[], CacheLease::as_slice))?;
+            let vector = (rtdb_columnar::build_array(&logical, &[value])?, Arc::new(rtdb_columnar::to_field(&column, &logical)?), Some(logical));
+            columns.insert(column, (vector, charge));
+        }
+        Ok(columns)
     }
 
     pub(crate) fn clear(&self) { self.pages.lock().clear(); }
@@ -885,9 +911,16 @@ pub(crate) async fn primary_point_events(
     let priority = if point_iid.is_some() && pages.len() == 1 { ReadPriority::Interactive } else { ReadPriority::Scan };
     let mut inspected = 0usize;
     let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns.as_slice());
+    let mut point_projection = None;
     if point_iid.is_some() && reuse.is_some() && !owned_event_data {
         let columns = document_columns(request.scan, put_columns.iter().cloned());
-        if let Some(projection) = file.storage.object_store().scan_projection(&file.key, &columns) {
+        let store = file.storage.object_store();
+        if request.scan.matches.is_empty() {
+            point_projection = store.point_projection(&file.key, &columns);
+        }
+        if let Some(projection) = point_projection.as_ref().map(|projection| projection.scan.clone())
+            .or_else(|| store.scan_projection(&file.key, &columns))
+        {
             file = file.with_scan_projection(projection, memory)?;
         }
     }
@@ -911,7 +944,7 @@ pub(crate) async fn primary_point_events(
             if !visit(event, batch.entity_key(row)?)? { return Ok(false); }
         }
         if matched_put && let Some(reuse) = reuse {
-            reuse.keep((trie.clone(), page), batch, charge);
+            reuse.keep((trie.clone(), page), batch, charge, point_projection.clone());
         }
         Ok(true)
     };
@@ -2868,13 +2901,21 @@ impl ScanVerifier<'_> {
             .chain(scan.matches.iter().filter(|matched| reused_position(matched.id).is_none()).map(|matched| matched.column.clone())).collect();
         let put_columns = put_columns.as_slice();
         let entry = self.partition.table_entry(table);
+        let point_values = if let ([row], Some(pages), Some(entry)) = (rows, point_pages, entry)
+            && let SearchRowLocation::Persisted { trie, page, row } = &row.location
+        {
+            pages.read_values(trie, *page, *row, &entry.slug, self.storage, memory).await?
+        } else {
+            BTreeMap::new()
+        };
+        let has_point_values = !point_values.is_empty();
         let files = futures::stream::iter(inputs).map(|(trie, mut pages)| async move {
             self.execution.context.check_cancelled()?;
             let mut loaded = Vec::with_capacity(pages.len());
             if let Some(point_pages) = point_pages {
                 let mut missing = BTreeSet::new();
                 for page in pages {
-                    match point_pages.take(&trie, page)? {
+                    match point_pages.take(&trie, page, has_point_values)? {
                         Some(batch) => loaded.push(((trie.clone(), page), batch)),
                         None => { missing.insert(page); }
                     }
@@ -2976,6 +3017,9 @@ impl ScanVerifier<'_> {
         }
         let result = crate::columnar::gather_with_funded_columns(&resolved, &sources, &scan.columns, memory, |position| {
             let id = scan.columns[position].id;
+            if let Some(((array, field, logical), charge)) = point_values.get(&scan.columns[position].name) {
+                return Ok(Some((Column::Arrow { array: Arc::clone(array), field: Arc::clone(field), logical: logical.clone() }, Some(Arc::clone(charge)))));
+            }
             if let Some(reuse) = reuse && let Some(position) = reuse.position(id) {
                 let (column, charge) = crate::columnar::gather_column_rows(|index| &reuse.batches[index], reuse.rows, position, memory)?;
                 return Ok(Some((column, Some(charge))));

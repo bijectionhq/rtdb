@@ -595,6 +595,11 @@ It publishes that extent only when its encoded file is at most half the size of 
 The complementary authenticated extent holds the remaining bytes from the full run.
 The manifest maps the shared buffers back into the full run so point reads and recovery can reconstruct the indexed pages.
 A point query covered by the scan extent can read the selected page directly.
+The checkpoint can retain a bounded directory for binary and text values in the complementary extent.
+It binds exact byte ranges to the primary run's page and event ordinals and retains the distinction between an empty value and SQL null.
+A covered point read uses the compact page and acknowledged suffix to select the visible event.
+When that event is in the primary run, the reader opens the authenticated frames covering its requested values.
+Both point queries and full event reconstruction use the same stored buffers.
 The checkpoint writer can move the encrypted frames containing a point directory into the manifest.
 Each checkpoint budgets up to 256 KiB for those frames across its tables.
 The reader serves the retained prefix from the opened manifest and reads any remaining metadata from the run pack.

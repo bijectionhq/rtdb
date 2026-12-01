@@ -6,9 +6,9 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use prost::Message;
 use ring::rand::{SecureRandom, SystemRandom};
-use rtdb_format::{catalog::TableBlock, data::EventBatch, ipc::{ArrowFile, SplitBuffer, split_event_file}, journal::{Checkpoint, ObjectId, SqlCheckpointFiles}, log::proto::TrieDetails, page_directory::PageDirectory};
+use rtdb_format::{catalog::TableBlock, data::EventBatch, ipc::{ArrowFile, PointValueIndex, SplitBuffer, build_point_value_index, split_event_file}, journal::{Checkpoint, ObjectId, SqlCheckpointFiles}, log::proto::TrieDetails, page_directory::PageDirectory};
 use rtdb_index::{CatalogTrie, LiveIndex, Snapshot, TableCatalog, TableMeta, TrieCatalog, branches::{BranchCut, BranchIndex, RowImage}};
-use rtdb_storage::{ColumnNullness, Error, ObjectKey, ObjectReadAllocation, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, ScanProjection, StoredObject, cache::{BufferPool, CacheBudget}, sealing::{EncryptingStore, cipher::{Cipher, object}}};
+use rtdb_storage::{ColumnNullness, Error, ObjectKey, ObjectReadAllocation, ObjectStore, PointProjection, ReadPriority, ReadReservation, RetainedBytes, ScanProjection, StoredObject, cache::{BufferPool, CacheBudget}, sealing::{EncryptingStore, cipher::{Cipher, object}}};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, AnomalyKind, BlockIndex, EventOp, MemoryBudget, MemoryReservation, PhysicalObjectVersion, Result, StructFields, TableRef, TransactionKey, TxId, Value, rtdb_v1::{At, Basis, Layer, MAIN_BRANCH, WRITTEN_BASIS_COLUMN}};
 use sha2::{Digest, Sha256};
@@ -63,6 +63,8 @@ struct ScanRun {
     directory: Vec<u8>,
     #[prost(message, repeated, tag = "4")]
     buffers: Vec<BufferMap>,
+    #[prost(message, optional, tag = "5")]
+    point_values: Option<PointValueIndex>,
 }
 
 #[derive(Message)]
@@ -104,6 +106,7 @@ struct Extent {
 }
 
 const POINT_PREFIX_BUDGET: usize = 256 << 10;
+const POINT_VALUE_BUDGET: usize = 128 << 10;
 
 fn scan_key(data_key: &ObjectKey) -> rtdb_storage::Result<ObjectKey> {
     ObjectKey::new(format!("{data_key}.scan.arrow"))
@@ -144,9 +147,9 @@ fn append_extent(
 
 fn append_split_run(
     pack: &mut Vec<u8>, cipher: &Cipher, data_key: &ObjectKey, bytes: Bytes, required_columns: &[&str],
-    memory: &Arc<MemoryBudget>, charges: &mut Vec<Arc<MemoryReservation>>,
+    memory: &Arc<MemoryBudget>, charges: &mut Vec<Arc<MemoryReservation>>, point_value_budget: &mut usize,
 ) -> Result<Option<(Extent, ScanRun)>> {
-    let Some(split) = split_event_file(bytes, required_columns, memory)? else { return Ok(None); };
+    let Some(split) = split_event_file(bytes.clone(), required_columns, memory)? else { return Ok(None); };
     let pages = PageDirectory::capture_bytes(&split.scan, memory)?;
     let charge = memory.reserve(pages.serialization_bound()?)?;
     let map_bound = split.buffers.len().checked_mul(96).ok_or_else(|| invalid("Checkpoint buffer map is too large"))?;
@@ -159,10 +162,19 @@ fn append_split_run(
     let (data, remainder, remainder_charge) = seal_extent(pack.len() as u64, cipher, data_key, &split.remainder, memory)?;
     let offset = data.offset.checked_add(data.length).ok_or_else(|| invalid("Checkpoint run pack is too large"))?;
     let (extent, scan, scan_charge) = seal_extent(offset, cipher, &scan_key(data_key)?, &split.scan, memory)?;
+    let indexed = match build_point_value_index(bytes, &split.columns, *point_value_budget, memory) {
+        Err(error) if error.is(AnomalyKind::ResourceExhausted) => None,
+        result => result?,
+    };
+    let point_values = indexed.map(|(index, charge)| {
+        *point_value_budget -= index.encoded_len();
+        charges.push(charge);
+        index
+    });
     pack.extend_from_slice(&remainder);
     pack.extend_from_slice(&scan);
     charges.extend([charge, map_charge, remainder_charge, scan_charge]);
-    Ok(Some((data, ScanRun { extent, columns: split.columns, directory, buffers })))
+    Ok(Some((data, ScanRun { extent, columns: split.columns, directory, buffers, point_values })))
 }
 
 pub(super) struct RunPack {
@@ -200,6 +212,7 @@ impl RunPack {
         let mut image = ReadImage { catalog: encoded_catalog, key: key.to_vec(), tables: Vec::new(), lease_until, writer: None };
         let mut pack = Vec::new();
         let mut point_prefix_budget = POINT_PREFIX_BUDGET;
+        let mut point_value_budget = POINT_VALUE_BUDGET;
         let mut charges = Vec::new();
         let mut recovery_index = index.clone();
         let mut shared_rows = false;
@@ -233,7 +246,7 @@ impl RunPack {
                 let data_key = ObjectKey::new(entry.slug.data_key(&trie.key))?;
                 let meta_key = ObjectKey::new(entry.slug.metadata_key(&trie.key))?;
                 let mut split_with = |required_columns: &[&str]| {
-                    match append_split_run(&mut pack, &cipher, &data_key, data.clone(), required_columns, memory, &mut charges) {
+                    match append_split_run(&mut pack, &cipher, &data_key, data.clone(), required_columns, memory, &mut charges, &mut point_value_budget) {
                         Err(error) if error.is(AnomalyKind::ResourceExhausted) => Ok(None),
                         result => result,
                     }
@@ -488,8 +501,15 @@ struct RunLayout {
     extents: BTreeMap<ObjectKey, PackExtent>,
     data_keys: BTreeMap<TableRef, ObjectKey>,
     nullness: BTreeMap<ObjectKey, Vec<PageNullness>>,
-    projections: BTreeMap<ObjectKey, (Vec<String>, ScanProjection)>,
+    projections: BTreeMap<ObjectKey, RunProjection>,
     splits: BTreeMap<ObjectKey, SplitRun>,
+    length: u64,
+}
+
+struct RunProjection {
+    columns: Vec<String>,
+    scan: ScanProjection,
+    point_values: Option<Arc<PointValueIndex>>,
     length: u64,
 }
 
@@ -512,6 +532,7 @@ impl ReadImage {
         let mut projections = BTreeMap::new();
         let mut splits = BTreeMap::new();
         let mut point_prefix_budget = POINT_PREFIX_BUDGET;
+        let mut point_value_budget = POINT_VALUE_BUDGET;
         let mut bind = |key: ObjectKey, extent: &Extent, length: u64, point_length: Option<usize>| -> Result<()> {
             let plain = usize::try_from(length).map_err(invalid)?;
             let detached = if extent.inline_prefix {
@@ -569,8 +590,19 @@ impl ReadImage {
                             remainder_length = split.remainder_length;
                             splits.insert(key.clone(), split);
                         }
+                        let point_values = if let Some(index) = &scan.point_values {
+                            let split = splits.get(&key).ok_or_else(|| invalid("Point values require a complementary run"))?;
+                            point_value_budget = point_value_budget.checked_sub(index.encoded_len())
+                                .ok_or_else(|| invalid("SQL checkpoint point values exceed their budget"))?;
+                            if index.columns().any(|name| scan.columns.binary_search_by(|column| column.as_str().cmp(name)).is_ok()) {
+                                return Err(invalid("Point value column is already in the compact run"));
+                            }
+                            let rows = table.nullness.iter().map(|page| page.rows).collect::<Vec<_>>();
+                            index.validate(&rows, |range| split.covers_value(range))?;
+                            Some(Arc::new(index.clone()))
+                        } else { None };
                         let projection = ScanProjection { key: scan_key, directory: Arc::new(directory), decoder: Arc::new(decoder) };
-                        projections.insert(key.clone(), (scan.columns.clone(), projection));
+                        projections.insert(key.clone(), RunProjection { columns: scan.columns.clone(), scan: projection, point_values, length: data_length });
                     }
                     bind(key.clone(), data, remainder_length, None)?;
                     if table.nullness.iter().any(|page| {
@@ -683,7 +715,7 @@ struct PackStore {
     version: Option<PhysicalObjectVersion>,
     extents: BTreeMap<ObjectKey, PackExtent>,
     nullness: BTreeMap<ObjectKey, Vec<PageNullness>>,
-    projections: BTreeMap<ObjectKey, (Vec<String>, ScanProjection)>,
+    projections: BTreeMap<ObjectKey, RunProjection>,
     _charge: Arc<MemoryReservation>,
 }
 
@@ -736,8 +768,18 @@ fn join_extent(prefix: Bytes, tail: &[u8]) -> Bytes {
 #[async_trait]
 impl ObjectStore for PackStore {
     fn scan_projection(&self, key: &ObjectKey, columns: &[String]) -> Option<ScanProjection> {
-        let (stored, projection) = self.projections.get(key)?;
-        columns.iter().all(|column| stored.binary_search(column).is_ok()).then(|| projection.clone())
+        let projection = self.projections.get(key)?;
+        columns.iter().all(|column| projection.columns.binary_search(column).is_ok()).then(|| projection.scan.clone())
+    }
+
+    fn point_projection(&self, key: &ObjectKey, columns: &[String]) -> Option<PointProjection> {
+        let projection = self.projections.get(key)?;
+        let values = projection.point_values.as_ref()?;
+        let mut deferred = columns.iter().filter(|column| projection.columns.binary_search(column).is_err()).cloned().collect::<Vec<_>>();
+        if deferred.is_empty() || deferred.iter().any(|column| !values.contains(column)) { return None; }
+        deferred.sort_unstable();
+        deferred.dedup();
+        Some(PointProjection { scan: projection.scan.clone(), values: Arc::clone(values), columns: deferred, length: projection.length })
     }
 
     fn scan_column_nullness(&self, key: &ObjectKey, page: usize, column: &str) -> Option<(usize, ColumnNullness<'_>)> {

@@ -846,6 +846,9 @@ impl ObjectStore for EncryptingStore {
     fn scan_projection(&self, key: &ObjectKey, columns: &[String]) -> Option<crate::ScanProjection> {
         self.inner.scan_projection(key, columns)
     }
+    fn point_projection(&self, key: &ObjectKey, columns: &[String]) -> Option<crate::PointProjection> {
+        self.inner.point_projection(key, columns)
+    }
     async fn get_reserved_range(
         &self,
         key: &ObjectKey,

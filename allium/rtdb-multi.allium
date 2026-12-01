@@ -348,6 +348,8 @@ contract HostedMulti {
         -- Publication stores each event buffer mapped into a compact scan run once.
         -- The compact scan run preserves the full run's page and event ordinals.
         -- A newly published compact scan run can include the entity ID and written basis for covered point reads within its size budget.
+        -- For a covered point whose visible event is in the primary run, the reader can fetch indexed values at its winning event ordinal after resolving visibility.
+        -- The reader authenticates the ranges covering those values in the same run used for full recovery.
         -- Point reads and recovery can restore the full event pages from the scan run and the complementary ranges.
         -- Publication can include the authenticated point directory in the manifest within a checkpoint-wide byte budget.
         -- A holder can route a point read from that directory while the run pack is cold.

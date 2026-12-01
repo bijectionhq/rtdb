@@ -271,6 +271,14 @@ pub struct ScanProjection {
     pub decoder: Arc<rtdb_format::ipc::PageDecoder>,
 }
 
+#[derive(Clone)]
+pub struct PointProjection {
+    pub scan: ScanProjection,
+    pub values: Arc<rtdb_format::ipc::PointValueIndex>,
+    pub columns: Vec<String>,
+    pub length: u64,
+}
+
 impl ColumnNullness<'_> {
     pub fn is_present(&self, row: usize) -> bool {
         match self {
@@ -485,6 +493,7 @@ pub trait ObjectStore: Send + Sync {
     fn authenticated_scan_alignment(&self, _key: &ObjectKey) -> Option<u64> { None }
     fn scan_column_nullness(&self, _key: &ObjectKey, _page: usize, _column: &str) -> Option<(usize, ColumnNullness<'_>)> { None }
     fn scan_projection(&self, _key: &ObjectKey, _columns: &[String]) -> Option<ScanProjection> { None }
+    fn point_projection(&self, _key: &ObjectKey, _columns: &[String]) -> Option<PointProjection> { None }
     /// Whether a codec can read bounded, format-aligned ranges through `observe_range`.
     fn supports_observed_scan_ranges(&self, key: &ObjectKey) -> bool { self.supports_scan_ranges(key) }
     /// Whether this node keeps the scan ranges it reads of `key`, so that reading one again needs no provider request.

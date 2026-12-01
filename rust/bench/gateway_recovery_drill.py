@@ -168,11 +168,17 @@ class Gateway:
             return hashlib.shake_256(row.to_bytes(8, "big")).digest(self.payload_bytes)
         return None
 
-    def transact(self, connection, worker, sequence, *, requires_written=None):
+    def transact(self, connection, worker, sequence, *, requires_written=None, row=None, operation=None):
         client, options = connection
-        row = worker << 40 | sequence
+        if row is None:
+            row = worker << 40 | sequence
         key = key_for(self.run_id, worker, sequence)
-        request = transact_request(key, self.table, row, payload=self.row_payload(row))
+        if operation is not None:
+            request = length_delimited(1, key) + length_delimited(5, operation)
+        elif self.payload_bytes:
+            request = transact_request(key, self.table, row, payload=self.row_payload(row))
+        else:
+            request = transact_request(key, self.table, row)
         if requires_written is not None:
             entity = arrow_cell(pa.array([requires_written["row"]], type=pa.int64()))
             version = string(1, "main") + string(2, self.table) + length_delimited(3, entity)

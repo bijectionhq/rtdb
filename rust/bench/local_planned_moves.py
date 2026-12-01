@@ -28,6 +28,7 @@ from local_gateway_recovery import (
     start_minio, stop, wait_until, write_document,
 )
 from planned_move_load import WINDOW, planned_load
+from v1_transact_commits import delete_op, put_op
 
 
 RETIREMENT_CASE = "unattended-load-predecessor-retirement"
@@ -54,6 +55,7 @@ JSON_LOGS = {
 FULL_RECOVERY_EVENTS = ("Read prepared checkpoint image", "Folded full prepared checkpoint")
 RUN_READ_EVENT = "Read prepared SQL run bytes"
 POINT_PAGE_EVENT = "Read point event page"
+SEALED_FRAME_BYTES = 64 * 1024 + 28
 
 
 def open_gateway(gateway):
@@ -76,7 +78,7 @@ def put(gateway, sequence):
         connection[0].close()
 
 
-def load_history(gateway, count):
+def load_history(gateway, count, *, null_payload_row=None):
     connection = None
     writes = []
     try:
@@ -88,7 +90,9 @@ def load_history(gateway, count):
                 if connection is None:
                     connection = open_gateway(gateway)
                 try:
-                    result = gateway.transact(connection, 0, sequence)
+                    operation = (put_op(gateway.table, sequence, sequence ^ 0x5A5A, payload=None)
+                                 if sequence == null_payload_row else None)
+                    result = gateway.transact(connection, 0, sequence, operation=operation)
                 except Exception as error:
                     if not retryable_gateway_error(error, gateway.plan["database"], handshaking=False):
                         raise
@@ -563,9 +567,9 @@ def prepared_sql_readback(output, freeze_at, queries):
         start, end = queries[label][1].get(path, (0, 0))
         return start < offset <= end
 
-    cold_end = queries["read_after_write"][1]
+    cold_end = queries["full_recovery"][1]
     for timestamp, path, offset, message, _ in events:
-        if freeze_at <= timestamp and offset <= cold_end.get(path, (0, 0))[1] and message in FULL_RECOVERY_EVENTS:
+        if freeze_at <= timestamp and offset <= cold_end.get(path, (0, 0))[0] and message in FULL_RECOVERY_EVENTS:
             phase = next((label for label in queries if in_query(label, path, offset)), "between queries")
             raise RuntimeError(f"The prepared successor rebuilt its writer state {phase}: {message}")
     recovered = [(message, fields) for _, path, offset, message, fields in events
@@ -883,7 +887,8 @@ def independent_move(fixture, helper, case, history_writes=None, *, payload_byte
 
     source_gateway, target_gateway = flight_pair(fixture, payload_bytes=payload_bytes)
     first = seed_attachment(fixture, helper, "early-attachment")
-    writes = load_history(source_gateway, base_writes or 1)
+    null_payload_row = 2 if payload_bytes and base_writes >= 2 else None
+    writes = load_history(source_gateway, base_writes or 1, null_payload_row=null_payload_row)
     operation = str(uuid.uuid4())
     plan, commands, control, stage_args = move_commands(fixture, operation)
     if loaded:
@@ -1047,15 +1052,36 @@ def independent_move(fixture, helper, case, history_writes=None, *, payload_byte
                 full_row = [{**row(original_restored)[0], "payload": target_gateway.row_payload(original["row"])}]
                 if query("wide_point", full_point, exactly=prepared_cut) != full_row:
                     raise RuntimeError("Cold SQL returned the wrong wide payload")
+                if null_payload_row is not None:
+                    prepared_null = {**writes[null_payload_row - 1], "incarnation": candidate}
+                    if query("prepared_null_payload", point(prepared_null, wide=True), exactly=prepared_cut) != [{**row(prepared_null)[0], "payload": None}]:
+                        raise RuntimeError("Cold SQL returned payload bytes for a prepared null")
             if query("historical_scan", historical_sql, exactly=prepared_cut) != historical_expected:
                 raise RuntimeError("Cold SQL returned the wrong prepared historical cut")
             sealed_tail = {**writes[-1], "incarnation": candidate}
             if query("sealed_tail", point(sealed_tail), after=writes[-1]) != row(sealed_tail):
                 raise RuntimeError("Cold SQL omitted the certified tail")
+            if payload_bytes:
+                tail_row = [{**row(sealed_tail)[0], "payload": target_gateway.row_payload(sealed_tail["row"])}]
+                if query("sealed_tail_payload", point(sealed_tail, wide=True), after=writes[-1]) != tail_row:
+                    raise RuntimeError("Cold SQL omitted the payload from the certified tail")
             successor = prepared_first_write(target_gateway, connection, candidate, writes)
             acknowledged_at, acknowledged_monotonic = time.time(), time.monotonic()
             if query("read_after_write", point(successor), after=successor) != row(successor):
                 raise RuntimeError("Cold SQL omitted the successor's guarded write")
+            if payload_bytes:
+                entity = original["row"]
+                null = target_gateway.transact(connection, 0, len(writes) + 2, row=entity,
+                                               operation=put_op(target_gateway.table, entity, entity ^ 0x5A5A, payload=None))
+                if query("null_payload", full_point, after=null) != [{**row(null)[0], "payload": None}]:
+                    raise RuntimeError("Cold SQL returned the earlier payload for the new null version")
+                if query("historical_payload", full_point, exactly=prepared_cut) != full_row:
+                    raise RuntimeError("Cold SQL lost the prepared payload after a newer null version")
+                tombstone = target_gateway.transact(connection, 0, len(writes) + 3, row=entity,
+                                                    operation=delete_op(target_gateway.table, entity))
+                if query("deleted_payload", full_point, after=tombstone):
+                    raise RuntimeError("Cold SQL returned a payload for a deleted row")
+                target_gateway.transact(connection, 0, len(writes) + 4, row=entity)
             if query("full_recovery", "SELECT 1 AS one", exactly={"incarnation": candidate, "position": 0}) != [{"one": 1}]:
                 raise RuntimeError("The successor could not recover the complete historical state")
             if (query("point_after_recovery", point(successor), after=successor) != row(successor)
@@ -1072,10 +1098,19 @@ def independent_move(fixture, helper, case, history_writes=None, *, payload_byte
             fixture, operation, source_node, destination_node, control, case, write_successor,
         )
         if (base_writes, payload_bytes) == (512, 4096):
-            point = report["prepared_sql_readback"]["first_point"]
+            readback = report["prepared_sql_readback"]
+            point = readback["first_point"]
             data_extents = [span["extent"] for span in point["ranges"] if "/data/" in span.get("extent", "")]
             if not (len(data_extents) == 1 and data_extents[0].endswith(".scan.arrow")):
                 raise RuntimeError(f"The wide fixture's narrow point must use one compact data range: {point}")
+            wide = readback["wide_point"]
+            compact = [span for span in wide["ranges"] if span["extent"].endswith(".scan.arrow")]
+            payload = [span for span in wide["ranges"] if "/data/" in span["extent"] and not span["extent"].endswith(".scan.arrow")]
+            if not (wide["run_ranges"] == 2 and len(compact) == len(payload) == 1 and 0 < payload[0]["bytes"] <= 2 * SEALED_FRAME_BYTES):
+                raise RuntimeError(f"The wide point must use a compact page and one payload range: {wide}")
+            for name in ("prepared_null_payload", "sealed_tail_payload", "null_payload", "deleted_payload"):
+                if any("/data/" in span["extent"] and not span["extent"].endswith(".scan.arrow") for span in readback[name]["ranges"]):
+                    raise RuntimeError(f"{name} fetched a payload from the prepared base: {readback[name]}")
         staged = None
         final_versions = versions(fixture, candidate, "sealed-versions")
         installation = published["installation"]

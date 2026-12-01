@@ -74,10 +74,13 @@ def arrow_cell(array):
     return length_delimited(1, buffer.getvalue().to_pybytes())
 
 
-def put_op(table, identity, value, *, payload=None):
+NO_PAYLOAD = object()
+
+
+def put_op(table, identity, value, *, payload=NO_PAYLOAD):
     cells = {"_id": arrow_cell(pa.array([identity], type=pa.int64())),
              "v": arrow_cell(pa.array([value], type=pa.int64()))}
-    if payload is not None:
+    if payload is not NO_PAYLOAD:
         cells["payload"] = arrow_cell(pa.array([payload], type=pa.binary()))
     # map<string, Cell> cells = 1: repeated entries {key = 1; value = 2}.
     row = b"".join(length_delimited(1, string(1, name) + length_delimited(2, cell))
@@ -86,7 +89,12 @@ def put_op(table, identity, value, *, payload=None):
     return length_delimited(1, put)  # Op.put = 1
 
 
-def transact_request(key, table, identity, *, payload=None):
+def delete_op(table, identity):
+    entity = arrow_cell(pa.array([identity], type=pa.int64()))
+    return length_delimited(2, string(1, BRANCH) + string(2, table) + length_delimited(3, entity))
+
+
+def transact_request(key, table, identity, *, payload=NO_PAYLOAD):
     return length_delimited(1, key) + length_delimited(5, put_op(table, identity, identity ^ 0x5A5A, payload=payload))
 
 
