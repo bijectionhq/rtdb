@@ -2406,7 +2406,7 @@ async fn classic_local_reopen_replays_acknowledged_writes_after_an_incomplete_re
 }
 
 #[tokio::test]
-async fn classic_local_checkpoint_segments_use_deferred_boundaries_and_preserve_the_replayed_suffix() {
+async fn classic_local_keeps_its_term_while_idle_and_replays_its_checkpoint_suffix() {
     use rtdb_format::envelope::{ReplicaBody, ReplicaFrame};
     use rtdb_storage::log::{Log, LogOffset, ReadOnlyLocalLog};
 
@@ -2434,18 +2434,27 @@ async fn classic_local_checkpoint_segments_use_deferred_boundaries_and_preserve_
             let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
             assert!(session.state_mut().execute_tx(vec![put(&node, 1, 42)], AutonomousTxOptions::default()).await.unwrap().committed());
             node.flush_all(Duration::from_secs(10)).await.unwrap();
+            let database = node.catalog().database("xtdb").unwrap();
+            let term = database.status().highest_term;
+            tokio::time::sleep(Duration::from_millis(50)).await;
             assert!(session.state_mut().execute_tx(vec![put(&node, 2, 43)], AutonomousTxOptions::default()).await.unwrap().committed());
+            assert_eq!(database.status().highest_term, term);
+            drop(database);
             drop(session);
             stop(&node, driver).await;
             drop(node);
 
             let journal = ReadOnlyLocalLog::open(log.join("REPLICA_LOG"), Default::default()).unwrap();
             let records = journal.read_range(LogOffset(0), journal.latest().unwrap()).await.unwrap();
-            let boundary = records.iter().find_map(|record| match ReplicaFrame::decode(&record.payload).unwrap().message {
+            let frames: Vec<_> = records.iter().map(|record| ReplicaFrame::decode(&record.payload).unwrap()).collect();
+            let boundary = frames.iter().find_map(|frame| match &frame.message {
                 Some(ReplicaBody::BlockBoundary(boundary)) => Some(boundary),
                 _ => None,
             }).unwrap();
             assert_eq!(boundary.deferred_checkpoint.unwrap_or(false), segmented);
+            let claims: Vec<_> = frames.iter().filter(|frame| matches!(frame.message, Some(ReplicaBody::NoOp(_))))
+                .map(|frame| (frame.term, frame.term_sequence)).collect();
+            assert_eq!(claims, vec![(term, Some(rtdb_types::TermSequence(0)))]);
             drop(journal);
 
             let (node, driver) = running(settings, open_services()).await;

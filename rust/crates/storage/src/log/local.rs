@@ -817,6 +817,7 @@ impl Log for LocalLog {
     fn journal_lineage(&self) -> Option<Uuid> { self.lineage }
     fn shared(&self) -> Option<&dyn super::SharedLog> { Some(self) }
     fn retains_synced_history(&self) -> bool { true }
+    fn has_exclusive_file_writer(&self) -> bool { true }
     fn maximum_append_bytes(&self) -> Option<usize> { Some(self.maximum_message_bytes) }
 
     async fn range(&self, from: LogOffset, to: LogOffset) -> Result<Box<dyn super::LogRange>> {

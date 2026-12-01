@@ -110,6 +110,7 @@ With segments enabled, a Classic Local writer can prepare L0 statistics and Arro
 Preparation is bounded by the node memory budget, and the writer builds any remaining pages at the cut.
 With paired local journals and segmented local storage, the writer can seal an applied block for checkpoint publication and continue writing into the next block.
 The writer can pause at a memory or journal capacity limit while the sealed checkpoint is still pending.
+Paired local journals hold exclusive writer locks and keep the claimed term through idle periods.
 In a `checkpoint-bench` build, `RTDB_BENCH_IPC_CACHE=false` disables background IPC encoding while retaining preparation of page statistics and table sketches.
 In the same build, `RTDB_BENCH_SEGMENT_WRITEV=false` selects streaming writes for memory-backed checkpoint segments.
 `RTDB_BENCH_SEGMENT_PUBLISHERS` sets the number of concurrent segment publications per process in a `checkpoint-bench` build.

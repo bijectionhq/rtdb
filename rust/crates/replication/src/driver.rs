@@ -1243,7 +1243,8 @@ impl ReplicationDriver {
         {
             tracing::warn!(database = %self.resolve.database, %error, "Interactive receipt clock is unavailable");
         }
-        let job = pump.with_heartbeat(self.config.idle_heartbeat).run(recovery_write.clone());
+        let job = pump.with_heartbeat(self.config.idle_heartbeat && !self.logs.has_exclusive_local_writers())
+            .run(recovery_write.clone());
         let checkpoint_preparer = (self.serving.is_none() && self.serving_search.is_none() && self.default_erasure.is_none()
             && self.blocks.object_store().checkpoint_publication_store().is_some_and(rtdb_storage::LocalStore::checkpoint_segments))
             .then(|| CheckpointPreparer::new(&self.resolve.memory));

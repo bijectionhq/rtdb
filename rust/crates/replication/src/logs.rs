@@ -195,6 +195,9 @@ impl PartitionLogs {
         Ok(self.replica.confirms_recovery_checkpoint(catalog.block_index().0, through, root).await?)
     }
     pub(crate) fn fences_writer_terms(&self) -> bool { self.replica.fences_writer_terms() }
+    pub(crate) fn has_exclusive_local_writers(&self) -> bool {
+        self.source.has_exclusive_file_writer() && self.replica.has_exclusive_file_writer()
+    }
     pub(crate) async fn holds_writer_grant(&self) -> Result<bool> { Ok(self.replica.holds_writer_grant().await?) }
     pub fn retains_recovery_history(&self) -> bool {
         self.source.retains_synced_history() && self.replica.retains_synced_history() && self.store.syncs_checkpoints()

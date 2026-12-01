@@ -398,6 +398,8 @@ pub trait Log: Send + Sync {
     /// Whether this process still holds the journal's current writer grant.
     /// Only a log that fences writer terms can answer false.
     async fn holds_writer_grant(&self) -> Result<bool> { Ok(true) }
+    /// The writable local journal holds its exclusive file lock for the lifetime of its writer.
+    fn has_exclusive_file_writer(&self) -> bool { false }
     /// The reopened journal retains its synced prefix, and reads expose only that durable history.
     fn retains_synced_history(&self) -> bool { false }
     fn is_volatile_intake(&self) -> bool { false }

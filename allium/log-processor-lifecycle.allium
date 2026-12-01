@@ -182,11 +182,13 @@ contract Election {
         -- Two nodes may therefore briefly both believe themselves leader and both append, but only the newer term's writes are ever confirmed, and the older leader's are discarded.
 
     @invariant LiveLeadershipIsVisibleOnTheLog
-        -- A leader writes to the replica log within a bounded interval of its last write, whether or not it has work.
+        -- A leader on a journal that admits competing claimants writes to the replica log within a bounded interval of its last write.
         --   - With traffic: met by the writes it is making anyway.
         --   - Idle: a no-op stamped with its own term.
         --   Otherwise a quiet database and a leaderless one are the same log to a reader.
         -- A holder placed by rtdb-multi.allium's directory is exempt: no other node may claim its database, its liveness is its member lease, and an idle deployment's log stays silent.
+        -- A native Classic writer with paired local journals holds both exclusive writer locks through idle periods.
+        -- It orders its term claim on the replica log and retains that term across idle periods by file ownership.
 
     @invariant StandingDownLeavesTheDatabaseReadable
         -- A node that stands down for a higher term leaves its database queryable on that node.
