@@ -92,7 +92,7 @@ impl MultiDatabase {
         }
         self.refresh_with_projection(false).await?;
         if self.authority()?.epoch != lease.epoch || self.state().head != head || self.state().floor != journal_floor {
-            return Err(prefix_unsettled());
+            return Err(prefix_unsettled("The writer epoch, journal head, or retention floor changed during purge admission"));
         }
         self.require_store_writer_prefix(lease, head).await?;
         self.store_reads.check_floor(keep_from)?;
@@ -105,7 +105,7 @@ impl MultiDatabase {
         // A successor can fence the writer without adding any journal record.
         let confirmed = self.stream.confirm_writer_head(lease.epoch).await.map_err(|error| self.mutation_failed(error))?;
         if confirmed != head {
-            return Err(prefix_unsettled());
+            return Err(prefix_unsettled("The quorum-confirmed journal head differs from the writer's applied head"));
         }
         self.require_authority(lease)
     }
@@ -115,18 +115,22 @@ impl MultiDatabase {
         self.require_armed_rotation()?;
         let state = self.state();
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
-        if writer.acknowledged != state.head
-            || writer.pipeline.next_position() != state.coordinates.position(next(state.head)?)?
-            || state.lease.map(|(epoch, _)| epoch) != Some(lease.epoch)
-            || state.transactions.recover_pending().is_some()
-        {
-            return Err(prefix_unsettled());
+        if writer.acknowledged != state.head {
+            return Err(prefix_unsettled("The writer's acknowledged and applied journal positions differ"));
+        }
+        if writer.pipeline.next_position() != state.coordinates.position(next(state.head)?)? {
+            return Err(prefix_unsettled("The writer has reserved a journal position beyond the applied prefix"));
+        }
+        if state.lease.map(|(epoch, _)| epoch) != Some(lease.epoch) {
+            return Err(prefix_unsettled("The writer epoch has yet to reach the applied journal prefix"));
+        }
+        if state.transactions.recover_pending().is_some() {
+            return Err(prefix_unsettled("A transaction on the applied journal prefix is awaiting settlement"));
         }
         Ok(lease)
     }
 }
 
-pub(super) fn prefix_unsettled() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Busy, "rtdb.store/purge-prefix-unsettled",
-        "The writer must check the purge floor against a settled journal prefix")
+fn prefix_unsettled(reason: &'static str) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Busy, "rtdb.store/writer-prefix-unsettled", reason)
 }

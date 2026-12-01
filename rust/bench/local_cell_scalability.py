@@ -33,11 +33,17 @@ def open_gateway(gateway):
 
 def install(fixture, name):
     deployment = str(uuid.uuid4())
-    admitted = fixture.regional_request("source", "admit_install", name=name, authority=deployment,
-                                         cell=fixture.cells["source"]["id"], attempt=1)
-    assert admitted["outcome"] == "admitted" and admitted["authority"] == deployment, admitted
-    binding = fixture.regional_request("source", "active_binding", name=name, authority=deployment)
-    assert binding["outcome"] == "active_binding" and binding["cell"] == fixture.cells["source"]["id"], binding
+    cell = fixture.cells["source"]["id"]
+
+    def request(operation, expected, **fields):
+        reply = fixture.regional_request("source", operation, name=name, authority=deployment, **fields)
+        if reply["outcome"] == "deferred":
+            return None
+        assert reply["outcome"] == expected and reply["authority"] == deployment and reply["cell"] == cell, reply
+        return reply
+
+    wait_until(lambda: request("admit_install", "admitted", cell=cell, attempt=1), f"installation of {name}", timeout=60)
+    binding = wait_until(lambda: request("active_binding", "active_binding"), f"active binding of {name}", timeout=60)
     plan = {**fixture.gateway_plan(fixture.flight), "database": f"{name}@{uuid.UUID(deployment).hex}"}
     return Gateway(plan, 5, uuid.uuid4()), binding["active_incarnation"]
 
@@ -64,16 +70,18 @@ def seed_replay(fixture, name, gateway, incarnation):
 
 def wake(gateway, suffix, start):
     start.wait(timeout=30)
-    before = time.monotonic()
+    before = time.time_ns() / 1_000_000
+    started = time.monotonic()
     try:
         rows = gateway.read_rows(suffix)
     except Exception as error:
         if not retryable_gateway_error(error, gateway.plan["database"], handshaking=True):
             raise
-        return None, str(error)
-    elapsed_ms = (time.monotonic() - before) * 1000
+        return {"error": str(error)}
+    after = time.time_ns() / 1_000_000
+    elapsed_ms = (time.monotonic() - started) * 1000
     assert rows == {1: 1 ^ 0x5A5A, 2: 2 ^ 0x5A5A}, rows
-    return elapsed_ms, None
+    return {"elapsed_ms": elapsed_ms, "window_ms": [before, after]}
 
 
 def latency(samples):
@@ -84,9 +92,11 @@ def latency(samples):
             "p99_ms": ordered[math.ceil(0.99 * len(ordered)) - 1], "max_ms": ordered[-1]}
 
 
-def sample(gateway, sequence, rate, samples, candidates):
+def sample(gateway, sequence, rate, samples, candidates, *, before_work=None):
     connection = open_gateway(gateway)
     try:
+        if before_work is not None:
+            before_work()
         with ThreadPoolExecutor(max_workers=max(1, len(candidates))) as pool:
             start = Barrier(1 + len(candidates))
             wakes = [pool.submit(wake, target, suffix, start) for target, suffix in candidates]
@@ -94,11 +104,13 @@ def sample(gateway, sequence, rate, samples, candidates):
             begin = time.monotonic()
             service_ms = []
             scheduled_ms = []
+            commit_windows = []
             commit_errors = Counter()
             for index in range(samples):
                 due = begin + index / rate
                 time.sleep(max(0, due - time.monotonic()))
                 before = time.monotonic()
+                before_wall = time.time_ns() / 1_000_000
                 try:
                     if connection is None:
                         connection = gateway.connect()
@@ -111,6 +123,7 @@ def sample(gateway, sequence, rate, samples, candidates):
                         connection[0].close()
                         connection = None
                     continue
+                commit_windows.append([before_wall, time.time_ns() / 1_000_000])
                 after = time.monotonic()
                 service_ms.append((after - before) * 1000)
                 scheduled_ms.append((after - due) * 1000)
@@ -120,8 +133,9 @@ def sample(gateway, sequence, rate, samples, candidates):
             connection[0].close()
     return {"commit_service": latency(service_ms), "commit_from_scheduled_start": latency(scheduled_ms),
             "commit_attempts": samples, "commit_failures": dict(commit_errors),
-            "wake_to_verified_read": latency([elapsed for elapsed, _ in results if elapsed is not None]),
-            "wake_attempts": len(results), "wake_failures": dict(Counter(error for _, error in results if error is not None))}
+            "wake_to_verified_read": latency([wake["elapsed_ms"] for wake in results if "elapsed_ms" in wake]),
+            "wake_attempts": len(results), "wake_failures": dict(Counter(wake["error"] for wake in results if "error" in wake)),
+            "commit_windows_ms": commit_windows, "wake_windows_ms": [wake["window_ms"] for wake in results if "window_ms" in wake]}
 
 
 def file_bytes(root):

@@ -1591,6 +1591,9 @@ impl MultiDatabase {
         match error {
             ReplayError::Failed { error, resume } => {
                 self.committed = resume.map(|resume| *resume);
+                if self.committed.is_none() {
+                    self.withdraw_writer();
+                }
                 error
             }
             ReplayError::Regressed(error) => self.fail_regressed(error),

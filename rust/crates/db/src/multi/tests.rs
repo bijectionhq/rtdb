@@ -641,6 +641,26 @@ async fn queued_store_purge_keeps_its_slot_when_the_caller_drops_the_reply() {
 }
 
 #[tokio::test]
+async fn store_writer_prefix_distinguishes_unsettled_append_from_absent_lease() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
+    writer.create().await.unwrap();
+    assert_eq!(writer.settled_store_writer().err().unwrap().code, "rtdb/no-writer");
+
+    writer.tick(&live(1)).await.unwrap();
+    let lease = writer.settled_store_writer().unwrap();
+    let append = writer.reserve_control(lease, writer.state().generation, Record::WriterRelease { lease_until: lease.until }).unwrap();
+    let error = writer.settled_store_writer().err().unwrap();
+    assert_eq!(error.code, "rtdb.store/writer-prefix-unsettled");
+    assert_eq!(error.message.as_deref(), Some("The writer has reserved a journal position beyond the applied prefix"));
+
+    writer.commit_one(lease, append).await.unwrap();
+    writer.withdraw_writer();
+    assert_eq!(writer.settled_store_writer().err().unwrap().code, "rtdb/no-writer");
+}
+
+#[tokio::test]
 async fn store_version_holds_and_purge_share_the_writer_queue() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
@@ -2344,6 +2364,21 @@ async fn failed_journal_read_keeps_the_replayed_prefix() {
     reader.catch_up(end).await.unwrap();
     assert_eq!(reader.state().head, end);
     assert_eq!(text_at(&mut reader, MAIN_BRANCH, 1).await, Some(Value::Utf8("second".into())));
+}
+
+#[tokio::test]
+async fn failed_journal_read_without_a_prefix_withdraws_writer_before_shutdown() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let head = writer.state().head;
+    let error = writer.keep_replayed(ReplayError::Failed { error: journal_error(JournalError::Unavailable), resume: None });
+    assert_eq!(error.code, "rtdb/journal-unavailable");
+    assert_eq!(writer.role(), Role::Follower);
+    writer.shutdown_writer().await.unwrap();
+    assert_eq!(writer.stream.head().await.unwrap(), head);
 }
 
 #[tokio::test]

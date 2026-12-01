@@ -138,6 +138,9 @@ export BIJECTION_INSTANCE_SECRET BIJECTION_ENGINE_CUSTODY_SECRET
 From a second terminal, check that `curl --fail --silent --show-error http://127.0.0.1:3210/instance_name` returns `multi-local-qualification`.
 Use the chosen API port if it differs.
 The backend binds HTTP after it authenticates the native Original, validates the incarnation in the returned v1 Basis, applies or reopens the Root writer claim, and completes the held startup reads.
+An `rtdb/no-writer` result means the residence could not establish writer authority for the operation.
+`rtdb.store/writer-prefix-unsettled` reports the specific journal settlement check that failed after the writer acquired a lease.
+An ordered hold also reports `rtdb/erasure-pending` when an erase is awaiting durable key retirement.
 Stop the backend with Ctrl-C, then use `kill -TERM "$rtdb_pid"` and `wait "$rtdb_pid"` in the launch shell. Stop the keepers with `kill -TERM "$keepers_pid"` when the journal is no longer needed.
 
 ## Qualification cases

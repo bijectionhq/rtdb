@@ -35,7 +35,12 @@ impl MultiDatabase {
                 }
                 Err(error) => return Err(journal_error(error)),
             };
-            if head != acknowledged || !self.before(lease.until) {
+            if head != acknowledged {
+                tracing::debug!(database = %self.options.database, epoch = ?lease.epoch, ?head, ?acknowledged,
+                    "The quorum-confirmed journal head differs from the writer's acknowledged head");
+                return Err(no_writer());
+            }
+            if !self.before(lease.until) {
                 return Err(no_writer());
             }
             return Ok(head);

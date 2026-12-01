@@ -200,6 +200,7 @@ contract HostedMulti {
     @invariant OrderedDurability
         -- The writer acknowledges a transaction after its effects commit to a quorum.
         -- An ambiguous append may leave a committed prefix, which the writer reconciles before resuming.
+        -- A residence withdraws its local writer authority when replay cannot preserve a validated prefix.
         -- Previously committed positions remain immutable through keeper repair.
         -- Ordered writer release lets a residence discard its local proposer after the exact epoch and tail have settled.
         -- The durable keeper promise and signed release remain available to the successor.

@@ -8,7 +8,7 @@ use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basis, Layer, MAIN_BRANCH},
 };
 
-use super::{Lsn, MultiDatabase, Uuid, store_floor::prefix_unsettled};
+use super::{Lsn, MultiDatabase, Uuid, erasure_pending};
 
 const MAX_DATABASE_HOLDS: usize = 256;
 const MAX_READER_HOLDS: usize = 32;
@@ -377,7 +377,7 @@ impl MultiDatabase {
         self.refresh().await?;
         let lease = self.settled_store_writer()?;
         if self.state().transactions.pending_erasure().is_some() {
-            return Err(prefix_unsettled());
+            return Err(erasure_pending());
         }
         let retained = self.state().store_holds.find(hold, reader, self.upper()).map_err(|_| watch_gap())?;
         if change_history && (!retained.change_history || hold.basis.position() < self.state().retained_changes_after()?) {
@@ -406,7 +406,7 @@ impl MultiDatabase {
         }
         let lease = self.settled_store_writer()?;
         if self.state().transactions.pending_erasure().is_some() {
-            return Err(prefix_unsettled());
+            return Err(erasure_pending());
         }
         let lower = self.lower();
         self.append_control(lease, Record::StoreHold {
@@ -522,7 +522,7 @@ impl MultiDatabase {
         let lease = self.settled_store_writer()?;
         let state = self.state();
         if state.transactions.pending_erasure().is_some() {
-            return Err(prefix_unsettled());
+            return Err(erasure_pending());
         }
         let head = state.head;
         let generation = state.generation;

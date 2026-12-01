@@ -69,7 +69,7 @@ struct Request {
     replacement: Option<HostedWakeReplacement>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Operation {
     Install,
@@ -271,6 +271,7 @@ impl Installer {
         let Ok(request) = serde_json::from_str::<Request>(line) else {
             return Reply::Refused;
         };
+        let operation = request.operation;
         match self.dispatch(directory, request).await {
             Ok(reply) => reply,
             Err(error)
@@ -281,7 +282,10 @@ impl Installer {
             {
                 Reply::Refused
             },
-            Err(_) => Reply::Deferred,
+            Err(error) => {
+                tracing::debug!(?operation, code = %error.code, "The regional installation request was deferred");
+                Reply::Deferred
+            }
         }
     }
 
