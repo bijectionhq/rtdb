@@ -315,6 +315,10 @@ async fn standalone_single_journal_recovers_a_multi_table_commit_after_kill() {
     }
 }
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "support/checkpoint_crash.rs"]
+mod checkpoint_crash;
+
 #[test]
 fn standalone_rejects_the_two_journal_native_authority() {
     let state = private_dir();
