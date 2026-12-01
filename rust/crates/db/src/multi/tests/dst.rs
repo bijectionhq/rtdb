@@ -26,6 +26,7 @@ use crate::{
 };
 
 mod oracle;
+mod prepared_history;
 mod snapshot_tail;
 
 use oracle::{ExpectedReceipt, Layout, Model, Mutation};

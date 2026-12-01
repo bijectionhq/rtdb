@@ -1363,6 +1363,16 @@ Run the test with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-d
 Use the same `RTDB_DST_*` replay controls as the takeover test, with a schedule produced by the snapshot-tail suite.
 Seed zero also exports the signed archive, its anchor and a digest inventory for the exact retained cut when `RTDB_DST_ARTIFACTS` is set.
 
+`multi::tests::dst::prepared_history::seeded_prepared_history` compares overlapping Store histories served directly and recovered from an operation-bound prepared portable base plus a certified sealed suffix.
+A separate object-store reader checks the sealed cut and filesystem-backed checkpoint after the source writer exits.
+It reopens the exact staged base and sealed-tail package after every source keeper shuts down and refuses substituted base, lineage and tail bytes.
+The ordered-map oracle checks independent point and paginated reads, empty ranges, overlapping historical holds, exact retries, conflicting retries, and receipt-only writes.
+The corpus exercises normal prepared replay, typed refusal of a foreign certified stream or conflicting root, and full replay after a changed floor or unsupported Store-hold records.
+Separate cases verify attachment relocation with the source file absent and typed refusal when the certified checkpoint requires an absent or substituted object.
+The default 16 seeds require every disposition with all keepers and with a selected keeper still stopped.
+Run the test with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db multi::tests::dst::prepared_history::seeded_prepared_history -- --exact --nocapture`.
+The `RTDB_DST_*` controls accept explicit prepared-history schedules and compare canonical traces at the first differing event.
+
 ## 5. Guarantee matrix
 
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |

@@ -154,7 +154,7 @@ impl<'a> BackupHeader<'a> {
     }
 }
 
-fn signed_cut(cut: &AuthenticatedCut) -> SignedApplicationCut {
+pub(super) fn signed_cut(cut: &AuthenticatedCut) -> SignedApplicationCut {
     SignedApplicationCut {
         journal: cut.journal().0,
         stream: cut.stream(),
@@ -305,6 +305,11 @@ impl VerifiedBackup {
     pub async fn source_receipt(&self, key: &[u8]) -> Result<Receipt> {
         self.source_kms.check_readable(self.source_generation).await?;
         self.transactions.tx_status(key)
+    }
+
+    #[cfg(test)]
+    pub(in crate::multi) fn source_index(&self) -> &rtdb_index::branches::BranchIndex {
+        self.transactions.index()
     }
 }
 
