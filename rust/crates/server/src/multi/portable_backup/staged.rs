@@ -5,6 +5,7 @@ use rtdb_stream_journal::Lsn;
 use rtdb_db::{PreparedBackupFiles, SalvageEvidence};
 use rtdb_crypt::{Generation, RecoveryKeyHold};
 use rtdb_lineage::SignedApplicationCut;
+use rtdb_storage::ObjectKey;
 use rtdb_types::S3ObjectNamespace;
 
 use crate::multi::activation::{
@@ -35,6 +36,7 @@ pub(super) struct BoundSource {
 }
 
 const MAX_STAGING_ORDER: usize = 4096;
+const DESTINATION_GENERATION: u64 = 1;
 
 struct SelectedBackup {
     backup: VerifiedBackup,
@@ -204,7 +206,7 @@ impl Stage {
         }
         let journal = root_stream::connect_journal(&self.destination.journal)?;
         let evidence = KeyEvidence {
-            generation: 1,
+            generation: DESTINATION_GENERATION,
             authority_sha256: authority.connection_digest()?,
         };
         let root = rtdb_storage::ObjectKey::new("multi")?;
@@ -346,6 +348,16 @@ impl Stage {
             let root = rtdb_storage::ObjectKey::new("multi")?;
             let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
             let source = SalvageSource { journal: &journal, stream: application.stream, database: incarnation, activation_scope: Some(scope), kms: keys.clone(), store: store.as_ref() };
+            if let Some(sealed) = candidate.sealed_source
+                && let Some(base) = read_replay_base(prepared.store, uploads.replay_base_key()).await?
+                && let Some(chosen) = phase(self.operation.operation_id, "replay_prepared_tail",
+                    prepared.replay_sealed_tail(candidate.replay_binding()?, &base, &source, sealed),
+                ).await?
+            {
+                verify_selected_cut(&chosen, application, candidate, boundary)?;
+                let package = chosen.portable_package().await?;
+                return Ok((Bytes::from(package.into_bytes()), InstallationSource::Backup));
+            }
             let supplied = self.archive.as_deref().map(read_archive).transpose()?;
             let portable = match &supplied {
                 Some(bytes) => vec![phase(self.operation.operation_id, "verify_portable_backup", PortableBackup::verify_history(bytes, &source)).await?],
@@ -396,6 +408,18 @@ async fn read_staged_source(store: &dyn ObjectStore, key: &rtdb_storage::ObjectK
         Ok(meta) => {
             let size = usize::try_from(meta.size).ok()
                 .filter(|size| *size <= PortableBackup::MAX_BYTES + MAX_STAGING_ORDER + 4).ok_or_else(stage_source)?;
+            Ok(Some(store.get_fresh_exact(key, size).await?))
+        }
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+async fn read_replay_base(store: &dyn ObjectStore, key: &ObjectKey) -> Result<Option<Bytes>> {
+    match store.head_fresh(key).await {
+        Ok(meta) if meta.size == 0 => Ok(None),
+        Ok(meta) => {
+            let size = usize::try_from(meta.size).ok().filter(|size| *size <= PortableBackup::MAX_BYTES).ok_or_else(stage_source)?;
             Ok(Some(store.get_fresh_exact(key, size).await?))
         }
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
@@ -501,6 +525,11 @@ impl Candidate {
         };
         let scope = intent.scope()?;
         Ok(Candidate { incarnation, cell, scope, intent, grants_closed, loss_policy, sealed_end: sealed_segment_end, sealed_source })
+    }
+
+    fn replay_binding(&self) -> Result<[u8; 32]> {
+        let intent = serde_json::to_vec(&self.intent).map_err(|_| stage_source())?;
+        Ok(Sha256::new().chain_update(b"rtdb.recovery.replay-base/v1\0").chain_update(intent).finalize().into())
     }
 
     fn check_cut(&self, source: SignedApplicationCut) -> Result<()> {

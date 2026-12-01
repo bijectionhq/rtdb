@@ -21,6 +21,7 @@ const HEADER_BYTES: usize = HISTORY_BACKUP_HEADER.len() + Basis::WIDTH + 8 + 8;
 
 mod files;
 mod prestage;
+mod prepared_replay;
 pub use prestage::PreparedBackupFiles;
 pub use files::BackupFileRelocation;
 use files::{ArchivedFiles, RelocationIndex};

@@ -13,6 +13,7 @@ pub struct StagingUploads {
     provider: VersionedInventory,
     control: String,
     source_archive: ObjectKey,
+    replay_base: ObjectKey,
     order: ObjectKey,
     candidate: Uuid,
 }
@@ -47,6 +48,7 @@ impl VersionedInventory {
             provider: self.clone(),
             control: self.object_path(&key)?.to_string(),
             source_archive: StagingUploads::archive_key(authority, candidate)?,
+            replay_base: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/source-archive/replay-base"))?,
             order: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/staging"))?,
             candidate,
         })
@@ -73,8 +75,21 @@ impl StagingUploads {
         self.put_control(path.as_ref(), ByteStream::from(bytes), None).await
     }
 
+    pub fn replay_base_key(&self) -> &ObjectKey {
+        &self.replay_base
+    }
+
+    pub async fn choose_replay_base(&self, bytes: bytes::Bytes) -> Result<bool> {
+        let path = self.provider.object_path(&self.replay_base)?;
+        self.put_control(path.as_ref(), ByteStream::from(bytes), None).await
+    }
+
     pub async fn retire_source_archive(&self) -> Result<()> {
-        let key = &self.source_archive;
+        self.retire_archive(&self.replay_base).await?;
+        self.retire_archive(&self.source_archive).await
+    }
+
+    async fn retire_archive(&self, key: &ObjectKey) -> Result<()> {
         let path = self.provider.object_path(key)?;
         for _ in 0..ATTEMPTS {
             let head = self.provider.client.head_object()

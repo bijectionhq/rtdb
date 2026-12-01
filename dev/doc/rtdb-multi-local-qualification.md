@@ -414,11 +414,15 @@ The same-domain cases race the source park with the destination move and record 
 One case keeps the source holder reachable and the other stops it before the move.
 Select an individual case with `--case`.
 The fixed-write-count unattended cases are `unattended-source-release`, `unattended-source-restart` and `unattended-source-expiry`.
+The `unattended-prepared-replay` and `unattended-prepared-replay-restart` cases hold the write tail small while growing the prepared base from one to 65 acknowledged writes.
+They assert the exact number of records applied after the base and verify retention of the prepared provider version.
+The restart case kills the destination reaper after the source seal and before final staging.
+The source release case adds a late attachment and trims the source journal, exercising recovery from the newer retained checkpoint.
 
 The `unattended-load` and `unattended-load-broker-restart` cases keep Flight readers and keyed writers running from before pre-stage until after the destination is serving.
 They checkpoint the live source after pre-stage and confirm more source writes before freeze.
 The live checkpoint drops the seed attachment, and the final installation must exclude its staged provider version from custody.
-The other unattended cases retain the pre-staged attachment and verify that the final custody uses its original provider version alongside the late file and relocation index.
+The source-release, source-restart and source-expiry cases retain the pre-staged attachment and verify that the final custody uses its original provider version alongside the late file and relocation index.
 The restart case gates the destination reaper before final installation, restarts the operator broker after the source seal, and resumes the same reaper.
 The client follows the signed binding and records each read, write and retry in `client-ledger.jsonl`.
 The drill discards one committed source reply and checks that retrying that key in the successor returns the original receipt, with a rebased incarnation.

@@ -20,7 +20,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use rtdb_crypt::{Generation, Kms};
-use rtdb_format::journal::{Checkpoint, Record};
+use rtdb_format::journal::{Checkpoint, ObjectId, Record};
 use rtdb_store::{ObjectStore, read_file_bounded, read_fresh_manifest};
 use rtdb_stream_journal::{
     AuthenticatedCut, BoxFuture, Epoch, Genesis, HistoryArchive, Journal, JournalError, JournalTrustAnchor,
@@ -84,9 +84,9 @@ impl SalvageEvidence {
 
 /// A restorable checkpoint and its certified prefix under one journal anchor.
 pub struct RecoveryBackup {
-    backup: VerifiedBackup,
+    pub(super) backup: VerifiedBackup,
     cut: AuthenticatedCut,
-    archive: Arc<HistoryArchive>,
+    pub(super) archive: Arc<HistoryArchive>,
 }
 
 impl RecoveryBackup {
@@ -223,73 +223,8 @@ impl SalvagedBackup {
         if committed.head != end {
             return Err(records_refused("The retained records stop before the cut"));
         }
-        let generation = Generation {
-            database: source.database,
-            number: committed.generation,
-        };
-        if committed
-            .records
-            .iter()
-            .any(|record| matches!(record, Record::Tx { objects, .. } if !objects.is_empty()))
-        {
-            return Err(backup_dependencies());
-        }
-        let closure = committed
-            .closure_inputs()
-            .without_ranked_catalogues()
-            .resolve(stream, source.store, committed.epoch)
-            .await?;
-        if closure.pins().next().is_some() || closure.contains_pinned_files() {
-            return Err(backup_dependencies());
-        }
-        let transactions = &committed.transactions;
-        let checkpoint = transactions.encode_authenticated_portable_checkpoint()?;
-        let cut_basis = transactions.index().head();
-        let prior_index =
-            if let Some((index, relocations)) = read_relocation_index(stream, source.store, committed.coordinates.origin).await? {
-                if relocation_ids(index, &relocations).any(|id| !closure.contains(id)) {
-                    return Err(invalid_backup());
-                }
-                Some(index)
-            } else {
-                None
-            };
-        let source_files: Vec<_> = closure.files().filter(|id| Some(*id) != prior_index).collect();
-        let body_limit = PortableBackup::MAX_BYTES.checked_sub(HEADER_BYTES).ok_or_else(backup_too_large)?;
-        let (transactions, files) = if source_files.is_empty() {
-            (TransactState::decode_binary_checkpoint(&checkpoint, cut_basis)?, None)
-        } else {
-            let mut body = files::archive_prefix(&checkpoint, source_files.len())?;
-            phase("read_attached_objects", source.stream, async {
-                for id in source_files {
-                    if let Some(prepared) = prepared && let Some(receipt) = prepared.lookup(id).await? {
-                        files::append_archive_file(&mut body, id, files::Attachment::Prepared(&receipt))?;
-                        continue;
-                    }
-                    let remaining = body_limit.checked_sub(body.len()).ok_or_else(backup_too_large)?;
-                    let file = read_file_bounded(source.store, source.kms.as_ref(), id, remaining).await?;
-                    if file.generation != generation {
-                        return Err(backup_dependencies());
-                    }
-                    files::append_archive_file(&mut body, id, files::Attachment::Inline(&file.bytes))?;
-                }
-                Ok::<_, Anomaly>(())
-            }).await?;
-            let plaintext = rtdb_crypt::Plaintext {
-                generation,
-                bytes: body.into(),
-            };
-            let (transactions, files) = ArchivedFiles::decode(plaintext, cut_basis)?;
-            (transactions, Some(files))
-        };
-        let through_lsn = committed.head;
-        let backup_source = BackupSource {
-            cut: cut_basis,
-            through_lsn,
-            authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None },
-        };
-        let manifest_sha256 = salvage_digest(source.stream, cut);
-        VerifiedBackup::assemble(backup_source, manifest_sha256, transactions, files, source.kms.clone(), generation).await
+        let source_files = portable_source_files(source, stream, &committed).await?;
+        backup_at(source, &committed, cut, source_files, prepared).await
     }
 
     /// The signed cut this backup stops at.
@@ -304,6 +239,80 @@ impl SalvagedBackup {
     pub fn into_backup(self) -> VerifiedBackup {
         self.recovery.into_backup()
     }
+}
+
+pub(super) async fn portable_source_files(
+    source: &SalvageSource<'_>, stream: &Stream, committed: &Committed,
+) -> Result<Vec<ObjectId>> {
+    if committed
+        .records
+        .iter()
+        .any(|record| matches!(record, Record::Tx { objects, .. } if !objects.is_empty()))
+    {
+        return Err(backup_dependencies());
+    }
+    let closure = committed
+        .closure_inputs()
+        .without_ranked_catalogues()
+        .resolve(stream, source.store, committed.epoch)
+        .await?;
+    if closure.pins().next().is_some() || closure.contains_pinned_files() {
+        return Err(backup_dependencies());
+    }
+    let prior_index =
+        if let Some((index, relocations)) = read_relocation_index(stream, source.store, committed.coordinates.origin).await? {
+            if relocation_ids(index, &relocations).any(|id| !closure.contains(id)) {
+                return Err(invalid_backup());
+            }
+            Some(index)
+        } else {
+            None
+        };
+    Ok(closure.files().filter(|id| Some(*id) != prior_index).collect())
+}
+
+pub(super) async fn backup_at(
+    source: &SalvageSource<'_>, committed: &Committed, cut: &AuthenticatedCut,
+    source_files: Vec<ObjectId>, prepared: Option<&super::PreparedBackupFiles<'_>>,
+) -> Result<VerifiedBackup> {
+    let generation = Generation { database: source.database, number: committed.generation };
+    let checkpoint = committed.transactions.encode_authenticated_portable_checkpoint()?;
+    let cut_basis = committed.transactions.index().head();
+    let body_limit = PortableBackup::MAX_BYTES.checked_sub(HEADER_BYTES).ok_or_else(backup_too_large)?;
+    let (transactions, files) = if source_files.is_empty() {
+        (TransactState::decode_binary_checkpoint(&checkpoint, cut_basis)?, None)
+    } else {
+        let mut body = files::archive_prefix(&checkpoint, source_files.len())?;
+        phase("read_attached_objects", source.stream, async {
+            for id in source_files {
+                if let Some(prepared) = prepared && let Some(receipt) = prepared.lookup(id).await? {
+                    files::append_archive_file(&mut body, id, files::Attachment::Prepared(&receipt))?;
+                    continue;
+                }
+                let remaining = body_limit.checked_sub(body.len()).ok_or_else(backup_too_large)?;
+                let file = read_file_bounded(source.store, source.kms.as_ref(), id, remaining).await?;
+                if file.generation != generation {
+                    return Err(backup_dependencies());
+                }
+                files::append_archive_file(&mut body, id, files::Attachment::Inline(&file.bytes))?;
+            }
+            Ok::<_, Anomaly>(())
+        }).await?;
+        let plaintext = rtdb_crypt::Plaintext {
+            generation,
+            bytes: body.into(),
+        };
+        let (transactions, files) = ArchivedFiles::decode(plaintext, cut_basis)?;
+        (transactions, Some(files))
+    };
+    let through_lsn = committed.head;
+    let backup_source = BackupSource {
+        cut: cut_basis,
+        through_lsn,
+        authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None },
+    };
+    let manifest_sha256 = salvage_digest(source.stream, cut);
+    VerifiedBackup::assemble(backup_source, manifest_sha256, transactions, files, source.kms.clone(), generation).await
 }
 
 async fn select_backup(
@@ -414,9 +423,9 @@ fn certified_prefix_conflict() -> Anomaly {
 }
 
 /// The survivor's retained records `[floor, cut]`, in order.
-struct Retained {
-    floor: Lsn,
-    records: Vec<(Lsn, Bytes)>,
+pub(super) struct Retained {
+    pub(super) floor: Lsn,
+    pub(super) records: Vec<(Lsn, Bytes)>,
 }
 
 /// Reads every retained record through `end` from one survivor. Salvage never
@@ -449,7 +458,7 @@ async fn read_retained(source: &SalvageSource<'_>, survivor: &Survivor) -> Resul
 impl Retained {
     /// R3: appends one page, which must continue the records so far
     /// contiguously and stop at the cut.
-    fn extend(&mut self, floor: Lsn, head: Lsn, records: Vec<(Lsn, Bytes)>, end: Lsn) -> Result<()> {
+    pub(super) fn extend(&mut self, floor: Lsn, head: Lsn, records: Vec<(Lsn, Bytes)>, end: Lsn) -> Result<()> {
         if self.floor == Lsn(0) {
             self.floor = floor;
         }
@@ -470,7 +479,7 @@ impl Retained {
     }
 
     /// R3: each record is the leaf the keepers signed at its position.
-    fn check_leaves(&self, archive: &HistoryArchive) -> Result<()> {
+    pub(super) fn check_leaves(&self, archive: &HistoryArchive) -> Result<()> {
         for (at, bytes) in &self.records {
             let leaf = archive
                 .leaf(*at)
@@ -487,7 +496,7 @@ impl Retained {
 
     /// The records as a read-only stream of the database, so replay finds the
     /// base and applies them as it does for any journal.
-    fn stream(self: &Arc<Self>, source: &SalvageSource<'_>) -> Stream {
+    pub(super) fn stream(self: &Arc<Self>, source: &SalvageSource<'_>) -> Stream {
         let mut stream = Stream::new(source.database, source.stream, self.clone(), source.kms.clone());
         stream.activation_scope = source.activation_scope;
         stream
@@ -901,6 +910,71 @@ mod tests {
             retired[..7].copy_from_slice(b"RTDBBKP");
             retired[7] = version;
             assert!(PortableBackup::history_archive(&retired, application).is_err());
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn prepared_replay_honors_the_sealed_tail_and_retained_floor() {
+        use rtdb_crypt::Kms;
+        use super::super::PreparedBackupFiles;
+
+        for trim in [false, true] {
+            let cluster = Cluster::in_memory(Options::new([WRITER])).await.unwrap();
+            let journal = Arc::new(StreamJournal::for_cluster(&cluster, WRITER).unwrap());
+            let stream = journal.create(testing::genesis(&cluster, 1)).await.unwrap();
+            let vault = tempfile::tempdir().unwrap();
+            let source_keys = keys(&vault, "source");
+            let destination_keys = keys(&vault, "destination");
+            let source_store = Arc::new(MemoryStore::default());
+            let destination_store = MemoryStore::default();
+            let source = SalvageSource {
+                journal: &journal, stream, database: DATABASE, activation_scope: None,
+                kms: source_keys.clone(), store: source_store.as_ref(),
+            };
+            let generation = Generation { database: Uuid::new_v4(), number: 1 };
+            destination_keys.create(generation).await.unwrap();
+            let prepared = PreparedBackupFiles {
+                store: &destination_store, keys: destination_keys.as_ref(), generation,
+            };
+            let binding = [7; 32];
+            let mut writer = MultiDatabase::new(options(DATABASE, stream, 1), journal.clone(), source_store.clone(),
+                source_keys, Arc::new(|| Timestamp(10))).unwrap().with_history_journal(journal.clone());
+            writer.create().await.unwrap();
+            writer.tick(&live(1)).await.unwrap();
+            let mut first = writer.transact(&put(1, 1, "one")).await.unwrap();
+            let base_head = journal.head(stream).await.unwrap();
+            certified(&journal, stream, base_head).await;
+            let portable = writer.portable_backup().await.unwrap().into_bytes();
+            let base = PortableBackup::verify_history(&portable, &source).await.unwrap();
+            let staged = base.prepare_replay_base(&source, &prepared, binding).await.unwrap().unwrap();
+            assert!(prepared.replay_base_cut([8; 32], &staged).await.is_err());
+            assert_eq!(prepared.replay_base_cut(binding, &staged).await.unwrap(), signed_cut(base.cut()));
+
+            let mut second = writer.transact(&put(2, 2, "two")).await.unwrap();
+            if trim { writer.checkpoint(Vec::new()).await.unwrap(); }
+            writer.shutdown_writer().await.unwrap();
+            let cut = journal.close(stream).await.unwrap();
+            let final_cut = signed_cut(&cut);
+            let mut unrelated = final_cut;
+            unrelated.root[0] ^= 1;
+            if trim {
+                assert!(prepared.replay_sealed_tail(binding, &staged, &source, final_cut).await.unwrap().is_none());
+                continue;
+            }
+            assert!(prepared.replay_sealed_tail(binding, &staged, &source, unrelated).await.is_err());
+            let installed = prepared.replay_sealed_tail(binding, &staged, &source, final_cut).await.unwrap().unwrap();
+            assert!(installed.cut().same_prefix(&cut));
+            let exact = installed.into_backup();
+            assert_eq!(exact.source_lsn(), cut.end());
+            first.replayed = true;
+            second.replayed = true;
+            assert_eq!(exact.source_receipt(&[1; 16]).await.unwrap(), first);
+            assert_eq!(exact.source_receipt(&[2; 16]).await.unwrap(), second);
+
+            let original = Generation { database: DATABASE, number: 1 };
+            source.kms.retire(original, 10).await.unwrap();
+            source.kms.destroy(original).await.unwrap();
+            assert!(prepared.replay_sealed_tail(binding, &staged, &source, final_cut).await.unwrap().is_none());
         }
     }
 

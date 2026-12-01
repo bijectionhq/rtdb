@@ -26,7 +26,11 @@ from planned_move_load import WINDOW, planned_load
 
 
 LOAD_CASES = ("unattended-load", "unattended-load-broker-restart")
-UNATTENDED_CASES = ("unattended-source-release", "unattended-source-restart", "unattended-source-expiry", *LOAD_CASES)
+PREPARED_REPLAY_CASES = {"unattended-prepared-replay": 1, "unattended-prepared-replay-restart": 65}
+UNATTENDED_CASES = (
+    "unattended-source-release", "unattended-source-restart", "unattended-source-expiry",
+    *LOAD_CASES, *PREPARED_REPLAY_CASES,
+)
 INDEPENDENT_CASES = (
     "independent-custody", "independent-custody-source-expiry", "independent-custody-broker-restart", *UNATTENDED_CASES,
 )
@@ -144,14 +148,16 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
     expiry = case == "unattended-source-expiry"
     restart = case == "unattended-source-restart"
     broker_restart = case == "unattended-load-broker-restart"
+    restart_destination = case == "unattended-prepared-replay-restart"
     destination_directory = destination["directory"]
-    if broker_restart:
+    if broker_restart or restart_destination:
         can_install = threading.Event()
         observed = fixture.output / "destination-installation-gated.json"
+        mode = "record" if restart_destination else "warm-reaper"
         host, port = listener(
             fixture.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
             lambda connection: interrupt_reaper_directory(
-                connection, destination["directory"], fixture.name, "warm-reaper", observed, can_install,
+                connection, destination["directory"], fixture.name, mode, observed, can_install,
             ),
         )
         destination_directory = f"{host}:{port}"
@@ -166,6 +172,7 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
     else:
         source_reaper, source_log = fixture.start_reaper("source-reaper", source["directory"], "source")
     destination_reaper, destination_log = fixture.start_reaper("destination-reaper", destination_directory)
+    previous_phases = []
 
     started = time.monotonic()
     if restart:
@@ -184,6 +191,16 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
             source_reaper.kill()
             source_reaper.wait(timeout=10)
             source_reaper, resumed_log = fixture.start_reaper("source-reaper-restarted", source["directory"], "source")
+        if restart_destination:
+            wait_until(observed.exists, "sealed recovery waiting for destination placement")
+            pending = control("before-destination-restart", "recovery-status")
+            if pending["stage"] != "pending" or pending["sealed_source"] is None or pending["installation"] is not None:
+                raise RuntimeError(f"The destination restart missed the sealed replay boundary: {pending}")
+            destination_reaper.kill()
+            if destination_reaper.wait(timeout=10) != -signal.SIGKILL:
+                raise RuntimeError("The destination reaper exited before it could be killed")
+            previous_phases = recovery_phases(destination_log, operation)
+            destination_reaper, destination_log = fixture.start_reaper("destination-reaper-restarted", destination["directory"])
         if broker_restart:
             wait_until(observed.exists, "the destination reaper's gated installation check")
             wait_until(lambda: reaper_event(destination_reaper, destination_log, "recovery phase", operation,
@@ -223,6 +240,8 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
         raise RuntimeError(f"The source slot did not preserve custody and the exact enrollment result: {final_slot}")
 
     report = {"source_reaper_restarted": restart}
+    if case in PREPARED_REPLAY_CASES:
+        report["destination_reaper_restarted"] = restart_destination
     if case in LOAD_CASES:
         report.update(broker_restarted=broker_restart, freeze_at_monotonic=started)
     queued = reaper_event(destination_reaper, destination_log, "Source drain queued", operation)
@@ -238,7 +257,13 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
                                  and event["context"].get("drained") == "true" for event in census):
             raise RuntimeError("The source worker did not certify the drained census")
         report["notification_to_enrollment_fence_seconds"] = reaper_event_time(fenced) - reaper_event_time(queued)
-    return published, successor, cutover_seconds, recovery_phases(destination_log, operation), report
+    with destination_log.open() as log:
+        replayed = [json.loads(line)["context"] for line in log if line.startswith("{")
+                    and '"Replayed prepared recovery tail"' in line]
+    if replayed:
+        [replay] = replayed
+        report["prepared_replay"] = {name: int(replay[name]) for name in ("base_lsn", "sealed_lsn", "replayed_records")}
+    return published, successor, cutover_seconds, previous_phases + recovery_phases(destination_log, operation), report
 
 
 def independent_move(fixture, helper, case):
@@ -246,6 +271,7 @@ def independent_move(fixture, helper, case):
     expiry = case.endswith("-expiry") or broker_restart
     unattended = case in UNATTENDED_CASES
     loaded = case in LOAD_CASES
+    base_writes = PREPARED_REPLAY_CASES.get(case)
     source_node, _, _ = prepare_cells(fixture, shared=False)
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
     broker = json.loads(fixture.broker_config.read_bytes())
@@ -260,7 +286,7 @@ def independent_move(fixture, helper, case):
 
     source_gateway, target_gateway = flight_pair(fixture)
     first = seed_attachment(fixture, helper, "early-attachment")
-    writes = [put(source_gateway, 1)]
+    writes = [put(source_gateway, sequence) for sequence in range(1, (base_writes or 1) + 1)]
     plan = {"rtdb": str(fixture.rtdb)}
     for name, cell in fixture.cells.items():
         plan[name] = {
@@ -305,7 +331,7 @@ def independent_move(fixture, helper, case):
         with ThreadPoolExecutor(max_workers=1) as pool:
             staging = pool.submit(commands.operator, "prestage", "multi-backup", "prestage",
                                   *stage_args, "--archive", archive, cell=destination["id"])
-            for sequence in range(2, 18):
+            for sequence in range(len(writes) + 1, len(writes) + (2 if base_writes else 17)):
                 if staging.done():
                     break
                 writes.append(put(source_gateway, sequence))
@@ -317,6 +343,8 @@ def independent_move(fixture, helper, case):
     candidate = selected["candidate"]
     if selected["grants_closed"] or early["staged_files"] != 1 or concurrent == 0:
         raise RuntimeError(f"Expected a pre-staged file and continued source writes, got {early}")
+    if base_writes and early["replay_base"] != early["source_cut"]:
+        raise RuntimeError(f"Expected a durable replay base at the verified export cut, got {early}")
     staged_versions = versions(fixture, candidate, "prestage-versions")
     resumed = commands.operator("prestage-retry", "multi-backup", "prestage",
                                *stage_args, "--archive", archive, cell=destination["id"])
@@ -338,7 +366,7 @@ def independent_move(fixture, helper, case):
         if not checkpoint:
             raise RuntimeError("Maintenance did not advance the live source checkpoint after pre-staging")
         workload.wait_warm("source", 4, after=time.monotonic())
-    elif unattended:
+    elif unattended and not base_writes:
         writes.append(put(source_gateway, len(writes) + 1))
         source_node.terminate()
         if source_node.wait(timeout=55) != 0:
@@ -348,8 +376,9 @@ def independent_move(fixture, helper, case):
             raise RuntimeError(f"The initial source node did not release its residence: {parked_source}")
     else:
         writes.append(put(source_gateway, len(writes) + 1))
-        stop(source_node)
-    if not loaded:
+        if not base_writes:
+            stop(source_node)
+    if not loaded and not base_writes:
         seed_attachment(fixture, helper, "late-attachment", [first])
         source["control"] = endpoint()
         source_node, _ = fixture.start_node("source", fixture.writer_binding, label="source-restarted")
@@ -395,8 +424,16 @@ def independent_move(fixture, helper, case):
             if held_files or final_versions != staged_versions:
                 raise RuntimeError(f"The live checkpoint dropped the seed attachment but final staging used {held_files}")
             report["excluded_stale_file_versions"] = sorted(staged_versions)
-        elif not staged_versions < held_files or len(held_files - staged_versions) != 2 or final_versions != held_files:
+        elif (not staged_versions < held_files or len(held_files - staged_versions) != (1 if base_writes else 2)
+              or final_versions != held_files):
             raise RuntimeError("Unattended staging must reuse the pre-staged version and copy the exact final delta")
+        if base_writes:
+            base = early["replay_base"]["through"]
+            if report.get("prepared_replay") != {"base_lsn": base, "sealed_lsn": cut, "replayed_records": cut - base}:
+                raise RuntimeError(f"The reaper did not replay exactly the sealed journal tail: {report}")
+            report["writes_in_prepared_base"] = base_writes
+        elif "prepared_replay" in report:
+            raise RuntimeError("A trimmed source must install from the newer retained checkpoint")
     else:
         enrolled = source_slot(fixture)
         if enrolled["holder"] is None or not enrolled["serving_residences"]:

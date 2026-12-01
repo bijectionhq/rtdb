@@ -6,7 +6,7 @@ use rtdb_types::{Anomaly, PhysicalObjectVersion, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{MultiDatabase, VerifiedBackup, files::Attachment, invalid_backup};
+use super::{MultiDatabase, RecoveryBackup, files::Attachment, invalid_backup};
 
 pub(super) const MAX_RECEIPT_BYTES: usize = 8192;
 
@@ -55,7 +55,8 @@ impl PreparedBackupFiles<'_> {
 }
 
 impl MultiDatabase {
-    pub async fn prepare_backup_files(&mut self, backup: VerifiedBackup) -> Result<usize> {
+    pub async fn prepare_backup_files(&mut self, recovery: &RecoveryBackup) -> Result<usize> {
+        let backup = &recovery.backup;
         let generation = Generation { database: self.options.database, number: self.state().generation };
         let mut count = 0;
         for (source, attachment) in backup.files.iter().flat_map(|files| files.entries()) {

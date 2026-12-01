@@ -325,7 +325,7 @@ impl Committed {
         Ok(true)
     }
 
-    fn empty(stream: &Stream, floor: Lsn) -> Self {
+    pub(crate) fn empty(stream: &Stream, floor: Lsn) -> Self {
         Self {
             transactions: TransactState::new(*stream.database.as_bytes()),
             floor,

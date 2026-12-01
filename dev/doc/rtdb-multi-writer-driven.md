@@ -281,7 +281,9 @@ Finish any selected same-domain wake for the installation before beginning cross
 Run `multi-backup prestage --archive FILE` with that operation's source and destination bindings while the source still serves.
 Activation pins the successor's genesis and its independent journal, object namespace and generation vault.
 The stager re-encrypts immutable attachments in the destination and checks each provider version before saving a receipt under the successor's key.
-Repeating the pre-stage adopts verified receipts already stored for the same operation.
+Pre-staging can also materialize one replay base at the verified export cut, with its source prefix, transaction state and reachable attachment identities encrypted under the selected destination generation.
+The source generation also protects the staged transaction image, so deleting that generation prevents replay from the base.
+Repeating the pre-stage adopts verified receipts and the replay base already stored for the same operation.
 
 Send `prepare_recovery` to the destination after pre-staging.
 Freeze and seal the source only after the installer acknowledges its charged standby.
@@ -289,6 +291,9 @@ The recovery broker logs the grant-drain wait, journal fencing and proof verific
 A full destination leaves the source grants open.
 Retry the same prepare after capacity becomes available, or cancel the open operation and release the abandoned standby before selecting another destination.
 Final staging authenticates the exact sealed history and its reachable files.
+For a stable retained floor and ordinary write tail, it opens the durable replay base, proves that the seal covers its exact prefix and applies only the later certified records.
+A trim, generation change or dependency-changing tail uses the authenticated retained checkpoint and normal source selection.
+The final portable archive still carries the full signed history proof and checkpoint.
 It adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
 The installed checkpoint binds each reused provider version, and custody acquisition checks that binding before taking the holds.
 The installer restores the exact sealed checkpoint, records key custody, and verifies complete object custody before signed publication can grant serving to the successor.
