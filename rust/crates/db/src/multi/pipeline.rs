@@ -27,7 +27,7 @@ use crate::ServingPermit;
 use super::{
     Entry, JournalAppend, JournalBudget, Lease, MultiDatabase, PinnedExport, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
     StoreVersionHoldRequest, Stream, Uuid, missing_receipt, next, no_writer,
-    store_hold::{StoreReadCheck, StoreReadPoint, StoreWatchDrain},
+    store_hold::{StoreReadPoint, StoreWatchDrain},
 };
 use super::timed_store::{TimedStoreAppend, TimedStoreReceipt};
 
@@ -58,7 +58,6 @@ enum Command {
     Workload(workload::Request, Reply<workload::Reply>),
     PrepareState(Reply<()>),
     ConfirmRead(Reply<()>),
-    ConfirmStoreRead { basis: Basis, turn: Box<StoreReadCheck>, reply: Reply<()> },
     Shutdown { hold: Option<[u8; 16]>, reply: Reply<Option<super::ReleasedHolding>> },
     SettleHolding(super::ReleasedHolding, Reply<()>),
     PublishRanked {
@@ -126,7 +125,6 @@ impl Command {
             Self::Workload(_, reply) => { reject!(reply); }
             Self::Funded { reply, .. } => { reject!(reply); }
             Self::PrepareState(reply) | Self::ConfirmRead(reply) | Self::SettleHolding(_, reply)
-            | Self::ConfirmStoreRead { reply, .. }
             | Self::PublishRanked { reply, .. } | Self::PublishStorePurgeFloor { reply, .. } => { reject!(reply); }
             Self::Shutdown { reply, .. } => { reject!(reply); }
             Self::StoreVersionHold { reply, .. } => { reject!(reply); }
@@ -188,6 +186,7 @@ pub struct WritePipeline {
     lease_control: mpsc::Sender<LeaseControl>,
     task: JoinHandle<()>,
     database: Arc<Mutex<MultiDatabase>>,
+    append_settlement: Arc<Mutex<()>>,
     tokens: OnceCell<TokenAuthority>,
 }
 
@@ -258,8 +257,9 @@ impl WritePipeline {
     pub fn start(database: Arc<Mutex<MultiDatabase>>) -> Self {
         let (input, receive) = mpsc::channel(CAPACITY);
         let (lease_control, controls) = mpsc::channel(1);
-        let task = tokio::spawn(run(Arc::clone(&database), receive, input.downgrade(), controls));
-        Self { input, lease_control, task, database, tokens: OnceCell::new() }
+        let append_settlement = Arc::new(Mutex::new(()));
+        let task = tokio::spawn(run(Arc::clone(&database), Arc::clone(&append_settlement), receive, input.downgrade(), controls));
+        Self { input, lease_control, task, database, append_settlement, tokens: OnceCell::new() }
     }
 
     pub async fn transact(&self, request: Transact) -> Result<Receipt> {
@@ -354,11 +354,9 @@ impl WritePipeline {
         self.request(Command::ConfirmRead).await
     }
 
-    /// Certifies delivery between commit groups, after the writer applies its acknowledged append.
     pub async fn check_local_store_basis(&self, basis: Basis, turn: Option<&StoreReadTurn>) -> Result<()> {
-        let turn = turn.ok_or_else(super::store_hold::stale_read_turn)?;
-        let turn = Box::new(turn.check.clone());
-        self.request(|reply| Command::ConfirmStoreRead { basis, turn, reply }).await
+        let _settlement = self.append_settlement.lock().await;
+        self.database.lock().await.check_local_store_basis(basis, turn).await
     }
 
     pub async fn shutdown(&self) -> Result<()> {
@@ -621,6 +619,7 @@ async fn recover_cold_writer(
 
 async fn run(
     database: Arc<Mutex<MultiDatabase>>,
+    append_settlement: Arc<Mutex<()>>,
     mut input: mpsc::Receiver<Command>,
     announcements: mpsc::WeakSender<Command>,
     mut controls: mpsc::Receiver<LeaseControl>,
@@ -672,7 +671,7 @@ async fn run(
                 let _ = reply.send(result);
             }
             Command::Transact(work) if work.batchable() => {
-                Box::pin(burst(&database, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;
+                Box::pin(burst(&database, &append_settlement, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;
             }
             Command::Transact(work) => {
                 let result = Box::pin(async {
@@ -703,12 +702,6 @@ async fn run(
             Command::ConfirmRead(reply) => {
                 let result = Box::pin(async { database.lock().await.confirm_linearizable().await.map(|_| ()) }).await;
                 let _ = reply.send(result);
-            }
-            Command::ConfirmStoreRead { basis, turn, reply } => {
-                if !reply.is_closed() {
-                    let result = Box::pin(async { database.lock().await.check_store_read_delivery(basis, Some(&turn)).await }).await;
-                    let _ = reply.send(result);
-                }
             }
             Command::SettleHolding(release, reply) => {
                 let result = Box::pin(async { database.lock().await.settle_released_holding(release).await }).await;
@@ -845,6 +838,7 @@ fn answer_checkpoint(reply: Reply<Option<rtdb_format::journal::ObjectId>>, resul
 
 async fn burst(
     database: &Mutex<MultiDatabase>,
+    append_settlement: &Mutex<()>,
     input: &mut mpsc::Receiver<Command>,
     barrier: &mut Option<Command>,
     controls: &mut mpsc::Receiver<LeaseControl>,
@@ -858,6 +852,9 @@ async fn burst(
     let mut input_open = true;
     let mut controls_open = true;
     while let Some(front) = staged.front() {
+        // The journal can acknowledge this append while the database lock is free.
+        // A Store reply certifies the prefix only after the group has been applied.
+        let _settlement = append_settlement.lock().await;
         let authority = database
             .lock()
             .await
