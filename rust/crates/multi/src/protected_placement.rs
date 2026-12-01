@@ -16,10 +16,16 @@ const MEASUREMENT_TIMEOUT: Duration = Duration::from_millis(300);
 const MIN_SCALE_OUT_IMPROVEMENT: f64 = 0.10;
 
 pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOptions) -> Result<()> {
-    for _ in 0..options.rebalance_moves.clamp(1, MAX_PER_PASS) {
+    for pass in 0..options.rebalance_moves.clamp(1, MAX_PER_PASS) {
         let state = directory.capacity_state().await?;
         let Some(default) = state.default_demand else { return Ok(()); };
         let members: BTreeMap<_, _> = directory.members().await?.into_iter().map(|member| (member.id.clone(), member)).collect();
+        if pass == 0 && let Some(member) = state.workers.keys().find(|member| {
+            members.get(*member).is_some_and(|worker| matches!(worker.state, MemberState::Dead | MemberState::Retired))
+                && !state.uses(member)
+        }) && let Err(error) = directory.change_capacity(CapacityChange::ForgetWorker { member: member.clone() }).await {
+            tracing::debug!(%member, refusal = %error.code, "Could not reclaim unused worker capacity");
+        }
         let now = now_ms();
         if let Some(pending) = &state.pending {
             let record = directory.deployment(&pending.deployment).await?;
