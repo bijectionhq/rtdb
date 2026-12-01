@@ -674,6 +674,11 @@ impl MultiServing {
         self
     }
 
+    pub fn with_public_serving_authority(mut self, authority: Arc<dyn ServingAuthority>) -> Self {
+        self.access = ServingAccess::Activated(authority);
+        self
+    }
+
     pub fn with_residence_gate(mut self) -> Self {
         self.residence_gate = Some(WriterWorkGate::default());
         self
@@ -861,6 +866,12 @@ impl MultiServing {
     pub async fn tick(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Result<Role> {
         let database = uuid::Uuid::from_bytes(self.incarnation);
         self.serve_owned(self.writes.tick(rtdb_db::Assigned::resolve(assignment, database))).await
+    }
+
+    pub async fn tick_starting_writer(&self, assignment: &dyn rtdb_db::WriterAssignment) -> Result<Role> {
+        let _residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
+        let database = uuid::Uuid::from_bytes(self.incarnation);
+        self.writes.tick(rtdb_db::Assigned::resolve(assignment, database)).await
     }
 
     pub async fn shutdown_writer(&self) -> Result<()> {

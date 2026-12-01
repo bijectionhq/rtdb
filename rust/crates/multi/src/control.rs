@@ -53,6 +53,7 @@ pub enum Request {
     ParkForMove { name: String, epoch: u64, ticket: MoveTicket },
     ParkForHoldingHandoff { name: String, holding: crate::holder_handoff_evidence::HoldingMove },
     ReleaseRegionalSource { source: RegionalSource },
+    PrepareRegionalWriter { request: RegionalWriterRequest },
     QuiesceOwnedWriter { request: crate::writer_quiescence::OwnedWriterClose, challenge: uuid::Uuid },
     SettleOwnedHolding { name: String, proof: crate::writer_retirement::completion::HoldingCompletionProof },
     ConfirmRepairedHolding { name: String, epoch: u64, proof: crate::writer_retirement::completion::HoldingRepairProof, challenge: uuid::Uuid },
@@ -82,6 +83,22 @@ pub struct RegionalSource {
     pub residence: uuid::Uuid,
     pub park: rtdb_server::multi::activation::HostedParkOrder,
     pub challenge: uuid::Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalWriterRequest {
+    pub name: String,
+    pub wake: rtdb_server::multi::activation::HostedWakeOrder,
+    pub challenge: uuid::Uuid,
+}
+
+impl RegionalWriterRequest {
+    pub(crate) fn confirmation(&self, directory_epoch: u64, writer_epoch: u64) -> Vec<u8> {
+        let mut bytes = b"rtdb.multi/regional-writer-ready/v1\0".to_vec();
+        bytes.extend(serde_json::to_vec(&(self, directory_epoch, writer_epoch)).expect("serializable writer readiness"));
+        bytes
+    }
 }
 
 impl RegionalSource {
@@ -141,6 +158,7 @@ pub enum Response {
     Done,
     HoldingReleased { release: rtdb_db::ReleasedHolding },
     RegionalSourceReleased { proof: [u8; 32] },
+    RegionalWriterReady { directory_epoch: u64, writer_epoch: u64, proof: [u8; 32] },
     HoldingConfirmed { release: rtdb_db::ReleasedHolding, proof: [u8; 32] },
     HoldingRepinned { pin: rtdb_directory::WriterHandoffPin, proof: [u8; 32] },
     OwnedWriterQuiesced { census: crate::writer_quiescence::QuiescedWriter, proof: [u8; 32] },

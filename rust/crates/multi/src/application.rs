@@ -16,7 +16,8 @@ use rtdb_node::{Clock, MultiServing, SystemClock};
 use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
     multi::{
-        activation::{ActivationAuthority, Binding, HostedActiveBinding, HostedDurability, HostedPreparation, HostedReservation, ServingApplication},
+        activation::{ActivationAuthority, Binding, HostedActiveBinding, HostedDurability, HostedPreparation, HostedReservation, ServingApplication,
+            HOSTED_WRITER_DRIFT_MICROS, HOSTED_WRITER_LEASE_MICROS},
         root_stream::connect_journal,
     },
 };
@@ -27,11 +28,6 @@ use uuid::Uuid;
 
 use crate::deployment::CellStorage;
 use rtdb_server::multi::activation::{commission_storage_namespace, read_storage_namespace};
-
-const WRITER_DRIFT_MICROS: i64 = 250_000;
-// Keep the application grant close to the Directory failure-detection window.
-// The signed grant still expires independently of the Directory lease.
-const APPLICATION_WRITER_LEASE_MICROS: i64 = 3_000_000;
 
 /// The application journal, storage allocation and key provider of a cell.
 pub(crate) struct CellApplication {
@@ -48,6 +44,7 @@ pub(crate) struct ApplicationResidence {
     pub(crate) driver: Arc<MultiServing>,
     pub(crate) activation_revision: u64,
     pub(crate) serving_epoch: u64,
+    starting: bool,
     io: Arc<IoRegion>,
     pub(crate) placement: HoldingPlacement,
     pub(crate) registration: Option<ResidenceRegistration>,
@@ -249,15 +246,31 @@ impl CellApplication {
         if head < selected.minimum_head { return Err(not_held()); }
         let io = IoRegion::new();
         let opened = IoRegion::in_class(IoClass::Replay, async {
-            let database = self.database(
+            let mut database = self.database(
                 name, selected.binding, selected.serving_epoch, stream, scope, self.serving_objects(io.clone()).await?,
             )?;
+            if let Some(fence) = selected.handoff_fence {
+                database = database.with_handoff_fence(fence, selected.starting.is_some());
+            }
+            if let Some(wake) = selected.starting {
+                database = database.with_serving_authority(
+                    self.authority.writer_startup_authority(name, selected.binding, selected.serving_epoch, wake.operation_id)?,
+                );
+            }
             database.check_activation_scope(head).await?;
-            Ok(Arc::new(MultiServing::new(database, memory).with_writer_work_gate(work_gate).with_residence_gate()))
+            let driver = MultiServing::new(database, memory).with_writer_work_gate(work_gate).with_residence_gate();
+            let driver = if let Some(wake) = selected.starting {
+                let public = self.authority.wake_serving_authority(name, selected.binding, selected.serving_epoch, wake.operation_id)?;
+                driver.with_public_serving_authority(public)
+            } else {
+                driver
+            };
+            Ok(Arc::new(driver))
         }).await;
         match opened {
             Ok(driver) => Ok(ApplicationResidence {
                 driver, activation_revision: selected.binding.revision, serving_epoch: selected.serving_epoch,
+                starting: selected.starting.is_some(),
                 io, placement: HoldingPlacement::new(placement), registration: None,
             }),
             Err(error) => { io.close_and_wait().await; Err(error) }
@@ -277,8 +290,8 @@ impl CellApplication {
         let journal = self.journal.clone();
         Ok(MultiDatabase::new(
             MultiOptions {
-                database: incarnation, stream, node: local_address(), lease_micros: APPLICATION_WRITER_LEASE_MICROS,
-                drift_micros: WRITER_DRIFT_MICROS,
+                database: incarnation, stream, node: local_address(), lease_micros: HOSTED_WRITER_LEASE_MICROS,
+                drift_micros: HOSTED_WRITER_DRIFT_MICROS,
             },
             journal, store, self.kms.clone(), Arc::new(|| SystemClock.now()),
         )?.with_history_journal(self.journal.clone())
@@ -312,6 +325,14 @@ fn application_keys(settings: &NodeConfiguration) -> Result<Arc<FileKms>> {
 }
 
 impl ApplicationResidence {
+    pub(crate) async fn tick(&self, assignment: &DirectoryAssignment) -> Result<rtdb_db::Role> {
+        if self.starting {
+            self.driver.tick_starting_writer(assignment).await
+        } else {
+            self.driver.tick(assignment).await
+        }
+    }
+
     pub(crate) fn incarnation(&self) -> Uuid {
         Uuid::from_bytes(rtdb_node::serving::ServingDriver::incarnation(self.driver.as_ref()))
     }

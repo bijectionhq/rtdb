@@ -23,6 +23,14 @@ pub struct SignedApplicationCut {
     pub root: Hash,
 }
 
+/// An application prefix closed by an administrative seal, with no writer
+/// lease installed at the sealing epoch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HandoffFence {
+    pub cut: SignedApplicationCut,
+    pub epoch: Epoch,
+}
+
 impl SignedApplicationCut {
     pub fn verify(cut: &AuthenticatedCut, application: ApplicationStream<'_>) -> Result<Self> {
         cut.verify(application.anchor).map_err(|_| invalid("The application cut did not verify"))?;

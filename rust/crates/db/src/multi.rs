@@ -3,6 +3,7 @@ use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, tim
 use rtdb_crypt::{Generation, Kms, tokens::TokenAuthority};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, ObjectKind, Pin, Record};
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex, store::StoreWriterHandoff};
+use rtdb_lineage::{ApplicationStream, HandoffFence, SignedApplicationCut};
 use rtdb_storage::ranked_admission::RankedAdmissionWriter;
 use rtdb_storage::{IoClass, IoRegion};
 use rtdb_stream_journal::{Epoch, Genesis, Journal, JournalError, Lsn, StreamId};
@@ -213,6 +214,8 @@ pub struct MultiDatabase {
     candidate: Option<Lease>,
     last_allocated: Epoch,
     competing_seal: Option<Lease>,
+    handoff_fence: Option<HandoffFence>,
+    startup_only: bool,
     assigned_follower: Weak<()>,
     store_reads: store_hold::StoreReads,
     /// Set once the journal moved backwards (`rtdb/journal-regressed`). Every
@@ -256,6 +259,8 @@ impl MultiDatabase {
             candidate: None,
             last_allocated: Epoch(0),
             competing_seal: None,
+            handoff_fence: None,
+            startup_only: false,
             assigned_follower: Weak::new(),
             sql_checkpoint_memory: None,
             cold_sql: None,
@@ -338,6 +343,12 @@ impl MultiDatabase {
         self
     }
 
+    pub fn with_handoff_fence(mut self, fence: HandoffFence, startup_only: bool) -> Self {
+        self.handoff_fence = Some(fence);
+        self.startup_only = startup_only;
+        self
+    }
+
     pub fn incarnation(&self) -> [u8; 16] {
         *self.options.database.as_bytes()
     }
@@ -359,7 +370,8 @@ impl MultiDatabase {
             return Ok(Role::Follower);
         }
         let selected = assignment.preferred(self.options.database) == Some(self.options.node);
-        if let Some(role) = self.try_activate_cold_sql(selected, assignment.is_known()).await? { return Ok(role); }
+        if !self.startup_only && self.handoff_fence.is_none()
+            && let Some(role) = self.try_activate_cold_sql(selected, assignment.is_known()).await? { return Ok(role); }
         self.recover_writer().await?;
         if let Err(error) = self.refresh_projection().await {
             if selected
@@ -398,20 +410,24 @@ impl MultiDatabase {
 
     async fn promote(&mut self) -> Result<()> {
         Box::pin(async move {
-        if !self.observed_lapse() {
-            return Ok(());
-        }
-        self.confirm_clock().await?;
-        let Some(attempt) = self.writer_attempt(self.state().epoch)? else { return Ok(()); };
-        let (attempt, end) = match self.seal_attempt(attempt).await? {
-            Some(sealed) => sealed,
-            None => return Ok(()),
+        let ((attempt, end), handed_off) = if let Some(claimed) = self.claim_handoff_fence().await? {
+            (claimed, true)
+        } else {
+            if self.startup_only {
+                return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/handoff-fenced",
+                    "The certified handoff no longer owns the next writer epoch"));
+            }
+            if !self.observed_lapse() { return Ok(()); }
+            self.confirm_clock().await?;
+            let Some(attempt) = self.writer_attempt(self.state().epoch)? else { return Ok(()); };
+            let Some(sealed) = self.seal_attempt(attempt).await? else { return Ok(()); };
+            (sealed, false)
         };
         self.catch_up(end).await?;
         if self.state().projected && self.state().retained_bytes().is_none() {
             self.refresh_with_projection(false).await?;
         }
-        if !self.observed_lapse() || !self.before(attempt.until) {
+        if (!handed_off && !self.observed_lapse()) || !self.before(attempt.until) {
             return Ok(());
         }
         self.candidate = None;
@@ -441,6 +457,54 @@ impl MultiDatabase {
         }
         Ok(())
         }).await
+    }
+
+    async fn claim_handoff_fence(&mut self) -> Result<Option<(Lease, Lsn)>> {
+        let Some(fence) = self.handoff_fence else { return Ok(None); };
+        let Some(epoch) = fence.epoch.0.checked_add(1).map(Epoch) else {
+            self.handoff_fence = None;
+            return Ok(None);
+        };
+        let state = self.state();
+        if state.head != fence.cut.through || state.epoch > fence.epoch ||
+            state.lease.is_some_and(|(writer, _)| writer >= fence.epoch) ||
+            self.last_allocated >= epoch || fence.cut.stream != self.stream.id
+        {
+            self.handoff_fence = None;
+            return Ok(None);
+        }
+        let history = self.stream.history.as_ref().ok_or_else(no_writer)?;
+        let proof = history.cut(self.stream.id, fence.cut.through).await.map_err(journal_error)?;
+        let cut = SignedApplicationCut::verify(&proof, ApplicationStream {
+            stream: self.stream.id, anchor: history.anchor(),
+        })?;
+        if cut != fence.cut { return Err(journal_error(JournalError::Corrupted)); }
+        let verified_epoch = history.verified_writer_epoch(self.stream.id).await.map_err(journal_error)?;
+        let retry = self.candidate.filter(|candidate| candidate.epoch == epoch && self.before(candidate.until));
+        if verified_epoch != fence.epoch && !(verified_epoch == epoch && retry.is_some()) {
+            self.handoff_fence = None;
+            self.candidate = None;
+            if verified_epoch > fence.epoch { self.note_competing_seal(verified_epoch); }
+            return Ok(None);
+        }
+        self.confirm_clock().await?;
+        let attempt = retry.unwrap_or_else(|| Lease { epoch, until: self.lease_end() });
+        self.candidate = Some(attempt);
+        // The quorum has already certified the lower fence. Proposing only its
+        // immediate successor refuses every higher promise and every other
+        // proposer's claim at the same epoch.
+        let claimed = self.seal_attempt(attempt).await?;
+        self.handoff_fence = None;
+        if claimed.is_some_and(|(_, head)| head != cut.through) {
+            self.candidate = None;
+            self.note_competing_seal(epoch);
+            return Err(journal_error(JournalError::Corrupted));
+        }
+        if claimed.is_some() {
+            tracing::info!(stream = ?self.stream.id, fence_epoch = fence.epoch.0, writer_epoch = epoch.0,
+                "Writer claimed a certified handoff fence");
+        }
+        Ok(claimed)
     }
 
     fn open_writer(&mut self, lease: Lease) -> Result<()> {

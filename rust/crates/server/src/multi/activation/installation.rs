@@ -51,6 +51,7 @@ pub struct HostedActiveBinding {
     pub recovery_operation: Option<Uuid>,
     pub serving_epoch: u64,
     pub serving_operation: Option<Uuid>,
+    pub ready_writer_epoch: Option<rtdb_stream_journal::Epoch>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -229,6 +230,7 @@ impl ActivationAuthority {
             install_attempt,
             serving_epoch: state.serving_epoch(),
             serving_operation: state.serving_operation(),
+            ready_writer_epoch: state.placement.and_then(super::placement::Placement::first_writer_epoch),
             recovery_operation: state.publication.map(|publication| publication.operation),
         }))
     }

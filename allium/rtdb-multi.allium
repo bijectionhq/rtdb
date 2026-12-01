@@ -71,6 +71,10 @@ contract HostedMulti {
         -- An unplaced Multi process cannot acquire a serving grant for a hosted reservation.
         -- The source authenticates each residence release against the exact park order, and a lost reply preserves the durable release.
         -- A completed source cohort authorizes the early seal. An outstanding or unknown cohort uses the full grant expiry window.
+        -- The certified seal authorizes one startup claim at its immediate successor epoch.
+        -- Startup permission is scoped to the exact wake and never admits client work.
+        -- A wake becomes serving only after its writer lease and local attachment verify.
+        -- Replacing an authorized wake first withdraws its startup permission and advances the application fence.
         -- The parked state carries the certified exact committed cut and has no serving cell.
         -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
         -- A planned regional move reserves the destination and verifies its replay base while source grants remain open.

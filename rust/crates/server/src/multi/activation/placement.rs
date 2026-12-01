@@ -70,21 +70,38 @@ impl SourceGrantDrain {
 pub(super) enum Placement {
     Draining { park: HostedParkOrder, seal_epoch: Option<Epoch>, selected_wake: Option<HostedWakeOrder> },
     Parked { park: HostedParkOrder, cut: SignedApplicationCut, selected_wake: Option<HostedWakeOrder> },
-    Assigned { wake: HostedWakeOrder, cut: SignedApplicationCut },
+    Starting { wake: HostedWakeOrder, cut: SignedApplicationCut },
+    Refencing {
+        wake: HostedWakeOrder, cut: SignedApplicationCut, fence_epoch: Option<Epoch>,
+        wait_for_writer: bool,
+    },
+    Assigned {
+        wake: HostedWakeOrder,
+        cut: SignedApplicationCut,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        first_writer_epoch: Option<Epoch>,
+    },
 }
 
 impl Placement {
+    pub(super) fn first_writer_epoch(self) -> Option<Epoch> {
+        match self {
+            Self::Assigned { first_writer_epoch, .. } => first_writer_epoch,
+            _ => None,
+        }
+    }
+
     fn park(self) -> HostedParkOrder {
         match self {
             Self::Draining { park, .. } | Self::Parked { park, .. } => park,
-            Self::Assigned { wake, .. } => wake.park,
+            Self::Starting { wake, .. } | Self::Refencing { wake, .. } | Self::Assigned { wake, .. } => wake.park,
         }
     }
 
     pub(super) fn cut(self) -> Option<SignedApplicationCut> {
         match self {
             Self::Draining { .. } => None,
-            Self::Parked { cut, .. } | Self::Assigned { cut, .. } => Some(cut),
+            Self::Parked { cut, .. } | Self::Starting { cut, .. } | Self::Refencing { cut, .. } | Self::Assigned { cut, .. } => Some(cut),
         }
     }
 
@@ -95,7 +112,7 @@ impl Placement {
     fn selected_wake(self) -> Option<HostedWakeOrder> {
         match self {
             Self::Draining { selected_wake, .. } | Self::Parked { selected_wake, .. } => selected_wake,
-            Self::Assigned { wake, .. } => Some(wake),
+            Self::Starting { wake, .. } | Self::Refencing { wake, .. } | Self::Assigned { wake, .. } => Some(wake),
         }
     }
 }
@@ -111,7 +128,7 @@ impl State {
     pub(super) fn serving_cell(&self) -> Option<Uuid> {
         match self.placement {
             Some(Placement::Assigned { wake, .. }) => Some(wake.cell),
-            Some(Placement::Draining { .. } | Placement::Parked { .. }) => None,
+            Some(Placement::Draining { .. } | Placement::Parked { .. } | Placement::Starting { .. } | Placement::Refencing { .. }) => None,
             None => self.destination_cell(),
         }
     }
@@ -120,6 +137,13 @@ impl State {
         match self.placement {
             Some(Placement::Assigned { wake, .. }) => wake.park.serving_epoch + 1,
             _ => 0,
+        }
+    }
+
+    pub(super) fn starting_wake(&self) -> Option<HostedWakeOrder> {
+        match self.placement {
+            Some(Placement::Starting { wake, .. }) => Some(wake),
+            _ => None,
         }
     }
 
@@ -141,6 +165,11 @@ impl State {
     }
 
     pub(super) fn valid_placement(&self) -> bool {
+        if self.regional_seal_epoch.is_some_and(|epoch| {
+            epoch == Epoch(0) || self.placement.and_then(Placement::cut).is_none()
+        }) {
+            return false;
+        }
         if self.source_grant_drain.as_ref().is_some_and(|drain| !drain.valid()
             || self.placement.is_none_or(|placement| placement.park() != drain.park))
         {
@@ -166,8 +195,15 @@ impl State {
         placement.cut().is_none_or(|cut| cut.valid() && cut.journal == floor.journal && cut.stream == floor.stream
             && (cut.through != floor.through || cut.root == floor.root))
             && match placement {
-                Placement::Assigned { .. } => true,
+                Placement::Assigned { first_writer_epoch, .. } => first_writer_epoch.is_none_or(|writer| {
+                    self.regional_seal_epoch.and_then(|seal| seal.0.checked_add(1)) == Some(writer.0)
+                }),
                 Placement::Parked { cut, .. } => cut.through >= floor.through,
+                Placement::Starting { cut, .. } => self.regional_seal_epoch.is_some() && cut.through >= floor.through,
+                Placement::Refencing { cut, fence_epoch, .. } => cut.through >= floor.through &&
+                    self.regional_seal_epoch.is_some_and(|prior| fence_epoch.is_none_or(|epoch| {
+                        prior.0.checked_add(1).is_some_and(|claim| epoch.0 > claim)
+                    })),
                 Placement::Draining { seal_epoch, .. } => seal_epoch.is_none_or(|epoch| epoch != Epoch(0)),
             }
     }
@@ -224,14 +260,21 @@ impl ActivationAuthority {
         let (head, record) = self.read_record(name).await?;
         let Some((state, bytes)) = record else { return Ok(None); };
         state.hosted_reservation(installation, org)?;
-        let park = match state.placement {
+        let mut park = match state.placement {
             Some(Placement::Draining { park, selected_wake, .. }) => HostedParkState { order: park, closing: true, through: None, selected_wake },
             Some(Placement::Parked { park, cut, selected_wake }) => HostedParkState { order: park, closing: true, through: Some(cut.through), selected_wake },
+            Some(Placement::Starting { wake, cut } | Placement::Refencing { wake, cut, .. }) =>
+                HostedParkState { order: wake.park, closing: true, through: Some(cut.through), selected_wake: Some(wake) },
             _ => {
                 let Some(wake) = state.prepared_wake else { return Ok(None); };
                 HostedParkState { order: wake.park, closing: false, through: None, selected_wake: Some(wake) }
             }
         };
+        if park.through.is_some() {
+            let (order, cut) = self.recorded_hosted_park(name, park.order.operation_id, head).await?.ok_or_else(corrupt)?;
+            if order != park.order { return Err(corrupt()); }
+            park.through = Some(cut.through);
+        }
         self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
         Ok(Some(park))
     }
@@ -358,6 +401,7 @@ impl ActivationAuthority {
             if next.floor.is_none() { next.floor = Some(floor.clone()); }
             next.prepared_wake = None;
             next.source_grant_drain = None;
+            next.regional_seal_epoch = None;
             next.placement = Some(Placement::Draining { park: order, seal_epoch: None, selected_wake });
             Ok(Some(next))
         }, |_| Ok(None)).await?;
@@ -424,6 +468,7 @@ impl ActivationAuthority {
                 }
                 let mut next = state.clone();
                 next.placement = Some(Placement::Parked { park: order, cut, selected_wake });
+                next.regional_seal_epoch = Some(seal_epoch);
                 Ok(Some(next))
             }).await?;
             let cut = completed.placement.and_then(Placement::cut).ok_or_else(corrupt)?;
@@ -470,8 +515,15 @@ impl ActivationAuthority {
         &self, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, journal: &StreamJournal, media: HostedDurability,
     ) -> Result<(HostedReservation, SignedApplicationCut)> {
         self.require_wake_cell(order)?;
-        let (head, state) = self.read(name).await?;
-        let state = state.ok_or_else(unavailable)?;
+        let (mut head, state) = self.read(name).await?;
+        let mut state = state.ok_or_else(unavailable)?;
+        if matches!(state.placement, Some(Placement::Refencing { wake, .. }) if wake == order) {
+            self.require_placement_media(&state, installation, org, journal, media)?;
+            self.finish_wake_refence(name, order, journal).await?;
+            let (after, updated) = self.read(name).await?;
+            head = after;
+            state = updated.ok_or_else(unavailable)?;
+        }
         let reservation = self.require_placement_media(&state, installation, org, journal, media)?;
         if self.indexed_predecessor_retirement(name, order.cell, head).await?.is_some() {
             return Err(conflict());
@@ -481,6 +533,7 @@ impl ActivationAuthority {
         Ok((reservation, cut))
     }
 
+    #[cfg(test)]
     pub async fn wake_hosted(
         &self, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, journal: &StreamJournal, media: HostedDurability,
     ) -> Result<u64> {
@@ -491,12 +544,85 @@ impl ActivationAuthority {
             if retirement.is_some() { return Err(conflict()); }
             self.require_placement_media(state, installation, org, journal, media)?;
             if wake_cut(state, order)? != expected_cut { return Err(conflict()); }
-            let assigned = Placement::Assigned { wake: order, cut: expected_cut };
-            if state.placement == Some(assigned) { return Ok(None); }
+            let assigned = Placement::Assigned { wake: order, cut: expected_cut, first_writer_epoch: None };
+            if matches!(state.placement, Some(Placement::Assigned { wake, .. }) if wake == order) { return Ok(None); }
             let mut next = state.clone();
             next.placement = Some(assigned);
             Ok(Some(next))
         }, |_| Ok(None)).await?;
+        Ok(next.serving_epoch())
+    }
+
+    pub async fn start_hosted_wake(
+        &self, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder,
+        journal: &StreamJournal, media: HostedDurability,
+    ) -> Result<bool> {
+        let (_, expected_cut) = self.hosted_wake_source(name, installation, org, order, journal, media).await?;
+        let read = TransitionRead::Predecessor { cell: order.cell, publication: None };
+        let state = self.change_with_preparation(name, read, |state, retirement| {
+            let state = state.ok_or_else(unavailable)?;
+            if retirement.is_some() { return Err(conflict()); }
+            self.require_placement_media(state, installation, org, journal, media)?;
+            if wake_cut(state, order)? != expected_cut { return Err(conflict()); }
+            if matches!(state.placement, Some(Placement::Starting { wake, .. } | Placement::Assigned { wake, .. }) if wake == order) {
+                return Ok(None);
+            }
+            if state.regional_seal_epoch.is_none() { return Err(conflict()); }
+            let mut next = state.clone();
+            next.placement = Some(Placement::Starting { wake: order, cut: expected_cut });
+            Ok(Some(next))
+        }, |_| Ok(None)).await?;
+        Ok(state.starting_wake() == Some(order))
+    }
+
+    pub async fn host_writer_starting(&self, name: &str, order: HostedWakeOrder) -> Result<bool> {
+        self.require_wake_cell(order)?;
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        if state.starting_wake() != Some(order) { return Ok(false); }
+        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+        Ok(true)
+    }
+
+    pub async fn complete_hosted_wake(
+        &self, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder,
+        journal: &StreamJournal, media: HostedDurability, writer_epoch: Epoch,
+    ) -> Result<u64> {
+        self.require_wake_cell(order)?;
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        self.require_placement_media(&state, installation, org, journal, media)?;
+        if matches!(state.placement, Some(Placement::Assigned { wake, .. }) if wake == order) {
+            return Ok(state.serving_epoch());
+        }
+        let cut = wake_cut(&state, order)?;
+        let expected = state.regional_seal_epoch.and_then(|epoch| epoch.0.checked_add(1)).map(Epoch);
+        if state.starting_wake() != Some(order) || expected != Some(writer_epoch)
+            || journal.verified_writer_epoch(cut.stream).await.map_err(journal_error)? != writer_epoch
+        {
+            return Err(conflict());
+        }
+        let head = journal.head(cut.stream).await.map_err(journal_error)?;
+        if head <= cut.through { return Err(conflict()); }
+        let leaf = journal.inclusion(cut.stream, head, head).await.map_err(journal_error)?;
+        let leaf = leaf.verify(journal.anchor()).map_err(|_| corrupt())?;
+        if leaf.stream != cut.stream || leaf.at != head || leaf.writer_epoch != writer_epoch {
+            return Err(conflict());
+        }
+        let next = self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            self.require_placement_media(state, installation, org, journal, media)?;
+            let assigned = Placement::Assigned { wake: order, cut, first_writer_epoch: Some(writer_epoch) };
+            if state.placement == Some(assigned) { return Ok(None); }
+            if state.placement != Some(Placement::Starting { wake: order, cut })
+                || state.regional_seal_epoch.and_then(|epoch| epoch.0.checked_add(1)) != Some(writer_epoch.0)
+            {
+                return Err(conflict());
+            }
+            let mut next = state.clone();
+            next.placement = Some(assigned);
+            Ok(Some(next))
+        }).await?;
         Ok(next.serving_epoch())
     }
 
@@ -513,7 +639,7 @@ impl ActivationAuthority {
             return Err(conflict());
         }
         let read = TransitionRead::Predecessor { cell: next.cell, publication: None };
-        self.change_with_preparation(name, read, |state, retirement| {
+        let state = self.change_with_preparation(name, read, |state, retirement| {
             let state = state.ok_or_else(unavailable)?;
             self.require_placement_media(state, installation, org, journal, media)?;
             if retirement.is_some() { return Err(conflict()); }
@@ -529,6 +655,17 @@ impl ActivationAuthority {
                 Some(Placement::Parked { park, selected_wake: Some(selected), .. })
                     if park == next.park && selected == next => Ok(None),
                 Some(Placement::Assigned { wake, .. }) if wake == next => Ok(None),
+                Some(Placement::Starting { wake, .. } | Placement::Refencing { wake, .. }) if wake == next => Ok(None),
+                Some(Placement::Starting { wake, cut }) if wake == previous => {
+                    let mut state = state.clone();
+                    state.placement = Some(Placement::Refencing { wake: next, cut, fence_epoch: None, wait_for_writer: false });
+                    Ok(Some(state))
+                }
+                Some(Placement::Refencing { wake, cut, fence_epoch, wait_for_writer }) if wake == previous => {
+                    let mut state = state.clone();
+                    state.placement = Some(Placement::Refencing { wake: next, cut, fence_epoch, wait_for_writer });
+                    Ok(Some(state))
+                }
                 Some(Placement::Parked { park, cut, selected_wake: Some(selected) })
                     if park == next.park && selected == previous => {
                     let mut state = state.clone();
@@ -538,7 +675,92 @@ impl ActivationAuthority {
                 _ => Err(conflict()),
             }
         }, |_| Ok(None)).await?;
+        if matches!(state.placement, Some(Placement::Refencing { .. })) {
+            self.finish_wake_refence(name, next, journal).await?;
+        }
         Ok(())
+    }
+
+    pub async fn retry_starting_wake(
+        &self, name: &str, installation: Uuid, org: &str, wake: HostedWakeOrder,
+        journal: &StreamJournal, media: HostedDurability,
+    ) -> Result<()> {
+        self.require_wake_cell(wake)?;
+        self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            self.require_placement_media(state, installation, org, journal, media)?;
+            match state.placement {
+                Some(Placement::Starting { wake: current, cut }) if current == wake => {
+                    let mut next = state.clone();
+                    next.placement = Some(Placement::Refencing { wake, cut, fence_epoch: None, wait_for_writer: true });
+                    Ok(Some(next))
+                }
+                Some(Placement::Refencing { wake: current, .. }) if current == wake => Ok(None),
+                _ => Err(conflict()),
+            }
+        }).await?;
+        self.finish_wake_refence(name, wake, journal).await
+    }
+
+    async fn finish_wake_refence(&self, name: &str, wake: HostedWakeOrder, journal: &StreamJournal) -> Result<()> {
+        const WRITER_WINDOW: Duration = Duration::from_micros(
+            super::HOSTED_WRITER_LEASE_MICROS as u64 + super::HOSTED_WRITER_DRIFT_MICROS as u64,
+        );
+        for _ in 0..super::ATTEMPTS {
+            let (_, state) = self.read(name).await?;
+            let state = state.ok_or_else(unavailable)?;
+            let Some(placement @ Placement::Refencing { wake: selected, cut, fence_epoch, wait_for_writer }) = state.placement else {
+                return wake_cut(&state, wake).map(drop);
+            };
+            if selected != wake { return Err(conflict()); }
+            let Some(epoch) = fence_epoch else {
+                let previous_claim = state.regional_seal_epoch.and_then(|epoch| epoch.0.checked_add(1)).ok_or_else(corrupt)?;
+                let observed = journal.verified_writer_epoch(cut.stream).await.map_err(journal_error)?.0;
+                if wait_for_writer || observed > previous_claim {
+                    let head = journal.head(cut.stream).await.map_err(journal_error)?;
+                    clock::wait_out(self.clock.as_ref(), WRITER_WINDOW).await?;
+                    if journal.verified_writer_epoch(cut.stream).await.map_err(journal_error)?.0 != observed ||
+                        journal.head(cut.stream).await.map_err(journal_error)? != head {
+                        return Err(unavailable());
+                    }
+                }
+                let epoch = Epoch(previous_claim.max(observed).checked_add(1).ok_or_else(conflict)?);
+                self.change(name, |state| {
+                    let state = state.ok_or_else(unavailable)?;
+                    if state.placement != Some(placement) { return Ok(None); }
+                    let mut next = state.clone();
+                    next.placement = Some(Placement::Refencing { wake, cut, fence_epoch: Some(epoch), wait_for_writer });
+                    Ok(Some(next))
+                }).await?;
+                continue;
+            };
+            let head = match journal.seal(cut.stream, epoch).await {
+                Ok(head) => head,
+                Err(JournalError::Fenced { current }) if current >= epoch => {
+                    self.change(name, |state| {
+                        let state = state.ok_or_else(unavailable)?;
+                        if state.placement != Some(placement) { return Ok(None); }
+                        let mut next = state.clone();
+                        next.placement = Some(Placement::Refencing { wake, cut, fence_epoch: None, wait_for_writer: true });
+                        Ok(Some(next))
+                    }).await?;
+                    continue;
+                }
+                Err(error) => return Err(journal_error(error)),
+            };
+            if head < cut.through { return Err(conflict()); }
+            let proof = journal.cut(cut.stream, head).await.map_err(journal_error)?;
+            let cut = SignedApplicationCut::verify(&proof, ApplicationStream { stream: cut.stream, anchor: journal.anchor() })?;
+            self.change(name, |state| {
+                let state = state.ok_or_else(unavailable)?;
+                if state.placement != Some(placement) { return Ok(None); }
+                let mut next = state.clone();
+                next.regional_seal_epoch = Some(epoch);
+                next.placement = Some(Placement::Parked { park: wake.park, cut, selected_wake: Some(wake) });
+                Ok(Some(next))
+            }).await?;
+        }
+        Err(unavailable())
     }
 
     pub async fn hosted_wake_excluded(
@@ -553,7 +775,7 @@ impl ActivationAuthority {
             Some(Placement::Parked { park, selected_wake: Some(selected), .. }) => {
                 park == order.park && selected.attempt > order.attempt
             }
-            Some(Placement::Assigned { wake, .. }) => {
+            Some(Placement::Starting { wake, .. } | Placement::Assigned { wake, .. }) => {
                 (wake.park == order.park && wake != order)
                     || (wake.park.binding == order.park.binding && state.serving_epoch() > order.park.next_epoch()?)
             }
@@ -574,7 +796,7 @@ fn wake_cut(state: &State, order: HostedWakeOrder) -> Result<SignedApplicationCu
     match state.placement {
         Some(Placement::Parked { park, cut, selected_wake })
             if park == order.park && selected_wake.map_or(order.attempt == NonZeroU64::MIN, |selected| selected == order) => Ok(cut),
-        Some(Placement::Assigned { wake, cut }) if wake == order && !state.grants_closed => Ok(cut),
+        Some(Placement::Starting { wake, cut } | Placement::Assigned { wake, cut, .. }) if wake == order && !state.grants_closed => Ok(cut),
         _ => Err(conflict()),
     }
 }

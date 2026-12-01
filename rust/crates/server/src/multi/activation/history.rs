@@ -54,8 +54,11 @@ pub(super) async fn index_change(
     let (key, replace) = if let Some(record) = next.predecessor_retirement {
         (identity_key(CELL_RETIREMENT, record.source), true)
     } else if let Some(placement::Placement::Parked { park, .. }) = next.placement
-        && !previous.is_some_and(|state| matches!(state.placement,
-            Some(placement::Placement::Parked { park: prior, .. }) if prior == park))
+        && !previous.is_some_and(|state| match state.placement {
+            Some(placement::Placement::Parked { park: prior, .. }) => prior == park,
+            Some(placement::Placement::Refencing { wake, .. }) => wake.park == park,
+            _ => false,
+        })
     {
         (identity_key(REGIONAL_PARK, park.operation_id), false)
     } else if let Some(cell) = next.serving_cell()

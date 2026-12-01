@@ -56,6 +56,8 @@ use shards::{ActivationProfile, ConnectedShard, Shard};
 #[cfg(any(unix, feature = "backup-object-holds"))]
 const BROKER_FRAME_BYTES: usize = 16 * 1024;
 const RENEW_AHEAD: Duration = Duration::from_secs(1);
+pub const HOSTED_WRITER_LEASE_MICROS: i64 = 3_000_000;
+pub const HOSTED_WRITER_DRIFT_MICROS: i64 = 250_000;
 const ATTEMPTS: usize = 8;
 /// How much longer each retry of a contested change waits, so two operators
 /// that keep sealing over one another stop duelling.
@@ -107,6 +109,8 @@ pub struct ServingApplication {
     pub minimum_head: Lsn,
     pub custody_cell: Option<Uuid>,
     pub serving_epoch: u64,
+    pub handoff_fence: Option<rtdb_lineage::HandoffFence>,
+    pub starting: Option<HostedWakeOrder>,
     durability: Option<HostedDurability>,
 }
 
@@ -181,6 +185,7 @@ struct State {
     placement: Option<placement::Placement>,
     prepared_wake: Option<HostedWakeOrder>,
     source_grant_drain: Option<placement::SourceGrantDrain>,
+    regional_seal_epoch: Option<Epoch>,
     retirement: Option<retirement::Retirement>,
     predecessor_retirement: Option<PredecessorRetirementRecord>,
     retired_incarnations: index::Index,
@@ -209,6 +214,8 @@ struct StateRecord {
     prepared_wake: Option<HostedWakeOrder>,
     #[serde(skip_serializing_if = "Option::is_none")]
     source_grant_drain: Option<placement::SourceGrantDrain>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    regional_seal_epoch: Option<Epoch>,
     #[serde(skip_serializing_if = "Option::is_none")]
     retirement_epoch: Option<NonZeroU64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -259,6 +266,7 @@ impl TryFrom<StateRecord> for State {
             placement: record.placement,
             prepared_wake: record.prepared_wake,
             source_grant_drain: record.source_grant_drain,
+            regional_seal_epoch: record.regional_seal_epoch,
             retirement,
             predecessor_retirement: record.predecessor_retirement,
             retired_incarnations: record.retired_incarnations,
@@ -284,6 +292,7 @@ impl From<State> for StateRecord {
             placement: state.placement,
             prepared_wake: state.prepared_wake,
             source_grant_drain: state.source_grant_drain,
+            regional_seal_epoch: state.regional_seal_epoch,
             retirement_epoch: state.retirement.map(|retirement| retirement.epoch),
             retirement_cut: state.retirement.and_then(|retirement| retirement.cut),
             retirement_plan: state.retirement.and_then(|retirement| retirement.plan),
@@ -313,6 +322,7 @@ impl State {
             placement: None,
             prepared_wake: None,
             source_grant_drain: None,
+            regional_seal_epoch: None,
             retirement: None,
             predecessor_retirement: None,
             retired_incarnations: index::Index::default(),
@@ -368,6 +378,9 @@ impl State {
             binding: self.binding, stream, minimum_head, durability,
             custody_cell: self.destination_cell(),
             serving_epoch: self.serving_epoch(),
+            handoff_fence: self.regional_seal_epoch.zip(self.placement.and_then(placement::Placement::cut))
+                .map(|(epoch, cut)| rtdb_lineage::HandoffFence { cut, epoch }),
+            starting: None,
         }))
     }
 
@@ -583,16 +596,27 @@ impl ActivationAuthority {
     pub async fn serving_application(
         &self, name: &str, application: &JournalTrustAnchor,
     ) -> Result<Option<ServingApplication>> {
-        let (_, state) = self.read(name).await?;
-        let state = state.ok_or_else(unavailable)?;
-        if state.status().grants_closed || state.serving_cell() != self.serving_cell {
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        let starting = state.starting_wake().filter(|wake| Some(wake.cell) == self.serving_cell);
+        if starting.is_none() && (state.status().grants_closed || state.serving_cell() != self.serving_cell) {
             return Ok(None);
         }
 
         if !self.control_anchor(name).ok_or_else(unavailable)?.independent_of(application) {
             return Err(conflict());
         }
-        state.selected_application(application)
+        let selected = state.selected_application(application)?.map(|mut selected| {
+            if let Some(wake) = starting {
+                selected.starting = Some(wake);
+                selected.serving_epoch = wake.park.serving_epoch + 1;
+            }
+            selected
+        });
+        if selected.is_some_and(|application| application.handoff_fence.is_some()) {
+            self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+        }
+        Ok(selected)
     }
 
     fn require_cell_binding(&self, state: &State, expected: Binding) -> Result<()> {
@@ -640,6 +664,7 @@ impl ActivationAuthority {
         next.grants_closed = false;
         next.placement = None;
         next.source_grant_drain = None;
+        next.regional_seal_epoch = None;
         next.publication = Some(publication.clone());
         next.recovery = None;
         next.recovery_target = None;
@@ -663,13 +688,25 @@ impl ActivationAuthority {
     pub fn serving_authority_at(
         self: &Arc<Self>, name: &str, binding: Binding, serving_epoch: u64,
     ) -> Result<Arc<dyn ServingAuthority>> {
-        self.bound_serving_authority(name, binding, self.serving_cell, serving_epoch, false)
+        self.bound_serving_authority(name, binding, self.serving_cell, serving_epoch, GrantMode::Serving)
+    }
+
+    pub fn writer_startup_authority(
+        self: &Arc<Self>, name: &str, binding: Binding, serving_epoch: u64, wake: Uuid,
+    ) -> Result<Arc<dyn ServingAuthority>> {
+        self.bound_serving_authority(name, binding, self.serving_cell, serving_epoch, GrantMode::WriterStartup(wake))
+    }
+
+    pub fn wake_serving_authority(
+        self: &Arc<Self>, name: &str, binding: Binding, serving_epoch: u64, wake: Uuid,
+    ) -> Result<Arc<dyn ServingAuthority>> {
+        self.bound_serving_authority(name, binding, self.serving_cell, serving_epoch, GrantMode::Wake(wake))
     }
 
     pub(super) fn unplaced_serving_authority(
         self: &Arc<Self>, name: &str, binding: Binding,
     ) -> Result<Arc<dyn ServingAuthority>> {
-        self.bound_serving_authority(name, binding, self.serving_cell, 0, true)
+        self.bound_serving_authority(name, binding, self.serving_cell, 0, GrantMode::Unplaced)
     }
 
     pub(super) fn serving_authority_for_cell(
@@ -678,11 +715,11 @@ impl ActivationAuthority {
         binding: Binding,
         cell: Option<Uuid>,
     ) -> Result<Arc<dyn ServingAuthority>> {
-        self.bound_serving_authority(name, binding, cell, 0, false)
+        self.bound_serving_authority(name, binding, cell, 0, GrantMode::Serving)
     }
 
     fn bound_serving_authority(
-        self: &Arc<Self>, name: &str, binding: Binding, cell: Option<Uuid>, serving_epoch: u64, unplaced: bool,
+        self: &Arc<Self>, name: &str, binding: Binding, cell: Option<Uuid>, serving_epoch: u64, mode: GrantMode,
     ) -> Result<Arc<dyn ServingAuthority>> {
         validate_deployment_name(name)?;
         Ok(Arc::new(ServingBinding(Arc::new(BoundAuthority {
@@ -691,7 +728,7 @@ impl ActivationAuthority {
             binding,
             cell,
             serving_epoch,
-            unplaced,
+            mode,
             grant: RwLock::new(None),
             renewal: Arc::new(Mutex::new(None)),
         }))))
@@ -889,13 +926,16 @@ impl ConnectedShard {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GrantMode { Serving, Unplaced, WriterStartup(Uuid), Wake(Uuid) }
+
 struct BoundAuthority {
     authority: Arc<ActivationAuthority>,
     name: String,
     binding: Binding,
     cell: Option<Uuid>,
     serving_epoch: u64,
-    unplaced: bool,
+    mode: GrantMode,
     grant: RwLock<Option<ServingPermit>>,
     renewal: Arc<Mutex<Option<VerifiedGrantState>>>,
 }
@@ -906,6 +946,8 @@ struct VerifiedGrantState {
     head: Lsn,
     status: ActivationStatus,
     hosted_reservation: bool,
+    starting: Option<HostedWakeOrder>,
+    serving_operation: Option<Uuid>,
 }
 
 impl BoundAuthority {
@@ -955,6 +997,8 @@ impl BoundAuthority {
             head,
             status: state.status(),
             hosted_reservation: state.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()),
+            starting: state.starting_wake(),
+            serving_operation: state.serving_operation(),
         };
         *verified = Some(current);
         Ok(current)
@@ -963,13 +1007,17 @@ impl BoundAuthority {
     async fn renew(&self, verified: &mut Option<VerifiedGrantState>) -> Result<ServingPermit> {
         let clock = &self.authority.clock;
         let requested_at = clock().ok_or_else(clock::unavailable)?;
-        let VerifiedGrantState { status, hosted_reservation, .. } = self.grant_state(verified).await?;
-        if status.grants_closed
-            || status.binding != self.binding
-            || status.serving_cell != self.cell
-            || status.serving_epoch != self.serving_epoch
-            || self.unplaced && hosted_reservation
-        {
+        let VerifiedGrantState { status, hosted_reservation, starting, serving_operation, .. } = self.grant_state(verified).await?;
+        let serving = !status.grants_closed && status.serving_cell == self.cell && status.serving_epoch == self.serving_epoch &&
+            match self.mode {
+                GrantMode::WriterStartup(wake) | GrantMode::Wake(wake) => serving_operation == Some(wake),
+                GrantMode::Serving | GrantMode::Unplaced => true,
+            };
+        let preparing = starting.is_some_and(|wake| {
+            self.mode == GrantMode::WriterStartup(wake.operation_id) && Some(wake.cell) == self.cell
+                && wake.park.serving_epoch.checked_add(1) == Some(self.serving_epoch)
+        });
+        if status.binding != self.binding || (!serving && !preparing) || self.mode == GrantMode::Unplaced && hosted_reservation {
             return Err(not_active());
         }
         let permit = ServingPermit::bounded(requested_at, HOLDER_WINDOW, clock.clone())?;

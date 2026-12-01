@@ -19,6 +19,89 @@ use super::{
 const NAME: &str = "xtdb";
 
 #[tokio::test]
+async fn a_regional_wake_publishes_only_its_committed_writer_and_refences_a_replaced_claim() {
+    use rtdb_stream_journal::testing::{Cluster, Options};
+
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let source_cell = Uuid::new_v4();
+    let destination_cell = Uuid::new_v4();
+    let replacement_cell = Uuid::new_v4();
+    let mut source = testing::fast(control.authority(identity).await);
+    let mut destination = testing::fast(control.authority_as(PEER, identity).await);
+    let mut replacement = testing::fast(control.authority_as(PEER, identity).await);
+    Arc::get_mut(&mut source).unwrap().serving_cell = Some(source_cell);
+    Arc::get_mut(&mut destination).unwrap().serving_cell = Some(destination_cell);
+    Arc::get_mut(&mut replacement).unwrap().serving_cell = Some(replacement_cell);
+    let cluster = Cluster::in_memory(Options::new([OPERATOR, PEER])).await.unwrap();
+    let journal = StreamJournal::for_cluster(&cluster, OPERATOR).unwrap();
+    let competitor = StreamJournal::for_cluster(&cluster, PEER).unwrap();
+    let media = HostedDurability::fixture(journal.anchor());
+    let installation = Uuid::new_v4();
+    let reservation = HostedReservation { installation, org: "acme".into(), attempt: NonZeroU64::MIN };
+    let HostedPreparation::NeedsCommissioning(genesis) = source
+        .prepare_reserved_hosted_application(NAME, &journal, media, reservation).await.unwrap()
+    else { panic!("expected commissioning"); };
+    let stream = journal.create(genesis).await.unwrap();
+    let binding = Binding { incarnation: Uuid::from_u128(stream.0), revision: 1 };
+    journal.seal(stream, Epoch(1)).await.unwrap();
+    journal.append(stream, Epoch(1), Lsn(1), vec![Bytes::from_static(b"acknowledged")]).await.unwrap();
+    source.commission_bound_application(NAME, binding, &journal).await.unwrap();
+
+    let park = HostedParkOrder { operation_id: Uuid::new_v4(), binding, cell: source_cell, serving_epoch: 0 };
+    let wake = HostedWakeOrder { operation_id: Uuid::new_v4(), attempt: NonZeroU64::MIN, park, cell: destination_cell };
+    destination.prepare_hosted_wake(NAME, installation, "acme", wake, &journal, media).await.unwrap();
+    let cut = destination.park_hosted_for_move(NAME, installation, "acme", wake, &journal, media).await.unwrap();
+    let fence = journal.verified_writer_epoch(stream).await.unwrap();
+    assert!(destination.start_hosted_wake(NAME, installation, "acme", wake, &journal, media).await.unwrap());
+    assert!(destination.active_hosted_binding(NAME, installation, "acme").await.unwrap().is_none());
+    let public = destination.wake_serving_authority(NAME, binding, 1, wake.operation_id).unwrap();
+    assert!(public.acquire().await.is_err());
+    let writer_epoch = Epoch(fence.0 + 1);
+    assert!(destination.complete_hosted_wake(NAME, installation, "acme", wake, &journal, media, writer_epoch).await.is_err());
+
+    let (a, b) = tokio::join!(journal.seal(stream, writer_epoch), competitor.seal(stream, writer_epoch));
+    let first = match (a, b) {
+        (Ok(at), Err(JournalError::Fenced { .. })) if at == cut.through => &journal,
+        (Err(JournalError::Fenced { .. }), Ok(at)) if at == cut.through => &competitor,
+        other => panic!("expected exactly one claimant: {other:?}"),
+    };
+    assert_eq!(first.seal(stream, writer_epoch).await.unwrap(), cut.through);
+    first.append(stream, writer_epoch, Lsn(cut.through.0 + 1), vec![Bytes::from_static(b"first lease")]).await.unwrap();
+    assert!(destination.start_hosted_wake(NAME, installation, "acme", wake, &journal, media).await.unwrap());
+    assert!(destination.active_hosted_binding(NAME, installation, "acme").await.unwrap().is_none());
+
+    let next = HostedWakeOrder { operation_id: Uuid::new_v4(), attempt: NonZeroU64::new(2).unwrap(), park, cell: replacement_cell };
+    let order = HostedWakeReplacement { previous: wake, next };
+    replacement.replace_hosted_wake(NAME, installation, "acme", order, &journal, media).await.unwrap();
+    replacement.replace_hosted_wake(NAME, installation, "acme", order, &journal, media).await.unwrap();
+    assert!(destination.complete_hosted_wake(NAME, installation, "acme", wake, &journal, media, writer_epoch).await.is_err());
+    assert!(matches!(first.seal(stream, writer_epoch).await, Err(JournalError::Fenced { .. })));
+    let replacement_fence = journal.verified_writer_epoch(stream).await.unwrap();
+    assert!(replacement_fence > writer_epoch);
+    assert_eq!(source.hosted_park_state(NAME, installation, "acme").await.unwrap().unwrap().through, Some(cut.through));
+    assert_eq!(source.park_hosted(NAME, installation, "acme", park, &journal, media).await.unwrap(), cut);
+    assert!(replacement.start_hosted_wake(NAME, installation, "acme", next, &journal, media).await.unwrap());
+    let competing_epoch = Epoch(replacement_fence.0 + 2);
+    competitor.seal(stream, competing_epoch).await.unwrap();
+    assert!(replacement.complete_hosted_wake(NAME, installation, "acme", next, &journal, media, competing_epoch).await.is_err());
+    replacement.retry_starting_wake(NAME, installation, "acme", next, &journal, media).await.unwrap();
+    let retried_fence = journal.verified_writer_epoch(stream).await.unwrap();
+    assert!(retried_fence > competing_epoch);
+    assert!(replacement.start_hosted_wake(NAME, installation, "acme", next, &journal, media).await.unwrap());
+    let successor_epoch = Epoch(retried_fence.0 + 1);
+    let end = competitor.seal(stream, successor_epoch).await.unwrap();
+    competitor.append(stream, successor_epoch, Lsn(end.0 + 1), vec![Bytes::from_static(b"replacement lease")]).await.unwrap();
+    for _ in 0..2 {
+        assert_eq!(replacement.complete_hosted_wake(NAME, installation, "acme", next, &journal, media, successor_epoch).await.unwrap(), 1);
+    }
+    let active = replacement.active_hosted_binding(NAME, installation, "acme").await.unwrap().unwrap();
+    assert_eq!((active.cell, active.binding, active.serving_operation), (replacement_cell, binding, Some(next.operation_id)));
+    let page = journal.read(stream, Lsn(1), 1, Duration::ZERO).await.unwrap();
+    assert_eq!(page.records[0].1, Bytes::from_static(b"acknowledged"));
+}
+
+#[tokio::test]
 async fn hosted_park_and_wake_fence_each_serving_epoch_of_the_same_stream() {
     use rtdb_stream_journal::testing::{Cluster, Options};
 
@@ -218,6 +301,7 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
     let selected = reader.serving_application(NAME, journal.anchor()).await.unwrap().unwrap();
     assert_eq!(selected, ServingApplication {
         binding, stream, minimum_head: Lsn(1), custody_cell: Some(cell), serving_epoch: 0, durability: Some(durability),
+        handoff_fence: None, starting: None,
     });
     selected.require_commissioned_namespaces(Uuid::from_u128(1), [1; 32]).unwrap();
     assert!(selected.require_commissioned_namespaces(Uuid::from_u128(2), [1; 32]).is_err());

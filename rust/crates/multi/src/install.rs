@@ -114,6 +114,8 @@ enum Reply {
         serving_epoch: Option<u64>,
         #[serde(skip_serializing_if = "Option::is_none")]
         serving_operation: Option<Uuid>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ready_writer_epoch: Option<u64>,
     },
     RegionalParked {
         order: HostedParkOrder,
@@ -363,6 +365,7 @@ impl Installer {
                         cell: active.cell, recovery_operation: active.recovery_operation,
                         serving_epoch: (active.serving_epoch != 0).then_some(active.serving_epoch),
                         serving_operation: active.serving_operation,
+                        ready_writer_epoch: active.ready_writer_epoch.map(|epoch| epoch.0),
                     },
                     None => Reply::Inactive { name: request.name, authority: request.authority, org: self.org.clone() },
                 })
@@ -385,9 +388,9 @@ impl Installer {
                 else { return Ok(Reply::Refused); };
                 if request.attempt.is_some() || order.cell != cell { return Ok(Reply::Refused); }
                 let serving_epoch = if matches!(request.operation, Operation::MoveRegional) {
-                    self.application.move_regional(directory, &request.name, request.authority, &self.org, order, capacity).await?
+                    self.application.move_regional(directory, &request.name, request.authority, &self.org, order, capacity, &self.control).await?
                 } else {
-                    self.application.wake_regional(directory, &request.name, request.authority, &self.org, order, capacity).await?
+                    self.application.wake_regional(directory, &request.name, request.authority, &self.org, order, capacity, &self.control).await?
                 };
                 Ok(Reply::RegionalAwake { order, serving_epoch })
             }

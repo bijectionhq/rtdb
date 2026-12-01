@@ -4,16 +4,20 @@ use rtdb_db::{ActivationScope, MultiDatabase};
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, RegionalPlacement, ReplaceOutcome, StorageNamespaces};
 use rtdb_server::multi::activation::{Binding, HostedDurability, HostedParkOrder, HostedParkState, HostedPredecessorHandoff, HostedWakeOrder, HostedWakeReplacement};
 use rtdb_storage::{IoClass, IoRegion};
-use rtdb_stream_journal::{Journal, Lsn, StreamId};
+use rtdb_stream_journal::{Epoch, Journal, Lsn, StreamId};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use super::{CellApplication, install_conflict, same_installation};
-use crate::control::{self, ControlKey, RegionalSource, Request, Response};
+use crate::control::{self, ControlKey, RegionalSource, RegionalWriterRequest, Request, Response};
 
 impl CellApplication {
     pub(crate) async fn regional_park_state(&self, name: &str, installation: Uuid, org: &str) -> Result<Option<HostedParkState>> {
         self.authority.hosted_park_state(name, installation, org).await
+    }
+
+    pub(crate) async fn regional_writer_starting(&self, request: &RegionalWriterRequest) -> Result<bool> {
+        self.authority.host_writer_starting(&request.name, request.wake).await
     }
 
     pub(crate) async fn replace_regional_wake(
@@ -119,6 +123,7 @@ impl CellApplication {
 
     pub(crate) async fn wake_regional(
         &self, directory: &dyn Directory, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, capacity: u64,
+        control: &ControlKey,
     ) -> Result<u64> {
         let namespaces = self.retirement_namespaces().await?;
         let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
@@ -149,11 +154,12 @@ impl CellApplication {
                 through = cut.through.0, ?journal_bytes, replay_elapsed_ms = replay_started.elapsed().as_millis() as u64,
                 "Regional wake replay verified");
         }
-        self.publish_wake(directory, &request, order, media).await
+        self.publish_wake(directory, &request, order, media, control).await
     }
 
     pub(crate) async fn move_regional(
         &self, directory: &dyn Directory, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, capacity: u64,
+        control: &ControlKey,
     ) -> Result<u64> {
         let namespaces = self.retirement_namespaces().await?;
         let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
@@ -166,7 +172,7 @@ impl CellApplication {
         };
         let Some((original, application)) = source else {
             self.authority.park_hosted_for_move(name, installation, org, order, &self.journal, media).await?;
-            return self.wake_regional(directory, name, installation, org, order, capacity).await;
+            return self.wake_regional(directory, name, installation, org, order, capacity, control).await;
         };
         let request = wake_record(name, installation, org, order, namespaces, original.attempt)?;
         reserve(directory, &request, capacity).await?;
@@ -198,7 +204,7 @@ impl CellApplication {
             self.release_losing_wake(directory, name, installation, org, order, namespaces).await?;
             return Err(error);
         }
-        self.publish_wake(directory, &request, order, media).await
+        self.publish_wake(directory, &request, order, media, control).await
     }
 
     async fn open_regional_replay(
@@ -210,29 +216,38 @@ impl CellApplication {
     }
 
     async fn publish_wake(
-        &self, directory: &dyn Directory, request: &DeploymentRecord, order: HostedWakeOrder, media: HostedDurability,
+        &self, directory: &dyn Directory, request: &DeploymentRecord, order: HostedWakeOrder, media: HostedDurability, control: &ControlKey,
     ) -> Result<u64> {
         let name = &request.name;
         let installation = request.id.parse().map_err(|_| install_conflict())?;
         let org = &request.org;
         let epoch = request.regional_placement.ok_or_else(install_conflict)?.epoch;
-        let publish_started = Instant::now();
-        match self.authority.wake_hosted(name, installation, org, order, &self.journal, media).await {
-            Ok(published) if published == epoch.get() => {
-                let publish_elapsed_ms = publish_started.elapsed().as_millis() as u64;
-                let open_started = Instant::now();
-                activate(directory, request).await?;
-                tracing::info!(database = name, operation = %order.operation_id, serving_epoch = published,
-                    publish_elapsed_ms, open_elapsed_ms = open_started.elapsed().as_millis() as u64, "Regional destination opened");
-                Ok(published)
-            }
-            Ok(_) => Err(install_conflict()),
+        let starting = match self.authority.start_hosted_wake(name, installation, org, order, &self.journal, media).await {
+            Ok(starting) => starting,
             Err(error) => {
                 let namespaces = request.storage_namespaces.ok_or_else(install_conflict)?;
                 self.release_losing_wake(directory, name, installation, org, order, namespaces).await?;
-                Err(error)
+                return Err(error);
             }
+        };
+        let open_started = Instant::now();
+        activate(directory, request).await?;
+        let open_elapsed_ms = open_started.elapsed().as_millis() as u64;
+        if starting {
+            let writer_epoch = match ready_writer(directory, request, order, control).await {
+                Err(error) if error.code == "rtdb/handoff-fenced" => {
+                    self.authority.retry_starting_wake(name, installation, org, order, &self.journal, media).await?;
+                    return Err(placement_unavailable());
+                }
+                result => result?,
+            };
+            let publish_started = Instant::now();
+            let published = self.authority.complete_hosted_wake(name, installation, org, order, &self.journal, media, writer_epoch).await?;
+            if published != epoch.get() { return Err(install_conflict()); }
+            tracing::info!(database = name, operation = %order.operation_id, serving_epoch = published,
+                publish_elapsed_ms = publish_started.elapsed().as_millis() as u64, open_elapsed_ms, "Regional destination opened");
         }
+        Ok(epoch.get())
     }
 
     async fn release_losing_wake(
@@ -245,6 +260,39 @@ impl CellApplication {
         close_wake(directory, request).await?;
         Ok(true)
     }
+}
+
+async fn ready_writer(
+    directory: &dyn Directory, request: &DeploymentRecord, wake: HostedWakeOrder, key: &ControlKey,
+) -> Result<Epoch> {
+    let current = directory.deployment(&request.id).await?.filter(|current| same_slot(request, current))
+        .ok_or_else(placement_unavailable)?;
+    let now = rtdb_directory::now_ms();
+    let mut members = directory.members().await?;
+    members.retain(|member| member.control_address.is_some()
+        && (current.may_place_on(member, now) || current.holder.as_ref() == Some(&member.id) && current.may_hold_on(member, now)));
+    members.sort_by_key(|member| (current.holder.as_ref() != Some(&member.id), member.id.clone()));
+    for member in members {
+        let Some(address) = member.control_address else { continue; };
+        let start = RegionalWriterRequest { name: request.name.clone(), wake, challenge: Uuid::new_v4() };
+        let response = control::call(&address, &Request::PrepareRegionalWriter { request: start.clone() },
+            Duration::from_secs(8), key).await;
+        let (directory_epoch, writer_epoch, proof) = match response {
+            Ok(Response::RegionalWriterReady { directory_epoch, writer_epoch, proof }) => (directory_epoch, writer_epoch, proof),
+            Ok(Response::Refused { code, message }) if code == "rtdb/handoff-fenced" => {
+                return Err(Anomaly::new(AnomalyCategory::Conflict, code, message));
+            }
+            _ => continue,
+        };
+        if key.0.verify_route(&start.confirmation(directory_epoch, writer_epoch), &proof) &&
+            directory.deployment(&request.id).await?.is_some_and(|current| {
+                same_slot(request, &current) && current.epoch == directory_epoch && current.holder.as_ref() == Some(&member.id)
+            })
+        {
+            return Ok(Epoch(writer_epoch));
+        }
+    }
+    Err(placement_unavailable())
 }
 
 fn wake_record(

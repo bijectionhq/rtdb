@@ -16,7 +16,7 @@ use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment, HoldingPlacement, ResidenceRegistration};
 use crate::writer_quiescence::{OwnedWriterClose, QuiescedWriter};
-use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, RegionalSource, NOT_CLAIMABLE, Request, Response};
+use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, RegionalSource, RegionalWriterRequest, NOT_CLAIMABLE, Request, Response};
 use crate::deployment::CellStorage;
 use crate::lease::MemberLease;
 
@@ -237,6 +237,32 @@ impl NodeAgent {
 
     pub async fn activate(&self, name: &str) -> Result<Response> { self.activate_holding(name, None).await }
 
+    async fn prepare_regional_writer(&self, request: &RegionalWriterRequest) -> Result<Response> {
+        use crate::application::not_held;
+        if request.challenge.is_nil() || !self.application.regional_writer_starting(request).await? {
+            return Err(not_held());
+        }
+        let response = self.activate(&request.name).await?;
+        let Response::Held { epoch, .. } = response else { return Ok(response); };
+        let current = self.record(&request.name).await?;
+        if current.epoch != epoch || current.holder.as_ref() != Some(&self.member()) ||
+            current.regional_placement.is_none_or(|placement| {
+                placement.operation != request.wake.operation_id
+                    || request.wake.park.serving_epoch.checked_add(1) != Some(placement.epoch.get())
+            })
+        {
+            return Err(not_held());
+        }
+        let application = self.holdings.lock().get(&request.name).filter(|holding| holding.epoch == epoch
+            && holding.application.incarnation() == request.wake.park.binding.incarnation
+            && holding.application.activation_revision == request.wake.park.binding.revision)
+            .map(|holding| holding.application.clone()).ok_or_else(not_held)?;
+        let writer_epoch = application.driver.local_writer_epoch().await.ok_or_else(not_held)?;
+        Ok(Response::RegionalWriterReady {
+            directory_epoch: epoch, writer_epoch, proof: self.secret.sign_route(&request.confirmation(epoch, writer_epoch)),
+        })
+    }
+
     async fn activate_holding(&self, name: &str, moving: Option<&MoveTicket>) -> Result<Response> {
         let _admitted = self.work_permit()?;
         let turn = self.turn(name);
@@ -417,7 +443,7 @@ impl NodeAgent {
             loop {
                 let assignment = assignment().await?;
                 attempts += 1;
-                if matches!(residence.driver.tick(&assignment).await?, rtdb_db::Role::Writer(_)) {
+                if matches!(residence.tick(&assignment).await?, rtdb_db::Role::Writer(_)) {
                     let elapsed = started.elapsed();
                     tracing::debug!(target: "rtdb_multi::failover", incarnation = %residence.incarnation(), attempts,
                         grant_wait_ms = waiting.as_secs_f64()*1000.0,
@@ -1179,7 +1205,7 @@ impl NodeAgent {
                 .map(|holding| holding.active_calls);
             let Some(active_calls) = active_calls else { continue; };
             let active = match self.application_assignment(&application).await {
-                Ok(assignment) => matches!(application.driver.tick(&assignment).await, Ok(rtdb_db::Role::Writer(_))),
+                Ok(assignment) => matches!(application.tick(&assignment).await, Ok(rtdb_db::Role::Writer(_))),
                 Err(_) => false,
             };
             let Ok(admitted) = self.work_permit() else { continue };
@@ -1313,6 +1339,7 @@ impl Handler for NodeAgent {
             Request::QuiesceOwnedWriter { request, challenge } => self.quiesce_owned_writer(request, challenge).await,
             Request::ParkForHoldingHandoff { name, holding } => self.park_for_holding_handoff(&name, &holding).await,
             Request::ReleaseRegionalSource { source } => self.release_regional_source(&source).await,
+            Request::PrepareRegionalWriter { request } => self.prepare_regional_writer(&request).await,
             Request::ConfirmHoldingHandoff { name, holding, challenge } => self.confirm_holding_handoff(&name, &holding, challenge).await,
             Request::Touch { name } => { self.touch(&name); Ok(Response::Done) }
             Request::Ping => Ok(Response::Done),

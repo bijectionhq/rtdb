@@ -1064,6 +1064,7 @@ pub(super) fn recovery_intent_update(
         next.grants_closed = true;
         next.placement = None;
         next.source_grant_drain = None;
+        next.regional_seal_epoch = None;
         if intent.loss_policy == LossPolicy::Lossless { seal = Some(cut); }
     }
     next.custody = next.custody.max(Custody::Intent);
@@ -1190,6 +1191,7 @@ mod tests {
         let reader = control.reader(identity).await;
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
             binding, cell: source_cell.unwrap(), install_attempt: reservation.attempt, recovery_operation: None, serving_epoch: 0, serving_operation: None,
+            ready_writer_epoch: None,
         }));
 
         let compute_cell = Uuid::new_v4();
@@ -1287,6 +1289,7 @@ mod tests {
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
             binding: successor, cell: target_cell.unwrap(), install_attempt: reservation.attempt,
             recovery_operation: Some(operation.operation_id), serving_epoch: 0, serving_operation: None,
+            ready_writer_epoch: None,
         }));
         assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap(), HostedRecoveryPlacement {
             published: Some(successor), ..acknowledged
@@ -1419,6 +1422,7 @@ mod tests {
             Some(ServingApplication {
                 binding: successor, stream: successor_stream, minimum_head: anchor.position,
                 custody_cell: None, serving_epoch: 0, durability: None,
+                handoff_fence: None, starting: None,
             }),
         );
         assert!(matches!(reopened.require_custody_release(NAME, initial, None, abandoned).await.unwrap(),
