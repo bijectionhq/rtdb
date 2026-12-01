@@ -1493,6 +1493,17 @@ mod tests {
         assert_eq!(reopened.warm_placements(&b, None).await.unwrap().placements.len(), 1);
 
         assert!(matches!(reopened.replace_member(draining, members[&a].version).await.unwrap(), Cas::Applied(_)));
+        let forget_a = CapacityChange::ForgetWorker { member: a.clone() };
+        assert!(reopened.change_capacity(forget_a.clone()).await.is_err());
+        let mut retired = reopened.member(&a).await.unwrap().unwrap();
+        let version = retired.version;
+        retired.state = MemberState::Retired;
+        assert!(matches!(reopened.replace_member(retired, version).await.unwrap(), Cas::Applied(_)));
+        assert!(reopened.change_capacity(forget_a.clone()).await.unwrap());
+        assert!(!reopened.change_capacity(forget_a).await.unwrap());
+        let capacity = directory.capacity_state().await.unwrap();
+        assert!(!capacity.workers.contains_key(&a));
+        assert_eq!(capacity.revision, settled.revision);
     }
 
     #[tokio::test]

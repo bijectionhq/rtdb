@@ -71,6 +71,10 @@ writes one newline-terminated JSON status per connection. It reports occupied
 PostgreSQL session and Flight call admission permits as `pgwire_sessions` and
 `flight_calls`. Before the configured pools start, it reports JSON null.
 
+The protected placement controller removes dead or retired worker enrollments after their current and pending routes have settled.
+The directory keeps the member record for identity and lease history and preserves the placement revision of unaffected routes.
+Upgrade the directory server to enable enrollment cleanup on a TCP directory.
+
 **Bijection.** Bijection uses `rtdb.store.v1` for the funded-call path.
 The installation config provides the signed RTDB binding, the application anchor, and the commissioned activation shard profile.
 Bijection installs the ordered shard bindings and their private credentials before writing the activation profile.
