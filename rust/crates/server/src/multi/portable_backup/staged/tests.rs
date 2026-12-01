@@ -152,7 +152,7 @@ fn signed_prepared_move_resumes_staged_custody_without_the_source() {
             let operator = ActivationAuthority::hosted_operator_fixture(&control, authority, cell).await.unwrap();
             let stage = Stage::parse(fields).unwrap();
             let io = RecoveryIo { interrupt: Some((boundary, path.clone())), ..Default::default() };
-            if boundary == InterruptAt::DeltaChecking {
+            if matches!(boundary, InterruptAt::DeltaChecking | InterruptAt::DeltaExpiry) {
                 let reservation = Box::pin(stage.reserve_delta(&operator)).with_subscriber(io).await;
                 panic!("expected a paused delta admission, got {reservation:?}");
             }
@@ -213,6 +213,7 @@ fn signal_installer_interruption(path: &Path, receipt: Option<&StageReceipt>) ->
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 enum InterruptAt {
     DeltaChecking,
+    DeltaExpiry,
     DeltaReserved,
     RestorePoint,
     RestoreCommit,
@@ -250,6 +251,7 @@ struct RecoveryIo {
     point_reads: AtomicUsize,
     restore_point_reads: AtomicUsize,
     prepared_hold_requests: AtomicUsize,
+    quorum_expiry_waits: AtomicUsize,
     interrupt: Option<(InterruptAt, PathBuf)>,
     wrote_restore_root: AtomicBool,
     append_admission: std::sync::Mutex<Option<(
@@ -270,12 +272,13 @@ impl tracing::Subscriber for RecoveryIo {
     fn exit(&self, _: &tracing::span::Id) {}
     fn event(&self, event: &tracing::Event<'_>) {
         #[derive(Default)]
-        struct Fields { message: String, appended: bool }
+        struct Fields { message: String, appended: bool, quorum_expiry: bool }
         impl tracing::field::Visit for Fields {
             fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
                 match field.name() {
                     "message" => self.message = format!("{value:?}"),
                     "refusal" => self.appended = format!("{value:?}") == "None",
+                    "evidence" => self.quorum_expiry = format!("{value:?}") == "\"quorum_clock\"",
                     _ => {}
                 }
             }
@@ -299,6 +302,13 @@ impl tracing::Subscriber for RecoveryIo {
                 }
                 return;
             }
+            "Prepared source grant expiry recorded" => {
+                if let Some((InterruptAt::DeltaExpiry, path)) = &self.interrupt {
+                    signal_installer_interruption(path, None);
+                }
+                return;
+            }
+            "Prepared source grant wait completed" if fields.quorum_expiry => &self.quorum_expiry_waits,
             "Prepared delta reservation ready to freeze" => {
                 if let Some((InterruptAt::DeltaReserved, path)) = &self.interrupt {
                     signal_installer_interruption(path, None);
@@ -441,7 +451,10 @@ async fn stage_round_trip(source_state: SourceState) {
     let source_cell = Uuid::new_v4();
     let destination_cell = Uuid::new_v4();
     let source_deployment = Uuid::new_v4();
-    let mut control_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+    let use_quorum_expiry = source_state == SourceState::ReservationCoordinator(ReservationCrash::CheckingFits);
+    let control_options = Options::new([PRINCIPAL]);
+    let control_options = if use_quorum_expiry { control_options.timed() } else { control_options };
+    let mut control_cluster = Cluster::start(control_options).await.unwrap();
     let mut source_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let mut destination_cluster = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     bound_activation_namespace(&control_cluster, &control_file).await;
@@ -705,12 +718,16 @@ async fn stage_round_trip(source_state: SourceState) {
             });
             tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap().unwrap();
             let marker = files.path().join("admission-paused.json");
+            let boundary = if use_quorum_expiry { InterruptAt::DeltaExpiry } else { InterruptAt::DeltaChecking };
             let mut coordinator = start_installer(
-                &control_file, identity, destination_cell, stage_fields(&stager), &marker, InterruptAt::DeltaChecking,
+                &control_file, identity, destination_cell, stage_fields(&stager), &marker, boundary,
             );
             assert!(wait_for_installer(&mut coordinator, &marker).await.is_none());
             let paused = Candidate::load(&reader, DATABASE, operation).await.unwrap().prepared_move.unwrap();
-            assert!(matches!(paused.admission, Some(SourceAdmission::Checking(_))));
+            let Some(SourceAdmission::Checking { grant_expiry, .. }) = paused.admission else {
+                panic!("expected a paused delta admission");
+            };
+            assert_eq!(grant_expiry.is_some(), use_quorum_expiry);
             assert_eq!(source.head(source_stream).await.unwrap(), watermark.through);
             coordinator.kill().unwrap();
             assert!(!coordinator.wait().unwrap().success());
@@ -761,6 +778,8 @@ async fn stage_round_trip(source_state: SourceState) {
                 &stager.destination.key_vault, &stager.destination.objects).await.unwrap();
             let operator = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, destination_cell).await.unwrap();
             let mut cursor = crate::multi::HostedRecoveryCursor::default();
+            if use_quorum_expiry { tokio::time::sleep(Duration::from_secs(6)).await; }
+            let recovery_io = Arc::new(RecoveryIo::default());
             let status = tokio::time::timeout(Duration::from_secs(30), async {
                 loop {
                     reaper.advance_batch(&operator, &mut cursor, |_, _| async { Ok(true) }, |_, _| async { Ok(()) }).await.unwrap();
@@ -772,7 +791,8 @@ async fn stage_round_trip(source_state: SourceState) {
                         _ => tokio::time::sleep(Duration::from_millis(25)).await,
                     }
                 }
-            }).await.unwrap();
+            }).with_subscriber(recovery_io.clone()).await.unwrap();
+            assert_eq!(recovery_io.quorum_expiry_waits.load(Ordering::Relaxed), usize::from(use_quorum_expiry));
             if crash == ReservationCrash::CheckingOverruns {
                 let Status::Pending { prepared_move: Some(refreshed), grants_closed: false, .. } = status
                 else { panic!("an overrun must reopen and refresh the source"); };

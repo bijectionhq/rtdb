@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use rtdb_db::PreparedDelta;
 use rtdb_lineage::SignedApplicationCut;
 use rtdb_stream_journal::{Lsn, StreamJournal};
@@ -5,7 +7,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ActivationAuthority, LossPolicy, Operation, SourceFence, State, clock, conflict, unavailable};
+use super::{ActivationAuthority, LossPolicy, Operation, SourceFence, State, clock::GrantExpiry, conflict, unavailable};
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -26,14 +28,14 @@ pub(crate) struct PreparedMove {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub(in crate::multi) enum SourceAdmission {
-    Checking(Uuid),
+    Checking { attempt: Uuid, grant_expiry: Option<GrantExpiry> },
     Refreshing,
     Reserved { cut: SignedApplicationCut, floor: Lsn, usage: PreparedDelta },
 }
 
 impl PreparedMove {
     pub(in crate::multi) fn admission_paused(&self) -> bool {
-        matches!(self.admission, Some(SourceAdmission::Checking(_) | SourceAdmission::Reserved { .. }))
+        matches!(self.admission, Some(SourceAdmission::Checking { .. } | SourceAdmission::Reserved { .. }))
     }
 
     pub(super) fn reserved(&self) -> Option<(SignedApplicationCut, Lsn)> {
@@ -58,7 +60,8 @@ impl State {
         }
         match prepared.admission {
             None | Some(SourceAdmission::Refreshing) => !self.grants_closed,
-            Some(SourceAdmission::Checking(attempt)) => !self.grants_closed && !attempt.is_nil(),
+            Some(SourceAdmission::Checking { attempt, grant_expiry }) =>
+                !self.grants_closed && !attempt.is_nil() && grant_expiry.is_none_or(GrantExpiry::valid),
             Some(SourceAdmission::Reserved { cut, floor, usage }) => cut.valid()
                 && floor != Lsn(0) && floor <= base.through
                 && cut.journal == base.journal && cut.stream == base.stream
@@ -125,11 +128,12 @@ impl ActivationAuthority {
             }
             if state.grants_closed || state.retirement.is_some() { return Err(conflict()); }
             let mut next = state.clone();
-            next.prepared_move.as_mut().ok_or_else(conflict)?.admission = Some(SourceAdmission::Checking(attempt));
+            next.prepared_move.as_mut().ok_or_else(conflict)?.admission =
+                Some(SourceAdmission::Checking { attempt, grant_expiry: None });
             Ok(Some(next))
         }).await?;
         let admission = state.prepared_move.and_then(|prepared| prepared.admission).ok_or_else(conflict)?;
-        if admission == SourceAdmission::Checking(attempt) {
+        if matches!(admission, SourceAdmission::Checking { attempt: current, .. } if current == attempt) {
             tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id, "Prepared recovery paused source grants");
         }
         Ok(admission)
@@ -138,18 +142,47 @@ impl ActivationAuthority {
     pub(in crate::multi) async fn fence_delta_admission(
         &self, name: &str, operation: Operation, attempt: Uuid, source: &StreamJournal,
     ) -> Result<SignedApplicationCut> {
-        // A permit issued before the pause may still dispatch an append. The
-        // epoch fence adopts those appends after their last permit expires.
-        clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
+        let (_, observed) = self.read(name).await?;
+        let observed = observed.ok_or_else(unavailable)?;
+        let expiry = checked_expiry(&observed, operation, attempt)?;
+        let observed_at = (self.clock)();
+        let started = Instant::now();
+        let expiry = match expiry {
+            Some(expiry) => Some(expiry),
+            None => {
+                let expiry = self.record_delta_grant_expiry(name, operation, attempt).await?;
+                if expiry.is_some() {
+                    tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                        "Prepared source grant expiry recorded");
+                }
+                expiry
+            }
+        };
+        let evidence = self.wait_for_grant_expiry(name, observed_at, expiry).await?;
+        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+            phase = "wait_out_prepared_grants", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+            evidence, "Prepared source grant wait completed");
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
-        state.pending(operation)?;
+        checked_expiry(&state, operation, attempt)?;
         let prepared = state.prepared_move.ok_or_else(delta_required)?;
-        if prepared.admission != Some(SourceAdmission::Checking(attempt)) { return Err(conflict()); }
         let base = prepared.watermark.cut;
         if source.anchor().journal().0 != base.journal { return Err(conflict()); }
         let floor = state.floor.map(|floor| floor.source);
         self.fence_application_prefix(source, base.stream, floor, SourceFence::WriterEpoch).await
+    }
+
+    async fn record_delta_grant_expiry(&self, name: &str, operation: Operation, attempt: Uuid) -> Result<Option<GrantExpiry>> {
+        let Some(expiry) = self.certify_grant_expiry(name).await else { return Ok(None); };
+        let state = self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            if checked_expiry(state, operation, attempt)?.is_some() { return Ok(None); }
+            let mut next = state.clone();
+            next.prepared_move.as_mut().ok_or_else(conflict)?.admission =
+                Some(SourceAdmission::Checking { attempt, grant_expiry: Some(expiry) });
+            Ok(Some(next))
+        }).await?;
+        checked_expiry(&state, operation, attempt)
     }
 
     pub(in crate::multi) async fn finish_delta_reservation(
@@ -163,7 +196,7 @@ impl ActivationAuthority {
             if &prepared.watermark != watermark { return Err(conflict()); }
             match prepared.admission {
                 Some(SourceAdmission::Reserved { .. } | SourceAdmission::Refreshing) => return Ok(None),
-                Some(SourceAdmission::Checking(current)) if current == attempt && !state.grants_closed => (),
+                Some(SourceAdmission::Checking { attempt: current, .. }) if current == attempt && !state.grants_closed => (),
                 _ => return Err(conflict()),
             }
             let admission = match reservation {
@@ -176,5 +209,13 @@ impl ActivationAuthority {
             Ok(Some(next))
         }).await?;
         state.prepared_move.and_then(|prepared| prepared.admission).ok_or_else(conflict)
+    }
+}
+
+fn checked_expiry(state: &State, operation: Operation, attempt: Uuid) -> Result<Option<GrantExpiry>> {
+    state.pending(operation)?;
+    match state.prepared_move.as_ref().and_then(|prepared| prepared.admission) {
+        Some(SourceAdmission::Checking { attempt: current, grant_expiry }) if current == attempt => Ok(grant_expiry),
+        _ => Err(conflict()),
     }
 }

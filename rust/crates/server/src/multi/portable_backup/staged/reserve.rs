@@ -47,7 +47,7 @@ impl Stage {
                 authority.freeze_recovery(name, self.operation).await.map(drop)
             }
             SourceAdmission::Refreshing => self.clone().refresh_delta(authority, watermark).await,
-            SourceAdmission::Checking(_) => unreachable!("a completed check decides the source admission"),
+            SourceAdmission::Checking { .. } => unreachable!("a completed check decides the source admission"),
         }
     }
 
@@ -111,7 +111,7 @@ impl Stage {
             } else {
                 None
             };
-            let Some(SourceAdmission::Checking(attempt)) = admission else { return Ok(None); };
+            let Some(SourceAdmission::Checking { attempt, .. }) = admission else { return Ok(None); };
             tracing::info!(target: "rtdb::recovery", operation_id = %self.operation.operation_id, "Prepared delta admission paused");
             let cut = authority.fence_delta_admission(name, self.operation, attempt, &journal).await?;
             let view = journal.retained_prefix(application.stream).await.map_err(stage_journal_error)?;
@@ -125,7 +125,7 @@ impl Stage {
         let measured = tokio::time::timeout(Duration::from_secs(30), attempted).await.unwrap_or_else(|_| {
             Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/recovery-delta-timeout", "The prepared delta check timed out"))
         });
-        let result = if let Some(SourceAdmission::Checking(attempt)) = admission {
+        let result = if let Some(SourceAdmission::Checking { attempt, .. }) = admission {
             let reservation = measured.as_ref().ok().copied().flatten();
             match authority.finish_delta_reservation(name, self.operation, watermark, attempt, reservation).await {
                 Ok(SourceAdmission::Refreshing) if !queued => Err(measured.err().unwrap_or_else(delta_unavailable)),

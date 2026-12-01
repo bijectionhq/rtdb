@@ -320,6 +320,9 @@ After the destination reserves capacity, run `multi-backup reserve-delta` with t
 It checks the observed tail while the source serves and queues the exact watermark before pausing serving-grant renewal.
 The recovery worker can adopt that request after the operator exits, including when the pause has already committed.
 It waits out the outstanding grants and fences the old writer epoch so the final check counts every admitted append.
+A signed activation record retains the first available quorum clock deadline for the paused attempt.
+A replacement can confirm that deadline has passed through a fresh quorum clock sample.
+When the quorum cannot attest the deadline, the worker can count the full grant window from its own observation of the pause.
 A refusal against the live prefix leaves serving grants open.
 A failed check after the pause reopens the source before the worker exports and verifies a newer watermark for the same move.
 The next reservation request can use the refreshed watermark or recheck the current watermark if the live tail fits.

@@ -22,7 +22,7 @@ pub(super) const QUORUM_CLOCK_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(transparent)]
-pub(super) struct GrantExpiry(i64);
+pub(in crate::multi) struct GrantExpiry(i64);
 
 impl GrantExpiry {
     pub(super) fn after_closure(sample: &QuorumClock) -> Option<Self> {
@@ -101,6 +101,10 @@ impl ActivationAuthority {
 
     pub(super) async fn grant_expiry_after_closure(&self, name: &str) -> Option<GrantExpiry> {
         if !self.record_grant_expiry { return None; }
+        self.certify_grant_expiry(name).await
+    }
+
+    pub(super) async fn certify_grant_expiry(&self, name: &str) -> Option<GrantExpiry> {
         GrantExpiry::after_closure(&self.sample_activation_clock(name).await?)
     }
 

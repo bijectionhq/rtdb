@@ -475,6 +475,9 @@ contract HostedMulti {
         -- Before pausing admission, the requester durably queues work for the exact recovery and verified watermark.
         -- The recovery worker can resume that work across coordinator replacement, including an already committed pause.
         -- Reservation pauses issuance of source serving grants, waits for outstanding grants to expire, and fences the source epoch to settle admitted appends.
+        -- A quorum clock bound taken after the pause fixes a durable expiry for that admission attempt.
+        -- A replacement can use the recorded expiry through a fresh quorum clock proof.
+        -- Without that proof the worker waits a full conservative window from its own observation of the pause.
         -- The certified tail must fit the record and byte budgets and preserve the base's reachable object identities.
         -- A failed final check releases the pause before the worker refreshes the watermark for a later reservation request.
         -- A successful reservation lets the worker freeze and run the existing installation workflow.
