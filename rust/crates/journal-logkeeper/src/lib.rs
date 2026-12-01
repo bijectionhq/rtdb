@@ -19,7 +19,7 @@ pub const RECORD_FRAME_BYTES: u64 = signed_logkeeper::stream::codec::MAX_FRAME_B
 pub mod history;
 pub mod text;
 pub use history::{
-    AuthenticatedCut, ClockBound, HistoryArchive, HistoryInclusion, InvalidProof, JournalBinding, JournalId,
+    AuthenticatedCut, ClockBound, HistoryArchive, HistoryFrontier, HistoryInclusion, HistorySuffix, InvalidProof, JournalBinding, JournalId,
     JournalTrustAnchor, KeeperRef, QuorumClock, Survivor, Timing, VerifiedLeaf,
 };
 

@@ -22,6 +22,9 @@ use uuid::Uuid;
 
 use crate::StreamJournal;
 
+mod suffix;
+pub use suffix::{HistoryFrontier, HistorySuffix};
+
 /// A timed original's evidence: the receiver's cutoff and certificate, and the
 /// staging keepers' signed durability bound.
 pub use journal_history::{KeeperRef, Timing};
