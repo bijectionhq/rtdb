@@ -1560,7 +1560,9 @@ impl MultiDatabase {
         } else {
             (previous, None)
         };
-        let class = if projection.is_none() && self.writer.as_ref().is_some_and(|writer| !writer.recovering) {
+        // A cancelled replay drops the prefix and its writer together.
+        let writer = self.writer.take();
+        let class = if projection.is_none() && writer.as_ref().is_some_and(|writer| !writer.recovering) {
             IoClass::Foreground
         } else {
             IoClass::Replay
@@ -1571,7 +1573,9 @@ impl MultiDatabase {
                 None => Committed::read_head(&self.stream, self.store.as_ref(), previous, project).await,
             }
         };
-        let replayed = match IoRegion::in_class(class, replay).await {
+        let result = IoRegion::in_class(class, replay).await;
+        self.writer = writer;
+        let replayed = match result {
             Ok(replayed) => replayed,
             Err(ReplayError::Failed { error, .. }) if projection.is_some() => {
                 self.committed = projection;

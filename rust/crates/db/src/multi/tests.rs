@@ -2382,6 +2382,34 @@ async fn failed_journal_read_without_a_prefix_withdraws_writer_before_shutdown()
 }
 
 #[tokio::test]
+async fn cancelled_journal_replay_withdraws_writer_before_shutdown() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
+    let mut writer = cluster.node(1, gate.clone());
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    writer.transact(&put(1, 1, "committed")).await.unwrap();
+    let head = writer.state().head;
+
+    gate.block_read.store(true, Ordering::SeqCst);
+    let mut replay = Box::pin(writer.refresh());
+    tokio::select! {
+        result = &mut replay => panic!("replay completed before cancellation: {result:?}"),
+        reached = tokio::time::timeout(Duration::from_secs(2), gate.entered.notified()) => reached.unwrap(),
+    }
+    drop(replay);
+
+    assert_eq!(writer.role(), Role::Follower);
+    writer.shutdown_writer().await.unwrap();
+    assert_eq!(writer.stream.head().await.unwrap(), head);
+    cluster.at(LEASE + 2 * DRIFT + 11);
+    let mut successor = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
+    assert!(matches!(successor.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(2))));
+    assert_eq!(text_at(&mut successor, MAIN_BRANCH, 1).await, Some(Value::Utf8("committed".into())));
+}
+
+#[tokio::test]
 async fn multi_driver_late_upload_cannot_reenter_reachability() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
@@ -2421,6 +2449,7 @@ async fn multi_driver_late_upload_cannot_reenter_reachability() {
 struct GateJournal {
     inner: Arc<dyn Journal>,
     arm: AtomicBool,
+    block_read: AtomicBool,
     block_seal: AtomicBool,
     block_trim: AtomicBool,
     entered: Notify,
@@ -2432,6 +2461,7 @@ impl GateJournal {
         Self {
             inner,
             arm: AtomicBool::new(false),
+            block_read: AtomicBool::new(false),
             block_seal: AtomicBool::new(false),
             block_trim: AtomicBool::new(false),
             entered: Notify::new(),
@@ -2476,7 +2506,13 @@ impl Journal for GateJournal {
         max: usize,
         wait: Duration,
     ) -> BoxFuture<'_, JournalResult<Page>> {
-        self.inner.read(stream, from, max, wait)
+        Box::pin(async move {
+            if self.block_read.swap(false, Ordering::SeqCst) {
+                self.entered.notify_one();
+                self.release.notified().await;
+            }
+            self.inner.read(stream, from, max, wait).await
+        })
     }
 
     fn head(&self, stream: StreamId) -> BoxFuture<'_, JournalResult<Lsn>> {

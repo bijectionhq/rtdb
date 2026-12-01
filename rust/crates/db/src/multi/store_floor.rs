@@ -105,6 +105,8 @@ impl MultiDatabase {
         // A successor can fence the writer without adding any journal record.
         let confirmed = self.stream.confirm_writer_head(lease.epoch).await.map_err(|error| self.mutation_failed(error))?;
         if confirmed != head {
+            tracing::debug!(database = %self.options.database, epoch = ?lease.epoch, applied = ?head, ?confirmed,
+                "The quorum-confirmed journal head differs from the writer's applied head");
             return Err(prefix_unsettled("The quorum-confirmed journal head differs from the writer's applied head"));
         }
         self.require_authority(lease)
