@@ -423,7 +423,7 @@ contract HostedMulti {
     @invariant RecoveryCustodyUsesSelectedStream
         -- The restored checkpoint commits its custody hold in the same journal record, bound to the exact recovery operation and checkpoint position.
         -- The destination reader verifies inclusion of that record in the selected stream under the registered journal anchor.
-        -- A replacement installer completes any outstanding trim against the same committed checkpoint and retains its hold under the same operation.
+        -- A replacement installer retains the same committed checkpoint and hold under the same operation.
         -- The broker keeps each abandoned operation's selected destination available through certified control history.
         -- Abandonment closes upload admission and tombstones the selected stream and any uninstalled key generation, including before their first creation.
 
@@ -462,8 +462,9 @@ contract HostedMulti {
         -- The unpublished destination has one commissioning record followed by one restore record and its hold.
         -- Preparation and installer retry use the candidate's quorum seal and add no serving lease records.
         -- An installer seal authorizes one restore for the exact recovery operation and no application writes.
-        -- The replacement verifies the retained bootstrap against the same signed destination cut before fencing or trimming.
-        -- After the writer is released or fenced, the replacement completes any outstanding trim, closes and drains staging uploads, and confirms the same destination journal cut.
+        -- The replacement verifies the commissioned restore against a signed destination cut, closes and drains staging uploads, and confirms the same destination journal cut.
+        -- The cold successor can use the certified restore at position 2 while the journal still retains its commissioning record.
+        -- Normal serving maintenance advances the retained floor under the journal hold rules.
         -- The installed custody receipt binds the prepared prefix version and its certified suffix, and publication requires both versions held.
         -- The destination uses those versions to prove any position at or below the published cut after the source journal is retired.
         -- The retained floor and supported tail records must preserve the base's file reachability and replay assumptions.

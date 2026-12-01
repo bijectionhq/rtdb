@@ -157,20 +157,26 @@ impl MultiDatabase {
             Err(error) => return Err(error),
         };
         let floor = first.floor;
+        let commissioned = (floor == Lsn(1)).then(|| &first.records[0].1);
         let mut prefix = SqlPrefix {
             base: base.clone(),
-            floor, head: Lsn(floor.0 - 1), epoch: Epoch(base.checkpoint.manifest.epoch),
+            floor, head: if commissioned.is_some() { floor } else { Lsn(floor.0 - 1) }, epoch: Epoch(base.checkpoint.manifest.epoch),
             lease: Some(Lease { epoch: Epoch(base.checkpoint.manifest.epoch), until: checkpoint.until }),
-            generation: base.checkpoint.key_generation, released: None, retained_bytes: 0,
+            generation: base.checkpoint.key_generation, released: None,
+            retained_bytes: commissioned.map_or(0, |bytes| retained_charge(bytes.len(), false)),
             holds: checkpoint.holds, base_cut: checkpoint.cut, coordinates: checkpoint.coordinates,
             writer: checkpoint.writer, runs: checkpoint.runs, suffix: checkpoint.suffix, changed: checkpoint.changes,
             _charges: checkpoint.charge.into_iter().collect(), replay_trace: ReplayTrace::default(),
         };
+        if let Some(bytes) = commissioned && rtdb_types::dst_trace::enabled() {
+            prefix.replay_trace.applied(Lsn(1), Sha256::digest(bytes).into());
+        }
         let mut announced = false;
         let mut page = first;
         while prefix.head < end {
             if page.floor != floor { return Ok(None); }
             for (at, bytes) in page.records.iter().take_while(|(at, _)| *at <= end) {
+                if *at == Lsn(1) { continue; }
                 if *at != next(prefix.head)? { return Err(invalid("The received journal page has a gap")); }
                 let entry = match self.stream.decode_unproven(*at, bytes).await {
                     Ok(entry) => entry,

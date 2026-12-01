@@ -7,7 +7,7 @@ use rtdb_format::journal::{Checkpoint, Hold, ObjectId, ObjectKind, Record, Store
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
 use rtdb_index::branches::store::watch::{StoreWatchIndex, store_key};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
-use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page, ReplayBookmark, RetainedPrefix};
+use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page, ReplayBookmark, RetainedPrefix, history::HistorySuffixVerifier};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{Basis, MAIN_BRANCH}};
 use sha2::{Digest, Sha256};
@@ -1729,10 +1729,37 @@ enum BaseSearch {
     Moved(Lsn),
 }
 
+pub(crate) async fn certified_restore_bootstrap(stream: &Stream, page: &Page) -> Result<Option<(ReplayBase, [u8; 32])>> {
+    let Some(journal) = &stream.history else { return Ok(None); };
+    if page.floor != Lsn(1) || stream.activation_scope.is_none() { return Ok(None); }
+    let [(Lsn(1), commissioned), (Lsn(2), restored), ..] = page.records.as_slice() else { return Ok(None); };
+    let entry = stream.decode_unproven(Lsn(2), restored).await?;
+    let Record::Checkpoint(checkpoint) = entry.record else { return Ok(None); };
+    if !checkpoint.restore || checkpoint.recovery_operation.is_none() { return Ok(None); }
+    let first = stream.decode_unproven(Lsn(1), commissioned).await?;
+    if first.record != Record::Commissioned || first.epoch != Epoch(1) || first.generation != 1
+        || entry.epoch <= first.epoch || entry.generation != first.generation || checkpoint.through != 1
+        || checkpoint.manifest.database != stream.database || checkpoint.manifest.epoch != entry.epoch.0
+        || checkpoint.key_generation != entry.generation
+    {
+        return Err(invalid("Invalid commissioned restore bootstrap"));
+    }
+    let proof = journal.inclusion(stream.id, Lsn(1), Lsn(2)).await.map_err(journal_error)?;
+    let refused = |_| invalid("The restore bootstrap disagrees with certified history");
+    let mut history = HistorySuffixVerifier::new(proof, journal.anchor()).map_err(refused)?;
+    if history.cut().stream() != stream.id || history.cut().end() != Lsn(2) {
+        return Err(invalid("The signed restore bootstrap names another cut"));
+    }
+    let record_sha256 = Sha256::digest(restored).into();
+    history.push(Lsn(1), first.epoch, Sha256::digest(commissioned).into()).map_err(refused)?;
+    history.push(Lsn(2), entry.epoch, record_sha256).map_err(refused)?;
+    history.finish().map_err(refused)?;
+    Ok(Some((ReplayBase { announced: Lsn(2), checkpoint }, record_sha256)))
+}
+
 pub(crate) async fn sql_checkpoint_base(stream: &Stream, head: Lsn) -> Result<Option<(ReplayBase, Page)>> {
     if head <= Lsn(1) { return Ok(None); }
     let retained = stream.retained_prefix().await.map_err(journal_error)?;
-    if retained.is_some_and(|prefix| prefix.floor <= Lsn(1)) { return Ok(None); }
     let at = retained.map_or(Lsn(1), |prefix| prefix.floor);
     let page = match stream.read(at).await {
         Ok(page) => page,
@@ -1741,8 +1768,11 @@ pub(crate) async fn sql_checkpoint_base(stream: &Stream, head: Lsn) -> Result<Op
         Err(error) => return Err(journal_error(error)),
     };
     let floor = page.floor;
-    if floor <= Lsn(1) || floor > head || retained.is_some_and(|prefix| prefix.floor != floor) {
+    if floor == Lsn(0) || floor > head || retained.is_some_and(|prefix| prefix.floor != floor) {
         return Ok(None);
+    }
+    if floor == Lsn(1) {
+        return Ok(certified_restore_bootstrap(stream, &page).await?.map(|(base, _)| (base, page)));
     }
     let base = match retained {
         Some(prefix) => read_bookmarked_base(stream, &page, floor, prefix.checkpoint).await?,

@@ -299,6 +299,11 @@ Freeze and seal the source only after the installer acknowledges its charged sta
 The recovery broker logs the grant-drain wait, journal fencing and proof verification, and the control write that records the seal.
 A full destination leaves the source grants open.
 Retry the same prepare after capacity becomes available, or cancel the open operation and release the abandoned standby before selecting another destination.
+
+A hard final-delta budget is a separate stage of the planned move.
+The source must charge records, bytes, newly reachable objects and admitted work against the destination's verified watermark before it closes grants for that operation.
+The freeze gate currently verifies the standby reservation, and final staging checks the exact delta against the sealed cut.
+
 The prepared path saves the verified history prefix at an exact destination object version before freeze.
 Final staging authenticates the exact sealed history and its reachable files.
 For a stable retained floor and ordinary write tail, it verifies the source seal certificate by extending the prepared Merkle frontier with the exact record digests, then applies the certified tail.
@@ -314,7 +319,9 @@ Custody checks the signed restore record containing the hold, reads the compact 
 After the destination has committed the restore and its custody hold, a replacement installer can reconstruct the staging receipt from the signed records, saved staging order and destination custody alone.
 It rechecks the certified suffix under the source journal anchor, the exact destination versions and the destination key hold.
 The unpublished candidate uses quorum seals for staging and commits its restore at position 2 without a serving lease.
-If the journal still retains the commissioning record, the replacement can fence the installer and finish the exact trim.
+The installer leaves commissioning and the restore in the journal through publication.
+The first cold writer verifies both records against the signed bootstrap and opens the restore directly.
+The serving writer advances the retained floor during normal maintenance.
 It closes and drains upload admission and confirms that the certified destination prefix still names the same checkpoint and hold before permitting object hold acquisition and attestation.
 When pre-staging selects a replay base, it also queues warming for that exact recovery independently of the freeze queue.
 For a clear transaction base, preparation can use the native authenticated writer-page tree and carry its bounded catalog and directory in the sealed descriptor.
@@ -667,9 +674,9 @@ This keeps hold state out of checkpoint manifests.
    A hosted candidate appends `Commissioned` at position 1 and `Checkpoint { restore: true, recovery_operation: operation }` at position 2.
    Installers advance the journal seal under the selected operation without appending serving leases or releases.
    Replay activates the indefinite hold from position `a` in the same step as the restore.
-   For an eligible prepared restore, a replacement can verify that commit using destination custody, fence the prior installer, and complete any outstanding trim at `a`.
-   An inclusion proof at the retained floor supplies the Merkle frontier of the trimmed prefix.
-   The replacement verifies the retained bootstrap against one signed head and confirms the same head when it seals for outstanding trim.
+   For an eligible prepared restore, a replacement verifies that commit using destination custody and closes staging uploads against the same certified bootstrap.
+   A cold serving writer may use the restore at the certified bootstrap while commissioning remains at the retained floor.
+   The serving writer advances the floor through normal checkpoint maintenance.
 2. **Attest.** The attester holds only reader credentials.
    It reads the candidate through `head()` and checks that the retained floor is at or below `a`.
 

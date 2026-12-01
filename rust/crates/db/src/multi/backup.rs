@@ -337,7 +337,6 @@ pub struct BackupObjectReadback {
     pub checkpoint: ObjectId,
     pub generation: Generation,
     pub versions: Vec<PhysicalObjectVersion>,
-    staging_floor: Lsn,
 }
 
 impl InstalledBackup {
@@ -576,7 +575,11 @@ impl MultiDatabase {
         if checkpoint.recovery_operation != Some(operation) || !self.state().holds.contains(*operation.as_bytes()) {
             return Err(invalid_backup());
         }
-        if self.state().journal_floor == at { return Ok(()); }
+        if self.state().journal_floor == at
+            || self.stream.staging_prepared_restore && self.stream.activation_scope.is_some()
+        {
+            return Ok(());
+        }
         let through = Lsn(checkpoint.through);
         if let Ok(lease) = self.authority() {
             return self.trim_committed_checkpoint(lease, at, through).await;
@@ -684,7 +687,7 @@ impl MultiDatabase {
         }
         Ok(BackupObjectReadback {
             installation: installed, journal_head: head, hold, checkpoint: checkpoint.manifest,
-            generation: manifest.generation, versions, staging_floor: self.state().journal_floor,
+            generation: manifest.generation, versions,
         })
     }
 
@@ -831,11 +834,8 @@ impl MultiDatabase {
     ) -> Result<BranchCut> {
         let through = self.state().head;
         let generation = self.state().generation;
-        let until = if self.writer.as_ref().is_some_and(|writer| writer.restore_operation.is_some()) {
-            i64::MIN
-        } else {
-            lease.until
-        };
+        let staged = self.writer.as_ref().is_some_and(|writer| writer.restore_operation.is_some());
+        let until = if staged { i64::MIN } else { lease.until };
         let cut = transactions.index().head();
         let coordinates = JournalCoordinates {
             offset: cut.basis.position().saturating_sub(through.0),
@@ -866,13 +866,18 @@ impl MultiDatabase {
         }
         check_source().await?;
         self.require_authority(lease)?;
-        self.install_checkpoint(lease, Checkpoint {
+        let checkpoint = Checkpoint {
             manifest: image.id(),
             through: through.0,
             key_generation: generation,
             restore: true,
             recovery_operation,
-        }, until, 0).await?;
+        };
+        if staged {
+            self.append_checkpoint(lease, checkpoint).await?;
+        } else {
+            self.install_checkpoint(lease, checkpoint, until, 0).await?;
+        }
         Ok(cut)
     }
 }

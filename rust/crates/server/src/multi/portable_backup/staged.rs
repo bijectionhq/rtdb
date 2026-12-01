@@ -95,7 +95,6 @@ struct StagedInstallation {
     source: SignedApplicationCut,
     uploads: Option<rtdb_s3::StagingUploads>,
     journal: Arc<StreamJournal>,
-    prepared_prefix: Option<(Lsn, Lsn)>,
 }
 
 impl StagedInstallation {
@@ -106,13 +105,11 @@ impl StagedInstallation {
         if let Some(uploads) = self.uploads {
             uploads.close().await?;
         }
-        if let Some((floor, head)) = self.prepared_prefix {
-            let stream = rtdb_stream_journal::StreamId(intent.incarnation.as_u128());
-            let view = self.journal.retained_prefix(stream).await.map_err(stage_journal_error)?;
-            if view.floor != floor || view.head != head {
-                return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-installation-changed",
-                    "The destination journal advanced while staging uploads closed"));
-            }
+        let stream = rtdb_stream_journal::StreamId(intent.incarnation.as_u128());
+        let view = self.journal.retained_prefix(stream).await.map_err(stage_journal_error)?;
+        if view.floor != Lsn(1) || view.head != Lsn(2) {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-installation-changed",
+                "The destination journal advanced while staging uploads closed"));
         }
         Candidate::pending(authority, &intent.database, operation, self.source).await?;
         Ok(self.receipt)
@@ -312,14 +309,8 @@ impl Stage {
                     prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
                     keys.require_recovery_key(hold).await?;
                     Candidate::pending(authority, &self.destination.name, self.operation, source).await?;
-                    let uploads = if uploads.is_closed().await? {
-                        None
-                    } else {
-                        database.finish_prepared_backup_installer(&checked).await?;
-                        Some(uploads)
-                    };
-                    return Ok((candidate, installed, hold, order.source, uploads,
-                        Some((journal_hold.checkpoint.at, checked.journal_head))));
+                    let uploads = (!uploads.is_closed().await?).then_some(uploads);
+                    return Ok((candidate, installed, hold, order.source, uploads));
                 }
             }
             let prepared = PreparedBackupFiles {
@@ -395,11 +386,11 @@ impl Stage {
                 return Err(stage_source());
             }
             keys.require_recovery_key(hold).await?;
-            Ok::<_, Anomaly>((candidate, installed, hold, source, Some(uploads), None))
+            Ok::<_, Anomaly>((candidate, installed, hold, source, Some(uploads)))
         }.await;
         writer_io.close_and_wait().await;
         io.close_and_wait().await;
-        let (candidate, installed, hold, source, uploads, prepared_prefix) = installed?;
+        let (candidate, installed, hold, source, uploads) = installed?;
         let receipt = StageReceipt {
             source_incarnation: installed.source_incarnation(),
             source_lsn: installed.source_lsn().0,
@@ -413,7 +404,7 @@ impl Stage {
             object_namespace: inventory.namespace().clone(),
             source,
         };
-        Ok(StagedInstallation { receipt, source: installed.signed_source_cut(), uploads, journal, prepared_prefix })
+        Ok(StagedInstallation { receipt, source: installed.signed_source_cut(), uploads, journal })
     }
 
     async fn select_backup(
