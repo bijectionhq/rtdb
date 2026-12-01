@@ -298,7 +298,11 @@ For a stable retained floor and ordinary write tail, it verifies the source seal
 Custody binds and holds the original prefix version and a small suffix proof.
 The held lineage command can prove positions on either side of that boundary after the predecessor journal is gone.
 A trim, generation change, dependency-changing record or transaction with a keeper-timed original uses normal authenticated source selection and the full signed source archive.
-Final staging still reads and writes a full transaction checkpoint.
+The prepared path persists the certified tail and attachment receipts in a recovery artifact addressed to the exact prepared image.
+A retry reads that pair and verifies the tail without reaching the source journal.
+The destination still reads the prepared image to fold the tail and writes a full standalone checkpoint for the successor.
+Removing that work from cutover requires a restore root that binds an independently readable destination checkpoint and its final authenticated tail.
+Recovery must be able to open both dependencies after the preparation record is retired, and custody must retain their exact versions for as long as that root is held.
 The installer adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
 The installed checkpoint binds each reused provider version, and custody acquisition checks that binding before taking the holds.
 The installer restores the exact sealed checkpoint, records key custody, and verifies complete object custody before signed publication can grant serving to the successor.

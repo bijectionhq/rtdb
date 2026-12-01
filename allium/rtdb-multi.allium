@@ -355,6 +355,8 @@ contract HostedMulti {
         -- Its transaction image also requires the readable source generation that produced it.
         -- Pre-staging saves the verified history prefix at an exact destination object version and binds that version and its frontier to the replay base.
         -- For an ordinary write tail, the installer extends the saved frontier with exact record digests and verifies the result against the certified source seal before applying records.
+        -- Final staging chooses a sealed tail artifact that binds the exact prepared image, certified records and attachment receipts.
+        -- A retry reopens that artifact against the chosen image and verifies the same cut without consulting the source journal.
         -- The installed custody receipt binds the prepared prefix version and its certified suffix, and publication requires both versions held.
         -- The destination uses those versions to prove any position at or below the published cut after the source journal is retired.
         -- The retained floor and supported tail records must preserve the base's file reachability and replay assumptions.

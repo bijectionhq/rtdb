@@ -388,8 +388,12 @@ impl Committed {
     }
 
     pub(crate) fn empty(stream: &Stream, floor: Lsn) -> Self {
+        Self::empty_for(stream.database, floor)
+    }
+
+    pub(crate) fn empty_for(database: Uuid, floor: Lsn) -> Self {
         Self {
-            transactions: TransactState::new(*stream.database.as_bytes()),
+            transactions: TransactState::new(*database.as_bytes()),
             floor,
             journal_floor: floor,
             projected: false,

@@ -17,12 +17,13 @@ use super::{Lease, MultiDatabase, next, no_writer};
 
 const HISTORY_BACKUP_HEADER: &[u8; 8] = b"RTDBHST\x00";
 const HISTORY_BACKUP_FILES_HEADER: &[u8; 8] = b"RTDBHST\x01";
+const HISTORY_BACKUP_TAIL_HEADER: &[u8; 8] = b"RTDBHST\x02";
 const HEADER_BYTES: usize = HISTORY_BACKUP_HEADER.len() + Basis::WIDTH + 8 + 8;
 
 mod files;
 mod prestage;
 mod prepared_replay;
-pub use prepared_replay::PreparedRecoveryBackup;
+pub use prepared_replay::{PreparedRecoveryBackup, PreparedReplaySource};
 pub use prestage::PreparedBackupFiles;
 pub use files::BackupFileRelocation;
 use files::{ArchivedFiles, RelocationIndex};
@@ -67,19 +68,41 @@ impl HoldRef {
 struct BackupHeader<'a> {
     cut: BranchCut,
     through_lsn: Lsn,
-    with_files: bool,
+    format: BackupFormat,
     proof: &'a [u8],
     context: &'a [u8],
     ciphertext: &'a [u8],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BackupFormat {
+    Checkpoint,
+    CheckpointWithFiles,
+    PreparedTail,
+}
+
+impl BackupFormat {
+    fn checkpoint(with_files: bool) -> Self {
+        if with_files { Self::CheckpointWithFiles } else { Self::Checkpoint }
+    }
+
+    fn marker(self) -> &'static [u8; 8] {
+        match self {
+            Self::Checkpoint => HISTORY_BACKUP_HEADER,
+            Self::CheckpointWithFiles => HISTORY_BACKUP_FILES_HEADER,
+            Self::PreparedTail => HISTORY_BACKUP_TAIL_HEADER,
+        }
+    }
 }
 
 impl<'a> BackupHeader<'a> {
     fn parse(bytes: &'a [u8]) -> Result<Self> {
         if bytes.len() > PortableBackup::MAX_BYTES { return Err(backup_too_large()); }
         let (header, body) = bytes.split_first_chunk::<HEADER_BYTES>().ok_or_else(invalid_backup)?;
-        let with_files = match &header[..HISTORY_BACKUP_HEADER.len()] {
-            marker if marker == HISTORY_BACKUP_HEADER => false,
-            marker if marker == HISTORY_BACKUP_FILES_HEADER => true,
+        let format = match &header[..HISTORY_BACKUP_HEADER.len()] {
+            marker if marker == HISTORY_BACKUP_HEADER => BackupFormat::Checkpoint,
+            marker if marker == HISTORY_BACKUP_FILES_HEADER => BackupFormat::CheckpointWithFiles,
+            marker if marker == HISTORY_BACKUP_TAIL_HEADER => BackupFormat::PreparedTail,
             _ => return Err(invalid_backup()),
         };
         let coordinates = &header[HISTORY_BACKUP_HEADER.len()..];
@@ -92,11 +115,12 @@ impl<'a> BackupHeader<'a> {
         let (proof, ciphertext) = body.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(invalid_backup)?;
         Ok(Self {
             cut: BranchCut { basis, system_time: Timestamp(i64::from_be_bytes(*time)) },
-            through_lsn, with_files, proof, context: &bytes[..bytes.len() - ciphertext.len()], ciphertext,
+            through_lsn, format, proof, context: &bytes[..bytes.len() - ciphertext.len()], ciphertext,
         })
     }
 
     fn history_archive(&self, application: ApplicationStream<'_>) -> Result<HistoryArchive> {
+        if self.format == BackupFormat::PreparedTail { return Err(invalid_backup()); }
         let mut proof = self.proof;
         let archive = HistoryArchive::read_from(&mut proof).map_err(|_| invalid_backup())?;
         let cut = archive.cut();
@@ -110,15 +134,21 @@ impl<'a> BackupHeader<'a> {
         Ok(archive)
     }
 
-    async fn open(&self, kms: &dyn Kms) -> Result<(TransactState, Option<ArchivedFiles>, Generation)> {
+    async fn open_plaintext(&self, kms: &dyn Kms) -> Result<rtdb_crypt::Plaintext> {
         let incarnation = Uuid::from_bytes(self.cut.basis.incarnation());
-        let plaintext = rtdb_crypt::open(kms, incarnation, backup_context(self.context), self.ciphertext).await?;
+        rtdb_crypt::open(kms, incarnation, backup_context(self.context), self.ciphertext).await
+    }
+
+    async fn open(&self, kms: &dyn Kms) -> Result<(TransactState, Option<ArchivedFiles>, Generation)> {
+        let plaintext = self.open_plaintext(kms).await?;
         let generation = plaintext.generation;
-        let (transactions, files) = if self.with_files {
-            let (transactions, files) = ArchivedFiles::decode(plaintext, self.cut)?;
-            (transactions, Some(files))
-        } else {
-            (TransactState::decode_binary_checkpoint(&plaintext.bytes, self.cut)?, None)
+        let (transactions, files) = match self.format {
+            BackupFormat::Checkpoint => (TransactState::decode_binary_checkpoint(&plaintext.bytes, self.cut)?, None),
+            BackupFormat::CheckpointWithFiles => {
+                let (transactions, files) = ArchivedFiles::decode(plaintext, self.cut)?;
+                (transactions, Some(files))
+            }
+            BackupFormat::PreparedTail => return Err(invalid_backup()),
         };
         Ok((transactions, files, generation))
     }
@@ -183,7 +213,7 @@ impl PortableBackup {
 
     async fn seal(
         kms: &dyn Kms, generation: Generation, cut: BranchCut, through_lsn: Lsn,
-        proof: &[u8], with_files: bool, body: &[u8],
+        proof: &[u8], format: BackupFormat, body: &[u8],
     ) -> Result<Self> {
         let header_len = Self::header_len(proof);
         let body_limit = Self::MAX_BYTES.checked_sub(header_len).ok_or_else(backup_too_large)?;
@@ -191,7 +221,7 @@ impl PortableBackup {
             return Err(backup_too_large());
         }
         let mut header = Vec::with_capacity(header_len);
-        header.extend_from_slice(if with_files { HISTORY_BACKUP_FILES_HEADER } else { HISTORY_BACKUP_HEADER });
+        header.extend_from_slice(format.marker());
         header.extend_from_slice(&cut.basis.to_bytes());
         header.extend_from_slice(&cut.system_time.0.to_be_bytes());
         header.extend_from_slice(&through_lsn.0.to_be_bytes());
@@ -241,7 +271,7 @@ impl VerifiedBackup {
         };
         PortableBackup::seal(
             self.source_kms.as_ref(), self.source_generation, self.source.cut, self.source.through_lsn,
-            proof, self.files.is_some(), body,
+            proof, BackupFormat::checkpoint(self.files.is_some()), body,
         ).await
     }
 
@@ -401,7 +431,7 @@ impl MultiDatabase {
                 checkpoint
             };
             PortableBackup::seal(
-                self.stream.kms.as_ref(), generation, cut, through_lsn, &proof, with_files, &body,
+                self.stream.kms.as_ref(), generation, cut, through_lsn, &proof, BackupFormat::checkpoint(with_files), &body,
             ).await
         }).await
     }

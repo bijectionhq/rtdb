@@ -27,11 +27,20 @@ pub(super) enum Attachment<T> {
 
 impl ArchivedFiles {
     pub(super) fn decode(plaintext: Plaintext, cut: BranchCut) -> Result<(TransactState, Self)> {
+        let (checkpoint, files) = Self::parse(plaintext, Uuid::from_bytes(cut.basis.incarnation()))?;
+        if files.is_empty() { return Err(invalid_backup()); }
+        let transactions = TransactState::decode_binary_checkpoint(&files.plaintext.bytes[checkpoint], cut)?;
+        Ok((transactions, files))
+    }
+
+    pub(super) fn parse(plaintext: Plaintext, source_database: Uuid) -> Result<(Range<usize>, Self)> {
         let mut input: &[u8] = &plaintext.bytes;
-        let checkpoint_len = read_len(&mut input)?;
-        let count = read_count(&mut input)?;
-        let transactions = TransactState::decode_binary_checkpoint(take(&mut input, checkpoint_len)?, cut)?;
-        let source_database = Uuid::from_bytes(cut.basis.incarnation());
+        let payload_len = read_len(&mut input)?;
+        let count = read_len(&mut input)?;
+        if count > MAX_FILES { return Err(invalid_backup()); }
+        let start = plaintext.bytes.len() - input.len();
+        take(&mut input, payload_len)?;
+        let payload = start..start + payload_len;
         let mut entries = Vec::with_capacity(count);
         for _ in 0..count {
             let source = read_id(&mut input)?;
@@ -53,12 +62,14 @@ impl ArchivedFiles {
         if !input.is_empty() {
             return Err(invalid_backup());
         }
-        Ok((transactions, Self { plaintext, entries }))
+        Ok((payload, Self { plaintext, entries }))
     }
 
     pub(super) fn as_bytes(&self) -> &[u8] {
         &self.plaintext.bytes
     }
+
+    pub(super) fn is_empty(&self) -> bool { self.entries.is_empty() }
 
     pub(super) fn entries(&self) -> impl ExactSizeIterator<Item = (ObjectId, Attachment<&[u8]>)> + '_ {
         self.entries.iter().map(|(id, attachment)| {
@@ -73,7 +84,8 @@ impl ArchivedFiles {
 pub(super) fn archive_prefix(checkpoint: &[u8], count: usize) -> Result<Vec<u8>> {
     let mut output = Vec::with_capacity(8 + checkpoint.len());
     write_len(&mut output, checkpoint.len())?;
-    write_count(&mut output, count)?;
+    if count > MAX_FILES { return Err(backup_too_large()); }
+    write_len(&mut output, count)?;
     output.extend_from_slice(checkpoint);
     Ok(output)
 }

@@ -1072,7 +1072,13 @@ impl TransactState {
 
     pub fn encode_authenticated_portable_checkpoint(&self) -> Result<Bytes> {
         let mut cut = self.clone();
-        for receipts in cut.receipts.values_mut() {
+        cut.normalize_portable_receipts();
+        cut.require_authenticated_portable_checkpoint()?;
+        cut.encode_binary_checkpoint()
+    }
+
+    pub fn normalize_portable_receipts(&mut self) {
+        for receipts in self.receipts.values_mut() {
             *receipts = receipts.iter().filter_map(|(key, stored)| {
                 let mut stored = stored.clone();
                 if let Some(offer) = stored.receipt.decision_clock.filter(|offer| !offer.is_appointment())
@@ -1084,9 +1090,7 @@ impl TransactState {
                 Some((key.clone(), stored))
             }).collect();
         }
-        cut.receipts.retain(|_, receipts| !receipts.is_empty());
-        cut.require_authenticated_portable_checkpoint()?;
-        cut.encode_binary_checkpoint()
+        self.receipts.retain(|_, receipts| !receipts.is_empty());
     }
 
     pub fn encode_native_checkpoint_at(&self, basis: Basis) -> Result<Bytes> {

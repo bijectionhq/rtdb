@@ -535,11 +535,17 @@ impl Stream {
     /// Decodes an entry without proving a funded transaction's timed
     /// original, for comparing it with an entry already applied.
     pub(crate) async fn decode_unproven(&self, lsn: Lsn, bytes: &[u8]) -> Result<Entry> {
+        Self::decode_record(self.kms.as_ref(), self.database, self.activation_scope, lsn, bytes).await
+    }
+
+    pub(crate) async fn decode_record(
+        kms: &dyn Kms, database: Uuid, scope: Option<ActivationScope>, lsn: Lsn, bytes: &[u8],
+    ) -> Result<Entry> {
         let context = Context::Journal { lsn: lsn.0 };
-        let plaintext = rtdb_crypt::open(self.kms.as_ref(), self.database, context, bytes).await?;
-        let (epoch, record) = commissioning::decode_entry(self.activation_scope, &plaintext.bytes)?;
+        let plaintext = rtdb_crypt::open(kms, database, context, bytes).await?;
+        let (epoch, record) = commissioning::decode_entry(scope, &plaintext.bytes)?;
         let record = Record::decode(record)?;
-        if matches!(record, Record::Commissioned | Record::HoldingRelease { .. }) && self.activation_scope.is_none() {
+        if matches!(record, Record::Commissioned | Record::HoldingRelease { .. }) && scope.is_none() {
             return Err(commissioning::scope_mismatch());
         }
         Ok(Entry { epoch: Epoch(epoch), generation: plaintext.generation.number, record })

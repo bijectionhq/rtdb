@@ -42,7 +42,7 @@ pub(crate) mod store_hold;
 mod timed_store;
 mod timing;
 pub(crate) mod writer_checkpoint;
-pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, PreparedBackupFiles, PreparedRecoveryBackup, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
+pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, PreparedBackupFiles, PreparedRecoveryBackup, PreparedReplaySource, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
 pub use handoff::ReleasedHolding;
 pub use keeper_clock::{KeeperClock, KeeperTime};
 pub use pin::{NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport};

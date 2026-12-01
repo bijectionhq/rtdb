@@ -270,6 +270,8 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
         [replay] = replayed
         report["prepared_replay"] = {name: int(replay[name]) for name in ("base_lsn", "sealed_lsn", "replayed_records")}
         report["seal_certificate_bytes"] = int(replay["certificate_bytes"])
+        report["prepared_replay_image_bytes"] = int(replay["replay_base_bytes"])
+        report["sealed_tail_package_bytes"] = int(replay["tail_package_bytes"])
     if case == RETIREMENT_CASE:
         stop(source_reaper)
     return published, successor, cutover_seconds, previous_phases + recovery_phases(destination_log, operation), report
