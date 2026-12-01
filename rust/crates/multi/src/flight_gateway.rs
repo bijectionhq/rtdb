@@ -771,11 +771,11 @@ fn flight_routes_reject_retired_placement_fields() {
         "holder": "node",
         "epoch": 3,
         "address": "127.0.0.1:3000",
-        "fresh": false,
+        "route": "holder",
     });
     assert!(serde_json::from_value::<Target>(target.clone()).is_ok());
 
-    for field in ["replica", "enrollment", "ordered_reader"] {
+    for field in ["fresh", "replica", "enrollment", "ordered_reader"] {
         let mut retired = target.clone();
         retired[field] = serde_json::Value::Null;
         assert!(serde_json::from_value::<Target>(retired).is_err());
