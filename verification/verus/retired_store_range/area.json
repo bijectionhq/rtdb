@@ -1,7 +1,7 @@
 {
-  "summary": "The ordered writer closure retains its exact predecessor. The production Store page collector returns every matching candidate up to its limit and reports continuation exactly when one more candidate succeeds.",
+  "summary": "The ordered writer closure retains its exact predecessor. The production Store page collector returns every matching candidate up to its limit and reports continuation exactly when one more candidate succeeds. The native winner scan selects the first applicable event and treats a masked image as terminal.",
   "flags": ["--no-external-by-default", "--triggers-mode", "silent", "--crate-type=lib"],
-  "min_verified_functions": 5,
+  "min_verified_functions": 7,
   "controls": {
     "drop_a_matching_candidate": {
       "mutate": [{
@@ -50,6 +50,54 @@
         "function": "retains_ordered_predecessor",
         "category": "postcondition not satisfied"
       }]
+    },
+    "ignore_the_physical_basis": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/winner.rs",
+          "find": "event.generation == generation && event.basis_applies && event.lower",
+          "replace": "event.generation == generation && event.lower"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/winner.rs",
+          "function": "first_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_a_winning_tombstone": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/winner.rs",
+          "find": "&& event.lower <= at && at < event.upper {",
+          "replace": "&& event.lower <= at && at < event.upper && event.image.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/winner.rs",
+          "function": "first_at",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "admit_the_exclusive_upper_time": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/winner.rs",
+          "find": "&& event.lower <= at && at < event.upper {",
+          "replace": "&& event.lower <= at && at <= event.upper {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/winner.rs",
+          "function": "first_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

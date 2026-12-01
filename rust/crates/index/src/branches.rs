@@ -21,6 +21,7 @@ mod scoped_hold;
 pub mod store;
 mod store_floor;
 mod visibility;
+mod winner;
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use scoped_hold::{ScopedHold, ScopedHoldCommand};
 pub use custody::{CustodyGroupId, CustodyInventory, CustodyPayload};
@@ -1186,10 +1187,18 @@ impl<'a> BranchView<'a> {
         let generation = self.table(table)?.generation;
         for (basis, data) in self.layers() {
             let Some(rows) = data.tables.get(table) else { continue; };
-            if let Some(event) = rows.events.get(id).into_iter().flat_map(|events| events.iter().rev()).find_map(|(g, event)| {
-                (*g == generation && event.cut.basis <= basis && event.valid.contains(valid_at)).then_some(event)
-            }) {
-                return event.image_at(valid_at).map(|_| event);
+            let events = rows.events.get(id).into_iter().flat_map(|events| events.iter().rev());
+            let candidates = events.map(|(generation, event)| winner::Candidate {
+                generation: *generation,
+                basis_applies: event.cut.basis <= basis,
+                lower: event.valid.lower().0,
+                upper: event.valid.upper().0,
+                image: event.image_at(valid_at).map(|_| event),
+            });
+            match winner::first_at(candidates, generation, valid_at.0) {
+                winner::Winner::Visible(event) => return Some(event),
+                winner::Winner::Masked => return None,
+                winner::Winner::NoMatch => {},
             }
             if rows.erased.contains_key(id) { return None; }
         }

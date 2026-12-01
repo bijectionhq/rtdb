@@ -490,6 +490,7 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
     const FENCE: &str = "rtdb.store.v1.FenceWriter";
     const CLAIM: &str = "rtdb.store.v1.ClaimWriter";
     const APPEND: &str = "rtdb.store.v1.Append";
+    const READ: &str = "rtdb.store.v1.Read";
     let incarnation = [53; 16];
     let resources: FixtureResources = Box::new(move |clock| Arc::new(super::fixture_resources(clock)
         .with_native_serving_authority("xtdb", NativeServingAuthority { incarnation, checkpoints: None })));
@@ -507,7 +508,7 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
     let append = |key, writer_fence| store::AppendRequest {
         claim_alternative: None,
         key: vec![key; 16], incarnation: incarnation.to_vec(), writer_fence,
-        writes: vec![store::Write { key: vec![key], value: Some(vec![key]), ..Default::default() }],
+        writes: vec![store::Write { key: vec![b'h', key], value: Some(vec![key]), ..Default::default() }],
         ..Default::default()
     }.encode_to_vec().into();
     let writer = [3; 16].to_vec();
@@ -520,20 +521,67 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
     let reply = store::ClaimWriterReply::decode(reply[0].body.clone()).unwrap();
     assert_eq!(reply.claim, Some(first));
     let attached = Some(store::WriterFence { epoch: 1, writer: writer.clone(), generation: reply.generation, claim: vec![1; 16] });
-    client.action(APPEND, append(1, attached.clone())).await.unwrap();
+    let reply = client.action(APPEND, append(1, attached.clone())).await.unwrap();
+    let reply = store::AppendReply::decode(reply[0].body.clone()).unwrap();
+    let Some(store::append_reply::Outcome::Committed(first_write)) = reply.outcome else { panic!("expected commit"); };
     let reply = client.action(CLAIM, claim(2).encode_to_vec().into()).await.unwrap();
     let reply = store::ClaimWriterReply::decode(reply[0].body.clone()).unwrap();
     assert!(reply.generation > attached.as_ref().unwrap().generation);
     assert_eq!(client.action(APPEND, append(2, attached.clone())).await.unwrap_err().code(), tonic::Code::Aborted);
     let successor = Some(store::WriterFence { epoch: 1, writer, generation: reply.generation, claim: vec![2; 16] });
-    client.action(APPEND, append(2, successor.clone())).await.unwrap();
+    let reply = client.action(APPEND, append(2, successor.clone())).await.unwrap();
+    let reply = store::AppendReply::decode(reply[0].body.clone()).unwrap();
+    let Some(store::append_reply::Outcome::Committed(last_write)) = reply.outcome else { panic!("expected commit"); };
     let reply = client.action(FENCE, order(2, None)).await.unwrap();
     let closed = store::FenceWriterReply::decode(reply[0].body.clone()).unwrap();
     assert_eq!((closed.incarnation.as_slice(), closed.epoch), (incarnation.as_slice(), 2));
     assert_eq!(closed.previous, successor);
-    assert!(closed.final_cut.unwrap().version < closed.fenced.unwrap().version);
+    let retired = closed.final_cut.unwrap().version;
+    assert_eq!(retired, last_write.version);
+    assert!(retired < closed.fenced.unwrap().version);
     assert_eq!(client.action(APPEND, append(3, successor)).await.unwrap_err().code(), tonic::Code::Aborted);
     assert_eq!(client.action(APPEND, append(3, None)).await.unwrap_err().code(), tonic::Code::Aborted);
+
+    let claim = store::ClaimWriterRequest {
+        incarnation: incarnation.to_vec(), epoch: 2, assignment: vec![4; 16], attempt: vec![5; 16],
+        reading_floor_micros: None,
+    };
+    let reply = client.action(CLAIM, claim.encode_to_vec().into()).await.unwrap();
+    let reply = store::ClaimWriterReply::decode(reply[0].body.clone()).unwrap();
+    let changed = store::AppendRequest {
+        key: vec![4; 16], incarnation: incarnation.to_vec(),
+        writer_fence: Some(store::WriterFence { epoch: 2, writer: claim.assignment,
+            generation: reply.generation, claim: claim.attempt }),
+        writes: vec![
+            store::Write { key: vec![b'h', 1], value: None, ..Default::default() },
+            store::Write { key: vec![b'h', 3], value: Some(vec![3]), ..Default::default() },
+        ],
+        ..Default::default()
+    };
+    let reply = client.action(APPEND, changed.encode_to_vec().into()).await.unwrap();
+    let reply = store::AppendReply::decode(reply[0].body.clone()).unwrap();
+    let Some(store::append_reply::Outcome::Committed(changed)) = reply.outcome else { panic!("expected commit"); };
+
+    for (at, winners) in [(retired, [(1, first_write.version), (2, retired)]),
+                           (changed.version, [(2, retired), (3, changed.version)])] {
+        let mut after = None;
+        for (page, (key, written)) in winners.into_iter().enumerate() {
+            let key = vec![b'h', key];
+            let read = store::ReadRequest {
+                incarnation: incarnation.to_vec(), at: Some(at), limit: 1, after,
+                ranges: vec![store::KeyRange { start: vec![b'h'], end: Some(vec![b'i']) }],
+                ..Default::default()
+            };
+            let replies = client.action(READ, read.encode_to_vec().into()).await.unwrap();
+            let reply = store::ReadReply::decode(replies[0].body.clone()).unwrap();
+            assert_eq!(reply.incarnation, incarnation);
+            assert_eq!(reply.at, at);
+            let [returned]: [store::RangePage; 1] = reply.pages.try_into().expect("one requested range");
+            assert_eq!(returned.entries, [store::Entry { key: key.clone(), value: Some(vec![key[1]]), written }]);
+            assert_eq!(returned.resume, (page == 0).then_some(key));
+            after = returned.resume;
+        }
+    }
     running.stop().await;
 }
 

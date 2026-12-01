@@ -213,6 +213,8 @@ surface StatelessDatabase {
         -- An exact request uses its requested version.
         -- An empty range result carries its page's version.
         -- A range page returns the first matching live entries after its exclusive cursor in the requested direction.
+        -- Each key selects the newest eligible event at the retained basis and valid-time point.
+        -- An eligible deletion or expired winner masks older images of that key.
         -- A continuation names the last returned key and requires a further matching live entry at that same version.
 
     @guarantee StoreWatchCut

@@ -5,6 +5,8 @@
 mod page;
 #[path = "../../../rust/crates/tx/src/transact/store_writer/close_cut.rs"]
 mod close_cut;
+#[path = "../../../rust/crates/index/src/branches/winner.rs"]
+mod winner;
 
 use vstd::prelude::*;
 
