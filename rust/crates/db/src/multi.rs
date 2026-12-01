@@ -184,6 +184,7 @@ impl JournalBudget {
 
 struct Writer {
     lease: Lease,
+    restore_operation: Option<Uuid>,
     pipeline: TransactPipeline,
     acknowledged: Lsn,
     recovering: bool,
@@ -366,7 +367,7 @@ impl MultiDatabase {
         self
     }
 
-    /// Enables catalog-only restore replay for the unpublished installer, which orders only custody and lease records.
+    /// Enables catalog-only replay for an unpublished restore.
     pub fn with_staged_prepared_restore(mut self) -> Self {
         self.stream.staging_prepared_restore = true;
         self
@@ -394,6 +395,9 @@ impl MultiDatabase {
 
     pub async fn tick(&mut self, assignment: &dyn WriterAssignment) -> Result<Role> {
         Box::pin(async move {
+        if self.stream.staging_prepared_restore && self.stream.activation_scope.is_some() {
+            return Ok(Role::Follower);
+        }
         if self.assigned_follower.strong_count() != 0 {
             self.refresh().await?;
             return Ok(Role::Follower);
@@ -547,6 +551,7 @@ impl MultiDatabase {
     fn open_writer(&mut self, lease: Lease) -> Result<()> {
         self.writer = Some(Writer {
             lease,
+            restore_operation: None,
             pipeline: self.new_pipeline()?,
             acknowledged: self.state().head,
             recovering: false,
@@ -558,6 +563,34 @@ impl MultiDatabase {
             reclaimed_store_history_through: None,
             retired_store_checkpoints: BTreeSet::new(),
         });
+        Ok(())
+    }
+
+    /// Seals a commissioned candidate for a single restore under the selected operation.
+    pub async fn begin_staged_restore(&mut self, operation: Uuid) -> Result<()> {
+        if operation.is_nil() || !self.stream.staging_prepared_restore
+            || self.stream.activation_scope.is_none() || self.stream.serving_authority.is_some()
+        {
+            return Err(no_writer());
+        }
+        let journal = self.stream.history.as_ref().ok_or_else(no_writer)?;
+        let stream = self.stream.id;
+        let view = journal.retained_prefix(stream).await.map_err(journal_error)?;
+        if view.head != Lsn(1) || view.floor != Lsn(1) {
+            return Err(no_writer());
+        }
+        self.confirm_clock().await?;
+        let current = journal.verified_writer_epoch(stream).await.map_err(journal_error)?;
+        let epoch = Epoch(next(Lsn(current.0))?.0);
+        if self.stream.seal(epoch).await.map_err(journal_error)? != Lsn(1) {
+            return Err(no_writer());
+        }
+        self.refresh_with_projection(false).await?;
+        if self.state().head != Lsn(1) || self.state().records.as_slice() != [Record::Commissioned] {
+            return Err(no_writer());
+        }
+        self.open_writer(Lease { epoch, until: self.lease_end() })?;
+        self.writer.as_mut().expect("opened staged writer").restore_operation = Some(operation);
         Ok(())
     }
 
@@ -603,6 +636,12 @@ impl MultiDatabase {
         let current = self.authority()?;
         self.confirm_clock_to_renew().await?;
         let until = self.lease_end();
+        if self.writer.as_ref().is_some_and(|writer| writer.restore_operation.is_some()) {
+            let head = self.stream.confirm_writer_head(current.epoch).await.map_err(journal_error)?;
+            if head != Lsn(1) { return Err(no_writer()); }
+            self.writer.as_mut().ok_or_else(no_writer)?.lease.until = until;
+            return Ok(());
+        }
         if until > current.until {
             let started = std::time::Instant::now();
             let head = self.state().head;
@@ -1457,6 +1496,9 @@ impl MultiDatabase {
     }
 
     async fn append(&mut self, lease: Lease, record: Record) -> Result<Option<Receipt>> {
+        if self.writer.as_ref().is_some_and(|writer| writer.restore_operation.is_some()) {
+            return Err(no_writer());
+        }
         let at = next(self.state().head)?;
         let entry = Entry {
             epoch: lease.epoch,
@@ -1523,6 +1565,13 @@ impl MultiDatabase {
     }
 
     async fn shutdown_writer_inner(&mut self, hold: Option<[u8; 16]>) -> Result<Option<ReleasedHolding>> {
+        if let Some(writer) = self.writer.as_ref().filter(|writer| writer.restore_operation.is_some()) {
+            if hold.is_some() { return Err(no_writer()); }
+            let epoch = writer.lease.epoch;
+            self.release_finished_proposer(epoch, self.state().head).await;
+            self.withdraw_writer();
+            return Ok(None);
+        }
         if let Some(lease) = self.cold_sql.as_ref().map(|cold| cold.lease) {
             let result = match hold {
                 Some(id) => self.release_cold_holding(lease, id).await.map(Some),

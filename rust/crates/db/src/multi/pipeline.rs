@@ -455,6 +455,7 @@ pub(super) struct Authority {
     next: Lsn,
     budget: JournalBudget,
     lease_established: bool,
+    restore_operation: Option<Uuid>,
 }
 
 pub(super) struct Appended {
@@ -469,7 +470,7 @@ impl Authority {
             stream: database.stream.clone(),
             clock: Arc::clone(&database.clock),
             drift_micros: database.options.drift_micros,
-            lease, next, lease_established,
+            lease, next, lease_established, restore_operation: None,
             budget: JournalBudget { byte_limit: database.stream.stream_quota_bytes,
                 retained_records, retained_bytes: Some(retained_bytes) },
         }
@@ -518,6 +519,7 @@ impl Authority {
     }
 
     pub(super) fn check_timed_window(&self, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff) -> Result<()> {
+        if self.restore_operation.is_some() { return Err(no_writer()); }
         if cutoff.before().0 > self.lease.until || self.upper() >= decision_before {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/window-expired", "The original timed append missed its admission bounds"));
         }
@@ -535,6 +537,14 @@ impl Authority {
         writes: &[Append],
         reserve: u64,
     ) -> std::result::Result<JournalAck<Appended>, AttemptError> {
+        if let Some(operation) = self.restore_operation {
+            if !matches!(writes, [Append { at: Lsn(2), entry, .. }]
+                if matches!(&entry.record, Record::Checkpoint(checkpoint)
+                    if checkpoint.restore && checkpoint.recovery_operation == Some(operation)))
+            {
+                return Err(AttemptError::Local(no_writer()));
+            }
+        }
         let mut records = Vec::with_capacity(writes.len());
         for (offset, write) in writes.iter().enumerate() {
             if matches!(&write.entry.record, Record::Tx { payload, .. } if TransactionRecord::is_timed_store_record(payload)) {
@@ -1563,15 +1573,16 @@ impl MultiDatabase {
         if lease.epoch != epoch {
             return Err(no_writer());
         }
-        let acknowledged = self.writer.as_ref().ok_or_else(no_writer)?.acknowledged;
+        let writer = self.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             stream: self.stream.clone(),
             clock: Arc::clone(&self.clock),
             drift_micros: self.options.drift_micros,
             lease,
-            next: next(acknowledged)?,
+            next: next(writer.acknowledged)?,
             budget: self.journal_budget(),
             lease_established: self.state().lease.is_some_and(|(epoch, _)| epoch == lease.epoch),
+            restore_operation: writer.restore_operation,
         })
     }
 

@@ -305,18 +305,17 @@ For a stable retained floor and ordinary write tail, it verifies the source seal
 Custody binds and holds the original prefix version and a small suffix proof.
 The held lineage command can prove positions on either side of that boundary after the predecessor journal is gone.
 A trim, generation change, dependency-changing record or transaction with a keeper-timed original uses normal authenticated source selection and the full signed source archive.
-The prepared path persists the certified tail and attachment receipts in a recovery artifact addressed to the exact prepared image.
-A retry reads that pair and verifies the tail without reaching the source journal.
+The prepared path persists the certified tail and attachment receipts in a restore point addressed to the exact prepared image.
+A retry reads that pair and verifies the tail using the source trust anchor and destination media.
 Final installation writes a compact restore root containing the replay records and a destination-wrapped key for the exact prepared checkpoint.
 The restore root and its prepared checkpoint are retained in independent destination custody and can be reopened after the source generation and preparation record are gone.
 When the quorum trim selects the restore just applied at the installer head, the installer keeps that fold and adopts the new floor without reopening the image.
-Custody checks the signed restore and hold records, reads the compact manifest, and checks the exact pre-verified provider versions and their holds.
+Custody checks the signed restore record containing the hold, reads the compact manifest, and checks the exact pre-verified provider versions and their holds.
 After the destination has committed the restore and its custody hold, a replacement installer can reconstruct the staging receipt from the signed records, saved staging order and destination custody alone.
 It rechecks the certified suffix under the source journal anchor, the exact destination versions and the destination key hold.
-Once the custody hold commits, an unpublished staging handle can finish its current lease and successor staging attempts stop before appending a new lease.
-If upload admission is still open, the replacement observes the writer release or takes a certified fence after the last lease expires.
+The unpublished candidate uses quorum seals for staging and commits its restore at position 2 without a serving lease.
+If the journal still retains the commissioning record, the replacement can fence the installer and finish the exact trim.
 It closes and drains upload admission and confirms that the certified destination prefix still names the same checkpoint and hold before permitting object hold acquisition and attestation.
-A staged journal that extends beyond a single read page uses full replay.
 When pre-staging selects a replay base, it also queues warming for that exact recovery independently of the freeze queue.
 For a clear transaction base, preparation can use the native authenticated writer-page tree and carry its bounded catalog and directory in the sealed descriptor.
 An eligible prepared object includes the native SQL run pack after its writer pages, under the same immutable provider version.
@@ -660,12 +659,12 @@ This keeps hold state out of checkpoint manifests.
 
 **Recovery custody, end to end** (this replaces `journal_custody.rs`):
 1. **Install.** The installer is the candidate stream's only writer and holds the candidate's KMS generation.
-   It appends `Commissioned` at position 1 and `Checkpoint { restore: true, recovery_operation: operation }` at position `a`.
+   A hosted candidate appends `Commissioned` at position 1 and `Checkpoint { restore: true, recovery_operation: operation }` at position 2.
+   Installers advance the journal seal under the selected operation without appending serving leases or releases.
    Replay activates the indefinite hold from position `a` in the same step as the restore.
    For an eligible prepared restore, a replacement can verify that commit using destination custody, fence the prior installer, and complete any outstanding trim at `a`.
    An inclusion proof at the retained floor supplies the Merkle frontier of the trimmed prefix.
-   The replacement reads the retained records in bounded pages, extends the frontier with each record, and verifies the root at one signed head.
-   It checks the restore and lease controls against that view before fencing and confirms the same head when it seals.
+   The replacement verifies the retained bootstrap against one signed head and confirms the same head when it seals for outstanding trim.
 2. **Attest.** The attester holds only reader credentials.
    It reads the candidate through `head()` and checks that the retained floor is at or below `a`.
 

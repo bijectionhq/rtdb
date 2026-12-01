@@ -379,7 +379,7 @@ impl Stage {
                 let held = database.installed_backup().await?.is_some() && database.installed_hold().await?.is_some();
                 if !held {
                     if !can_write { return Err(stage_closed()); }
-                    acquire_writer(&mut database).await?;
+                    database.begin_staged_restore(self.operation.operation_id).await?;
                 }
                 database.install_portable_backup_holding_key(backup, hold).await
             }).await;
@@ -711,6 +711,7 @@ impl Candidate {
     }
 }
 
+#[cfg(test)]
 async fn acquire_writer(database: &mut MultiDatabase) -> Result<()> {
     let live = BTreeSet::from([Ipv4Addr::LOCALHOST.into()]);
     tokio::time::timeout(Duration::from_secs(12), async {

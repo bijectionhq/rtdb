@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use super::{
     ActivationAuthority, ApplicationStream, Candidate, FileKms, LossPolicy, MAX_STAGING_ORDER,
     PortableBackup, PreparedBackupFiles, PreparedLineage, Stage,
-    SystemClock, acquire_writer, order_size, phase, read_replay_base, root_stream, stage_closed, stage_source,
+    SystemClock, order_size, phase, read_replay_base, root_stream, stage_closed, stage_source,
 };
 use crate::multi::activation::{self, HostedDurability};
 
@@ -104,9 +104,9 @@ impl Stage {
             if Candidate::load(authority, name, self.operation).await?.grants_closed { return Err(stage_source()); }
             let writes = self.destination.objects.open_cell(&root, &remotes, writer_io.clone()).await?;
             let (database, _) = self.destination.open(candidate.incarnation, candidate.scope, writes.clone(), keys.clone())?;
-            let mut database = database.with_stream_genesis(target.stream.genesis)?;
+            let mut database = database.with_stream_genesis(target.stream.genesis)?.with_staged_prepared_restore();
             database.create().await?;
-            acquire_writer(&mut database).await?;
+            database.begin_staged_restore(self.operation.operation_id).await?;
             let prepared = async {
                 let count = database.prepare_backup_files(&backup).await?;
                 let current = Candidate::load(authority, name, self.operation).await?;

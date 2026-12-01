@@ -338,7 +338,6 @@ pub struct BackupObjectReadback {
     pub generation: Generation,
     pub versions: Vec<PhysicalObjectVersion>,
     staging_floor: Lsn,
-    staging_lease: Option<(rtdb_stream_journal::Epoch, i64)>,
 }
 
 impl InstalledBackup {
@@ -685,7 +684,7 @@ impl MultiDatabase {
         }
         Ok(BackupObjectReadback {
             installation: installed, journal_head: head, hold, checkpoint: checkpoint.manifest,
-            generation: manifest.generation, versions, staging_floor: self.state().journal_floor, staging_lease: self.state().lease,
+            generation: manifest.generation, versions, staging_floor: self.state().journal_floor,
         })
     }
 
@@ -832,6 +831,11 @@ impl MultiDatabase {
     ) -> Result<BranchCut> {
         let through = self.state().head;
         let generation = self.state().generation;
+        let until = if self.writer.as_ref().is_some_and(|writer| writer.restore_operation.is_some()) {
+            i64::MIN
+        } else {
+            lease.until
+        };
         let cut = transactions.index().head();
         let coordinates = JournalCoordinates {
             offset: cut.basis.position().saturating_sub(through.0),
@@ -840,10 +844,10 @@ impl MultiDatabase {
         coordinates.position(next(next(through)?)?)?;
         let (recovery_base, payload) = if let Some(prepared) = prepared {
             let (object, replay) = prepared.encode(Generation { database: self.options.database, number: generation })?;
-            let payload = Committed::restored_checkpoint_payload(cut, lease.until, coordinates)?;
+            let payload = Committed::restored_checkpoint_payload(cut, until, coordinates)?;
             (Some(RecoveryBase { object, replay }), payload)
         } else {
-            (None, Committed::checkpoint_payload(&transactions, lease.until, false, coordinates)?)
+            (None, Committed::checkpoint_payload(&transactions, until, false, coordinates)?)
         };
         let manifest = Manifest {
             sql: None,
@@ -868,7 +872,7 @@ impl MultiDatabase {
             key_generation: generation,
             restore: true,
             recovery_operation,
-        }, lease.until, 0).await?;
+        }, until, 0).await?;
         Ok(cut)
     }
 }
