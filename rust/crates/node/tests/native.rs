@@ -2406,6 +2406,60 @@ async fn classic_local_reopen_replays_acknowledged_writes_after_an_incomplete_re
 }
 
 #[tokio::test]
+async fn classic_local_checkpoint_segments_use_deferred_boundaries_and_preserve_the_replayed_suffix() {
+    use rtdb_format::envelope::{ReplicaBody, ReplicaFrame};
+    use rtdb_storage::log::{Log, LogOffset, ReadOnlyLocalLog};
+
+    tokio::time::timeout(Duration::from_secs(30), async {
+        for segmented in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let log = directory.path().join("log");
+            let primary = DatabaseConfig {
+                log: Some(database_config::Log::LocalLog(LocalLog { path: Some(log.to_string_lossy().into_owned()), epoch: Some(0) })),
+                storage: Some(database_config::Storage::LocalStorage(LocalStorage {
+                    path: Some(directory.path().join("store").to_string_lossy().into_owned()), epoch: Some(0)
+                })),
+                ..Default::default()
+            };
+            let mut settings = options();
+            settings.membership = Membership::Durable { primary, skipped: BTreeSet::new() };
+            let runtime = services();
+            let open_services = || NodeServices {
+                resources: Arc::new(NativeResources::default()
+                    .with_local_log_clock(Arc::clone(&runtime.clock), false)
+                    .with_checkpoint_segments(segmented)),
+                ..runtime.clone()
+            };
+            let (node, driver) = running(settings.clone(), open_services()).await;
+            let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+            assert!(session.state_mut().execute_tx(vec![put(&node, 1, 42)], AutonomousTxOptions::default()).await.unwrap().committed());
+            node.flush_all(Duration::from_secs(10)).await.unwrap();
+            assert!(session.state_mut().execute_tx(vec![put(&node, 2, 43)], AutonomousTxOptions::default()).await.unwrap().committed());
+            drop(session);
+            stop(&node, driver).await;
+            drop(node);
+
+            let journal = ReadOnlyLocalLog::open(log.join("REPLICA_LOG"), Default::default()).unwrap();
+            let records = journal.read_range(LogOffset(0), journal.latest().unwrap()).await.unwrap();
+            let boundary = records.iter().find_map(|record| match ReplicaFrame::decode(&record.payload).unwrap().message {
+                Some(ReplicaBody::BlockBoundary(boundary)) => Some(boundary),
+                _ => None,
+            }).unwrap();
+            assert_eq!(boundary.deferred_checkpoint.unwrap_or(false), segmented);
+            drop(journal);
+
+            let (node, driver) = running(settings, open_services()).await;
+            node.sync_all(Duration::from_secs(10), &CancellationToken::new()).await.unwrap();
+            let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+            assert_eq!(rows(session.query_sql("SELECT value FROM docs ORDER BY _id", vec![]).await.unwrap()).await,
+                vec![vec![Value::I64(42)], vec![Value::I64(43)]]);
+            drop(session);
+            stop(&node, driver).await;
+        }
+    }).await.unwrap();
+}
+
+#[tokio::test]
 async fn local_recovery_rejects_out_of_sync_source_logs_before_open_returns_in_every_database_mode() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let directory = tempfile::tempdir().unwrap();

@@ -556,6 +556,9 @@ impl DatabaseFactory {
             replication_options.may_lead &= !read_only;
             replication_options.external_source = configuration.external_source.is_some();
             replication_options.assertion_interval = assertion_interval(configuration.log.as_ref(), replication_options.assertion_interval);
+            replication_options.deferred_checkpoints |= matches!(&configuration.log, Some(database_config::Log::LocalLog(_)))
+                && !logs.uses_volatile_intake()
+                && resources.store.checkpoint_publication_store().is_some_and(|store| store.checkpoint_segments());
             // Native serving stamps its transactions on this clock, so it must be the one queries read at.
             let replication_clock = { let clock = Arc::clone(&self.clock); Arc::new(move || clock.now()) };
             let (replication, replica_driver) = ReplicationDriver::new_with_clock(replication_options, Arc::clone(&logs), blocks, recovered, progress, Arc::clone(&resolve), effects, cancellation.clone(), replication_clock)?;
