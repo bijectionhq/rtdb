@@ -650,6 +650,7 @@ async fn hold_store_gate(gate: &Option<(&str, &std::path::Path, serde_json::Valu
         while path.exists() {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
+        dst_trace::record("store_gate_released", || fields.clone());
     }
 }
 

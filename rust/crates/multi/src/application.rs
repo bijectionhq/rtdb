@@ -40,6 +40,8 @@ pub(crate) struct CellApplication {
     apple_sync: rtdb_storage::AppleSync,
     object_io: Arc<IoLane>,
     prepared_checkpoints: Arc<rtdb_db::PreparedCheckpointCache>,
+    #[cfg(feature = "dst")]
+    object_store_hook: Option<crate::process::ObjectStoreHook>,
 }
 
 pub(crate) struct ApplicationResidence {
@@ -76,6 +78,8 @@ impl CellApplication {
             apple_sync: settings.apple_sync,
             object_io: IoLane::cell(),
             prepared_checkpoints: Arc::default(),
+            #[cfg(feature = "dst")]
+            object_store_hook: None,
         })
     }
 
@@ -90,6 +94,8 @@ impl CellApplication {
             apple_sync: settings.apple_sync,
             object_io: IoLane::cell(),
             prepared_checkpoints: Arc::default(),
+            #[cfg(feature = "dst")]
+            object_store_hook: None,
         })
     }
 
@@ -121,6 +127,12 @@ impl CellApplication {
         self.storage.open(io, self.apple_sync).await
     }
 
+    #[cfg(feature = "dst")]
+    pub(crate) fn with_object_store_hook(mut self, hook: Option<crate::process::ObjectStoreHook>) -> Self {
+        self.object_store_hook = hook;
+        self
+    }
+
     pub(crate) fn with_disk_cache(mut self, cache: Arc<DiskCache>, namespace: Uuid) -> Result<Self> {
         if matches!(self.storage, CellStorage::S3 { .. }) {
             self.cached = Some((cache, ObjectKey::new(format!("cell/{namespace}"))?));
@@ -130,6 +142,11 @@ impl CellApplication {
 
     async fn serving_objects(&self, name: &str, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
         let store = self.objects(Some(name), Arc::clone(&io)).await?;
+        #[cfg(feature = "dst")]
+        let store = match &self.object_store_hook {
+            Some(hook) => hook(store),
+            None => store,
+        };
         match &self.cached {
             Some((cache, namespace)) => Ok(cache.scope_in(namespace.clone(), store, io)?),
             None => Ok(store),

@@ -34,6 +34,10 @@ use tokio_rustls::{TlsConnector, rustls::{ClientConfig, RootCertStore, pki_types
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+#[cfg(feature = "dst")]
+#[path = "cell/dst.rs"]
+mod dst;
+
 const PRINCIPAL: &str = "urn:logkeeper:client:hosted-cell-test";
 const KEYSTORE_PASSWORD: &str = "native-cell-test";
 const DATABASE: &str = "shop";
@@ -165,6 +169,7 @@ struct SeededNode {
     cache: PathBuf,
     clock: PathBuf,
     zone: String,
+    gates: Option<PathBuf>,
 }
 
 fn file_placement_clock(path: PathBuf) -> PlacementClock {
@@ -177,18 +182,23 @@ fn set_placement_time(path: &Path, now: i64) {
     std::fs::rename(next, path).unwrap();
 }
 
-fn seeded_nodes(environment: &Environment, node_config: &Path, root: &Path, clock: &Path) -> Vec<Child> {
+fn seeded_nodes(environment: &Environment, node_config: &Path, root: &Path, clock: &Path, scheduled: bool) -> Vec<Child> {
     (0..2).map(|index| {
         let settings = SeededNode {
             directory: environment.directory.clone(), config: node_config.into(), secret: environment.cell_secret.clone(),
             storage: environment.objects.clone(), cache: root.join(format!("cache-{index}")), clock: clock.into(),
             zone: format!("fixture-{index}"),
+            gates: scheduled.then(|| root.join(format!("fixture-{index}"))),
         };
         let mut node = Command::new(std::env::current_exe().unwrap());
         node.args([NODE_TEST, "--exact", "--ignored", "--nocapture"])
             .env(NODE_SETTINGS, serde_json::to_string(&settings).unwrap())
             .stdout(Stdio::null()).kill_on_drop(true);
         environment.configure_cell(&mut node);
+        if let Some(gates) = &settings.gates {
+            std::fs::create_dir_all(gates).unwrap();
+            node.stderr(Stdio::from(std::fs::File::create(gates.join("node.log")).unwrap()));
+        }
         node.spawn().unwrap()
     }).collect()
 }
@@ -203,7 +213,7 @@ async fn seeded_cell_node() {
     let clock = file_placement_clock(settings.clock);
     let agent = AgentOptions::new(CellStorage::parse(settings.storage.to_str().unwrap()).unwrap());
     let capabilities = Arc::new(CellSecret::from_file(&settings.secret).unwrap());
-    let _node = start_node_with_placement_clock(directory, NodeSettings {
+    let settings = (settings.gates, NodeSettings {
         writer_assignment: None,
         configuration,
         allocation_limit_bytes: 1 << 30,
@@ -217,7 +227,12 @@ async fn seeded_cell_node() {
         cache_dir: settings.cache,
         local_compaction: true,
         capabilities,
-    }, clock).await.unwrap();
+    });
+    #[cfg(feature = "dst")]
+    if let Some(gates) = settings.0 {
+        return dst::run_node(directory, settings.1, clock, gates).await;
+    }
+    let _node = start_node_with_placement_clock(directory, settings.1, clock).await.unwrap();
     std::future::pending::<()>().await;
 }
 
@@ -246,10 +261,19 @@ async fn flight_session_for(
 async fn open_flight_session(
     flight: &mut FlightServiceClient<tonic::transport::Channel>, name: &str, installation: Uuid,
 ) -> Result<tonic::metadata::MetadataValue<tonic::metadata::Ascii>, tonic::Status> {
+    open_flight_session_with_release(flight, name, installation, None).await
+}
+
+async fn open_flight_session_with_release(
+    flight: &mut FlightServiceClient<tonic::transport::Channel>, name: &str, installation: Uuid, release: Option<&'static str>,
+) -> Result<tonic::metadata::MetadataValue<tonic::metadata::Ascii>, tonic::Status> {
     let mut handshake = tonic::Request::new(futures::stream::iter([HandshakeRequest::default()]));
     let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:cell-test");
     handshake.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
     handshake.metadata_mut().insert("x-xtdb-database", format!("{name}@{}", installation.simple()).parse().unwrap());
+    if let Some(release) = release {
+        handshake.metadata_mut().insert(rtdb_flight_sql::STORE_RELEASE_HEADER, tonic::metadata::MetadataValue::from_static(release));
+    }
     handshake.set_timeout(Duration::from_secs(10));
     let accepted = flight.handshake(handshake).await?;
     let bearer = accepted.metadata().get("authorization").unwrap().clone();
@@ -446,6 +470,27 @@ async fn signed_cell_crash_replay_is_stable() {
 enum Handoff {
     Local, Owned, ClosedWriter, ClosedIdleWriter, RegionalPark, RegionalMove,
     Crash { seed: u64, trace: PathBuf },
+    #[cfg(feature = "dst")]
+    Scheduled { schedule: dst::Schedule, trace: PathBuf },
+}
+
+impl Handoff {
+    fn virtual_seed(&self) -> Option<u64> {
+        match self {
+            Self::Crash { seed, .. } => Some(*seed),
+            #[cfg(feature = "dst")]
+            Self::Scheduled { schedule, .. } => Some(schedule.seed),
+            _ => None,
+        }
+    }
+
+    fn scheduled(&self) -> bool {
+        match self {
+            #[cfg(feature = "dst")]
+            Self::Scheduled { .. } => true,
+            _ => false,
+        }
+    }
 }
 
 async fn signed_regional_holding(handoff: Handoff) {
@@ -468,8 +513,17 @@ async fn signed_regional_holding(handoff: Handoff) {
         (directory_address, None)
     };
 
+    #[cfg(feature = "dst")]
+    let (directory_address, scheduled_proxy) = if handoff.scheduled() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let gate = dst::Gate::new(root.path(), "directory");
+        (address, Some(tokio::spawn(dst::directory_proxy(listener, directory_address, gate, stop.clone()))))
+    } else {
+        (directory_address, None)
+    };
     let mut options = Options::new([PRINCIPAL]).timed();
-    if let Handoff::Crash { seed, .. } = &handoff { options = options.seed(*seed); }
+    if let Some(seed) = handoff.virtual_seed() { options = options.seed(seed); }
     let mut application = Cluster::start(options).await.unwrap();
     let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let application_binding = root.path().join("application.json");
@@ -504,9 +558,9 @@ async fn signed_regional_holding(handoff: Handoff) {
     std::fs::write(&node_config, format!("{application_config}server:\n  port: 0\n")).unwrap();
     let owner = owned.then(|| digest.as_ref().try_into().unwrap());
     let placement_time = root.path().join("placement-time");
-    let mut nodes = if matches!(handoff, Handoff::Crash { .. }) {
+    let mut nodes = if handoff.virtual_seed().is_some() {
         set_placement_time(&placement_time, 1_000);
-        seeded_nodes(&environment, &node_config, root.path(), &placement_time)
+        seeded_nodes(&environment, &node_config, root.path(), &placement_time, handoff.scheduled())
     } else {
         nodes(&environment, &node_config, root.path(), owner, resident_idle)
     };
@@ -564,7 +618,7 @@ async fn signed_regional_holding(handoff: Handoff) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let pgwire = listener.local_addr().unwrap();
     let mut options = gateway::GatewayOptions::new(cell_capabilities);
-    if matches!(handoff, Handoff::Crash { .. }) {
+    if handoff.virtual_seed().is_some() {
         options.placement_clock = file_placement_clock(placement_time.clone());
     }
     let flight_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -583,6 +637,36 @@ async fn signed_regional_holding(handoff: Handoff) {
     assert_eq!(placed.id, authority.to_string());
     let source = placed.holder.clone().unwrap();
     let source_control = members.iter().find(|member| member.id == source).unwrap().control_address.as_ref().unwrap();
+    #[cfg(feature = "dst")]
+    if let Handoff::Scheduled { schedule, trace } = handoff {
+        let source_member = members.iter().find(|member| member.id == source).unwrap();
+        let successor = members.iter().find(|member| member.id != source).unwrap();
+        let scenario = dst::HostedCell {
+            root: root.path(), directory: directory.as_ref(), cluster: &mut application, source: source_member,
+            successor, placed: &placed, control: &control_key, flight, installation: authority,
+            incarnation: active_incarnation, client: &client, checkpointed,
+        };
+        use futures::FutureExt;
+        if let Err(failure) = std::panic::AssertUnwindSafe(scenario.run(&schedule, &trace)).catch_unwind().await {
+            for member in [source_member, successor] {
+                let log = std::fs::read_to_string(root.path().join(&member.availability_zone).join("node.log")).unwrap_or_default();
+                for line in log.lines().rev().take(24) { eprintln!("{}: {line}", member.availability_zone); }
+            }
+            std::panic::resume_unwind(failure);
+        }
+        drop(client);
+        connection.await.unwrap().unwrap();
+        installer.kill().await.unwrap();
+        for node in &mut nodes { node.kill().await.unwrap(); }
+        stop.cancel();
+        scheduled_proxy.unwrap().await.unwrap();
+        flight_task.await.unwrap().unwrap();
+        gateway_task.await.unwrap().unwrap();
+        directory_task.await.unwrap().unwrap();
+        application.shutdown().await.unwrap();
+        activation.shutdown().await.unwrap();
+        return;
+    }
     let response = control::call(source_control, &Request::MaintainApplication {
         name: DATABASE.into(), parked: None,
     }, Duration::from_secs(30), &control_key).await.unwrap();

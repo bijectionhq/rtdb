@@ -1479,6 +1479,15 @@ Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi -
 Use `RTDB_DST_SEED` to choose a keeper slot and `RTDB_DST_ARTIFACTS` to save the resulting observation file.
 Set `RTDB_DST_EXPECT_TRACE` to compare with a saved observation file.
 
+`dst::scheduled_hosted_handoff_replays_across_processes` holds the old writer's filesystem manifest and signed Store append replies, then expires its placement while one keeper is down.
+The directory proxy pauses the replacement claim reply after the directory applies the compare and replace.
+A separate read verifies the actual placement, and an independent signed Logkeeper proof verifies the withheld Store write.
+The scheduler releases the old replies in the saved schedule's order after the successor seals.
+The test verifies that the old checkpoint leaves the floor and bookmark unchanged, the exact chosen Store write can be retried, and a new durable write is visible through Pgwire after healing.
+Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --features dst --test cell dst::scheduled_hosted_handoff_replays_across_processes -- --exact`.
+Set `RTDB_DST_SCHEDULE` to replay its saved schedule and `RTDB_DST_EXPECT_TRACE` to compare with a saved observation file.
+Set `RTDB_DST_ARTIFACTS` to retain the schedule and trace, including completed observations when a child fails.
+
 The Native RTDB deterministic simulation workflow runs the database, hosted cell and checkpoint-envelope campaigns on Rust changes and on a nightly schedule.
 The database job exercises all six directory, journal and object reply orders.
 Nightly runs advance the seed ranges, run 128 cases for each database corpus and mutate 4,096 generated checkpoint envelopes.

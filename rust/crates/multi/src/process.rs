@@ -59,7 +59,24 @@ pub async fn start_node(directory: Arc<dyn Directory>, settings: NodeSettings) -
 }
 
 pub async fn start_node_with_placement_clock(
+    directory: Arc<dyn Directory>, settings: NodeSettings, clock: PlacementClock,
+) -> Result<RunningNode> {
+    start_placed_node(directory, settings, clock, #[cfg(feature = "dst")] None).await
+}
+
+#[cfg(feature = "dst")]
+pub type ObjectStoreHook = Arc<dyn Fn(Arc<dyn rtdb_storage::ObjectStore>) -> Arc<dyn rtdb_storage::ObjectStore> + Send + Sync>;
+
+#[cfg(feature = "dst")]
+pub async fn start_node_with_object_store_hook(
+    directory: Arc<dyn Directory>, settings: NodeSettings, clock: PlacementClock, objects: ObjectStoreHook,
+) -> Result<RunningNode> {
+    start_placed_node(directory, settings, clock, Some(objects)).await
+}
+
+async fn start_placed_node(
     directory: Arc<dyn Directory>, mut settings: NodeSettings, clock: PlacementClock,
+    #[cfg(feature = "dst")] objects: Option<ObjectStoreHook>,
 ) -> Result<RunningNode> {
     let engine_version = settings.engine_version.take().unwrap_or_else(|| ENGINE_VERSION.into());
     crate::admin::validate_engine_version(&engine_version)?;
@@ -69,6 +86,8 @@ pub async fn start_node_with_placement_clock(
     let application = crate::application::CellApplication::connect(
         binding, &settings.configuration, settings.agent.storage.clone(),
     ).await?;
+    #[cfg(feature = "dst")]
+    let application = application.with_object_store_hook(objects);
     if let Some(assignment) = &settings.writer_assignment {
         assignment.validate()?;
         application.require_install_authority(assignment.authority, assignment.control_connection_sha256, Some(assignment.cell))?;

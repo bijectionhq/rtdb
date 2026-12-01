@@ -103,6 +103,8 @@ jobs:
             hosted-cell)
               RTDB_DST_SEED="$((first % 3))" cargo_test -p rtdb-multi --test cell \
                 signed_cell_crash_replay_is_stable -- --exact --nocapture
+              RTDB_DST_SEED="$((first % 6))" cargo_test -p rtdb-multi --features dst --test cell \
+                dst::scheduled_hosted_handoff_replays_across_processes -- --exact --nocapture
               ;;
             checkpoint-envelopes)
               DST_FUZZ_FIRST="$((first * 32))" DST_FUZZ_COUNT="$envelopes" cargo_test -p rtdb-format --lib \

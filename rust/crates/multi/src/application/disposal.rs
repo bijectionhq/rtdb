@@ -97,6 +97,8 @@ impl CellApplication {
             kms: Arc::new(rtdb_crypt::FileKms::open(vault, || SystemClock.now().0)?), storage,
             cached: None, apple_sync: rtdb_server::config::apple_sync(&|key| std::env::var(key).ok())?,
             object_io: rtdb_storage::IoLane::cell(), prepared_checkpoints: Arc::default(),
+            #[cfg(feature = "dst")]
+            object_store_hook: None,
         };
         let io = IoRegion::new();
         let result = application.dispose_pool_predecessor(&request, &io).await;
@@ -168,6 +170,8 @@ impl CellApplication {
             apple_sync: settings.apple_sync,
             object_io: rtdb_storage::IoLane::cell(),
             prepared_checkpoints: Arc::default(),
+            #[cfg(feature = "dst")]
+            object_store_hook: None,
         })
     }
 
