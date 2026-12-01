@@ -12,8 +12,7 @@ use super::{backup_too_large, invalid_backup, prestage::MAX_RECEIPT_BYTES};
 
 const MAX_FILES: usize = 4_096;
 const FILE_ID_BYTES: usize = 16 + 8 + 8 + 32;
-const INDEX_HEADER: &[u8] = b"RTDBBFI\x01";
-const VERSIONED_INDEX_HEADER: &[u8] = b"RTDBBFI\x02";
+const INDEX_HEADER: &[u8] = b"RTDBBFI\x02";
 pub(super) const MAX_INDEX_BYTES: usize = INDEX_HEADER.len() + 4 + (2 * FILE_ID_BYTES + 33) * MAX_FILES + 4096;
 
 pub(super) struct ArchivedFiles {
@@ -101,20 +100,17 @@ pub(super) struct RelocationIndex {
 }
 
 pub(super) fn encode_relocations(index: &RelocationIndex) -> Result<Vec<u8>> {
-    let versioned = !index.prepared_versions.is_empty();
-    let mut output = if versioned { VERSIONED_INDEX_HEADER } else { INDEX_HEADER }.to_vec();
+    let mut output = INDEX_HEADER.to_vec();
     let relocations = &index.relocations;
     write_count(&mut output, relocations.len())?;
     for relocation in relocations {
         write_id(&mut output, relocation.source_file);
         write_id(&mut output, relocation.destination_file);
-        if versioned {
-            if let Some(version) = index.prepared_versions.get(&relocation.destination_file) {
-                output.push(1);
-                output.extend_from_slice(version);
-            } else {
-                output.push(0);
-            }
+        if let Some(version) = index.prepared_versions.get(&relocation.destination_file) {
+            output.push(1);
+            output.extend_from_slice(version);
+        } else {
+            output.push(0);
         }
     }
     Ok(output)
@@ -123,11 +119,7 @@ pub(super) fn encode_relocations(index: &RelocationIndex) -> Result<Vec<u8>> {
 pub(super) fn decode_relocations(
     input: &[u8], source_database: Uuid, index_id: ObjectId,
 ) -> Result<RelocationIndex> {
-    let (versioned, mut input) = if let Some(input) = input.strip_prefix(VERSIONED_INDEX_HEADER) {
-        (true, input)
-    } else {
-        (false, input.strip_prefix(INDEX_HEADER).ok_or_else(invalid_backup)?)
-    };
+    let mut input = input.strip_prefix(INDEX_HEADER).ok_or_else(invalid_backup)?;
     let count = read_count(&mut input)?;
     let mut relocations: Vec<BackupFileRelocation> = Vec::with_capacity(count);
     let mut destinations = BTreeSet::new();
@@ -144,12 +136,10 @@ pub(super) fn decode_relocations(
             return Err(invalid_backup());
         }
         relocations.push(BackupFileRelocation { source_file, destination_file });
-        if versioned {
-            match take(&mut input, 1)?[0] {
-                0 => (),
-                1 => { prepared_versions.insert(destination_file, take(&mut input, 32)?.try_into().unwrap()); }
-                _ => return Err(invalid_backup()),
-            }
+        match take(&mut input, 1)?[0] {
+            0 => (),
+            1 => { prepared_versions.insert(destination_file, take(&mut input, 32)?.try_into().unwrap()); }
+            _ => return Err(invalid_backup()),
         }
     }
     if !input.is_empty() {
@@ -225,4 +215,33 @@ fn take<'a>(input: &mut &'a [u8], length: usize) -> Result<&'a [u8]> {
     let (value, rest) = input.split_at_checked(length).ok_or_else(invalid_backup)?;
     *input = rest;
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relocation_index_uses_the_same_encoding_with_or_without_prepared_versions() {
+        let source_database = Uuid::from_u128(1);
+        let source = ObjectId { database: source_database, kind: ObjectKind::File, epoch: 1, seq: 1, digest: [1; 32] };
+        let destination = ObjectId { database: Uuid::from_u128(2), digest: [2; 32], ..source };
+        let index_id = ObjectId { seq: 2, digest: [3; 32], ..destination };
+        let mut index = RelocationIndex {
+            relocations: vec![BackupFileRelocation { source_file: source, destination_file: destination }],
+            prepared_versions: BTreeMap::new(),
+        };
+        let encoded = encode_relocations(&index).unwrap();
+        assert_eq!(encoded.last(), Some(&0));
+        let stored = decode_relocations(&encoded, source_database, index_id).unwrap();
+        assert_eq!(stored.relocations, index.relocations);
+        assert!(stored.prepared_versions.is_empty());
+
+        index.prepared_versions.insert(destination, [4; 32]);
+        let with_version = encode_relocations(&index).unwrap();
+        assert_eq!(&encoded[..INDEX_HEADER.len()], &with_version[..INDEX_HEADER.len()]);
+        let stored = decode_relocations(&with_version, source_database, index_id).unwrap();
+        assert_eq!(stored.relocations, index.relocations);
+        assert_eq!(stored.prepared_versions, index.prepared_versions);
+    }
 }
