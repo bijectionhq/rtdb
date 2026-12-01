@@ -6,8 +6,8 @@ use rtdb_types::{EntityId, Result, TableRef};
 use super::{KeyRange, STORE_RELATION, STORE_SCHEMA};
 
 mod decision;
+mod scan;
 pub use decision::StoreTouch;
-use decision::range_minimum;
 
 pub fn store_key<'a>(table: &TableRef, id: &'a EntityId) -> Option<&'a [u8]> {
     match id {
@@ -61,22 +61,11 @@ impl StoreWatchIndex {
     }
 
     pub fn first_touch(&self, ranges: &[KeyRange], after: u64) -> Result<Option<StoreTouch>> {
-        let mut first = None;
-        for (ordinal, range) in ranges.iter().enumerate() {
+        scan::first_across_ranges(ranges.iter().map(|range| {
             range.check()?;
-            let mut in_range = None;
-            for position in self.positions_in(range).filter_map(|positions| positions.first_after(after)) {
-                let (minimum, stop) = range_minimum(in_range.unwrap_or(position), position, after);
-                in_range = Some(minimum);
-                if stop {
-                    break;
-                }
-            }
-            let Some(position) = in_range else { continue };
-            let touch = first.get_or_insert_with(|| StoreTouch { position, matched_ranges: Vec::new() });
-            touch.record_ordinal(position, ordinal);
-        }
-        Ok(first)
+            let candidates = self.positions_in(range).filter_map(|positions| positions.first_after(after));
+            Ok(scan::first_in_range(candidates, after))
+        }))
     }
 
     fn positions_in(&self, range: &KeyRange) -> impl Iterator<Item = &Positions> {
@@ -128,6 +117,15 @@ mod tests {
         assert_eq!(index.first_touch(&watched, 7).unwrap(), Some(StoreTouch { position: 8, matched_ranges: vec![1, 2, 3] }));
         assert_eq!(index.first_touch(&watched, 8).unwrap(), Some(StoreTouch { position: 9, matched_ranges: vec![0] }));
         assert_eq!(index.first_touch(&watched, 9).unwrap(), Some(StoreTouch { position: 10, matched_ranges: vec![1, 2] }));
+    }
+
+    #[test]
+    fn store_watch_validates_later_ranges_after_a_touch_at_the_next_position() {
+        let mut index = StoreWatchIndex::default();
+        index.record(b"a", 8);
+        let first = KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
+        let invalid = KeyRange { start: b"b".to_vec(), end: Some(b"b".to_vec()) };
+        assert_eq!(index.first_touch(&[first, invalid], 7).unwrap_err().code, "rtdb.store/empty-range");
     }
 
     #[test]

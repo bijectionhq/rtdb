@@ -219,6 +219,7 @@ surface StatelessDatabase {
         -- A cursor covered by retained history but preceding that suffix requires replay from the retained history.
         -- A touch is the earliest matching committed position strictly after the cursor through the inspected head.
         -- The reply includes every original range ordinal matched at that position.
+        -- Watch validates every requested range before certifying a touch or coverage.
         -- When no range was touched, the reply certifies coverage through the inspected head.
 
     @guarantee StoreChangedKeysPage

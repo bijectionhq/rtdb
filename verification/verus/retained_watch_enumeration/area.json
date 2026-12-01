@@ -1,0 +1,79 @@
+{
+  "summary": "The production Watch scans find the least position in a complete candidate stream, keep every original matching range ordinal, and preserve the first invalid range.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode", "silent",
+    "--crate-type=lib",
+    "--verify-module", "decision",
+    "--verify-module", "scan",
+    "--verify-root"
+  ],
+  "min_verified_functions": 12,
+  "controls": {
+    "stop_at_the_first_key": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/scan.rs",
+        "find": "        if stop {",
+        "replace": "        if stop || minimum == position {"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/scan.rs",
+        "function": "first_in_range",
+        "category": "assertion failed"
+      }],
+      "min_verified_functions": 11
+    },
+    "skip_later_ranges": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/scan.rs",
+        "find": "        ordinal += 1;",
+        "replace": "        ordinal += 1;\n        if ordinal == 1 { return Ok(first); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/scan.rs",
+        "function": "first_across_ranges",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 11
+    },
+    "renumber_past_empty_ranges": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/scan.rs",
+        "find": "        ordinal += 1;",
+        "replace": "        ordinal += if position.is_some() { 1 } else { 0 };"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/scan.rs",
+        "function": "first_across_ranges",
+        "category": "invariant not satisfied at end of loop body"
+      }],
+      "min_verified_functions": 11
+    },
+    "discard_equal_position_range": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/scan.rs",
+        "find": "                    touch.record_ordinal(position, ordinal);",
+        "replace": "                    if position != touch.position { touch.record_ordinal(position, ordinal); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/scan.rs",
+        "function": "first_across_ranges",
+        "category": "assertion failed"
+      }],
+      "min_verified_functions": 11
+    },
+    "ignore_invalid_range_after_a_touch": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/scan.rs",
+        "find": "                return Err(error);",
+        "replace": "                return Ok(first);"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/scan.rs",
+        "function": "first_across_ranges",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 11
+    }
+  }
+}
