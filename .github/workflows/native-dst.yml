@@ -23,6 +23,7 @@ jobs:
       matrix:
         suite: [database, hosted-cell, checkpoint-envelopes]
     env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
@@ -30,8 +31,36 @@ jobs:
       RTDB_DST_ARTIFACTS: ${{ github.workspace }}/build/native-dst/${{ matrix.suite }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
-      - run: rustup toolchain install 1.94.1 --profile minimal
+      - name: Check access to the pinned Rust dependency
+        id: dependency
+        shell: bash
+        env:
+          RTDB_NATIVE_DEPS_TOKEN: ${{ secrets.RTDB_NATIVE_DEPS_TOKEN }}
+        run: |
+          if [[ -z "$RTDB_NATIVE_DEPS_TOKEN" ]]; then
+            echo '::notice::Native DST requires RTDB_NATIVE_DEPS_TOKEN with Contents read access to bijectionhq/bijection.'
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pin=$(sed -nE 's@^source = "git\+https://github\.com/bijectionhq/bijection\?rev=([a-f0-9]{40})#[a-f0-9]{40}"$@\1@p' rust/Cargo.lock | sort -u)
+          [[ "$pin" =~ ^[a-f0-9]{40}$ ]]
+          printf 'available=true\npin=%s\n' "$pin" >> "$GITHUB_OUTPUT"
+      - name: Fetch the pinned provider
+        if: steps.dependency.outputs.available == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+        with:
+          repository: bijectionhq/bijection
+          ref: ${{ steps.dependency.outputs.pin }}
+          path: build/native-dst-provider
+          token: ${{ secrets.RTDB_NATIVE_DEPS_TOKEN }}
+          persist-credentials: false
+      - name: Configure the dependency mirror
+        if: steps.dependency.outputs.available == 'true'
+        run: git config --global "url.file://$GITHUB_WORKSPACE/build/native-dst-provider.insteadOf" 'https://github.com/bijectionhq/bijection'
+      - if: steps.dependency.outputs.available == 'true'
+        run: rustup toolchain install 1.94.1 --profile minimal
       - name: Run and record the selected campaign
+        if: steps.dependency.outputs.available == 'true'
         shell: bash
         env:
           SUITE: ${{ matrix.suite }}
@@ -48,29 +77,34 @@ jobs:
             envelopes=4096
           fi
           printf 'suite=%s first=%s database_cases=%s envelope_cases=%s\n' "$SUITE" "$first" "$cases" "$envelopes"
-          cargo_test=(cargo +1.94.1 test --manifest-path rust/Cargo.toml --locked)
+          cargo_test() {
+            if ! cargo +1.94.1 test --manifest-path rust/Cargo.toml --locked "$@" 2>"$RUNNER_TEMP/native-dst-cargo.log"; then
+              echo '::error::The native command failed. Replay the recorded suite and seed with access to the pinned provider.'
+              return 1
+            fi
+          }
           case "$SUITE" in
             database)
               for test in seeded_takeover_and_trim snapshot_tail::seeded_snapshot_tail prepared_history::seeded_prepared_history; do
-                RTDB_DST_SEED="$first" RTDB_DST_SEEDS="$cases" "${cargo_test[@]}" -p rtdb-db --lib \
+                RTDB_DST_SEED="$first" RTDB_DST_SEEDS="$cases" cargo_test -p rtdb-db --lib \
                   "multi::tests::dst::$test" -- --exact --nocapture
               done
               for seed in "$((first + 3))" "$((first + 19))"; do
-                RTDB_DST_SEED="$seed" "${cargo_test[@]}" -p rtdb-db --lib \
+                RTDB_DST_SEED="$seed" cargo_test -p rtdb-db --lib \
                   multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact --nocapture
               done
               ;;
             hosted-cell)
-              RTDB_DST_SEED="$((first % 3))" "${cargo_test[@]}" -p rtdb-multi --test cell \
+              RTDB_DST_SEED="$((first % 3))" cargo_test -p rtdb-multi --test cell \
                 signed_cell_crash_replay_is_stable -- --exact --nocapture
               ;;
             checkpoint-envelopes)
-              DST_FUZZ_FIRST="$((first * 32))" DST_FUZZ_COUNT="$envelopes" "${cargo_test[@]}" -p rtdb-format --lib \
+              DST_FUZZ_FIRST="$((first * 32))" DST_FUZZ_COUNT="$envelopes" cargo_test -p rtdb-format --lib \
                 journal::fuzz::seeded_checkpoint_envelopes -- --exact --ignored --nocapture
               ;;
           esac
       - name: Retain schedules, observations and diagnostics
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.dependency.outputs.available == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-dst-${{ matrix.suite }}
