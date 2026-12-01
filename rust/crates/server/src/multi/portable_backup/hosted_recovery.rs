@@ -235,6 +235,12 @@ impl HostedRecovery {
         tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
             "Hosted recovery work picked up");
         let attempted = async {
+            if let Some(watermark) = work.delta_watermark() {
+                if authority.resolve_hosted_recovery_work(route, &work).await? == RecoveryWorkStatus::Pending {
+                    self.stage(&name, operation).resume_delta(authority, watermark).await?;
+                }
+                return Ok(());
+            }
             let status = {
                 let _permit = admission.transitions.acquire().await.expect("transition admission is open");
                 let Some(status) = self.publisher.prepare(authority, route, &work, &self.source).await? else { return Ok(()); };

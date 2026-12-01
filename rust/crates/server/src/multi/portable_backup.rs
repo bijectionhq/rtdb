@@ -66,7 +66,8 @@ Restore with an --operation-id writes that recovery's custody hold beside the re
 Export-hosted reads one commissioned immutable source and its original S3 allocation.
 Prestage requires --archive and verifies destination copies while a lossless move still permits source serving.
 Pass --delta-records N and --delta-bytes N to prestage for a bounded regional move.
-Reserve-delta pauses source admission and certifies the remaining prepared replay after the destination reserves capacity.
+Reserve-delta queues a resumable source admission check after the destination reserves capacity.
+The recovery worker freezes a reserved cut or reopens serving and refreshes the watermark after a failed final check.
 Stage installs the greatest restorable cut for a pending activation and holds its destination key.
 Verify-object-holds reads a staged immutable journal and an S3 allocation.
 Pass a saved readback to reopen and verify its exact S3 versions.

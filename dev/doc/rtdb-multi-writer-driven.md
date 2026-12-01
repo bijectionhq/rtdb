@@ -307,12 +307,14 @@ The byte count covers both the encoded journal range and the expanded replay fra
 Repeat pre-staging with a fresh export to advance the watermark for the same operation before reserving the delta.
 
 After the destination reserves capacity, run `multi-backup reserve-delta` with the same source, destination and operation arguments.
-It checks the observed tail while the source serves, then pauses new serving grants, waits out existing grants and fences the old writer epoch.
-The fence adopts any admitted appends before the final budget check.
+It checks the observed tail while the source serves and queues the exact watermark before pausing serving-grant renewal.
+The recovery worker can adopt that request after the operator exits, including when the pause has already committed.
+It waits out the outstanding grants and fences the old writer epoch so the final check counts every admitted append.
 A refusal against the live prefix leaves serving grants open.
-A refusal after the fence releases the pause and allows the source writer to resume.
-The authority durably records the reservation against the exact predecessor and operation before `freeze-recovery` can proceed.
-A restarted operator can retry the same reservation, and cancellation before freeze releases the pause.
+A failed check after the pause reopens the source before the worker exports and verifies a newer watermark for the same move.
+The next reservation request can use the refreshed watermark or recheck the current watermark if the live tail fits.
+The worker freezes a successful reservation and the existing recovery queue continues installation if the worker restarts.
+Cancellation before freeze releases the pause.
 A replacement source writer cannot renew grants while the reservation is in force.
 The keeper closes only at the reserved head and retained floor.
 The installer replays that certified cut from the selected destination version under the same budget.

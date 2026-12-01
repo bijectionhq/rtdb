@@ -152,6 +152,10 @@ fn signed_prepared_move_resumes_staged_custody_without_the_source() {
             let operator = ActivationAuthority::hosted_operator_fixture(&control, authority, cell).await.unwrap();
             let stage = Stage::parse(fields).unwrap();
             let io = RecoveryIo { interrupt: Some((boundary, path.clone())), ..Default::default() };
+            if boundary == InterruptAt::DeltaChecking {
+                let reservation = Box::pin(stage.reserve_delta(&operator)).with_subscriber(io).await;
+                panic!("expected a paused delta admission, got {reservation:?}");
+            }
             let installed = Box::pin(stage.install(&operator, None, None)).with_subscriber(io).await;
             if boundary == InterruptAt::HoldRequest {
                 assert!(installed.is_err(), "abandonment must defeat a delayed hold request");
@@ -184,6 +188,14 @@ fn abandoned_prepared_move_retires_versions_before_a_delayed_legal_hold() {
     run_hosted_stage(SourceState::PreparedAbandoned);
 }
 
+#[test]
+#[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
+fn bounded_move_recovers_a_lost_reservation_coordinator() {
+    for records in [1, 0] {
+        run_hosted_stage(SourceState::ReservationCoordinator { records });
+    }
+}
+
 fn signal_installer_interruption(path: &Path, receipt: Option<&StageReceipt>) -> ! {
     let pending = path.with_extension("tmp");
     write_json(&pending, &serde_json::to_value(receipt).unwrap());
@@ -194,6 +206,7 @@ fn signal_installer_interruption(path: &Path, receipt: Option<&StageReceipt>) ->
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 enum InterruptAt {
+    DeltaChecking,
     RestorePoint,
     RestoreCommit,
     UploadClose,
@@ -232,13 +245,16 @@ struct RecoveryIo {
     prepared_hold_requests: AtomicUsize,
     interrupt: Option<(InterruptAt, PathBuf)>,
     wrote_restore_root: AtomicBool,
+    append_admission: std::sync::Mutex<Option<(
+        tokio::sync::oneshot::Sender<()>, std::sync::mpsc::Receiver<()>,
+    )>>,
 }
 
 impl tracing::Subscriber for RecoveryIo {
     fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
         metadata.target() == "rtdb::recovery"
             || metadata.target() == "rtdb_db::recovery"
-            || (self.interrupt.is_some() && metadata.target() == "rtdb_db::journal")
+            || metadata.target() == "rtdb_db::journal"
     }
     fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id { tracing::span::Id::from_u64(1) }
     fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
@@ -260,6 +276,19 @@ impl tracing::Subscriber for RecoveryIo {
         let mut fields = Fields::default();
         event.record(&mut fields);
         let counter = match fields.message.trim_matches('"') {
+            "Acquired journal mutation serving permit" => {
+                if let Some((entered, release)) = self.append_admission.lock().unwrap().take() {
+                    entered.send(()).unwrap();
+                    release.recv_timeout(Duration::from_secs(20)).unwrap();
+                }
+                return;
+            }
+            "Prepared delta admission paused" => {
+                if let Some((InterruptAt::DeltaChecking, path)) = &self.interrupt {
+                    signal_installer_interruption(path, None);
+                }
+                return;
+            }
             "Admitted prepared hold request" => {
                 if let Some((InterruptAt::HoldRequest, path)) = &self.interrupt
                     && self.prepared_hold_requests.fetch_add(1, Ordering::Relaxed) == 1
@@ -330,6 +359,7 @@ enum SourceState {
     PreparedAfterAppend,
     PreparedBeforeAppend,
     PreparedAbandoned,
+    ReservationCoordinator { records: u64 },
     Profile { bytes: usize, objects: usize },
 }
 
@@ -359,10 +389,13 @@ async fn stage_round_trip(source_state: SourceState) {
     let parked = source_state == SourceState::ParkedReaper;
     let after_append = source_state == SourceState::PreparedAfterAppend;
     let before_append = matches!(source_state, SourceState::PreparedBeforeAppend | SourceState::PreparedAbandoned);
-    let budget = (source_state == SourceState::PreparedBeforeAppend).then_some(rtdb_db::PreparedDelta {
-        records: 1, bytes: 8 << 20, objects: 0,
-    });
-    let prepared_resume = before_append || after_append || source_state == SourceState::PreparedResume;
+    let budget = match source_state {
+        SourceState::PreparedBeforeAppend => Some(1),
+        SourceState::ReservationCoordinator { records } => Some(records),
+        _ => None,
+    }.map(|records| rtdb_db::PreparedDelta { records, bytes: 8 << 20, objects: 0 });
+    let prepared_resume = before_append || after_append || source_state == SourceState::PreparedResume
+        || matches!(source_state, SourceState::ReservationCoordinator { .. });
     let planned = prepared_resume || source_state == SourceState::Prestage;
     let supply_archive = matches!(source_state, SourceState::Offline | SourceState::OlderSurvivor | SourceState::Reaper | SourceState::ParkedReaper);
     let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
@@ -488,7 +521,11 @@ async fn stage_round_trip(source_state: SourceState) {
             database: predecessor.incarnation,
             stream: source_stream,
             node: Ipv4Addr::LOCALHOST.into(),
-            lease_micros: if budget.is_some() { 60_000_000 } else { WRITER_LEASE_MICROS },
+            lease_micros: match source_state {
+                SourceState::ReservationCoordinator { .. } => 10_000_000,
+                SourceState::PreparedBeforeAppend => 60_000_000,
+                _ => WRITER_LEASE_MICROS,
+            },
             drift_micros: CLOCK_DRIFT_MICROS,
         },
         source.clone(),
@@ -612,6 +649,126 @@ async fn stage_round_trip(source_state: SourceState) {
         ).await.unwrap();
         assert_eq!(reader.freeze_recovery(DATABASE, operation).await.unwrap_err().code, "rtdb/recovery-standby-required");
         reader.record_hosted_standby(DATABASE, operation, &placement, destination_media).await.unwrap();
+        let stage_fields = |staged: &Stage| BTreeMap::from([
+                ("--database".into(), DATABASE.into()),
+                ("--expected-incarnation".into(), predecessor.incarnation.to_string()),
+                ("--expected-revision".into(), predecessor.revision.to_string()),
+                ("--operation-id".into(), operation.operation_id.to_string()),
+                ("--source-cell-id".into(), source_cell.to_string()),
+                ("--source-journal".into(), path_text(&source_file)),
+                ("--source-key-vault".into(), path_text(&source_vault)),
+                ("--source-bucket".into(), staged.source.objects.bucket.clone()),
+                ("--source-s3-endpoint".into(), endpoint.clone()),
+                ("--source-region".into(), "us-east-1".into()),
+                ("--journal".into(), path_text(&destination_file)),
+                ("--key-vault".into(), path_text(&staged.destination.key_vault)),
+                ("--bucket".into(), staged.destination.objects.bucket.clone()),
+                ("--s3-endpoint".into(), endpoint.clone()),
+                ("--region".into(), "us-east-1".into()),
+            ]);
+        if let SourceState::ReservationCoordinator { records } = source_state {
+            let watermark = candidate.prepared_move.as_ref().unwrap().watermark.cut;
+            assert_eq!(source.head(source_stream).await.unwrap(), watermark.through);
+            let request = write(2);
+            let (entered, waiting) = tokio::sync::oneshot::channel();
+            let (release, released) = std::sync::mpsc::channel();
+            let io = RecoveryIo { append_admission: std::sync::Mutex::new(Some((entered, released))), ..Default::default() };
+            database = database.with_serving_authority(
+                commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap()
+            );
+            let append = tokio::spawn(async move {
+                let receipt = database.transact(&request).with_subscriber(io).await;
+                (database, receipt)
+            });
+            tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap().unwrap();
+            let marker = files.path().join("admission-paused.json");
+            let mut coordinator = start_installer(
+                &control_file, identity, destination_cell, stage_fields(&stager), &marker, InterruptAt::DeltaChecking,
+            );
+            assert!(wait_for_installer(&mut coordinator, &marker).await.is_none());
+            let paused = Candidate::load(&reader, DATABASE, operation).await.unwrap().prepared_move.unwrap();
+            assert!(matches!(paused.admission, Some(SourceAdmission::Checking(_))));
+            assert_eq!(source.head(source_stream).await.unwrap(), watermark.through);
+            coordinator.kill().unwrap();
+            assert!(!coordinator.wait().unwrap().success());
+            release.send(()).unwrap();
+            let (database, receipt) = append.await.unwrap();
+            let late_write = receipt.unwrap();
+            assert_eq!(late_write.outcome, Outcome::Then);
+
+            let recovery_config = files.path().join("reservation-reaper.json");
+            write_json(&recovery_config, &json!({
+                "activation_broker": broker_config,
+                "source_cell": source_cell,
+                "destination_cell": destination_cell,
+                "source_journal": source_file,
+                "source_key_vault": source_vault,
+                "source_objects": stager.source.objects,
+                "attester_journal": destination_file,
+                "attestation_signing_key": signing_key,
+            }));
+            let reaper = crate::multi::HostedRecovery::read(&recovery_config, &stager.destination.journal,
+                &stager.destination.key_vault, &stager.destination.objects).await.unwrap();
+            let operator = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, destination_cell).await.unwrap();
+            let mut cursor = crate::multi::HostedRecoveryCursor::default();
+            let status = tokio::time::timeout(Duration::from_secs(30), async {
+                loop {
+                    reaper.advance_batch(&operator, &mut cursor, |_, _| async { Ok(true) }, |_, _| async { Ok(()) }).await.unwrap();
+                    let status = reader.recovery_status(DATABASE, operation).await.unwrap();
+                    match &status {
+                        Status::Published { .. } => break status,
+                        Status::Pending { prepared_move: Some(prepared), .. }
+                            if prepared.watermark.cut.through > watermark.through => break status,
+                        _ => tokio::time::sleep(Duration::from_millis(25)).await,
+                    }
+                }
+            }).await.unwrap();
+            if records == 0 {
+                let Status::Pending { prepared_move: Some(refreshed), grants_closed: false, .. } = status
+                else { panic!("an overrun must reopen and refresh the source"); };
+                assert_eq!(refreshed.watermark.cut.through.0, watermark.through.0 + 1);
+                assert_eq!(refreshed.admission, None);
+                let serving = commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap();
+                serving.acquire().await.unwrap();
+                drop(database);
+                let hosted_source = HostedDatabase {
+                    name: DATABASE.into(), journal: stager.source.journal.clone(),
+                    key_vault: source_vault.clone(), objects: stager.source.objects.clone(),
+                };
+                let store = hosted_source.objects.open(&prefix, &BTreeMap::new(), source_io.clone()).await.unwrap();
+                let keys = Arc::new(FileKms::open(&hosted_source.key_vault, || SystemClock.now().0).unwrap());
+                let (replacement, _) = hosted_source.open(predecessor.incarnation, scope, store, keys).unwrap();
+                let mut replacement = replacement.with_serving_authority(serving);
+                acquire_writer(&mut replacement).await.unwrap();
+                assert_eq!(replacement.transact(&write(3)).await.unwrap().outcome, Outcome::Then);
+                replacement.shutdown_writer().await.unwrap();
+            } else {
+                let Status::Published { binding, sealed_segment_end: Some(sealed), .. } = status
+                else { panic!("a fitting tail must publish"); };
+                assert_eq!(binding.incarnation, candidate.incarnation);
+                assert_eq!(sealed.0, watermark.through.0 + 1);
+                let serving = authority.serving_authority_for_cell(DATABASE, binding, Some(destination_cell)).unwrap();
+                let (current, _) = stager.destination.open(binding.incarnation, candidate.scope, destination_store.clone(), destination_keys).unwrap();
+                let mut current = current.with_serving_authority(serving);
+                acquire_writer(&mut current).await.unwrap();
+                let writes = rtdb_db::WritePipeline::start(Arc::new(tokio::sync::Mutex::new(current)));
+                for original in [early_write, late_write] {
+                    let recovered = writes.tx_status(&original.key).await.unwrap();
+                    assert_eq!(recovered.outcome, original.outcome);
+                    assert_eq!(recovered.system_time, original.system_time);
+                    assert_eq!(recovered.basis.position(), original.basis.position());
+                    assert_eq!(recovered.basis.incarnation(), *binding.incarnation.as_bytes());
+                }
+                writes.shutdown().await.unwrap();
+            }
+            broker.abort();
+            source_io.close_and_wait().await;
+            destination_io.close_and_wait().await;
+            source_cluster.shutdown().await.unwrap();
+            control_cluster.shutdown().await.unwrap();
+            destination_cluster.shutdown().await.unwrap();
+            return;
+        }
         let target_stream = StreamId(candidate.incarnation.as_u128());
         if after_append {
             let (installer, _) =
@@ -684,23 +841,7 @@ async fn stage_round_trip(source_state: SourceState) {
         let staged = Stage { archive: None, ..stager };
         let head_before_install = destination.head(target_stream).await.unwrap();
         let receipt = if prepared_resume {
-            let fields = BTreeMap::from([
-                ("--database".into(), DATABASE.into()),
-                ("--expected-incarnation".into(), predecessor.incarnation.to_string()),
-                ("--expected-revision".into(), predecessor.revision.to_string()),
-                ("--operation-id".into(), operation.operation_id.to_string()),
-                ("--source-cell-id".into(), source_cell.to_string()),
-                ("--source-journal".into(), path_text(&source_file)),
-                ("--source-key-vault".into(), path_text(&source_vault)),
-                ("--source-bucket".into(), staged.source.objects.bucket.clone()),
-                ("--source-s3-endpoint".into(), endpoint.clone()),
-                ("--source-region".into(), "us-east-1".into()),
-                ("--journal".into(), path_text(&destination_file)),
-                ("--key-vault".into(), path_text(&hosted_destination.key_vault)),
-                ("--bucket".into(), hosted_destination.objects.bucket.clone()),
-                ("--s3-endpoint".into(), endpoint.clone()),
-                ("--region".into(), "us-east-1".into()),
-            ]);
+            let fields = stage_fields(&staged);
             let boundary = match source_state {
                 SourceState::PreparedBeforeAppend => InterruptAt::RestorePoint,
                 SourceState::PreparedAfterAppend => InterruptAt::RestoreCommit,

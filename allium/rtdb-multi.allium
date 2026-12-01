@@ -467,9 +467,12 @@ contract HostedMulti {
         -- A bounded cutover binds its budget to the exact predecessor, recovery operation and verified destination replay base version.
         -- Before source admission is paused, a fresher verified replay base for that operation can advance its watermark.
         -- A tail that exceeds the budget at the observed live cut leaves source grants open.
+        -- Before pausing admission, the requester durably queues work for the exact recovery and verified watermark.
+        -- The recovery worker can resume that work across coordinator replacement, including an already committed pause.
         -- Reservation pauses issuance of source serving grants, waits for outstanding grants to expire, and fences the source epoch to settle admitted appends.
         -- The certified tail must fit the record and byte budgets and preserve the base's reachable object identities.
-        -- A failed final check releases the pause before the operation can freeze.
+        -- A failed final check releases the pause before the worker refreshes the watermark for a later reservation request.
+        -- A successful reservation lets the worker freeze and run the existing installation workflow.
         -- Writer replacement leaves the pause and reservation in force.
         -- Cancellation before freeze releases the pause.
         -- Freeze requires the signed reservation, and the permanent close is conditional on the exact reserved head and retained floor.

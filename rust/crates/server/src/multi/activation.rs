@@ -1035,7 +1035,7 @@ impl BoundAuthority {
             head,
             status: state.status(),
             hosted_reservation: state.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()),
-            admission_paused: state.prepared_move.as_ref().is_some_and(|prepared| prepared.admission.is_some()),
+            admission_paused: state.prepared_move.as_ref().is_some_and(recovery::PreparedMove::admission_paused),
             starting: state.starting_wake(),
             serving_operation: state.serving_operation(),
         };

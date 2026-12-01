@@ -1425,7 +1425,7 @@ pub(super) fn recovery_intent_update(
         if pending.intent == intent {
             return Ok(None);
         }
-        if !state.grants_closed && state.prepared_move.as_ref().is_some_and(|prepared| prepared.admission.is_some())
+        if !state.grants_closed && state.prepared_move.as_ref().is_some_and(PreparedMove::admission_paused)
             || supersedes != Some(pending.intent.operation.operation_id)
             || operation.operation_id == pending.intent.operation.operation_id
             || ((pending.target.seal().is_some() || pending.source_close_required) && intent.loss_policy != LossPolicy::Lossless)

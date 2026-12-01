@@ -1,3 +1,5 @@
+use rtdb_stream_journal::Journal as _;
+
 use super::*;
 use crate::multi::activation::ActivationAuthority;
 
@@ -50,44 +52,44 @@ impl Export {
                 "The portable backup path is already occupied",
             ));
         }
-        let keys = Arc::new(FileKms::open(&self.key_vault, || SystemClock.now().0)?);
-        let scope = ActivationScope::for_cell(self.authority, &self.name, Some(self.cell))?;
-        let io = IoRegion::new();
-        let backup = async {
-            let root = rtdb_storage::ObjectKey::new("multi")?;
-            let store = self.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
-            let open = |stream, journal: Arc<dyn rtdb_stream_journal::Journal>| {
-                MultiDatabase::new(
-                    MultiOptions {
-                        database: self.incarnation, stream, node: Ipv4Addr::LOCALHOST.into(),
-                        lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
-                    },
-                    journal, store, keys, Arc::new(|| SystemClock.now()),
-                )?
-                .with_activation_scope(scope)
-                .map(|db| db.with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES)))
-            };
-            let binding = crate::config::JournalFile::read(&self.source)?;
-            let authority = ActivationAuthority::connect_profile_reader(&self.authority_journal, self.authority)?;
-            let selected = authority.commissioned_hosted_application(
-                &self.name, self.incarnation, self.cell, &binding.anchor,
-            ).await?;
-            let stream = selected.stream;
-            let history = root_stream::connect_journal(&binding)?;
-            let journal = history.clone();
-            let head = journal.head(stream).await.map_err(|error| {
-                Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())
-            })?;
-            if head < selected.minimum_head {
-                return Err(backup_source());
-            }
-            let mut database = open(stream, journal)?.with_history_journal(Arc::clone(&history));
-            database.check_activation_scope(head).await?;
-            database.portable_backup().await
-        }.await;
-        io.close_and_wait().await;
-        export_archive(&self.archive, backup?, apple_sync)
+        let binding = crate::config::JournalFile::read(&self.source)?;
+        let authority = ActivationAuthority::connect_profile_reader(&self.authority_journal, self.authority)?;
+        let source = super::staged::BoundSource { journal: binding, cell: self.cell, objects: self.objects };
+        let backup = Box::pin(export_hosted(&authority, &source, &self.name, self.incarnation, &self.key_vault)).await?;
+        export_archive(&self.archive, backup, apple_sync)
     }
+}
+
+pub(super) async fn export_hosted(
+    authority: &ActivationAuthority, source: &super::staged::BoundSource, name: &str, incarnation: Uuid, key_vault: &Path,
+) -> Result<PortableBackup> {
+    let keys = Arc::new(FileKms::open(key_vault, || SystemClock.now().0)?);
+    let scope = ActivationScope::for_cell(authority.identity(), name, Some(source.cell))?;
+    let io = IoRegion::new();
+    let backup = async {
+        let root = rtdb_storage::ObjectKey::new("multi")?;
+        let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
+        let selected = authority.commissioned_hosted_application(name, incarnation, source.cell, &source.journal.anchor).await?;
+        let history = root_stream::connect_journal(&source.journal)?;
+        let head = history.head(selected.stream).await.map_err(|error| {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())
+        })?;
+        if head < selected.minimum_head { return Err(backup_source()); }
+        let mut database = MultiDatabase::new(
+            MultiOptions {
+                database: incarnation, stream: selected.stream, node: Ipv4Addr::LOCALHOST.into(),
+                lease_micros: WRITER_LEASE_MICROS, drift_micros: CLOCK_DRIFT_MICROS,
+            },
+            history.clone(), store, keys, Arc::new(|| SystemClock.now()),
+        )?
+        .with_activation_scope(scope)?
+        .with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES))
+        .with_history_journal(history);
+        database.check_activation_scope(head).await?;
+        database.portable_backup().await
+    }.await;
+    io.close_and_wait().await;
+    backup
 }
 
 #[cfg(all(test, unix))]

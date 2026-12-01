@@ -6,7 +6,7 @@ use std::{
 
 use bytes::Bytes;
 use futures::{StreamExt, stream::FuturesUnordered};
-use rtdb_lineage::validate_deployment_name;
+use rtdb_lineage::{SignedApplicationCut, validate_deployment_name};
 use rtdb_stream_journal::{JournalError, Lsn, StreamId, StreamKey};
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -42,6 +42,7 @@ pub struct HostedRecoveryCursor {
 pub(super) enum RecoveryPreparation {
     Begin { supersedes: Option<Uuid> },
     Freeze,
+    ReserveDelta { watermark: SignedApplicationCut },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -55,6 +56,13 @@ pub(in crate::multi) struct RecoveryWork {
 impl RecoveryWork {
     pub(in crate::multi) fn operation(&self) -> Operation {
         self.intent.operation
+    }
+
+    pub(in crate::multi) fn delta_watermark(&self) -> Option<SignedApplicationCut> {
+        match self.preparation {
+            RecoveryPreparation::ReserveDelta { watermark } => Some(watermark),
+            _ => None,
+        }
     }
 
     fn valid_for(&self, route: RecoveryRoute) -> bool {
@@ -275,6 +283,27 @@ impl ActivationAuthority {
         self.change_recovery_work(route, &work, true).await
     }
 
+    pub(in crate::multi) async fn queue_delta_reservation(
+        &self, name: &str, operation: Operation, watermark: SignedApplicationCut,
+    ) -> Result<()> {
+        self.access.require_operator()?;
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        let pending = state.pending(operation)?;
+        let source = state.custody_cell().ok_or_else(conflict)?;
+        let destination = pending.intent.destination_cell.ok_or_else(conflict)?;
+        if state.grants_closed || !pending.standby_reserved
+            || state.prepared_move.as_ref().is_none_or(|prepared| prepared.watermark.cut != watermark)
+        {
+            return Err(conflict());
+        }
+        let route = RecoveryRoute { source_custody_cell: source, destination_custody_cell: destination };
+        let work = RecoveryWork {
+            database: name.to_owned(), intent: pending.intent, preparation: RecoveryPreparation::ReserveDelta { watermark },
+        };
+        self.change_recovery_work(route, &work, true).await
+    }
+
     pub(in crate::multi) async fn hosted_recovery_work(
         &self, route: RecoveryRoute, cursor: &mut HostedRecoveryCursor,
     ) -> Result<Vec<RecoveryWorkItem>> {
@@ -441,7 +470,7 @@ impl ActivationAuthority {
         Ok(items.into_iter().map(|(key, work)| RecoveryWorkItem { key, work }).collect())
     }
 
-    pub(super) async fn resolve_hosted_recovery_work(
+    pub(in crate::multi) async fn resolve_hosted_recovery_work(
         &self, route: RecoveryRoute, work: &RecoveryWork,
     ) -> Result<RecoveryWorkStatus> {
         self.access.require_operator()?;
@@ -597,7 +626,7 @@ impl RecoveryWork {
             && state.custody_cell() == Some(route.destination_custody_cell)
             && state.retirement.is_none()
         {
-            return Ok(WorkDecision::Published { binding });
+            return Ok(if self.delta_watermark().is_some() { WorkDecision::Retire } else { WorkDecision::Published { binding } });
         }
         if state.binding != operation.predecessor || state.custody_cell() != Some(route.source_custody_cell)
             || state.retirement.is_some()
@@ -605,6 +634,11 @@ impl RecoveryWork {
             return Ok(WorkDecision::Retire);
         }
         if state.recovery.is_some_and(|pending| pending.intent == self.intent) {
+            if let Some(watermark) = self.delta_watermark()
+                && (state.grants_closed || state.prepared_move.as_ref().is_none_or(|prepared| prepared.watermark.cut != watermark))
+            {
+                return Ok(WorkDecision::Retire);
+            }
             return Ok(WorkDecision::Continue);
         }
         if let RecoveryPreparation::Begin { supersedes } = self.preparation

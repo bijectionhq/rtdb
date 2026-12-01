@@ -1,11 +1,11 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use rtdb_lineage::SignedApplicationCut;
 use rtdb_storage::{IoRegion, ObjectKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde_json::Value;
 
-use crate::multi::activation::recovery::SourceAdmission;
+use crate::multi::activation::recovery::{PreparedMove, SourceAdmission};
 
 use super::{
     ActivationAuthority, ActivationScope, ApplicationStream, Candidate, DESTINATION_GENERATION, FileKms,
@@ -26,21 +26,48 @@ impl Stage {
     }
 
     pub(super) async fn reserve_delta(&self, authority: &ActivationAuthority) -> Result<Value> {
+        let candidate = Candidate::load(authority, &self.destination.name, self.operation).await?;
+        let prepared = candidate.prepared_move.as_ref().ok_or_else(delta_unavailable)?;
+        let admission = self.resolve_delta(authority, &candidate, prepared, false).await?;
+        if admission == SourceAdmission::Refreshing { return Err(delta_unavailable()); }
+        Ok(serde_json::json!({"watermark": prepared.watermark.cut, "budget": prepared.budget, "admission": admission}))
+    }
+
+    pub(in crate::multi::portable_backup) async fn resume_delta(
+        &self, authority: &ActivationAuthority, watermark: SignedApplicationCut,
+    ) -> Result<()> {
         let name = &self.destination.name;
         let candidate = Candidate::load(authority, name, self.operation).await?;
         let prepared = candidate.prepared_move.as_ref().ok_or_else(delta_unavailable)?;
-        if let Some(admission @ SourceAdmission::Reserved { .. }) = prepared.admission {
-            return Ok(serde_json::json!({"watermark": prepared.watermark.cut, "budget": prepared.budget, "admission": admission}));
+        if prepared.watermark.cut != watermark || candidate.grants_closed { return Ok(()); }
+        match self.resolve_delta(authority, &candidate, prepared, true).await? {
+            SourceAdmission::Reserved { .. } => authority.freeze_recovery(name, self.operation).await.map(drop),
+            SourceAdmission::Refreshing => self.clone().refresh_delta(authority, watermark).await,
+            SourceAdmission::Checking(_) => unreachable!("a completed check decides the source admission"),
         }
-        let (source, floor) = authority.hosted_recovery_source(name, self.operation, self.source.cell, &self.source.journal.anchor).await?;
-        let journal = root_stream::connect_journal(&self.source.journal)?;
-        let application = ApplicationStream { stream: source.stream, anchor: journal.anchor() };
-        let root = ObjectKey::new("multi")?;
-        let remotes = BTreeMap::new();
-        let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
-        let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
+    }
+
+    async fn resolve_delta(
+        &self, authority: &ActivationAuthority, candidate: &Candidate, prepared: &PreparedMove, queued: bool,
+    ) -> Result<SourceAdmission> {
+        let name = &self.destination.name;
+        let watermark = &prepared.watermark;
+        let mut admission = prepared.admission.filter(|admission| queued || *admission != SourceAdmission::Refreshing);
+        if queued && admission.is_none() {
+            admission = Some(authority.begin_delta_reservation(name, self.operation, watermark, false).await?);
+        }
+        if let Some(resolved @ (SourceAdmission::Reserved { .. } | SourceAdmission::Refreshing)) = admission {
+            return Ok(resolved);
+        }
         let io = IoRegion::new();
-        let result = async {
+        let attempted = async {
+            let (source, floor) = authority.hosted_recovery_source(name, self.operation, self.source.cell, &self.source.journal.anchor).await?;
+            let journal = root_stream::connect_journal(&self.source.journal)?;
+            let application = ApplicationStream { stream: source.stream, anchor: journal.anchor() };
+            let root = ObjectKey::new("multi")?;
+            let remotes = BTreeMap::new();
+            let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
+            let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
             let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
             let store = self.destination.objects.open(&root, &remotes, io.clone()).await?;
             let source_objects = self.source.objects.open(&root, &remotes, io.clone()).await?;
@@ -56,7 +83,6 @@ impl Stage {
                 checkpoints: None,
             };
             let binding = candidate.replay_binding()?;
-            let watermark = &prepared.watermark;
             let bundle = read_pinned_replay_base(&uploads, &watermark.version, watermark.bytes).await?;
             let (prefix, image) = open_prepared_base(&bundle, &files, binding).await?;
             if prefix.cut != watermark.cut || prefix.floor != floor { return Err(stage_source()); }
@@ -67,8 +93,7 @@ impl Stage {
                     .await?.map(|(_, _, usage)| usage))
             };
 
-            let mut observed = None;
-            if prepared.admission.is_none() {
+            let observed = if admission.is_none() {
                 let view = journal.retained_prefix(application.stream).await.map_err(stage_journal_error)?;
                 if view.head.0.saturating_sub(watermark.cut.through.0) > prepared.budget.records {
                     return Err(delta_unavailable());
@@ -76,33 +101,35 @@ impl Stage {
                 let cut = journal.cut(application.stream, view.head).await.map_err(stage_journal_error)?;
                 let cut = SignedApplicationCut::verify(&cut, application)?;
                 let usage = measure(cut).await?.ok_or_else(delta_unavailable)?;
-                observed = Some((cut, view.floor, usage));
+                authority.queue_delta_reservation(name, self.operation, watermark.cut).await?;
+                admission = Some(authority.begin_delta_reservation(name, self.operation, watermark, true).await?);
+                Some((cut, view.floor, usage))
+            } else {
+                None
+            };
+            let Some(SourceAdmission::Checking(attempt)) = admission else { return Ok(None); };
+            tracing::info!(target: "rtdb::recovery", operation_id = %self.operation.operation_id, "Prepared delta admission paused");
+            let cut = authority.fence_delta_admission(name, self.operation, attempt, &journal).await?;
+            let view = journal.retained_prefix(application.stream).await.map_err(stage_journal_error)?;
+            if view.head != cut.through { return Err(delta_unavailable()); }
+            let usage = match observed {
+                Some((checked, floor, usage)) if checked == cut && floor == view.floor => usage,
+                _ => measure(cut).await?.ok_or_else(delta_unavailable)?,
+            };
+            Ok(Some((cut, view.floor, usage)))
+        };
+        let measured = tokio::time::timeout(Duration::from_secs(30), attempted).await.unwrap_or_else(|_| {
+            Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/recovery-delta-timeout", "The prepared delta check timed out"))
+        });
+        let result = if let Some(SourceAdmission::Checking(attempt)) = admission {
+            let reservation = measured.as_ref().ok().copied().flatten();
+            match authority.finish_delta_reservation(name, self.operation, watermark, attempt, reservation).await {
+                Ok(SourceAdmission::Refreshing) if !queued => Err(measured.err().unwrap_or_else(delta_unavailable)),
+                result => result,
             }
-            let admission = authority.begin_delta_reservation(name, self.operation, watermark).await?;
-            let SourceAdmission::Checking(attempt) = admission else {
-                return Ok(serde_json::json!({"watermark": watermark.cut, "budget": prepared.budget, "admission": admission}));
-            };
-            let reservation = async {
-                let cut = authority.fence_delta_admission(name, self.operation, attempt, &journal).await?;
-                let view = journal.retained_prefix(application.stream).await.map_err(stage_journal_error)?;
-                if view.head != cut.through { return Err(delta_unavailable()); }
-                let usage = match observed {
-                    Some((checked, floor, usage)) if checked == cut && floor == view.floor => usage,
-                    _ => measure(cut).await?.ok_or_else(delta_unavailable)?,
-                };
-                Ok::<_, Anomaly>((cut, view.floor, usage))
-            }.await;
-            let (cut, floor, usage) = match reservation {
-                Ok(bound) => bound,
-                Err(error) => {
-                    authority.finish_delta_reservation(name, self.operation, attempt, None).await?;
-                    return Err(error);
-                }
-            };
-            authority.finish_delta_reservation(name, self.operation, attempt, Some((cut, floor, usage))).await?;
-            let admission = SourceAdmission::Reserved { cut, floor, usage };
-            Ok(serde_json::json!({"watermark": watermark.cut, "budget": prepared.budget, "admission": admission}))
-        }.await;
+        } else {
+            measured.and_then(|_| admission.ok_or_else(delta_unavailable))
+        };
         io.close_and_wait().await;
         result
     }

@@ -16,7 +16,7 @@ use super::{
     PortableBackup, PreparedBackupFiles, PreparedLineage, Stage,
     SystemClock, order_size, phase, read_replay_base, root_stream, stage_closed, stage_source,
 };
-use crate::multi::activation::{self, HostedDurability, recovery::PreparedWatermark};
+use crate::multi::activation::{self, HostedDurability, recovery::{PreparedWatermark, SourceAdmission}};
 
 impl Stage {
     pub(in crate::multi::portable_backup) async fn prewarm(
@@ -70,18 +70,33 @@ impl Stage {
     }
 
     pub(super) async fn prestage_bounded(self, authority: &ActivationAuthority, budget: Option<PreparedDelta>) -> Result<Value> {
-        phase(self.operation.operation_id, "prestage_immutable", self.prestage_files(authority, budget)).await
+        let archive = super::read_archive(self.archive.as_deref().ok_or_else(super::arguments_error)?)?;
+        phase(self.operation.operation_id, "prestage_immutable", self.prestage_files(authority, budget, &archive, None)).await
     }
 
-    async fn prestage_files(self, authority: &ActivationAuthority, budget: Option<PreparedDelta>) -> Result<Value> {
-        let path = self.archive.as_deref().ok_or_else(super::arguments_error)?;
+    pub(super) async fn refresh_delta(self, authority: &ActivationAuthority, watermark: SignedApplicationCut) -> Result<()> {
+        phase(self.operation.operation_id, "refresh_prepared_delta", async {
+            let journal = root_stream::connect_journal(&self.source.journal)?;
+            if journal.retained_prefix(watermark.stream).await.map_err(super::stage_journal_error)?.head <= watermark.through {
+                return Ok(());
+            }
+            let backup = Box::pin(super::super::hosted_export::export_hosted(
+                authority, &self.source, &self.destination.name, self.operation.predecessor.incarnation, &self.source_key_vault,
+            )).await?;
+            Box::pin(self.prestage_files(authority, None, &backup.into_bytes(), Some(watermark))).await.map(drop)
+        }).await
+    }
+
+    async fn prestage_files(
+        self, authority: &ActivationAuthority, budget: Option<PreparedDelta>, archived: &[u8],
+        refresh_after: Option<SignedApplicationCut>,
+    ) -> Result<Value> {
         if !self.source.journal.anchor.independent_of(&self.destination.journal.anchor) { return Err(stage_source()); }
         let name = &self.destination.name;
         let (source, floor) = authority.hosted_recovery_source(name, self.operation, self.source.cell, &self.source.journal.anchor).await?;
         let application = ApplicationStream { stream: source.stream, anchor: &self.source.journal.anchor };
         let source_keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
-        let archived = super::read_archive(path)?;
-        let backup = PortableBackup::verify_history_for(&archived, self.operation.predecessor.incarnation, application, source_keys.clone()).await?;
+        let backup = PortableBackup::verify_history_for(archived, self.operation.predecessor.incarnation, application, source_keys.clone()).await?;
         let cut = SignedApplicationCut::verify(backup.cut(), application)?;
         if cut.through < source.minimum_head { return Err(stage_source()); }
         if let Some(floor) = floor {
@@ -104,8 +119,16 @@ impl Stage {
             let target = authority.prepare_hosted_destination(name, self.operation, &journal, media).await?;
             let candidate = Candidate::load(authority, name, self.operation).await?;
             if candidate.grants_closed || candidate.loss_policy != LossPolicy::Lossless { return Err(stage_source()); }
+            if let Some(prior) = refresh_after {
+                if candidate.prepared_move.as_ref().is_none_or(|prepared| prepared.watermark.cut != prior
+                    || prepared.admission != Some(SourceAdmission::Refreshing))
+                {
+                    return Err(stage_source());
+                }
+                if cut.through <= prior.through { return Err(super::reserve::delta_unavailable()); }
+            }
             let budget = match &candidate.prepared_move {
-                Some(selected) if selected.admission.is_none() && budget.is_none_or(|budget| budget == selected.budget) =>
+                Some(selected) if !selected.admission_paused() && budget.is_none_or(|budget| budget == selected.budget) =>
                     Some(selected.budget),
                 Some(_) => return Err(stage_source()),
                 None => budget,
@@ -139,7 +162,7 @@ impl Stage {
                     };
                     let Some(base) = database.prepare_replay_base(&backup, &source, binding).await? else { return Ok(None); };
                     let current = Candidate::load(authority, name, self.operation).await?;
-                    if current.grants_closed || current.prepared_move.is_some_and(|prepared| prepared.admission.is_some()) {
+                    if current.grants_closed || current.prepared_move.is_some_and(|prepared| prepared.admission_paused()) {
                         return Err(stage_source());
                     }
                     let prefix = PreparedLineage::stage(

@@ -27,10 +27,15 @@ pub(crate) struct PreparedMove {
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub(in crate::multi) enum SourceAdmission {
     Checking(Uuid),
+    Refreshing,
     Reserved { cut: SignedApplicationCut, floor: Lsn, usage: PreparedDelta },
 }
 
 impl PreparedMove {
+    pub(in crate::multi) fn admission_paused(&self) -> bool {
+        matches!(self.admission, Some(SourceAdmission::Checking(_) | SourceAdmission::Reserved { .. }))
+    }
+
     pub(super) fn reserved(&self) -> Option<(SignedApplicationCut, Lsn)> {
         match self.admission {
             Some(SourceAdmission::Reserved { cut, floor, .. }) => Some((cut, floor)),
@@ -52,7 +57,7 @@ impl State {
             return false;
         }
         match prepared.admission {
-            None => !self.grants_closed,
+            None | Some(SourceAdmission::Refreshing) => !self.grants_closed,
             Some(SourceAdmission::Checking(attempt)) => !self.grants_closed && !attempt.is_nil(),
             Some(SourceAdmission::Reserved { cut, floor, usage }) => cut.valid()
                 && floor != Lsn(0) && floor <= base.through
@@ -92,7 +97,7 @@ impl ActivationAuthority {
                 let base = prepared.watermark.cut;
                 let cut = watermark.cut;
                 if prepared.watermark == watermark { return Ok(None); }
-                if prepared.admission.is_some() || cut.journal != base.journal || cut.stream != base.stream
+                if prepared.admission_paused() || cut.journal != base.journal || cut.stream != base.stream
                     || cut.through <= base.through
                 {
                     return Err(conflict());
@@ -106,7 +111,7 @@ impl ActivationAuthority {
     }
 
     pub(in crate::multi) async fn begin_delta_reservation(
-        &self, name: &str, operation: Operation, watermark: &PreparedWatermark,
+        &self, name: &str, operation: Operation, watermark: &PreparedWatermark, recheck: bool,
     ) -> Result<SourceAdmission> {
         let attempt = Uuid::new_v4();
         let state = self.change(name, |state| {
@@ -114,7 +119,9 @@ impl ActivationAuthority {
             let pending = state.pending(operation)?;
             let prepared = state.prepared_move.as_ref().ok_or_else(delta_required)?;
             if &prepared.watermark != watermark || !pending.standby_reserved { return Err(conflict()); }
-            if prepared.admission.is_some() { return Ok(None); }
+            if prepared.admission.is_some() && !(recheck && prepared.admission == Some(SourceAdmission::Refreshing)) {
+                return Ok(None);
+            }
             if state.grants_closed || state.retirement.is_some() { return Err(conflict()); }
             let mut next = state.clone();
             next.prepared_move.as_mut().ok_or_else(conflict)?.admission = Some(SourceAdmission::Checking(attempt));
@@ -141,21 +148,28 @@ impl ActivationAuthority {
     }
 
     pub(in crate::multi) async fn finish_delta_reservation(
-        &self, name: &str, operation: Operation, attempt: Uuid, reservation: Option<(SignedApplicationCut, Lsn, PreparedDelta)>,
-    ) -> Result<()> {
-        self.change(name, |state| {
+        &self, name: &str, operation: Operation, watermark: &PreparedWatermark, attempt: Uuid,
+        reservation: Option<(SignedApplicationCut, Lsn, PreparedDelta)>,
+    ) -> Result<SourceAdmission> {
+        let state = self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.pending(operation)?;
             let prepared = state.prepared_move.as_ref().ok_or_else(delta_required)?;
-            let admission = reservation.map(|(cut, floor, usage)| SourceAdmission::Reserved { cut, floor, usage });
-            if prepared.admission == admission && admission.is_some() { return Ok(None); }
-            if state.grants_closed || prepared.admission != Some(SourceAdmission::Checking(attempt)) {
-                return Err(conflict());
+            if &prepared.watermark != watermark { return Err(conflict()); }
+            match prepared.admission {
+                Some(SourceAdmission::Reserved { .. } | SourceAdmission::Refreshing) => return Ok(None),
+                Some(SourceAdmission::Checking(current)) if current == attempt && !state.grants_closed => (),
+                _ => return Err(conflict()),
             }
+            let admission = match reservation {
+                Some((cut, floor, usage)) => SourceAdmission::Reserved { cut, floor, usage },
+                None => SourceAdmission::Refreshing,
+            };
             let mut next = state.clone();
-            next.prepared_move.as_mut().ok_or_else(conflict)?.admission = admission;
+            next.prepared_move.as_mut().ok_or_else(conflict)?.admission = Some(admission);
             if !next.valid_prepared_move() { return Err(conflict()); }
             Ok(Some(next))
-        }).await.map(drop)
+        }).await?;
+        state.prepared_move.and_then(|prepared| prepared.admission).ok_or_else(conflict)
     }
 }
