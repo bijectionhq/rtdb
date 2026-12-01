@@ -505,9 +505,10 @@ fn install_attempt_changed() -> Anomaly {
 }
 
 const OCCUPANCY_KEY: &str = "~cell-occupancy";
+const OCCUPANCY_SHARD_PREFIX: &str = "~cell-slot-";
 
 fn reserved_deployment_name(name: &str) -> bool {
-    name == OCCUPANCY_KEY || name.starts_with(CLOCK_PREFIX)
+    name == OCCUPANCY_KEY || name.starts_with(CLOCK_PREFIX) || name.starts_with(OCCUPANCY_SHARD_PREFIX)
 }
 
 pub fn require_deployment_name(name: &str) -> Result<()> {

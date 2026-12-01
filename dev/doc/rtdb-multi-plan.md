@@ -1262,6 +1262,13 @@ Unbounded means adding cells (spec contract `CellMap`).
    `RTDB_DYNAMODB_ENDPOINT` selects DynamoDB Local and creates the tables for local testing.
    Fleet creation probes at most eight cells in deployment affinity order and prefers the lowest occupancy within that sample.
    Each directory updates its occupancy with the same write that inserts or removes an occupied residence.
+   A DynamoDB cell can use 64 admission shards under one fixed cell limit.
+   Each installation charges one shard and can claim from another shard when its preferred shard is full.
+   The directory reports the cell full only after a transactionally consistent read of all shards.
+   Deploy the admission-slot-aware binary to every process with directory write access before enabling this format.
+   Run `rtdb-multi enable-admission-slots --directory dynamodb:TABLE_PREFIX --capacity N` with the cell's configured installer limit, and reconnect its directory clients to read the installed format.
+   The switch preserves all occupied legacy slots and distributes the remaining capacity across the shards.
+   Each legacy vacancy returns its slot to the sharded pool atomically.
    Deleting and incoming residences occupy a slot until they become tombstones.
    A name reservation binds one installation identity, organisation and replica count and numbers each cell selection.
    The selected directory records a capacity refusal against the same name that its admission transaction publishes.

@@ -130,6 +130,14 @@ contract HostedMulti {
         -- Its mutually authenticated endpoint returns the cell for an open binding. A regional wake must also retain its verified first writer epoch.
         -- Regional Flight ingress forwards to this cell. A cached route never grants serving authority.
 
+    @invariant DynamoAdmissionSlotsAreConserved
+        -- The installed cell limit equals the sum of occupied legacy slots and the capacity assigned to all admission shards.
+        -- A deployment charged to a shard consumes a slot in exactly one shard while its residence occupies capacity.
+        -- A new charge or release changes the deployment, its slot assignment and the shard count in one transaction.
+        -- Releasing a legacy charge moves one unit of capacity to a shard in the same transaction.
+        -- If the preferred shard is full, admission can use free capacity in another shard.
+        -- An exhausted cell is established at a single transactionally consistent view of all shards.
+
     @invariant ActivationRouteIsStable
         -- The activation authority identity commits to its ordered commissioned opening namespaces and journal anchors.
         -- A deployment's canonical name selects its activation shard for the lifetime of the authority, including across application cell moves.

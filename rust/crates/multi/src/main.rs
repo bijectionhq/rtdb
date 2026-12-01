@@ -36,6 +36,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi writer-retirement-authority --binding FILE --activation-profile FILE --application-journal FILE --directory DIR --socket FILE --cell-secret FILE\n\
        rtdb-multi roll-engine --directory DIR --version VERSION\n\
        rtdb-multi status --directory DIR [--target-per-node N] [--placements-only]\n\
+       rtdb-multi enable-admission-slots --directory dynamodb:TABLE_PREFIX --capacity N\n\
        rtdb-multi observe-holder --directory DIR --id UUID --incarnation N\n\
        rtdb-multi move-observed-holder --directory DIR --observation FILE --to MEMBER --cell-secret FILE\n\
        rtdb-multi move-owned-holding --directory DIR --request FILE --cell-secret FILE\n\
@@ -85,6 +86,7 @@ impl Arguments {
             "help" | "--help" | "-h" => &[],
             "serving-resolver" => &["activation-profile", "activation-authority", "listen", "certificate", "private-key", "client-ca"],
             "initialize-directory" => &["state"],
+            "enable-admission-slots" => &["directory", "capacity"],
             "directory" => &["state", "listen"],
             "node" => &[
                 "directory", "storage-root", "cache", "config", "control", "advertise-host",
@@ -234,6 +236,13 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             rtdb_multi::serving_resolver::serve(listener, tls, authority, cancellation).await
         }
         "initialize-directory" => MemoryDirectory::initialize(std::path::Path::new(arguments.required("state")?)),
+        "enable-admission-slots" => {
+            let prefix = arguments.required("directory")?.strip_prefix("dynamodb:")
+                .filter(|prefix| !prefix.is_empty()).ok_or_else(|| usage("Expected --directory dynamodb:TABLE_PREFIX".into()))?;
+            let capacity = arguments.required("capacity")?.parse::<u64>()
+                .map_err(|_| usage("--capacity requires a nonnegative deployment limit".into()))?;
+            enable_admission_slots(prefix, capacity).await
+        }
         "directory" => {
             let directory = MemoryDirectory::open(std::path::Path::new(arguments.required("state")?))?;
             let listener = tokio::net::TcpListener::bind(arguments.address("listen", "127.0.0.1:7001")?).await.map_err(io)?;
@@ -598,6 +607,17 @@ async fn directory(spec: &str) -> Result<Arc<dyn Directory>> {
 
 #[cfg(feature = "dynamodb")]
 async fn dynamodb(prefix: &str) -> Result<Arc<dyn Directory>> {
+    let directory = dynamodb_backend(prefix).await?.follow_admission_slots().await?;
+    Ok(Arc::new(directory))
+}
+
+#[cfg(feature = "dynamodb")]
+async fn enable_admission_slots(prefix: &str, capacity: u64) -> Result<()> {
+    dynamodb_backend(prefix).await?.enable_admission_slots(capacity).await
+}
+
+#[cfg(feature = "dynamodb")]
+async fn dynamodb_backend(prefix: &str) -> Result<rtdb_directory::DynamoDirectory> {
     let tables = rtdb_directory::DynamoTables::with_prefix(prefix);
     let directory = match std::env::var("RTDB_DYNAMODB_ENDPOINT") {
         Ok(endpoint) => {
@@ -609,11 +629,16 @@ async fn dynamodb(prefix: &str) -> Result<Arc<dyn Directory>> {
             &aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await, tables,
         ),
     };
-    Ok(Arc::new(directory))
+    Ok(directory)
 }
 
 #[cfg(not(feature = "dynamodb"))]
 async fn dynamodb(_: &str) -> Result<Arc<dyn Directory>> {
+    Err(Anomaly::unsupported("rtdb.multi/dynamodb", "This binary was built without the dynamodb feature"))
+}
+
+#[cfg(not(feature = "dynamodb"))]
+async fn enable_admission_slots(_: &str, _: u64) -> Result<()> {
     Err(Anomaly::unsupported("rtdb.multi/dynamodb", "This binary was built without the dynamodb feature"))
 }
 

@@ -30,6 +30,7 @@ use crate::require_deployment_update;
 
 mod application_work;
 mod parked;
+mod slots;
 mod streams;
 
 use super::ApplicationWork;
@@ -41,6 +42,18 @@ enum PutConditional {
     Conflict(Option<Item>),
     Refused(Anomaly),
     Unknown(Anomaly),
+}
+
+fn shard_full() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Busy, "rtdb.directory/shard-full", "The deployment's preferred slot shard is full")
+}
+
+fn slot_contended() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/occupancy-contention", "The deployment and its occupancy slot are busy")
+}
+
+fn slot_format_changed() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.directory/admission-format-changed", "Reconnect to the directory's installed admission slot format")
 }
 
 const ID: &str = "id";
@@ -80,6 +93,7 @@ pub struct DynamoDirectory {
     client: Client,
     streams: StreamsClient,
     tables: DynamoTables,
+    admission_slots: Option<u64>,
     /// The deployments table's stream, followed from the first `deployment_changes` until the directory is dropped.
     changes: Arc<ChangeFeed>,
     following: Mutex<bool>,
@@ -87,7 +101,7 @@ pub struct DynamoDirectory {
 
 impl DynamoDirectory {
     pub fn new(client: Client, streams: StreamsClient, tables: DynamoTables) -> Self {
-        Self { client, streams, tables, changes: Arc::new(ChangeFeed::new()), following: Mutex::new(false) }
+        Self { client, streams, tables, admission_slots: None, changes: Arc::new(ChangeFeed::new()), following: Mutex::new(false) }
     }
 
     pub fn from_sdk_config(config: &aws_types::SdkConfig, tables: DynamoTables) -> Self { Self::new(Client::new(config), StreamsClient::new(config), tables) }
@@ -122,6 +136,12 @@ impl DynamoDirectory {
     }
 
     pub fn tables(&self) -> &DynamoTables { &self.tables }
+
+    /// Learns the persisted admission format before accepting any hosted installs.
+    pub async fn follow_admission_slots(mut self) -> Result<Self> {
+        self.admission_slots = self.installed_slot_limit().await?;
+        Ok(self)
+    }
 
     /// Creates missing tables with their indexes, then waits until they are active.
     /// For tests and local cells; production tables belong to the cell's infrastructure code.
@@ -424,28 +444,61 @@ impl DynamoDirectory {
             .key(NAME, AttributeValue::S(OCCUPANCY_KEY.to_owned()))
             .update_expression("ADD #count :delta")
             .expression_attribute_names("#count", OCCUPANCY)
+            .expression_attribute_names("#slot_limit", slots::LIMIT)
             .expression_attribute_values(":delta", AttributeValue::N(delta.to_string()));
         let update = if delta < 0 {
-            update.condition_expression("#count > :zero")
+            update.condition_expression("attribute_not_exists(#slot_limit) AND #count > :zero")
                 .expression_attribute_values(":zero", number(0))
         } else if let Some(limit) = limit {
             if limit == 0 { return Err(crate::cell_full()); }
-            update.condition_expression("attribute_not_exists(#count) OR #count < :limit")
+            update.condition_expression("attribute_not_exists(#slot_limit) AND (attribute_not_exists(#count) OR #count < :limit)")
                 .expression_attribute_values(":limit", number(limit))
         } else {
-            update
+            update.condition_expression("attribute_not_exists(#slot_limit)")
         };
         Ok(Some(TransactWriteItem::builder().update(update.build().map_err(build_fault)?).build()))
     }
 
-    async fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>) -> Result<DeploymentRecord> {
+    async fn insert_deployment(&self, record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>) -> Result<DeploymentRecord> {
+        if self.admission_slots.is_none() || !crate::occupies_slot(&record) {
+            return self.insert_at(record, limit, attempt, None).await;
+        }
+        self.require_slot_limit(limit)?;
+        let mut shard = slots::home(&record.id);
+        for _ in 0..8 {
+            match self.insert_at(record.clone(), limit, attempt, Some(shard)).await {
+                Err(error) if error.code == "rtdb.directory/shard-full" => {
+                    shard = self.available_slot(shard).await?;
+                }
+                Err(error) if error.code == "rtdb.directory/occupancy-contention" => {}
+                result => return result,
+            }
+        }
+        Err(slot_contended())
+    }
+
+    fn require_slot_limit(&self, limit: Option<u64>) -> Result<()> {
+        if let (Some(installed), Some(requested)) = (self.admission_slots, limit) && installed != requested {
+            return Err(Anomaly::incorrect("rtdb.directory/admission-limit", "The requested deployment limit differs from the enrolled cell capacity"));
+        }
+        Ok(())
+    }
+
+    async fn available_slot(&self, after: u8) -> Result<u8> {
+        self.slot_snapshot().await?.1.into_iter()
+            .min_by_key(|(index, _)| index.wrapping_sub(after.wrapping_add(1)) % slots::SHARDS)
+            .map(|(index, _)| index).ok_or_else(crate::cell_full)
+    }
+
+    async fn insert_at(&self, mut record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>, shard: Option<u8>) -> Result<DeploymentRecord> {
         if record.writer_handoff_pin.is_some() { return Err(pinned_handoff()); }
         require_deployment_name(&record.name)?;
         record.require_install_attempt(attempt)?;
         record.version = 1;
         let deployment = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record)?))
             .condition_expression(NEW_ITEM).expression_attribute_names("#id", ID).build().map_err(build_fault)?;
-        let name_item = Item::from([(NAME.to_owned(), AttributeValue::S(record.name.clone())), (ID.to_owned(), AttributeValue::S(record.id.clone()))]);
+        let mut name_item = Item::from([(NAME.to_owned(), AttributeValue::S(record.name.clone())), (ID.to_owned(), AttributeValue::S(record.id.clone()))]);
+        if let Some(shard) = shard { Self::allocate_in_name(&mut name_item, shard); }
         let name = Put::builder().table_name(&self.tables.deployment_names).set_item(Some(name_item))
             .expression_attribute_names("#id", ID);
         let name = if let Some(attempt) = attempt {
@@ -457,7 +510,10 @@ impl DynamoDirectory {
         }.build().map_err(build_fault)?;
         let mut items = vec![TransactWriteItem::builder().put(deployment).build(), TransactWriteItem::builder().put(name).build()];
         let occupancy_index = items.len();
-        let occupancy = self.occupancy_update(crate::occupancy_changed(None, &record), limit)?;
+        let occupancy = match shard {
+            Some(shard) => Some(self.charge_shard(shard, true)?),
+            None => self.occupancy_update(crate::occupancy_changed(None, &record), limit)?,
+        };
         let has_occupancy_update = occupancy.is_some();
         items.extend(occupancy);
         let transaction = self.client.transact_write_items().set_transact_items(Some(items));
@@ -474,8 +530,13 @@ impl DynamoDirectory {
                         }
                         return Err(exists("Deployment name", &record.name));
                     }
-                    if has_occupancy_update && limit.is_some() && refused(occupancy_index, reasons) {
-                        return Err(crate::cell_full());
+                    if has_occupancy_update && refused(occupancy_index, reasons) {
+                        if shard.is_some() { return Err(shard_full()); }
+                        if self.installed_slot_limit().await?.is_some() { return Err(slot_format_changed()); }
+                        if limit.is_some() { return Err(crate::cell_full()); }
+                    }
+                    if shard.is_some() && reasons.iter().any(|reason| reason.code() == Some("TransactionConflict")) {
+                        return Err(slot_contended());
                     }
                 }
                 Err(sdk_anomaly("TransactWriteItems", error))
@@ -535,7 +596,27 @@ impl DynamoDirectory {
         Ok(Some(TransactWriteItem::builder().condition_check(check.build().map_err(build_fault)?).build()))
     }
 
-    async fn replace_record(&self, mut record: DeploymentRecord, expected: Version, write: DeploymentWrite<'_>) -> ReplaceOutcome<DeploymentRecord> {
+    async fn replace_record(&self, record: DeploymentRecord, expected: Version, write: DeploymentWrite<'_>) -> ReplaceOutcome<DeploymentRecord> {
+        if self.admission_slots.is_none() {
+            return self.replace_at(record, expected, write, None).await;
+        }
+        if let Err(error) = self.require_slot_limit(write.limit()) { return ReplaceOutcome::Refused(error); }
+        let mut shard = slots::home(&record.id);
+        for _ in 0..8 {
+            match self.replace_at(record.clone(), expected, write, Some(shard)).await {
+                ReplaceOutcome::Refused(error) if error.code == "rtdb.directory/shard-full" => {
+                    match self.available_slot(shard).await {
+                        Ok(next) => shard = next,
+                        Err(error) => return ReplaceOutcome::Refused(error),
+                    }
+                }
+                result => return result,
+            }
+        }
+        ReplaceOutcome::Refused(slot_contended())
+    }
+
+    async fn replace_at(&self, mut record: DeploymentRecord, expected: Version, write: DeploymentWrite<'_>, shard: Option<u8>) -> ReplaceOutcome<DeploymentRecord> {
         let current = match self.deployment(&record.id).await {
             Ok(Some(current)) => current,
             Ok(None) => return ReplaceOutcome::Conflict(None),
@@ -554,7 +635,7 @@ impl DynamoDirectory {
         if limit.is_some() && delta != 1 {
             return ReplaceOutcome::Refused(crate::replacement_without_new_slot());
         }
-        let occupancy = match self.occupancy_update(delta, limit) {
+        let occupancy = match self.replacement_charge(&record, delta, limit, shard).await {
             Ok(update) => update,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
@@ -567,7 +648,7 @@ impl DynamoDirectory {
             Ok(item) => item,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
-        if occupancy.is_none() && writer.is_none() && pin_departure.is_none() {
+        if occupancy.is_empty() && writer.is_none() && pin_departure.is_none() {
             return match self.put_conditional(&self.tables.deployments, item, expected, None).await {
                 PutConditional::Applied => ReplaceOutcome::Applied(record),
                 PutConditional::Refused(error) => ReplaceOutcome::Refused(error),
@@ -617,8 +698,16 @@ impl DynamoDirectory {
                         if pin_index.is_some_and(|index| reason(index) == Some("ConditionalCheckFailed")) {
                             return ReplaceOutcome::Refused(pinned_handoff());
                         }
-                        if limit.is_some() && reason(occupancy_index) == Some("ConditionalCheckFailed") {
-                            return ReplaceOutcome::Refused(crate::cell_full());
+                        if reason(occupancy_index) == Some("ConditionalCheckFailed") {
+                            if shard.is_some() && delta > 0 { return ReplaceOutcome::Refused(shard_full()); }
+                            if shard.is_none() && delta != 0 {
+                                match self.installed_slot_limit().await {
+                                    Ok(Some(_)) => return ReplaceOutcome::Refused(slot_format_changed()),
+                                    Ok(None) if limit.is_some() => return ReplaceOutcome::Refused(crate::cell_full()),
+                                    Ok(None) => {}
+                                    Err(error) => return ReplaceOutcome::Refused(error),
+                                }
+                            }
                         }
                         if !reasons.iter().any(|reason| reason.code() == Some("TransactionConflict")) {
                             return write_sdk_outcome("TransactWriteItems", error);
@@ -628,8 +717,26 @@ impl DynamoDirectory {
                 },
             }
         }
-        ReplaceOutcome::Refused(Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/occupancy-contention",
-            "The deployment and its occupancy slot are busy"))
+        ReplaceOutcome::Refused(slot_contended())
+    }
+
+    async fn replacement_charge(&self, record: &DeploymentRecord, delta: i64, limit: Option<u64>, shard: Option<u8>) -> Result<Vec<TransactWriteItem>> {
+        let Some(shard) = shard else { return Ok(self.occupancy_update(delta, limit)?.into_iter().collect()); };
+        match delta {
+            1 => Ok(vec![
+                self.charge_shard(shard, true)?,
+                self.change_allocation(&record.name, &record.id, None, Some(shard))?,
+            ]),
+            -1 => match self.admitted_shard(&record.name, &record.id).await? {
+                slots::Occupied::Legacy => Ok(self.return_legacy_credit(shard)?.into()),
+                slots::Occupied::Shard(index) => Ok(vec![
+                    self.charge_shard(index, false)?,
+                    self.change_allocation(&record.name, &record.id, Some(index), None)?,
+                ]),
+            },
+            0 => Ok(Vec::new()),
+            _ => unreachable!("one deployment uses at most one slot"),
+        }
     }
 }
 
@@ -675,8 +782,14 @@ impl Directory for DynamoDirectory {
     }
 
     async fn deployment_occupancy(&self) -> Result<u64> {
-        self.get(&self.tables.deployment_names, NAME, OCCUPANCY_KEY).await?
-            .as_ref().map(|item| number_attribute(item, OCCUPANCY)).transpose().map(Option::unwrap_or_default)
+        if self.admission_slots.is_some() {
+            return self.slot_snapshot().await.map(|(count, _)| count);
+        }
+        let header = self.get(&self.tables.deployment_names, NAME, OCCUPANCY_KEY).await?;
+        if header.as_ref().is_some_and(|item| item.contains_key(slots::LIMIT)) {
+            return self.slot_snapshot().await.map(|(count, _)| count);
+        }
+        header.as_ref().map(|item| number_attribute(item, OCCUPANCY)).transpose().map(Option::unwrap_or_default)
     }
 
     async fn admit_deployment(&self, record: DeploymentRecord, limit: u64) -> Result<DeploymentRecord> {
@@ -861,6 +974,51 @@ mod tests {
     async fn dynamodb_directory_meets_the_contract() {
         let Some(directory) = local().await else { return };
         contract::run(&directory).await;
+    }
+
+    #[tokio::test]
+    async fn sharded_admission_keeps_legacy_and_replacement_charges_inside_one_cap() {
+        let Some(legacy) = local().await else { return };
+        use crate::{Lifecycle, RegionalPlacement};
+        let make = |name| DeploymentRecord::new(name, "acme", 0);
+        let mut original = legacy.create_deployment(make("legacy")).await.unwrap();
+        legacy.enable_admission_slots(2).await.unwrap();
+        legacy.enable_admission_slots(2).await.unwrap();
+        let refusal = legacy.admit_deployment(make("stale-gateway"), 2).await.unwrap_err();
+        assert_eq!(refusal.code, "rtdb.directory/admission-format-changed");
+        let directory = DynamoDirectory::new(legacy.client.clone(), legacy.streams.clone(), legacy.tables.clone())
+            .follow_admission_slots().await.unwrap();
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+        assert_eq!(directory.admit_deployment(make("mismatch"), 3).await.unwrap_err().code, "rtdb.directory/admission-limit");
+        let (left, right) = tokio::join!(
+            directory.admit_deployment(make("left"), 2),
+            directory.admit_deployment(make("right"), 2),
+        );
+        let mut kept = match (left, right) {
+            (Ok(kept), Err(full)) | (Err(full), Ok(kept)) => {
+                assert_eq!(full.code, "rtdb.multi/cell-full");
+                kept
+            }
+            results => panic!("expected exactly one admitted deployment: {results:?}"),
+        };
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 2);
+
+        original.lifecycle = Lifecycle::Vacant;
+        let version = original.version;
+        let mut vacant = directory.replace_deployment(original, version).await.into_cas().unwrap().applied().unwrap();
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+        vacant.lifecycle = Lifecycle::Restoring;
+        vacant.regional_placement = Some(RegionalPlacement { epoch: NonZeroU64::MIN, operation: uuid::Uuid::new_v4() });
+        let version = vacant.version;
+        directory.admit_replacement(vacant.clone(), version, 2).await.into_cas().unwrap().applied().unwrap();
+        assert!(matches!(directory.admit_replacement(vacant, version, 2).await, ReplaceOutcome::Conflict(_)));
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 2);
+
+        kept.lifecycle = Lifecycle::Vacant;
+        let version = kept.version;
+        directory.replace_deployment(kept, version).await.into_cas().unwrap().applied().unwrap();
+        directory.admit_deployment(make("one-returned-slot"), 2).await.unwrap();
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 2);
     }
 
     #[tokio::test]

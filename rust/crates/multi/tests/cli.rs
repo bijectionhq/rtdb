@@ -1,5 +1,23 @@
 use std::process::Command;
 
+#[cfg(feature = "dynamodb")]
+#[test]
+fn admission_slots_enable_through_the_native_directory_command() {
+    let Ok(endpoint) = std::env::var("RTDB_DYNAMODB_ENDPOINT") else { return; };
+    let directory = format!("dynamodb:rtdb-cli-test-{}", uuid::Uuid::new_v4().simple());
+    let invoke = |capacity| Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
+        .env("RTDB_DYNAMODB_ENDPOINT", &endpoint)
+        .args(["enable-admission-slots", "--directory", &directory, "--capacity", capacity])
+        .output().unwrap();
+    for _ in 0..2 {
+        let output = invoke("64");
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+    let mismatch = invoke("65");
+    assert!(!mismatch.status.success());
+    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("rtdb.directory/escrow-state"));
+}
+
 #[test]
 fn standalone_is_no_longer_a_cell_command() {
     let binary = env!("CARGO_BIN_EXE_rtdb-multi");
