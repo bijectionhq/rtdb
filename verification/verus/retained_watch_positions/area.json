@@ -1,0 +1,66 @@
+{
+  "summary": "The production Watch per-key position owner preserves exact set membership through insertion and retirement and returns the strict successor.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode", "silent",
+    "--crate-type=lib",
+    "--verify-module", "positions",
+    "--verify-root"
+  ],
+  "foreign_contracts": ["imbl-watch-positions"],
+  "min_verified_functions": 5,
+  "controls": {
+    "lose_the_previous_first_position": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/positions.rs",
+        "find": "            self.later.add(self.first);\n",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/positions.rs",
+        "function": "record",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 4
+    },
+    "skip_retirement_of_a_later_position": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/positions.rs",
+        "find": "            self.later.discard(position);\n",
+        "replace": ""
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/positions.rs",
+        "function": "forget",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 4
+    },
+    "discard_a_live_successor_on_trim": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/positions.rs",
+        "find": "            self.first = next;",
+        "replace": "            return false;"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/positions.rs",
+        "function": "forget",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 4
+    },
+    "include_the_cursor": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/watch/positions.rs",
+        "find": "        if self.first > after {",
+        "replace": "        if self.first >= after {"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/watch/positions.rs",
+        "function": "first_after",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 4
+    }
+  }
+}

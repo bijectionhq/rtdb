@@ -6,8 +6,10 @@ use rtdb_types::{EntityId, Result, TableRef};
 use super::{KeyRange, STORE_RELATION, STORE_SCHEMA};
 
 mod decision;
+mod positions;
 mod scan;
 pub use decision::StoreTouch;
+use positions::{LaterPositions, Positions, singleton};
 
 pub fn store_key<'a>(table: &TableRef, id: &'a EntityId) -> Option<&'a [u8]> {
     match id {
@@ -16,47 +18,39 @@ pub fn store_key<'a>(table: &TableRef, id: &'a EntityId) -> Option<&'a [u8]> {
     }
 }
 
-#[derive(Clone)]
-struct Positions {
-    first: u64,
-    later: OrdSet<u64>,
-}
+impl LaterPositions for OrdSet<u64> {
+    fn empty() -> Self { OrdSet::new() }
 
-impl Positions {
-    fn first_after(&self, after: u64) -> Option<u64> {
-        if self.first > after {
-            Some(self.first)
-        } else {
-            self.later.range((Excluded(after), Unbounded)).next().copied()
-        }
+    fn add(&mut self, position: u64) { self.insert(position); }
+
+    fn discard(&mut self, position: u64) { self.remove(&position); }
+
+    fn take_minimum(&mut self) -> Option<u64> { self.remove_min() }
+
+    fn successor(&self, after: u64) -> Option<u64> {
+        self.range((Excluded(after), Unbounded)).next().copied()
     }
 }
 
 /// A derived index over retained Store effects, fed in commit order.
 #[derive(Clone, Default)]
-pub struct StoreWatchIndex(OrdMap<Vec<u8>, Positions>);
+pub struct StoreWatchIndex(OrdMap<Vec<u8>, Positions<OrdSet<u64>>>);
 
 impl StoreWatchIndex {
     pub fn record(&mut self, key: &[u8], position: u64) {
         if let Some(positions) = self.0.get_mut(key) {
-            if position > positions.first {
-                positions.later.insert(position);
-            }
+            positions.record(position);
         } else {
-            self.0.insert(key.to_vec(), Positions { first: position, later: OrdSet::new() });
+            self.0.insert(key.to_vec(), singleton(position));
         }
     }
 
-    /// Drop a touch when its group leaves the retained prefix, oldest first.
+    /// Drop a touch when its group leaves the retained prefix.
     pub fn forget(&mut self, key: &[u8], position: u64) {
         if let Some(positions) = self.0.get_mut(key)
-            && positions.first == position
+            && !positions.forget(position)
         {
-            if let Some(next) = positions.later.remove_min() {
-                positions.first = next;
-            } else {
-                self.0.remove(key);
-            }
+            self.0.remove(key);
         }
     }
 
@@ -68,7 +62,7 @@ impl StoreWatchIndex {
         }))
     }
 
-    fn positions_in(&self, range: &KeyRange) -> impl Iterator<Item = &Positions> {
+    fn positions_in(&self, range: &KeyRange) -> impl Iterator<Item = &Positions<OrdSet<u64>>> {
         let end = range.end.as_deref().map_or(Unbounded, Excluded);
         self.0.range::<_, [u8]>((Included(range.start.as_slice()), end)).map(|(_, positions)| positions)
     }
@@ -126,6 +120,28 @@ mod tests {
         let first = KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) };
         let invalid = KeyRange { start: b"b".to_vec(), end: Some(b"b".to_vec()) };
         assert_eq!(index.first_touch(&[first, invalid], 7).unwrap_err().code, "rtdb.store/empty-range");
+    }
+
+    #[test]
+    fn store_watch_update_preserves_exact_positions_for_one_key() {
+        let mut index = StoreWatchIndex::default();
+        index.record(b"a", 12);
+        index.record(b"a", 7);
+        index.record(b"a", 13);
+        index.record(b"a", 12);
+        index.record(b"b", 12);
+        let previous = index.clone();
+        let range = [KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
+        assert_eq!(index.first_touch(&range, 0).unwrap().map(|touch| touch.position), Some(7));
+        index.forget(b"a", 12);
+        assert_eq!(index.first_touch(&range, 7).unwrap().map(|touch| touch.position), Some(13));
+        assert_eq!(previous.first_touch(&range, 7).unwrap().map(|touch| touch.position), Some(12));
+        index.forget(b"a", 7);
+        assert_eq!(index.first_touch(&range, 0).unwrap().map(|touch| touch.position), Some(13));
+        index.forget(b"a", 13);
+        assert_eq!(index.positions_in(&range[0]).count(), 0);
+        let neighbor = [KeyRange { start: b"b".to_vec(), end: Some(b"c".to_vec()) }];
+        assert_eq!(index.first_touch(&neighbor, 0).unwrap().map(|touch| touch.position), Some(12));
     }
 
     #[test]

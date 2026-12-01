@@ -5,6 +5,12 @@
     "contract": "A source or replica message decodes against the whole supplied buffer. Valid unknown fields are consumed, malformed fields fail, and an encoder-produced message round-trips within the supported nesting depth.",
     "conformance": "generated_source_decoding_rejects_an_incomplete_field_after_a_known_body and replica_decoding_consumes_unknown_fields_and_rejects_malformed_suffixes"
   },
+  "imbl-watch-positions": {
+    "model": "rust/crates/index/src/branches/store/watch/positions.rs",
+    "dependency": "imbl 7.0.2",
+    "contract": "OrdSet starts empty, inserts or removes exactly the supplied position, and removes its least element on take_minimum. An exclusive lower-bounded range yields its least position above the cursor first, or no item if none exists.",
+    "conformance": "store_watch_update_preserves_exact_positions_for_one_key and store_watch_trim_keeps_later_touches_and_isolated_snapshots"
+  },
   "prost-replay-payload": {
     "model": "verification/verus/foreign_contracts/prost_replay.rs",
     "dependency": "prost 0.14.6",
