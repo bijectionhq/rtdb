@@ -11,7 +11,7 @@ use rtdb_flight_sql::{FlightEgress, FlightEgressIo, GATEWAY_ANSWER_DEADLINE_HEAD
 use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
-use tokio::{io::{AsyncRead, AsyncWrite}, net::TcpListener, sync::{OwnedSemaphorePermit, Semaphore}};
+use tokio::{io::{AsyncRead, AsyncWrite}, net::{TcpListener, TcpStream}, sync::{OwnedSemaphorePermit, Semaphore}};
 use tokio_rustls::TlsAcceptor;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use tonic::Status;
@@ -97,17 +97,40 @@ struct Router {
     secret: Arc<CellSecret>,
     routes: Cipher,
     transport: Client<HttpConnector, RequestBody>,
-    isolated_watch_transport: Client<HttpConnector, RequestBody>,
+    connect_timeout: Duration,
     calls: Arc<Semaphore>,
     deployments: Arc<DeploymentConnections>,
     timeout: Duration,
     placement_clock: crate::lease::PlacementClock,
 }
 
+/// Owns the dedicated upstream HTTP/2 socket for one isolated Store reply
+/// until the downstream response finishes or disconnects.
+struct IsolatedUpstream {
+    _sender: hyper::client::conn::http2::SendRequest<RequestBody>,
+    driver: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for IsolatedUpstream {
+    fn drop(&mut self) {
+        self.driver.abort();
+    }
+}
+
+struct HeldUpstreamBytes {
+    bytes: Bytes,
+    _upstream: Arc<IsolatedUpstream>,
+}
+
+impl AsRef<[u8]> for HeldUpstreamBytes {
+    fn as_ref(&self) -> &[u8] { &self.bytes }
+}
+
 struct RoutedBody {
     body: Incoming,
     _call: OwnedSemaphorePermit,
     _deployment: DeploymentConnection,
+    upstream: Option<Arc<IsolatedUpstream>>,
     deadline: Option<DeliveryDeadline>,
     close_only: bool,
 }
@@ -117,17 +140,35 @@ impl Body for RoutedBody {
     type Error = io::Error;
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<std::result::Result<Frame<Bytes>, io::Error>>> {
         if self.deadline.is_some_and(|deadline| !deadline.is_live()) {
+            self.upstream.take();
             return Poll::Ready(Some(Err(io::Error::new(io::ErrorKind::TimedOut, "The routed Flight answer expired"))));
         }
         let close_only = self.close_only;
-        Pin::new(&mut self.body).poll_frame(cx).map(|frame| frame.map(|result| {
-            result.map(|mut frame| {
+        match Pin::new(&mut self.body).poll_frame(cx) {
+            Poll::Ready(None) => {
+                self.upstream.take();
+                Poll::Ready(None)
+            }
+            Poll::Ready(Some(Ok(mut frame))) => {
                 if close_only && let Some(trailers) = frame.trailers_mut() {
                     strip_session_credentials(trailers);
                 }
-                frame
-            }).map_err(io::Error::other)
-        }))
+                let frame = match (frame.into_data(), self.upstream.as_ref()) {
+                    (Ok(bytes), Some(upstream)) if !bytes.is_empty() => Frame::data(Bytes::from_owner(HeldUpstreamBytes {
+                        bytes,
+                        _upstream: Arc::clone(upstream),
+                    })),
+                    (Ok(bytes), _) => Frame::data(bytes),
+                    (Err(frame), _) => frame,
+                };
+                Poll::Ready(Some(Ok(frame)))
+            }
+            Poll::Ready(Some(Err(error))) => {
+                self.upstream.take();
+                Poll::Ready(Some(Err(io::Error::other(error))))
+            }
+            Poll::Pending => Poll::Pending,
+        }
     }
     fn is_end_stream(&self) -> bool { self.body.is_end_stream() }
     fn size_hint(&self) -> SizeHint { self.body.size_hint() }
@@ -158,12 +199,10 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
     let mut client = Client::builder(TokioExecutor::new());
     client.http2_only(true).retry_canceled_requests(false).pool_timer(TokioTimer::new())
         .pool_max_idle_per_host(1).pool_idle_timeout(Duration::from_secs(30));
-    let transport = client.build(connector.clone());
-    // The writer's cutoff closes its HTTP/2 socket. Keep that socket out
-    // of the pool so it cannot fence unrelated requests.
-    let isolated_watch_transport = client.pool_max_idle_per_host(0).build(connector);
+    let transport = client.build(connector);
     let router = Arc::new(Router { directory, control: control::ControlKey(Arc::clone(secret)),
-        secret: Arc::clone(secret), routes: secret.flight_session_cipher()?, transport, isolated_watch_transport,
+        secret: Arc::clone(secret), routes: secret.flight_session_cipher()?, transport,
+        connect_timeout: options.control_timeout,
         calls: Arc::new(Semaphore::new(limit)),
         deployments: Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment)),
         timeout: options.startup_timeout, placement_clock: options.placement_clock.clone() });
@@ -539,8 +578,13 @@ impl Router {
             body.map_err(io::Error::other).boxed_unsync()
         };
         let request = Request::from_parts(parts, body);
-        let transport = if isolated_watch { &self.isolated_watch_transport } else { &self.transport };
-        let mut response = transport.request(request).await.map_err(|_| Status::unavailable("The Flight SQL attachment disconnected"))?;
+        let (mut response, upstream) = if isolated_watch {
+            let (response, upstream) = self.send_isolated(&target.address, request).await?;
+            (response, Some(Arc::new(upstream)))
+        } else {
+            let response = self.transport.request(request).await.map_err(|_| Status::unavailable("The Flight SQL attachment disconnected"))?;
+            (response, None)
+        };
         let deadline = single_header(response.headers(), GATEWAY_ANSWER_DEADLINE_HEADER)?
             .map(|header| header.parse::<u64>().ok().and_then(DeliveryDeadline::from_wire_nanos)
                 .ok_or_else(|| Status::unavailable("The Flight holder's answer deadline expired"))).transpose()?;
@@ -559,7 +603,25 @@ impl Router {
         } else {
             self.rewrite_response(response.headers_mut(), target, issue_drain)?;
         }
-        Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, deadline, close_only: draining })))
+        Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream, deadline, close_only: draining })))
+    }
+
+    async fn send_isolated(
+        &self, address: &str, request: Request<RequestBody>,
+    ) -> std::result::Result<(Response<Incoming>, IsolatedUpstream), Status> {
+        let disconnected = || Status::unavailable("The Flight SQL attachment disconnected");
+        let stream = tokio::time::timeout(self.connect_timeout, TcpStream::connect(address))
+            .await.map_err(|_| disconnected())?.map_err(|_| disconnected())?;
+        stream.set_nodelay(true).map_err(|_| disconnected())?;
+        let mut builder = hyper::client::conn::http2::Builder::new(TokioExecutor::new());
+        builder.initial_stream_window_size(65_535).initial_connection_window_size(65_535);
+        let (mut sender, connection) = builder.handshake(TokioIo::new(stream)).await.map_err(|_| disconnected())?;
+        let driver = tokio::spawn(async move { let _ = connection.await; });
+        let response = sender.send_request(request).await.map_err(|_| {
+            driver.abort();
+            disconnected()
+        })?;
+        Ok((response, IsolatedUpstream { _sender: sender, driver }))
     }
 
     fn rewrite_response(&self, headers: &mut HeaderMap, target: Target, issue_drain: bool) -> std::result::Result<(), Status> {
