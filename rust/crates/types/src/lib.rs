@@ -1,4 +1,5 @@
 pub mod directory_io;
+pub mod dst_trace;
 mod future;
 pub use future::{boxed, boxed_with};
 pub mod readset;

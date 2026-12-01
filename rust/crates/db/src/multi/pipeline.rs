@@ -14,7 +14,7 @@ use rtdb_tx::transact::{
     TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
 };
 use rtdb_index::branches::{BranchCut, store::{KeyRange, StoreWriterClaim}};
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
     task::{JoinHandle, JoinSet},
@@ -558,6 +558,13 @@ impl Authority {
         self.budget.admit(record_count, bytes, append).map_err(AttemptError::Local)?;
         let expected = writes.last().expect("nonempty append group").at;
         let tail = Sha256::digest(&records.last().expect("nonempty append group").1).into();
+        let trace = dst_trace::enabled().then(|| {
+            writes.iter().zip(&records).filter_map(|(write, (at, bytes))| {
+                let Record::Tx { payload, .. } = &write.entry.record else { return None };
+                let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
+                Some((*at, dst_trace::digest(tx.admission().0), dst_trace::digest(bytes)))
+            }).collect::<Vec<_>>()
+        });
         let appended = self
             .stream
             .append(self.lease.epoch, records, || {
@@ -571,6 +578,17 @@ impl Authority {
             return Err(AttemptError::Local(order_error(
                 "The journal acknowledged a different group head",
             )));
+        }
+        if let Some(trace) = trace {
+            for (at, key_sha256, payload_sha256) in trace {
+                dst_trace::record("journal_chosen", || serde_json::json!({
+                    "key_sha256": key_sha256,
+                    "stream_id": format!("{:032x}", self.stream.id.0),
+                    "epoch": self.lease.epoch.0,
+                    "position": at.0,
+                    "payload_sha256": payload_sha256,
+                }));
+            }
         }
         Ok(JournalAck { value: Appended { upper, tail, charges }, permit: appended.permit })
     }
@@ -969,6 +987,7 @@ async fn burst(
                     }
                     _ => Err(missing_receipt()),
                 };
+                trace_store_receipt(&database_guard, &work.request, &result);
                 let _ = work.reply.send(result);
             }
         }
@@ -1053,12 +1072,31 @@ fn stage(
         Ok(Planned::Answer(receipt)) => {
             let receipt =
                 database.project_receipt(receipt, work.scope.as_ref().map(Scope::authority));
+            trace_store_receipt(database, &work.request, &receipt);
             let _ = work.reply.send(receipt);
         }
         Err(error) => {
             let _ = work.reply.send(Err(error));
         }
     }
+}
+
+fn trace_store_receipt(database: &MultiDatabase, request: &Transact, result: &Result<Receipt>) {
+    if !dst_trace::enabled() || request.store_append().is_none() {
+        return;
+    }
+    let (Role::Writer(epoch), Ok(receipt)) = (database.role(), result) else { return };
+    let position = receipt.basis.position();
+    dst_trace::record("store_receipt", || serde_json::json!({
+        "key_sha256": dst_trace::digest(&receipt.key),
+        "stream_id": format!("{:032x}", database.journal_stream().0),
+        "epoch": epoch.0,
+        "position": position,
+        "journal_position": database.state().coordinates.lsn(position).ok().map(|lsn| lsn.0),
+        "replayed": receipt.replayed,
+        "system_time_micros": receipt.system_time.0,
+        "store_reading_micros": receipt.store_reading.map(|time| time.0),
+    }));
 }
 
 async fn fail(

@@ -1274,6 +1274,14 @@ Set `RTDB_DST_SEED` to replay a seed, `RTDB_DST_SEEDS` to run a range starting a
 Set `RTDB_DST_ARTIFACTS` to a directory to save each JSON schedule and its JSON Lines observations.
 The trace records causal ordering at the scripted journal and service boundaries while the real keeper still performs native WAL I/O.
 
+A native `rtdb` process started with `RTDB_DST_TRACE=1` emits `RTDB_DST ` followed by a JSON observation on stderr.
+Each process numbers its own observations from one and writes each line synchronously so a crash fixture can retain the precedents it observed before killing the process.
+`store_request` identifies an accepted ordinary Flight Store append by the SHA-256 of its request key.
+`journal_chosen` records the successful journal acknowledgement for an encoded transaction with its key digest, stream ID, writer epoch, journal position, and SHA-256 of the encrypted payload.
+`store_receipt` identifies the same key with the serving epoch, the original Store position, its journal position when available, and whether the receipt was replayed.
+`store_reply_encoded` records the Store position and stamp serialized for the Flight response.
+The client owns delivery observations and the independent Logkeeper observer owns inclusion proof verification.
+
 ## 5. Guarantee matrix
 
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |

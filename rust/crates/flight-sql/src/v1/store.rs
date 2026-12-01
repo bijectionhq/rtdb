@@ -32,7 +32,7 @@ use rtdb_tx::transact::{
     StoreAppend, StoreDenial, StoreDenialCheck, Transact, Window,
 };
 use rtdb_auth::StoreScope;
-use rtdb_types::{Anomaly, AnomalyCategory, Timestamp, rtdb_v1::{At, Basis}};
+use rtdb_types::{Anomaly, AnomalyCategory, Timestamp, dst_trace, rtdb_v1::{At, Basis}};
 use tonic::Status;
 
 use super::{MAX_WAIT, check_key, error};
@@ -497,11 +497,24 @@ impl Service {
             && scope.is_none() && !call.session.fresh_replica && !self.follower_only();
         let (transaction, validation) = input.transaction(incarnation, scope, admits_retained_basis, call.request_reservation())?;
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
+        let trace_key = dst_trace::enabled().then(|| dst_trace::digest(&transaction.key));
+        if let Some(key_sha256) = &trace_key {
+            dst_trace::record("store_request", || serde_json::json!({"key_sha256": key_sha256}));
+        }
         let decided = driver.transact(transaction, &call.cancellation).await;
         if decided.is_ok() {
             self.check_attachment(call, &database)?;
         }
-        Ok(append_reply(incarnation, decided, validation)?.encode_to_vec())
+        let reply = append_reply(incarnation, decided, validation)?;
+        let bytes = reply.encode_to_vec();
+        if let (Some(key_sha256), Some(proto::append_reply::Outcome::Committed(stamp))) = (trace_key, &reply.outcome) {
+            dst_trace::record("store_reply_encoded", || serde_json::json!({
+                "key_sha256": key_sha256,
+                "position": stamp.version,
+                "store_reading_micros": stamp.micros,
+            }));
+        }
+        Ok(bytes)
     }
 }
 
