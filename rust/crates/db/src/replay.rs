@@ -5,11 +5,11 @@ use std::{
 
 use rtdb_format::journal::{Checkpoint, Hold, ObjectId, ObjectKind, Record, StoreHoldChange};
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
-use rtdb_index::branches::store::watch::{StoreWatchIndex, store_key};
+use rtdb_index::branches::store::watch::{StoreEffectScope, StoreWatchIndex, store_key};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
 use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page, ReplayBookmark, RetainedPrefix, history::HistorySuffixVerifier};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{Basis, MAIN_BRANCH}};
+use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -17,6 +17,7 @@ use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journ
 use crate::multi::{hold::Holds, sql_checkpoint::RecoveryRuns, store_hold::StoreHolds};
 
 mod change_history;
+mod effect_prefix;
 use change_history::ChangeHistoryCoverage;
 
 const ROTATING_CHECKPOINT: u8 = 1;
@@ -46,9 +47,9 @@ pub struct AppliedEffects {
 impl AppliedEffects {
     pub fn store_keys(&self) -> impl Iterator<Item = &[u8]> {
         self.effects.iter().filter_map(|effect| match effect {
-            BranchEffect::Write { branch, table, event } if branch == MAIN_BRANCH => store_key(table, &event.id),
-            BranchEffect::Erase { branch, table, id } if branch.as_deref().is_none_or(|branch| branch == MAIN_BRANCH) => {
-                store_key(table, id)
+            BranchEffect::Write { branch, table, event } => store_key(StoreEffectScope::Write(branch), table, &event.id),
+            BranchEffect::Erase { branch, table, id } => {
+                store_key(StoreEffectScope::Erase(branch.as_deref()), table, id)
             }
             _ => None,
         })
@@ -78,7 +79,7 @@ impl RetainedEffects {
     }
 
     fn trim_before(&mut self, position: u64) {
-        let trimmed = self.groups.partition_point(|group| group.cut.basis.position() < position);
+        let trimmed = effect_prefix::evicted_prefix(&self.groups, position, |group| group.cut.basis.position());
         for group in self.groups.drain(..trimmed) {
             self.store_touches.forget_group(group.store_keys(), group.cut.basis.position());
         }

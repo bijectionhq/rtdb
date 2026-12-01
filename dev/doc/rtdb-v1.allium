@@ -221,6 +221,7 @@ surface StatelessDatabase {
         -- Watch admits a cursor in the inspected incarnation at or above the later of the retained change-log floor and the ordered Store history floor.
         -- A projected Watch cut also bounds admission by the complete suffix loaded into its effect index.
         -- A cursor covered by retained history but preceding that suffix requires replay from the retained history.
+        -- Watch indexes the original binary keys of store.entries writes on main and Store erasures that apply to main.
         -- Each finalized Store key contributes one indexed position per committed effect group.
         -- Retiring a group removes that group's touches and preserves the same keys' other retained positions.
         -- A touch is the earliest matching committed position strictly after the cursor through the inspected head.

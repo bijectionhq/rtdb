@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::tokens::VerifiedClaims;
 use rtdb_index::{Snapshot, branches::{BranchIndex, BranchView, RankedIndexKind, store::{StorePage, StoreRead, sizes::StorageSizes}}};
-use rtdb_index::branches::store::watch::store_key;
+use rtdb_index::branches::store::watch::{StoreEffectScope, store_key};
 use rtdb_replication::{NATIVE_READ_FEATURES, NativeServingHandle, NativeServingScope, NativeServingView};
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence, ClaimScope, Layer, MAIN_BRANCH}};
@@ -394,7 +394,7 @@ impl ServingDriver for DefaultServing {
         let floor = view.floor.max(Basis::new(head.incarnation(), view.index.store_history_floor()));
         let start = view.changes.partition_point(|(cut, _)| cut.basis <= changes.after);
         let groups = view.changes.iter().skip(start).map(|(cut, writes)| {
-            let keys = writes.iter().filter(|write| write.branch == MAIN_BRANCH).filter_map(|write| store_key(&write.table, &write.id));
+            let keys = writes.iter().filter_map(|write| store_key(StoreEffectScope::Write(&write.branch), &write.table, &write.id));
             (cut.basis, writes.len(), keys)
         });
         changes.page(floor, head, groups)

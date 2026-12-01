@@ -16,6 +16,7 @@ use rtdb_types::{Anomaly, EntityId, Result, TableRef, Value, rtdb_v1::Basis};
 
 use super::{BranchCut, BranchEvent, BranchView};
 
+mod effect_key;
 mod page;
 pub mod sizes;
 pub mod watch;
@@ -24,8 +25,7 @@ pub use writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 pub(super) use writer::StoreWriterState;
 pub use store_filter::ValueFilter;
 
-pub const STORE_SCHEMA: &str = "store";
-pub const STORE_RELATION: &str = "entries";
+pub use effect_key::{STORE_RELATION, STORE_SCHEMA};
 pub const VALUE_COLUMN: &str = "v";
 pub const MAX_PAGE_ENTRIES: usize = 4096;
 

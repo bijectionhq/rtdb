@@ -6,7 +6,7 @@ use rtdb_crypt::{Generation, Kms, tokens::VerifiedClaims};
 use rtdb_format::journal::ObjectId;
 use rtdb_format::{envelope::{SourceBody, SourceMessage}, log::proto};
 use rtdb_index::{Snapshot, StagedWrite, branches::{BranchCut, BranchEffect, BranchIndex, BranchWrite}};
-use rtdb_index::branches::store::watch::{StoreWatchIndex, store_key};
+use rtdb_index::branches::store::watch::{StoreEffectScope, StoreWatchIndex, store_key};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, Decision, Erasure, GROUPED_COUNT_CONSTRAINT, InstalledReceipt, LINEARIZABLE, RELATIVE_VALID_TIME, ROW_CUSTODY, PHYSICAL_ERASURE, Receipt, Resolution, ScopedTransact,
     TIMED_TRANSACT, TRANSACT_REQUIRES, Transact, TransactPipeline, TransactState,
@@ -14,7 +14,7 @@ use rtdb_tx::transact::{
 };
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_store::{Reachability, WriterObjects};
-use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, SourcePosition, Term, Timestamp, rtdb_v1::{At, Basis, LabelScope, MAIN_BRANCH, QUERY_WRITTEN_BASIS}};
+use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, SourcePosition, Term, Timestamp, rtdb_v1::{At, Basis, LabelScope, QUERY_WRITTEN_BASIS}};
 use parking_lot::Mutex as ReplyLock;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -162,7 +162,7 @@ pub struct NativeServingView {
 }
 
 fn store_change_keys(writes: &[BranchWrite]) -> impl Iterator<Item = &[u8]> {
-    writes.iter().filter(|write| write.branch == MAIN_BRANCH).filter_map(|write| store_key(&write.table, &write.id))
+    writes.iter().filter_map(|write| store_key(StoreEffectScope::Write(&write.branch), &write.table, &write.id))
 }
 
 #[derive(Clone)]

@@ -1,0 +1,92 @@
+{
+  "summary": "The production Watch effect classifier returns the original binary Store key only for a root-visible effect, and checkpoint trim selects exactly the ordered prefix below the retained cut.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode", "silent",
+    "--crate-type=lib",
+    "--verify-module", "effect_key",
+    "--verify-module", "effect_prefix",
+    "--verify-root"
+  ],
+  "min_verified_functions": 7,
+  "controls": {
+    "admit_a_hidden_branch": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/effect_key.rs",
+        "find": "=> branch == main,",
+        "replace": "=> true,"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/effect_key.rs",
+        "function": "select",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    },
+    "drop_a_global_erase": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/effect_key.rs",
+        "find": "        StoreEffectScope::Erase(None) => true,\n    };",
+        "replace": "        StoreEffectScope::Erase(None) => false,\n    };"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/effect_key.rs",
+        "function": "select",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    },
+    "accept_a_different_relation": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/effect_key.rs",
+        "find": "if selected && schema == STORE_SCHEMA && relation == STORE_RELATION {",
+        "replace": "if selected && schema == STORE_SCHEMA {"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/effect_key.rs",
+        "function": "select",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    },
+    "substitute_a_different_binary_key": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/effect_key.rs",
+        "find": "        key\n    } else {\n        None\n    }\n}",
+        "replace": "        Some(&[])\n    } else {\n        None\n    }\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/effect_key.rs",
+        "function": "select",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    },
+    "retire_the_equal_position": {
+      "mutate": [{
+        "file": "rust/crates/db/src/replay/effect_prefix.rs",
+        "find": "        if at < first_retained {",
+        "replace": "        if at <= first_retained {"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/replay/effect_prefix.rs",
+        "function": "evicted_prefix",
+        "category": "invariant not satisfied at end of loop body"
+      }],
+      "min_verified_functions": 6
+    },
+    "ignore_the_last_group": {
+      "mutate": [{
+        "file": "rust/crates/db/src/replay/effect_prefix.rs",
+        "find": "    let mut high = groups.len();",
+        "replace": "    let mut high = groups.len().saturating_sub(1);"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/replay/effect_prefix.rs",
+        "function": "evicted_prefix",
+        "category": "invariant not satisfied before loop"
+      }],
+      "min_verified_functions": 6
+    }
+  }
+}
