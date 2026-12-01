@@ -326,7 +326,7 @@ impl Service {
         #[cfg(feature = "multi")]
         let timed_store = crate::v1::store::timed_append::requested_incarnation(request.metadata())?;
         #[cfg(not(feature = "multi"))]
-        let timed_store = None;
+        let timed_store: Option<[u8; 16]> = None;
         if timed_store.is_some() && (!is_handshake || self.follower_only()
             || request.metadata().contains_key(FORWARDED_PEER_HEADER)
             || request.metadata().contains_key(crate::GATEWAY_ANSWER_DEADLINE_HEADER))
