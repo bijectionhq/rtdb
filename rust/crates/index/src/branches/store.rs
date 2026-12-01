@@ -22,6 +22,7 @@ mod range;
 pub mod sizes;
 pub mod watch;
 mod writer;
+mod writer_fence;
 pub use writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 pub(super) use writer::StoreWriterState;
 pub use store_filter::ValueFilter;

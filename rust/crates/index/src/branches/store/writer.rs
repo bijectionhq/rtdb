@@ -69,12 +69,28 @@ impl BranchIndex {
     }
 
     pub fn require_store_writer(&self, writer: Option<([u8; 16], StoreWriterFence, u64, [u8; 16])>) -> Result<()> {
-        match (self.store_writer_fences.iter().next_back(), writer) {
-            (None, None) => Ok(()),
-            (Some((&current_generation, current)), Some((incarnation, requested, generation, claim)))
-                if incarnation == self.head().basis.incarnation() && current.writer.is_some()
-                    && current.fence() == requested && generation == current_generation && current.claim == Some(claim) => Ok(()),
-            _ => Err(stale_writer()),
+        let current = self.store_writer_fences.iter().next_back().map(|(&generation, state)| {
+            super::writer_fence::CurrentWriter {
+                epoch: state.epoch,
+                writer: state.writer,
+                generation,
+                claim: state.claim,
+            }
+        });
+        let requested = writer.map(|(incarnation, fence, generation, claim)| {
+            super::writer_fence::RequestedWriter {
+                incarnation,
+                epoch: fence.epoch,
+                writer: fence.writer,
+                generation,
+                claim,
+            }
+        });
+        let head_incarnation = self.head().basis.incarnation();
+        if super::writer_fence::admits_store_writer(&head_incarnation, current, requested) {
+            Ok(())
+        } else {
+            Err(stale_writer())
         }
     }
 

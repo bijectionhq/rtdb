@@ -39,6 +39,7 @@ use super::{MAX_WAIT, check_key, error};
 use crate::{rtdb::store::v1 as proto, service::{Call, Service}};
 
 pub(crate) mod access;
+mod append_decode;
 #[cfg(feature = "multi")]
 mod hold_version;
 mod purge;
@@ -562,6 +563,24 @@ impl StoreAppendInput {
         if request.incarnation.is_empty() {
             return Err(error::incorrect("An append states its incarnation"));
         }
+        let alt_has_bound = request.claim_alternative.as_ref().is_some_and(|alt| alt.bound.is_some());
+        let alt_claims_empty = request.claim_alternative.as_ref().is_none_or(|alt| alt.claims.is_empty());
+        let has_alternative = request.claim_alternative.is_some();
+        let window_preview = request.window.as_ref().map_or(Window::default(), |window| Window {
+            not_before: window.not_before.map(Timestamp),
+            before: window.before.map(Timestamp),
+        });
+        if !append_decode::admits_append_parse(
+            true,
+            !request.incarnation.is_empty(),
+            window_preview.not_before.map(|t| t.0),
+            window_preview.before.map(|t| t.0),
+            has_alternative,
+            alt_has_bound,
+            alt_claims_empty,
+        ) {
+            return Err(error::incorrect("Invalid store append request"));
+        }
         let writes = std::mem::take(&mut request.writes).into_iter()
             .map(|write| StoreWrite { key: write.key, value: write.value, key_stamp: write.key_stamp, value_stamp: write.value_stamp })
             .collect::<Vec<_>>();
@@ -601,14 +620,41 @@ impl StoreAppendInput {
         request_memory: std::sync::Arc<rtdb_columnar::MemoryReservation>,
     ) -> Result<(Transact, bool), Status> {
         let Self { request, writes, bounds, alternative, window } = self;
-        let validation = writes.is_empty() && bounds.is_empty() && request.derives.is_empty();
+        let validation = append_decode::is_validation_append(writes.is_empty(), bounds.is_empty(), request.derives.is_empty());
         let read_guards = ranges(request.reads)?;
+        let reads_in_scope = scope.is_none_or(|scope| read_guards.iter().all(|range| scope.admits_read(&range.start, range.end.as_deref())));
+        let writes_in_scope = scope.is_none_or(|scope| {
+            writes.iter().all(|write| scope.admits_write(&write.key, write.key_stamp))
+                && bounds.iter().all(|bound| scope.admits_write(&bound.key, None))
+        });
         reads_within(scope, &read_guards)?;
         within(scope, |scope| {
             alternative.is_none() && request.derives.is_empty()
                 && writes.iter().all(|write| scope.admits_write(&write.key, write.key_stamp))
                 && bounds.iter().all(|bound| scope.admits_write(&bound.key, None))
         })?;
+        let (has_writer_fence, writer_generation, writer_claim_empty) = match &request.writer_fence {
+            Some(binding) => (true, binding.generation, binding.claim.is_empty()),
+            None => (false, 0, true),
+        };
+        if !append_decode::admits_append_guards(
+            scope.is_some(),
+            reads_in_scope,
+            writes_in_scope,
+            alternative.is_some(),
+            request.derives.is_empty(),
+            request.required_basis,
+            request.since,
+            admits_retained_basis,
+            has_writer_fence,
+            writer_generation,
+            writer_claim_empty,
+        ) {
+            if request.required_basis.is_some() && !admits_retained_basis {
+                return Err(Status::permission_denied("An ordered retained basis requires an unscoped writer"));
+            }
+            return Err(error::incorrect("Invalid store append guard"));
+        }
         let since = Basis::new(incarnation, request.since);
         let mut guards = read_guards.into_iter()
             .map(|range| Guard::Unwritten { range, since })
@@ -653,40 +699,77 @@ fn append_reply(
     decided: rtdb_types::Result<rtdb_tx::transact::Receipt>,
     validation: bool,
 ) -> Result<proto::AppendReply, Status> {
-    let outcome = match decided {
-            Ok(receipt) => match receipt.outcome {
-                    Outcome::Then if validation => proto::append_reply::Outcome::Validated(receipt.basis.position()),
-                    Outcome::Then => proto::append_reply::Outcome::Committed(proto::Stamp {
-                        micros: receipt.store_reading.ok_or_else(|| Status::internal("The Store receipt has no clock reading"))?.0,
-                        version: receipt.basis.position(),
-                    }),
-                    Outcome::Otherwise { failed } => {
-                        let first = failed.first().copied().ok_or_else(|| Status::internal("A failed append names no read"))?;
-                        proto::append_reply::Outcome::Conflict(u32::try_from(first).map_err(|_| Status::internal("Read index overflow"))?)
-                    }
-                    Outcome::StoreWriterClosed { .. } =>
-                        return Err(Status::internal("A Store append cannot close the writer")),
-                    Outcome::StoreDenied => {
-                        proto::append_reply::Outcome::ClaimDenied(proto::Stamp {
-                            micros: receipt.store_reading.ok_or_else(|| Status::internal("The Store receipt has no clock reading"))?.0,
-                            version: receipt.basis.position(),
-                        })
-                    }
-                    Outcome::Refused { error } if error.code == STORE_BOUND => {
-                        let bound = error.context.get("bound").and_then(|value| value.as_u64())
-                            .ok_or_else(|| Status::internal("A failed bound names no index"))?;
-                        proto::append_reply::Outcome::Bound(u32::try_from(bound).map_err(|_| Status::internal("Bound index overflow"))?)
-                    }
-                    Outcome::Refused { error } if error.code == STORE_CLAIM => {
-                        let derive = error.context.get("derive").and_then(|value| value.as_u64())
-                            .ok_or_else(|| Status::internal("A failed claim names no derive"))?;
-                        proto::append_reply::Outcome::Claimed(u32::try_from(derive).map_err(|_| Status::internal("Derive index overflow"))?)
-                    }
-                    Outcome::Refused { error } => return Err(error::anomaly(error)),
+    let (tag, has_store_reading, has_failed_read) = match &decided {
+        Ok(receipt) => (
+            match &receipt.outcome {
+                Outcome::Then => append_decode::TransactOutcomeTag::Then,
+                Outcome::Otherwise { .. } => append_decode::TransactOutcomeTag::Otherwise,
+                Outcome::StoreWriterClosed { .. } => append_decode::TransactOutcomeTag::StoreWriterClosed,
+                Outcome::StoreDenied => append_decode::TransactOutcomeTag::StoreDenied,
+                Outcome::Refused { error } if error.code == STORE_BOUND => append_decode::TransactOutcomeTag::RefusedBound,
+                Outcome::Refused { error } if error.code == STORE_CLAIM => append_decode::TransactOutcomeTag::RefusedClaim,
+                Outcome::Refused { .. } => append_decode::TransactOutcomeTag::RefusedOther,
             },
-            Err(outside) if outside.code == STORE_OUTSIDE_EARLY => proto::append_reply::Outcome::Outside(proto::Side::Early as i32),
-            Err(outside) if outside.code == STORE_OUTSIDE_LATE => proto::append_reply::Outcome::Outside(proto::Side::Late as i32),
-            Err(error) => return Err(error::anomaly(error)),
+            receipt.store_reading.is_some(),
+            matches!(&receipt.outcome, Outcome::Otherwise { failed } if !failed.is_empty()),
+        ),
+        Err(outside) if outside.code == STORE_OUTSIDE_EARLY => (append_decode::TransactOutcomeTag::ErrOutsideEarly, false, false),
+        Err(outside) if outside.code == STORE_OUTSIDE_LATE => (append_decode::TransactOutcomeTag::ErrOutsideLate, false, false),
+        Err(_) => (append_decode::TransactOutcomeTag::ErrOther, false, false),
+    };
+    let reply_class = append_decode::classify_append_reply(validation, tag, has_store_reading, has_failed_read);
+    let outcome = match (decided, reply_class) {
+        (Ok(receipt), append_decode::WireReplyClass::Validated) => {
+            proto::append_reply::Outcome::Validated(receipt.basis.position())
+        }
+        (Ok(receipt), append_decode::WireReplyClass::Committed) => {
+            proto::append_reply::Outcome::Committed(proto::Stamp {
+                micros: receipt.store_reading.ok_or_else(|| Status::internal("The Store receipt has no clock reading"))?.0,
+                version: receipt.basis.position(),
+            })
+        }
+        (Ok(receipt), append_decode::WireReplyClass::Conflict) => match receipt.outcome {
+            Outcome::Otherwise { failed } => {
+                let first = failed.first().copied().ok_or_else(|| Status::internal("A failed append names no read"))?;
+                proto::append_reply::Outcome::Conflict(u32::try_from(first).map_err(|_| Status::internal("Read index overflow"))?)
+            }
+            _ => return Err(Status::internal("Inconsistent conflict reply classification")),
+        },
+        (Ok(receipt), append_decode::WireReplyClass::ClaimDenied) => {
+            proto::append_reply::Outcome::ClaimDenied(proto::Stamp {
+                micros: receipt.store_reading.ok_or_else(|| Status::internal("The Store receipt has no clock reading"))?.0,
+                version: receipt.basis.position(),
+            })
+        }
+        (Ok(receipt), append_decode::WireReplyClass::Bound) => match receipt.outcome {
+            Outcome::Refused { error } => {
+                let bound = error.context.get("bound").and_then(|value| value.as_u64())
+                    .ok_or_else(|| Status::internal("A failed bound names no index"))?;
+                proto::append_reply::Outcome::Bound(u32::try_from(bound).map_err(|_| Status::internal("Bound index overflow"))?)
+            }
+            _ => return Err(Status::internal("Inconsistent bound reply classification")),
+        },
+        (Ok(receipt), append_decode::WireReplyClass::Claimed) => match receipt.outcome {
+            Outcome::Refused { error } => {
+                let derive = error.context.get("derive").and_then(|value| value.as_u64())
+                    .ok_or_else(|| Status::internal("A failed claim names no derive"))?;
+                proto::append_reply::Outcome::Claimed(u32::try_from(derive).map_err(|_| Status::internal("Derive index overflow"))?)
+            }
+            _ => return Err(Status::internal("Inconsistent claim reply classification")),
+        },
+        (Err(_), append_decode::WireReplyClass::OutsideEarly) => proto::append_reply::Outcome::Outside(proto::Side::Early as i32),
+        (Err(_), append_decode::WireReplyClass::OutsideLate) => proto::append_reply::Outcome::Outside(proto::Side::Late as i32),
+        (Ok(receipt), append_decode::WireReplyClass::AnomalyError) => match receipt.outcome {
+            Outcome::Refused { error } => return Err(error::anomaly(error)),
+            _ => return Err(Status::internal("Inconsistent refusal reply classification")),
+        },
+        (Err(error), append_decode::WireReplyClass::AnomalyError) => return Err(error::anomaly(error)),
+        (Ok(receipt), append_decode::WireReplyClass::InternalError) => match receipt.outcome {
+            Outcome::StoreWriterClosed { .. } => return Err(Status::internal("A Store append cannot close the writer")),
+            Outcome::Otherwise { .. } => return Err(Status::internal("A failed append names no read")),
+            _ => return Err(Status::internal("The Store receipt has no clock reading")),
+        },
+        _ => return Err(Status::internal("Inconsistent Store append reply")),
     };
     Ok(proto::AppendReply { incarnation: incarnation.to_vec(), outcome: Some(outcome) })
 }

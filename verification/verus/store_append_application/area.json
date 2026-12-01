@@ -1,0 +1,188 @@
+{
+  "summary": "Provider-side native refinement of rtdb.store.v1.Append from Flight transport decode, StoreScope confinement, blind writer fence, deciding read conflicts, and exclusive order clock window through TransactState::resolve_store, 16-byte Stamp encode/fill, atomic applied vs. receipt-only refusal application, wire reply mapping, and H2 checkpoint/suffix postconditions.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "append_decode",
+    "--verify-module",
+    "prefix",
+    "--verify-module",
+    "writer_fence",
+    "--verify-module",
+    "stamp",
+    "--verify-module",
+    "range",
+    "--verify-module",
+    "judge",
+    "--verify-module",
+    "store_clock",
+    "--verify-module",
+    "store_apply",
+    "--verify-module",
+    "laws"
+  ],
+  "min_verified_functions": 47,
+  "controls": {
+    "stale_writer_generation_accepted": {
+      "defect": "Stale fence: ignore writer generation equality in BranchIndex::require_store_writer (writer_fence.rs).",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/writer_fence.rs",
+          "find": "            if cur.epoch != req.epoch || req.generation != cur.generation {",
+          "replace": "            if cur.epoch != req.epoch {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/writer_fence.rs",
+          "function": "admits_store_writer",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 46
+    },
+    "stale_writer_claim_accepted": {
+      "defect": "Stale fence: skip 16-byte writer claim equality in BranchIndex::require_store_writer (writer_fence.rs).",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/writer_fence.rs",
+          "find": "            eq_bytes_16(&cur_claim, &req.claim)",
+          "replace": "            true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/writer_fence.rs",
+          "function": "admits_store_writer",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 46
+    },
+    "ignore_deciding_read_conflict": {
+      "defect": "Changed deciding read: drop first_failed_read check in decide_store_apply so a conflicted append commits.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "find": "    if let Some(read) = first_failed_read {\n        if position <= head_version {\n            return StoreApplyDecision::RejectOrderFault;\n        }\n        return StoreApplyDecision::RecordConflict { first_read: read };\n    }",
+          "replace": "    let _ = first_failed_read;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "function": "decide_store_apply",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "function": "decide_store_apply",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "function": "decide_store_apply",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 46
+    },
+    "write_stamp_escapes_scope_prefix": {
+      "defect": "Scope violation: allow a 16-byte key stamp placeholder to overlap the grant's partition prefix in write_within.",
+      "mutate": [
+        {
+          "file": "rust/crates/auth/src/store_scope/prefix.rs",
+          "find": "        Some(offset) => (offset as usize) >= prefix.len(),",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/auth/src/store_scope/prefix.rs",
+          "function": "write_within",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 46
+    },
+    "allow_partial_publication_on_bound_failure": {
+      "defect": "Partial publication: allow primary writes to apply even when a bound failed without a matching denial.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "find": "            if !selected_denial {\n                if let Some(bound) = failed_bound {\n                    return StoreApplyDecision::RecordBoundRefusal { bound };\n                }\n            }",
+          "replace": "            let _ = failed_bound;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "function": "decide_store_apply",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "function": "decide_store_apply",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 46
+    },
+    "keep_primary_bounds_on_denial": {
+      "defect": "Partial publication: fail to clear primary bounded-counter updates when a denial alternative is selected.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "find": "pub fn should_apply_primary_bounds(selected_denial: bool) -> bool {\n    !selected_denial\n}",
+          "replace": "pub fn should_apply_primary_bounds(selected_denial: bool) -> bool {\n    let _ = selected_denial;\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "function": "should_apply_primary_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 46
+    },
+    "accept_equal_window_cutoff": {
+      "defect": "Wrong stamp/cutoff: admit a clock sample equal to the exclusive window cutoff `before`.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/store_clock.rs",
+          "find": "    store_judge::admit(head, last, now, not_before, before, write_free)",
+          "replace": "    let relaxed = match before { Some(b) if now == b && b < i64::MAX => Some(b + 1), other => other };\n    store_judge::admit(head, last, now, not_before, relaxed, write_free)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/store_clock.rs",
+          "function": "judge_store_clock",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 46
+    },
+    "corrupt_stamp_version_bytes": {
+      "defect": "Wrong stamp: zero out the low version byte in stamp::encode so tied-clock versions collide.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/stamp.rs",
+          "find": "        (position >> 24u64) as u8, (position >> 16u64) as u8, (position >> 8u64) as u8, position as u8,",
+          "replace": "        (position >> 24u64) as u8, (position >> 16u64) as u8, (position >> 8u64) as u8, 0u8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/stamp.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 46
+    }
+  }
+}

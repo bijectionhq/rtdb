@@ -34,6 +34,7 @@ mod funding;
 mod operations;
 mod pipeline;
 mod publication;
+mod store_apply;
 mod store_clock;
 pub use store_clock::sample_store_clock;
 mod store_writer;
@@ -1786,7 +1787,7 @@ impl TransactState {
             if !guard.evaluate(view.index, guard_time, claims, None)? { failed.push(i); }
         }
 
-        if failed.is_empty() {
+        let clock_verdict = if failed.is_empty() {
             match store_clock::judge_store_clock(
                 head.basis.position(),
                 last_reading,
@@ -1814,9 +1815,12 @@ impl TransactState {
                 store_judge::Admitted::Exhausted => {
                     return Err(Anomaly::fault("rtdb/transaction-order", "The store version space is exhausted"));
                 }
-                store_judge::Admitted::Validated(_) | store_judge::Admitted::Committed { .. } => {}
+                store_judge::Admitted::Validated(version) => store_apply::ClockVerdict::Validated { version },
+                store_judge::Admitted::Committed { micros, version } => store_apply::ClockVerdict::Committed { micros, version },
             }
-        }
+        } else {
+            store_apply::ClockVerdict::Committed { micros: sample.0, version: position }
+        };
 
         // Evaluate bounded-counter ops against the live store state at the
         // ordering point, after read guards and window checks. Concurrent Bounds
@@ -1889,7 +1893,7 @@ impl TransactState {
         } else {
             Vec::new()
         };
-        if selected_denial {
+        if !store_apply::should_apply_primary_bounds(selected_denial) {
             if let Some(work) = derive_work.as_mut() {
                 let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
                 derived = resolve_derives(
@@ -1903,7 +1907,22 @@ impl TransactState {
             }
             bound_updates.clear();
         }
-        let commits = selected_denial || (mutates && failed.is_empty() && failed_bound.is_none() && failed_claim.is_none());
+        let apply_decision = store_apply::decide_store_apply(
+            true,
+            failed.first().copied(),
+            clock_verdict,
+            head.basis.position(),
+            position,
+            mutates,
+            failed_bound,
+            failed_claim,
+            selected_denial,
+        );
+        let commits = matches!(
+            apply_decision,
+            store_apply::StoreApplyDecision::ApplyPrimary { .. }
+                | store_apply::StoreApplyDecision::ApplyDenialAlternative { .. }
+        );
         if timed_store.is_some_and(|timing| !commits || sample >= timing.before) {
             return Err(timed_store_refused());
         }
@@ -1913,48 +1932,57 @@ impl TransactState {
         let mut index = view.index.clone();
         index.advance(cut)?;
         index.record_store_reading(sample)?;
-        let (outcome, effects, after) = if !failed.is_empty() {
-            (Outcome::Otherwise { failed }, Vec::new(), index)
-        } else if let Some(bound_idx) = failed_bound.filter(|_| !selected_denial) {
-            let error = Anomaly::new(AnomalyCategory::Conflict, STORE_BOUND, "A store bound check failed")
-                .with_context("bound", (bound_idx as u64).into());
-            (Outcome::Refused { error }, Vec::new(), index)
-        } else if let Some(derive_idx) = failed_claim {
-            let error = Anomaly::new(AnomalyCategory::Conflict, STORE_CLAIM, "A derive's unique claim counted a second claimant")
-                .with_context("derive", (derive_idx as u64).into());
-            (Outcome::Refused { error }, Vec::new(), index)
-        } else if commits {
-            let mut ops: Vec<Op> = Vec::new();
-            let bound_writes = bound_updates.into_iter().map(|(key, next)| (key, Some(next.to_be_bytes().to_vec())));
-            let writes = if selected_denial {
-                &append.alternative.as_ref().expect("A selected denial has writes").writes
-            } else {
-                &append.writes
-            };
-            for (key, value) in derived.into_iter().chain(stamp_writes(writes, stamp)?).chain(bound_writes) {
-                let id = EntityId::Binary(key);
-                // Consecutive puts and deletes keep their order, so a later write of a key wins.
-                match (value, ops.last_mut()) {
-                    (Some(value), Some(Op::Put { rows, .. })) => rows.push(store_row(id, value)),
-                    (Some(value), _) => ops.push(Op::Put {
-                        branch: MAIN_BRANCH.into(), table: store_table(), rows: vec![store_row(id, value)], if_absent: false,
-                    }),
-                    (None, Some(Op::Delete { ids, .. })) => ids.push(id),
-                    (None, _) => ops.push(Op::Delete { branch: MAIN_BRANCH.into(), table: store_table(), ids: vec![id], valid: None }),
-                }
+        let (outcome, effects, after) = match apply_decision {
+            store_apply::StoreApplyDecision::RecordConflict { .. } => {
+                (Outcome::Otherwise { failed }, Vec::new(), index)
             }
-            let mut then = Candidate::new(index, None);
-            then.execute(&ops, &request.key, None)?;
-            then.check_constraints()?;
-            let outcome = if selected_denial {
-                Outcome::StoreDenied
-            } else {
-                Outcome::Then
-            };
-            (outcome, then.effects, then.index)
-        } else {
-            // A validation: its receipt, and nothing else, at its own position.
-            (Outcome::Then, Vec::new(), index)
+            store_apply::StoreApplyDecision::RecordBoundRefusal { bound: bound_idx } => {
+                let error = Anomaly::new(AnomalyCategory::Conflict, STORE_BOUND, "A store bound check failed")
+                    .with_context("bound", (bound_idx as u64).into());
+                (Outcome::Refused { error }, Vec::new(), index)
+            }
+            store_apply::StoreApplyDecision::RecordClaimRefusal { derive: derive_idx } => {
+                let error = Anomaly::new(AnomalyCategory::Conflict, STORE_CLAIM, "A derive's unique claim counted a second claimant")
+                    .with_context("derive", (derive_idx as u64).into());
+                (Outcome::Refused { error }, Vec::new(), index)
+            }
+            store_apply::StoreApplyDecision::ApplyPrimary { .. }
+            | store_apply::StoreApplyDecision::ApplyDenialAlternative { .. } => {
+                let mut ops: Vec<Op> = Vec::new();
+                let bound_writes = bound_updates.into_iter().map(|(key, next)| (key, Some(next.to_be_bytes().to_vec())));
+                let is_denial = matches!(apply_decision, store_apply::StoreApplyDecision::ApplyDenialAlternative { .. });
+                let writes = if is_denial {
+                    &append.alternative.as_ref().expect("A selected denial has writes").writes
+                } else {
+                    &append.writes
+                };
+                for (key, value) in derived.into_iter().chain(stamp_writes(writes, stamp)?).chain(bound_writes) {
+                    let id = EntityId::Binary(key);
+                    // Consecutive puts and deletes keep their order, so a later write of a key wins.
+                    match (value, ops.last_mut()) {
+                        (Some(value), Some(Op::Put { rows, .. })) => rows.push(store_row(id, value)),
+                        (Some(value), _) => ops.push(Op::Put {
+                            branch: MAIN_BRANCH.into(), table: store_table(), rows: vec![store_row(id, value)], if_absent: false,
+                        }),
+                        (None, Some(Op::Delete { ids, .. })) => ids.push(id),
+                        (None, _) => ops.push(Op::Delete { branch: MAIN_BRANCH.into(), table: store_table(), ids: vec![id], valid: None }),
+                    }
+                }
+                let mut then = Candidate::new(index, None);
+                then.execute(&ops, &request.key, None)?;
+                then.check_constraints()?;
+                let outcome = if is_denial {
+                    Outcome::StoreDenied
+                } else {
+                    Outcome::Then
+                };
+                (outcome, then.effects, then.index)
+            }
+            store_apply::StoreApplyDecision::RecordValidation { .. } => {
+                // A validation: its receipt, and nothing else, at its own position.
+                (Outcome::Then, Vec::new(), index)
+            }
+            _ => return Err(Anomaly::fault("rtdb/transaction-order", "Inconsistent store append resolution")),
         };
         if timed_store.is_some() && effects.is_empty() { return Err(timed_store_refused()); }
         let record = TransactionRecord::Tx(ResolvedTransact {

@@ -33,6 +33,7 @@ pub(crate) fn judge_store_clock(
 
 /// Wait within the current ordering turn for the raw clock to reach the
 /// last ordered Store reading, including a reading inherited on takeover.
+#[cfg(not(verus_keep_ghost))]
 pub async fn sample_store_clock(
     clock: &(dyn Fn() -> rtdb_types::Timestamp + Sync),
     floor: Option<rtdb_types::Timestamp>,
