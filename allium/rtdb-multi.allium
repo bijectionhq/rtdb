@@ -247,6 +247,13 @@ contract HostedMulti {
         -- Ordered writer release lets a residence discard its local proposer after the exact epoch and tail have settled.
         -- The durable keeper promise and signed release remain available to the successor.
 
+    @invariant PlacedTimedStoreClockBinding
+        -- A private timed Store handshake binds the authenticated caller to the attached deployment and incarnation.
+        -- A shared writer listener verifies that the mounted receiver certificate names that deployment and incarnation.
+        -- The session uses the certified clock selected during that handshake.
+        -- Append admission checks the same attachment, a fresh signed sample and the certificate digest named by the journal cutoff.
+        -- A fresh handshake needs the current mounted certificate for its incarnation.
+
     @invariant CheckpointRecovery
         -- The journal retains the announcement that exactly covers its retained floor minus one.
         -- Cold replay observes the committed head, physical floor, and both replay bookmarks in one quorum view.

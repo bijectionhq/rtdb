@@ -283,7 +283,7 @@ impl Service {
         };
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
         let current = driver.incarnation();
-        if let Some(expected) = call.session.timed_store_incarnation
+        if let Some(expected) = call.session.timed_store_incarnation()
             && (expected != current || !call.session.holds_attachment(&database))
         {
             return Err(Status::failed_precondition("The timed Store session's writer attachment changed"));

@@ -18,6 +18,9 @@ use super::NodeConfiguration;
 mod transport;
 use transport::Transport;
 
+#[cfg(feature = "multi")]
+pub(super) mod fleet;
+
 const MAX_INSTALLATION_BYTES: u64 = 16 * 1024;
 
 #[derive(Clone)]
@@ -149,8 +152,8 @@ impl NodeConfiguration {
         let issuer = nonzero_hex(&site.issuer).ok_or_else(invalid)?;
         let certificate = installation.verify(&site, &issuer)?;
         let domain = *installation.domain.as_bytes();
-        let receiver =
-            transport.bind(&installation.purpose, domain, &site, &issuer, &certificate)?;
+        let receiver = transport.bind(&installation.purpose, domain,
+            &site.certificate, &site.service_scope, &issuer, &certificate)?;
         Ok(Some(Arc::new(CertifiedDecisionClock::new(
             Arc::new(receiver),
             certificate,

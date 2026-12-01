@@ -71,6 +71,10 @@ fn kernel_timed_store_writer(
     let Some((flight, principal)) = config.flight_sql.as_ref().and_then(|flight| {
         flight.kernel_timed_store_principal.as_ref().map(|principal| (flight, principal))
     }) else {
+        #[cfg(feature = "multi")]
+        if config.funded_receiver_clock_fleet.is_some() {
+            return Err(rtdb_tx::transact::funding_kernel_unavailable());
+        }
         return Ok(None);
     };
     let unavailable = || rtdb_tx::transact::funding_kernel_unavailable()
@@ -84,8 +88,15 @@ fn kernel_timed_store_writer(
     if !cfg!(feature = "multi") || config.playground || config.read_only_databases || flight.port < 0 || !private_writer {
         return Err(unavailable());
     }
-    let clock = clock.cloned().ok_or_else(unavailable)?;
-    Ok(Some(rtdb_flight_sql::TimedStoreWriter { principal: principal.clone(), clock }))
+    #[cfg(feature = "multi")]
+    if let Some(fleet) = &config.funded_receiver_clock_fleet {
+        if clock.is_some() || !matches!(backend, Backend::PlacedApplication(_)) {
+            return Err(unavailable());
+        }
+        return Ok(Some(rtdb_flight_sql::TimedStoreWriter { principal: principal.clone(), clocks: fleet.clocks() }));
+    }
+    let clocks = Arc::new(clock.cloned().ok_or_else(unavailable)?);
+    Ok(Some(rtdb_flight_sql::TimedStoreWriter { principal: principal.clone(), clocks }))
 }
 
 pub struct ServerDriver {

@@ -509,10 +509,15 @@ impl Service {
                 match verified_attachment { Some(attachment) => Some(attachment), None => Some(catalog.database(name).map_err(status)?) }
             } else { None };
             #[cfg(feature = "multi")]
-            let placement = match timed_store {
-                Some(incarnation) => Some(self.admit_timed_store_handshake(&caller, placed_name()?, incarnation).await?),
-                None => placement,
+            let (placement, timed_store_session) = match timed_store {
+                Some(incarnation) => {
+                    let (database, session) = self.admit_timed_store_handshake(&caller, placed_name()?, incarnation).await?;
+                    (Some(database), Some(session))
+                }
+                None => (placement, None),
             };
+            #[cfg(not(feature = "multi"))]
+            let timed_store_session = None;
             let store_release = if store_handshake {
                 if caller.principal.label_scope().is_some()
                     || caller.principal.workload_grant().is_some_and(|grant| !grant.is_store_grant() && !grant.is_placement_fence())
@@ -531,7 +536,7 @@ impl Service {
                 };
             let capacity = 1024 + placement.as_ref().map_or(0, |database| database.name().len());
             let session = Arc::new(Session::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
-                placement.as_ref(), fresh_replica, store_release, timed_store, store_drain_enrolled,
+                placement.as_ref(), fresh_replica, store_release, timed_store_session, store_drain_enrolled,
                 self.memory().reserve(capacity).map_err(status)?));
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.config.session_idle_timeout,
                 self.0.config.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
@@ -658,7 +663,7 @@ impl FlightService for Service {
             && !call.session.fresh_replica && !self.follower_only();
         let fenced_purge = retained_basis_append && self.supports_store_purge_floor(&call).await;
         #[cfg(feature = "multi")]
-        let timed_append = call.session.timed_store_incarnation;
+        let timed_append = call.session.timed_store_incarnation();
         #[cfg(feature = "multi")]
         let version_hold = call.minted && self.supports_store_version_holds(&call).await;
         let mut reply = result_stream(call, Vec::new())?;

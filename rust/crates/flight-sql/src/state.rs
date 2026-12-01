@@ -68,20 +68,27 @@ pub(crate) struct Session {
     pub caller: Arc<Caller>,
     pub fresh_replica: bool,
     pub(crate) store_release: Option<StoreRelease>,
-    pub(crate) timed_store_incarnation: Option<[u8; 16]>,
+    pub(crate) timed_store: Option<TimedStoreSession>,
     pub(crate) store_drain_enrolled: bool,
     placement: Option<Placement>,
     state: Mutex<SessionState>,
     store_reads: Arc<StoreReadDrain>,
     _reservation: Arc<MemoryReservation>,
 }
+
+pub(crate) struct TimedStoreSession {
+    pub(crate) incarnation: [u8; 16],
+    #[cfg(feature = "multi")]
+    pub(crate) clock: Arc<rtdb_node::CertifiedDecisionClock>,
+}
+
 impl Session {
     pub fn new(id: String, caller: Arc<Caller>, local: Option<&Arc<Database>>, fresh_replica: bool,
-        store_release: Option<StoreRelease>, timed_store_incarnation: Option<[u8; 16]>,
+        store_release: Option<StoreRelease>, timed_store: Option<TimedStoreSession>,
         store_drain_enrolled: bool, reservation: Arc<MemoryReservation>) -> Self {
         let placement = local.map(|database| Placement { name: database.name().into(), attachment: Arc::downgrade(database) });
         Self {
-            id, caller, placement, fresh_replica, store_release, timed_store_incarnation, store_drain_enrolled,
+            id, caller, placement, fresh_replica, store_release, timed_store, store_drain_enrolled,
             state: Mutex::new(SessionState::Open { connections: BTreeMap::new(), catalog: None }),
             store_reads: Arc::default(),
             _reservation: reservation,
@@ -121,6 +128,7 @@ impl Session {
     pub fn memory(&self) -> &Arc<MemoryBudget> { self._reservation.budget() }
     pub fn closed(&self) -> bool { matches!(*self.state.lock().expect("session lock"), SessionState::Closed) }
     pub fn placed_database(&self) -> Option<&str> { self.placement.as_ref().map(|placement| placement.name.as_str()) }
+    pub(crate) fn timed_store_incarnation(&self) -> Option<[u8; 16]> { self.timed_store.as_ref().map(|timed| timed.incarnation) }
     pub fn holds_attachment(&self, database: &Database) -> bool {
         self.placement.as_ref().is_some_and(|placement| std::ptr::eq(placement.attachment.as_ptr(), database))
     }

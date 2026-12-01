@@ -499,6 +499,14 @@ For a dedicated commissioned Multi writer, enable `flightSql.kernelTimedStore` o
 Set `flightSql.host` to an explicit loopback, RFC 1918 IPv4 or IPv6 unique-local address.
 Set `flightSql.ownedNativeActions`, install the hosted control owner and relations, and provide the source-bound `fundedReceiverClock` and authenticated timed journal.
 The installed node command loads `certificate.pem` and `key.pem` from the absolute `flightSql.kernelTimedStoreTlsDirectory`. Keep both files private.
+
+For a placed cell worker serving multiple installations, configure `fundedReceiverClockFleet` with the trusted `issuer` public key in hex, the commissioning `purpose`, `cell` and `image`, and an absolute `installationDirectory`.
+Set `transport.socket`, `transport.verificationKey` and `transport.timeoutMillis` for the private receiver.
+The host publishes `<incarnation UUID>.json` with `domain` (a UUID), `service_scope` (the signed hex scope), and `certificate` (the exact signed JSON encoded as a string).
+Publish those files atomically and allow the node read access.
+The Flight handshake checks the certificate issuer, installation, incarnation, cell, image and scope, and the receiver signs the request for the certificate's evidence hash.
+Each timed Store session holds its certificate and clock binding for the life of the session.
+Clients open a fresh session after a certificate rotation, and the keeper authenticates the exact certificate and cutoff when staging new originals.
 On the Kernel, use `timed_store_application_catalog` in the hosted Store binding to install the direct TLS `writer_url`, the catalog UUID in `catalog`, and its genesis digest in `root_sha256`.
 The timed writer negotiates its exact incarnation before the Kernel requests a slot. A writer without this capability cannot book a fresh timed call.
 The exchange prepares one exact journal leaf, orders the Kernel's authorization, and then dispatches the prepared leaf against its original cutoff.

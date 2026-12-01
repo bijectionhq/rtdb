@@ -1,5 +1,5 @@
 use std::{net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
-use rtdb_node::Database;
+use rtdb_node::{CertifiedDecisionClock, Database};
 use rtdb_types::{Anomaly, Result};
 
 pub const FORWARDED_PEER_HEADER: &str = "x-rtdb-flight-peer";
@@ -11,7 +11,21 @@ pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
 #[derive(Clone, Debug)]
 pub struct TimedStoreWriter {
     pub principal: String,
-    pub clock: Arc<rtdb_node::CertifiedDecisionClock>,
+    pub clocks: Arc<dyn TimedStoreClocks>,
+}
+
+#[async_trait::async_trait]
+pub trait TimedStoreClocks: std::fmt::Debug + Send + Sync {
+    async fn clock_for(&self, placement: Option<rtdb_node::ApplicationPlacement>, incarnation: [u8; 16])
+        -> Result<Option<Arc<CertifiedDecisionClock>>>;
+}
+
+#[async_trait::async_trait]
+impl TimedStoreClocks for Arc<CertifiedDecisionClock> {
+    async fn clock_for(&self, _: Option<rtdb_node::ApplicationPlacement>, incarnation: [u8; 16])
+        -> Result<Option<Arc<CertifiedDecisionClock>>> {
+        Ok(self.supports_timed_store(incarnation).then(|| self.clone()))
+    }
 }
 
 #[derive(Clone, Debug)]

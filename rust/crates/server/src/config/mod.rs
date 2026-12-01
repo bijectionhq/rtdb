@@ -110,6 +110,8 @@ pub struct NodeConfiguration {
     pub flight_sql: Option<FlightSettings>,
     pub(crate) funded_receiver_clock: Option<receiver_clock::Installation>,
     #[cfg(feature = "multi")]
+    pub(crate) funded_receiver_clock_fleet: Option<receiver_clock::fleet::Fleet>,
+    #[cfg(feature = "multi")]
     pub(crate) deployment_admin: Option<std::sync::Arc<dyn rtdb_flight_sql::DeploymentAdminAuthority>>,
     #[cfg(feature = "multi")]
     pub(crate) default_checkpoint_restore_directory: Option<PathBuf>,
@@ -226,6 +228,8 @@ impl NodeConfiguration {
             };
             Self { playground: false, server: None, flight_sql: None, funded_receiver_clock: None,
                 #[cfg(feature = "multi")]
+                funded_receiver_clock_fleet: None,
+                #[cfg(feature = "multi")]
                 deployment_admin: None,
                 #[cfg(feature = "multi")]
                 default_checkpoint_restore_directory: None,
@@ -238,6 +242,12 @@ impl NodeConfiguration {
             let server = match fields.take("server") { None => Some(PgwireSettings::default()), Some(Yaml::Null) => None, Some(value) => Some(pgwire(value)?) };
             let flight_sql = match fields.take("flightSql") { None => Some(FlightSettings::default()), Some(Yaml::Null) => None, Some(value) => Some(flight(value)?) };
             let funded_receiver_clock = fields.take("fundedReceiverClock").map(receiver_clock::Installation::decode).transpose()?;
+            #[cfg(feature = "multi")]
+            let funded_receiver_clock_fleet = fields.take("fundedReceiverClockFleet").map(receiver_clock::fleet::Fleet::decode).transpose()?;
+            #[cfg(feature = "multi")]
+            if funded_receiver_clock.is_some() && funded_receiver_clock_fleet.is_some() {
+                return Err(invalid("Configure one funded receiver clock installation"));
+            }
             let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_expr::normalize_timezone).transpose()?;
             let compactor = compactor(fields.take("compactor"), environment)?;
             let garbage = garbage(fields.take("garbageCollector"))?;
@@ -266,6 +276,8 @@ impl NodeConfiguration {
                 None => environment("XTDB_SKIP_DBS").into_iter().flat_map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect::<Vec<_>>()).collect(),
             };
             Self { playground: false, server, flight_sql, funded_receiver_clock,
+                #[cfg(feature = "multi")]
+                funded_receiver_clock_fleet,
                 #[cfg(feature = "multi")]
                 deployment_admin,
                 #[cfg(feature = "multi")]

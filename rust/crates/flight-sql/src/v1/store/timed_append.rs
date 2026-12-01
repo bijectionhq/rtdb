@@ -13,8 +13,9 @@ use tonic::{Response, Status, Streaming, metadata::MetadataMap};
 
 use super::{StoreAppendInput, TIMED_APPEND_CAPABILITY, append_reply, error, proto};
 use crate::{
+    TimedStoreWriter,
     service::{Call, Output, Service},
-    state::Caller,
+    state::{Caller, TimedStoreSession},
     wire,
 };
 
@@ -82,7 +83,7 @@ fn decode_input(bytes: Bytes) -> Result<proto::timed_append_input::Message, Stat
 }
 
 impl Service {
-    fn timed_store_clock(&self, caller: &Caller) -> Result<Arc<CertifiedDecisionClock>, Status> {
+    fn timed_store_writer(&self, caller: &Caller) -> Result<&TimedStoreWriter, Status> {
         let writer = self.0.config.timed_store_writer.as_ref().ok_or_else(unavailable)?;
         if self.follower_only() || self.0.config.playground || !caller.verified_credential || caller.mac.is_none()
             || caller.principal.label_scope().is_some() || caller.principal.workload_grant().is_some()
@@ -90,20 +91,19 @@ impl Service {
         {
             return Err(Status::permission_denied("Timed Store requires the installed Kernel writer"));
         }
-        Ok(Arc::clone(&writer.clock))
+        Ok(writer)
     }
 
     async fn require_timed_store_attachment(
         &self,
         database: &Database,
         incarnation: [u8; 16],
-        clock: &CertifiedDecisionClock,
     ) -> Result<(), Status> {
         let driver = database.serving_driver().ok_or_else(unavailable)?;
         if driver.incarnation() != incarnation {
             return Err(Status::failed_precondition("The timed Store incarnation changed"));
         }
-        if database.read_only() || !clock.supports_timed_store(incarnation) {
+        if database.read_only() {
             return Err(unavailable());
         }
         if !driver.supports_timed_store_append().await {
@@ -114,8 +114,8 @@ impl Service {
 
     pub(crate) async fn admit_timed_store_handshake(
         &self, caller: &Caller, database: &str, incarnation: [u8; 16],
-    ) -> Result<Arc<Database>, Status> {
-        let clock = self.timed_store_clock(caller)?;
+    ) -> Result<(Arc<Database>, TimedStoreSession), Status> {
+        let writer = self.timed_store_writer(caller)?;
         let catalog = self.0.node.catalog();
         if !catalog.is_managed() && !catalog.is_placed() {
             return Err(unavailable());
@@ -125,26 +125,28 @@ impl Service {
         }
         caller.principal.authorize_database(database, DatabaseAccess::Write).map_err(error::anomaly)?;
         let database = catalog.database(database).map_err(error::anomaly)?;
-        self.require_timed_store_attachment(&database, incarnation, &clock).await?;
-        Ok(database)
+        self.require_timed_store_attachment(&database, incarnation).await?;
+        let clock = writer.clocks.clock_for(database.application_placement(), incarnation).await.map_err(error::anomaly)?
+            .filter(|clock| clock.supports_timed_store(incarnation)).ok_or_else(unavailable)?;
+        Ok((database, TimedStoreSession { incarnation, clock }))
     }
 
     async fn timed_store_target(
         &self, call: &Call,
     ) -> Result<(Arc<Database>, [u8; 16], Arc<CertifiedDecisionClock>), Status> {
-        let expected = call.session.timed_store_incarnation
+        let session = call.session.timed_store.as_ref()
             .ok_or_else(|| Status::permission_denied("Timed Store requires its own writer handshake"))?;
         if call.session.fresh_replica || call.session.placed_database() != Some(call.database.as_str()) {
             return Err(Status::permission_denied("Timed Store requires the installed Kernel writer"));
         }
-        let clock = self.timed_store_clock(&call.session.caller)?;
-        let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Write, Some(&expected)).await?;
+        self.timed_store_writer(&call.session.caller)?;
+        let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Write, Some(&session.incarnation)).await?;
         if scope.is_some() {
             return Err(unavailable());
         }
-        self.require_timed_store_attachment(&database, incarnation, &clock).await?;
+        self.require_timed_store_attachment(&database, incarnation).await?;
         self.check_attachment(call, &database)?;
-        Ok((database, incarnation, clock))
+        Ok((database, incarnation, session.clock.clone()))
     }
 
     pub(crate) async fn timed_store_exchange(

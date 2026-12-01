@@ -14,7 +14,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
-use super::{SiteBinding, invalid, nonzero_hex};
+use super::{invalid, nonzero_hex};
 
 const CHALLENGE_DOMAIN: &[u8] = b"rtdb/native/receiver-clock/v1\0";
 const PURPOSE: &str = "bijection.rtdb.durable-acceptance-clock.v4";
@@ -27,7 +27,7 @@ const NANOS_PER_MICRO: u64 = 1000;
 pub(super) struct Transport {
     socket: PathBuf,
     verification_key: [u8; 32],
-    evidence: [u8; 32],
+    evidence: Option<[u8; 32]>,
     timeout: Duration,
 }
 
@@ -47,12 +47,24 @@ struct Evidence {
 
 impl Transport {
     pub(super) fn decode(value: Yaml) -> Result<Self> {
+        Self::decode_transport(value, false)
+    }
+
+    #[cfg(feature = "multi")]
+    pub(super) fn decode_fleet(value: Yaml) -> Result<Self> {
+        Self::decode_transport(value, true)
+    }
+
+    fn decode_transport(value: Yaml, use_certificate_evidence: bool) -> Result<Self> {
         let mut fields = YamlFields::new(value, "fundedReceiverClock.transport")?;
         let socket = PathBuf::from(fields.required_string("socket")?);
         let verification_key =
             nonzero_hex(&fields.required_string("verificationKey")?).ok_or_else(invalid)?;
-        let evidence =
-            nonzero_hex(&fields.required_string("evidenceSha256")?).ok_or_else(invalid)?;
+        let evidence = if use_certificate_evidence {
+            None
+        } else {
+            Some(nonzero_hex(&fields.required_string("evidenceSha256")?).ok_or_else(invalid)?)
+        };
         let millis: u64 = fields
             .required_string("timeoutMillis")?
             .parse()
@@ -73,22 +85,20 @@ impl Transport {
         &self,
         purpose: &str,
         domain: [u8; 16],
-        site: &SiteBinding,
+        encoded_certificate: &str,
+        service_scope: &str,
         issuer: &[u8; 32],
         certificate: &VerifiedReceiverCertificate,
     ) -> Result<Receiver> {
         if purpose != PURPOSE || self.verification_key == *issuer {
             return Err(invalid());
         }
-        let envelope: Envelope = serde_json::from_str(&site.certificate).map_err(|_| invalid())?;
+        let envelope: Envelope = serde_json::from_str(encoded_certificate).map_err(|_| invalid())?;
         let evidence: Evidence =
             serde_json::from_str(&envelope.statement).map_err(|_| invalid())?;
-        if nonzero_hex(&evidence.evidence_sha256) != Some(self.evidence)
-            || [
-                &envelope.signature,
-                &evidence.evidence_sha256,
-                &site.service_scope,
-            ]
+        let digest = nonzero_hex(&evidence.evidence_sha256).ok_or_else(invalid)?;
+        if self.evidence.is_some_and(|expected| expected != digest)
+            || [envelope.signature.as_str(), evidence.evidence_sha256.as_str(), service_scope]
             .into_iter()
             .any(|hex| hex.bytes().any(|byte| byte.is_ascii_uppercase()))
         {
@@ -100,7 +110,7 @@ impl Transport {
         binding.extend_from_slice(&certificate.source());
         binding.extend_from_slice(&domain);
         binding.extend_from_slice(&certificate.digest());
-        binding.extend_from_slice(&self.evidence);
+        binding.extend_from_slice(&digest);
         Ok(Receiver {
             transport: self.clone(),
             binding,
