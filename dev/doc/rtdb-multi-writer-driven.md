@@ -1451,6 +1451,10 @@ Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi -
 Use `RTDB_DST_SEED` to choose a keeper slot and `RTDB_DST_ARTIFACTS` to save the resulting observation file.
 Set `RTDB_DST_EXPECT_TRACE` to compare with a saved observation file.
 
+The Native RTDB deterministic simulation workflow runs the database, hosted cell and checkpoint-envelope campaigns on Rust changes and on a nightly schedule.
+Nightly runs advance the seed ranges, run 128 cases for each database corpus and mutate 4,096 generated checkpoint envelopes.
+Each workflow job uploads its execution log and the schedules and replay observations emitted by the selected suite.
+
 ## 5. Guarantee matrix
 
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |

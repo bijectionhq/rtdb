@@ -1,0 +1,77 @@
+name: Native RTDB deterministic simulation
+
+on:
+  pull_request:
+    paths: ['rust/**', '.github/workflows/native-dst.yml']
+  push:
+    branches: [main]
+    paths: ['rust/**', '.github/workflows/native-dst.yml']
+  schedule:
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-dst:
+    name: Native DST (${{ matrix.suite }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [database, hosted-cell, checkpoint-envelopes]
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUST_MIN_STACK: '16777216'
+      RTDB_DST_ARTIFACTS: ${{ github.workspace }}/build/native-dst/${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - run: rustup toolchain install 1.94.1 --profile minimal
+      - name: Run and record the selected campaign
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RTDB_DST_ARTIFACTS"
+          exec > >(tee "$RTDB_DST_ARTIFACTS/run.log") 2>&1
+          first=0
+          cases=16
+          envelopes=256
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            first=$((GITHUB_RUN_NUMBER * 128))
+            cases=128
+            envelopes=4096
+          fi
+          printf 'suite=%s first=%s database_cases=%s envelope_cases=%s\n' "$SUITE" "$first" "$cases" "$envelopes"
+          cargo_test=(cargo +1.94.1 test --manifest-path rust/Cargo.toml --locked)
+          case "$SUITE" in
+            database)
+              for test in seeded_takeover_and_trim snapshot_tail::seeded_snapshot_tail prepared_history::seeded_prepared_history; do
+                RTDB_DST_SEED="$first" RTDB_DST_SEEDS="$cases" "${cargo_test[@]}" -p rtdb-db --lib \
+                  "multi::tests::dst::$test" -- --exact --nocapture
+              done
+              for seed in "$((first + 3))" "$((first + 19))"; do
+                RTDB_DST_SEED="$seed" "${cargo_test[@]}" -p rtdb-db --lib \
+                  multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact --nocapture
+              done
+              ;;
+            hosted-cell)
+              RTDB_DST_SEED="$((first % 3))" "${cargo_test[@]}" -p rtdb-multi --test cell \
+                signed_cell_crash_replay_is_stable -- --exact --nocapture
+              ;;
+            checkpoint-envelopes)
+              DST_FUZZ_FIRST="$((first * 32))" DST_FUZZ_COUNT="$envelopes" "${cargo_test[@]}" -p rtdb-format --lib \
+                journal::fuzz::seeded_checkpoint_envelopes -- --exact --ignored --nocapture
+              ;;
+          esac
+      - name: Retain schedules, observations and diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-dst-${{ matrix.suite }}
+          path: ${{ env.RTDB_DST_ARTIFACTS }}
