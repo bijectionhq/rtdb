@@ -18,7 +18,7 @@ use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_crypt::tokens::{PageToken, ReceiverClockObservation, TokenIssuer};
-use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, serving::{QuerySource, QueryView, ServingDriver, ServingScope, ranked_ivf}};
+use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{QuerySource, QueryView, ServingDriver, ServingScope, ranked_ivf}};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::CustodyGroupId;
@@ -153,9 +153,14 @@ fn continuation_fingerprint_binds_the_exact_read_scope() {
     assert_ne!(first, fingerprint(&request));
 }
 
+enum QueryTarget {
+    Catalog(Arc<Database>),
+    ExactReplica(crate::ExactReplicaAttachment),
+}
+
 struct OpenedQuery {
     cursor: QueryCursor,
-    database: Arc<Database>,
+    target: QueryTarget,
     issuer: Option<TokenIssuer>,
     labels: Option<LabelScope>,
     page: PageToken,
@@ -223,11 +228,14 @@ impl Service {
         call: Call,
         request: proto::QueryRequest,
     ) -> Result<Response<Output<FlightData>>, Status> {
-        let OpenedQuery { mut cursor, database, issuer, labels, page, limit, trailer: mut trailer_msg, custody_groups, key_generation, scoped_hold_until, exact_read } = self
+        let OpenedQuery { mut cursor, target, issuer, labels, page, limit, trailer: mut trailer_msg, custody_groups, key_generation, scoped_hold_until, exact_read } = self
             .open_v1_query(&call, request)
             .await
             .map_err(|status| call.error(status))?;
-        let memory = call.memory().clone();
+        let memory = match &target {
+            QueryTarget::Catalog(_) => call.memory().clone(),
+            QueryTarget::ExactReplica(replica) => Arc::clone(&replica.memory),
+        };
         let schema = wire::plan_schema(cursor.schema(), &memory).map_err(error::map_status)?;
         let initial = cursor.delivery_grant().await.map_err(error::anomaly)?;
         let (headers, cutoff) = call
@@ -237,8 +245,7 @@ impl Service {
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let mut encoder = wire::Encoder::new(&schema, &memory).map_err(error::map_status)?;
             let schema_frame = wire::schema_data(&schema, &memory).map_err(error::map_status)?;
-            service.check_scoped_query_delivery(&call, &database, page.basis, key_generation, &custody_groups, exact_read.as_deref()).await?;
-            service.check_attachment(&call, &database)?;
+            service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref()).await?;
             service.check_hold_deadline(scoped_hold_until)?;
             call.handoff(initial, cutoff).map_err(error::map_status)?;
             yield schema_frame;
@@ -246,7 +253,7 @@ impl Service {
             let mut remaining = limit;
             let mut sent = 0_u64;
             loop {
-                service.check_attachment(&call, &database)?;
+                service.check_target_attachment(&call, &target)?;
                 let encoded = cursor.encode_next_batch(|batch| -> Result<_, Status> {
                     let rows = batch.batch().num_rows() as u64;
                     let discard = rows.min(skip);
@@ -266,8 +273,7 @@ impl Service {
                 for item in data {
                     if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
                     let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
-                    service.check_scoped_query_delivery(&call, &database, page.basis, key_generation, &custody_groups, exact_read.as_deref()).await?;
-                    service.check_attachment(&call, &database)?;
+                    service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref()).await?;
                     service.check_hold_deadline(scoped_hold_until)?;
                     call.handoff(grant, cutoff).map_err(error::map_status)?;
                     yield item;
@@ -282,8 +288,7 @@ impl Service {
             if skip != 0 { Err(cursor_expired())?; }
             if let Some(issuer) = &issuer { issuer.check_readable().await.map_err(error::anomaly)?; }
             let grant = cursor.delivery_grant().await.map_err(error::anomaly)?;
-            service.check_scoped_query_delivery(&call, &database, page.basis, key_generation, &custody_groups, exact_read.as_deref()).await?;
-            service.check_attachment(&call, &database)?;
+            service.check_target_delivery(&call, &target, page.basis, key_generation, &custody_groups, exact_read.as_deref()).await?;
             service.check_hold_deadline(scoped_hold_until)?;
             call.handoff(grant, cutoff).map_err(error::map_status)?;
             yield trailer(trailer_msg);
@@ -291,6 +296,37 @@ impl Service {
         let mut response = Response::new(stream);
         *response.metadata_mut() = headers;
         Ok(response)
+    }
+
+    fn check_target_attachment(&self, call: &Call, target: &QueryTarget) -> Result<(), Status> {
+        match target {
+            QueryTarget::Catalog(database) => self.check_attachment(call, database),
+            QueryTarget::ExactReplica(replica) => {
+                let current = self.exact_replica(call)?;
+                if Arc::ptr_eq(&current.driver, &replica.driver) && current.instance == replica.instance {
+                    Ok(())
+                } else {
+                    Err(error::map_status(crate::state::placement_changed()))
+                }
+            }
+        }
+    }
+
+    async fn check_target_delivery(
+        &self, call: &Call, target: &QueryTarget, basis: Basis, generation: Option<u64>,
+        groups: &BTreeSet<CustodyGroupId>, read: Option<&super::exact_read::ExactRead>,
+    ) -> Result<(), Status> {
+        match target {
+            QueryTarget::Catalog(database) => {
+                self.check_scoped_query_delivery(call, database, basis, generation, groups, read).await?;
+                self.check_attachment(call, database)
+            }
+            QueryTarget::ExactReplica(replica) => {
+                self.check_target_attachment(call, target)?;
+                replica.driver.check_read_delivery(generation, groups, &call.cancellation).await.map_err(error::anomaly)?;
+                self.check_target_attachment(call, target)
+            }
+        }
     }
 
     fn check_hold_deadline(&self, deadline: Option<Timestamp>) -> Result<(), Status> {
@@ -346,11 +382,102 @@ impl Service {
         check_read_delivery(call, database, generation, groups).await
     }
 
+    async fn open_exact_replica_query(
+        &self,
+        call: &Call,
+        request: proto::QueryRequest,
+    ) -> Result<OpenedQuery, Status> {
+        let source = request
+            .source
+            .as_ref()
+            .ok_or_else(|| error::incorrect("Query requires a Source"))?;
+        let layer = proto::Layer::try_from(source.layer)
+            .map_err(|_| error::incorrect("Unknown source layer"))?;
+        let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
+        if source.at.is_some() && selection.is_none() {
+            return Err(error::incorrect("Empty At selector"));
+        }
+        let Some(Selection::Exactly(basis)) = selection else {
+            return Err(error::unsupported("query.exact-read"));
+        };
+        if source.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || layer != proto::Layer::Merged
+            || request.track || request.page.is_some() || request.scoped_hold.is_some()
+            || request.observe_receiver_clock || request.observe_applied_position
+            || request.custody_release_evidence || request.custody_review.is_some()
+            || request.require_clear_rank_input || request.verify_ranked_artefacts
+            || request.ranked_ivf.is_some() || request.exact_read_scope.is_some()
+        {
+            return Err(error::unsupported("query.exact-read"));
+        }
+        call.session.caller.principal
+            .authorize_database(&call.database, rtdb_node::DatabaseAccess::Read)
+            .map_err(error::anomaly)?;
+        let replica = self.exact_replica(call)?;
+        let basis = Basis::from_bytes(&basis.value).map_err(error::anomaly)?;
+        let now = self.0.node.now();
+        let (view, storage) = replica.driver.query_sql(
+            QuerySource { branch: rtdb_types::rtdb_v1::MAIN_BRANCH.into(), at: At::Exactly(basis), layer: Layer::Merged },
+            now,
+            &call.cancellation,
+        ).await.map_err(error::anomaly)?;
+        let cut = view.cut.system_time;
+        let snapshot = rtdb_query::DatabaseSnapshot {
+            partitions: vec![view.snapshot],
+            storage: storage.unwrap_or_else(|| Arc::clone(&replica.storage)),
+        };
+        let name = call.database.clone();
+        let catalog = rtdb_query::CatalogSnapshot::new(
+            name.clone(),
+            std::collections::BTreeMap::from([(name, snapshot)]),
+            false,
+        ).map_err(error::anomaly)?;
+        let context = QueryContext::new(
+            catalog,
+            Arc::clone(&replica.memory),
+            cut,
+            "UTC",
+            rtdb_query::QueryOptions::default(),
+            &call.cancellation,
+        ).map_err(error::anomaly)?
+            .with_wire_cut(cut, cut.into()).map_err(error::anomaly)?
+            .with_query_cpu(replica.cpu.clone());
+        let request_hash = fingerprint(&request);
+        let parameters = request.params_ipc.map(|bytes| {
+            Parameters::read(Buffer::from(call.retain_request_bytes(bytes)), &context.memory)
+        }).transpose()?;
+        let types = parameters.as_ref().map_or(&[][..], |params| params.types.as_slice());
+        let scope = uuid::Uuid::from_bytes(replica.driver.incarnation());
+        let prepared = self.0.v1.plans.prepare(scope, &request.sql, &context, types)?;
+        let (cursor, _) = open_query(prepared, context, parameters.as_ref(), false).await?;
+        let page = PageToken { basis: view.cut.basis, clock: cut, offset: 0, request: request_hash };
+        let trailer = proto::QueryTrailer {
+            basis: Some(page.basis.into()),
+            system_time_micros: cut.0,
+            ..Default::default()
+        };
+        Ok(OpenedQuery {
+            cursor,
+            target: QueryTarget::ExactReplica(replica),
+            issuer: None,
+            labels: None,
+            page,
+            limit: u64::MAX,
+            trailer,
+            custody_groups: view.custody_groups,
+            key_generation: view.key_generation,
+            scoped_hold_until: None,
+            exact_read: None,
+        })
+    }
+
     async fn open_v1_query(
         &self,
         call: &Call,
         mut request: proto::QueryRequest,
     ) -> Result<OpenedQuery, Status> {
+        if call.session.exact_replica().is_some() {
+            return self.open_exact_replica_query(call, request).await;
+        }
         let source = request
             .source
             .as_ref()
@@ -361,6 +488,17 @@ impl Service {
         let selection = source.at.as_ref().and_then(|at| at.selection.as_ref());
         if source.at.is_some() && selection.is_none() {
             return Err(error::incorrect("Empty At selector"));
+        }
+        if call.session.exact_read_only() && (
+            source.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || layer != proto::Layer::Merged
+                || !matches!(selection, Some(Selection::Exactly(_)))
+                || request.track || request.page.is_some() || request.scoped_hold.is_some()
+                || request.observe_receiver_clock || request.observe_applied_position
+                || request.custody_release_evidence || request.custody_review.is_some()
+                || request.require_clear_rank_input || request.verify_ranked_artefacts
+                || request.ranked_ivf.is_some() || request.exact_read_scope.is_some()
+        ) {
+            return Err(error::unsupported("query.exact-read"));
         }
         if request.exact_read_scope.is_some() && (
             !self.follower_only() || !matches!(selection, Some(Selection::Exactly(_))) ||
@@ -750,7 +888,7 @@ impl Service {
             follower_progress,
             ranked_ivf: ranked_result,
         };
-        Ok(OpenedQuery { cursor, database, issuer, labels: visibility.map(|scope| scope.labels), page, limit, trailer, custody_groups, key_generation, scoped_hold_until: scoped_hold.map(|hold| hold.expires_at), exact_read })
+        Ok(OpenedQuery { cursor, target: QueryTarget::Catalog(database), issuer, labels: visibility.map(|scope| scope.labels), page, limit, trailer, custody_groups, key_generation, scoped_hold_until: scoped_hold.map(|hold| hold.expires_at), exact_read })
     }
 }
 

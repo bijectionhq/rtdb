@@ -1,11 +1,40 @@
 use std::{net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
-use rtdb_node::{CertifiedDecisionClock, Database};
+use rtdb_columnar::MemoryBudget;
+use rtdb_node::{CertifiedDecisionClock, Database, serving::ServingDriver};
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, Result};
+use uuid::Uuid;
 
 pub const FORWARDED_PEER_HEADER: &str = "x-rtdb-flight-peer";
 pub trait FlightPeerVerifier: std::fmt::Debug + Send + Sync {
     /// Checks the forwarded peer and reports whether the route is restricted to fresh reads.
     fn verify(&self, proof: &str, attachment: &Database) -> Result<(IpAddr, bool)>;
+
+    /// Checks a forwarded peer proof bound to an exact-read warm replica.
+    fn verify_exact_replica(&self, _proof: &str) -> Result<Option<(IpAddr, Uuid, Uuid)>> {
+        Ok(None)
+    }
+
+    /// Checks a forwarded peer proof bound to an exact-read holder session.
+    fn verify_exact_holder(&self, _proof: &str, _attachment: &Database) -> Result<Option<IpAddr>> {
+        Ok(None)
+    }
+}
+
+/// Passive handle to an enrolled warm replica serving exact-basis reads outside the writer catalog.
+#[derive(Clone)]
+pub struct ExactReplicaAttachment {
+    pub database: String,
+    pub installation: Uuid,
+    pub instance: Uuid,
+    pub driver: Arc<dyn ServingDriver>,
+    pub storage: Arc<BufferPool>,
+    pub memory: Arc<MemoryBudget>,
+    pub cpu: Option<Arc<rtdb_query::QueryCpu>>,
+}
+
+pub trait ExactReplicaResolver: std::fmt::Debug + Send + Sync {
+    fn resolve(&self, database: &str, installation: Uuid, instance: Uuid) -> Option<ExactReplicaAttachment>;
 }
 
 #[derive(Clone, Debug)]
@@ -94,6 +123,7 @@ pub struct FlightConfig {
     pub maximum_concurrent_calls: usize,
     pub playground: bool,
     pub forwarded_peer: Option<Arc<dyn FlightPeerVerifier>>,
+    pub exact_replicas: Option<Arc<dyn ExactReplicaResolver>>,
     /// Installed by the trusted deployment host for checkpoint administration.
     #[cfg(feature = "multi")]
     pub deployment_admin: Option<Arc<dyn crate::DeploymentAdminAuthority>>,
@@ -105,7 +135,7 @@ pub struct FlightConfig {
 }
 impl Default for FlightConfig {
     fn default() -> Self {
-        Self { address: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9839), transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60), sweep_interval: Duration::from_secs(10), maximum_message_bytes: 64 * 1024 * 1024, store_only: false, custody_providers: Default::default(), maximum_concurrent_calls: 256, playground: false, forwarded_peer: None,
+        Self { address: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 9839), transaction_idle_timeout: Duration::from_secs(1800), prepared_statement_idle_timeout: Duration::from_secs(1800), session_idle_timeout: Duration::from_secs(1800), session_unclaimed_timeout: Duration::from_secs(60), sweep_interval: Duration::from_secs(10), maximum_message_bytes: 64 * 1024 * 1024, store_only: false, custody_providers: Default::default(), maximum_concurrent_calls: 256, playground: false, forwarded_peer: None, exact_replicas: None,
             #[cfg(feature = "multi")]
             timed_store_writer: None,
             #[cfg(feature = "multi")]

@@ -44,7 +44,29 @@ enum SessionState {
     },
     Closed,
 }
-struct Placement { name: String, attachment: Weak<Database> }
+pub(crate) enum SessionPlacement {
+    Catalog { name: String, attachment: Weak<Database>, exact_only: bool },
+    ExactReplica { name: String, installation: Uuid, instance: Uuid },
+}
+
+impl SessionPlacement {
+    pub(crate) fn catalog(database: &Arc<Database>, exact_only: bool) -> Self {
+        Self::Catalog { name: database.name().into(), attachment: Arc::downgrade(database), exact_only }
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Catalog { name, .. } | Self::ExactReplica { name, .. } => name.as_str(),
+        }
+    }
+
+    fn attachment(&self) -> Option<&Weak<Database>> {
+        match self {
+            Self::Catalog { attachment, .. } => Some(attachment),
+            Self::ExactReplica { .. } => None,
+        }
+    }
+}
 
 #[derive(Default)]
 struct StoreReadDrain {
@@ -70,7 +92,7 @@ pub(crate) struct Session {
     pub(crate) store_release: Option<StoreRelease>,
     pub(crate) timed_store: Option<TimedStoreSession>,
     pub(crate) store_drain_enrolled: bool,
-    placement: Option<Placement>,
+    placement: Option<SessionPlacement>,
     state: Mutex<SessionState>,
     store_reads: Arc<StoreReadDrain>,
     _reservation: Arc<MemoryReservation>,
@@ -83,10 +105,9 @@ pub(crate) struct TimedStoreSession {
 }
 
 impl Session {
-    pub fn new(id: String, caller: Arc<Caller>, local: Option<&Arc<Database>>, fresh_replica: bool,
+    pub fn new(id: String, caller: Arc<Caller>, placement: Option<SessionPlacement>, fresh_replica: bool,
         store_release: Option<StoreRelease>, timed_store: Option<TimedStoreSession>,
         store_drain_enrolled: bool, reservation: Arc<MemoryReservation>) -> Self {
-        let placement = local.map(|database| Placement { name: database.name().into(), attachment: Arc::downgrade(database) });
         Self {
             id, caller, placement, fresh_replica, store_release, timed_store, store_drain_enrolled,
             state: Mutex::new(SessionState::Open { connections: BTreeMap::new(), catalog: None }),
@@ -127,27 +148,45 @@ impl Session {
 
     pub fn memory(&self) -> &Arc<MemoryBudget> { self._reservation.budget() }
     pub fn closed(&self) -> bool { matches!(*self.state.lock().expect("session lock"), SessionState::Closed) }
-    pub fn placed_database(&self) -> Option<&str> { self.placement.as_ref().map(|placement| placement.name.as_str()) }
+    pub fn placed_database(&self) -> Option<&str> { self.placement.as_ref().map(SessionPlacement::name) }
+    pub fn exact_read_only(&self) -> bool {
+        matches!(self.placement, Some(SessionPlacement::Catalog { exact_only: true, .. } | SessionPlacement::ExactReplica { .. }))
+    }
+    pub fn exact_replica(&self) -> Option<(&str, Uuid, Uuid)> {
+        match &self.placement {
+            Some(SessionPlacement::ExactReplica { name, installation, instance }) => Some((name.as_str(), *installation, *instance)),
+            _ => None,
+        }
+    }
     pub(crate) fn timed_store_incarnation(&self) -> Option<[u8; 16]> { self.timed_store.as_ref().map(|timed| timed.incarnation) }
     pub fn holds_attachment(&self, database: &Database) -> bool {
-        self.placement.as_ref().is_some_and(|placement| std::ptr::eq(placement.attachment.as_ptr(), database))
+        self.placement.as_ref().and_then(SessionPlacement::attachment)
+            .is_some_and(|attachment| std::ptr::eq(attachment.as_ptr(), database))
     }
     pub fn owner(&self) -> ResourceOwner {
-        ResourceOwner { principal: self.caller.owner, placement: self.placement.as_ref().map(|placement| placement.attachment.clone()) }
+        ResourceOwner { principal: self.caller.owner, placement: self.placement.as_ref().and_then(SessionPlacement::attachment).cloned() }
     }
     pub fn owns(&self, owner: &ResourceOwner) -> bool {
-        owner.matches(self.caller.owner, self.placement.as_ref().map(|placement| &placement.attachment))
+        owner.matches(self.caller.owner, self.placement.as_ref().and_then(SessionPlacement::attachment))
     }
     fn require_database(&self, database: &str, node: &Node) -> Result<Option<Arc<Database>>, Status> {
-        if let Some(placement) = &self.placement {
-            if database != placement.name {
-                return Err(Status::permission_denied("This Flight SQL session belongs to another deployment"));
+        match &self.placement {
+            Some(SessionPlacement::Catalog { name, .. }) => {
+                if database != name {
+                    return Err(Status::permission_denied("This Flight SQL session belongs to another deployment"));
+                }
+                let current = node.catalog().database(database).map_err(|_| placement_changed())?;
+                if !self.holds_attachment(&current) { return Err(placement_changed()); }
+                Ok(Some(current))
             }
-            let current = node.catalog().database(database).map_err(|_| placement_changed())?;
-            if !self.holds_attachment(&current) { return Err(placement_changed()); }
-            return Ok(Some(current));
+            Some(SessionPlacement::ExactReplica { name, .. }) => {
+                if database != name {
+                    return Err(Status::permission_denied("This Flight SQL session belongs to another deployment"));
+                }
+                Ok(None)
+            }
+            None => Ok(None),
         }
-        Ok(None)
     }
     pub fn resolve_database(&self, header: Option<&str>, node: &Node) -> Result<(String, Option<Arc<Database>>), Status> {
         self.resolve_route(header, node, false)

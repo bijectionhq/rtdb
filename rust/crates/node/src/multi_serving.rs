@@ -654,6 +654,10 @@ impl MultiServing {
         self.placement_cpu.as_ref().map(|cpu| (&self.memory, cpu))
     }
 
+    pub fn query_budget(&self) -> (Arc<MemoryBudget>, Option<Arc<rtdb_query::QueryCpu>>) {
+        (Arc::clone(&self.memory), self.placement_cpu.clone())
+    }
+
     pub fn placement_usage(&self) -> (u64, u64, u64) {
         let cpu = self.placement_cpu.as_ref().map_or(0, |cpu| cpu.recent_millis());
         let replay = self.database.try_lock().ok().and_then(|database| database.retained_journal_bytes()).unwrap_or_default();

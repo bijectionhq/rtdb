@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
 use rtdb_storage::sealing::{DeliveryDeadline, PlaintextDelivery};
-use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, error::{arrow, cancelled, status, unsupported}, lease::{Leased, Lookup, Registry}, server::{Binding, ServerStatus}, state::{ConnectionResource, Prepared, PreparedScope, Session, StoreReadLease, Transaction}, wire};
+use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, error::{arrow, cancelled, status, unsupported}, lease::{Leased, Lookup, Registry}, server::{Binding, ServerStatus}, state::{ConnectionResource, Prepared, PreparedScope, Session, SessionPlacement, StoreReadLease, Transaction}, wire};
 use crate::store_release::{self, StoreRelease};
 
 pub(crate) mod store_drain;
@@ -444,6 +444,9 @@ impl Service {
             if session.fresh_replica && !store_read && !matches!(kind, CallKind::Action | CallKind::SessionClose | CallKind::V1Capabilities | CallKind::V1Action | CallKind::V1Appointment | CallKind::TxStatus) {
                 return Err(Status::permission_denied("The fresh Flight session only admits its read route"));
             }
+            if session.exact_read_only() && !matches!(kind, CallKind::SessionClose | CallKind::V1Capabilities | CallKind::V1Query) {
+                return Err(Status::permission_denied("The exact-read Flight session only admits exact v1 queries"));
+            }
             if let Some(raw) = credentials.raw() {
                 if session.caller.mac.is_none_or(|mac| !auth::equal(&mac, &self.0.auth.mac(raw))) { return Err(auth::unauthenticated("these credentials aren't the ones the session was authenticated with")); }
             }
@@ -464,20 +467,50 @@ impl Service {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
                 .ok_or_else(|| Status::invalid_argument("A placed Flight SQL session requires x-xtdb-database"));
-            let (peer, verified_attachment, fresh_replica) = if let Some(proof) = forwarded_peer {
+            let (peer, verified_attachment, fresh_replica, exact_holder, exact_replica) = if let Some(proof) = forwarded_peer {
                 let verifier = self.0.config.forwarded_peer.as_ref()
                     .ok_or_else(|| auth::unauthenticated("This listener does not accept forwarded peers"))?;
                 let proof = proof.to_str().map_err(|_| auth::unauthenticated("Invalid forwarded peer proof"))?;
-                let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
-                let (peer, fresh_replica) = verifier.verify(proof, &attachment).map_err(auth::auth_error)?;
-                if fresh_replica && !is_handshake {
-                    return Err(Status::permission_denied("A replica route requires its fresh Flight handshake"));
+                if let Some((peer, installation, instance)) = verifier.verify_exact_replica(proof).map_err(auth::auth_error)? {
+                    if !is_handshake {
+                        return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
+                    }
+                    if store_handshake || store_action || timed_store.is_some() || store_access_probe.is_some() {
+                        return Err(Status::permission_denied("The exact-read route does not serve the store contract"));
+                    }
+                    let name = placed_name()?;
+                    let resolver = self.0.config.exact_replicas.as_ref().ok_or_else(crate::state::placement_changed)?;
+                    if resolver.resolve(name, installation, instance).is_none() {
+                        return Err(crate::state::placement_changed());
+                    }
+                    (Some(peer.to_string()), None, false, false, Some((name.to_owned(), installation, instance)))
+                } else {
+                    let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
+                    if let Some(peer) = verifier.verify_exact_holder(proof, &attachment).map_err(auth::auth_error)? {
+                        if !is_handshake {
+                            return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
+                        }
+                        if store_handshake || store_action || timed_store.is_some() || store_access_probe.is_some() {
+                            return Err(Status::permission_denied("The exact-read route does not serve the store contract"));
+                        }
+                        (Some(peer.to_string()), Some(attachment), false, true, None)
+                    } else {
+                        let (peer, fresh_replica) = verifier.verify(proof, &attachment).map_err(auth::auth_error)?;
+                        if fresh_replica && !is_handshake {
+                            return Err(Status::permission_denied("A replica route requires its fresh Flight handshake"));
+                        }
+                        (Some(peer.to_string()), Some(attachment), fresh_replica, false, None)
+                    }
                 }
-                (Some(peer.to_string()), Some(attachment), fresh_replica)
             } else {
-                (transport.and_then(|transport| transport.peer.remote_addr()).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false)
+                (transport.and_then(|transport| transport.peer.remote_addr()).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false, None)
             };
             let caller = self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??;
+            if (exact_replica.is_some() || exact_holder)
+                && (caller.principal.label_scope().is_some() || caller.principal.workload_grant().is_some())
+            {
+                return Err(Status::permission_denied("The exact-read route requires an unscoped principal"));
+            }
             if let Some(expected) = store_access_probe {
                 if !catalog.is_placed() || fresh_replica {
                     return Err(crate::v1::error::unsupported("store.access-probe"));
@@ -501,25 +534,29 @@ impl Service {
                     .ok_or_else(|| Status::invalid_argument("A scoped credential requires x-xtdb-database"))?;
                 scope.admit_database_name(database).map_err(status)?;
             }
-            let placement = if let Some(attachment) = follower_attachment {
+            let placement = if let Some((name, installation, instance)) = exact_replica {
+                caller.principal.authorize_database(&name, DatabaseAccess::Read).map_err(status)?;
+                Some(SessionPlacement::ExactReplica { name, installation, instance })
+            } else if let Some(attachment) = follower_attachment {
                 caller.principal.authorize_database(attachment.name(), DatabaseAccess::Read).map_err(status)?;
-                Some(attachment)
+                Some(SessionPlacement::catalog(&attachment, false))
             } else if let Some(grant) = caller.principal.workload_grant()
                 .filter(|grant| grant.is_original_family_readback() || grant.is_original_private_replay() || grant.is_placement_fence())
             {
-                Some(catalog.database(grant.database()).map_err(status)?)
+                Some(SessionPlacement::catalog(&catalog.database(grant.database()).map_err(status)?, false))
             } else if catalog.is_placed() {
                 let name = placed_name()?;
                 if caller.principal.label_scope().is_none() {
                     caller.principal.authorize_database(name, DatabaseAccess::Read).map_err(status)?;
                 }
-                match verified_attachment { Some(attachment) => Some(attachment), None => Some(catalog.database(name).map_err(status)?) }
+                let attachment = match verified_attachment { Some(attachment) => attachment, None => catalog.database(name).map_err(status)? };
+                Some(SessionPlacement::catalog(&attachment, exact_holder))
             } else { None };
             #[cfg(feature = "multi")]
             let (placement, timed_store_session) = match timed_store {
                 Some(incarnation) => {
                     let (database, session) = self.admit_timed_store_handshake(&caller, placed_name()?, incarnation).await?;
-                    (Some(database), Some(session))
+                    (Some(SessionPlacement::catalog(&database, false)), Some(session))
                 }
                 None => (placement, None),
             };
@@ -541,9 +578,9 @@ impl Service {
                     let mut values = values.iter();
                     values.next().is_some_and(|value| value == "1") && values.next().is_none()
                 };
-            let capacity = 1024 + placement.as_ref().map_or(0, |database| database.name().len());
+            let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
             let session = Arc::new(Session::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
-                placement.as_ref(), fresh_replica, store_release, timed_store_session, store_drain_enrolled,
+                placement, fresh_replica, store_release, timed_store_session, store_drain_enrolled,
                 self.memory().reserve(capacity).map_err(status)?));
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.config.session_idle_timeout,
                 self.0.config.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
@@ -565,6 +602,12 @@ impl Service {
         if let Some(scope) = session.caller.principal.label_scope() {
             scope.admit_database_name(&database).map_err(status)?;
         }
+        if !matches!(kind, CallKind::SessionClose)
+            && let Some((name, installation, instance)) = session.exact_replica()
+            && self.0.config.exact_replicas.as_ref().and_then(|resolver| resolver.resolve(name, installation, instance)).is_none()
+        {
+            return Err(crate::state::placement_changed());
+        }
         let active_call = attachment.as_deref().and_then(|attachment| self.0.node.hold_active_call(attachment)).map(Arc::from);
         let store_read = store_read.then(|| session.enter_store_read()).transpose()?;
         let delivery_route = request.metadata().get(crate::GATEWAY_ANSWER_DEADLINE_HEADER);
@@ -582,6 +625,13 @@ impl Service {
     pub async fn admit_database(&self, database: &str) -> Result<bool, Status> {
         if self.0.config.playground { self.0.node.database_or_attach(database.into(), Default::default()).await.map(|database| database.is_some()).map_err(status) }
         else { Ok(self.0.node.catalog().database(database).is_ok()) }
+    }
+    pub(crate) fn exact_replica(&self, call: &Call) -> Result<crate::ExactReplicaAttachment, Status> {
+        let (name, installation, instance) = call.session.exact_replica()
+            .ok_or_else(|| crate::v1::error::unsupported("rtdb.v1.route"))?;
+        self.0.config.exact_replicas.as_ref()
+            .and_then(|resolver| resolver.resolve(name, installation, instance))
+            .ok_or_else(|| crate::v1::error::map_status(crate::state::placement_changed()))
     }
     pub async fn connection(&self, call: &Call, database: &str) -> Result<Arc<ConnectionResource>, Status> {
         if self.0.config.playground { self.admit_database(database).await?; }

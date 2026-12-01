@@ -136,9 +136,7 @@ async fn tls_round_trip(placed: bool) {
             .with_history_journal(application.clone());
         database.create().await.unwrap();
         let driver = Arc::new(MultiServing::new(database, memory.clone()));
-        let options = crate::PlacedOptions {
-            decision_clock: None, capabilities: None, flight_peer: None, read_fence: None,
-        };
+        let options = crate::PlacedOptions::default();
         let (handle, server) = crate::ServerDriver::open_placed_application_with_clock(
             config, limit, memory, options, Some(Arc::new(tls)), Some(clock),
         ).await.unwrap();
@@ -437,7 +435,7 @@ async fn shared_listener_round_trip() {
     let identity = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let pem = identity.cert.pem();
     let tls = crate::tls::from_pem_identity(pem.as_bytes(), identity.signing_key.serialize_pem().as_bytes()).unwrap();
-    let placed = crate::PlacedOptions { decision_clock: None, capabilities: None, flight_peer: None, read_fence: None };
+    let placed = crate::PlacedOptions::default();
     let (handle, server) = crate::ServerDriver::open_placed_application_with_clock(
         config, limit, memory, placed, Some(Arc::new(tls)), None,
     ).await.unwrap();

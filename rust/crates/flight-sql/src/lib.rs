@@ -20,7 +20,7 @@ mod follower;
 #[cfg(feature = "multi")]
 pub use follower::NativeFollowerAssignment;
 
-pub use config::{FORWARDED_PEER_HEADER, FlightConfig, FlightPeerVerifier, TimedStoreClocks, TimedStoreWriter};
+pub use config::{ExactReplicaAttachment, ExactReplicaResolver, FORWARDED_PEER_HEADER, FlightConfig, FlightPeerVerifier, TimedStoreClocks, TimedStoreWriter};
 #[cfg(all(feature = "multi", any(test, feature = "testing")))]
 pub use config::StoreReplyPollGate;
 pub use server::{FlightEgress, FlightEgressIo, ServerDriver, ServerHandle, ServerStatus};

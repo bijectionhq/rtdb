@@ -218,6 +218,8 @@ impl Service {
                     if self.follower().is_some_and(|route| route.reader.supports_ranked_ivf()) {
                         features.push(RANKED_IVF.into());
                     }
+                } else if call.session.exact_read_only() {
+                    features.push("query".into());
                 } else if !call.session.fresh_replica {
                     features.extend(
                         [

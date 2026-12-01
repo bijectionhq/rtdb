@@ -116,6 +116,7 @@ async fn start_placed_node(
         decision_clock: Some(decision_clock),
         capabilities: Some(settings.capabilities.clone()),
         flight_peer: Some(settings.capabilities.clone()),
+        exact_replicas: None,
         read_fence: Some(fence.clone() as Arc<dyn rtdb_node::ReadFence>),
     };
     let relay_limit = settings.configuration.server.as_ref()

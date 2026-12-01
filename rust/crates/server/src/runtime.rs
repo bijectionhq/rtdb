@@ -12,12 +12,14 @@ use tokio_util::sync::CancellationToken;
 use crate::{config::NodeConfiguration, health::{HealthConfig, HealthDriver, HealthHandle}};
 
 /// What a node placed by an outside authority needs beyond its configuration.
+#[derive(Default)]
 pub struct PlacedOptions {
     pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
     pub read_fence: Option<Arc<dyn rtdb_node::ReadFence>>,
     /// Accepts capabilities minted by the cell's gateways in place of a password.
     pub capabilities: Option<Arc<dyn rtdb_pgwire::CapabilityVerifier>>,
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
+    pub exact_replicas: Option<Arc<dyn rtdb_flight_sql::ExactReplicaResolver>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -336,6 +338,7 @@ impl ServerDriver {
         let read_fence = placed.as_ref().and_then(|placed| placed.read_fence.clone());
         let capabilities = placed.as_ref().and_then(|placed| placed.capabilities.clone());
         let flight_peer = placed.as_ref().and_then(|placed| placed.flight_peer.clone());
+        let exact_replicas = placed.as_ref().and_then(|placed| placed.exact_replicas.clone());
         let gateway_session_state = placed.is_some();
         #[cfg(feature = "multi")]
         let disk_cache = resources.disk_cache().cloned();
@@ -416,7 +419,7 @@ impl ServerDriver {
             let ordinary = rtdb_flight_sql::FlightConfig { address: address(&settings.host, settings.port).await?,
                 transaction_idle_timeout: settings.transaction_idle_timeout, prepared_statement_idle_timeout: settings.prepared_statement_idle_timeout,
                 session_idle_timeout: settings.session_idle_timeout, session_unclaimed_timeout: settings.session_unclaimed_timeout, playground: config.playground,
-                forwarded_peer: flight_peer, store_only: settings.store_only, custody_providers,
+                forwarded_peer: flight_peer, exact_replicas, store_only: settings.store_only, custody_providers,
                 #[cfg(feature = "multi")]
                 timed_store_writer: _timed_store_writer,
                 #[cfg(feature = "multi")]

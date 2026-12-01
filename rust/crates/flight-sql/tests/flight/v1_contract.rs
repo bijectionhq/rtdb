@@ -399,6 +399,165 @@ async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailabl
 }
 
 #[tokio::test]
+async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_catalog() {
+    use rtdb_flight_sql::{ExactReplicaAttachment, ExactReplicaResolver};
+    use rtdb_storage::cache::BufferPool;
+
+    let installation = uuid::Uuid::new_v4();
+    let instance = uuid::Uuid::new_v4();
+    let database = uuid::Uuid::from_bytes(FIXTURE_INCARNATION);
+    let kms: Arc<dyn rtdb_crypt::Kms> = Arc::new(rtdb_crypt::LocalKms::new(|| 0));
+    let key = rtdb_crypt::tokens::TokenKey::create(kms.as_ref(), rtdb_crypt::Generation { database, number: 0 }).await.unwrap();
+    let tokens = rtdb_crypt::tokens::TokenAuthority::new(database, kms, Arc::new(FixtureTokenKeys(key)));
+    let memory = MemoryBudget::new(1 << 27);
+    let driver = Arc::new(AppliedFixture {
+        state: std::sync::Mutex::new(rtdb_tx::transact::TransactState::new(FIXTURE_INCARNATION)),
+        tokens,
+        memory: Arc::clone(&memory),
+        admission: Default::default(),
+        hold_first: std::sync::atomic::AtomicBool::new(false),
+        waiting: Default::default(),
+        release: Default::default(),
+    });
+
+    #[derive(Debug)]
+    struct ExactPeer { installation: uuid::Uuid, instance: uuid::Uuid }
+    impl rtdb_flight_sql::FlightPeerVerifier for ExactPeer {
+        fn verify(&self, _: &str, _: &rtdb_node::Database) -> Result<(std::net::IpAddr, bool)> {
+            Ok((std::net::Ipv4Addr::LOCALHOST.into(), false))
+        }
+        fn verify_exact_replica(&self, proof: &str) -> Result<Option<(std::net::IpAddr, uuid::Uuid, uuid::Uuid)>> {
+            Ok((proof == "exact-replica").then_some((std::net::Ipv4Addr::LOCALHOST.into(), self.installation, self.instance)))
+        }
+        fn verify_exact_holder(&self, proof: &str, _: &rtdb_node::Database) -> Result<Option<std::net::IpAddr>> {
+            Ok((proof == "exact-holder").then_some(std::net::Ipv4Addr::LOCALHOST.into()))
+        }
+    }
+
+    struct Resolver(std::sync::Mutex<Option<ExactReplicaAttachment>>);
+    impl std::fmt::Debug for Resolver {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("Resolver") }
+    }
+    impl ExactReplicaResolver for Resolver {
+        fn resolve(&self, database: &str, installation: uuid::Uuid, instance: uuid::Uuid) -> Option<ExactReplicaAttachment> {
+            self.0.lock().unwrap().as_ref()
+                .filter(|item| item.database == database && item.installation == installation && item.instance == instance)
+                .cloned()
+        }
+    }
+
+    let resolver = Arc::new(Resolver(std::sync::Mutex::new(Some(ExactReplicaAttachment {
+        database: "replica-only".into(),
+        installation,
+        instance,
+        driver: driver.clone(),
+        storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 0)),
+        memory,
+        cpu: None,
+    }))));
+    let resources = Arc::new(AppliedFixtureResources {
+        native: Default::default(),
+        driver: driver.clone(),
+        provisioned: None,
+    });
+    let config = FlightConfig {
+        forwarded_peer: Some(Arc::new(ExactPeer { installation, instance })),
+        exact_replicas: Some(resolver.clone()),
+        ..Default::default()
+    };
+    let running = Running::start_with_resources(
+        Some("secret"), config, &["writer-db"], None, Default::default(), None, Some(resources),
+    ).await;
+    assert!(running.node.catalog().database("replica-only").is_err());
+
+    let mut writer = Client::connect_with_peer(
+        &running.server, Some("xtdb:secret"), Some("writer-db"), Some("writer"),
+    ).await;
+    async fn commit(writer: &mut Client, id: i64, key_byte: u8) -> v1::Basis {
+        let request = v1::TransactRequest {
+            key: vec![key_byte; 16],
+            ops: vec![v1::Op {
+                op: Some(v1::op::Op::Put(v1::Put {
+                    branch: "main".into(),
+                    table: "items".into(),
+                    rows: vec![v1::Row {
+                        cells: [
+                            ("_id".into(), integer_cell(id)),
+                            ("n".into(), integer_cell(id * 10)),
+                        ].into(),
+                        ..Default::default()
+                    }],
+                    if_absent: false,
+                })),
+            }],
+            ..Default::default()
+        };
+        let reply = writer.action("rtdb.v1.Transact", request.encode_to_vec().into()).await.unwrap();
+        v1::Receipt::decode(reply[0].body.as_ref()).unwrap().basis.unwrap()
+    }
+    let first = commit(&mut writer, 1, 1).await;
+    let second = commit(&mut writer, 2, 2).await;
+
+    let mut replica = Client::connect_with_peer(
+        &running.server, Some("xtdb:secret"), Some("replica-only"), Some("exact-replica"),
+    ).await;
+    let capabilities = v1::CapabilitiesResponse::decode(
+        replica.action("rtdb.v1.Capabilities", v1::CapabilitiesRequest {}.encode_to_vec().into()).await.unwrap()[0].body.as_ref(),
+    ).unwrap();
+    assert_eq!(capabilities.features, vec!["query"]);
+
+    let exact_request = |basis: v1::Basis| v1::QueryRequest {
+        source: Some(v1::Source {
+            branch: "main".into(),
+            at: Some(v1::At { selection: Some(v1::at::Selection::Exactly(basis)) }),
+            layer: v1::Layer::Merged as i32,
+        }),
+        sql: "SELECT _id, n FROM items ORDER BY _id".into(),
+        ..Default::default()
+    };
+    let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, exact_request(first.clone())).await.unwrap();
+    assert_eq!(ints(&batches), vec![1]);
+    assert_eq!(trailer.basis.unwrap().value, first.value);
+    let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, exact_request(second.clone())).await.unwrap();
+    assert_eq!(ints(&batches), vec![1, 2]);
+    assert_eq!(trailer.basis.unwrap().value, second.value);
+
+    let latest = v1::QueryRequest {
+        source: Some(v1::Source { branch: "main".into(), at: None, layer: v1::Layer::Merged as i32 }),
+        sql: "SELECT _id FROM items".into(),
+        ..Default::default()
+    };
+    assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, latest).await.unwrap_err().code(), tonic::Code::Unimplemented);
+    let mut tracked = exact_request(first.clone());
+    tracked.track = true;
+    assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, tracked).await.unwrap_err().code(), tonic::Code::Unimplemented);
+    assert_eq!(replica.action("rtdb.v1.TxStatus", v1::TxStatusRequest { key: vec![1; 16] }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(replica.action("rtdb.v1.Transact", v1::TransactRequest { key: vec![9; 16], ..Default::default() }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+
+    *resolver.0.lock().unwrap() = None;
+    assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, exact_request(first.clone())).await.unwrap_err().code(), tonic::Code::Unavailable);
+
+    let mut holder = Client::connect_with_peer(
+        &running.server, Some("xtdb:secret"), Some("writer-db"), Some("exact-holder"),
+    ).await;
+    let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut holder, exact_request(first.clone())).await.unwrap();
+    assert_eq!(ints(&batches), vec![1]);
+    assert_eq!(trailer.basis.unwrap().value, first.value);
+    assert_eq!(holder.action("rtdb.v1.Transact", v1::TransactRequest { key: vec![9; 16], ..Default::default() }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    let linearizable = v1::QueryRequest {
+        source: Some(v1::Source {
+            branch: "main".into(),
+            at: Some(v1::At { selection: Some(v1::at::Selection::Linearizable(())) }),
+            layer: v1::Layer::Merged as i32,
+        }),
+        sql: "SELECT 1".into(),
+        ..Default::default()
+    };
+    assert_eq!(get::<_, v1::QueryTrailer>(&mut holder, linearizable).await.unwrap_err().code(), tonic::Code::Unimplemented);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
     use rtdb_auth::{GrantedAccess, Method, MethodRule, PasswordHash};
     use rtdb_flight_sql::rtdb::store::v1::StoreAccessDenial;
