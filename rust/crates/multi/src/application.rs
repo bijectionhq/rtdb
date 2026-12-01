@@ -271,7 +271,9 @@ impl CellApplication {
         commissioned.map(|()| Admission::Installed)
     }
 
-    pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>, work_gate: Option<Arc<rtdb_node::WriterWorkGate>>) -> Result<ApplicationResidence> {
+    pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>,
+                             work_gate: Option<Arc<rtdb_node::WriterWorkGate>>,
+                             demand: Option<rtdb_directory::PlacementResources>) -> Result<ApplicationResidence> {
         let name = &placement.name;
         let selected = self.serving_application(name).await?.ok_or_else(not_held)?;
         if placement.regional_placement.map_or(0, |placement| placement.epoch.get()) != selected.serving_epoch {
@@ -298,8 +300,15 @@ impl CellApplication {
                     self.authority.writer_startup_authority(name, selected.binding, selected.serving_epoch, wake.operation_id)?,
                 );
             }
+            if let Some(demand) = demand {
+                database = database.with_residence_journal_limit(demand.replay_bytes).await?;
+            }
             database.check_activation_scope(head).await?;
             let driver = MultiServing::new(database, memory).with_writer_work_gate(work_gate).with_residence_gate();
+            let driver = match demand {
+                Some(demand) => driver.with_placement_cpu_limit(demand.cpu_millis_per_second)?,
+                None => driver,
+            };
             let driver = if let Some(wake) = selected.starting {
                 let public = self.authority.wake_serving_authority(name, selected.binding, selected.serving_epoch, wake.operation_id)?;
                 driver.with_public_serving_authority(public)

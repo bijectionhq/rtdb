@@ -34,6 +34,7 @@ pub struct ApplicationPlacement {
 pub(crate) struct PlacedServingAttachment {
     pub driver: Arc<dyn crate::serving::ServingDriver>,
     pub placement: ApplicationPlacement,
+    pub budget: Option<(Arc<MemoryBudget>, Arc<rtdb_query::QueryCpu>)>,
 }
 
 pub struct Database {
@@ -470,6 +471,8 @@ impl DatabaseFactory {
             let memory = self.memory.scope();
             #[cfg(not(feature = "checkpoint-bench"))]
             let memory = Arc::clone(&self.memory);
+            let (memory, placement_cpu) = placed_serving.as_ref().and_then(|placed| placed.budget.clone())
+                .map_or((memory, None), |(memory, cpu)| (memory, Some(cpu)));
             let storage = Arc::new(BufferPool::with_metadata_budget(Arc::clone(&resources.store), Arc::clone(&self.cache), Arc::clone(&memory)));
             let blocks = BlockStore::new(Arc::clone(&resources.store), Arc::clone(&storage), Arc::clone(&memory), self.options.file_size_target)?;
             let recovered = blocks.recover(self.options.trie, SourcePosition(-1), self.clock.now(), resources.blocks).await?;
@@ -550,7 +553,7 @@ impl DatabaseFactory {
                 scan_accelerators: Arc::clone(&self.accelerators),
                 cancellation: cancellation.clone(), default_tz: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),
                 execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() });
-            let query_cpu = catalog.is_placed().then(|| Arc::new(rtdb_query::QueryCpu::default()));
+            let query_cpu = placement_cpu.or_else(|| catalog.is_placed().then(|| Arc::new(rtdb_query::QueryCpu::default())));
             let effects = Arc::new(CatalogEffects { catalog, commands, primary: name == "xtdb" });
             let mut replication_options = self.options.replication.clone();
             replication_options.may_lead &= !read_only;

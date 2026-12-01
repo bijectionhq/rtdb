@@ -6,38 +6,12 @@ use rtdb_directory::{DeploymentRecord, MemberPool, MemberRecord};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Resources {
-    memory_bytes: u64,
-    cpu_millis_per_second: u64,
-    replay_bytes: u64,
-}
+use rtdb_directory::PlacementResources as Resources;
 
-impl Resources {
-    fn add(self, demand: Self) -> Option<Self> {
-        Some(Self {
-            memory_bytes: self.memory_bytes.checked_add(demand.memory_bytes)?,
-            cpu_millis_per_second: self.cpu_millis_per_second.checked_add(demand.cpu_millis_per_second)?,
-            replay_bytes: self.replay_bytes.checked_add(demand.replay_bytes)?,
-        })
-    }
-
-    fn subtract(&mut self, demand: Self) {
-        self.memory_bytes -= demand.memory_bytes;
-        self.cpu_millis_per_second -= demand.cpu_millis_per_second;
-        self.replay_bytes -= demand.replay_bytes;
-    }
-
-    fn fits(self, capacity: Self) -> bool {
-        self.memory_bytes <= capacity.memory_bytes
-            && self.cpu_millis_per_second <= capacity.cpu_millis_per_second
-            && self.replay_bytes <= capacity.replay_bytes
-    }
-
-    fn is_positive(self) -> bool {
-        self.memory_bytes > 0 && self.cpu_millis_per_second > 0 && self.replay_bytes > 0
-    }
+fn subtract(used: &mut Resources, demand: Resources) {
+    used.memory_bytes -= demand.memory_bytes;
+    used.cpu_millis_per_second -= demand.cpu_millis_per_second;
+    used.replay_bytes -= demand.replay_bytes;
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -82,7 +56,7 @@ impl PlacementCapacityPlan {
                 && worker.capacity.memory_bytes <= memory_limit as u64
         }).ok_or_else(|| invalid(format!("Worker {address} does not match the placement plan and its execution-memory limit")))?;
         Ok(PlacementCapacity {
-            ledger: Arc::new(Ledger { capacity: worker.capacity, used: Mutex::default() }),
+            ledger: Ledger::new(worker.capacity),
             plan: self, address,
         })
     }
@@ -157,13 +131,17 @@ impl PlacementCapacity {
     }
 }
 
-struct Ledger {
+pub(crate) struct Ledger {
     capacity: Resources,
     used: Mutex<Resources>,
 }
 
 impl Ledger {
-    fn reserve(self: &Arc<Self>, demand: Resources) -> Result<CapacityGrant> {
+    pub(crate) fn new(capacity: Resources) -> Arc<Self> {
+        Arc::new(Self { capacity, used: Mutex::default() })
+    }
+
+    pub(crate) fn reserve(self: &Arc<Self>, demand: Resources) -> Result<CapacityGrant> {
         let mut used = self.used.lock();
         *used = used.add(demand).filter(|total| total.fits(self.capacity)).ok_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, crate::control::NODE_UNDER_PRESSURE,
@@ -179,15 +157,17 @@ pub(crate) struct CapacityGrant {
 }
 
 impl CapacityGrant {
+    pub(crate) fn demand(&self) -> Resources { self.charged }
+
     pub(crate) fn replay_complete(&mut self) {
         let replay = Resources { replay_bytes: std::mem::take(&mut self.charged.replay_bytes), ..Resources::default() };
-        self.ledger.used.lock().subtract(replay);
+        subtract(&mut self.ledger.used.lock(), replay);
     }
 }
 
 impl Drop for CapacityGrant {
     fn drop(&mut self) {
-        self.ledger.used.lock().subtract(self.charged);
+        subtract(&mut self.ledger.used.lock(), self.charged);
     }
 }
 

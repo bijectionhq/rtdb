@@ -389,8 +389,19 @@ impl<T> ReplaceOutcome<T> {
     }
 }
 
+mod placement_capacity;
+pub use placement_capacity::{CapacityChange, PlacementAdmission, PlacementCapacityState, PlacementPair, PlacementResources, PlacementTransition};
+
 #[async_trait]
 pub trait Directory: Send + Sync {
+    async fn capacity_state(&self) -> Result<PlacementCapacityState> { Ok(PlacementCapacityState::default()) }
+    async fn change_capacity(&self, _change: CapacityChange) -> Result<bool> { Err(capacity_unsupported()) }
+    async fn capacity_admission(&self, _deployment: &str, _incarnation: u64, _member: &MemberId) -> Result<Option<PlacementAdmission>> {
+        Err(capacity_unsupported())
+    }
+    async fn claim_with_capacity(&self, _record: DeploymentRecord, _expected: Version, _revision: u64) -> ReplaceOutcome<DeploymentRecord> {
+        ReplaceOutcome::Refused(capacity_unsupported())
+    }
     async fn receiver_clock(&self, _domain: uuid::Uuid) -> Result<Option<ReceiverClockSample>> {
         Err(Anomaly::unsupported("rtdb.directory/clock-authority", "The directory has no receiver clock authority"))
     }
@@ -466,6 +477,10 @@ pub trait Directory: Send + Sync {
     fn deployment_changes(&self) -> Option<tokio::sync::broadcast::Receiver<DeploymentRecord>> { self.change_feed().map(ChangeFeed::subscribe) }
 }
 
+fn capacity_unsupported() -> Anomaly {
+    Anomaly::unsupported("rtdb.directory/placement-capacity", "The directory has no protected placement authority")
+}
+
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|elapsed| elapsed.as_millis() as i64).unwrap_or(0)
 }
@@ -523,6 +538,7 @@ enum DeploymentWrite<'a> {
     Ordinary,
     FillSlot(u64),
     OwnedClaim(&'a WriterAssignment),
+    CapacityClaim(u64),
     UpdateWriterPin,
 }
 
@@ -668,6 +684,8 @@ pub struct MemoryDirectory {
 struct MemoryState {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     receiver_clocks: BTreeMap<uuid::Uuid, ReceiverClockSample>,
+    #[serde(default, skip_serializing_if = "PlacementCapacityState::is_unused")]
+    capacity: PlacementCapacityState,
     deployments: BTreeMap<String, Box<DeploymentRecord>>,
     #[serde(skip)]
     occupancy: u64,
@@ -736,6 +754,9 @@ impl MemoryDirectory {
         if record.writer_handoff_pin.is_some() { return Err(pinned_handoff()); }
         let mut state = self.state()?;
         require_deployment_name(&record.name)?;
+        if state.capacity.default_demand.is_some() && record.holder.is_some() {
+            return Err(placement_capacity::contended());
+        }
         record.require_install_attempt(attempt)?;
         if state.deployments.contains_key(&record.id) {
             return Err(exists("Deployment", &record.id));
@@ -776,9 +797,24 @@ impl MemoryDirectory {
         {
             return ReplaceOutcome::Refused(error);
         }
-        let MemoryState { deployments, occupancy, held, members, .. } = &mut *state;
+        let MemoryState { deployments, occupancy, held, members, capacity, .. } = &mut *state;
         let Some(current) = deployments.get(&record.id) else { return ReplaceOutcome::Conflict(None); };
         if current.version != expected { return ReplaceOutcome::Conflict(Some(current.as_ref().clone())); }
+        let opens_holder = (record.holder != current.holder || record.epoch > current.epoch)
+            && record.holder.is_some() && record.resident_idle.is_none();
+        if let DeploymentWrite::CapacityClaim(revision) = write {
+            let now = now_ms();
+            let valid = record.holder.as_ref().is_some_and(|holder| {
+                capacity.admission(current, holder, members, now).is_some_and(|admission| admission.revision == revision)
+                    && crate::claim(current, holder, members, now).is_some_and(|mut claimed| {
+                        claimed.storage_namespaces = members.get(holder).and_then(|member| member.storage_namespaces);
+                        claimed == record
+                    })
+            });
+            if !valid { return ReplaceOutcome::Refused(placement_capacity::contended()); }
+        } else if capacity.default_demand.is_some() && opens_holder {
+            return ReplaceOutcome::Refused(placement_capacity::contended());
+        }
         if let Some(limit) = write.limit() {
             if occupancy_changed(Some(current), &record) != 1 {
                 return ReplaceOutcome::Refused(replacement_without_new_slot());
@@ -817,6 +853,28 @@ impl MemoryDirectory {
 
 #[async_trait]
 impl Directory for MemoryDirectory {
+    async fn capacity_state(&self) -> Result<PlacementCapacityState> {
+        Ok(self.state()?.capacity.clone())
+    }
+
+    async fn change_capacity(&self, change: CapacityChange) -> Result<bool> {
+        let mut state = self.state()?;
+        let MemoryState { capacity, deployments, members, .. } = &mut *state;
+        if !capacity.apply(change, deployments, members, now_ms())? { return Ok(false); }
+        self.persist(&mut state)?;
+        Ok(true)
+    }
+
+    async fn capacity_admission(&self, deployment: &str, incarnation: u64, member: &MemberId) -> Result<Option<PlacementAdmission>> {
+        let state = self.state()?;
+        Ok(state.deployments.get(deployment).filter(|record| record.incarnation == incarnation)
+            .and_then(|record| state.capacity.admission(record, member, &state.members, now_ms())))
+    }
+
+    async fn claim_with_capacity(&self, record: DeploymentRecord, expected: Version, revision: u64) -> ReplaceOutcome<DeploymentRecord> {
+        self.replace_record(record, expected, DeploymentWrite::CapacityClaim(revision))
+    }
+
     async fn receiver_clock(&self, domain: uuid::Uuid) -> Result<Option<ReceiverClockSample>> {
         Ok(self.state()?.receiver_clocks.get(&domain).copied())
     }
@@ -923,6 +981,12 @@ impl Directory for MemoryDirectory {
         let Some(current) = state.members.get(&record.id) else { return Ok(Cas::Conflict(None)); };
         if current.version != expected { return Ok(Cas::Conflict(Some(current.clone()))); }
         record.validate_writer_replacement(current)?;
+        if current.state != record.state && matches!(record.state, MemberState::Draining | MemberState::Retired)
+            && state.capacity.default_demand.is_some()
+            && (state.capacity.uses(&record.id) || state.held.contains_key(&record.id))
+        {
+            return Err(placement_capacity::contended());
+        }
         record.version = expected + 1;
         state.members.insert(record.id.clone(), record.clone());
         self.persist(&mut state)?;

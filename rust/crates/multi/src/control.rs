@@ -66,6 +66,7 @@ pub enum Request {
     OpenPgwire,
     FlightEndpoint,
     HoldingLoads { measure_query_cpu: bool },
+    CapacityDemand { name: String, epoch: u64 },
     PlacementPressure { measure: crate::load::MeasurePressure },
     PlacementCandidates { generation: uuid::Uuid, dimension: crate::load::LoadDimension, limit: u16 },
     /// A client is using the deployment through a gateway.
@@ -160,6 +161,7 @@ pub enum Response {
     Redirect { holder: String, address: String },
     FlightEndpoint { address: String },
     HoldingLoads { holdings: Vec<crate::load::HoldingLoad> },
+    CapacityDemand { usage: rtdb_directory::PlacementResources },
     PlacementPressure { sample: Option<crate::load::PlacementPressure> },
     PlacementCandidates { holdings: Vec<crate::load::HoldingLoad> },
     Done,

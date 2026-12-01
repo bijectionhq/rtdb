@@ -297,6 +297,23 @@ impl MultiDatabase {
         Ok(state.replay_charge_after(base).map(|(_, bytes)| bytes))
     }
 
+    /// Bounds the retained journal funded by this residence before loading its checkpoint or replaying its suffix.
+    pub async fn with_residence_journal_limit(mut self, bytes: u64) -> Result<Self> {
+        let limit = self.stream.stream_quota_bytes.map_or(bytes, |quota| quota.min(bytes));
+        let retained = self.stream.retained_prefix().await.map_err(crate::journal::journal_error)?
+            .and_then(|prefix| prefix.retained_bytes);
+        if retained.is_none_or(|retained| retained > limit) {
+            return Err(Anomaly::incorrect("rtdb/replay-capacity", "The signed retained journal does not fit the residence budget")
+                .with_kind(rtdb_types::AnomalyKind::ResourceExhausted));
+        }
+        self.stream.stream_quota_bytes = Some(limit);
+        Ok(self)
+    }
+
+    pub fn retained_journal_bytes(&self) -> Option<u64> {
+        self.committed.as_ref().and_then(Committed::retained_bytes)
+    }
+
     pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
 
     pub fn with_row_custody(mut self) -> Result<Self> {

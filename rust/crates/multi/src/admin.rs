@@ -237,6 +237,20 @@ pub async fn settle_owned_holding(directory: &dyn Directory, installation: uuid:
 async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId,
                         source: Option<(&MemberId, u64)>, observed: Option<&HolderObservation>,
                         certified: Option<&HoldingMove>, control: &ControlKey) -> Result<u64> {
+    move_with_ticket(directory, name, target, source, observed, certified, None, control).await
+}
+
+pub(crate) async fn move_protected(
+    directory: &dyn Directory, record: &DeploymentRecord, target: &MemberId, operation: uuid::Uuid, control: &ControlKey,
+) -> Result<u64> {
+    move_with_ticket(directory, &record.name, target, None, None, None, Some((record, operation)), control).await
+}
+
+async fn move_with_ticket(
+    directory: &dyn Directory, name: &str, target: &MemberId, source: Option<(&MemberId, u64)>,
+    observed: Option<&HolderObservation>, certified: Option<&HoldingMove>,
+    protected: Option<(&DeploymentRecord, uuid::Uuid)>, control: &ControlKey,
+) -> Result<u64> {
     let members = if let Some(observed) = observed {
         let mut selected = BTreeMap::new();
         for id in [&observed.holder, target] {
@@ -250,13 +264,19 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
     };
     let address = control_address(&members, target)?;
     let reservation = PlacementMove {
-        request: certified.map_or_else(uuid::Uuid::new_v4, |holding| holding.operation),
+        request: protected.map(|(_, operation)| operation)
+            .or_else(|| certified.map(|holding| holding.operation)).unwrap_or_else(uuid::Uuid::new_v4),
         target: target.clone(),
         expires_at_ms: now_ms().saturating_add((3 * CONTROL_TIMEOUT).as_millis() as i64),
     };
     let intended = update(directory, name, |record| {
         let now = now_ms();
         let holder = effective_holder(record, &members, now);
+        if protected.is_some_and(|(previous, _)| record.id != previous.id || record.incarnation != previous.incarnation
+            || record.epoch != previous.epoch || record.holder != previous.holder)
+        {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-source-changed", "The protected source changed"));
+        }
         if source.is_some_and(|(member, epoch)| record.epoch != epoch || holder != Some(member))
             && !certified.is_some_and(|holding| holding.authorizes_resume(record))
         {
@@ -282,6 +302,7 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
         }
         if record.active_move(now).is_some_and(|intent| {
             !certified.is_some_and(|holding| intent.request == holding.operation && intent.target == holding.target)
+                && !protected.is_some_and(|(_, operation)| intent.request == operation && &intent.target == target)
                 && (observed.is_some() || members.get(&intent.target).is_some_and(|member| record.may_place_on(member, now)))
         })
         {
@@ -290,7 +311,15 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
         record.placement_move = Some(reservation.clone());
         Ok(())
     }).await?;
-    if effective_holder(&intended, &members, now_ms()) == Some(target) { return Ok(intended.epoch); }
+    if effective_holder(&intended, &members, now_ms()) == Some(target) {
+        if protected.is_some() {
+            return match expect(&address, Request::Activate { name: name.to_owned() }, control).await? {
+                Response::Held { epoch, .. } if epoch == intended.epoch => Ok(epoch),
+                _ => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-source-changed", "The destination has not confirmed the protected placement")),
+            };
+        }
+        return Ok(intended.epoch);
+    }
     if intended.placement_move.as_ref() != Some(&reservation) {
         return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-reservation-lost", "The directory did not retain the move reservation"));
     }
@@ -493,6 +522,10 @@ pub(crate) async fn begin_hosted_disposal(directory: &dyn Directory, id: uuid::U
 }
 
 pub async fn drain(directory: &dyn Directory, member: &MemberId) -> Result<()> {
+    if directory.capacity_state().await?.default_demand.is_some() {
+        directory.change_capacity(rtdb_directory::CapacityChange::Drain { member: member.clone() }).await?;
+        return Ok(());
+    }
     mark_draining(directory, member, None, false).await.map(|_| ())
 }
 
@@ -500,7 +533,7 @@ pub(crate) async fn drain_for_shutdown(directory: &dyn Directory, member: &Membe
     mark_draining(directory, member, None, true).await.map(|_| ())
 }
 
-async fn mark_draining(directory: &dyn Directory, member: &MemberId, target_engine: Option<&str>, self_shutdown: bool) -> Result<bool> {
+pub(crate) async fn mark_draining(directory: &dyn Directory, member: &MemberId, target_engine: Option<&str>, self_shutdown: bool) -> Result<bool> {
     for _ in 0..8 {
         let current = directory.member(member).await?.ok_or_else(|| Anomaly::incorrect("rtdb.multi/unknown-member", format!("No member {member}")))?;
         if current.assigned_writer.is_some() && !self_shutdown {
@@ -578,6 +611,7 @@ pub struct ControllerOptions {
     pub grace: Duration,
     pub rebalance_moves: usize,
     pub load_limits: crate::load::LoadLimits,
+    pub protected_placement: bool,
     /// Consecutive failed probes after which a node is confirmed dead, ahead of its lease.
     pub suspicion_probes: u32,
     pub probe_timeout: Duration,
@@ -586,7 +620,7 @@ pub struct ControllerOptions {
 }
 
 impl ControllerOptions {
-    pub fn new(control: ControlKey) -> Self { Self { interval: Duration::from_secs(1), grace: Duration::from_secs(5), rebalance_moves: 0, load_limits: Default::default(), suspicion_probes: 2, probe_timeout: Duration::from_millis(300), control } }
+    pub fn new(control: ControlKey) -> Self { Self { interval: Duration::from_secs(1), grace: Duration::from_secs(5), rebalance_moves: 0, load_limits: Default::default(), protected_placement: false, suspicion_probes: 2, probe_timeout: Duration::from_millis(300), control } }
 }
 
 pub struct FailedMemberProbe { control: String, pgwire: String, consecutive: u32 }
@@ -678,14 +712,16 @@ pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOp
         }
     };
     let placement = async {
-        if options.rebalance_moves == 0 { return; }
+        if options.rebalance_moves == 0 && !options.protected_placement { return; }
         while cancellation.run_until_cancelled(async {
             tokio::select! {
                 _ = membership_changed.notified() => {}
                 _ = tokio::time::sleep(options.interval) => {}
             }
         }).await.is_some() {
-            if options.load_limits.enabled() {
+            if options.protected_placement {
+                log_controller_error("protected_placement", crate::protected_placement::reconcile(directory.as_ref(), &options).await);
+            } else if options.load_limits.enabled() {
                 log_controller_error("load_rebalance", crate::load::rebalance(directory.as_ref(), options.rebalance_moves, options.load_limits, &options.control).await);
             } else {
                 log_controller_error("rebalance", rebalance(directory.as_ref(), options.rebalance_moves, &options.control).await);

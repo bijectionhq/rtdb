@@ -1233,7 +1233,8 @@ impl Node {
         if !self.placement_slots.as_ref().is_some_and(|slots| Arc::ptr_eq(slots, permit.0.semaphore())) {
             return Err(Anomaly::incorrect("rtdb/multi-attachment", "An attachment requires a reservation from this node"));
         }
-        let serving = crate::database::PlacedServingAttachment { driver, placement };
+        let budget = driver.placement_budget().map(|(memory, cpu)| (Arc::clone(memory), Arc::clone(cpu)));
+        let serving = crate::database::PlacedServingAttachment { driver, placement, budget };
         self.attach_local_driver(name, rtdb_format::config::default_database_config(), Some(serving), Some(permit.0))
             .await?.ok_or_else(closed)
     }

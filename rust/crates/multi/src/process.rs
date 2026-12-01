@@ -144,10 +144,19 @@ async fn start_placed_node(
     )).transpose()?;
     let flight_endpoint = server.addresses().flight_sql.filter(|_| !private_store)
         .map(|address| advertised(address, settings.advertise_host.as_deref())).transpose()?;
+    if let Some(budget) = settings.agent.placement_capacity
+        && (settings.writer_assignment.is_some() || !budget.is_positive() || budget.memory_bytes > options.execution_memory_bytes as u64
+            || capacity.is_some() || settings.agent.resident_idle_after.is_some())
+    {
+        return Err(Anomaly::incorrect("rtdb.multi/placement-capacity", "Dynamic capacity needs a shared worker, one positive capacity vector within execution memory, and no resident-idle policy"));
+    }
     let lease = MemberLease::register_with_clock(Arc::clone(&directory), Registration {
         writer_assignment: settings.writer_assignment,
         role: MemberRole::Node, address: pgwire_endpoint.clone(), control_address: Some(control_endpoint), availability_zone: settings.availability_zone, pool: settings.pool, engine_version, storage_namespaces: Some(storage_namespaces),
     }, settings.lease, clock).await?;
+    if let Some(capacity) = settings.agent.placement_capacity {
+        directory.change_capacity(rtdb_directory::CapacityChange::Enroll { member: lease.id(), capacity }).await?;
+    }
     let agent = NodeAgent::new(
         directory, server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint,
         settings.agent, capacity, storage_namespaces, settings.capabilities.clone(), Arc::new(application),

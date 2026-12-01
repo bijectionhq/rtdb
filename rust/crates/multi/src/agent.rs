@@ -19,7 +19,7 @@ use crate::writer_quiescence::{OwnedWriterClose, QuiescedWriter};
 use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, RegionalSource, RegionalWriterRequest, NOT_CLAIMABLE, Request, Response};
 use crate::deployment::CellStorage;
 use crate::lease::MemberLease;
-use crate::placement_capacity::{CapacityGrant, PlacementCapacity, PlacementCapacityPlan};
+use crate::placement_capacity::{CapacityGrant, Ledger, PlacementCapacity, PlacementCapacityPlan};
 
 #[derive(Clone, Debug)]
 pub struct AgentOptions {
@@ -38,6 +38,7 @@ pub struct AgentOptions {
     /// The most deployments this node keeps active.
     pub max_active: Option<usize>,
     pub placement_capacity_plan: Option<Arc<PlacementCapacityPlan>>,
+    pub placement_capacity: Option<rtdb_directory::PlacementResources>,
 }
 
 impl AgentOptions {
@@ -52,6 +53,7 @@ impl AgentOptions {
             min_residency: Duration::ZERO,
             max_active: None,
             placement_capacity_plan: None,
+            placement_capacity: None,
         }
     }
 }
@@ -67,6 +69,7 @@ const ACTIVE_DRAIN_WINDOW: Duration = Duration::from_secs(60);
 struct ReservedOpen {
     replay_slot: PlacedOpenPermit,
     capacity: Option<CapacityGrant>,
+    revision: Option<u64>,
 }
 
 struct PendingPlacement {
@@ -208,6 +211,7 @@ pub struct NodeAgent {
     turns: Turns,
     activations: Mutex<ActivationWindow>,
     placement_capacity: Option<PlacementCapacity>,
+    capacity_ledger: Option<Arc<Ledger>>,
     pending_placements: Mutex<BTreeMap<String, PendingPlacement>>,
     resident_deadlines: Mutex<BTreeSet<ResidentDeadline>>,
     memory_relief: tokio::sync::Mutex<()>,
@@ -223,10 +227,11 @@ impl NodeAgent {
         secret: Arc<crate::capability::CellSecret>, application: Arc<CellApplication>,
     ) -> Arc<Self> {
         let work_gate = lease.record().assigned_writer.is_some().then(|| Arc::new(rtdb_node::WriterWorkGate::default()));
+        let capacity_ledger = options.placement_capacity.map(Ledger::new);
         Arc::new_cyclic(|self_weak| Self {
             self_weak: self_weak.clone(),
             directory, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret, placement_capacity,
-            pending_placements: Default::default(),
+            capacity_ledger, pending_placements: Default::default(),
             holdings: Default::default(), placement_pressure: Default::default(), turns: Default::default(), activations: Default::default(),
             resident_deadlines: Default::default(), memory_relief: Default::default(), work_gate,
             checkpoint_maintenance: Arc::new(tokio::sync::Semaphore::new(CONCURRENT_CHECKPOINT_MAINTENANCE)),
@@ -390,7 +395,7 @@ impl NodeAgent {
                 admitted = true;
             }
             next.storage_namespaces = Some(self.storage_namespaces);
-            match self.claim_application(next).await {
+            match self.claim_application(next, open.revision).await {
                 ReplaceOutcome::Applied(held) => {
                     if let Some(previous) = record.holder.as_ref().filter(|holder| *holder != &me)
                         && let Some(previous_member) = members.get(previous)
@@ -403,23 +408,31 @@ impl NodeAgent {
                     self.cancel_resident_deadline(&record);
                     self.stop_running(&held.name).await;
                     let result = self.open_application(&held, open).await;
-                    if result.is_err() { self.release_failed_holding(&held.id, held.epoch).await; }
+                    if let Err(error) = &result {
+                        tracing::debug!(target: "rtdb_multi::failover", database = name, epoch = held.epoch,
+                            code = %error.code, message = ?error.message, "The claimed writer could not open");
+                        self.release_failed_holding(&held.id, held.epoch).await;
+                    }
                     return result;
                 }
                 ReplaceOutcome::Conflict(_) => continue,
+                ReplaceOutcome::Refused(error) if error.code == "rtdb.directory/placement-revision" => continue,
                 ReplaceOutcome::Refused(error) | ReplaceOutcome::Unknown(error) => return Err(error),
             }
         }
         Err(Anomaly::new(AnomalyCategory::Conflict, CLAIM_CONTENDED, format!("{name} kept changing while being claimed")))
     }
 
-    async fn claim_application(&self, proposed: DeploymentRecord) -> ReplaceOutcome<DeploymentRecord> {
+    async fn claim_application(&self, proposed: DeploymentRecord, revision: Option<u64>) -> ReplaceOutcome<DeploymentRecord> {
         if let Err(error) = self.lease.admit_writer_claim().await { return ReplaceOutcome::Refused(error); }
         let claim = HoldingPlacement::new(&proposed);
         let version = proposed.version;
         let outcome = match self.lease.record().assigned_writer {
             Some(writer) => self.directory.claim_owned_deployment(proposed, version, &writer.assignment).await,
-            None => self.directory.replace_deployment(proposed, version).await,
+            None => match revision {
+                Some(revision) => self.directory.claim_with_capacity(proposed, version, revision).await,
+                None => self.directory.replace_deployment(proposed, version).await,
+            },
         };
         let ReplaceOutcome::Unknown(error) = outcome else { return outcome; };
         match self.directory.deployment(&claim.deployment).await {
@@ -437,13 +450,17 @@ impl NodeAgent {
     }
 
     async fn reserve_application_open(&self, record: &DeploymentRecord) -> Result<ReservedOpen> {
-        let capacity = if let Some(capacity) = &self.placement_capacity {
+        let (capacity, revision) = if let Some(ledger) = &self.capacity_ledger {
+            let admission = self.directory.capacity_admission(&record.id, record.incarnation, &self.member()).await?
+                .ok_or_else(crate::placement_capacity::not_planned)?;
+            (Some(ledger.reserve(admission.demand)?), Some(admission.revision))
+        } else if let Some(capacity) = &self.placement_capacity {
             let members = if capacity.is_backup(record) { self.members().await? } else { BTreeMap::new() };
-            Some(capacity.reserve(record, &members, self.lease.now_ms())?)
+            (Some(capacity.reserve(record, &members, self.lease.now_ms())?), None)
         } else {
-            None
+            (None, None)
         };
-        Ok(ReservedOpen { replay_slot: self.reserve_placed_open()?, capacity })
+        Ok(ReservedOpen { replay_slot: self.reserve_placed_open()?, capacity, revision })
     }
 
     async fn reserve_for_move(&self, name: &str, ticket: &MoveTicket) -> Result<Response> {
@@ -503,9 +520,10 @@ impl NodeAgent {
     }
 
     async fn open_application(&self, record: &DeploymentRecord, open: ReservedOpen) -> Result<Response> {
-        let ReservedOpen { replay_slot, mut capacity } = open;
+        let ReservedOpen { replay_slot, mut capacity, revision } = open;
         let started = Instant::now();
-        let mut residence = self.open_residence(record).await?;
+        let demand = revision.and_then(|_| capacity.as_ref().map(CapacityGrant::demand));
+        let mut residence = self.open_residence(record, demand).await?;
         let prepared = Instant::now();
         let ready = async {
             self.await_application_writer(&residence).await?;
@@ -553,8 +571,12 @@ impl NodeAgent {
         Ok(Response::Held { epoch: record.epoch, address: self.address.clone() })
     }
 
-    async fn open_residence(&self, record: &DeploymentRecord) -> Result<ApplicationResidence> {
-        let mut residence = self.application.open(record, self.node.memory().clone(), self.work_gate.clone()).await?;
+    async fn open_residence(&self, record: &DeploymentRecord, demand: Option<rtdb_directory::PlacementResources>) -> Result<ApplicationResidence> {
+        let memory = match demand {
+            Some(demand) => self.node.memory().scope_with_limit(demand.memory_bytes as usize),
+            None => self.node.memory().clone(),
+        };
+        let mut residence = self.application.open(record, memory, self.work_gate.clone(), demand).await?;
         if record.serving_residences.is_some() {
             let address = self.lease.record().control_address.ok_or_else(crate::application::not_held)?;
             residence.registration = ResidenceRegistration::enroll(self.directory.clone(), record, address).await?;
@@ -756,13 +778,18 @@ impl NodeAgent {
             return Ok(Response::ApplicationMaintained { manifest });
         }
         if record.holder.is_some() { return Err(crate::application::not_held()); }
-        let _permit = self.reserve_placed_open()?;
+        let open = if self.capacity_ledger.is_some() {
+            self.reserve_application_open(&record).await?
+        } else {
+            ReservedOpen { replay_slot: self.reserve_placed_open()?, capacity: None, revision: None }
+        };
         let member = self.member();
         let members = self.claim_members(&record, &member).await?;
         let claimed = claim(&record, &member, &members, self.lease.now_ms()).ok_or_else(crate::application::not_held)?;
-        let held = self.claim_application(claimed).await.into_applied()?
+        let held = self.claim_application(claimed, open.revision).await.into_applied()?
             .ok_or_else(crate::application::not_held)?;
-        let residence = match self.open_residence(&held).await {
+        let demand = open.revision.and_then(|_| open.capacity.as_ref().map(CapacityGrant::demand));
+        let residence = match self.open_residence(&held, demand).await {
             Ok(residence) => residence,
             Err(error) => {
                 self.release_failed_holding(&held.id, held.epoch).await;
@@ -924,7 +951,7 @@ impl NodeAgent {
         if self.holdings.lock().contains_key(&record.name) { return Err(conflict()); }
         closing.closing_member(self.directory.as_ref()).await?;
         let _replay = self.reserve_placed_open()?;
-        let residence = self.open_residence(record).await?;
+        let residence = self.open_residence(record, None).await?;
         let read_assignment = || async {
             let current = self.record(&record.name).await?;
             let member = closing.closing_member(self.directory.as_ref()).await?;
@@ -1535,6 +1562,18 @@ impl Handler for NodeAgent {
             Request::Ping => Ok(Response::Done),
             Request::OpenPgwire => Err(Anomaly::unsupported("rtdb.multi/control-request", "This control endpoint does not provide Pgwire")),
             Request::HoldingLoads { measure_query_cpu } => Ok(Response::HoldingLoads { holdings: self.holding_loads(measure_query_cpu) }),
+            Request::CapacityDemand { name, epoch } => {
+                let residence = self.holdings.lock().get(&name)
+                    .filter(|holding| holding.epoch == epoch && holding.application.placement_capacity.is_some())
+                    .map(|holding| holding.application.clone());
+                match residence {
+                    Some(residence) => {
+                        let (memory_bytes, cpu_millis_per_second, replay_bytes) = residence.driver.placement_usage();
+                        Ok(Response::CapacityDemand { usage: rtdb_directory::PlacementResources { memory_bytes, cpu_millis_per_second, replay_bytes } })
+                    }
+                    None => Err(crate::application::not_held()),
+                }
+            }
             Request::PlacementPressure { measure } => {
                 let mut samples = self.placement_pressure.lock();
                 let holdings = self.holding_loads(measure.query_cpu);

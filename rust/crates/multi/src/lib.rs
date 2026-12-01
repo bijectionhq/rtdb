@@ -19,6 +19,7 @@ pub mod serving_resolver;
 pub mod lease;
 pub mod load;
 pub mod placement_capacity;
+mod protected_placement;
 mod replay_deadline;
 mod member_probe;
 mod member_roster;

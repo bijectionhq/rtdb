@@ -82,6 +82,7 @@ pub struct MultiServing {
     tokens: TokenAuthority,
     features: Vec<&'static str>,
     memory: Arc<MemoryBudget>,
+    placement_cpu: Option<Arc<rtdb_query::QueryCpu>>,
     route: Option<Arc<dyn MultiWriteRoute>>,
     ranked_schedule: Mutex<Option<Instant>>,
     work_gate: Option<Arc<WriterWorkGate>>,
@@ -644,6 +645,21 @@ impl MultiServing {
         self.database.lock().await.release_managed_checkpoint(reservation).await
     }
 
+    pub fn with_placement_cpu_limit(mut self, millis_per_second: u64) -> Result<Self> {
+        self.placement_cpu = Some(rtdb_query::QueryCpu::limited(millis_per_second)?);
+        Ok(self)
+    }
+
+    pub(crate) fn placement_budget(&self) -> Option<(&Arc<MemoryBudget>, &Arc<rtdb_query::QueryCpu>)> {
+        self.placement_cpu.as_ref().map(|cpu| (&self.memory, cpu))
+    }
+
+    pub fn placement_usage(&self) -> (u64, u64, u64) {
+        let cpu = self.placement_cpu.as_ref().map_or(0, |cpu| cpu.recent_millis());
+        let replay = self.database.try_lock().ok().and_then(|database| database.retained_journal_bytes()).unwrap_or_default();
+        (self.memory.peak_bytes() as u64, cpu, replay)
+    }
+
     pub fn new(database: MultiDatabase, memory: Arc<MemoryBudget>) -> Self {
         let database = database.with_manifest_budget(Arc::clone(&memory)).with_sql_checkpoints(Arc::clone(&memory));
         let incarnation = database.incarnation();
@@ -673,6 +689,7 @@ impl MultiServing {
             database,
             writes,
             memory,
+            placement_cpu: None,
             route: None,
             ranked_schedule: Mutex::new(None),
             work_gate: None,

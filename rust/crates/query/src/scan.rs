@@ -7695,7 +7695,7 @@ mod tests {
             let partition = cursor.front_partition_mut().unwrap();
             partition.initialize(None).await.unwrap();
             assert_eq!(partition.pages.entries.len(), 1);
-            partition.load(0, None).await.unwrap();
+            partition.load(0, None, None).await.unwrap();
             let limit = root.limit_bytes();
             let pressure = root.reserve(limit - root.used_bytes() - charged - requested + 1).unwrap();
             let retained = root.used_bytes() + charged;

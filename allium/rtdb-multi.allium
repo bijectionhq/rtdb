@@ -178,6 +178,13 @@ contract HostedMulti {
         -- A failed open or a closed residence releases its charge.
         -- A move holds a destination replay slot and any configured resource charge against its exact directory intent and incarnation before the source releases.
         -- Expiry or cancellation releases an unconsumed reservation.
+        -- A directory-managed route also fences writer placement at its capacity revision.
+        -- A planned change funds the next pair across the normal and failure scenarios while the previous pair remains funded.
+        -- The directory releases the previous route after confirmation of the destination's exact placement epoch.
+        -- An intentional drain takes effect after the directory no longer assigns any primary, backup or held residence to the worker.
+        -- A limited residence charges memory to a child of the worker budget.
+        -- Measured query CPU can refuse further execution in the current window.
+        -- A limited writer checks its signed retained journal charge against its replay allocation before opening and admits later appends within that limit.
 
     @invariant WriterClockAgreesWithKeepers
         -- A hosted application writer leads only while a majority of the stream's governing keepers attest its clock.

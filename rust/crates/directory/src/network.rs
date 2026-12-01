@@ -46,6 +46,10 @@ impl Default for ServeOptions {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
+    CapacityState,
+    ChangeCapacity { change: crate::CapacityChange },
+    CapacityAdmission { deployment: String, incarnation: u64, member: MemberId },
+    ClaimWithCapacity { record: DeploymentRecord, expected: Version, revision: u64 },
     ReceiverClock { domain: uuid::Uuid },
     PublishReceiverClock { domain: uuid::Uuid, publisher: uuid::Uuid, observation: rtdb_types::Timestamp },
     CreateDeployment { record: DeploymentRecord },
@@ -74,13 +78,16 @@ enum Op {
 impl Op {
     /// A read may be resent after a lost connection; a write may already have applied.
     fn is_read(&self) -> bool {
-        matches!(self, Self::ReceiverClock { .. } | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::FleetCreationClosed { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members)
+        matches!(self, Self::CapacityState | Self::CapacityAdmission { .. } | Self::ReceiverClock { .. } | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::FleetCreationClosed { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members)
     }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Reply {
+    CapacityState(crate::PlacementCapacityState),
+    CapacityChanged(bool),
+    CapacityAdmission(Option<crate::PlacementAdmission>),
     ReceiverClock(Option<crate::ReceiverClockSample>),
     ReceiverClockPublished,
     Deployment(DeploymentRecord),
@@ -131,6 +138,14 @@ struct Response { id: u64, result: std::result::Result<Reply, Anomaly> }
 
 async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
     Ok(match op {
+        Op::CapacityState => Reply::CapacityState(directory.capacity_state().await?),
+        Op::ChangeCapacity { change } => Reply::CapacityChanged(directory.change_capacity(change).await?),
+        Op::CapacityAdmission { deployment, incarnation, member } => {
+            Reply::CapacityAdmission(directory.capacity_admission(&deployment, incarnation, &member).await?)
+        }
+        Op::ClaimWithCapacity { record, expected, revision } => {
+            Reply::DeploymentReplace(directory.claim_with_capacity(record, expected, revision).await)
+        }
         Op::ReceiverClock { domain } => Reply::ReceiverClock(directory.receiver_clock(domain).await?),
         Op::PublishReceiverClock { domain, publisher, observation } => {
             directory.publish_receiver_clock(domain, publisher, observation).await?;
@@ -570,6 +585,25 @@ fn protocol(reply: Reply) -> Anomaly {
 
 #[async_trait]
 impl Directory for RemoteDirectory {
+    async fn capacity_state(&self) -> Result<crate::PlacementCapacityState> {
+        match self.call(Op::CapacityState).await? { Reply::CapacityState(state) => Ok(state), other => Err(protocol(other)) }
+    }
+
+    async fn change_capacity(&self, change: crate::CapacityChange) -> Result<bool> {
+        match self.call(Op::ChangeCapacity { change }).await? { Reply::CapacityChanged(changed) => Ok(changed), other => Err(protocol(other)) }
+    }
+
+    async fn capacity_admission(&self, deployment: &str, incarnation: u64, member: &MemberId) -> Result<Option<crate::PlacementAdmission>> {
+        match self.call(Op::CapacityAdmission { deployment: deployment.into(), incarnation, member: member.clone() }).await? {
+            Reply::CapacityAdmission(admission) => Ok(admission),
+            other => Err(protocol(other)),
+        }
+    }
+
+    async fn claim_with_capacity(&self, record: DeploymentRecord, expected: Version, revision: u64) -> ReplaceOutcome<DeploymentRecord> {
+        self.write_deployment(Op::ClaimWithCapacity { record, expected, revision }).await
+    }
+
     async fn receiver_clock(&self, domain: uuid::Uuid) -> Result<Option<crate::ReceiverClockSample>> {
         match self.call(Op::ReceiverClock { domain }).await? {
             Reply::ReceiverClock(sample) => Ok(sample),

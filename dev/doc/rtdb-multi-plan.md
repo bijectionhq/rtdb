@@ -1092,6 +1092,25 @@ The guard assumes every worker in the pool uses the same plan and its control en
 Changing the inventory or its assignments requires a coordinated plan update.
 After restoring a primary, move affected placements back to that primary before treating the cell as ready for a subsequent zone loss.
 
+**Directory-managed local placement**
+
+Start a controller with `--protected-placement FILE` before opening writers.
+Its private JSON file gives the default demand for new installations as `memory_bytes`, `cpu_millis_per_second`, and `replay_bytes`.
+Start each shared worker with `--placement-capacity FILE` using the same fields for the worker's total envelope.
+The local directory stores the enrollments, placement revisions, and pending move with its normal durable state.
+Each enrollment belongs to one worker process.
+Claims have to match the current placement revision and the directory's writer eligibility checks.
+For a planned move, the controller stages a compatible pair, reserves destination capacity through the move ticket, and verifies the returned placement epoch before releasing the old route.
+The `drain` command queues an intent and the member reaches `Draining` after its assignments and holdings have moved.
+A zone loss uses the funded routes while the controller waits for compatible workers to return to the missing zone.
+
+Memory admission uses a per-residence limit nested under the worker's execution budget.
+Query CPU is measured at execution-poll boundaries and excess work is refused until the next one-second window.
+The writer checks the signed retained-journal charge against the replay allocation before opening and uses that allocation in its subsequent journal admission.
+The controller reads measured usage for a candidate at its holding epoch and preserves its configured allocation floor.
+The backed durable directory mode is the local directory server.
+The controller currently serializes staged moves and reads a directory inventory for its planning passes.
+
 **Tests.**
 Simulation: scale-out moves only the keys that prefer the new member; scale-in retires members only when empty; a poisonous deployment is quarantined after `quarantine_crashes`; the balancer converges without oscillating.
 

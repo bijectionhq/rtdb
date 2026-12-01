@@ -1173,6 +1173,17 @@ fn guarded_cell_requires_placement_plan_path() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
 async fn guarded_cell_keeps_acknowledged_writes_through_loss_of_a_zone() {
+    guarded_cell_zone_loss(false).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn dynamic_protected_placement_scales_drains_and_recovers_active_writers() {
+    guarded_cell_zone_loss(true).await;
+}
+
+#[cfg(unix)]
+async fn guarded_cell_zone_loss(dynamic: bool) {
     use std::{collections::BTreeMap, os::unix::fs::PermissionsExt, time::Instant};
 
     let root = tempfile::tempdir().unwrap();
@@ -1213,9 +1224,9 @@ async fn guarded_cell_keeps_acknowledged_writes_through_loss_of_a_zone() {
     let app_config = format!("journal: {:?}\nauthn: !SingleRootUser\n  password: cell-test\n", application_binding);
     let node_config = root.path().join("node.yaml");
     std::fs::write(&node_config, format!("{app_config}server:\n  port: 0\n")).unwrap();
-    let sockets: Vec<_> = (0..4).map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+    let sockets: Vec<_> = (0..5).map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap()).collect();
     let addresses: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap().to_string()).collect();
-    let zones = ["fixture-a", "fixture-a", "fixture-b", "fixture-c"];
+    let zones = ["fixture-a", "fixture-a", "fixture-b", "fixture-c", "fixture-b"];
     let backups = [2, 3, 0, 1];
     let installations: Vec<_> = (0..8).map(|index| (format!("shop-{index}"), Uuid::new_v4(), index / 2)).collect();
     let workers: BTreeMap<_, _> = addresses.iter().zip(zones).map(|(address, zone)| (address, json!({
@@ -1229,13 +1240,31 @@ async fn guarded_cell_keeps_acknowledged_writes_through_loss_of_a_zone() {
     let plan = root.path().join("placement.json");
     std::fs::write(&plan, json!({ "workers": workers, "installations": assignments }).to_string()).unwrap();
     std::fs::set_permissions(&plan, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let budgets = root.path().join("worker-budget.json");
+    let demand = root.path().join("default-demand.json");
+    for (path, data) in [
+        (&budgets, json!({ "memory_bytes": 6 * (32 << 20), "cpu_millis_per_second": 600, "replay_bytes": 6 * (8 << 20) })),
+        (&demand, json!({ "memory_bytes": 32 << 20, "cpu_millis_per_second": 100, "replay_bytes": 8 << 20 })),
+    ] {
+        std::fs::write(path, data.to_string()).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let start_controller = || {
+        let mut controller = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"));
+        controller.kill_on_drop(true).stdout(Stdio::null()).arg("controller")
+            .arg("--directory").arg(&environment.directory).arg("--cell-secret").arg(&environment.cell_secret);
+        if dynamic { controller.arg("--protected-placement").arg(&demand); }
+        controller.spawn().unwrap()
+    };
+    let mut controller = dynamic.then(start_controller);
     drop(sockets);
     let spawn_worker = |index: usize| {
-        environment.process("node", &node_config)
-            .arg("--cache").arg(root.path().join(format!("cache-{index}")))
-            .args(["--control", &addresses[index], "--zone", zones[index]])
-            .arg("--placement-capacity-plan").arg(&plan)
-            .spawn().unwrap()
+        let mut command = environment.process("node", &node_config);
+        command.arg("--cache").arg(root.path().join(format!("cache-{index}")))
+            .args(["--control", &addresses[index], "--zone", zones[index]]);
+        if dynamic { command.arg("--placement-capacity").arg(&budgets); }
+        else { command.arg("--placement-capacity-plan").arg(&plan); }
+        command.spawn().unwrap()
     };
     let mut nodes: Vec<_> = (0..4).map(spawn_worker).collect();
     let members = tokio::time::timeout(Duration::from_secs(20), async {
@@ -1272,6 +1301,13 @@ async fn guarded_cell_keeps_acknowledged_writes_through_loss_of_a_zone() {
         assert_eq!(response["outcome"], "admitted", "{response}");
     }
 
+    if dynamic {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while directory.capacity_state().await.unwrap().routes.len() != 8 {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.expect("the controller did not assign initial protected routes");
+    }
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let flight_address = listener.local_addr().unwrap();
     let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), gateway::GatewayOptions::new(capabilities), stop.clone()));
@@ -1281,8 +1317,13 @@ async fn guarded_cell_keeps_acknowledged_writes_through_loss_of_a_zone() {
         let (mut flight, bearer) = flight_session_for(flight_address, name, *installation).await;
         let checkpointed = request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(1, "checkpoint")).await.unwrap();
         let held = directory.deployment_by_name(name).await.unwrap().unwrap();
-        assert_eq!(held.holder.as_ref().unwrap(), &members[&addresses[*primary]]);
-        if *primary < 2 {
+        if dynamic {
+            let state = directory.capacity_state().await.unwrap();
+            assert_eq!(held.holder.as_ref(), Some(&state.routes[&held.id].primary));
+        } else {
+            assert_eq!(held.holder.as_ref().unwrap(), &members[&addresses[*primary]]);
+        }
+        if !dynamic && *primary < 2 {
             let response = control::call(&addresses[*primary], &Request::MaintainApplication {
                 name: name.clone(), parked: None,
             }, Duration::from_secs(20), &control_key).await.unwrap();
@@ -1290,27 +1331,32 @@ async fn guarded_cell_keeps_acknowledged_writes_through_loss_of_a_zone() {
         }
         let suffix = request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(2, "tail")).await.unwrap();
         before.insert(name.clone(), held);
-        sessions.push((name.clone(), *installation, *primary, flight, bearer, vec![checkpointed, suffix]));
+        sessions.push((name.clone(), *installation, flight, bearer, vec![checkpointed, suffix]));
     }
 
     let name = &installations[0].0;
-    let refused = admin::move_deployment(directory.as_ref(), name, &members[&addresses[2]], &control_key).await.unwrap_err();
-    assert_eq!(refused.code, "rtdb.multi/not-claimable");
-    let still_held = directory.deployment_by_name(name).await.unwrap().unwrap();
-    assert_eq!(still_held.holder, before[name].holder);
-    assert_eq!(still_held.epoch, before[name].epoch);
-    assert!(still_held.placement_move.is_none());
-
-    let mut controller = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"));
-    let mut controller = controller.kill_on_drop(true).stdout(Stdio::null()).arg("controller")
-        .arg("--directory").arg(&environment.directory)
-        .arg("--cell-secret").arg(&environment.cell_secret).spawn().unwrap();
-    let (fault, _) = tokio::sync::watch::channel(None::<Instant>);
+    if !dynamic {
+        let refused = admin::move_deployment(directory.as_ref(), name, &members[&addresses[2]], &control_key).await.unwrap_err();
+        assert_eq!(refused.code, "rtdb.multi/not-claimable");
+        let still_held = directory.deployment_by_name(name).await.unwrap().unwrap();
+        assert_eq!(still_held.holder, before[name].holder);
+        assert_eq!(still_held.epoch, before[name].epoch);
+        assert!(still_held.placement_move.is_none());
+    }
+    let mut controller = controller.take().unwrap_or_else(start_controller);
+    type FailedRoutes = Arc<BTreeMap<String, rtdb_directory::MemberId>>;
+    let (fault, _) = tokio::sync::watch::channel(None::<(Instant, FailedRoutes)>);
     let (ready, mut ready_rx) = tokio::sync::mpsc::channel(8);
+    let writes_complete = Arc::new(tokio::sync::Barrier::new(sessions.len()));
+    let receipt_reads = Arc::new(tokio::sync::Semaphore::new(2));
     let mut writers = tokio::task::JoinSet::new();
-    for (name, installation, primary, mut flight, bearer, mut receipts) in sessions {
+    for (name, installation, mut flight, bearer, mut receipts) in sessions {
         let fault = fault.subscribe();
         let ready = ready.clone();
+        let directory = directory.clone();
+        let control_key = control_key.clone();
+        let writes_complete = writes_complete.clone();
+        let receipt_reads = receipt_reads.clone();
         writers.spawn(async move {
             let mut bearer = Some(bearer);
             let mut first_after_kill = None;
@@ -1319,7 +1365,7 @@ async fn guarded_cell_keeps_acknowledged_writes_through_loss_of_a_zone() {
             let mut id = 3;
             while recovered_request_latencies.len() < 12 {
                 let started = Instant::now();
-                let after_kill = *fault.borrow();
+                let after_kill = fault.borrow().as_ref().map(|(killed_at, _)| *killed_at);
                 let transaction = item_transaction(id, "active");
                 let receipt = loop {
                     let result = async {
@@ -1333,13 +1379,28 @@ async fn guarded_cell_keeps_acknowledged_writes_through_loss_of_a_zone() {
                         Err(error) => {
                             bearer = None;
                             retries += 1;
-                            assert!(started.elapsed() < Duration::from_secs(25), "writer {name} did not recover: {error}");
+                            if started.elapsed() >= Duration::from_secs(25) {
+                                let record = directory.deployment_by_name(&name).await.unwrap().unwrap();
+                                let state = directory.capacity_state().await.unwrap();
+                                let failed_route = fault.borrow().as_ref().and_then(|(_, routes)| routes.get(&name)).cloned();
+                                let candidate = failed_route.or_else(|| state.routes.get(&record.id).map(|pair| pair.primary.clone()));
+                                if let Some(candidate) = candidate
+                                    && let Some(worker) = directory.member(&candidate).await.unwrap()
+                                    && let Some(address) = worker.control_address
+                                {
+                                    let response = control::call(&address, &Request::Activate { name: name.clone() }, Duration::from_secs(3), &control_key).await;
+                                    eprintln!("writer {name} candidate {candidate} in {:?}, holder {:?}, epoch {}: {response:?}", worker.state, record.holder, record.epoch);
+                                }
+                                panic!("writer {name} did not recover: {error}");
+                            }
                             tokio::time::sleep(Duration::from_millis(25)).await;
                         }
                     }
                 };
                 if let Some(killed_at) = after_kill {
                     first_after_kill.get_or_insert(killed_at.elapsed().as_millis());
+                }
+                if after_kill.is_some() || dynamic && fault.borrow().is_some() {
                     recovered_request_latencies.push(started.elapsed().as_millis());
                 }
                 receipts.push(receipt);
@@ -1347,76 +1408,222 @@ async fn guarded_cell_keeps_acknowledged_writes_through_loss_of_a_zone() {
                 id += 1;
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
-            if primary < 2 {
-                let bearer = bearer.as_ref().unwrap();
+            let affected = fault.borrow().as_ref().unwrap().1.contains_key(&name);
+            writes_complete.wait().await;
+            let mut receipt_retries = 0;
+            if dynamic || affected {
+                let _reader = receipt_reads.acquire().await.unwrap();
                 for original in &receipts {
-                    let recovered = request_receipt(&mut flight, bearer, "rtdb.v1.TxStatus", v1::TxStatusRequest {
-                        key: original.key.clone(),
-                    }).await.unwrap();
+                    let started = Instant::now();
+                    let recovery = v1::TxStatusRequest { key: original.key.clone() };
+                    let recovered = loop {
+                        let result = async {
+                            if bearer.is_none() {
+                                bearer = Some(open_flight_session(&mut flight, &name, installation).await?);
+                            }
+                            request_receipt(&mut flight, bearer.as_ref().unwrap(), "rtdb.v1.TxStatus", recovery.clone()).await
+                        }.await;
+                        match result {
+                            Ok(recovered) => break recovered,
+                            Err(error) if matches!(error.code(), tonic::Code::Unavailable | tonic::Code::Cancelled | tonic::Code::DeadlineExceeded)
+                                && started.elapsed() < Duration::from_secs(30) =>
+                            {
+                                bearer = None;
+                                receipt_retries += 1;
+                                tokio::time::sleep(Duration::from_millis(25)).await;
+                            }
+                            Err(error) => panic!("could not read an acknowledged receipt for {name}: {error}"),
+                        }
+                    };
                     assert_eq!((&recovered.key, &recovered.basis, recovered.system_time_micros, &recovered.outcome),
                                (&original.key, &original.basis, original.system_time_micros, &original.outcome));
                 }
             }
-            (name, primary, first_after_kill.unwrap(), recovered_request_latencies, retries, receipts.len())
+            (name, first_after_kill.unwrap(), recovered_request_latencies, retries, receipts.len(), receipt_retries)
         });
     }
     tokio::time::timeout(Duration::from_secs(25), async {
         for _ in 0..8 { ready_rx.recv().await.unwrap(); }
     }).await.unwrap();
+    let mut lost = vec![0, 1];
+    let mut drained = None;
+    let mut scale_out_ms = None;
+    let mut drain_ms = None;
+    let mut checkpoints_under_load = 0;
+    let active_since = Instant::now();
+    let checkpoint_writer = || async {
+        let checkpoint = directory.deployment_by_name(name).await.unwrap().unwrap();
+        let worker = directory.member(checkpoint.holder.as_ref().unwrap()).await.unwrap().unwrap();
+        let response = control::call(worker.control_address.as_ref().unwrap(), &Request::MaintainApplication {
+            name: name.clone(), parked: None,
+        }, Duration::from_secs(20), &control_key).await.unwrap();
+        assert!(matches!(response, Response::ApplicationMaintained { manifest: Some(_) }), "{response:?}");
+    };
+    let failed_routes = if dynamic {
+        checkpoint_writer().await;
+        checkpoints_under_load += 1;
+
+        let scale_out_started = Instant::now();
+        nodes.push(spawn_worker(4));
+        let added = tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                let state = directory.capacity_state().await.unwrap();
+                if let Some(worker) = directory.members().await.unwrap().into_iter()
+                    .find(|member| member.control_address.as_ref() == Some(&addresses[4]))
+                    && state.pending.is_none() && state.routes.values().any(|pair| pair.primary == worker.id)
+                    && !directory.deployments_held_by(&worker.id).await.unwrap().is_empty()
+                {
+                    break worker.id;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.expect("the new worker did not acquire an active protected primary");
+        assert!(!directory.deployments_held_by(&added).await.unwrap().is_empty());
+        scale_out_ms = Some(scale_out_started.elapsed().as_millis());
+
+        let state = directory.capacity_state().await.unwrap();
+        let victim_index = (0..2).find(|index| state.routes.values().any(|pair| pair.primary == members[&addresses[*index]]))
+            .expect("one worker in the scale-in zone has a protected primary");
+        let victim = &members[&addresses[victim_index]];
+        let drain_started = Instant::now();
+        admin::drain(directory.as_ref(), victim).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(35), async {
+            loop {
+                if directory.member(victim).await.unwrap().unwrap().state == MemberState::Draining {
+                    let state = directory.capacity_state().await.unwrap();
+                    assert!(!state.uses(victim));
+                    assert!(directory.deployments_held_by(victim).await.unwrap().is_empty());
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.expect("the protected drain did not finish");
+        drain_ms = Some(drain_started.elapsed().as_millis());
+        nodes[victim_index].kill().await.unwrap();
+        drained = Some(victim_index);
+
+        let state = tokio::time::timeout(Duration::from_secs(15), async {
+            let mut last_revision = None;
+            let mut last_change = Instant::now();
+            loop {
+                let state = directory.capacity_state().await.unwrap();
+                if last_revision != Some(state.revision) || state.pending.is_some() {
+                    last_revision = Some(state.revision);
+                    last_change = Instant::now();
+                }
+                if last_change.elapsed() >= Duration::from_secs(2) { break state; }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.unwrap();
+        let soak = std::env::var("RTDB_PROTECTED_PLACEMENT_SOAK_SECS").ok().map_or(0, |seconds| seconds.parse().unwrap());
+        let until = Instant::now() + Duration::from_secs(soak);
+        while let Some(remaining) = until.checked_duration_since(Instant::now()) {
+            tokio::time::sleep(remaining.min(Duration::from_secs(10))).await;
+            checkpoint_writer().await;
+            checkpoints_under_load += 1;
+        }
+        let records = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let current = directory.capacity_state().await.unwrap();
+                assert_eq!(current.revision, state.revision);
+                let records = directory.deployments().await.unwrap();
+                if records.iter().all(|record| {
+                    record.holder.as_ref() == Some(&current.routes[&record.id].primary)
+                }) {
+                    break records;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.expect("at least one writer became unavailable before the deliberate zone kill");
+        lost = vec![2, 4];
+        let failed_members = [&members[&addresses[2]], &added];
+        before.clear();
+        let mut failures = BTreeMap::new();
+        for record in records {
+            let name = &record.name;
+            let pair = &state.routes[&record.id];
+            if failed_members.contains(&&pair.primary) {
+                failures.insert(name.clone(), pair.backup.clone());
+            }
+            before.insert(name.clone(), record);
+        }
+        assert!(!failures.is_empty() && failures.len() < installations.len());
+        failures
+    } else {
+        installations.iter().filter(|(_, _, primary)| *primary < 2)
+            .map(|(name, _, primary)| (name.clone(), members[&addresses[backups[*primary]]].clone())).collect()
+    };
+    let failed_routes = Arc::new(failed_routes);
     let killed_at = Instant::now();
-    for node in &mut nodes[..2] { node.start_kill().unwrap(); }
-    for node in &mut nodes[..2] { assert!(!node.wait().await.unwrap().success()); }
-    fault.send(Some(killed_at)).unwrap();
+    let pre_fault_active_ms = killed_at.duration_since(active_since).as_millis();
+    for &index in &lost { nodes[index].start_kill().unwrap(); }
+    for &index in &lost { assert!(!nodes[index].wait().await.unwrap().success()); }
+    fault.send(Some((killed_at, failed_routes.clone()))).unwrap();
 
     let mut report = BTreeMap::new();
     let mut recovered_latencies = Vec::new();
     let mut surviving_latencies = Vec::new();
     let mut receipt_checks = 0;
-    while let Some(outcome) = tokio::time::timeout(Duration::from_secs(40), writers.join_next()).await.unwrap() {
-        let (name, primary, first, latencies, retries, receipts) = outcome.unwrap();
+    let mut unaffected_epoch_changes = 0;
+    while let Some(outcome) = tokio::time::timeout(Duration::from_secs(120), writers.join_next()).await.unwrap() {
+        let (name, first, latencies, retries, receipts, receipt_retries) = outcome.unwrap();
         let record = directory.deployment_by_name(&name).await.unwrap().unwrap();
-        if primary < 2 {
-            assert_eq!(record.holder.as_ref(), Some(&members[&addresses[backups[primary]]]));
+        if let Some(backup) = failed_routes.get(&name) {
+            assert_eq!(record.holder.as_ref(), Some(backup));
             assert!(record.epoch > before[&name].epoch);
-            receipt_checks += receipts;
             recovered_latencies.extend(&latencies);
         } else {
-            assert_eq!(record.holder, before[&name].holder);
-            assert_eq!(record.epoch, before[&name].epoch);
+            assert_eq!(record.holder, before[&name].holder, "{name}");
+            assert!(record.epoch >= before[&name].epoch, "{name}");
+            if dynamic {
+                unaffected_epoch_changes += usize::from(record.epoch != before[&name].epoch);
+            } else {
+                assert_eq!(record.epoch, before[&name].epoch, "{name}");
+            }
             surviving_latencies.extend(&latencies);
         }
-        report.insert(name, json!({ "first_ack_ms_since_zone_kill": first, "retries": retries, "receipts": receipts }));
+        if dynamic || failed_routes.contains_key(&name) { receipt_checks += receipts; }
+        report.insert(name, json!({ "first_ack_ms_since_zone_kill": first, "retries": retries, "receipts": receipts, "receipt_read_retries": receipt_retries }));
     }
     let p99 = |mut samples: Vec<u128>| {
         samples.sort_unstable();
         samples[(samples.len() * 99).div_ceil(100) - 1]
     };
 
-    nodes[0] = spawn_worker(0);
-    let restarted = tokio::time::timeout(Duration::from_secs(15), async {
-        loop {
-            if let Some(member) = directory.members().await.unwrap().into_iter().find(|member| {
-                member.control_address.as_ref() == Some(&addresses[0]) && member.id != members[&addresses[0]]
-                    && member.may_receive_placements(rtdb_directory::now_ms())
-            }) {
-                break member.id;
+    if !dynamic {
+        nodes[0] = spawn_worker(0);
+        let restarted = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                if let Some(member) = directory.members().await.unwrap().into_iter().find(|member| {
+                    member.control_address.as_ref() == Some(&addresses[0]) && member.id != members[&addresses[0]]
+                        && member.may_receive_placements(rtdb_directory::now_ms())
+                }) {
+                    break member.id;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
             }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-    }).await.unwrap();
-    admin::move_deployment(directory.as_ref(), name, &restarted, &control_key).await.unwrap();
-    let record = directory.deployment_by_name(name).await.unwrap().unwrap();
-    assert_eq!(record.holder.as_ref(), Some(&restarted));
-    let (mut flight, bearer) = flight_session_for(flight_address, name, installations[0].1).await;
-    request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(99_999, "failback")).await.unwrap();
+        }).await.unwrap();
+        admin::move_deployment(directory.as_ref(), name, &restarted, &control_key).await.unwrap();
+        let record = directory.deployment_by_name(name).await.unwrap().unwrap();
+        assert_eq!(record.holder.as_ref(), Some(&restarted));
+        let (mut flight, bearer) = flight_session_for(flight_address, name, installations[0].1).await;
+        request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(99_999, "failback")).await.unwrap();
+    }
     eprintln!("zone-loss evidence {}", json!({
-        "active_writers": 8, "lost_workers": 2, "loss_zone": zones[0],
+        "active_writers": 8, "affected_writers": failed_routes.len(), "lost_workers": lost.len(), "loss_zone": zones[lost[0]],
         "receipts_verified": receipt_checks, "recovered_writers_p99_ms": p99(recovered_latencies),
         "surviving_writers_p99_ms": p99(surviving_latencies), "writers": report,
-        "failure_mode": "SIGKILL", "move_refused_with_live_primary": true, "failback_verified": true,
+        "failure_mode": "SIGKILL", "move_refused_with_live_primary": !dynamic, "failback_verified": !dynamic,
+        "dynamic_scale_out": dynamic, "dynamic_drain": drained.is_some(),
+        "checkpoints_under_load": checkpoints_under_load, "pre_fault_active_ms": pre_fault_active_ms,
+        "unaffected_epoch_changes": unaffected_epoch_changes, "scale_out_ms": scale_out_ms, "drain_ms": drain_ms,
     }));
 
-    for index in [0, 2, 3] { nodes[index].kill().await.unwrap(); }
+    for (index, node) in nodes.iter_mut().enumerate() {
+        if (!dynamic && index == 0) || (!lost.contains(&index) && drained != Some(index)) {
+            node.kill().await.unwrap();
+        }
+    }
     installer.kill().await.unwrap();
     stop.cancel();
     controller.kill().await.unwrap();
