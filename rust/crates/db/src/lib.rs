@@ -15,6 +15,8 @@ pub use multi::{JOURNAL_CHECKPOINT_RECORDS, KeeperClock, KeeperTime, ReleasedHol
 pub use rtdb_stream_journal::JournalId;
 pub use multi::StoreReadTurn;
 pub use multi::{SqlCheckpoint, SqlRunSource, SqlRunView};
+#[cfg(feature = "dst")]
+pub use multi::CheckpointTrimGate;
 pub use placement::{Assigned, Rendezvous, WriterAssignment, discover_nodes, preferred};
 pub use replay::{AppliedEffects, ChangeHistory, CheckpointSource};
 

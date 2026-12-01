@@ -163,6 +163,51 @@ impl CheckpointBuilder {
     }
 }
 
+#[cfg(feature = "dst")]
+#[derive(Clone, Default)]
+pub struct CheckpointTrimGate {
+    armed: Arc<
+        std::sync::Mutex<
+            Option<(
+                tokio::sync::oneshot::Sender<()>,
+                tokio::sync::oneshot::Receiver<()>,
+            )>,
+        >,
+    >,
+}
+
+#[cfg(feature = "dst")]
+impl CheckpointTrimGate {
+    pub fn arm(
+        &self,
+    ) -> (
+        tokio::sync::oneshot::Receiver<()>,
+        tokio::sync::oneshot::Sender<()>,
+    ) {
+        let (reached_tx, reached_rx) = tokio::sync::oneshot::channel();
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let previous = self
+            .armed
+            .lock()
+            .expect("checkpoint trim gate lock poisoned")
+            .replace((reached_tx, release_rx));
+        assert!(previous.is_none(), "checkpoint trim gate is already armed");
+        (reached_rx, release_tx)
+    }
+
+    pub(super) async fn pause_if_armed(&self) {
+        let armed = self
+            .armed
+            .lock()
+            .expect("checkpoint trim gate lock poisoned")
+            .take();
+        if let Some((reached, release)) = armed {
+            let _ = reached.send(());
+            let _ = release.await;
+        }
+    }
+}
+
 impl MultiDatabase {
     /// Charges the manifest summaries reachability keeps to `memory`. Without
     /// a budget, reachability reads every manifest from the store.
@@ -232,6 +277,12 @@ impl MultiDatabase {
     #[cfg(feature = "dst")]
     pub fn with_checkpoint_effects(mut self, io: rtdb_stream_journal::testing::dst::Io) -> Self {
         self.checkpoint_effects = Some(io);
+        self
+    }
+
+    #[cfg(feature = "dst")]
+    pub fn with_checkpoint_trim_gate(mut self, gate: CheckpointTrimGate) -> Self {
+        self.checkpoint_trim_gate = Some(gate);
         self
     }
 

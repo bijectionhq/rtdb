@@ -201,6 +201,9 @@ struct Writer {
 }
 
 /// One serialized database residence. The owner drives ticks and serving calls.
+#[cfg(feature = "dst")]
+pub use deferred::CheckpointTrimGate;
+
 pub struct MultiDatabase {
     options: MultiOptions,
     stream: Stream,
@@ -214,6 +217,8 @@ pub struct MultiDatabase {
     sql_checkpoint_memory: Option<Arc<MemoryBudget>>,
     #[cfg(feature = "dst")]
     checkpoint_effects: Option<rtdb_stream_journal::testing::dst::Io>,
+    #[cfg(feature = "dst")]
+    checkpoint_trim_gate: Option<CheckpointTrimGate>,
     cold_sql: Option<cold_sql::ColdWriter>,
     committed: Option<Committed>,
     applied: tokio::sync::watch::Sender<u64>,
@@ -272,6 +277,8 @@ impl MultiDatabase {
             sql_checkpoint_memory: None,
             #[cfg(feature = "dst")]
             checkpoint_effects: None,
+            #[cfg(feature = "dst")]
+            checkpoint_trim_gate: None,
             cold_sql: None,
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
@@ -1511,6 +1518,10 @@ impl MultiDatabase {
         let trace_payload = checkpoint.trace_payload;
         #[cfg(feature = "dst")]
         self.checkpoint_boundary("checkpoint.trim").await?;
+        #[cfg(feature = "dst")]
+        if let Some(gate) = &self.checkpoint_trim_gate {
+            gate.pause_if_armed().await;
+        }
         self.stream
             .trim(lease.epoch, checkpoint)
             .await

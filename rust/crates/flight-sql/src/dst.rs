@@ -21,7 +21,7 @@ use bytes::Bytes;
 use hyper_util::rt::TokioIo;
 use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_crypt::LocalKms;
-use rtdb_db::{Assigned, MultiDatabase, MultiOptions, Role};
+use rtdb_db::{Assigned, CheckpointTrimGate, MultiDatabase, MultiOptions, Role};
 use rtdb_format::journal::ObjectId;
 use rtdb_journal_logkeeper::{
     Epoch, Journal, JournalError, Lsn, StreamId, StreamJournal,
@@ -153,6 +153,7 @@ impl Fixture {
             drift_micros: DRIFT_MICROS,
         };
         let clock = self.clock.clone();
+        let trim_gate = CheckpointTrimGate::default();
         let multi = MultiDatabase::new(
             options,
             journal.clone(),
@@ -161,7 +162,8 @@ impl Fixture {
             Arc::new(move || clock.now()),
         )?
         .with_history_journal(journal)
-        .with_checkpoint_effects(self.io.clone());
+        .with_checkpoint_effects(self.io.clone())
+        .with_checkpoint_trim_gate(trim_gate.clone());
         if create {
             multi.create().await?;
         }
@@ -180,6 +182,7 @@ impl Fixture {
             principal,
             epoch.0,
             multi,
+            trim_gate,
             self.clock.clone(),
             assignment,
             self.io.clone(),
@@ -286,6 +289,38 @@ impl Fixture {
             ))
             .await?;
         Ok(stale.multi.checkpoint_journal(1).await?.is_some())
+    }
+
+    /// Starts a checkpoint on the current holder and pauses it right before its
+    /// quorum `trim` RPC (after capture, manifest upload, and `append_checkpoint`).
+    pub async fn pause_checkpoint_before_trim(&self) -> Result<HeldTrim> {
+        let residence = self
+            .residence
+            .as_ref()
+            .context("RTDB residence is closed")?;
+        let (reached, release) = residence.trim_gate.arm();
+        let multi = residence.multi.clone();
+        let io = self.io.clone();
+        let mut task = tokio::spawn(async move {
+            io.complete(Effect::new(Owner::Rtdb, "multi", "checkpoint.request"))
+                .await?;
+            Ok(multi.checkpoint_journal(1).await?.is_some())
+        });
+        tokio::select! {
+            biased;
+            result = &mut task => {
+                let outcome = result.context("checkpoint task panicked")??;
+                anyhow::bail!("checkpoint finished before reaching trim gate: {outcome}");
+            }
+            ready = reached => {
+                ready.context("checkpoint trim gate closed before pausing")?;
+            }
+        }
+        Ok(HeldTrim {
+            io: self.io.clone(),
+            release: Some(release),
+            task: Some(task),
+        })
     }
 
     fn keeper(&self, slot: usize) -> Result<KeeperId> {
@@ -454,11 +489,50 @@ impl Fixture {
     }
 }
 
+pub struct HeldTrim {
+    io: Io,
+    release: Option<tokio::sync::oneshot::Sender<()>>,
+    task: Option<JoinHandle<Result<bool>>>,
+}
+
+impl HeldTrim {
+    /// Resumes the suspended `trim` RPC and returns the checkpoint outcome.
+    pub async fn release(mut self) -> Result<bool> {
+        self.io
+            .complete(Effect::new(
+                Owner::Rtdb,
+                "multi/stale",
+                "checkpoint.stale_trim_release",
+            ))
+            .await?;
+        if let Some(release) = self.release.take() {
+            let _ = release.send(());
+        }
+        self.task
+            .take()
+            .context("suspended checkpoint task missing")?
+            .await
+            .context("suspended checkpoint task panicked")?
+    }
+}
+
+impl Drop for HeldTrim {
+    fn drop(&mut self) {
+        if let Some(release) = self.release.take() {
+            let _ = release.send(());
+        }
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+}
+
 struct Residence {
     placement: u64,
     principal: usize,
     epoch: u64,
     multi: Arc<MultiServing>,
+    trim_gate: CheckpointTrimGate,
     node: Node,
     node_task: JoinHandle<rtdb_types::Result<()>>,
     flight: ServerHandle,
@@ -474,6 +548,7 @@ impl Residence {
         principal: usize,
         epoch: u64,
         multi: Arc<MultiServing>,
+        trim_gate: CheckpointTrimGate,
         clock: Arc<VirtualClock>,
         assignment: Assigned,
         io: Io,
@@ -551,6 +626,7 @@ impl Residence {
             principal,
             epoch,
             multi,
+            trim_gate,
             node,
             flight,
             incoming,
@@ -1132,5 +1208,163 @@ mod tests {
                 assert_eq!(replayed_prefix, prefix);
             }
         }
+    }
+
+    fn run_in_flight_stale_trim(
+        seed: u64,
+        replay: Option<Vec<rtdb_journal_logkeeper::testing::dst::Decision>>,
+    ) -> (
+        Vec<rtdb_journal_logkeeper::testing::dst::Decision>,
+        JournalWitness,
+        JournalWitness,
+        (u64, Option<u64>, u64),
+    ) {
+        std::thread::Builder::new()
+            .name("flight-dst-in-flight-stale-trim".to_owned())
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let quiescence = Quiescence::default();
+                let mut runtime = tokio::runtime::Builder::new_current_thread();
+                quiescence.install(&mut runtime);
+                runtime
+                    .enable_time()
+                    .start_paused(true)
+                    .build()
+                    .unwrap()
+                    .block_on(async {
+                        let (mut scheduler, io) = Scheduler::new(seed, quiescence);
+                        let result = scheduler
+                            .drive(
+                                async move {
+                                    let mut fixture = Fixture::start(seed, io).await?;
+                                    let incarnation = fixture.incarnation();
+                                    let (mut holder, holder_bearer) = connect_store(&fixture).await?;
+                                    store_append(
+                                        &mut holder,
+                                        &holder_bearer,
+                                        incarnation,
+                                        11,
+                                        b"dst/marker",
+                                        b"base",
+                                    )
+                                    .await?;
+                                    fixture.checkpoint().await?;
+
+                                    let before_cut = store_append(
+                                        &mut holder,
+                                        &holder_bearer,
+                                        incarnation,
+                                        12,
+                                        b"dst/before-cut",
+                                        b"suffix-1",
+                                    )
+                                    .await?;
+                                    let before_witness = fixture.witness(before_cut).await?;
+                                    let (floor_before, _, head_before) = fixture.retained_prefix().await?;
+
+                                    let held_trim = fixture.pause_checkpoint_before_trim().await?;
+                                    let (floor_paused, _, head_paused) = fixture.retained_prefix().await?;
+                                    ensure!(
+                                        head_paused > head_before && floor_paused == floor_before,
+                                        "checkpoint did not pause between append_checkpoint and stream.trim"
+                                    );
+
+                                    drop(holder);
+                                    fixture.takeover_with_expired_holder().await?;
+                                    let (mut successor, successor_bearer) = connect_store(&fixture).await?;
+                                    let after_takeover = store_append(
+                                        &mut successor,
+                                        &successor_bearer,
+                                        incarnation,
+                                        13,
+                                        b"dst/after-takeover",
+                                        b"suffix-2",
+                                    )
+                                    .await?;
+                                    let after_witness = fixture.witness(after_takeover).await?;
+                                    let prefix_before_release = fixture.retained_prefix().await?;
+
+                                    let stale = held_trim.release().await;
+                                    ensure!(
+                                        stale.is_err(),
+                                        "in-flight stale trim RPC succeeded after takeover: {stale:?}"
+                                    );
+                                    let prefix_after_release = fixture.retained_prefix().await?;
+                                    ensure!(
+                                        (prefix_after_release.0, prefix_after_release.1)
+                                            == (prefix_before_release.0, prefix_before_release.1),
+                                        "in-flight stale trim RPC altered the signed checkpoint prefix"
+                                    );
+
+                                    fixture.checkpoint().await?;
+                                    let final_prefix = fixture.retained_prefix().await?;
+                                    ensure!(
+                                        final_prefix.0 > floor_before && final_prefix.2 >= after_takeover,
+                                        "successor checkpoint did not advance floor safely"
+                                    );
+                                    ensure!(
+                                        fixture.witness(before_cut).await? == before_witness
+                                            && fixture.witness(after_takeover).await? == after_witness,
+                                        "signed witnesses changed across in-flight stale trim"
+                                    );
+                                    ensure!(
+                                        store_append(
+                                            &mut successor,
+                                            &successor_bearer,
+                                            incarnation,
+                                            12,
+                                            b"dst/before-cut",
+                                            b"suffix-1",
+                                        )
+                                        .await?
+                                            == before_cut
+                                            && store_append(
+                                                &mut successor,
+                                                &successor_bearer,
+                                                incarnation,
+                                                13,
+                                                b"dst/after-takeover",
+                                                b"suffix-2",
+                                            )
+                                            .await?
+                                                == after_takeover,
+                                        "idempotent retries changed committed versions"
+                                    );
+                                    drop(successor);
+                                    fixture.shutdown().await?;
+                                    Ok::<_, anyhow::Error>((before_witness, after_witness, final_prefix))
+                                },
+                                replay.as_deref(),
+                                |_| Outcome::Complete,
+                            )
+                            .await;
+                        let (before_witness, after_witness, final_prefix) = result.unwrap().unwrap();
+                        (
+                            scheduler.trace().to_vec(),
+                            before_witness,
+                            after_witness,
+                            final_prefix,
+                        )
+                    })
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn in_flight_stale_trim_rpc_is_fenced_after_takeover_and_replays() {
+        let (tape, before, after, prefix) = run_in_flight_stale_trim(7, None);
+        let (_, replayed_before, replayed_after, replayed_prefix) =
+            run_in_flight_stale_trim(7, Some(tape));
+        assert_eq!(
+            (replayed_before.position, replayed_before.writer_epoch),
+            (before.position, before.writer_epoch)
+        );
+        assert_eq!(
+            (replayed_after.position, replayed_after.writer_epoch),
+            (after.position, after.writer_epoch)
+        );
+        assert_eq!(replayed_prefix, prefix);
     }
 }
