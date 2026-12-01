@@ -197,6 +197,10 @@ impl NodeAgent {
                 _ = ticker.tick() => {}
             }
             let now = Instant::now();
+            if self.lease.record().state != rtdb_directory::MemberState::Eligible {
+                self.close_warm_residences().await;
+                continue;
+            }
             let expired: Vec<_> = warm.replicas.lock().iter().filter(|(_, replica)| replica.expires <= now)
                 .map(|(name, _)| name.clone()).take(8).collect();
             for name in expired {

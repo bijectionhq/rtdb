@@ -2126,3 +2126,432 @@ async fn dynamodb_backed_cell_serves_warm_replica_exact_reads_and_recovers_write
     let directory = Arc::new(directory.follow_admission_slots().await.unwrap());
     run_exact_read_warm_replica_cell(directory, format!("dynamodb:{prefix}"), stop).await;
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn warm_replica_drain_and_memory_pressure_eviction_fall_back_exact_reads_cleanly() {
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt;
+    use arrow_flight::{FlightData, Ticket, decode::FlightRecordBatchStream, sql::Any};
+    use futures::TryStreamExt as _;
+    use prost::Name as _;
+
+    let root = tempfile::tempdir().unwrap();
+    let stop = CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    let directory = MemoryDirectory::new();
+    let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let directory_address = directory_listener.local_addr().unwrap();
+    let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
+
+    let mut application = Cluster::start(Options::new([PRINCIPAL]).timed()).await.unwrap();
+    let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+    let application_binding = root.path().join("application.json");
+    binding(&application, &application_binding, genesis(&application, 33)).await;
+    let control_binding = root.path().join("control.json");
+    let namespace = StreamJournal::for_cluster(&activation, PRINCIPAL).unwrap().namespace_genesis().await.unwrap();
+    binding(&activation, &control_binding, namespace).await;
+    let profile = root.path().join("activation-profile.json");
+    std::fs::write(&profile, json!({ "shards": [control_binding] }).to_string()).unwrap();
+    let (activation_authority, digest) = ActivationAuthority::profile_identity(&profile).unwrap();
+    let control_connection: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let vault = root.path().join("vault");
+    rtdb_crypt::FileKms::create_directory(&vault).unwrap();
+    let cell_secret = root.path().join("cell-secret");
+    std::fs::write(&cell_secret, [15u8; 32]).unwrap();
+    let capabilities = Arc::new(CellSecret::from_file(&cell_secret).unwrap());
+    let control_key = ControlKey(capabilities.clone());
+    let environment = Environment {
+        directory: directory_address.to_string(),
+        objects: root.path().join("objects"),
+        vault,
+        control_binding: profile,
+        cell_secret,
+        authority: activation_authority.to_string(),
+        cell: Uuid::new_v4().to_string(),
+    };
+
+    let app_config = format!("journal: {:?}\nauthn: !SingleRootUser\n  password: cell-test\n", application_binding);
+    let node_config = root.path().join("node.yaml");
+    std::fs::write(&node_config, format!("{app_config}server:\n  port: 0\n")).unwrap();
+    let sockets: Vec<_> = (0..3).map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+    let addresses: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap().to_string()).collect();
+    let zones = ["drain-a", "drain-b", "drain-c"];
+    // 24 MiB execution memory per worker (48 MiB --memory-limit): 20 MiB active capacity (5 slots) + 4 MiB warm pool (80% pressure at 19.2 MiB).
+    let budgets = root.path().join("worker-budget.json");
+    let demand = root.path().join("default-demand.json");
+    for (path, data) in [
+        (&budgets, json!({ "memory_bytes": 20 << 20, "cpu_millis_per_second": 500, "replay_bytes": 40 << 20 })),
+        (&demand, json!({ "memory_bytes": 4 << 20, "cpu_millis_per_second": 100, "replay_bytes": 8 << 20 })),
+    ] {
+        std::fs::write(path, data.to_string()).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let mut controller = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"));
+    controller.kill_on_drop(true).stdout(Stdio::null()).arg("controller")
+        .arg("--directory").arg(&environment.directory).arg("--cell-secret").arg(&environment.cell_secret)
+        .arg("--protected-placement").arg(&demand);
+    let mut controller = controller.spawn().unwrap();
+    drop(sockets);
+
+    let mut nodes: Vec<_> = (0..3).map(|index| {
+        let mut command = environment.process("node", &node_config);
+        command.arg("--cache").arg(root.path().join(format!("cache-{index}")))
+            .args(["--control", &addresses[index], "--zone", zones[index]])
+            .arg("--placement-capacity").arg(&budgets)
+            .args(["--memory-limit", &(48 << 20).to_string(), "--warm-replica-bytes", &(4 << 20).to_string(), "--min-residency", "60"]);
+        command.spawn().unwrap()
+    }).collect();
+    let members = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let members: BTreeMap<_, _> = directory.members().await.unwrap().into_iter()
+                .filter(|member| member.may_receive_placements(rtdb_directory::now_ms()))
+                .map(|member| (member.control_address.unwrap(), member.id)).collect();
+            if members.len() == 3 { break members; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    assert_eq!(members.len(), 3);
+
+    let keystore = root.path().join("tls.p12");
+    let certificate = tls_identity(&keystore);
+    let gateway_config = root.path().join("gateway.yaml");
+    std::fs::write(&gateway_config, format!(
+        "{app_config}server:\n  port: 0\n  ssl:\n    keyStore: {:?}\n    keyStorePassword: {KEYSTORE_PASSWORD}\n", keystore,
+    )).unwrap();
+    let install_address = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let token = "cd".repeat(32);
+    let token_file = root.path().join("install-token");
+    std::fs::write(&token_file, &token).unwrap();
+    let mut installer = environment.process("gateway", &gateway_config)
+        .args(["--listen", "127.0.0.1:0", "--install-listen", &install_address.to_string()])
+        .arg("--install-token-file").arg(&token_file)
+        .args(["--install-org", "acme", "--install-capacity", "16"])
+        .spawn().unwrap();
+
+    let admit = |name: String, installation: Uuid, attempt: u64| {
+        let certificate = certificate.clone();
+        let token = token.clone();
+        let authority = environment.authority.clone();
+        let control_connection = control_connection.clone();
+        let cell = environment.cell.clone();
+        async move {
+            let response = installer_request(install_address, certificate, json!({
+                "operation": "admit_install", "token": token, "name": name, "authority": installation,
+                "incarnation": 1, "org": "acme", "activation_authority": authority,
+                "control_connection_sha256": control_connection, "cell": cell, "attempt": attempt,
+            })).await;
+            assert_eq!(response["outcome"], "admitted", "{response}");
+        }
+    };
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let flight_address = listener.local_addr().unwrap();
+    let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), gateway::GatewayOptions::new(capabilities), stop.clone()));
+
+    async fn open_exact_session(
+        address: SocketAddr, name: &str, installation: Uuid,
+    ) -> Result<(FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>, String), tonic::Status> {
+        let channel = tonic::transport::Channel::from_shared(format!("http://{address}")).unwrap().connect().await.unwrap();
+        let mut client = FlightServiceClient::new(channel);
+        let mut handshake = tonic::Request::new(futures::stream::iter([HandshakeRequest::default()]));
+        let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:cell-test");
+        handshake.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
+        handshake.metadata_mut().insert("x-xtdb-database", format!("{name}@{}", installation.simple()).parse().unwrap());
+        handshake.metadata_mut().insert("x-rtdb-exact-read", "1".parse().unwrap());
+        handshake.set_timeout(Duration::from_secs(10));
+        let accepted = client.handshake(handshake).await?;
+        let source = accepted.metadata().get("x-rtdb-exact-read-source").unwrap().to_str().unwrap().to_owned();
+        let bearer = accepted.metadata().get("authorization").unwrap().clone();
+        let mut greeting = accepted.into_inner();
+        while greeting.message().await?.is_some() {}
+        Ok((client, bearer, source))
+    }
+
+    async fn run_paged_at_least(
+        client: &mut FlightServiceClient<tonic::transport::Channel>,
+        bearer: &tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+        basis: v1::Basis,
+        after: Vec<u8>,
+    ) -> Result<(Vec<(i64, String)>, v1::QueryTrailer), tonic::Status> {
+        let request = v1::QueryRequest {
+            source: Some(v1::Source {
+                branch: "main".into(),
+                at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(basis)) }),
+                layer: v1::Layer::Merged as i32,
+            }),
+            sql: "SELECT _id, label FROM items ORDER BY _id".into(),
+            page: Some(v1::Page { limit: 1, after }),
+            ..Default::default()
+        };
+        let command = Any { type_url: v1::QueryRequest::type_url(), value: request.encode_to_vec().into() };
+        let mut get = tonic::Request::new(Ticket { ticket: command.encode_to_vec().into() });
+        get.metadata_mut().insert("authorization", bearer.clone());
+        get.set_timeout(Duration::from_secs(10));
+        let mut frames: Vec<FlightData> = client.do_get(get).await?.into_inner().try_collect().await?;
+        let last = frames.pop().expect("query trailer");
+        let trailer = v1::QueryTrailer::decode(last.app_metadata).unwrap();
+        let stream = futures::stream::iter(frames.into_iter().map(Ok));
+        let batches: Vec<RecordBatch> = FlightRecordBatchStream::new_from_flight_data(stream).try_collect().await.unwrap();
+        let mut out = Vec::new();
+        for batch in batches {
+            let ids = batch.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+            let labels = batch.column(1).as_any().downcast_ref::<StringArray>().unwrap();
+            for row in 0..batch.num_rows() {
+                out.push((ids.value(row), labels.value(row).to_owned()));
+            }
+        }
+        Ok((out, trailer))
+    }
+
+    // Part A: drain the backup worker while an exact-read pagination session is active on it.
+    let shop0_id = Uuid::new_v4();
+    admit("shop-0".into(), shop0_id, 1).await;
+    let route0 = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Some(pair) = directory.capacity_state().await.unwrap().routes.get(&shop0_id.to_string()) {
+                break pair.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+
+    let (mut writer0, writer0_bearer) = flight_session_for(flight_address, "shop-0", shop0_id).await;
+    let r1 = request_receipt(&mut writer0, &writer0_bearer, "rtdb.v1.Transact", item_transaction(1, "one")).await.unwrap();
+    let r2 = request_receipt(&mut writer0, &writer0_bearer, "rtdb.v1.Transact", item_transaction(2, "two")).await.unwrap();
+    let b1 = r1.basis.unwrap();
+    let b2 = r2.basis.unwrap();
+    let b2_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&b2.value).unwrap().position();
+
+    let backup0_control = directory.member(&route0.backup).await.unwrap().unwrap().control_address.unwrap();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Ok(Response::WarmReplicaStatus { replica: Some(replica) }) =
+                control::call(&backup0_control, &Request::WarmReplicaStatus { name: "shop-0".into() }, Duration::from_secs(2), &control_key).await
+                && replica.through >= b2_pos && replica.flight_endpoint.is_some()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("initial warm backup did not become ready");
+
+    let (mut exact_before_drain, drain_bearer, source) = open_exact_session(flight_address, "shop-0", shop0_id).await.unwrap();
+    assert_eq!(source, "replica");
+    let (rows, page_one) = run_paged_at_least(&mut exact_before_drain, &drain_bearer, b1.clone(), Vec::new()).await.unwrap();
+    assert_eq!(rows, vec![(1, "one".into())]);
+    assert_eq!(page_one.basis.as_ref().unwrap().value, b2.value);
+    let drain_token = page_one.next.expect("drain continuation token");
+
+    let drain_status = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
+        .args(["drain", "--directory", &environment.directory, "--member", route0.backup.as_str()])
+        .status().await.unwrap();
+    assert!(drain_status.success());
+
+    let new_route0 = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let state = directory.capacity_state().await.unwrap();
+            let drained = directory.member(&route0.backup).await.unwrap().unwrap();
+            if let Some(pair) = state.routes.get(&shop0_id.to_string())
+                && pair.backup != route0.backup
+                && drained.state == rtdb_directory::MemberState::Draining
+            {
+                break pair.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("backup drain did not move backup and enter Draining");
+    assert_eq!(new_route0.primary, route0.primary);
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(Response::WarmReplicaStatus { replica: None }) =
+                control::call(&backup0_control, &Request::WarmReplicaStatus { name: "shop-0".into() }, Duration::from_secs(2), &control_key).await
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("draining worker did not release its warm replica promptly");
+
+    assert_eq!(
+        run_paged_at_least(&mut exact_before_drain, &drain_bearer, b1.clone(), drain_token.clone()).await.unwrap_err().code(),
+        tonic::Code::Unavailable,
+    );
+    let new_backup_control = directory.member(&new_route0.backup).await.unwrap().unwrap().control_address.unwrap();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Ok(Response::WarmReplicaStatus { replica: Some(replica) }) =
+                control::call(&new_backup_control, &Request::WarmReplicaStatus { name: "shop-0".into() }, Duration::from_secs(2), &control_key).await
+                && replica.through >= b2_pos && replica.flight_endpoint.is_some()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("replacement warm backup did not warm up");
+
+    let (mut exact_after_drain, after_drain_bearer, source) = open_exact_session(flight_address, "shop-0", shop0_id).await.unwrap();
+    assert_eq!(source, "replica");
+    let (rows, page_two) = run_paged_at_least(&mut exact_after_drain, &after_drain_bearer, b1.clone(), drain_token).await.unwrap();
+    assert_eq!(rows, vec![(2, "two".into())]);
+    assert_eq!(page_two.basis.as_ref().unwrap().value, b2.value);
+    assert!(page_two.next.is_none());
+
+    let drained_zone = directory.member(&route0.backup).await.unwrap().unwrap().availability_zone;
+    let mut agent_options = AgentOptions::new(CellStorage::Local { root: environment.objects.clone() });
+    agent_options.placement_capacity = Some(rtdb_directory::PlacementResources {
+        memory_bytes: 20 << 20, cpu_millis_per_second: 500, replay_bytes: 40 << 20,
+    });
+    agent_options.warm_replica_bytes = std::num::NonZeroUsize::new(4 << 20);
+    agent_options.min_residency = Duration::from_secs(60);
+    static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let pressured_node = {
+        let _guard = ENV_LOCK.lock().await;
+        // SAFETY: serialized by ENV_LOCK while configuration and node startup read cell env vars.
+        unsafe {
+            std::env::set_var("RTDB_ACTIVATION_JOURNAL", &environment.control_binding);
+            std::env::set_var("RTDB_ACTIVATION_AUTHORITY_ID", &environment.authority);
+            std::env::set_var("RTDB_ACTIVATION_CELL_ID", &environment.cell);
+            std::env::set_var("RTDB_V1_CHECKPOINT_KEY_VAULT", &environment.vault);
+        }
+        let configuration = NodeConfiguration::from_hosted_yaml(&std::fs::read_to_string(&node_config).unwrap()).unwrap();
+        let pressured_settings = NodeSettings {
+            writer_assignment: None,
+            configuration,
+            allocation_limit_bytes: 48 << 20,
+            control: "127.0.0.1:0".parse().unwrap(),
+            advertise_host: None,
+            availability_zone: drained_zone,
+            engine_version: None,
+            agent: agent_options,
+            lease: Default::default(),
+            pool: Default::default(),
+            cache_dir: root.path().join("cache-pressured"),
+            local_compaction: true,
+            capabilities: Arc::new(CellSecret::from_file(&environment.cell_secret).unwrap()),
+        };
+        let started = start_node_with_placement_clock(directory.clone(), pressured_settings, PlacementClock::default()).await.unwrap();
+        unsafe {
+            std::env::remove_var("RTDB_ACTIVATION_JOURNAL");
+            std::env::remove_var("RTDB_ACTIVATION_AUTHORITY_ID");
+            std::env::remove_var("RTDB_ACTIVATION_CELL_ID");
+            std::env::remove_var("RTDB_V1_CHECKPOINT_KEY_VAULT");
+        }
+        started
+    };
+    let pressured_worker = pressured_node.lease.id();
+    let pressured_control = pressured_node.control_address.to_string();
+
+    let mut shops = vec![("shop-0".to_owned(), shop0_id)];
+    let mut routes = directory.capacity_state().await.unwrap().routes;
+    for idx in 1..=10usize {
+        if shops.iter().any(|(_, id)| routes.get(&id.to_string()).is_some_and(|r| r.primary == pressured_worker))
+            && shops.iter().any(|(_, id)| routes.get(&id.to_string()).is_some_and(|r| r.backup == pressured_worker))
+        {
+            break;
+        }
+        let name = format!("shop-{idx}");
+        let id = Uuid::new_v4();
+        admit(name.clone(), id, (idx + 1) as u64).await;
+        shops.push((name, id));
+        routes = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let state = directory.capacity_state().await.unwrap();
+                if state.routes.contains_key(&id.to_string()) {
+                    break state.routes;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.unwrap();
+    }
+
+    let (active_name, active_id) = shops.iter()
+        .find(|(_, id)| routes[&id.to_string()].primary == pressured_worker)
+        .cloned().expect("pressured worker should hold a primary writer");
+    let (warm_name, warm_id) = shops.iter()
+        .find(|(_, id)| routes[&id.to_string()].backup == pressured_worker)
+        .cloned().expect("pressured worker should hold a backup route");
+
+    let (mut active_writer, active_writer_bearer) = flight_session_for(flight_address, &active_name, active_id).await;
+    request_receipt(&mut active_writer, &active_writer_bearer, "rtdb.v1.Transact", item_transaction(1, "active")).await.unwrap();
+    let warm_b2 = if warm_name == "shop-0" {
+        b2.clone()
+    } else {
+        let (mut w, wb) = flight_session_for(flight_address, &warm_name, warm_id).await;
+        request_receipt(&mut w, &wb, "rtdb.v1.Transact", item_transaction(1, "one")).await.unwrap();
+        request_receipt(&mut w, &wb, "rtdb.v1.Transact", item_transaction(2, "two")).await.unwrap().basis.unwrap()
+    };
+    let warm_b2_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&warm_b2.value).unwrap().position();
+    let initial_warm_instance = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Ok(Response::WarmReplicaStatus { replica: Some(replica) }) =
+                control::call(&pressured_control, &Request::WarmReplicaStatus { name: warm_name.clone() }, Duration::from_secs(2), &control_key).await
+                && replica.through >= warm_b2_pos && replica.flight_endpoint.is_some()
+            {
+                break replica.instance;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("pressured worker did not warm its backup replica");
+
+    let (mut exact_on_pressured, pressured_bearer, src) = open_exact_session(flight_address, &warm_name, warm_id).await.unwrap();
+    assert_eq!(src, "replica");
+    let (rows, p1) = run_paged_at_least(&mut exact_on_pressured, &pressured_bearer, warm_b2.clone(), Vec::new()).await.unwrap();
+    assert_eq!(rows, vec![(1, "one".into())]);
+    assert_eq!(p1.basis.as_ref().unwrap().value, warm_b2.value);
+    let pressured_token = p1.next.expect("eviction continuation token");
+
+    let budget = pressured_node.server.node().memory();
+    let pressure_bytes = budget.limit_bytes() * 82 / 100 - budget.used_bytes();
+    let pressure = budget.reserve(pressure_bytes).unwrap();
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Ok(Response::WarmReplicaStatus { replica: None }) =
+                control::call(&pressured_control, &Request::WarmReplicaStatus { name: warm_name.clone() }, Duration::from_secs(2), &control_key).await
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("memory pressure did not evict warm replica");
+
+    assert_eq!(directory.deployment_by_name(&active_name).await.unwrap().unwrap().holder.as_ref(), Some(&pressured_worker));
+    request_receipt(&mut active_writer, &active_writer_bearer, "rtdb.v1.Transact", item_transaction(999, "still-active")).await.unwrap();
+
+    assert_eq!(
+        run_paged_at_least(&mut exact_on_pressured, &pressured_bearer, warm_b2.clone(), pressured_token.clone()).await.unwrap_err().code(),
+        tonic::Code::Unavailable,
+    );
+    let (mut fallback, fallback_bearer, fallback_source) = open_exact_session(flight_address, &warm_name, warm_id).await.unwrap();
+    assert_eq!(fallback_source, "holder");
+    let (rows, resumed) = run_paged_at_least(&mut fallback, &fallback_bearer, warm_b2.clone(), pressured_token).await.unwrap();
+    assert_eq!(rows, vec![(2, "two".into())]);
+    assert_eq!(resumed.basis.unwrap().value, warm_b2.value);
+    assert!(resumed.next.is_none());
+
+    drop(pressure);
+    let rewarmed_instance = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Ok(Response::WarmReplicaStatus { replica: Some(replica) }) =
+                control::call(&pressured_control, &Request::WarmReplicaStatus { name: warm_name.clone() }, Duration::from_secs(2), &control_key).await
+                && replica.flight_endpoint.is_some()
+            {
+                break replica.instance;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("worker did not re-warm replica after memory pressure cleared");
+    assert_ne!(rewarmed_instance, initial_warm_instance);
+
+    let _ = pressured_node.kill().await;
+    for node in &mut nodes { node.kill().await.unwrap(); }
+    installer.kill().await.unwrap();
+    stop.cancel();
+    controller.kill().await.unwrap();
+    flight_task.await.unwrap().unwrap();
+    directory_task.await.unwrap().unwrap();
+    activation.shutdown().await.unwrap();
+    application.shutdown().await.unwrap();
+}
