@@ -230,18 +230,32 @@ fn scalar(array: ArrayRef) -> v1::Cell {
 async fn flight_session(
     address: std::net::SocketAddr, installation: Uuid,
 ) -> (FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>) {
+    flight_session_for(address, DATABASE, installation).await
+}
+
+async fn flight_session_for(
+    address: SocketAddr, name: &str, installation: Uuid,
+) -> (FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>) {
     let channel = tonic::transport::Channel::from_shared(format!("http://{address}"))
         .unwrap().connect().await.unwrap();
     let mut flight = FlightServiceClient::new(channel);
+    let bearer = open_flight_session(&mut flight, name, installation).await.unwrap();
+    (flight, bearer)
+}
+
+async fn open_flight_session(
+    flight: &mut FlightServiceClient<tonic::transport::Channel>, name: &str, installation: Uuid,
+) -> Result<tonic::metadata::MetadataValue<tonic::metadata::Ascii>, tonic::Status> {
     let mut handshake = tonic::Request::new(futures::stream::iter([HandshakeRequest::default()]));
     let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:cell-test");
     handshake.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
-    handshake.metadata_mut().insert("x-xtdb-database", format!("{DATABASE}@{}", installation.simple()).parse().unwrap());
-    let accepted = flight.handshake(handshake).await.unwrap();
+    handshake.metadata_mut().insert("x-xtdb-database", format!("{name}@{}", installation.simple()).parse().unwrap());
+    handshake.set_timeout(Duration::from_secs(10));
+    let accepted = flight.handshake(handshake).await?;
     let bearer = accepted.metadata().get("authorization").unwrap().clone();
     let mut greeting = accepted.into_inner();
-    while greeting.message().await.unwrap().is_some() {}
-    (flight, bearer)
+    while greeting.message().await?.is_some() {}
+    Ok(bearer)
 }
 
 async fn request_receipt(
@@ -1052,4 +1066,269 @@ async fn wake_in_another_cell(
     target_stop.cancel();
     flight_task.await.unwrap().unwrap();
     directory_task.await.unwrap().unwrap();
+}
+
+#[test]
+fn guarded_cell_requires_placement_plan_path() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
+        .args(["node", "--placement-capacity-plan"]).output().unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--placement-capacity-plan is required"), "{stderr}");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn guarded_cell_keeps_acknowledged_writes_through_loss_of_a_zone() {
+    use std::{collections::BTreeMap, os::unix::fs::PermissionsExt, time::Instant};
+
+    let root = tempfile::tempdir().unwrap();
+    let stop = CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    let directory = MemoryDirectory::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let directory_address = listener.local_addr().unwrap();
+    let directory_task = tokio::spawn(rtdb_directory::serve(listener, directory.clone(), stop.clone()));
+
+    let mut application = Cluster::start(Options::new([PRINCIPAL]).timed()).await.unwrap();
+    let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+    let application_binding = root.path().join("application.json");
+    binding(&application, &application_binding, genesis(&application, 29)).await;
+    let control_binding = root.path().join("control.json");
+    let namespace = StreamJournal::for_cluster(&activation, PRINCIPAL).unwrap().namespace_genesis().await.unwrap();
+    binding(&activation, &control_binding, namespace).await;
+    let profile = root.path().join("activation-profile.json");
+    std::fs::write(&profile, json!({ "shards": [control_binding] }).to_string()).unwrap();
+    let (activation_authority, digest) = ActivationAuthority::profile_identity(&profile).unwrap();
+    let control_connection: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let vault = root.path().join("vault");
+    rtdb_crypt::FileKms::create_directory(&vault).unwrap();
+    let cell_secret = root.path().join("cell-secret");
+    std::fs::write(&cell_secret, [13; 32]).unwrap();
+    let capabilities = Arc::new(CellSecret::from_file(&cell_secret).unwrap());
+    let control_key = ControlKey(capabilities.clone());
+    let environment = Environment {
+        directory: directory_address.to_string(),
+        objects: root.path().join("objects"),
+        vault,
+        control_binding: profile,
+        cell_secret,
+        authority: activation_authority.to_string(),
+        cell: Uuid::new_v4().to_string(),
+    };
+
+    let app_config = format!("journal: {:?}\nauthn: !SingleRootUser\n  password: cell-test\n", application_binding);
+    let node_config = root.path().join("node.yaml");
+    std::fs::write(&node_config, format!("{app_config}server:\n  port: 0\n")).unwrap();
+    let sockets: Vec<_> = (0..4).map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+    let addresses: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap().to_string()).collect();
+    let zones = ["fixture-a", "fixture-a", "fixture-b", "fixture-c"];
+    let backups = [2, 3, 0, 1];
+    let installations: Vec<_> = (0..8).map(|index| (format!("shop-{index}"), Uuid::new_v4(), index / 2)).collect();
+    let workers: BTreeMap<_, _> = addresses.iter().zip(zones).map(|(address, zone)| (address, json!({
+        "zone": zone, "pool": "general", "engine_version": env!("CARGO_PKG_VERSION"),
+        "capacity": { "memory_bytes": 4 * (8 << 20), "cpu_millis_per_second": 400, "replay_bytes": 4 * (8 << 20) },
+    }))).collect();
+    let assignments: BTreeMap<_, _> = installations.iter().map(|(_, installation, primary)| (installation, json!({
+        "incarnation": 1, "primary": addresses[*primary], "backup": addresses[backups[*primary]],
+        "demand": { "memory_bytes": 8 << 20, "cpu_millis_per_second": 100, "replay_bytes": 8 << 20 },
+    }))).collect();
+    let plan = root.path().join("placement.json");
+    std::fs::write(&plan, json!({ "workers": workers, "installations": assignments }).to_string()).unwrap();
+    std::fs::set_permissions(&plan, std::fs::Permissions::from_mode(0o600)).unwrap();
+    drop(sockets);
+    let spawn_worker = |index: usize| {
+        environment.process("node", &node_config)
+            .arg("--cache").arg(root.path().join(format!("cache-{index}")))
+            .args(["--control", &addresses[index], "--zone", zones[index]])
+            .arg("--placement-capacity-plan").arg(&plan)
+            .spawn().unwrap()
+    };
+    let mut nodes: Vec<_> = (0..4).map(spawn_worker).collect();
+    let members = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let members: BTreeMap<_, _> = directory.members().await.unwrap().into_iter()
+                .filter(|member| member.may_receive_placements(rtdb_directory::now_ms()))
+                .map(|member| (member.control_address.unwrap(), member.id)).collect();
+            if members.len() == 4 { break members; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+
+    let keystore = root.path().join("tls.p12");
+    let certificate = tls_identity(&keystore);
+    let gateway_config = root.path().join("gateway.yaml");
+    std::fs::write(&gateway_config, format!(
+        "{app_config}server:\n  port: 0\n  ssl:\n    keyStore: {:?}\n    keyStorePassword: {KEYSTORE_PASSWORD}\n", keystore,
+    )).unwrap();
+    let install_address = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let token = "ab".repeat(32);
+    let token_file = root.path().join("install-token");
+    std::fs::write(&token_file, &token).unwrap();
+    let mut installer = environment.process("gateway", &gateway_config)
+        .args(["--listen", "127.0.0.1:0", "--install-listen", &install_address.to_string()])
+        .arg("--install-token-file").arg(&token_file)
+        .args(["--install-org", "acme", "--install-capacity", "8"])
+        .spawn().unwrap();
+    for (name, authority, _) in &installations {
+        let response = installer_request(install_address, certificate.clone(), json!({
+            "operation": "admit_install", "token": token, "name": name, "authority": authority,
+            "incarnation": 1, "org": "acme", "activation_authority": environment.authority,
+            "control_connection_sha256": control_connection, "cell": environment.cell, "attempt": 1,
+        })).await;
+        assert_eq!(response["outcome"], "admitted", "{response}");
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let flight_address = listener.local_addr().unwrap();
+    let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), gateway::GatewayOptions::new(capabilities), stop.clone()));
+    let mut sessions = Vec::new();
+    let mut before = BTreeMap::new();
+    for (name, installation, primary) in &installations {
+        let (mut flight, bearer) = flight_session_for(flight_address, name, *installation).await;
+        let checkpointed = request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(1, "checkpoint")).await.unwrap();
+        let held = directory.deployment_by_name(name).await.unwrap().unwrap();
+        assert_eq!(held.holder.as_ref().unwrap(), &members[&addresses[*primary]]);
+        if *primary < 2 {
+            let response = control::call(&addresses[*primary], &Request::MaintainApplication {
+                name: name.clone(), parked: None,
+            }, Duration::from_secs(20), &control_key).await.unwrap();
+            assert!(matches!(response, Response::ApplicationMaintained { manifest: Some(_) }), "{response:?}");
+        }
+        let suffix = request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(2, "tail")).await.unwrap();
+        before.insert(name.clone(), held);
+        sessions.push((name.clone(), *installation, *primary, flight, bearer, vec![checkpointed, suffix]));
+    }
+
+    let name = &installations[0].0;
+    let refused = admin::move_deployment(directory.as_ref(), name, &members[&addresses[2]], &control_key).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb.multi/not-claimable");
+    let still_held = directory.deployment_by_name(name).await.unwrap().unwrap();
+    assert_eq!(still_held.holder, before[name].holder);
+    assert_eq!(still_held.epoch, before[name].epoch);
+    assert!(still_held.placement_move.is_none());
+
+    let mut controller = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"));
+    let mut controller = controller.kill_on_drop(true).stdout(Stdio::null()).arg("controller")
+        .arg("--directory").arg(&environment.directory)
+        .arg("--cell-secret").arg(&environment.cell_secret).spawn().unwrap();
+    let (fault, _) = tokio::sync::watch::channel(None::<Instant>);
+    let (ready, mut ready_rx) = tokio::sync::mpsc::channel(8);
+    let mut writers = tokio::task::JoinSet::new();
+    for (name, installation, primary, mut flight, bearer, mut receipts) in sessions {
+        let fault = fault.subscribe();
+        let ready = ready.clone();
+        writers.spawn(async move {
+            let mut bearer = Some(bearer);
+            let mut first_after_kill = None;
+            let mut recovered_request_latencies = Vec::new();
+            let mut retries = 0;
+            let mut id = 3;
+            while recovered_request_latencies.len() < 12 {
+                let started = Instant::now();
+                let after_kill = *fault.borrow();
+                let transaction = item_transaction(id, "active");
+                let receipt = loop {
+                    let result = async {
+                        if bearer.is_none() {
+                            bearer = Some(open_flight_session(&mut flight, &name, installation).await?);
+                        }
+                        request_receipt(&mut flight, bearer.as_ref().unwrap(), "rtdb.v1.Transact", transaction.clone()).await
+                    }.await;
+                    match result {
+                        Ok(receipt) => break receipt,
+                        Err(error) => {
+                            bearer = None;
+                            retries += 1;
+                            assert!(started.elapsed() < Duration::from_secs(25), "writer {name} did not recover: {error}");
+                            tokio::time::sleep(Duration::from_millis(25)).await;
+                        }
+                    }
+                };
+                if let Some(killed_at) = after_kill {
+                    first_after_kill.get_or_insert(killed_at.elapsed().as_millis());
+                    recovered_request_latencies.push(started.elapsed().as_millis());
+                }
+                receipts.push(receipt);
+                if id == 5 { ready.send(()).await.unwrap(); }
+                id += 1;
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            if primary < 2 {
+                let bearer = bearer.as_ref().unwrap();
+                for original in &receipts {
+                    let recovered = request_receipt(&mut flight, bearer, "rtdb.v1.TxStatus", v1::TxStatusRequest {
+                        key: original.key.clone(),
+                    }).await.unwrap();
+                    assert_eq!((&recovered.key, &recovered.basis, recovered.system_time_micros, &recovered.outcome),
+                               (&original.key, &original.basis, original.system_time_micros, &original.outcome));
+                }
+            }
+            (name, primary, first_after_kill.unwrap(), recovered_request_latencies, retries, receipts.len())
+        });
+    }
+    tokio::time::timeout(Duration::from_secs(25), async {
+        for _ in 0..8 { ready_rx.recv().await.unwrap(); }
+    }).await.unwrap();
+    let killed_at = Instant::now();
+    for node in &mut nodes[..2] { node.start_kill().unwrap(); }
+    for node in &mut nodes[..2] { assert!(!node.wait().await.unwrap().success()); }
+    fault.send(Some(killed_at)).unwrap();
+
+    let mut report = BTreeMap::new();
+    let mut recovered_latencies = Vec::new();
+    let mut surviving_latencies = Vec::new();
+    let mut receipt_checks = 0;
+    while let Some(outcome) = tokio::time::timeout(Duration::from_secs(40), writers.join_next()).await.unwrap() {
+        let (name, primary, first, latencies, retries, receipts) = outcome.unwrap();
+        let record = directory.deployment_by_name(&name).await.unwrap().unwrap();
+        if primary < 2 {
+            assert_eq!(record.holder.as_ref(), Some(&members[&addresses[backups[primary]]]));
+            assert!(record.epoch > before[&name].epoch);
+            receipt_checks += receipts;
+            recovered_latencies.extend(&latencies);
+        } else {
+            assert_eq!(record.holder, before[&name].holder);
+            assert_eq!(record.epoch, before[&name].epoch);
+            surviving_latencies.extend(&latencies);
+        }
+        report.insert(name, json!({ "first_ack_ms_since_zone_kill": first, "retries": retries, "receipts": receipts }));
+    }
+    let p99 = |mut samples: Vec<u128>| {
+        samples.sort_unstable();
+        samples[(samples.len() * 99).div_ceil(100) - 1]
+    };
+
+    nodes[0] = spawn_worker(0);
+    let restarted = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Some(member) = directory.members().await.unwrap().into_iter().find(|member| {
+                member.control_address.as_ref() == Some(&addresses[0]) && member.id != members[&addresses[0]]
+                    && member.may_receive_placements(rtdb_directory::now_ms())
+            }) {
+                break member.id;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    admin::move_deployment(directory.as_ref(), name, &restarted, &control_key).await.unwrap();
+    let record = directory.deployment_by_name(name).await.unwrap().unwrap();
+    assert_eq!(record.holder.as_ref(), Some(&restarted));
+    let (mut flight, bearer) = flight_session_for(flight_address, name, installations[0].1).await;
+    request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(99_999, "failback")).await.unwrap();
+    eprintln!("zone-loss evidence {}", json!({
+        "active_writers": 8, "lost_workers": 2, "loss_zone": zones[0],
+        "receipts_verified": receipt_checks, "recovered_writers_p99_ms": p99(recovered_latencies),
+        "surviving_writers_p99_ms": p99(surviving_latencies), "writers": report,
+        "failure_mode": "SIGKILL", "move_refused_with_live_primary": true, "failback_verified": true,
+    }));
+
+    for index in [0, 2, 3] { nodes[index].kill().await.unwrap(); }
+    installer.kill().await.unwrap();
+    stop.cancel();
+    controller.kill().await.unwrap();
+    flight_task.await.unwrap().unwrap();
+    directory_task.await.unwrap().unwrap();
+    activation.shutdown().await.unwrap();
+    application.shutdown().await.unwrap();
 }

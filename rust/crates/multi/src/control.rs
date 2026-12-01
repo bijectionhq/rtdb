@@ -48,6 +48,8 @@ pub enum Request {
     /// Become the deployment's holder, or name who is.
     Activate { name: String },
     ActivateForMove { name: String, ticket: MoveTicket },
+    ReserveForMove { name: String, ticket: MoveTicket },
+    CancelMoveReservation { name: String, ticket: MoveTicket },
     /// Release the signed writer and its directory placement.
     Park { name: String },
     ParkForMove { name: String, epoch: u64, ticket: MoveTicket },

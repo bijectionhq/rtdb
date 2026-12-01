@@ -21,7 +21,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi initialize-directory --state PATH\n\
        rtdb-multi directory --state PATH --listen ADDR\n\
 \
-       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--writer-assignment FILE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] --cell-secret FILE\n\
+       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--writer-assignment FILE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--placement-capacity-plan FILE] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] --cell-secret FILE\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR --cell-secret FILE\n\
        rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--load-listen LOOPBACK:PORT] --cell-secret FILE [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
@@ -93,7 +93,7 @@ impl Arguments {
             "node" => &[
                 "directory", "storage-root", "cache", "config", "control", "advertise-host",
                 "zone", "writer-assignment", "engine-version", "park-after", "resident-idle-after",
-                "min-residency", "max-active", "activations-per-second", "isolation",
+                "min-residency", "max-active", "placement-capacity-plan", "activations-per-second", "isolation",
                 "no-local-compaction", "memory-limit", "cell-secret",
             ],
             "maintain-application" => &["deployment", "node-control", "cell-secret"],
@@ -254,10 +254,17 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             rtdb_directory::serve(listener, directory, cancellation).await
         }
         "node" => {
+            let capacity_plan = if arguments.present("placement-capacity-plan") {
+                let path = arguments.required("placement-capacity-plan")?;
+                Some(Arc::new(read_private_json(path, 16 * 1024 * 1024)?))
+            } else {
+                None
+            };
             let capabilities = cell_secret(&arguments)?;
             let configuration = application_configuration(&arguments)?;
             let directory = directory(arguments.required("directory")?).await?;
             let mut agent = AgentOptions::new(CellStorage::parse(arguments.required("storage-root")?)?);
+            agent.placement_capacity_plan = capacity_plan;
             agent.activations_per_second = arguments.number("activations-per-second", agent.activations_per_second)?;
             agent.max_active = arguments.optional("max-active").map(|count| count.parse()).transpose().map_err(|_| usage("--max-active must be a number".into()))?;
             agent.park_after = arguments.optional("park-after").map(|seconds| seconds.parse().map(Duration::from_secs)).transpose().map_err(|_| usage("--park-after must be a number of seconds".into()))?;
@@ -575,7 +582,7 @@ fn read_writer_input<T: serde::de::DeserializeOwned>(path: &str) -> Result<T> {
 }
 
 fn read_private_json<T: serde::de::DeserializeOwned>(path: &str, maximum: u64) -> Result<T> {
-    let invalid = || usage("Writer assignment or retirement request must be a bounded private JSON file".into());
+    let invalid = || usage("Expected a bounded private JSON file".into());
     let metadata = std::fs::symlink_metadata(path).map_err(io)?;
     if !metadata.is_file() || metadata.len() > maximum { return Err(invalid()); }
     #[cfg(unix)]

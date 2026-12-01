@@ -1068,8 +1068,29 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
    It reports missing measurements and withholds its capacity verdict for an incompletely measured pool.
    Its estimates assume interchangeable workers and apply to the currently attached demand recorded by the shared worker pools.
    Candidates are scoped to the source sample, and the controller checks each selected placement against the directory before moving it.
+   Confirmed worker loss wakes the controller's placement pass, and the pass still refreshes pressure periodically.
+   Before a move can park a source, its target must hold a replay slot against the current directory move ticket.
+   The target transfers that reservation to activation and frees unused reservations on cancellation or expiry.
+   Upgrade the move controller and both workers to a protocol with destination reservations before moving placements.
    Roll out nodes before enabling the new controller; nodes with an older control protocol supply no placement pressure sample.
    DynamoDB verifies each returned indexed holding against its current record, and a newly placed deployment appears once the holder index has caught up.
+
+**Guarded local cell placement**
+
+Supply the same private JSON file via `rtdb-multi node --placement-capacity-plan FILE` on every worker in the guarded pool.
+The file contains `workers` keyed by fixed advertised control socket address and `installations` keyed by directory installation UUID.
+Each worker has a `zone`, `pool`, `engine_version` and `capacity`.
+Each installation has an `incarnation`, `primary`, `backup` and `demand`.
+Both resource vectors contain `memory_bytes`, `cpu_millis_per_second` and `replay_bytes`.
+The worker validates each primary and its cross-zone backup for matching engine and pool, and checks each survivor's normal demand plus its incoming backups from each possible lost zone.
+The primary can take a normal activation, and its designated backup can take over when no live primary can hold it.
+A planned move into a backup with a live primary is refused before the source parks.
+In-flight activations and moves charge their full declared demand atomically, and open residences retain the memory and CPU charge until they close.
+Replay bytes describe declared work during opening, and the worker separately enforces its concurrent replay-slot limit.
+Declared allocations govern placement admission, and actual execution memory and provider I/O continue to use their existing runtime limits.
+The guard assumes every worker in the pool uses the same plan and its control endpoint identity corresponds to one process.
+Changing the inventory or its assignments requires a coordinated plan update.
+After restoring a primary, move affected placements back to that primary before treating the cell as ready for a subsequent zone loss.
 
 **Tests.**
 Simulation: scale-out moves only the keys that prefer the new member; scale-in retires members only when empty; a poisonous deployment is quarantined after `quarantine_crashes`; the balancer converges without oscillating.

@@ -114,6 +114,9 @@ pub async fn start_node_with_placement_clock(
     let control_address = control.local_addr().map_err(io)?;
     let pgwire_endpoint = advertised(pgwire_address, settings.advertise_host.as_deref())?;
     let control_endpoint = advertised(control_address, settings.advertise_host.as_deref())?;
+    let capacity = settings.agent.placement_capacity_plan.take().map(|plan| plan.for_worker(
+        control_endpoint.clone(), &settings.availability_zone, settings.pool, &engine_version, options.execution_memory_bytes,
+    )).transpose()?;
     let flight_endpoint = server.addresses().flight_sql.filter(|_| !private_store)
         .map(|address| advertised(address, settings.advertise_host.as_deref())).transpose()?;
     let lease = MemberLease::register_with_clock(Arc::clone(&directory), Registration {
@@ -122,7 +125,7 @@ pub async fn start_node_with_placement_clock(
     }, settings.lease, clock).await?;
     let agent = NodeAgent::new(
         directory, server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint,
-        settings.agent, storage_namespaces, settings.capabilities.clone(), Arc::new(application),
+        settings.agent, capacity, storage_namespaces, settings.capabilities.clone(), Arc::new(application),
     );
     let _ = fence.agent.set(Arc::downgrade(&agent));
     let cancellation = CancellationToken::new();

@@ -295,8 +295,13 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
         return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-reservation-lost", "The directory did not retain the move reservation"));
     }
 
+    let ticket = MoveTicket { deployment: intended.id.clone(), request: reservation.request };
     let outcome = async {
-        let ticket = MoveTicket { deployment: intended.id.clone(), request: reservation.request };
+        let preflight = Request::ReserveForMove { name: name.to_owned(), ticket: ticket.clone() };
+        if !matches!(expect(&address, preflight, control).await?, Response::Done) {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-reservation-lost",
+                "The target did not acknowledge a reservation"));
+        }
         if let Some(holder) = effective_holder(&intended, &members, now_ms()) {
             let park = match certified {
                 Some(holding) => Request::ParkForHoldingHandoff { name: name.to_owned(), holding: holding.clone() },
@@ -307,7 +312,7 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
                 return Err(crate::holder_handoff_evidence::conflict());
             }
         }
-        let activation = Request::ActivateForMove { name: name.to_owned(), ticket };
+        let activation = Request::ActivateForMove { name: name.to_owned(), ticket: ticket.clone() };
         let reserved_for = Duration::from_millis(reservation.expires_at_ms.saturating_sub(now_ms()).max(0) as u64);
         let retry_window = reserved_for.saturating_sub(CONTROL_TIMEOUT).min(CONTROL_TIMEOUT);
         match control::retry_activation(retry_window, || expect(&address, activation.clone(), control)).await? {
@@ -315,9 +320,14 @@ async fn move_placement(directory: &dyn Directory, name: &str, target: &MemberId
             other => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-failed", format!("The target answered {other:?}"))),
         }
     }.await;
-    if outcome.is_err() && certified.is_none()
-        && let Err(error) = clear_move_reservation(directory, &intended.id, reservation.request).await {
-        tracing::warn!(database = %name, code = %error.code, "RTDB could not clear the move reservation: {error}");
+    if outcome.is_err() && certified.is_none() {
+        match clear_move_reservation(directory, &intended.id, reservation.request).await {
+            Err(error) => tracing::warn!(database = %name, code = %error.code, "RTDB could not clear the move reservation: {error}"),
+            Ok(()) => {
+                let request = Request::CancelMoveReservation { name: name.to_owned(), ticket };
+                let _ = control::call(&address, &request, Duration::from_secs(1), control).await;
+            }
+        }
     }
     outcome
 }
@@ -653,18 +663,28 @@ fn log_controller_error<T>(task: &str, result: Result<T>) {
 }
 
 pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOptions, cancellation: CancellationToken) {
+    let membership_changed = tokio::sync::Notify::new();
     let liveness = async {
         let mut failures = BTreeMap::new();
         while cancellation.run_until_cancelled(tokio::time::sleep(options.interval)).await.is_some() {
-            log_controller_error("reap_members", reap_members(directory.as_ref(), options.grace).await);
+            let reaped = reap_members(directory.as_ref(), options.grace).await;
+            if reaped.as_ref().is_ok_and(|count| *count > 0) { membership_changed.notify_one(); }
+            log_controller_error("reap_members", reaped);
             if options.suspicion_probes > 0 {
-                log_controller_error("confirm_suspicions", confirm_suspicions(directory.as_ref(), &mut failures, &options).await);
+                let confirmed = confirm_suspicions(directory.as_ref(), &mut failures, &options).await;
+                if confirmed.as_ref().is_ok_and(|count| *count > 0) { membership_changed.notify_one(); }
+                log_controller_error("confirm_suspicions", confirmed);
             }
         }
     };
     let placement = async {
         if options.rebalance_moves == 0 { return; }
-        while cancellation.run_until_cancelled(tokio::time::sleep(options.interval)).await.is_some() {
+        while cancellation.run_until_cancelled(async {
+            tokio::select! {
+                _ = membership_changed.notified() => {}
+                _ = tokio::time::sleep(options.interval) => {}
+            }
+        }).await.is_some() {
             if options.load_limits.enabled() {
                 log_controller_error("load_rebalance", crate::load::rebalance(directory.as_ref(), options.rebalance_moves, options.load_limits, &options.control).await);
             } else {

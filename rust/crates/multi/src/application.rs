@@ -50,6 +50,7 @@ pub(crate) struct ApplicationResidence {
     io: Arc<IoRegion>,
     pub(crate) placement: HoldingPlacement,
     pub(crate) registration: Option<ResidenceRegistration>,
+    pub(crate) placement_capacity: Option<crate::placement_capacity::CapacityGrant>,
 }
 
 #[derive(Clone, Copy)]
@@ -294,7 +295,7 @@ impl CellApplication {
             Ok(driver) => Ok(ApplicationResidence {
                 driver, activation_revision: selected.binding.revision, serving_epoch: selected.serving_epoch,
                 starting: selected.starting.is_some(),
-                io, placement: HoldingPlacement::new(placement), registration: None,
+                io, placement: HoldingPlacement::new(placement), registration: None, placement_capacity: None,
             }),
             Err(error) => { io.close_and_wait().await; Err(error) }
         }

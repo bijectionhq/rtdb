@@ -156,6 +156,7 @@ contract HostedMulti {
         -- The hosted gateway routes reads and writes to the current holder.
         -- Only a writer with the current sealed epoch and RTDB lease can commit to the stream.
         -- The controller checks member liveness independently of planned placement moves.
+        -- A confirmed member loss wakes the placement pass, which also refreshes on its own cadence.
 
     @invariant BoundedPlacementAdvice
         -- A compute member reports aggregate pressure for its current holdings.
@@ -167,6 +168,16 @@ contract HostedMulti {
         -- Resource headroom compares measured demand with eligible shared workers outside the zone with the most such workers.
         -- The planning count assumes the planned zones receive as even a distribution of shared workers as possible.
         -- A shared worker pool needs a complete demand sample to produce a headroom verdict.
+
+    @invariant PlacementCapacity
+        -- A configured plan binds each installation incarnation to an eligible primary and backup in distinct zones.
+        -- For every single-zone loss, each surviving worker fits its normal assignments and the backups it takes from that zone within all three declared resource limits.
+        -- A backup can open when its primary is unavailable.
+        -- A worker atomically charges declared memory, CPU and replay demand before taking a placement.
+        -- Replay capacity becomes available after the open completes.
+        -- A failed open or a closed residence releases its charge.
+        -- A move holds a destination replay slot and any configured resource charge against its exact directory intent and incarnation before the source releases.
+        -- Expiry or cancellation releases an unconsumed reservation.
 
     @invariant WriterClockAgreesWithKeepers
         -- A hosted application writer leads only while a majority of the stream's governing keepers attest its clock.
@@ -497,6 +508,7 @@ rule MoveHolder {
 
     ensures:
         ReserveTargetInDirectory(installation, successor)
+        ReserveDestinationOpen(installation, successor)
         ReleaseCurrentWriterAndPark(installation)
         ActivateReservedTarget(installation, successor)
         ConfirmExactReturnedHolderEpoch(installation, successor)

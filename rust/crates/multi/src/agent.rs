@@ -19,6 +19,7 @@ use crate::writer_quiescence::{OwnedWriterClose, QuiescedWriter};
 use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, RegionalSource, RegionalWriterRequest, NOT_CLAIMABLE, Request, Response};
 use crate::deployment::CellStorage;
 use crate::lease::MemberLease;
+use crate::placement_capacity::{CapacityGrant, PlacementCapacity, PlacementCapacityPlan};
 
 #[derive(Clone, Debug)]
 pub struct AgentOptions {
@@ -36,6 +37,7 @@ pub struct AgentOptions {
     pub min_residency: Duration,
     /// The most deployments this node keeps active.
     pub max_active: Option<usize>,
+    pub placement_capacity_plan: Option<Arc<PlacementCapacityPlan>>,
 }
 
 impl AgentOptions {
@@ -49,6 +51,7 @@ impl AgentOptions {
             resident_idle_after: None,
             min_residency: Duration::ZERO,
             max_active: None,
+            placement_capacity_plan: None,
         }
     }
 }
@@ -60,6 +63,23 @@ const DRAIN_HANDOFFS_PER_PASS: usize = 8;
 const DRAIN_CONCURRENT_HANDOFFS: usize = 1;
 const CONCURRENT_CHECKPOINT_MAINTENANCE: usize = 8;
 const ACTIVE_DRAIN_WINDOW: Duration = Duration::from_secs(60);
+
+struct ReservedOpen {
+    replay_slot: PlacedOpenPermit,
+    capacity: Option<CapacityGrant>,
+}
+
+struct PendingPlacement {
+    incarnation: u64,
+    intent: rtdb_directory::PlacementMove,
+    open: ReservedOpen,
+}
+
+impl PendingPlacement {
+    fn matches(&self, record: &DeploymentRecord, intent: &rtdb_directory::PlacementMove) -> bool {
+        self.incarnation == record.incarnation && &self.intent == intent
+    }
+}
 
 struct LocalHolding {
     id: String,
@@ -187,6 +207,8 @@ pub struct NodeAgent {
     /// One activation, subscription or park at a time per deployment name.
     turns: Turns,
     activations: Mutex<ActivationWindow>,
+    placement_capacity: Option<PlacementCapacity>,
+    pending_placements: Mutex<BTreeMap<String, PendingPlacement>>,
     resident_deadlines: Mutex<BTreeSet<ResidentDeadline>>,
     memory_relief: tokio::sync::Mutex<()>,
     checkpoint_maintenance: Arc<tokio::sync::Semaphore>,
@@ -197,13 +219,14 @@ pub struct NodeAgent {
 impl NodeAgent {
     pub(crate) fn new(
         directory: Arc<dyn Directory>, node: Node, lease: Arc<MemberLease>, address: String,
-        flight_endpoint: Option<String>, options: AgentOptions, storage_namespaces: rtdb_directory::StorageNamespaces,
+        flight_endpoint: Option<String>, options: AgentOptions, placement_capacity: Option<PlacementCapacity>, storage_namespaces: rtdb_directory::StorageNamespaces,
         secret: Arc<crate::capability::CellSecret>, application: Arc<CellApplication>,
     ) -> Arc<Self> {
         let work_gate = lease.record().assigned_writer.is_some().then(|| Arc::new(rtdb_node::WriterWorkGate::default()));
         Arc::new_cyclic(|self_weak| Self {
             self_weak: self_weak.clone(),
-            directory, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret,
+            directory, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret, placement_capacity,
+            pending_placements: Default::default(),
             holdings: Default::default(), placement_pressure: Default::default(), turns: Default::default(), activations: Default::default(),
             resident_deadlines: Default::default(), memory_relief: Default::default(), work_gate,
             checkpoint_maintenance: Arc::new(tokio::sync::Semaphore::new(CONCURRENT_CHECKPOINT_MAINTENANCE)),
@@ -348,8 +371,17 @@ impl NodeAgent {
                 attempted_relief = true;
                 continue;
             }
-            let permit = self.reserve_placed_open()?;
-            let reserved_here = record.active_move(now).is_some_and(|intent| intent.target == me);
+            let move_intent = record.active_move(now).filter(|intent| intent.target == me);
+            let pending = {
+                let mut pending = self.pending_placements.lock();
+                pending.retain(|_, reservation| reservation.intent.expires_at_ms > now);
+                pending.remove(&record.id).filter(|pending| move_intent.is_some_and(|intent| pending.matches(&record, intent)))
+            };
+            let open = match pending {
+                Some(pending) => pending.open,
+                None => self.reserve_application_open(&record).await?,
+            };
+            let reserved_here = move_intent.is_some();
             if !admitted && !reserved_here {
                 let mut activations = self.activations.lock();
                 if !activations.admit(Instant::now(), self.options.activations_per_second) {
@@ -370,7 +402,7 @@ impl NodeAgent {
                     }
                     self.cancel_resident_deadline(&record);
                     self.stop_running(&held.name).await;
-                    let result = self.open_application(&held, permit).await;
+                    let result = self.open_application(&held, open).await;
                     if result.is_err() { self.release_failed_holding(&held.id, held.epoch).await; }
                     return result;
                 }
@@ -404,9 +436,76 @@ impl NodeAgent {
         ))
     }
 
-    async fn open_application(&self, record: &DeploymentRecord, permit: PlacedOpenPermit) -> Result<Response> {
+    async fn reserve_application_open(&self, record: &DeploymentRecord) -> Result<ReservedOpen> {
+        let capacity = if let Some(capacity) = &self.placement_capacity {
+            let members = if capacity.is_backup(record) { self.members().await? } else { BTreeMap::new() };
+            Some(capacity.reserve(record, &members, self.lease.now_ms())?)
+        } else {
+            None
+        };
+        Ok(ReservedOpen { replay_slot: self.reserve_placed_open()?, capacity })
+    }
+
+    async fn reserve_for_move(&self, name: &str, ticket: &MoveTicket) -> Result<Response> {
+        let _admitted = self.work_permit()?;
+        let turn = self.turn(name);
+        let _turn = turn.lock().await;
+        let record = self.record(name).await?;
+        let me = self.member();
+        let member = self.directory.member(&me).await?.ok_or_else(|| stale_handoff(name))?;
+        let now = self.lease.now_ms();
+        let intent = record.active_move(now).filter(|intent| record.id == ticket.deployment && intent.request == ticket.request
+            && intent.target == me && record.holder.as_ref() != Some(&me) && record.may_place_on(&member, now))
+            .ok_or_else(|| stale_handoff(name))?;
+        {
+            let mut pending = self.pending_placements.lock();
+            pending.retain(|_, reservation| reservation.intent.expires_at_ms > now);
+            if pending.get(&record.id).is_some_and(|reservation| reservation.matches(&record, intent)) {
+                return Ok(Response::Done);
+            }
+            pending.remove(&record.id);
+        }
+        if self.execution_memory_pressured() {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, NODE_UNDER_PRESSURE,
+                "The target has no execution-memory headroom for this move"));
+        }
+        let open = self.reserve_application_open(&record).await?;
+        if intent.expires_at_ms <= self.lease.now_ms() { return Err(stale_handoff(name)); }
+        let intent = intent.clone();
+        self.pending_placements.lock().insert(record.id, PendingPlacement { incarnation: record.incarnation, intent, open });
+        Ok(Response::Done)
+    }
+
+    async fn cancel_move_reservation(&self, name: &str, ticket: &MoveTicket) -> Response {
+        let turn = self.turn(name);
+        let _turn = turn.lock().await;
+        let mut pending = self.pending_placements.lock();
+        if pending.get(&ticket.deployment).is_some_and(|reservation| reservation.intent.request == ticket.request) {
+            pending.remove(&ticket.deployment);
+        }
+        Response::Done
+    }
+
+    async fn require_move_destination(&self, record: &DeploymentRecord, epoch: u64, ticket: &MoveTicket) -> Result<()> {
+        let now = self.lease.now_ms();
+        let intent = record.active_move(now).filter(|intent| record.id == ticket.deployment && record.epoch == epoch
+            && record.holder.as_ref() == Some(&self.member()) && intent.target != self.member() && intent.request == ticket.request)
+            .ok_or_else(|| stale_handoff(&record.name))?;
+        let address = self.directory.member(&intent.target).await?
+            .filter(|member| record.may_place_on(member, self.lease.now_ms()))
+            .and_then(|member| member.control_address).ok_or_else(|| stale_handoff(&record.name))?;
+        let request = Request::ReserveForMove { name: record.name.clone(), ticket: ticket.clone() };
+        match crate::control::call(&address, &request, Duration::from_secs(3), &crate::control::ControlKey(self.secret.clone())).await? {
+            Response::Done => Ok(()),
+            Response::Refused { code, message } => Err(Anomaly::new(AnomalyCategory::Unavailable, code, message)),
+            _ => Err(stale_handoff(&record.name)),
+        }
+    }
+
+    async fn open_application(&self, record: &DeploymentRecord, open: ReservedOpen) -> Result<Response> {
+        let ReservedOpen { replay_slot, mut capacity } = open;
         let started = Instant::now();
-        let residence = Arc::new(self.open_residence(record).await?);
+        let mut residence = self.open_residence(record).await?;
         let prepared = Instant::now();
         let ready = async {
             self.await_application_writer(&residence).await?;
@@ -415,13 +514,16 @@ impl NodeAgent {
             let installation = uuid::Uuid::parse_str(&record.id).map_err(|_| crate::application::not_held())?;
             let database = self.node.attach_multi(record.name.clone(), residence.driver.clone(), rtdb_node::ApplicationPlacement {
                 installation, directory_epoch: record.epoch,
-            }, permit).await?;
+            }, replay_slot).await?;
             Ok((database, writer_ready, assignment))
         }.await;
         let (database, writer_ready, assignment) = match ready {
             Ok(database) => database,
             Err(error) => { let _ = self.application.close_residence(&record.name, &residence).await; return Err(error); }
         };
+        if let Some(grant) = &mut capacity { grant.replay_complete(); }
+        residence.placement_capacity = capacity;
+        let residence = Arc::new(residence);
         let placement = rtdb_directory::watch_deployment(self.directory.clone(), record.id.clone(), self.options.watch_interval);
         let opened = Instant::now();
         let stop_writer_check = self.lease.lost().child_token();
@@ -806,6 +908,8 @@ impl NodeAgent {
             return Err(conflict());
         }
         if current.is_resident_idle() || !self.holdings.lock().contains_key(name) {
+            let ticket = MoveTicket { deployment: holding.installation.to_string(), request: holding.operation };
+            self.require_move_destination(&current, holding.source_epoch, &ticket).await?;
             let closing = closing.as_ref().ok_or_else(conflict)?;
             return self.release_detached_holding(&current, holding, closing).await;
         }
@@ -1018,6 +1122,9 @@ impl NodeAgent {
     async fn release_holding(&self, name: &str, moving: Option<(u64, &MoveTicket)>, certified: Option<&crate::holder_handoff_evidence::HoldingMove>) -> Result<Response> {
         let current = self.record(name).await?;
         if current.has_current_writer_handoff_pin() { return Err(crate::holder_handoff_evidence::pinned()); }
+        if let Some((epoch, ticket)) = moving {
+            self.require_move_destination(&current, epoch, ticket).await?;
+        }
         let local = self.holdings.lock().get(name)
             .map(|holding| (holding.id.clone(), holding.epoch, holding.application.clone()));
         let Some((id, epoch, application)) = local else {
@@ -1252,6 +1359,8 @@ impl NodeAgent {
 
     /// Reconciles holdings and replicas with the directory, handing off recently used holdings when draining.
     pub async fn reconcile(&self) {
+        let now = self.lease.now_ms();
+        self.pending_placements.lock().retain(|_, pending| pending.intent.expires_at_ms > now);
         self.application.expire_prepared_checkpoints();
         self.relieve_execution_memory(None).await;
         let local_member = self.lease.record();
@@ -1405,6 +1514,8 @@ impl Handler for NodeAgent {
         let result = match request {
             Request::Activate { name } => self.activate(&name).await,
             Request::ActivateForMove { name, ticket } => self.activate_holding(&name, Some(&ticket)).await,
+            Request::ReserveForMove { name, ticket } => self.reserve_for_move(&name, &ticket).await,
+            Request::CancelMoveReservation { name, ticket } => Ok(self.cancel_move_reservation(&name, &ticket).await),
             Request::Park { name } => self.park(&name).await,
             Request::ParkForMove { name, epoch, ticket } => self.park_holding(&name, Some((epoch, &ticket))).await,
             Request::ConfirmRepairedHolding { name, epoch, proof, challenge } => self.confirm_repaired_holding(&name, epoch, &proof, challenge).await,
