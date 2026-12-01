@@ -30,7 +30,7 @@ use super::super::{
     recovery_work::{RecoveryRoute, RecoveryWork, RecoveryWorkStatus},
 };
 #[cfg(feature = "backup-object-holds")]
-use super::seal_source;
+use crate::{config::JournalFile, multi::root_stream};
 
 const MAX_CONNECTIONS: usize = 16;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -120,7 +120,6 @@ pub(in crate::multi) struct HostedPublisher {
     destination: Uuid,
     attestors: Attestors,
     readers: JournalReaders,
-    source: Option<Source>,
     ranked: Providers,
 }
 
@@ -148,7 +147,6 @@ impl HostedPublisher {
             destination,
             attestors: config.destination_attestors,
             readers: config.destination_journal_readers,
-            source: config.source,
             ranked: config.ranked_providers,
         })
     }
@@ -164,7 +162,7 @@ impl HostedPublisher {
     }
 
     pub(in crate::multi) async fn prepare(
-        &self, authority: &ActivationAuthority, route: RecoveryRoute, work: &RecoveryWork,
+        &self, authority: &ActivationAuthority, route: RecoveryRoute, work: &RecoveryWork, source: &JournalFile,
     ) -> Result<RecoveryWorkStatus> {
         self.require_authority(authority)?;
         if route.destination != self.destination { return Err(configuration()); }
@@ -177,7 +175,10 @@ impl HostedPublisher {
             intent: recovery::Intent { loss_policy: recovery::LossPolicy::Lossless, .. },
             sealed_segment_end: None, ..
         }) {
-            seal_source(authority, &work.database, operation, self.source.as_ref()).await?;
+            let journal = root_stream::connect_journal(source)?;
+            authority.seal_signed_source(
+                &work.database, operation, &journal, recovery::PredecessorStream::Hosted(route.source),
+            ).await?;
         }
         Ok(status)
     }

@@ -1,9 +1,17 @@
+use std::{
+    collections::HashSet,
+    future::{Future, pending},
+    time::Duration,
+};
+
 use bytes::Bytes;
+use futures::{StreamExt, stream::FuturesUnordered};
 use rtdb_lineage::validate_deployment_name;
 use rtdb_stream_journal::{JournalError, Lsn, StreamId, StreamKey};
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
@@ -13,6 +21,7 @@ use super::{
 
 const WORK_PER_PASS: usize = 64;
 const REFRESH_AFTER: u64 = 32;
+const CONCURRENT_WORK: usize = 8;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::multi) struct RecoveryRoute {
@@ -25,6 +34,7 @@ pub(in crate::multi) struct RecoveryRoute {
 pub struct HostedRecoveryCursor {
     next_shard: usize,
     positions: Vec<Option<Key>>,
+    heads: Vec<Option<Lsn>>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -111,6 +121,108 @@ enum WorkDecision {
 }
 
 impl ActivationAuthority {
+    pub(in crate::multi) async fn run_recovery_queue<Task: Future<Output = ()> + Send>(
+        &self, route: RecoveryRoute, cancellation: &CancellationToken, run: impl Fn(RecoveryWork) -> Task + Send + Sync,
+    ) {
+        self.run_queue(
+            |index| self.recovery_work_key(route, index),
+            |work: &RecoveryWork| work.valid_for(route).then_some(work.database.as_str()),
+            run, Duration::from_secs(1), cancellation,
+        ).await;
+    }
+
+    pub async fn run_source_drain_queue<Task: Future<Output = ()> + Send>(
+        &self, cancellation: &CancellationToken, run: impl Fn(HostedSourceDrainWork) -> Task + Send + Sync,
+    ) -> Result<()> {
+        self.access.require_operator()?;
+        let Some(cell) = self.serving_cell else { return Ok(()); };
+        self.run_queue(
+            |index| self.source_drain_key(cell, index),
+            |work: &HostedSourceDrainWork| (work.source.cell == cell).then_some(work.database.as_str()),
+            run, Duration::from_millis(500), cancellation,
+        ).await;
+        Ok(())
+    }
+
+    async fn run_queue<T, Task>(
+        &self, stream_key: impl Fn(usize) -> Result<StreamKey> + Copy + Send + Sync,
+        database: impl Fn(&T) -> Option<&str> + Copy + Send + Sync,
+        run: impl Fn(T) -> Task + Send + Sync, retry: Duration, cancellation: &CancellationToken,
+    ) where
+        T: Clone + DeserializeOwned + Serialize + Send,
+        Task: Future<Output = ()> + Send,
+    {
+        let mut cursor = HostedRecoveryCursor::default();
+        let mut running = FuturesUnordered::new();
+        let mut active: HashSet<String> = HashSet::new();
+        let mut wait = false;
+        loop {
+            if active.len() == CONCURRENT_WORK {
+                let Some(Some(database)) = cancellation.run_until_cancelled(running.next()).await else { return; };
+                active.remove(&database);
+                wait = false;
+            }
+            let items = {
+                let scan = async {
+                    if wait { self.wait_for_queue_change(stream_key, &cursor.heads, retry).await; }
+                    self.queued_work(&mut cursor, stream_key, database).await
+                };
+                tokio::pin!(scan);
+                loop {
+                    tokio::select! {
+                        _ = cancellation.cancelled() => return,
+                        Some(database) = running.next(), if !active.is_empty() => { active.remove(&database); }
+                        items = &mut scan => break items,
+                    }
+                }
+            };
+            match items {
+                Ok(items) => for (_, work) in items {
+                    if active.len() == CONCURRENT_WORK { break; }
+                    let Some(name) = database(&work) else { continue; };
+                    let name = name.to_owned();
+                    if active.insert(name.clone()) {
+                        let task = run(work);
+                        running.push(async move { task.await; name });
+                    }
+                },
+                Err(error) => tracing::warn!(code = %error.code, "Activation work scan deferred"),
+            }
+            wait = true;
+        }
+    }
+
+    async fn wait_for_queue_change(
+        &self, stream_key: impl Fn(usize) -> Result<StreamKey> + Copy,
+        heads: &[Option<Lsn>], retry: Duration,
+    ) {
+        let watches = heads.iter().copied().enumerate().filter_map(|(index, head)| head.map(|head| async move {
+            let changed = async {
+                let key = stream_key(index)?;
+                let stream = key.stream_id();
+                let journal = &self.shards[index].connect().await?.journal;
+                let next = Lsn(head.0.checked_add(1).ok_or_else(corrupt)?);
+                let mut read = journal.read(stream, next, 1, retry).await;
+                if head == Lsn(0) && matches!(read, Err(JournalError::NotFound)) {
+                    if journal.open_keyed(key).await.map_err(journal_error)? != stream { return Err(corrupt()); }
+                    read = journal.read(stream, next, 1, retry).await;
+                }
+                Ok::<_, rtdb_types::Anomaly>(match read {
+                    Ok(page) => page.head > head,
+                    Err(JournalError::Trimmed { .. }) => true,
+                    Err(_) => false,
+                })
+            }.await;
+            if !matches!(changed, Ok(true)) { pending::<()>().await; }
+        })).collect::<FuturesUnordered<_>>();
+        let mut watches = watches;
+        if watches.is_empty() {
+            tokio::time::sleep(retry).await;
+        } else {
+            let _ = tokio::time::timeout(retry, watches.next()).await;
+        }
+    }
+
     pub async fn queue_hosted_move(&self, work: &HostedMoveWork) -> Result<()> {
         self.change_hosted_move_work(work, true).await
     }
@@ -273,13 +385,18 @@ impl ActivationAuthority {
         stream_key(0)?;
         let count = self.shards.len();
         cursor.positions.resize(count, None);
+        cursor.heads.resize(count, None);
         for _ in 0..count {
             let index = cursor.next_shard % count;
             cursor.next_shard = (index + 1) % count;
             let after = cursor.positions[index];
             let items = match self.queued_work_in_shard(stream_key(index)?, index, after, &database).await {
-                Ok(items) => items,
+                Ok((head, items)) => {
+                    cursor.heads[index] = Some(head);
+                    items
+                }
                 Err(error) => {
+                    cursor.heads[index] = None;
                     tracing::warn!(shard = index, code = %error.code, "Activation work queue unavailable");
                     continue;
                 }
@@ -294,7 +411,7 @@ impl ActivationAuthority {
 
     async fn queued_work_in_shard<T: Clone + DeserializeOwned + Serialize>(
         &self, key: StreamKey, index: usize, after: Option<Key>, database: impl Fn(&T) -> Option<&str>,
-    ) -> Result<Vec<(Key, T)>> {
+    ) -> Result<(Lsn, Vec<(Key, T)>)> {
         let stream = key.stream_id();
         let shard = self.shards[index].connect().await?;
         let head = queue_head(shard, stream).await?;
@@ -311,14 +428,14 @@ impl ActivationAuthority {
             if self.shard_number(name).ok() != Some(index) || work_key(&work)? != key { return Err(corrupt()); }
             items.push((key, work));
         }
-        Ok(items)
+        Ok((head, items))
     }
 
     #[cfg(test)]
     async fn recovery_work_in_shard(
         &self, route: RecoveryRoute, index: usize, after: Option<Key>,
     ) -> Result<Vec<RecoveryWorkItem>> {
-        let items = self.queued_work_in_shard(self.recovery_work_key(route, index)?, index, after, |work: &RecoveryWork| {
+        let (_, items) = self.queued_work_in_shard(self.recovery_work_key(route, index)?, index, after, |work: &RecoveryWork| {
             work.valid_for(route).then_some(work.database.as_str())
         }).await?;
         Ok(items.into_iter().map(|(key, work)| RecoveryWorkItem { key, work }).collect())

@@ -202,7 +202,7 @@ def reaper_event(process, log, message, operation, **context):
             continue
         fields = event.get("context", {})
         if (event.get("logger") == "xtdb.recovery" and event.get("message") == message
-                and fields.get("operation_id") == operation
+                and (operation is None or fields.get("operation_id") == operation)
                 and all(fields.get(key) == value for key, value in context.items())):
             return event
     return None

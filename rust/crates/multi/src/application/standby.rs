@@ -1,10 +1,6 @@
 use std::{num::NonZeroU64, time::Duration};
 
 #[cfg(unix)]
-use futures::{StreamExt, stream};
-#[cfg(unix)]
-use rtdb_server::multi::{HostedRecoveryCursor, HostedSourceDrainWork};
-#[cfg(unix)]
 use tokio_util::sync::CancellationToken;
 
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, RecoveryStandby, ReplaceOutcome, StorageNamespaces};
@@ -13,11 +9,6 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use super::{CellApplication, install_conflict, same_installation};
-
-#[cfg(unix)]
-const SOURCE_DRAIN_INTERVAL: Duration = Duration::from_millis(500);
-#[cfg(unix)]
-const SOURCE_DRAIN_CONCURRENCY: usize = 8;
 
 impl CellApplication {
     pub(crate) fn expire_prepared_checkpoints(&self) {
@@ -109,25 +100,14 @@ impl CellApplication {
     pub(super) async fn reap_source_drains(
         &self, directory: &dyn Directory, namespaces: StorageNamespaces, cancellation: &CancellationToken,
     ) {
-        let mut cursor = HostedRecoveryCursor::default();
-        loop {
-            let pass = self.advance_source_drains(directory, namespaces, &mut cursor);
-            match cancellation.run_until_cancelled(Box::pin(pass)).await {
-                Some(Ok(())) => (),
-                Some(Err(error)) => tracing::warn!(code = %error.code, "Source drain pass deferred"),
-                None => return,
+        let media = match HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys) {
+            Ok(media) => media,
+            Err(error) => {
+                tracing::warn!(code = %error.code, "Source drain unavailable");
+                return;
             }
-            if cancellation.run_until_cancelled(tokio::time::sleep(SOURCE_DRAIN_INTERVAL)).await.is_none() { return; }
-        }
-    }
-
-    #[cfg(unix)]
-    async fn advance_source_drains(
-        &self, directory: &dyn Directory, namespaces: StorageNamespaces, cursor: &mut HostedRecoveryCursor,
-    ) -> Result<()> {
-        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
-        let work = self.authority.hosted_source_drain_work(cursor).await?;
-        stream::iter(work).map(|work: HostedSourceDrainWork| async move {
+        };
+        let run = self.authority.run_source_drain_queue(cancellation, |work| async move {
             let attempted = async {
                 if let Some(reservation) = self.authority.resolve_source_drain(&work, media).await? {
                     self.observe_source_grants(directory, &work.database, &reservation, work.source, namespaces, media).await?;
@@ -138,8 +118,10 @@ impl CellApplication {
                 tracing::warn!(target: "rtdb::recovery", operation_id = %work.source.order.operation_id,
                     code = %error.code, "Source drain deferred");
             }
-        }).buffer_unordered(SOURCE_DRAIN_CONCURRENCY).collect::<Vec<()>>().await;
-        Ok(())
+        });
+        if let Err(error) = Box::pin(run).await {
+            tracing::warn!(code = %error.code, "Source drain unavailable");
+        }
     }
 
     pub(crate) async fn release_recovery(

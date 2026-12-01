@@ -9,6 +9,7 @@ use rtdb_s3::S3Config;
 use rtdb_storage::ObjectKey;
 use rtdb_types::{Anomaly, Result};
 use serde::Deserialize;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
@@ -20,7 +21,7 @@ use crate::{
     config::JournalFile,
     multi::activation::{
         ActivationAuthority, Binding, operator::HostedPublisher, recovery::{Operation, Status},
-        recovery_work::{HostedRecoveryCursor, RecoveryRoute, RecoveryWorkStatus},
+        recovery_work::{HostedRecoveryCursor, RecoveryRoute, RecoveryWork, RecoveryWorkStatus},
     },
 };
 
@@ -108,6 +109,10 @@ impl HostedRecovery {
         self.publisher.require_authority(authority)
     }
 
+    fn route(&self) -> RecoveryRoute {
+        RecoveryRoute { source: self.settings.source_cell, destination: self.settings.destination_cell }
+    }
+
     pub async fn warm_batch<Ready, Warm>(
         &self, authority: &ActivationAuthority, cursor: &mut HostedRecoveryCursor,
         ready: impl Fn(String, Operation) -> Ready + Send + Sync,
@@ -119,7 +124,7 @@ impl HostedRecovery {
     {
         self.require_authority(authority)?;
         self.checkpoints.expire();
-        let route = RecoveryRoute { source: self.settings.source_cell, destination: self.settings.destination_cell };
+        let route = self.route();
         for item in authority.hosted_recovery_warm_work(route, cursor).await? {
             let operation = item.operation();
             let name = item.database;
@@ -143,6 +148,27 @@ impl HostedRecovery {
         Ok(())
     }
 
+    pub async fn run<Placement, Rearm>(
+        &self,
+        authority: &ActivationAuthority,
+        cancellation: &CancellationToken,
+        can_install: impl Fn(String, Operation) -> Placement + Send + Sync,
+        rearm_checkpoint: impl Fn(String, Binding) -> Rearm + Send + Sync,
+    ) -> Result<()>
+    where
+        Placement: Future<Output = Result<bool>> + Send,
+        Rearm: Future<Output = Result<()>> + Send,
+    {
+        self.require_authority(authority)?;
+        let route = self.route();
+        let can_install = &can_install;
+        let rearm_checkpoint = &rearm_checkpoint;
+        authority.run_recovery_queue(route, cancellation, |work| async move {
+            self.advance_work(authority, route, work, can_install, rearm_checkpoint).await;
+        }).await;
+        Ok(())
+    }
+
     pub async fn advance_batch<Placement, Rearm>(
         &self,
         authority: &ActivationAuthority,
@@ -155,61 +181,76 @@ impl HostedRecovery {
         Rearm: Future<Output = Result<()>> + Send,
     {
         self.require_authority(authority)?;
-        let route = RecoveryRoute {
-            source: self.settings.source_cell, destination: self.settings.destination_cell,
-        };
-        self.checkpoints.expire();
+        let route = self.route();
         let mut pass = HostedRecoveryPass::default();
         for item in authority.hosted_recovery_work(route, cursor).await? {
-            let name = item.work.database.clone();
-            let operation = item.work.operation();
-            let attempted = async {
-                let binding = match self.publisher.prepare(authority, route, &item.work).await? {
-                    RecoveryWorkStatus::Pending if can_install(name.clone(), operation).await? => {
-                        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
-                            "Hosted recovery work picked up");
-                        let installation = self.advance(authority, &name, operation);
-                        tokio::pin!(installation);
-                        let notify = async {
-                            if let Err(error) = authority.notify_source_drain(route, &item.work).await {
-                                tracing::warn!(target: "rtdb::recovery", operation_id = %operation.operation_id,
-                                    code = %error.code, "Source drain notification deferred");
-                            }
-                        };
-                        let binding = tokio::select! {
-                            result = &mut installation => result,
-                            () = notify => installation.await,
-                        }?;
-                        let Some(binding) = binding else { return Ok(()); };
-                        pass.published += 1;
-                        binding
-                    }
-                    RecoveryWorkStatus::Published { binding } => {
-                        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
-                            "Hosted recovery directory update started");
-                        binding
-                    }
-                    RecoveryWorkStatus::Pending | RecoveryWorkStatus::Finished => return Ok(()),
-                };
-                rearm_checkpoint(name.clone(), binding).await?;
-                self.publisher.acknowledge(authority, route, &item.work, binding).await?;
-                pass.acknowledged += 1;
-                tracing::info!(
-                    target: "rtdb::recovery", operation_id = %operation.operation_id,
-                    incarnation = %binding.incarnation, revision = binding.revision,
-                    "Hosted recovery work acknowledged"
-                );
-                Ok::<_, Anomaly>(())
-            }.await;
-            if let Err(error) = attempted {
-                pass.deferred = true;
-                tracing::warn!(
-                    target: "rtdb::recovery", database = name, operation_id = %operation.operation_id,
-                    code = %error.code, "Application recovery deferred"
-                );
-            }
+            let work = self.advance_work(authority, route, item.work, &can_install, &rearm_checkpoint).await;
+            pass.published += work.published;
+            pass.acknowledged += work.acknowledged;
+            pass.deferred |= work.deferred;
         }
         Ok(pass)
+    }
+
+    async fn advance_work<Placement, Rearm>(
+        &self, authority: &ActivationAuthority, route: RecoveryRoute, work: RecoveryWork,
+        can_install: &(impl Fn(String, Operation) -> Placement + Sync),
+        rearm_checkpoint: &(impl Fn(String, Binding) -> Rearm + Sync),
+    ) -> HostedRecoveryPass
+    where
+        Placement: Future<Output = Result<bool>> + Send,
+        Rearm: Future<Output = Result<()>> + Send,
+    {
+        self.checkpoints.expire();
+        let mut pass = HostedRecoveryPass::default();
+        let name = work.database.clone();
+        let operation = work.operation();
+        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+            "Hosted recovery work picked up");
+        let attempted = async {
+            let binding = match self.publisher.prepare(authority, route, &work, &self.source).await? {
+                RecoveryWorkStatus::Pending if can_install(name.clone(), operation).await? => {
+                    let installation = self.advance(authority, &name, operation);
+                    tokio::pin!(installation);
+                    let notify = async {
+                        if let Err(error) = authority.notify_source_drain(route, &work).await {
+                            tracing::warn!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                                code = %error.code, "Source drain notification deferred");
+                        }
+                    };
+                    let binding = tokio::select! {
+                        result = &mut installation => result,
+                        () = notify => installation.await,
+                    }?;
+                    let Some(binding) = binding else { return Ok(()); };
+                    pass.published += 1;
+                    binding
+                }
+                RecoveryWorkStatus::Published { binding } => {
+                    tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                        "Hosted recovery directory update started");
+                    binding
+                }
+                RecoveryWorkStatus::Pending | RecoveryWorkStatus::Finished => return Ok(()),
+            };
+            rearm_checkpoint(name.clone(), binding).await?;
+            self.publisher.acknowledge(authority, route, &work, binding).await?;
+            pass.acknowledged += 1;
+            tracing::info!(
+                target: "rtdb::recovery", operation_id = %operation.operation_id,
+                incarnation = %binding.incarnation, revision = binding.revision,
+                "Hosted recovery work acknowledged"
+            );
+            Ok::<_, Anomaly>(())
+        }.await;
+        if let Err(error) = attempted {
+            pass.deferred = true;
+            tracing::warn!(
+                target: "rtdb::recovery", database = name, operation_id = %operation.operation_id,
+                code = %error.code, "Application recovery deferred"
+            );
+        }
+        pass
     }
 
     async fn advance(&self, authority: &ActivationAuthority, name: &str, expected: Operation) -> Result<Option<Binding>> {

@@ -1290,15 +1290,18 @@ The JSON file names `activation_broker`, `source_cell`, `destination_cell`, `sou
 Use absolute paths and mount the profile and private broker policy on the reaper credential volume.
 The `activation_broker` policy pins the independent control journal, the attestor, and the destination journal reader and object namespace.
 The policy authorizes the reaper's effective Unix UID.
-To finish lossless source sealing automatically, the policy must carry the commissioned source writer binding.
+To finish lossless source sealing automatically, provide the commissioned source cell's journal profile in `source_journal`.
+The reaper resolves each exact predecessor stream and verifies its journal against signed activation.
 For a custom path-style S3 endpoint with no path, include the trailing `/` in the reader's `object_namespace.endpoint`.
 `source_objects` uses the S3 storage configuration.
 The optional `archives` map associates each recovery operation UUID with its absolute portable archive path.
 The destination must have the installation registered in its directory and use its commissioned application storage and journal.
 The authority records the exact recovery preparation in the deployment's activation shard, in the work stream scoped to the source and destination cells, before closing grants or selecting a new operation whose grants are already closed.
-The reaper polls the route's shard-local queues in round-robin order and checks each matching placement by name.
-Recovery scans run one second apart independently of retirement and checkpoint maintenance.
-Repeated failed scans with no progress back off up to eight seconds.
+The source and destination workers scan their durable shard-local queues on startup and watch each observed journal head for committed work.
+Each worker visits the shards in round-robin order and checks each matching placement by name.
+The destination retries pending work after at most one second of idle waiting, and the source drain worker after 500 milliseconds.
+Each worker runs up to eight distinct deployments concurrently, with one active attempt per deployment in that worker.
+A move waiting on custody or grant drain occupies one slot while other deployments can continue.
 The reaper resumes interrupted preparations and removes superseded work once signed control state rules out its operation.
 The reaper advances a matching frozen recovery, acquires exact object custody and verifies the attestation against its broker policy before publishing in-process.
 The publishing reaper attempts to record checkpoint assessment and open the destination placement for the signed successor in the same pass.

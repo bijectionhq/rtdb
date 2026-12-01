@@ -4,7 +4,7 @@ use rtdb_db::{JOURNAL_CHECKPOINT_RECORDS, RETAINED_RECORD_CHARGE_UPPER_BOUND};
 use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, now_ms};
 use rtdb_node::MultiServing;
 #[cfg(unix)]
-use rtdb_server::multi::{HostedRecovery, HostedRecoveryPass};
+use rtdb_server::multi::HostedRecovery;
 use rtdb_server::multi::HostedRecoveryCursor;
 use rtdb_server::multi::activation::Binding;
 use rtdb_stream_journal::Lsn;
@@ -17,8 +17,6 @@ use crate::control::{self, ControlKey, ParkedApplication, Request, Response};
 const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(10);
 #[cfg(unix)]
 const RECOVERY_INTERVAL: Duration = Duration::from_secs(1);
-#[cfg(unix)]
-const RECOVERY_BACKOFF_LIMIT: Duration = Duration::from_secs(8);
 const MAINTENANCE_TIMEOUT: Duration = Duration::from_secs(30);
 
 impl CellApplication {
@@ -142,28 +140,6 @@ impl CellApplication {
         }
     }
 
-    #[cfg(unix)]
-    async fn reap_recoveries(
-        &self, directory: &dyn Directory, namespaces: StorageNamespaces, recovery: &HostedRecovery, cancellation: &CancellationToken,
-    ) {
-        let mut cursor = HostedRecoveryCursor::default();
-        let mut backoff = RECOVERY_INTERVAL;
-        loop {
-            let pass = Box::pin(self.advance_recoveries(directory, namespaces, recovery, &mut cursor));
-            let failed = match cancellation.run_until_cancelled(pass).await {
-                Some(Ok(pass)) => pass.deferred && pass.published == 0 && pass.acknowledged == 0,
-                Some(Err(error)) => {
-                    tracing::warn!(code = %error.code, "Application recovery pass deferred");
-                    true
-                }
-                None => return,
-            };
-            if !failed { backoff = RECOVERY_INTERVAL; }
-            if cancellation.run_until_cancelled(tokio::time::sleep(backoff)).await.is_none() { return; }
-            if failed { backoff = (backoff * 2).min(RECOVERY_BACKOFF_LIMIT); }
-        }
-    }
-
     async fn advance_retirements(&self, directory: &dyn Directory, namespaces: StorageNamespaces) -> Result<()> {
         for record in directory.take_application_retirements(namespaces, now_ms()).await? {
             if let Err(error) = Box::pin(self.resume_disposal(directory, &record, namespaces)).await {
@@ -174,11 +150,11 @@ impl CellApplication {
     }
 
     #[cfg(unix)]
-    async fn advance_recoveries(
-        &self, directory: &dyn Directory, namespaces: StorageNamespaces, recovery: &HostedRecovery, cursor: &mut HostedRecoveryCursor,
-    ) -> Result<HostedRecoveryPass> {
-        recovery.advance_batch(
-            &self.authority, cursor,
+    async fn reap_recoveries(
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, recovery: &HostedRecovery, cancellation: &CancellationToken,
+    ) {
+        let run = recovery.run(
+            &self.authority, cancellation,
             |name, order| async move {
                 let Some(record) = directory.deployment_by_name(&name).await?.filter(|record| {
                     record.storage_namespaces == Some(namespaces)
@@ -202,7 +178,10 @@ impl CellApplication {
             |name, binding| async move {
                 self.rearm_application_checkpoint(directory, namespaces, &name, binding).await
             },
-        ).await
+        );
+        if let Err(error) = Box::pin(run).await {
+            tracing::warn!(code = %error.code, "Application recovery unavailable");
+        }
     }
 
     async fn maintenance_pass(

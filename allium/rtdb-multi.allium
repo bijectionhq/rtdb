@@ -377,7 +377,11 @@ contract HostedMulti {
         -- The close preserves the retained recovery records until independent predecessor disposal.
         -- The final installer can use the certified close while previously issued serving grants expire.
         -- The destination reaper attempts to queue a drain for the exact operation and signed source serving assignment while the final installation proceeds.
-        -- The source reaper consumes bounded batches from its cell's activation queues and validates each request against signed activation.
+        -- Source and destination reapers scan durable work on startup and rescan when a committed change advances an observed queue.
+        -- A bounded retry interval lets each reaper resume pending work when an external dependency recovers or the queue notification is missed.
+        -- Each reaper advances distinct deployments concurrently within its work limit and runs at most one attempt per deployment at a time.
+        -- Each attempt validates the request against signed activation.
+        -- The destination reaper resolves the predecessor stream from the current signed binding against the route's source journal.
         -- The current serving cell fences enrollment in the exact source slot while retaining its capacity charge for settlement.
         -- Its first complete observation of the fenced census records the outstanding process instances for the exact recovery operation.
         -- A residence releases its enrollment only after closing admission and draining local work and provider I/O.

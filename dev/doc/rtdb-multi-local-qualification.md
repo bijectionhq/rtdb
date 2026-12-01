@@ -440,7 +440,14 @@ It then requests an older cut to force a full recovery and compares the resultin
 The report gives first-query latency and tracked run reads independently of handoff time.
 The drill requires zero full writer checkpoint reads and folds until full recovery is requested.
 The report includes the catalog and selected writer-page bytes for the reaper and serving node.
-The restart report records the observed source drain, freeze to seal, publication and directory rearming, and cold writer startup to the first acknowledgement.
+Both prepared reports record freeze to queue pickup and seal, final staging, signed publication and directory rearming, and placement readiness to the first Flight acknowledgement.
+The restart report also records cold writer startup to the first acknowledgement with source custody withdrawn.
+The `unattended-concurrent-custody` case prepares two deployments on one activation shard and one source-to-destination route.
+It pauses the first deployment's object-store legal hold requests and then freezes the second deployment.
+The second deployment must publish, record its destination placement and acknowledge a new Flight write while the first still awaits custody.
+The first deployment resumes after the gate opens.
+The drill verifies that both successors preserve every acknowledged source write and use authenticated writer pages through their first writes.
+It records phase timings for each move and counts full checkpoint reads and folds across both cutovers.
 The source release case adds a late attachment and trims the source journal, exercising recovery from the newer retained checkpoint.
 
 Run the reader-first upgrade case with a Multi binary whose activation schema predates the grant expiry field.
