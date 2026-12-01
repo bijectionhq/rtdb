@@ -365,13 +365,23 @@ impl Service {
         &self, call: Call, guard: StoreReplyGuard, bytes: Bytes,
     ) -> Result<tonic::Response<crate::service::Output<arrow_flight::Result>>, Status> {
         let mut headers = call.response(())?.metadata().clone();
-        if let Some(deadline) = guard.hold.as_ref().and_then(|turn| turn.delivery_deadline()) {
+        let bounded = guard.hold.as_ref().and_then(|turn| turn.delivery_deadline());
+        if let Some(deadline) = bounded {
             call.fence_store_reply(&mut headers, deadline)?;
         }
         let service = self.clone();
         let stream: crate::service::Output<_> = Box::pin(async_stream::try_stream! {
+            #[cfg(any(test, feature = "testing"))]
+            if let Some(gate) = service.0.config.store_reply_poll_gate.as_ref() {
+                gate.pause_if_armed().await;
+            }
             service.check_store_reply_guard(&call, &guard).await.map_err(|status| call.error(status))?;
-            let body = Bytes::from_owner(RetainedStoreReply { bytes, _guard: guard });
+            let body = if bounded.is_some() {
+                call.handoff_store_reply(guard).map_err(|status| call.error(status))?;
+                bytes
+            } else {
+                Bytes::from_owner(RetainedStoreReply { bytes, _guard: guard })
+            };
             yield arrow_flight::Result { body };
         });
         let mut response = tonic::Response::new(stream);

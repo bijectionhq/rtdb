@@ -210,6 +210,13 @@ impl Call {
         Ok(())
     }
 
+    #[cfg(feature = "multi")]
+    pub(crate) fn handoff_store_reply(&self, guard: crate::v1::store::StoreReplyGuard) -> Result<(), Status> {
+        let egress = self.egress.as_ref().ok_or_else(|| Status::unavailable("The retained Store watch has no socket fence"))?;
+        egress.retain_store_reply(guard, self.store_read.clone())
+            .map_err(|_| Status::unavailable("The retained Store watch expired before delivery"))
+    }
+
     pub fn response<T>(&self, value: T) -> Result<Response<T>, Status> {
         let mut response = Response::new(value);
         if self.session.closed() {

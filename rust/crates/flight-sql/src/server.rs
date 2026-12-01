@@ -223,6 +223,8 @@ struct EgressState {
     cutoff: Option<DeliveryDeadline>,
     closed: bool,
     grants: Vec<PlaintextDelivery>,
+    #[cfg(feature = "multi")]
+    store_replies: Vec<(crate::v1::store::StoreReplyGuard, Option<Arc<crate::state::StoreReadLease>>)>,
 }
 
 impl FlightEgress {
@@ -252,6 +254,22 @@ impl FlightEgress {
         Ok(())
     }
 
+    #[cfg(feature = "multi")]
+    pub(crate) fn retain_store_reply(
+        &self,
+        guard: crate::v1::store::StoreReplyGuard,
+        reader: Option<Arc<crate::state::StoreReadLease>>,
+    ) -> io::Result<()> {
+        let mut state = self.state.lock().expect("Flight egress state");
+        if state.closed || state.cutoff.is_some_and(|cutoff| !cutoff.is_live())
+            || state.grants.iter().any(|grant| grant.check().is_err())
+        {
+            return Err(expired());
+        }
+        state.store_replies.push((guard, reader));
+        Ok(())
+    }
+
     fn cutoff(&self, cx: &mut Context<'_>) -> io::Result<Option<DeliveryDeadline>> {
         self.socket.register(cx.waker());
         let state = self.state.lock().expect("Flight egress state");
@@ -264,8 +282,12 @@ impl FlightEgress {
         let mut state = self.state.lock().expect("Flight egress state");
         state.closed = true;
         let grants = std::mem::take(&mut state.grants);
+        #[cfg(feature = "multi")]
+        let store_replies = std::mem::take(&mut state.store_replies);
         drop(state);
         drop(grants);
+        #[cfg(feature = "multi")]
+        drop(store_replies);
     }
 }
 

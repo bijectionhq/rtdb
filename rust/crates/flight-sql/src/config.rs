@@ -28,6 +28,53 @@ impl TimedStoreClocks for Arc<CertifiedDecisionClock> {
     }
 }
 
+#[cfg(all(feature = "multi", any(test, feature = "testing")))]
+#[derive(Debug, Default)]
+pub struct StoreReplyPollGate {
+    entered: tokio::sync::Notify,
+    release: tokio::sync::Notify,
+    armed: std::sync::atomic::AtomicBool,
+    waiting: std::sync::atomic::AtomicBool,
+}
+
+#[cfg(all(feature = "multi", any(test, feature = "testing")))]
+impl StoreReplyPollGate {
+    /// Pause the next retained Store response stream once, before its final guard poll.
+    pub fn arm_once(&self) {
+        self.waiting.store(false, std::sync::atomic::Ordering::Release);
+        self.armed.store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub async fn wait_paused(&self) {
+        loop {
+            let notified = self.entered.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.waiting.load(std::sync::atomic::Ordering::Acquire) {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    pub fn release(&self) {
+        self.waiting.store(false, std::sync::atomic::Ordering::Release);
+        self.release.notify_waiters();
+    }
+
+    pub(crate) async fn pause_if_armed(&self) {
+        if !self.armed.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            return;
+        }
+        let released = self.release.notified();
+        tokio::pin!(released);
+        released.as_mut().enable();
+        self.waiting.store(true, std::sync::atomic::Ordering::Release);
+        self.entered.notify_waiters();
+        released.await;
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct FlightConfig {
     pub address: SocketAddr,
@@ -53,6 +100,8 @@ pub struct FlightConfig {
     /// Trusted process directory for independent Default Local deployments.
     #[cfg(feature = "multi")]
     pub default_checkpoint_restore_directory: Option<std::path::PathBuf>,
+    #[cfg(all(feature = "multi", any(test, feature = "testing")))]
+    pub store_reply_poll_gate: Option<Arc<StoreReplyPollGate>>,
 }
 impl Default for FlightConfig {
     fn default() -> Self {
@@ -63,6 +112,8 @@ impl Default for FlightConfig {
             deployment_admin: None,
             #[cfg(feature = "multi")]
             default_checkpoint_restore_directory: None,
+            #[cfg(all(feature = "multi", any(test, feature = "testing")))]
+            store_reply_poll_gate: None,
         }
     }
 }

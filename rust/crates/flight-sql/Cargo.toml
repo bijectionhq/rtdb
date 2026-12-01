@@ -8,6 +8,7 @@ publish.workspace = true
 [features]
 multi = ["rtdb-node/multi", "tonic/tls-ring", "tonic/tls-native-roots"]
 dst = ["multi", "dep:hyper-util", "dep:rtdb-db", "dep:rtdb-journal-logkeeper", "dep:rtdb-maintenance", "dep:tower", "tokio/test-util"]
+testing = []
 
 [dependencies]
 anyhow = "1"
