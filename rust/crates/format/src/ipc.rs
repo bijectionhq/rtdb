@@ -1825,10 +1825,27 @@ pub struct ArrowFileEncoder<W: Write> {
     per_page: usize,
 }
 
-pub fn narrow_event_file(bytes: bytes::Bytes, memory: &Arc<MemoryBudget>) -> Result<Option<(Vec<String>, bytes::Bytes)>> {
-    if bytes.len() < 128 * 1024 { return Ok(None); }
-    let limit = bytes.len() / 2;
-    let mut file = ArrowFile::from_reader(std::io::Cursor::new(bytes), None)?;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SplitBuffer {
+    pub source_offset: u64,
+    pub scan_offset: u64,
+    pub length: u64,
+}
+
+pub struct SplitEventFile {
+    pub columns: Vec<String>,
+    pub scan: Bytes,
+    pub remainder: Bytes,
+    pub buffers: Vec<SplitBuffer>,
+    _memory: Arc<MemoryReservation>,
+}
+
+/// Returns a narrow Arrow view and the bytes needed to reconstruct the source exactly.
+/// Returns `None` if the file cannot share buffers with a substantially smaller view.
+pub fn split_event_file(source: Bytes, memory: &Arc<MemoryBudget>) -> Result<Option<SplitEventFile>> {
+    if source.len() < 128 * 1024 { return Ok(None); }
+    let limit = source.len() / 2;
+    let file = ArrowFile::from_reader(Cursor::new(source.clone()), None)?;
     let schema = file.schema();
     let Ok(operation) = schema.field_with_name("op") else { return Ok(None); };
     let DataType::Union(legs, arrow_schema::UnionMode::Dense) = operation.data_type() else { return Ok(None); };
@@ -1841,21 +1858,67 @@ pub fn narrow_event_file(bytes: bytes::Bytes, memory: &Arc<MemoryBudget>) -> Res
         .map(|field| field.name().clone()).collect::<Vec<_>>();
     if columns.len() == fields.len() { return Ok(None); }
     columns.sort_unstable();
-    file.project_event_payload(&columns);
-    if file.schema() == schema { return Ok(None); }
-    let mut sink = ArrowFileBuffer::new(memory)?;
-    let result = {
-        let mut writer = ArrowFileEncoder::new(&mut sink, &file.schema(), memory)?;
-        (|| {
-            for page in 0..file.page_count() {
-                let _charge = memory.reserve(file.page_allocation_bound(page)?)?;
-                writer.write(&file.read_page(page)?)?;
-            }
-            writer.finish().map(|_| ())
-        })()
+    let mut output = ArrowFileBuffer::new(memory)?;
+    let mut buffers: Vec<SplitBuffer> = Vec::new();
+    let mut retained = memory.reserve(0)?;
+    let mut source_end = 0u64;
+    let plan_page = |page| -> Result<_> {
+        let metadata = file.pages.page_metadata_range(page)?;
+        let selection = PageProjection::PutColumns(&columns);
+        let metadata = source.get(metadata.start as usize..metadata.end as usize).ok_or_else(|| invalid("Record metadata exceeds its file"))?;
+        Ok(file.pages.plan_projected_page(page, metadata, selection, memory)?.map(|plan| (plan, metadata.len())))
     };
-    let (projection, ()) = sink.finish(result)?;
-    Ok((projection.len() <= limit).then_some((columns, projection)))
+    if file.page_count() == 0 { return Ok(None); }
+    let Some(first) = plan_page(0)? else { return Ok(None); };
+    let mut writer = ArrowFileEncoder::new(&mut output, first.0.schema(), memory)?;
+    let plans = std::iter::once(Ok(Some(first))).chain((1..file.page_count()).map(plan_page));
+    for plan in plans {
+        let Some((plan, metadata_length)) = plan? else {
+            return Ok(None);
+        };
+        let _scratch = memory.reserve(plan.body_length().saturating_add(metadata_length).saturating_add(4096))?;
+        let mut frame = Vec::new();
+        let metadata_length = plan.write_frame(&source, &mut frame)?;
+        let scan_body = writer.file.writer.position() + metadata_length as u64;
+        if scan_body.saturating_add(plan.body_length() as u64) > limit as u64 { return Ok(None); }
+        let bound = allocation_mul(allocation_add(buffers.len(), plan.placements().len())?, size_of::<SplitBuffer>() * 4)?;
+        let bound = bound.max(retained.bytes());
+        Arc::get_mut(&mut retained).expect("Split owns its buffer inventory").grow_to(bound)?;
+        for (range, offset) in plan.placements() {
+            if range.start < source_end { return Ok(None); }
+            let scan_offset = scan_body + *offset as u64;
+            let length = range.end - range.start;
+            if let Some(previous) = buffers.last()
+                && scan_offset.saturating_sub(previous.scan_offset + previous.length) > range.start - source_end
+            {
+                return Ok(None);
+            }
+            if let Some(previous) = buffers.last_mut()
+                && source_end == range.start && previous.scan_offset + previous.length == scan_offset
+            {
+                previous.length += length;
+            } else {
+                buffers.push(SplitBuffer { source_offset: range.start, scan_offset, length });
+            }
+            source_end = range.end;
+        }
+        writer.reserve_block()?;
+        writer.file.writer.write_prepared(plan.schema(), &frame, i32::try_from(metadata_length).map_err(invalid)?,
+            i64::try_from(plan.body_length()).map_err(invalid)?)?;
+    }
+    writer.finish()?;
+    let (scan, ()) = output.finish(Ok(()))?;
+    if scan.len() > limit || buffers.is_empty() { return Ok(None); }
+    let mut remainder = ArrowFileBuffer::new(memory)?;
+    let mut end = 0;
+    for buffer in &buffers {
+        let start = buffer.source_offset as usize;
+        remainder.extend(&source[end..start])?;
+        end = start + buffer.length as usize;
+    }
+    remainder.extend(&source[end..])?;
+    let (remainder, ()) = remainder.finish(Ok(()))?;
+    Ok(Some(SplitEventFile { columns, scan, remainder, buffers, _memory: retained }))
 }
 
 fn is_narrow_field(data_type: &DataType) -> bool {
@@ -2866,9 +2929,20 @@ fn narrow_event_run_preserves_page_and_event_ordinals() {
     });
     let bytes = write_file_pages(&pages[0].schema(), &pages).unwrap();
     let memory = MemoryBudget::new(1 << 26);
-    let (columns, projection) = narrow_event_file(bytes.into(), &memory).unwrap().unwrap();
-    assert_eq!(columns, ["_id", "n"]);
-    let mut file = ArrowFile::from_reader(Cursor::new(projection), None).unwrap();
+    let bytes = Bytes::from(bytes);
+    let split = split_event_file(bytes.clone(), &memory).unwrap().unwrap();
+    assert_eq!(split.columns, ["_id", "n"]);
+    let (mut original_offset, mut remainder_offset) = (0, 0);
+    for buffer in &split.buffers {
+        let (source, scan, length) = (buffer.source_offset as usize, buffer.scan_offset as usize, buffer.length as usize);
+        let gap = source - original_offset;
+        assert_eq!(&bytes[original_offset..source], &split.remainder[remainder_offset..remainder_offset + gap]);
+        assert_eq!(&bytes[source..source + length], &split.scan[scan..scan + length]);
+        remainder_offset += gap;
+        original_offset = source + length;
+    }
+    assert_eq!(&bytes[original_offset..], &split.remainder[remainder_offset..]);
+    let mut file = ArrowFile::from_reader(Cursor::new(split.scan), None).unwrap();
     assert_eq!(file.page_count(), pages.len());
     for (index, original) in pages.into_iter().enumerate() {
         let original = EventBatch::new(original).unwrap();

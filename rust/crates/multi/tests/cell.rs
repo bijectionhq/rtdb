@@ -646,6 +646,10 @@ async fn signed_regional_holding(handoff: Handoff) {
         assert_eq!(query_labels(&client, "SELECT label FROM items FOR ALL VALID_TIME WHERE _id = 3").await, ["successor"]);
         assert_eq!(clock_micros(&query_labels(&client, clock_sql).await[0]), 946_684_800_000_000);
         client.batch_execute("COMMIT").await.unwrap();
+        assert_eq!(query_labels(&client, "SELECT CAST(n AS VARCHAR) FROM scan_rows WHERE _id = 1").await, ["1"]);
+        let full = query_labels(&client, "SELECT payload FROM scan_rows WHERE _id = 1").await;
+        assert_eq!(full.len(), 1);
+        assert_eq!(full[0].len(), 1024);
         assert_eq!(query_labels(&client, "SELECT count(payload) * 10000 + sum(n) FROM scan_rows WHERE n < 16").await, ["120120"]);
         assert_eq!(query_labels(&client, "SELECT count(DISTINCT payload) FROM scan_rows WHERE n < 16").await, ["12"]);
         assert_eq!(query_labels(&client, "SELECT CAST(length(payload) AS VARCHAR) FROM scan_rows WHERE n = 1").await, ["1024"]);
@@ -663,6 +667,12 @@ async fn signed_regional_holding(handoff: Handoff) {
         flight_receipt(flight, authority, "rtdb.v1.Transact", request).await;
         assert_eq!(query_labels(&client, "SELECT count(payload) * 10000 + sum(n) FROM scan_rows WHERE n < 16").await, ["110119"]);
         assert!(query_labels(&client, "SELECT payload FROM scan_rows WHERE n = 1").await.is_empty());
+        let mut new_table = item_transaction(1, "full recovery");
+        let Some(v1::op::Op::Put(put)) = &mut new_table.ops[0].op else { unreachable!(); };
+        put.table = "recovery_probe".into();
+        flight_receipt(flight, authority, "rtdb.v1.Transact", new_table).await;
+        assert_eq!(query_labels(&client, "SELECT label FROM recovery_probe WHERE _id = 1").await, ["full recovery"]);
+        assert_eq!(query_labels(&client, "SELECT count(DISTINCT payload) FROM scan_rows WHERE n < 16").await, ["11"]);
     }
     let acknowledged_ids = overlapping_writes.iter().map(|(id, _, _)| id.to_string()).collect::<Vec<_>>();
     if !acknowledged_ids.is_empty() {

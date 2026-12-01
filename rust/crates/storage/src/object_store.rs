@@ -154,8 +154,9 @@ impl ReadReservation {
             && self.scratch.as_ref().map_or(0, |(bytes, _)| *bytes) >= allocation.scratch_bytes
     }
 
-    /// Funds one nested read from the scratch reservation.
-    pub(crate) fn scratch_read(&self, length: usize, allocation: ObjectReadAllocation) -> Result<Self> {
+    /// Funds a nested read by sharing this scratch charge.
+    /// Its bytes and any provider work must finish before the same capacity funds another read.
+    pub fn scratch_read(&self, length: usize, allocation: ObjectReadAllocation) -> Result<Self> {
         let required = allocation.retained_bytes.checked_add(allocation.scratch_bytes)
             .filter(|_| allocation.retained_bytes >= length);
         let (_, charge) = self.scratch.as_ref().filter(|(bytes, _)| required.is_some_and(|required| required <= *bytes))

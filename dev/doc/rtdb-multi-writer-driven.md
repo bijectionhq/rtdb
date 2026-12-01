@@ -551,10 +551,13 @@ Their read fence confirms the acknowledged cold prefix without entering the queu
 The scan planner excludes empty live leaves before it selects pages.
 Read checkpoints also authenticate the presence of each put column at its event ordinal.
 The query planner can use presence for a plain count of a column whose values have no other consumer.
-The checkpoint can include a separate authenticated scan extent with the same event headers and page ordinals, document identity, and narrow put columns.
-It publishes that extent only when its encoded file is at most half the size of the original.
-The two layouts use the same ordinal to locate put nullness and load payload values after resolving visibility.
-Checkpoints containing a scan extent require readers that understand that extent.
+The checkpoint can place selected event buffers in an authenticated scan extent with the same page ordinals as the full run.
+It publishes that extent only when its encoded file is at most half the size of the full run.
+The complementary authenticated extent holds the remaining bytes from the full run.
+The manifest maps the shared buffers back into the full run so point reads and recovery can reconstruct the indexed pages.
+A point query covered by the scan extent can read the selected page directly.
+Authenticated scan-range reads use the physical ranges of each extent, and a store that opens only whole extents can still reconstruct the original pages.
+Checkpoints containing complementary extents require readers that understand the buffer map.
 Before fetching a full Arrow page the reader can use its authenticated header to locate selected value buffers.
 It retains independently authenticated encrypted ranges when the projected read is cheaper than the full page.
 For eligible filters, scans read predicate inputs and event headers, resolve visibility, and then load output columns for pages with surviving rows.

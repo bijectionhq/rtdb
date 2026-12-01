@@ -884,6 +884,12 @@ pub(crate) async fn primary_point_events(
     let priority = if point_iid.is_some() && pages.len() == 1 { ReadPriority::Interactive } else { ReadPriority::Scan };
     let mut inspected = 0usize;
     let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns.as_slice());
+    if point_iid.is_some() && reuse.is_some() && !owned_event_data {
+        let columns = document_columns(request.scan, put_columns.iter().cloned());
+        if let Some(projection) = file.storage.object_store().scan_projection(&file.key, &columns) {
+            file = file.with_scan_projection(projection, memory)?;
+        }
+    }
     let mut visit_page = |page: usize, batch: &EventBatch, charge: Arc<MemoryReservation>, cached: Option<&CachedPage>| -> Result<bool> {
         let page = u32::try_from(page).map_err(|error| invalid("point-page", error))?;
         if batch.is_empty() { return Ok(true); }

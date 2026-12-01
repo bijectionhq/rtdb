@@ -137,6 +137,22 @@ impl ProjectedPage {
 
     pub fn body_length(&self) -> usize { self.body_length }
 
+    pub(super) fn schema(&self) -> &SchemaRef { &self.schema }
+
+    pub(super) fn placements(&self) -> &[(Range<u64>, usize)] { &self.ranges }
+
+    pub(super) fn write_frame(&self, source: &[u8], frame: &mut Vec<u8>) -> Result<usize> {
+        let metadata_length = super::java_layout::frame(frame, &self.metadata, true).map_err(invalid)?;
+        frame.resize(allocation_add(metadata_length, self.body_length)?, 0);
+        for (index, range) in self.ranges().enumerate() {
+            let start = usize::try_from(range.start).map_err(invalid)?;
+            let end = usize::try_from(range.end).map_err(invalid)?;
+            let bytes = source.get(start..end).ok_or_else(|| invalid("Projected buffer exceeds its source file"))?;
+            self.copy_range(index, bytes, &mut frame[metadata_length..])?;
+        }
+        Ok(metadata_length)
+    }
+
     pub fn copy_range(&self, index: usize, bytes: &[u8], body: &mut [u8]) -> Result<()> {
         let (range, offset) = self.ranges.get(index).ok_or_else(|| invalid("Missing projected range"))?;
         if bytes.len() as u64 != range.end - range.start {
@@ -153,7 +169,8 @@ impl ProjectedPage {
         if body.len() != self.body_length {
             return Err(invalid("Projected Arrow body has a different length"));
         }
-        let batch = flatbuffers::root::<arrow_ipc::RecordBatch<'_>>(&self.metadata).map_err(invalid)?;
+        let batch = arrow_ipc::root_as_message(&self.metadata).map_err(invalid)?
+            .header_as_record_batch().ok_or_else(|| invalid("Projected Arrow page has no record metadata"))?;
         let Some(plan) = prepare(
             &body, batch, &self.schema, self.version, |_, _| Selection::Keep,
             Preparation::Measure, |bytes| memory.reserve(bytes),
@@ -207,8 +224,9 @@ pub(super) fn plan_ranges(
             length = allocation_add(length, span.len())?;
         }
     }
+    length = allocation_add(length, 7)? & !7;
     if length >= body_length { return Ok(None); }
-    let metadata = rewrite_batch(batch, &selected);
+    let metadata = rewrite_batch(batch, &selected, version, i64::try_from(length).map_err(invalid)?);
     Ok(Some(ProjectedPage { schema, version, metadata, ranges, body_length: length, _memory: charge }))
 }
 
@@ -220,7 +238,7 @@ fn wire_span(buffer: &arrow_ipc::Buffer, body_length: usize) -> Result<Range<usi
     Ok(offset..end)
 }
 
-fn rewrite_batch(batch: arrow_ipc::RecordBatch<'_>, descriptors: &Descriptors) -> Vec<u8> {
+fn rewrite_batch(batch: arrow_ipc::RecordBatch<'_>, descriptors: &Descriptors, version: MetadataVersion, length: i64) -> Vec<u8> {
     let mut builder = FlatBufferBuilder::new();
     let nodes = builder.create_vector(&descriptors.nodes);
     let buffers = builder.create_vector(&descriptors.buffers);
@@ -231,8 +249,7 @@ fn rewrite_batch(batch: arrow_ipc::RecordBatch<'_>, descriptors: &Descriptors) -
     let batch = arrow_ipc::RecordBatch::create(&mut builder, &arrow_ipc::RecordBatchArgs {
         length: batch.length(), nodes: Some(nodes), buffers: Some(buffers), compression, variadicBufferCounts: counts,
     });
-    builder.finish(batch, None);
-    builder.finished_data().to_vec()
+    super::java_layout::message(builder, version.0, arrow_ipc::MessageHeader::RecordBatch, batch.as_union_value(), length)
 }
 
 pub(super) fn prepare<'a, 'selection, G>(

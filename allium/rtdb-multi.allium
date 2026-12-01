@@ -286,7 +286,9 @@ contract HostedMulti {
         -- Selected ranges authenticate independently when a scan reads part of a page.
         -- A scan resolves all events that can affect visibility before applying a predicate to its winners.
         -- An authenticated checkpoint can answer a column's nullness at the event ordinal without opening its values.
-        -- A checkpoint can publish a compact scan run with the same event ordinals and a covered set of put columns.
+        -- Publication stores each event buffer mapped into a compact scan run once.
+        -- The compact scan run preserves the full run's page and event ordinals.
+        -- Point reads and recovery can restore the full event pages from the scan run and the complementary ranges.
         -- Scans can coalesce adjacent pages of that run.
         -- A scan that defers output columns fetches them for pages with rows that survive visibility and predicates.
         -- A catalog or erasure change after the checkpoint makes the read use the selected branch history.
