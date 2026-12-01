@@ -341,6 +341,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     &configuration,
                     storage,
                     install_capacity,
+                    rtdb_multi::control::ControlKey(options.capabilities.clone()),
                 )).await?;
                 let installs = tokio::net::TcpListener::bind(arguments.address("install-listen", "127.0.0.1:0")?).await.map_err(io)?;
                 let installation = rtdb_multi::install::serve(installs, tls, directory.clone(), Arc::new(installer), cancellation.clone());

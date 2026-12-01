@@ -77,6 +77,7 @@ pub struct MultiServing {
     route: Option<Arc<dyn MultiWriteRoute>>,
     ranked_schedule: Mutex<Option<Instant>>,
     work_gate: Option<Arc<WriterWorkGate>>,
+    residence_gate: Option<WriterWorkGate>,
     sql_runs: sql_runs::SqlRuns,
 }
 
@@ -414,6 +415,7 @@ impl MultiServing {
     }
 
     async fn serve_owned<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
+        let _residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
         let permit = match &self.access {
             ServingAccess::Activated(authority) => Some(authority.acquire().await?),
             ServingAccess::Unscoped => None,
@@ -650,6 +652,7 @@ impl MultiServing {
             route: None,
             ranked_schedule: Mutex::new(None),
             work_gate: None,
+            residence_gate: None,
             sql_runs: sql_runs::SqlRuns::default(),
         }
     }
@@ -657,6 +660,18 @@ impl MultiServing {
     pub fn with_writer_work_gate(mut self, gate: Option<Arc<WriterWorkGate>>) -> Self {
         self.work_gate = gate;
         self
+    }
+
+    pub fn with_residence_gate(mut self) -> Self {
+        self.residence_gate = Some(WriterWorkGate::default());
+        self
+    }
+
+    pub async fn close_residence(&self) -> Result<()> {
+        let gate = self.residence_gate.as_ref().ok_or_else(interrupted)?;
+        gate.close();
+        gate.wait_drained().await;
+        self.shutdown_writer().await
     }
 
     pub fn with_write_route(mut self, route: Arc<dyn MultiWriteRoute>) -> Self {

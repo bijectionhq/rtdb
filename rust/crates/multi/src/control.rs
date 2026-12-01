@@ -52,6 +52,7 @@ pub enum Request {
     Park { name: String },
     ParkForMove { name: String, epoch: u64, ticket: MoveTicket },
     ParkForHoldingHandoff { name: String, holding: crate::holder_handoff_evidence::HoldingMove },
+    ReleaseRegionalSource { source: RegionalSource },
     QuiesceOwnedWriter { request: crate::writer_quiescence::OwnedWriterClose, challenge: uuid::Uuid },
     SettleOwnedHolding { name: String, proof: crate::writer_retirement::completion::HoldingCompletionProof },
     ConfirmRepairedHolding { name: String, epoch: u64, proof: crate::writer_retirement::completion::HoldingRepairProof, challenge: uuid::Uuid },
@@ -71,6 +72,35 @@ pub enum Request {
 pub struct MoveTicket {
     pub deployment: String,
     pub request: uuid::Uuid,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionalSource {
+    pub name: String,
+    pub installation: uuid::Uuid,
+    pub holder: rtdb_directory::MemberId,
+    pub park: rtdb_server::multi::activation::HostedParkOrder,
+    pub challenge: uuid::Uuid,
+}
+
+impl RegionalSource {
+    pub(crate) fn matches(&self, record: &rtdb_directory::DeploymentRecord) -> bool {
+        // An epoch of one proves that this is the slot's first claim.
+        // Every subsequent claim, suspension or release advances the epoch.
+        record.epoch == 1 && record.name == self.name
+            && record.id == self.installation.to_string()
+            && record.holder.as_ref() == Some(&self.holder)
+            && record.writer_pool().is_some()
+            && record.regional_placement.map_or(0, |placement| placement.epoch.get()) == self.park.serving_epoch
+            && !record.application_retirement_requested && !record.has_current_writer_handoff_pin()
+    }
+
+    pub(crate) fn confirmation(&self) -> Vec<u8> {
+        let mut message = b"rtdb.multi/regional-source-release/v1\0".to_vec();
+        message.extend(serde_json::to_vec(self).expect("serializable regional source"));
+        message
+    }
 }
 
 /// The exact parked directory residence observed by the maintenance scheduler.
@@ -111,6 +141,7 @@ pub enum Response {
     HoldingLoads { holdings: Vec<crate::load::HoldingLoad> },
     Done,
     HoldingReleased { release: rtdb_db::ReleasedHolding },
+    RegionalSourceReleased { proof: [u8; 32] },
     HoldingConfirmed { release: rtdb_db::ReleasedHolding, proof: [u8; 32] },
     HoldingRepinned { pin: rtdb_directory::WriterHandoffPin, proof: [u8; 32] },
     OwnedWriterQuiesced { census: crate::writer_quiescence::QuiescedWriter, proof: [u8; 32] },
@@ -306,6 +337,38 @@ fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavaila
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn regional_source_release_is_exact_to_the_first_holding_and_challenge() {
+        use rtdb_directory::{DeploymentRecord, MemberId};
+        use rtdb_server::multi::activation::{Binding, HostedParkOrder};
+        use uuid::Uuid;
+        let holder = MemberId::fresh();
+        let installation = Uuid::new_v4();
+        let source = super::RegionalSource {
+            name: "source".into(), installation, holder: holder.clone(), challenge: Uuid::new_v4(),
+            park: HostedParkOrder {
+                operation_id: Uuid::new_v4(), binding: Binding { incarnation: Uuid::new_v4(), revision: 1 },
+                cell: Uuid::new_v4(), serving_epoch: 0,
+            },
+        };
+        let mut record = DeploymentRecord::new(&source.name, "owner", 0);
+        record.id = installation.to_string();
+        record.holder = Some(holder);
+        record.epoch = 1;
+        assert!(source.matches(&record));
+        record.epoch += 2;
+        assert!(!source.matches(&record));
+
+        let key = crate::capability::CellSecret::generate().unwrap();
+        let receipt = key.sign_route(&source.confirmation());
+        assert!(key.verify_route(&source.confirmation(), &receipt));
+        let retry = super::RegionalSource { challenge: Uuid::new_v4(), ..source.clone() };
+        assert!(!key.verify_route(&retry.confirmation(), &receipt));
+        let stale_park = HostedParkOrder { operation_id: Uuid::new_v4(), ..source.park };
+        let stale = super::RegionalSource { park: stale_park, ..source };
+        assert!(!key.verify_route(&stale.confirmation(), &receipt));
+    }
+
     use super::*;
 
     #[test]

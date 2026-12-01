@@ -9,14 +9,14 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_directory::{DeploymentRecord, Directory, MemberId, MemberRecord, MemberState, ReplaceOutcome, Version, claim, effective_holder, now_ms, park, suspend_holding};
+use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberId, MemberRecord, MemberState, ReplaceOutcome, Version, claim, effective_holder, now_ms, park, suspend_holding};
 use rtdb_node::{Database, Node, PlacedOpenPermit};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment, HoldingPlacement};
 use crate::writer_quiescence::{OwnedWriterClose, QuiescedWriter};
-use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, NOT_CLAIMABLE, Request, Response};
+use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, RegionalSource, NOT_CLAIMABLE, Request, Response};
 use crate::deployment::CellStorage;
 use crate::lease::MemberLease;
 
@@ -576,6 +576,34 @@ impl NodeAgent {
     }
 
     pub async fn park(&self, name: &str) -> Result<Response> { self.park_holding(name, None).await }
+
+    async fn release_regional_source(&self, source: &RegionalSource) -> Result<Response> {
+        use crate::application::not_held;
+        if source.holder != self.member() || source.challenge.is_nil() { return Err(not_held()); }
+        let turn = self.turn(&source.name);
+        let _turn = turn.lock().await;
+        let current = self.record(&source.name).await?;
+        if !source.matches(&current) || current.storage_namespaces != Some(self.storage_namespaces)
+            || !self.application.regional_source_closing(source, &current.org).await?
+        {
+            return Err(not_held());
+        }
+        let residence = self.holdings.lock().get(&source.name).filter(|local| local.epoch == current.epoch
+            && local.id == current.id
+            && local.application.incarnation() == source.park.binding.incarnation
+            && local.application.activation_revision == source.park.binding.revision
+            && local.application.serving_epoch == source.park.serving_epoch)
+            .map(|local| local.application.clone()).ok_or_else(not_held)?;
+        let mut fenced = park(&current, &source.holder, current.epoch).ok_or_else(not_held)?;
+        fenced.lifecycle = Lifecycle::Vacant;
+        fenced.placement_move = None;
+        fenced.completed_application_checkpoint = None;
+        let applied = self.directory.replace_deployment(fenced, current.version).await.into_applied()?;
+        if applied.is_none() { return Err(not_held()); }
+        residence.driver.close_residence().await?;
+        self.stop_released_holding(&source.name, &residence).await;
+        Ok(Response::RegionalSourceReleased { proof: self.secret.sign_route(&source.confirmation()) })
+    }
 
     async fn park_holding(&self, name: &str, moving: Option<(u64, &MoveTicket)>) -> Result<Response> {
         let turn = self.turn(name);
@@ -1262,6 +1290,7 @@ impl Handler for NodeAgent {
             Request::SettleOwnedHolding { name, proof } => self.settle_owned_holding(&name, &proof).await,
             Request::QuiesceOwnedWriter { request, challenge } => self.quiesce_owned_writer(request, challenge).await,
             Request::ParkForHoldingHandoff { name, holding } => self.park_for_holding_handoff(&name, &holding).await,
+            Request::ReleaseRegionalSource { source } => self.release_regional_source(&source).await,
             Request::ConfirmHoldingHandoff { name, holding, challenge } => self.confirm_holding_handoff(&name, &holding, challenge).await,
             Request::Touch { name } => { self.touch(&name); Ok(Response::Done) }
             Request::Ping => Ok(Response::Done),

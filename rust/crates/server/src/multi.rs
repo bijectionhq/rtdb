@@ -1431,7 +1431,7 @@ impl Backends {
                     return Err(follower_unavailable());
                 }
                 let database = database.with_activation_scope(activation.scope(name)?)?
-                    .with_serving_authority(activation.serving_authority(name, binding)?);
+                    .with_serving_authority(activation.unplaced_serving_authority(name, binding)?);
                 #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
                 if let Some(config) = &self.ranked_provider {
                     match activation.open_ranked_writer(name, id, config, Arc::clone(&self.io)).await {

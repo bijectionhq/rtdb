@@ -53,6 +53,7 @@ async fn hosted_park_and_wake_fence_each_serving_epoch_of_the_same_stream() {
     let first_source_activation = source.last_cell_activation(NAME, source_cell, commissioned_head).await.unwrap().unwrap();
     let old_source = source_reader.serving_authority_at(NAME, binding, 0).unwrap();
     old_source.acquire().await.unwrap();
+    assert!(source_reader.unplaced_serving_authority(NAME, binding).unwrap().acquire().await.is_err());
     journal.append(stream, Epoch(1), Lsn(2), vec![Bytes::from_static(b"source write")]).await.unwrap();
 
     let park = HostedParkOrder { operation_id: Uuid::new_v4(), binding, cell: source_cell, serving_epoch: 0 };

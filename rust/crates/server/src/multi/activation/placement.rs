@@ -1,4 +1,4 @@
-use std::num::NonZeroU64;
+use std::{future::{Future, pending}, num::NonZeroU64, time::Duration};
 
 use rtdb_lineage::{ApplicationStream, SignedApplicationCut};
 use rtdb_stream_journal::{Epoch, Journal, JournalError, Lsn, StreamJournal};
@@ -147,6 +147,13 @@ impl State {
 }
 
 impl ActivationAuthority {
+    pub async fn source_grants_closing(&self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder) -> Result<bool> {
+        Ok(self.serving_cell == Some(order.cell) &&
+            self.hosted_park_state(name, installation, org).await?.is_some_and(|park| {
+                park.order == order && park.closing && park.through.is_none() && park.selected_wake.is_some()
+            }))
+    }
+
     pub async fn hosted_park_state(&self, name: &str, installation: Uuid, org: &str) -> Result<Option<HostedParkState>> {
         let (head, record) = self.read_record(name).await?;
         let Some((state, bytes)) = record else { return Ok(None); };
@@ -224,19 +231,30 @@ impl ActivationAuthority {
     pub async fn park_hosted(
         &self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder, journal: &StreamJournal, media: HostedDurability,
     ) -> Result<SignedApplicationCut> {
-        self.park_hosted_at(name, installation, org, order, journal, media, None).await
+        self.park_hosted_at(name, installation, org, order, journal, media, None, pending()).await
+    }
+
+    // The local cell operator verifies that the exact source holder has drained
+    // before resolving this future. The regional journal records the result as
+    // the same irrevocable seal choice used by expiry.
+    pub async fn park_hosted_with_source_release(
+        &self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder, journal: &StreamJournal,
+        media: HostedDurability, released: impl Future<Output = ()>,
+    ) -> Result<SignedApplicationCut> {
+        if self.serving_cell != Some(order.cell) { return Err(conflict()); }
+        self.park_hosted_at(name, installation, org, order, journal, media, None, released).await
     }
 
     pub async fn park_hosted_for_move(
         &self, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, journal: &StreamJournal, media: HostedDurability,
     ) -> Result<SignedApplicationCut> {
         self.require_wake_cell(order)?;
-        self.park_hosted_at(name, installation, org, order.park, journal, media, Some(order)).await
+        self.park_hosted_at(name, installation, org, order.park, journal, media, Some(order), pending()).await
     }
 
     async fn park_hosted_at(
         &self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder, journal: &StreamJournal,
-        media: HostedDurability, selected_wake: Option<HostedWakeOrder>,
+        media: HostedDurability, selected_wake: Option<HostedWakeOrder>, released: impl Future<Output = ()>,
     ) -> Result<SignedApplicationCut> {
         self.access.require_operator()?;
         order.next_epoch()?;
@@ -279,6 +297,7 @@ impl ActivationAuthority {
         }, |_| Ok(None)).await?;
         tracing::info!(database = name, park_operation = %order.operation_id,
             close_elapsed_ms = close_started.elapsed().as_millis() as u64, "Regional source grants closed");
+        tokio::pin!(released);
 
         for _ in 0..super::ATTEMPTS {
             let Some(Placement::Draining { park, seal_epoch, selected_wake }) = state.placement else {
@@ -291,9 +310,19 @@ impl ActivationAuthority {
                 Some(epoch) => epoch,
                 None => {
                     let drain_started = tokio::time::Instant::now();
-                    clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
+                    let reason = tokio::select! {
+                        result = clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW) => {
+                            result?;
+                            "expiry"
+                        }
+                        () = &mut released, if selected_wake.is_some() => "source_release",
+                        advanced = self.observe_placement_seal(name, order), if selected_wake.is_some() => {
+                            state = advanced?;
+                            continue;
+                        }
+                    };
                     tracing::info!(database = name, park_operation = %order.operation_id,
-                        drain_elapsed_ms = drain_started.elapsed().as_millis() as u64, "Regional source grants expired");
+                        drain_elapsed_ms = drain_started.elapsed().as_millis() as u64, reason, "Regional source grants drained");
                     verify_cut(journal, application, floor).await?;
                     let current = journal.verified_writer_epoch(floor.stream).await.map_err(journal_error)?;
                     state = self.choose_placement_seal(name, order, None, current).await?;
@@ -331,6 +360,22 @@ impl ActivationAuthority {
             return Ok(cut);
         }
         Err(unavailable())
+    }
+
+    async fn observe_placement_seal(&self, name: &str, order: HostedParkOrder) -> Result<State> {
+        loop {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let Ok((head, Some((state, bytes)))) = self.read_record(name).await else { continue; };
+            match state.placement {
+                Some(Placement::Draining { park, seal_epoch: None, .. }) if park == order => (),
+                Some(placement) if placement.park() == order => {
+                    if self.control_proof(name, self.control_stream(name)?, head, &bytes).await.is_ok() {
+                        return Ok(state);
+                    }
+                }
+                _ => return Err(conflict()),
+            }
+        }
     }
 
     async fn choose_placement_seal(

@@ -203,6 +203,7 @@ pub struct Installer {
     org: String,
     install_capacity: Option<u64>,
     application: CellApplication,
+    control: crate::control::ControlKey,
 }
 
 pub(crate) struct Token {
@@ -241,6 +242,7 @@ impl Installer {
         settings: &NodeConfiguration,
         storage: CellStorage,
         install_capacity: Option<u64>,
+        control: crate::control::ControlKey,
     ) -> Result<Self> {
         let journal = settings.journal.as_ref()
             .ok_or_else(|| invalid("The installation requires an application journal"))?;
@@ -261,6 +263,7 @@ impl Installer {
             org,
             install_capacity,
             application,
+            control,
         })
     }
 
@@ -363,7 +366,7 @@ impl Installer {
             Operation::ParkRegional => {
                 let (Some(cell), Some(order)) = (request.cell, request.park) else { return Ok(Reply::Refused); };
                 if request.attempt.is_some() { return Ok(Reply::Refused); }
-                let through = self.application.park_regional(directory, &request.name, request.authority, &self.org, cell, order).await?;
+                let through = self.application.park_regional(directory, &request.name, request.authority, &self.org, cell, order, &self.control).await?;
                 Ok(Reply::RegionalParked { order, through })
             }
             Operation::ParkState => {

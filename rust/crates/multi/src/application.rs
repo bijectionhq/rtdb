@@ -45,6 +45,7 @@ pub(crate) struct CellApplication {
 pub(crate) struct ApplicationResidence {
     pub(crate) driver: Arc<MultiServing>,
     pub(crate) activation_revision: u64,
+    pub(crate) serving_epoch: u64,
     io: Arc<IoRegion>,
     pub(crate) placement: HoldingPlacement,
 }
@@ -248,11 +249,12 @@ impl CellApplication {
                 name, selected.binding, selected.serving_epoch, stream, scope, self.serving_objects(io.clone()).await?,
             )?;
             database.check_activation_scope(head).await?;
-            Ok(Arc::new(MultiServing::new(database, memory).with_writer_work_gate(work_gate)))
+            Ok(Arc::new(MultiServing::new(database, memory).with_writer_work_gate(work_gate).with_residence_gate()))
         }).await;
         match opened {
             Ok(driver) => Ok(ApplicationResidence {
-                driver, activation_revision: selected.binding.revision, io, placement: HoldingPlacement::new(placement),
+                driver, activation_revision: selected.binding.revision, serving_epoch: selected.serving_epoch,
+                io, placement: HoldingPlacement::new(placement),
             }),
             Err(error) => { io.close_and_wait().await; Err(error) }
         }

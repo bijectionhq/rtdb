@@ -1,4 +1,4 @@
-use std::{num::NonZeroU64, sync::Arc, time::Instant};
+use std::{future::pending, num::NonZeroU64, sync::Arc, time::{Duration, Instant}};
 
 use rtdb_db::{ActivationScope, MultiDatabase};
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, RegionalPlacement, ReplaceOutcome, StorageNamespaces};
@@ -9,6 +9,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use super::{CellApplication, install_conflict, same_installation};
+use crate::control::{self, ControlKey, RegionalSource, Request, Response};
 
 impl CellApplication {
     pub(crate) async fn regional_park_state(&self, name: &str, installation: Uuid, org: &str) -> Result<Option<HostedParkState>> {
@@ -36,16 +37,42 @@ impl CellApplication {
 
     pub(crate) async fn park_regional(
         &self, directory: &dyn Directory, name: &str, installation: Uuid, org: &str, local_cell: Uuid, order: HostedParkOrder,
+        control: &ControlKey,
     ) -> Result<u64> {
         let namespaces = self.retirement_namespaces().await?;
         let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
-        let cut = self.authority.park_hosted(name, installation, org, order, &self.journal, media).await?;
+        let cut = if local_cell == order.cell {
+            let release = async {
+                if !matches!(self.release_source(directory, name, installation, order, control).await, Ok(true)) {
+                    pending::<()>().await;
+                }
+            };
+            self.authority.park_hosted_with_source_release(name, installation, org, order, &self.journal, media, release).await?
+        } else {
+            self.authority.park_hosted(name, installation, org, order, &self.journal, media).await?
+        };
         if local_cell == order.cell {
             let mut request = crate::admin::installation_record(installation, name, org)?;
             request.storage_namespaces = Some(namespaces);
             vacate(directory, &request, order.binding, VacatedSlot::Park(order.serving_epoch)).await?;
         }
         Ok(cut.through.0)
+    }
+
+    pub(crate) async fn regional_source_closing(&self, source: &RegionalSource, org: &str) -> Result<bool> {
+        self.authority.source_grants_closing(&source.name, source.installation, org, source.park).await
+    }
+
+    async fn release_source(
+        &self, directory: &dyn Directory, name: &str, installation: Uuid, park: HostedParkOrder, key: &ControlKey,
+    ) -> Result<bool> {
+        let Some(record) = directory.deployment_by_name(name).await? else { return Ok(false); };
+        let Some(holder) = record.holder.clone() else { return Ok(false); };
+        let source = RegionalSource { name: name.to_owned(), installation, holder, park, challenge: Uuid::new_v4() };
+        if !source.matches(&record) { return Ok(false); }
+        let Some(address) = directory.member(&source.holder).await?.and_then(|member| member.control_address) else { return Ok(false); };
+        let response = control::call(&address, &Request::ReleaseRegionalSource { source: source.clone() }, Duration::from_secs(2), key).await?;
+        Ok(matches!(response, Response::RegionalSourceReleased { proof } if key.0.verify_route(&source.confirmation(), &proof)))
     }
 
     pub(crate) async fn release_recovered_placement(

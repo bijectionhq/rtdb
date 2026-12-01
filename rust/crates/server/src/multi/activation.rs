@@ -656,7 +656,13 @@ impl ActivationAuthority {
     pub fn serving_authority_at(
         self: &Arc<Self>, name: &str, binding: Binding, serving_epoch: u64,
     ) -> Result<Arc<dyn ServingAuthority>> {
-        self.bound_serving_authority(name, binding, self.serving_cell, serving_epoch)
+        self.bound_serving_authority(name, binding, self.serving_cell, serving_epoch, false)
+    }
+
+    pub(super) fn unplaced_serving_authority(
+        self: &Arc<Self>, name: &str, binding: Binding,
+    ) -> Result<Arc<dyn ServingAuthority>> {
+        self.bound_serving_authority(name, binding, self.serving_cell, 0, true)
     }
 
     pub(super) fn serving_authority_for_cell(
@@ -665,11 +671,11 @@ impl ActivationAuthority {
         binding: Binding,
         cell: Option<Uuid>,
     ) -> Result<Arc<dyn ServingAuthority>> {
-        self.bound_serving_authority(name, binding, cell, 0)
+        self.bound_serving_authority(name, binding, cell, 0, false)
     }
 
     fn bound_serving_authority(
-        self: &Arc<Self>, name: &str, binding: Binding, cell: Option<Uuid>, serving_epoch: u64,
+        self: &Arc<Self>, name: &str, binding: Binding, cell: Option<Uuid>, serving_epoch: u64, unplaced: bool,
     ) -> Result<Arc<dyn ServingAuthority>> {
         validate_deployment_name(name)?;
         Ok(Arc::new(ServingBinding(Arc::new(BoundAuthority {
@@ -678,6 +684,7 @@ impl ActivationAuthority {
             binding,
             cell,
             serving_epoch,
+            unplaced,
             grant: RwLock::new(None),
             renewal: Arc::new(Mutex::new(None)),
         }))))
@@ -881,14 +888,17 @@ struct BoundAuthority {
     binding: Binding,
     cell: Option<Uuid>,
     serving_epoch: u64,
+    unplaced: bool,
     grant: RwLock<Option<ServingPermit>>,
     renewal: Arc<Mutex<Option<VerifiedGrantState>>>,
 }
 
+#[derive(Clone, Copy)]
 struct VerifiedGrantState {
     stream: StreamId,
     head: Lsn,
     status: ActivationStatus,
+    hosted_reservation: bool,
 }
 
 impl BoundAuthority {
@@ -901,7 +911,7 @@ impl BoundAuthority {
     async fn grant_state(
         &self,
         verified: &mut Option<VerifiedGrantState>,
-    ) -> Result<ActivationStatus> {
+    ) -> Result<VerifiedGrantState> {
         let authority = &self.authority;
         let stream = authority.control_stream(&self.name)?;
         let journal = &authority.shard(&self.name).await?.journal;
@@ -927,29 +937,31 @@ impl BoundAuthority {
                     return Err(corrupt());
                 }
                 if page.head >= head {
-                    return Ok(prior.status);
+                    return Ok(*prior);
                 }
             }
         }
 
         let (state, _) = authority.checked_head_record(&self.name, stream, head).await?;
-        let status = state.status();
-        *verified = Some(VerifiedGrantState {
+        let current = VerifiedGrantState {
             stream,
             head,
-            status,
-        });
-        Ok(status)
+            status: state.status(),
+            hosted_reservation: state.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()),
+        };
+        *verified = Some(current);
+        Ok(current)
     }
 
     async fn renew(&self, verified: &mut Option<VerifiedGrantState>) -> Result<ServingPermit> {
         let clock = &self.authority.clock;
         let requested_at = clock().ok_or_else(clock::unavailable)?;
-        let status = self.grant_state(verified).await?;
+        let VerifiedGrantState { status, hosted_reservation, .. } = self.grant_state(verified).await?;
         if status.grants_closed
             || status.binding != self.binding
             || status.serving_cell != self.cell
             || status.serving_epoch != self.serving_epoch
+            || self.unplaced && hosted_reservation
         {
             return Err(not_active());
         }
