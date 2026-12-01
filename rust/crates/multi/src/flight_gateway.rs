@@ -509,7 +509,11 @@ fn header_value(value: &str) -> std::result::Result<HeaderValue, Status> {
     HeaderValue::from_str(value).map_err(|_| Status::internal("Invalid private Flight SQL metadata"))
 }
 
-fn moved() -> Status { Status::unavailable("The Flight SQL placement changed. Establish a new session.") }
+fn moved() -> Status {
+    let mut status = Status::unavailable("The Flight SQL placement changed. Establish a new session.");
+    status.metadata_mut().insert("x-rtdb-placement-stale", "1".parse().expect("static metadata is valid"));
+    status
+}
 #[cfg(test)]
 #[test]
 fn a_fresh_writer_fallback_acknowledges_the_requested_read_route() {

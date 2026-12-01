@@ -124,7 +124,9 @@ contract HostedMulti {
         -- A retry compares the installation, organization, cell and attempt in the signed genesis selection.
         -- The controller may change the selected cell only after the selected directory proves its attempt was closed without admitting the installation.
         -- Route readback verifies inclusion of the open activation head and associates its current incarnation and destination with the retained original installation.
-        -- The regional controller obtains the serving cell from this verified binding and routes directly to that cell's gateway.
+        -- The regional serving resolver uses the canonical name to read the activation head and compares the recorded deployment identity.
+        -- Its mutually authenticated endpoint returns the cell for an open binding. A regional wake must also retain its verified first writer epoch.
+        -- Regional Flight ingress forwards to this cell. A cached route never grants serving authority.
 
     @invariant ActivationRouteIsStable
         -- The activation authority identity commits to its ordered commissioned opening namespaces and journal anchors.

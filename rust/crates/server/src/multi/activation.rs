@@ -442,6 +442,11 @@ impl ActivationAuthority {
         Self::from_profile(ActivationProfile::read(path)?, identity, Access::Reader)
     }
 
+    /// Opens a regional serving reader without an application cell or writer credentials.
+    pub fn regional_reader(path: &Path, identity: Uuid) -> Result<Arc<Self>> {
+        Self::connect_profile_reader(path, identity)
+    }
+
     /// Reads the authority profile selected by `RTDB_ACTIVATION_JOURNAL`.
     pub async fn for_development(
         data_journal: &JournalFile,

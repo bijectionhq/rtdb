@@ -15,6 +15,7 @@ pub mod flight_gateway;
 pub mod gateway;
 pub mod holder_handoff_evidence;
 pub mod install;
+pub mod serving_resolver;
 pub mod lease;
 pub mod load;
 mod replay_deadline;

@@ -217,17 +217,35 @@ impl ActivationAuthority {
 
     /// Reads the verified open binding of a regional installation from its control quorum.
     pub async fn active_hosted_binding(&self, name: &str, installation: Uuid, org: &str) -> Result<Option<HostedActiveBinding>> {
+        self.verified_hosted_binding(name, installation, Some(org)).await
+    }
+
+    /// Resolves an exact deployment for the trusted regional serving endpoint.
+    pub async fn resolve_hosted_binding(&self, name: &str, deployment: Uuid) -> Result<Option<HostedActiveBinding>> {
+        self.verified_hosted_binding(name, deployment, None).await.map(|binding| {
+            binding.filter(|binding| binding.serving_operation.is_none() || binding.ready_writer_epoch.is_some())
+        })
+    }
+
+    async fn verified_hosted_binding(
+        &self, name: &str, deployment: Uuid, org: Option<&str>,
+    ) -> Result<Option<HostedActiveBinding>> {
         let (head, record) = self.read_record(name).await?;
         let Some((state, bytes)) = record else { return Ok(None); };
-        let install_attempt = state.hosted_reservation(installation, org)?.attempt;
+        let reservation = state.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref());
+        let Some(reservation) = reservation.filter(|reservation| reservation.installation == deployment
+            && org.is_none_or(|org| reservation.org == org))
+        else {
+            return if org.is_some() { Err(conflict()) } else { Ok(None) };
+        };
+        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
         if state.status().grants_closed || state.floor.is_none() && state.signed_installation_anchor().is_none() {
             return Ok(None);
         }
-        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
         Ok(Some(HostedActiveBinding {
             binding: state.binding,
             cell: state.serving_cell().ok_or_else(corrupt)?,
-            install_attempt,
+            install_attempt: reservation.attempt,
             serving_epoch: state.serving_epoch(),
             serving_operation: state.serving_operation(),
             ready_writer_epoch: state.placement.and_then(super::placement::Placement::first_writer_epoch),

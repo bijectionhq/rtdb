@@ -29,18 +29,37 @@ pub fn load(settings: &KeyStoreSettings, memory: &Arc<MemoryBudget>) -> Result<A
     Ok(Arc::new(configuration))
 }
 pub fn from_pem_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustls::ServerConfig> {
+    pem_server(certificate, private_key, None)
+}
+
+pub fn from_pem_identity_with_clients(certificate: &[u8], private_key: &[u8], client_ca: &[u8]) -> Result<rustls::ServerConfig> {
+    pem_server(certificate, private_key, Some(client_ca))
+}
+
+fn pem_server(certificate: &[u8], private_key: &[u8], client_ca: Option<&[u8]>) -> Result<rustls::ServerConfig> {
     let invalid = |message| Anomaly::incorrect("rtdb.server/invalid-tls-identity", message);
     let chain = CertificateDer::pem_slice_iter(certificate)
         .collect::<std::result::Result<Vec<_>, _>>()
         .map_err(|_| invalid("Invalid TLS certificate PEM".to_owned()))?;
     let key = PrivateKeyDer::from_pem_slice(private_key)
         .map_err(|_| invalid("Invalid TLS private key PEM".to_owned()))?;
-    rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let builder = rustls::ServerConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
-        .map_err(|error| invalid(error.to_string()))?
-        .with_no_client_auth()
-        .with_single_cert(chain, key)
-        .map_err(|error| invalid(error.to_string()))
+        .map_err(|error| invalid(error.to_string()))?;
+    let builder = if let Some(client_ca) = client_ca {
+        let mut roots = rustls::RootCertStore::empty();
+        for anchor in CertificateDer::pem_slice_iter(client_ca) {
+            roots.add(anchor.map_err(|error| invalid(error.to_string()))?)
+                .map_err(|error| invalid(error.to_string()))?;
+        }
+        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
+            .build().map_err(|error| invalid(error.to_string()))?;
+        builder.with_client_cert_verifier(verifier)
+    } else {
+        builder.with_no_client_auth()
+    };
+    builder.with_single_cert(chain, key).map_err(|error| invalid(error.to_string()))
 }
 
 struct KeyResolver { keys: Vec<Arc<CertifiedKey>>, _reservation: Arc<MemoryReservation> }

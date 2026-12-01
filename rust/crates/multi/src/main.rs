@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 const HELP: &str = "RTDB multi\n\n\
 Usage: rtdb-multi --build-info\n\
+       rtdb-multi serving-resolver --activation-profile FILE --activation-authority UUID --listen ADDR --certificate FILE --private-key FILE --client-ca FILE\n\
        rtdb-multi initialize-directory --state PATH\n\
        rtdb-multi directory --state PATH --listen ADDR\n\
 \
@@ -82,6 +83,7 @@ impl Arguments {
     fn parse(command: &str, arguments: &[String]) -> Result<Self> {
         let allowed: &[&str] = match command {
             "help" | "--help" | "-h" => &[],
+            "serving-resolver" => &["activation-profile", "activation-authority", "listen", "certificate", "private-key", "client-ca"],
             "initialize-directory" => &["state"],
             "directory" => &["state", "listen"],
             "node" => &[
@@ -219,6 +221,18 @@ async fn run(arguments: Vec<String>) -> Result<()> {
     { let cancellation = cancellation.clone(); tokio::spawn(async move { shutdown_signal().await; cancellation.cancel(); }); }
     match command.as_str() {
         "help" | "--help" | "-h" => { print!("{HELP}"); Ok(()) }
+        "serving-resolver" => {
+            let authority = rtdb_server::multi::activation::ActivationAuthority::regional_reader(
+                Path::new(arguments.required("activation-profile")?), required_uuid(&arguments, "activation-authority")?,
+            )?;
+            let tls = rtdb_server::tls::from_pem_identity_with_clients(
+                &std::fs::read(arguments.required("certificate")?).map_err(io)?,
+                &std::fs::read(arguments.required("private-key")?).map_err(io)?,
+                &std::fs::read(arguments.required("client-ca")?).map_err(io)?,
+            )?;
+            let listener = tokio::net::TcpListener::bind(arguments.address("listen", "127.0.0.1:7010")?).await.map_err(io)?;
+            rtdb_multi::serving_resolver::serve(listener, tls, authority, cancellation).await
+        }
         "initialize-directory" => MemoryDirectory::initialize(std::path::Path::new(arguments.required("state")?)),
         "directory" => {
             let directory = MemoryDirectory::open(std::path::Path::new(arguments.required("state")?))?;
