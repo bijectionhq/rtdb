@@ -151,12 +151,34 @@ impl SplitRunStore {
         }
         if range.is_empty() { return reservation.finish(Bytes::new()); }
         let mut output = vec![0; reservation.length()];
-        let remainder = run.remainder_range(&range);
+        let mut remainder = run.remainder_range(&range);
+        let mut scan = run.scan_range(&range);
+        if priority == ReadPriority::Interactive && !remainder.is_empty()
+            && let Some(selected) = &scan
+            && self.inner.supports_scan_ranges(key) && self.inner.supports_scan_ranges(&run.scan_key)
+        {
+            let length = usize::try_from(selected.end - selected.start).map_err(|_| Error::Task("Checkpoint scan range is too large".into()))?;
+            let allocation = self.inner.scan_range_allocation(&run.scan_key, length)?;
+            if let Some(scan_reservation) = reservation.try_fund_additional_read(length, allocation) {
+                let (remaining_bytes, scan_bytes) = tokio::join!(
+                    self.read_lane(key, run.remainder_length, remainder.clone(), &reservation, priority),
+                    self.inner.get_reserved_exact_scan_range(&run.scan_key, run.scan_length, None, selected.clone(), scan_reservation, priority),
+                );
+                if let Some(bytes) = admitted_bytes(remaining_bytes)? {
+                    run.copy_remainder(&range, bytes.as_slice(), &mut output);
+                    remainder.start = remainder.end;
+                }
+                if let Some(bytes) = admitted_bytes(scan_bytes)? {
+                    run.copy_scan(&range, selected.start, bytes.as_slice(), &mut output);
+                    scan = None;
+                }
+            }
+        }
         if !remainder.is_empty() {
             let bytes = self.read_lane(key, run.remainder_length, remainder, &reservation, priority).await?;
             run.copy_remainder(&range, bytes.as_slice(), &mut output);
         }
-        if let Some(scan) = run.scan_range(&range) {
+        if let Some(scan) = scan {
             let start = scan.start;
             let bytes = self.read_lane(&run.scan_key, run.scan_length, scan, &reservation, priority).await?;
             run.copy_scan(&range, start, bytes.as_slice(), &mut output);
@@ -199,6 +221,13 @@ impl SplitRunStore {
                 Ok(bytes)
             }
         }).boxed()
+    }
+}
+
+fn admitted_bytes(result: rtdb_storage::Result<RetainedBytes>) -> rtdb_storage::Result<Option<RetainedBytes>> {
+    match result {
+        Err(Error::IoLaneFull | Error::ReadQueueFull) => Ok(None),
+        result => result.map(Some),
     }
 }
 
@@ -365,16 +394,29 @@ impl ObjectStore for SplitRunStore {
 mod tests {
     use super::*;
     use rtdb_storage::MemoryStore;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    struct WholeOnly(Arc<MemoryStore>);
+    struct FixtureReads {
+        store: Arc<MemoryStore>,
+        both_reads: Option<tokio::sync::Barrier>,
+        refused: Option<ObjectKey>,
+        attempts: AtomicUsize,
+    }
 
     #[async_trait]
-    impl ObjectStore for WholeOnly {
-        async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.0.head(key).await }
-        async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> { self.0.get(key).await }
-        fn supports_scan_ranges(&self, _: &ObjectKey) -> bool { false }
-        async fn get_range(&self, _: &ObjectKey, _: Range<u64>) -> rtdb_storage::Result<Bytes> {
-            Err(Error::Closed("Range reads are unavailable".into()))
+    impl ObjectStore for FixtureReads {
+        async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> { self.store.head(key).await }
+        async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> { self.store.get(key).await }
+        fn supports_scan_ranges(&self, _: &ObjectKey) -> bool { self.both_reads.is_some() }
+        async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> {
+            let both_reads = self.both_reads.as_ref().ok_or_else(|| Error::Closed("Range reads are unavailable".into()))?;
+            if self.attempts.fetch_add(1, Ordering::Relaxed) < 2 {
+                both_reads.wait().await;
+                if self.refused.as_ref() == Some(key) {
+                    return Err(Error::IoLaneFull);
+                }
+            }
+            self.store.get_range(key, range).await
         }
         async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> rtdb_storage::Result<RetainedBytes> {
             reservation.finish(self.get(key).await?)
@@ -401,7 +443,7 @@ mod tests {
         inner.put(&scan, Bytes::from_static(scan_bytes)).await.unwrap();
         let memory = MemoryBudget::new(1 << 20);
         let ranged: Arc<dyn ObjectStore> = inner.clone();
-        for backing in [ranged, Arc::new(WholeOnly(inner))] {
+        for backing in [ranged, Arc::new(FixtureReads { store: inner, both_reads: None, refused: None, attempts: AtomicUsize::new(0) })] {
             let split = SplitRun::open(original.len() as u64, scan.clone(), scan_bytes.len() as u64, buffers).unwrap();
             assert_eq!(split.restore(scan_bytes, remainder).unwrap().as_ref(), original);
             let mut store = SplitRunStore::new(backing, BTreeMap::from([(data.clone(), split)]), Arc::clone(&memory));
@@ -424,6 +466,39 @@ mod tests {
             assert_eq!(bytes.as_slice(), original);
             assert_eq!(exact_memory.used_bytes(), original.len());
         }
+    }
+
+    #[tokio::test]
+    async fn a_split_point_reads_both_extents_concurrently_when_memory_allows() {
+        let data = ObjectKey::new("source").unwrap();
+        let scan = ObjectKey::new("scan").unwrap();
+        let original = b"abc1234";
+        let inner = Arc::new(MemoryStore::default());
+        inner.put(&data, Bytes::from_static(b"abc")).await.unwrap();
+        inner.put(&scan, Bytes::from_static(b"1234")).await.unwrap();
+        let run = || SplitRun::open(7, scan.clone(), 4, [
+            SplitBuffer { source_offset: 3, scan_offset: 0, length: 4 },
+        ]).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        for refused in [None, Some(data.clone()), Some(scan.clone())] {
+            let attempts = 2 + usize::from(refused.is_some());
+            let backing = Arc::new(FixtureReads {
+                store: inner.clone(), both_reads: Some(tokio::sync::Barrier::new(2)), refused, attempts: AtomicUsize::new(0),
+            });
+            let store = SplitRunStore::new(backing.clone(), BTreeMap::from([(data.clone(), run())]), Arc::clone(&memory));
+            let bytes = tokio::time::timeout(std::time::Duration::from_secs(2), store.get_range(&data, 0..7)).await.unwrap().unwrap();
+            assert_eq!(bytes.as_ref(), original);
+            assert_eq!(memory.used_bytes(), 7);
+            assert_eq!(backing.attempts.load(Ordering::Relaxed), attempts);
+        }
+
+        let store = SplitRunStore::new(inner.clone(), BTreeMap::from([(data.clone(), run())]), memory);
+        let allocation = store.scan_range_allocation(&data, 7).unwrap();
+        let tight = MemoryBudget::new(allocation.scratch_bytes + allocation.retained_bytes);
+        let sequential = SplitRunStore::new(inner, BTreeMap::from([(data.clone(), run())]), Arc::clone(&tight));
+        let bytes = sequential.get_range(&data, 0..7).await.unwrap();
+        assert_eq!(bytes.as_ref(), original);
+        assert_eq!(tight.used_bytes(), 7);
     }
 
     #[test]

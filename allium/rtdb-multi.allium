@@ -297,6 +297,10 @@ contract HostedMulti {
         -- Publication stores each event buffer mapped into a compact scan run once.
         -- The compact scan run preserves the full run's page and event ordinals.
         -- Point reads and recovery can restore the full event pages from the scan run and the complementary ranges.
+        -- Publication can include the authenticated point directory in the manifest within a checkpoint-wide byte budget.
+        -- A holder can route a point read from that directory while the run pack is cold.
+        -- A point read can fetch independently authenticated ranges together when their allocations fit the same read budget.
+        -- Provider queue refusal of one range preserves the admitted result for the other range.
         -- Scans can coalesce adjacent pages of that run.
         -- A scan that defers output columns fetches them for pages with rows that survive visibility and predicates.
         -- A catalog or erasure change after the checkpoint makes the read use the selected branch history.

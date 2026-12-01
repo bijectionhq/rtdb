@@ -97,9 +97,13 @@ struct Extent {
     offset: u64,
     #[prost(uint64, tag = "2")]
     length: u64,
-    #[prost(bytes, tag = "3")]
-    header: Vec<u8>,
+    #[prost(bytes = "bytes", tag = "3")]
+    header: Bytes,
+    #[prost(bool, tag = "4")]
+    inline_prefix: bool,
 }
+
+const POINT_PREFIX_BUDGET: usize = 256 << 10;
 
 fn scan_key(data_key: &ObjectKey) -> rtdb_storage::Result<ObjectKey> {
     ObjectKey::new(format!("{data_key}.scan.arrow"))
@@ -111,16 +115,29 @@ fn seal_extent(
     let sealed = object::sealed_size(key, bytes.len())?;
     let charge = memory.reserve(sealed.checked_mul(2).ok_or_else(|| invalid("Run pack is too large"))?)?;
     let ciphertext = cipher.seal_object(key, bytes)?;
-    let header = ciphertext[..object::SEALED_HEADER_BYTES].to_vec();
-    Ok((Extent { offset, length: sealed as u64, header }, ciphertext, charge))
+    let header = Bytes::copy_from_slice(&ciphertext[..object::SEALED_HEADER_BYTES]);
+    Ok((Extent { offset, length: sealed as u64, header, inline_prefix: false }, ciphertext, charge))
 }
 
 fn append_extent(
     pack: &mut Vec<u8>, cipher: &Cipher, key: &ObjectKey, bytes: &[u8],
     memory: &Arc<MemoryBudget>, charges: &mut Vec<Arc<MemoryReservation>>,
+    point_prefix: Option<(usize, &mut usize)>,
 ) -> Result<Extent> {
-    let (extent, ciphertext, charge) = seal_extent(pack.len() as u64, cipher, key, bytes, memory)?;
-    pack.extend_from_slice(&ciphertext);
+    let (mut extent, ciphertext, charge) = seal_extent(pack.len() as u64, cipher, key, bytes, memory)?;
+    let mut start = 0;
+    if let Some((point_length, budget)) = point_prefix {
+        if point_length > bytes.len() { return Err(invalid("Point prefix exceeds its metadata file")); }
+        let length = object::sealed_prefix_end(key, bytes.len(), point_length)?;
+        if length > object::SEALED_HEADER_BYTES && length <= *budget {
+            extent.header = Bytes::copy_from_slice(&ciphertext[..length]);
+            extent.inline_prefix = true;
+            extent.length -= length as u64;
+            *budget -= length;
+            start = length;
+        }
+    }
+    pack.extend_from_slice(&ciphertext[start..]);
     charges.push(charge);
     Ok(extent)
 }
@@ -170,6 +187,7 @@ impl RunPack {
         ciborium::into_writer(&index.sql_checkpoint_catalog(), &mut encoded_catalog).map_err(invalid)?;
         let mut image = ReadImage { catalog: encoded_catalog, key: key.to_vec(), tables: Vec::new(), lease_until, writer: None };
         let mut pack = Vec::new();
+        let mut point_prefix_budget = POINT_PREFIX_BUDGET;
         let mut charges = Vec::new();
         let mut recovery_index = index.clone();
         let mut shared_rows = false;
@@ -212,9 +230,10 @@ impl RunPack {
                         table.data = Some(data);
                         table.scan = Some(scan);
                     }
-                    None => table.data = Some(append_extent(&mut pack, &cipher, &data_key, &data, memory, &mut charges)?),
+                    None => table.data = Some(append_extent(&mut pack, &cipher, &data_key, &data, memory, &mut charges, None)?),
                 }
-                table.metadata = Some(append_extent(&mut pack, &cipher, &meta_key, &metadata, memory, &mut charges)?);
+                let point_prefix = trie.run_index.as_ref().map(|index| (index.prefix_length as usize, &mut point_prefix_budget));
+                table.metadata = Some(append_extent(&mut pack, &cipher, &meta_key, &metadata, memory, &mut charges, point_prefix)?);
                 table.trie = Some(trie.to_proto(&entry.table));
             }
             image.tables.push(table);
@@ -432,13 +451,25 @@ impl ReadImage {
         let mut nullness = BTreeMap::new();
         let mut projections = BTreeMap::new();
         let mut splits = BTreeMap::new();
-        let mut bind = |key: ObjectKey, extent: &Extent, length: u64| -> Result<()> {
+        let mut point_prefix_budget = POINT_PREFIX_BUDGET;
+        let mut bind = |key: ObjectKey, extent: &Extent, length: u64, point_length: Option<usize>| -> Result<()> {
             let plain = usize::try_from(length).map_err(invalid)?;
+            let detached = if extent.inline_prefix {
+                let point_length = point_length.ok_or_else(|| invalid("Only a point index can have a manifest prefix"))?;
+                let prefix = object::sealed_prefix_end(&key, plain, point_length)?;
+                if prefix <= object::SEALED_HEADER_BYTES || extent.header.len() != prefix || prefix > point_prefix_budget {
+                    return Err(invalid("Invalid SQL checkpoint point prefix"));
+                }
+                point_prefix_budget -= prefix;
+                prefix as u64
+            } else {
+                if extent.header.len() != object::SEALED_HEADER_BYTES { return Err(invalid("Invalid SQL checkpoint extent header")); }
+                0
+            };
             let end = extent.offset.checked_add(extent.length).ok_or_else(|| invalid("SQL checkpoint extent overflow"))?;
-            if object::sealed_size(&key, plain)? as u64 != extent.length
-                || extent.header.len() != object::SEALED_HEADER_BYTES
-                || extents.insert(key, PackExtent { range: extent.offset..end, header: Bytes::copy_from_slice(&extent.header) }).is_some()
-                || !ranges.insert((extent.offset, end))
+            if extent.length.checked_add(detached) != Some(object::sealed_size(&key, plain)? as u64)
+                || extents.insert(key, PackExtent { range: extent.offset..end, header: extent.header.clone(), detached }).is_some()
+                || extent.length != 0 && !ranges.insert((extent.offset, end))
             {
                 return Err(invalid("Invalid SQL checkpoint extent"));
             }
@@ -454,14 +485,13 @@ impl ReadImage {
                         return Err(invalid("SQL checkpoint trie belongs to another table"));
                     }
                     let trie = CatalogTrie::from_proto(trie)?;
-                    if trie.run_index.is_none() {
-                        return Err(invalid("SQL checkpoint trie is missing its point index"));
-                    }
+                    let point_length = trie.run_index.as_ref().ok_or_else(|| invalid("SQL checkpoint trie is missing its point index"))?.prefix_length;
                     let key = ObjectKey::new(entry.slug.data_key(&trie.key))?;
                     let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie.key))?;
                     let data_length = u64::try_from(trie.data_file_size).map_err(invalid)?;
                     let mut remainder_length = data_length;
-                    bind(metadata_key, metadata, trie.metadata_file_size.ok_or_else(|| invalid("SQL checkpoint has no metadata file size"))?)?;
+                    bind(metadata_key, metadata, trie.metadata_file_size.ok_or_else(|| invalid("SQL checkpoint has no metadata file size"))?,
+                        Some(point_length as usize))?;
                     if let Some(scan) = &table.scan {
                         let scan_key = scan_key(&key)?;
                         let (directory, decoder) = PageDirectory::open(&scan.directory, memory)?;
@@ -470,7 +500,7 @@ impl ReadImage {
                         {
                             return Err(invalid("Invalid checkpoint scan projection"));
                         }
-                        bind(scan_key.clone(), &scan.extent, directory.file_size())?;
+                        bind(scan_key.clone(), &scan.extent, directory.file_size(), None)?;
                         if !scan.buffers.is_empty() {
                             let buffers = scan.buffers.iter().map(|buffer| SplitBuffer {
                                 source_offset: buffer.source_offset, scan_offset: buffer.scan_offset, length: buffer.length,
@@ -482,7 +512,7 @@ impl ReadImage {
                         let projection = ScanProjection { key: scan_key, directory: Arc::new(directory), decoder: Arc::new(decoder) };
                         projections.insert(key.clone(), (scan.columns.clone(), projection));
                     }
-                    bind(key.clone(), data, remainder_length)?;
+                    bind(key.clone(), data, remainder_length, None)?;
                     if table.nullness.iter().any(|page| {
                         !page.present.windows(2).all(|pair| pair[0].name < pair[1].name)
                             || page.present.iter().any(|column| !column.bitmap.is_empty()
@@ -501,6 +531,9 @@ impl ReadImage {
         for (start, next) in ranges {
             if start != end || next <= start { return Err(invalid("SQL checkpoint pack extents are not contiguous")); }
             end = next;
+        }
+        if extents.values().any(|extent| extent.range.end > end) {
+            return Err(invalid("SQL checkpoint extent exceeds its pack"));
         }
         Ok(RunLayout { tables, tries, extents, data_keys, nullness, projections, splits, length: end })
     }
@@ -576,21 +609,37 @@ struct PackStore {
 struct PackExtent {
     range: Range<u64>,
     header: Bytes,
+    detached: u64,
+}
+
+impl PackExtent {
+    fn length(&self) -> u64 { self.range.end - self.range.start + self.detached }
+
+    fn resolve(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<(Bytes, Range<u64>)> {
+        let length = self.length();
+        if range.start > range.end || range.end > length {
+            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
+        }
+        if range.end <= self.header.len() as u64 {
+            return Ok((self.header.slice(range.start as usize..range.end as usize), self.range.start..self.range.start));
+        }
+        let prefix = if range.start < self.detached { self.header.slice(range.start as usize..) } else { Bytes::new() };
+        let physical = self.range.start + range.start.saturating_sub(self.detached)..self.range.start + (range.end - self.detached);
+        Ok((prefix, physical))
+    }
 }
 
 impl PackStore {
     fn extent(&self, key: &ObjectKey) -> rtdb_storage::Result<&PackExtent> {
         self.extents.get(key).ok_or_else(|| Error::MissingObject(key.to_string()))
     }
+}
 
-    fn resolve(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Range<u64>> {
-        let extent = &self.extent(key)?.range;
-        let length = extent.end - extent.start;
-        if range.start > range.end || range.end > length {
-            return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
-        }
-        Ok(extent.start + range.start..extent.start + range.end)
-    }
+fn join_extent(prefix: Bytes, tail: &[u8]) -> Bytes {
+    let mut bytes = Vec::with_capacity(prefix.len() + tail.len());
+    bytes.extend_from_slice(&prefix);
+    bytes.extend_from_slice(tail);
+    bytes.into()
 }
 
 #[async_trait]
@@ -610,32 +659,60 @@ impl ObjectStore for PackStore {
         Some((page.rows as usize, nullness))
     }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> {
-        let extent = &self.extent(key)?.range;
-        Ok(StoredObject { key: key.clone(), size: extent.end - extent.start })
+        Ok(StoredObject { key: key.clone(), size: self.extent(key)?.length() })
     }
     async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
-        self.store.get_range(&self.key, self.extent(key)?.range.clone()).await
+        self.get_range(key, 0..self.extent(key)?.length()).await
     }
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> {
-        self.store.get_range(&self.key, self.resolve(key, range)?).await
+        let (prefix, physical) = self.extent(key)?.resolve(key, range)?;
+        if physical.is_empty() { return Ok(prefix); }
+        let tail = self.store.get_range(&self.key, physical).await?;
+        if prefix.is_empty() { return Ok(tail); }
+        Ok(join_extent(prefix, &tail))
     }
-    fn scan_range_allocation(&self, _: &ObjectKey, length: usize) -> rtdb_storage::Result<ObjectReadAllocation> {
-        self.store.scan_range_allocation(&self.key, length)
+    fn scan_range_allocation(&self, key: &ObjectKey, length: usize) -> rtdb_storage::Result<ObjectReadAllocation> {
+        let mut allocation = self.store.scan_range_allocation(&self.key, length)?;
+        if self.extent(key)?.detached != 0 {
+            allocation.scratch_bytes = allocation.retained_bytes.checked_add(allocation.scratch_bytes)
+                .ok_or_else(|| Error::Task("Checkpoint prefix read allocation is too large".into()))?;
+        }
+        Ok(allocation)
+    }
+    fn whole_object_allocation(&self, key: &ObjectKey, length: usize) -> rtdb_storage::Result<ObjectReadAllocation> {
+        if self.extent(key)?.detached != 0 { return self.scan_range_allocation(key, length); }
+        Ok(ObjectReadAllocation { retained_bytes: length, scratch_bytes: 0 })
+    }
+    async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> rtdb_storage::Result<RetainedBytes> {
+        let extent = self.extent(key)?;
+        let length = extent.length();
+        reservation.check_range(&(0..length))?;
+        if extent.detached != 0 {
+            return self.get_reserved_exact_scan_range(key, length, None, 0..length, reservation, ReadPriority::Interactive).await;
+        }
+        let bytes = reservation.retaining_io(self.get(key)).await?;
+        reservation.finish(bytes)
     }
     async fn get_reserved_exact_scan_range(
         &self, key: &ObjectKey, length: u64, version: Option<&PhysicalObjectVersion>,
         range: Range<u64>, reservation: ReadReservation, priority: ReadPriority,
     ) -> rtdb_storage::Result<RetainedBytes> {
         let extent = self.extent(key)?;
-        if length != extent.range.end - extent.range.start || version.is_some() {
+        if length != extent.length() || version.is_some() {
             return Err(Error::ConflictingObject(key.to_string()));
         }
-        let physical = self.resolve(key, range.clone())?;
-        if range.end <= extent.header.len() as u64 {
-            reservation.check_range(&range)?;
-            return reservation.finish(extent.header.slice(range.start as usize..range.end as usize));
+        reservation.check_range(&range)?;
+        let (prefix, physical) = extent.resolve(key, range)?;
+        if physical.is_empty() { return reservation.finish(prefix); }
+        if prefix.is_empty() {
+            return self.store.get_reserved_exact_scan_range(&self.key, self.length, None, physical, reservation, priority).await;
         }
-        self.store.get_reserved_exact_scan_range(&self.key, self.length, None, physical, reservation, priority).await
+        let length = usize::try_from(physical.end - physical.start).map_err(|_| Error::Task("Checkpoint extent is too large".into()))?;
+        let nested = reservation.scratch_read(length, self.store.scan_range_allocation(&self.key, length)?)?;
+        let tail = reservation.retaining_io(self.store.get_reserved_exact_scan_range(
+            &self.key, self.length, None, physical, nested, priority,
+        )).await?;
+        reservation.finish(join_extent(prefix, tail.as_slice()))
     }
     fn keeps_scan_ranges(&self, _key: &ObjectKey) -> bool { self.store.keeps_scan_ranges(&self.key) }
     fn supports_observed_scan_ranges(&self, _key: &ObjectKey) -> bool { self.store.supports_observed_scan_ranges(&self.key) }
@@ -647,3 +724,64 @@ impl ObjectStore for PackStore {
 
 fn read_only() -> Error { Error::Closed("The SQL checkpoint is immutable".into()) }
 fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("rtdb/sql-checkpoint", error.to_string()) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_storage::MemoryStore;
+
+    #[tokio::test]
+    async fn manifest_point_prefix_reads_locally_and_reassembles_metadata() {
+        let memory = MemoryBudget::new(1 << 24);
+        let key = ObjectKey::new("tables/public/items/meta/run.arrow").unwrap();
+        let pack_key = ObjectKey::new("checkpoint").unwrap();
+        let secret = [19; 32];
+        let cipher = Cipher::new(&secret).unwrap();
+        let point_length = 517;
+        let plaintext = (0..object::FRAME_BYTES * 2 + 19).map(|offset| (offset % 251) as u8).collect::<Vec<_>>();
+        let length = plaintext.len() as u64;
+        let mut budget = object::sealed_prefix_end(&key, plaintext.len(), point_length).unwrap();
+        let mut pack = Vec::new();
+        let mut charges = Vec::new();
+        let extent = append_extent(&mut pack, &cipher, &key, &plaintext, &memory, &mut charges, Some((point_length, &mut budget))).unwrap();
+        assert!(extent.inline_prefix);
+        assert_eq!(budget, 0);
+        assert_eq!(pack.len() + extent.header.len(), object::sealed_size(&key, plaintext.len()).unwrap());
+
+        let source = Arc::new(MemoryStore::default());
+        let backing = PackStore {
+            store: source.clone(), key: pack_key.clone(), length: pack.len() as u64,
+            extents: BTreeMap::from([(key.clone(), PackExtent {
+                range: 0..pack.len() as u64, detached: extent.header.len() as u64, header: extent.header,
+            })]),
+            nullness: BTreeMap::new(), projections: BTreeMap::new(), _charge: memory.reserve(0).unwrap(),
+        };
+        let objects = Arc::new(EncryptingStore::new(Arc::new(backing), &secret).unwrap());
+        let pool = BufferPool::with_budget(objects, CacheBudget::with_memory(Arc::clone(&memory)));
+        let read = pool.scan_range_with_length(&key, length, 0..point_length as u64, &memory).await.unwrap();
+        assert_eq!(read.as_slice(), &plaintext[..point_length]);
+        source.put(&pack_key, pack.into()).await.unwrap();
+        let read = pool.scan_range_with_length(&key, length, 0..length, &memory).await.unwrap();
+        assert_eq!(read.as_slice(), plaintext);
+
+        let mut remote = Vec::new();
+        let ordinary = append_extent(&mut remote, &cipher, &key, &plaintext, &memory, &mut charges, Some((point_length, &mut budget))).unwrap();
+        assert!(!ordinary.inline_prefix);
+        assert_eq!(remote.len(), object::sealed_size(&key, plaintext.len()).unwrap());
+    }
+
+    #[test]
+    fn entirely_inlined_metadata_uses_no_pack_bytes() {
+        let memory = MemoryBudget::new(1 << 20);
+        let key = ObjectKey::new("tables/public/items/meta/run.arrow").unwrap();
+        let cipher = Cipher::new(&[19; 32]).unwrap();
+        let plaintext = [13; 128];
+        let mut budget = POINT_PREFIX_BUDGET;
+        let mut pack = Vec::new();
+        let extent = append_extent(&mut pack, &cipher, &key, &plaintext, &memory, &mut Vec::new(), Some((80, &mut budget))).unwrap();
+        assert!(extent.inline_prefix);
+        assert_eq!(extent.length, 0);
+        assert!(pack.is_empty());
+        assert_eq!(cipher.open_object(&key, &extent.header).unwrap().as_ref(), plaintext);
+    }
+}

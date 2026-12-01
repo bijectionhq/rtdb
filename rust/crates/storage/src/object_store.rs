@@ -165,6 +165,16 @@ impl ReadReservation {
         Ok(Self { length, retention: Arc::clone(charge) as Arc<dyn Send + Sync>, retained_bytes: allocation.retained_bytes, scratch })
     }
 
+    /// Admits an independent nested read in the same budget as this read's scratch.
+    pub fn try_fund_additional_read(&self, length: usize, allocation: ObjectReadAllocation) -> Option<Self> {
+        if allocation.retained_bytes < length { return None; }
+        let (_, prior) = self.scratch.as_ref()?;
+        let budget = prior.budget();
+        let retained = budget.try_reserve(allocation.retained_bytes)?;
+        let scratch = budget.try_reserve(allocation.scratch_bytes)?;
+        Some(Self::funded(length, retained, Some(scratch)))
+    }
+
     /// Transfers scratch capacity to a nested read whose bytes are temporary to this read.
     pub fn take_scratch_read(&mut self, length: usize, allocation: ObjectReadAllocation) -> Result<Self> {
         let read = self.scratch_read(length, allocation)?;

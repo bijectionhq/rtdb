@@ -559,6 +559,11 @@ It publishes that extent only when its encoded file is at most half the size of 
 The complementary authenticated extent holds the remaining bytes from the full run.
 The manifest maps the shared buffers back into the full run so point reads and recovery can reconstruct the indexed pages.
 A point query covered by the scan extent can read the selected page directly.
+The checkpoint writer can move the encrypted frames containing a point directory into the manifest.
+Each checkpoint budgets up to 256 KiB for those frames across its tables.
+The reader serves the retained prefix from the opened manifest and reads any remaining metadata from the run pack.
+A full-document point can fetch the scan and complementary ranges concurrently when memory can fund both reads.
+If the provider refuses one range because its queue is full, the reader keeps the admitted result and retries the refused range after the admitted read finishes.
 Authenticated scan-range reads use the physical ranges of each extent, and a store that opens only whole extents can still reconstruct the original pages.
 Checkpoints containing complementary extents require readers that understand the buffer map.
 Before fetching a full Arrow page the reader can use its authenticated header to locate selected value buffers.
