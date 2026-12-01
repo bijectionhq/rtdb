@@ -285,19 +285,17 @@ Cross-cell publication upgrades the binding to cell-aware grant protocol version
 
 ### Durable recovery
 
-Use the durable workflow for a new recovery. Its first write upgrades the name to
-protocol version 4. Upgrade serving readers and operator brokers before that
-write. Existing names on versions 1 through 3 retain their legacy commands.
-
 Pass the same `--expected-incarnation`, `--expected-revision`, and
 `--operation-id` to each command that changes recovery state.
 
 1. Run `begin-recovery --loss-policy lossless|accept-unknown-tail`. Pass
    `--cell-id` for a remote destination. The authority records the predecessor,
    operation, destination, and loss policy and returns the candidate incarnation.
-2. Run `freeze-recovery` to close predecessor grant issuance for that exact
-   intent. For a lossless move, run `seal-source` against the broker once the
-   commissioned source has stopped. The broker waits out old grants and seals
+2. For a planned regional lossless move, complete any pre-stage and obtain
+   `recovery_prepared` from the exact destination before running `freeze-recovery`.
+   Run `freeze-recovery` to close predecessor grant issuance for that exact intent.
+   For a lossless move, run `seal-source` against the broker once the commissioned source has stopped.
+   The broker waits out old grants and seals
    the immutable source journal with a quorum writer fence.
    It records the resulting committed head as the segment end.
    Export through that head.
@@ -312,6 +310,9 @@ Pass the same `--expected-incarnation`, `--expected-revision`, and
    freeze from quorum, confirms the exact operation's completed grant drain, and compares the same
    intent when committing the successor. The destination and proof file may be
    offline by this point.
+
+Run `cancel-recovery` with the exact operation and predecessor to cancel a recovery while source grants are still open.
+Use the destination installer's `release_recovery` with that same order to reclaim the Directory standby after cancellation or supersession.
 
 An accepted-unknown-tail recovery can record the installation before freezing.
 With an operation ID, `recovery-status` checks the exact pending operation or the latest completed publication.

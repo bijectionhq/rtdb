@@ -105,13 +105,17 @@ impl CellApplication {
                     record.storage_namespaces == Some(namespaces)
                 }) else { return Ok(false); };
                 match record.lifecycle {
-                    Lifecycle::Live | Lifecycle::Quarantined => Ok(record.regional_placement.is_none()),
+                    Lifecycle::Live | Lifecycle::Quarantined => Ok(record.install_attempt.is_none() && record.regional_placement.is_none()),
                     Lifecycle::Restoring if record.holder.is_none() && record.install_attempt.is_some() && record.regional_placement.is_none() => {
                         let installation = record.id.parse().map_err(|_| super::install_conflict())?;
                         let selection = self.authority.hosted_recovery_placement(&name, installation, &record.org, order).await?;
                         let media = rtdb_server::multi::activation::HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
                         selection.require_durability(media)?;
-                        Ok(selection.published.is_none() && record.install_attempt == Some(selection.reservation.attempt))
+                        Ok(selection.published.is_none() && selection.standby_reserved
+                            && record.install_attempt == Some(selection.reservation.attempt)
+                            && record.recovery_standby.is_some_and(|standby| {
+                                standby.operation == order.operation_id && Some(standby.selection) == selection.selection
+                            }))
                     }
                     _ => Ok(false),
                 }
@@ -160,7 +164,7 @@ impl CellApplication {
                 if record.regional_placement.is_some() { return Ok(()); }
                 let installation = record.id.parse().map_err(|_| pending())?;
                 let Some(active) = self.authority.active_hosted_binding(name, installation, &record.org).await? else { return Err(pending()); };
-                if active.binding != binding || active.recovery_operation.is_none()
+                if active.binding != binding || !record.recovery_standby.is_some_and(|standby| Some(standby.operation) == active.recovery_operation)
                     || record.install_attempt != Some(active.install_attempt) || record.holder.is_some()
                 {
                     return Err(pending());

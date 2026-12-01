@@ -2,6 +2,7 @@ mod disposal;
 pub(crate) use disposal::NativeDisposal;
 mod maintenance;
 mod placement;
+mod standby;
 
 use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, num::NonZeroU64, sync::Arc};
 
@@ -13,7 +14,7 @@ use rtdb_node::{Clock, MultiServing, SystemClock};
 use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
     multi::{
-        activation::{ActivationAuthority, Binding, HostedActiveBinding, HostedDurability, HostedPreparation, HostedRecoveryOrder, HostedReservation, ServingApplication},
+        activation::{ActivationAuthority, Binding, HostedActiveBinding, HostedDurability, HostedPreparation, HostedReservation, ServingApplication},
         root_stream::connect_journal,
     },
 };
@@ -225,42 +226,6 @@ impl CellApplication {
         }).await.unwrap_or_else(|_| Err(not_held()));
         io.close_and_wait().await;
         commissioned.map(|()| Admission::Installed)
-    }
-
-    pub(crate) async fn prepare_recovery(
-        &self, directory: &dyn Directory, name: &str, org: &str, installation: Uuid, order: HostedRecoveryOrder, capacity: u64,
-    ) -> Result<()> {
-        let namespaces = self.storage_namespaces().await?;
-        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
-        let selection = self.authority.prepare_hosted_recovery_placement(name, installation, org, order, &self.journal, media).await?;
-        let observed = directory.deployment_by_name(name).await?;
-        if selection.published.is_some() && observed.is_none() {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/recovery-placement",
-                "The published recovery's destination placement is unavailable"));
-        }
-        let mut request = crate::admin::installation_record(installation, name, org)?;
-        request.install_attempt = Some(selection.reservation.attempt);
-        request.storage_namespaces = Some(namespaces);
-        request.lifecycle = Lifecycle::Restoring;
-        let existing = match observed {
-            Some(existing) => existing,
-            None => match directory.admit_deployment(request.clone(), capacity).await {
-                Ok(record) => record,
-                Err(error) => directory.deployment_by_name(name).await?.ok_or(error)?,
-            },
-        };
-        if !same_installation(&request, &existing) || !matches!(existing.lifecycle, Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Restoring)
-            || selection.published.is_none() && existing.regional_placement.is_some()
-            || existing.lifecycle == Lifecycle::Restoring && existing.holder.is_some()
-        {
-            return Err(install_conflict());
-        }
-        let confirmed = self.authority.hosted_recovery_placement(name, installation, org, order).await?;
-        confirmed.require_durability(media)?;
-        if let Some(binding) = confirmed.published {
-            self.rearm_application_checkpoint(directory, namespaces, name, binding).await?;
-        }
-        Ok(())
     }
 
     pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>, work_gate: Option<Arc<rtdb_node::WriterWorkGate>>) -> Result<ApplicationResidence> {

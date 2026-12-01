@@ -88,6 +88,7 @@ pub(super) struct Pending {
     installation: Option<Installation>,
     seal: Option<SignedApplicationCut>,
     grants_drained: bool,
+    pub(super) standby_reserved: bool,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -100,6 +101,8 @@ struct PendingRecord {
     sealed_source: Option<SignedApplicationCut>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     grants_drained: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    standby_reserved: bool,
 }
 
 impl Publication {
@@ -121,7 +124,8 @@ impl TryFrom<PendingRecord> for Pending {
         {
             return Err("a pending recovery's sealed cut does not end at its sealed end");
         }
-        Ok(Self { intent: record.intent, installation: record.installation, seal: record.sealed_source, grants_drained: record.grants_drained })
+        Ok(Self { intent: record.intent, installation: record.installation, seal: record.sealed_source,
+            grants_drained: record.grants_drained, standby_reserved: record.standby_reserved })
     }
 }
 
@@ -133,6 +137,7 @@ impl From<Pending> for PendingRecord {
             sealed_segment_end: pending.seal.map(|cut| cut.through),
             sealed_source: pending.seal,
             grants_drained: pending.grants_drained,
+            standby_reserved: pending.standby_reserved,
         }
     }
 }
@@ -227,16 +232,22 @@ impl State {
     }
 
     pub(super) fn valid_recovery(&self) -> bool {
+        let supersession_valid = self.superseded_recovery.is_none_or(|operation| {
+            operation.predecessor == self.binding && !operation.operation_id.is_nil()
+                && self.recovery.is_none_or(|pending| pending.intent.operation != operation)
+        });
         if self.custody < Custody::Intent {
             return self.recovery.is_none()
                 && self.recovery_target.is_none()
-                && self.superseded_recovery.is_none()
+                && supersession_valid
                 && self.publication.is_none();
         }
         let pending_valid = self.recovery.is_some_and(|pending| {
             pending.intent.operation.predecessor == self.binding
                 && !pending.intent.operation.operation_id.is_nil()
                 && (!pending.grants_drained || self.grants_closed)
+                && (!pending.standby_reserved || self.recovery_target.is_some()
+                    && self.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()))
                 && pending
                     .intent
                     .destination_cell
@@ -296,10 +307,7 @@ impl State {
             && self.publication.as_ref().is_none_or(|publication| self.hosted.is_none()
                 || Uuid::from_u128(publication.recovery.signed_anchor.stream.0) == self.binding.incarnation)
             && (self.recovery.is_none() || pending_valid)
-            && self.superseded_recovery.is_none_or(|operation| {
-                operation.predecessor == self.binding && !operation.operation_id.is_nil()
-                    && self.recovery.is_some_and(|pending| pending.intent.operation != operation)
-            })
+            && supersession_valid
             && (self.publication.is_none() || publication_valid)
             && (pending_valid || publication_valid)
     }
@@ -563,11 +571,8 @@ impl ActivationAuthority {
         {
             return Err(conflict());
         }
-        if state.custody < Custody::Intent {
-            return Err(conflict());
-        }
         let selected_revision = operation.predecessor.revision.checked_add(1).ok_or_else(conflict)?;
-        let superseded = state.binding == operation.predecessor && !state.history.is_empty()
+        let superseded = !state.history.is_empty()
             && self.recovery_was_superseded(name, operation, head).await?;
         let publication = match state.binding.revision.cmp(&selected_revision) {
             std::cmp::Ordering::Greater => self.archived_publication(name, operation.predecessor).await?,
@@ -644,9 +649,16 @@ impl ActivationAuthority {
                     if state.publication_status(operation)?.is_some() {
                         return Ok(None);
                     }
-                    state.pending(operation)?;
+                    let pending = state.pending(operation)?;
                     if state.grants_closed {
                         return Ok(None);
+                    }
+                    if pending.intent.loss_policy == LossPolicy::Lossless
+                        && state.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some())
+                        && !pending.standby_reserved
+                    {
+                        return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/recovery-standby-required",
+                            "The exact destination standby must reserve capacity before closing source grants"));
                     }
                     let mut next = state.clone();
                     next.grants_closed = true;
@@ -656,6 +668,29 @@ impl ActivationAuthority {
             )
             .await?;
         self.recovery_status_at(name, &state, operation)
+    }
+
+    pub(crate) async fn cancel_recovery(&self, name: &str, operation: Operation) -> Result<()> {
+        self.access.require_operator()?;
+        let result = self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            let pending = state.pending(operation)?;
+            if state.grants_closed || state.retirement.is_some() || pending.installation.is_some() {
+                return Err(conflict());
+            }
+            let mut next = state.clone();
+            next.recovery = None;
+            next.recovery_target = None;
+            if next.publication.is_none() { next.custody = Custody::Unused; }
+            Ok(Some(next))
+        }).await;
+        if result.is_err() {
+            let (head, state) = self.read(name).await?;
+            if state.is_some_and(|state| !state.history.is_empty()) && self.recovery_was_superseded(name, operation, head).await? {
+                return Ok(());
+            }
+        }
+        result.map(drop)
     }
 
     pub(crate) async fn record_recovery_installation(
@@ -880,7 +915,7 @@ impl ActivationAuthority {
             return self.recovery_status(name, operation).await;
         }
         let pending = frozen.pending(operation)?;
-        if !frozen.grants_closed {
+        if !frozen.grants_closed || frozen.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()) && !pending.standby_reserved {
             return Err(conflict());
         }
         let installation = pending.installation.ok_or_else(|| {
@@ -983,7 +1018,9 @@ pub(super) fn recovery_intent_update(
         return Ok(None);
     }
     state.require(operation.predecessor)?;
-    if state.retirement.is_some() || matches!(state.placement, Some(super::placement::Placement::Draining { .. })) {
+    if state.retirement.is_some() || state.prepared_wake.is_some()
+        || matches!(state.placement, Some(super::placement::Placement::Draining { .. }))
+    {
         return Err(conflict());
     }
     if state.hosted.is_some() && intent.destination_cell.is_none() { return Err(conflict()); }
@@ -1012,7 +1049,7 @@ pub(super) fn recovery_intent_update(
         if intent.loss_policy == LossPolicy::Lossless { seal = Some(cut); }
     }
     next.custody = next.custody.max(Custody::Intent);
-    next.recovery = Some(Pending { intent, installation: None, seal, grants_drained: false });
+    next.recovery = Some(Pending { intent, installation: None, seal, grants_drained: false, standby_reserved: false });
     next.recovery_target = None;
     Ok(Some(next))
 }
@@ -1098,6 +1135,7 @@ mod tests {
         let second_cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
         let first_journal = StreamJournal::for_cluster(&first_cluster, PRINCIPAL).unwrap();
         let second_journal = StreamJournal::for_cluster(&second_cluster, PRINCIPAL).unwrap();
+        first.ensure_control_stream(NAME).await.unwrap();
         let reserved = HostedReservation { installation: Uuid::new_v4(), org: ORG.into(), attempt: NonZeroU64::MIN };
         let other_attempt = HostedReservation { attempt: NonZeroU64::new(2).unwrap(), ..reserved.clone() };
         let (a, b) = tokio::join!(
@@ -1141,28 +1179,56 @@ mod tests {
         Arc::get_mut(&mut compute).unwrap().serving_cell = Some(compute_cell);
         let source_media = HostedDurability::fixture(journal.anchor());
         let park = HostedParkOrder { operation_id: Uuid::new_v4(), binding, cell: source_cell.unwrap(), serving_epoch: 0 };
-        source.park_hosted(NAME, install, ORG, park, journal, source_media).await.unwrap();
         let wake = HostedWakeOrder { operation_id: Uuid::new_v4(), attempt: NonZeroU64::MIN, park, cell: compute_cell };
+        compute.prepare_hosted_wake(NAME, install, ORG, wake, journal, source_media).await.unwrap();
+        let competing = Intent {
+            operation: Operation { predecessor: binding, operation_id: Uuid::new_v4() },
+            destination_cell: target_cell, loss_policy: LossPolicy::Lossless,
+        };
+        assert_eq!(source.begin_recovery(NAME, competing, None).await.unwrap_err().code, "rtdb/activation-conflict");
+        assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap().unwrap().cell, source_cell.unwrap());
+        compute.park_hosted_for_move(NAME, install, ORG, wake, journal, source_media).await.unwrap();
         assert_eq!(compute.wake_hosted(NAME, install, ORG, wake, journal, source_media).await.unwrap(), 1);
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap().unwrap().cell, compute_cell);
 
         let operation = Operation { predecessor: binding, operation_id: Uuid::new_v4() };
         let intent = Intent { operation, destination_cell: target_cell, loss_policy: LossPolicy::Lossless };
+        let destination_media = HostedDurability::new(target.anchor(), Uuid::from_u128(2), [2; 32]).unwrap();
+        let wrong_media = HostedDurability::new(target.anchor(), Uuid::from_u128(2), [3; 32]).unwrap();
+        let abandoned = Operation { operation_id: Uuid::new_v4(), ..operation };
+        let abandoned_intent = Intent { operation: abandoned, ..intent };
+        source.begin_recovery(NAME, abandoned_intent, None).await.unwrap();
+        let abandoned_selection = destination.prepare_hosted_recovery_placement(NAME, install, ORG, abandoned, target, destination_media)
+            .await.unwrap();
+        assert!(destination.abandoned_hosted_recovery_placement(NAME, install, ORG, abandoned).await.is_err());
+        source.cancel_recovery(NAME, abandoned).await.unwrap();
+        source.cancel_recovery(NAME, abandoned).await.unwrap();
+        assert!(source.begin_recovery(NAME, abandoned_intent, None).await.is_err());
+        assert!(destination.record_hosted_standby(NAME, abandoned, &abandoned_selection, destination_media).await.is_err());
+        assert_eq!(destination.abandoned_hosted_recovery_placement(NAME, install, ORG, abandoned).await.unwrap(), Some(abandoned_selection.clone()));
+
         let Status::Pending { candidate: None, .. } = source.begin_recovery(NAME, intent, None).await.unwrap()
             else { panic!("expected pending recovery"); };
-        assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap_err().code, "rtdb/activation-unavailable");
-        source.freeze_recovery(NAME, operation).await.unwrap();
+        assert_eq!(source.freeze_recovery(NAME, operation).await.unwrap_err().code, "rtdb/recovery-standby-required");
+        assert!(source.close_grants(NAME, binding).await.is_err());
         assert_eq!(source.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap_err().code, "rtdb/activation-conflict");
         let wrong = Operation { operation_id: Uuid::new_v4(), ..operation };
         assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, wrong).await.unwrap_err().code, "rtdb/activation-conflict");
         assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap(), HostedRecoveryPlacement {
-            reservation: reservation.clone(), published: None, durability: None,
+            reservation: reservation.clone(), selection: None, standby_reserved: false, published: None, durability: None,
         });
-        let destination_media = HostedDurability::new(target.anchor(), Uuid::from_u128(2), [2; 32]).unwrap();
-        let wrong_media = HostedDurability::new(target.anchor(), Uuid::from_u128(2), [3; 32]).unwrap();
-        assert_eq!(destination.prepare_hosted_recovery_placement(NAME, install, ORG, operation, target, destination_media)
-            .await.unwrap(), HostedRecoveryPlacement { reservation: reservation.clone(), published: None, durability: Some(destination_media) });
+        let placement = destination.prepare_hosted_recovery_placement(NAME, install, ORG, operation, target, destination_media).await.unwrap();
+        assert!(placement.selection > abandoned_selection.selection);
+        assert!(destination.record_hosted_standby(NAME, operation, &abandoned_selection, destination_media).await.is_err());
+        assert!(destination.record_hosted_standby(NAME, operation, &placement, wrong_media).await.is_err());
         assert!(destination.prepare_hosted_recovery_placement(NAME, install, ORG, operation, target, wrong_media).await.is_err());
+        assert_eq!(source.freeze_recovery(NAME, operation).await.unwrap_err().code, "rtdb/recovery-standby-required");
+        assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap().unwrap().cell, compute_cell);
+        let acknowledged = destination.record_hosted_standby(NAME, operation, &placement, destination_media).await.unwrap();
+        assert_eq!(acknowledged, HostedRecoveryPlacement { standby_reserved: true, ..placement.clone() });
+        assert_eq!(destination.record_hosted_standby(NAME, operation, &placement, destination_media).await.unwrap(), acknowledged);
+        source.freeze_recovery(NAME, operation).await.unwrap();
+        assert!(source.cancel_recovery(NAME, operation).await.is_err());
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), None);
         let Status::Pending { sealed_source: Some(cut), .. } = source.seal_signed_source(
             NAME, operation, journal, PredecessorStream::Hosted(source_cell.unwrap()),
@@ -1205,8 +1271,10 @@ mod tests {
             recovery_operation: Some(operation.operation_id), serving_epoch: 0, serving_operation: None,
         }));
         assert_eq!(destination.hosted_recovery_placement(NAME, install, ORG, operation).await.unwrap(), HostedRecoveryPlacement {
-            reservation: reservation.clone(), published: Some(successor), durability: Some(destination_media),
+            published: Some(successor), ..acknowledged
         });
+        assert!(destination.abandoned_hosted_recovery_placement(NAME, install, ORG, operation).await.is_err());
+        assert_eq!(destination.abandoned_hosted_recovery_placement(NAME, install, ORG, abandoned).await.unwrap(), Some(abandoned_selection));
         assert!(destination.prepare_hosted_recovery_placement(NAME, install, ORG, operation, target, wrong_media).await.is_err());
         assert_eq!(destination.prepare_hosted_recovery_placement(NAME, install, ORG, operation, target, destination_media)
             .await.unwrap().published, Some(successor));

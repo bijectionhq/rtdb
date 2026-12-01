@@ -196,12 +196,19 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   A recovered incarnation also reports the signed `recovery_operation` UUID.
   `inactive` reports a reachable authority with no commissioned open binding.
 - `prepare_recovery` requires the target `cell` and a `recovery` object containing `operation_id` and the `predecessor` binding (`incarnation` UUID and `revision`).
-  The gateway verifies that the signed record has frozen the exact operation and selected this cell before it admits a destination Directory row.
+  The gateway verifies that signed activation selected this cell for the exact operation.
+  It accepts a pending lossless operation while the source still serves and accepts an unknown-tail recovery after freeze.
   The gateway pins its mounted journal, object namespace and key vault in activation before charging the standby.
   If pre-staging already pinned the destination, the gateway requires the same durability identity.
   `recovery_prepared` echoes `name`, `org`, `authority`, `incarnation`, `cell`, `recovery_operation`, and `predecessor`.
   While recovery is pending, the charged destination stands in `Restoring` and cannot claim a writer.
+  The gateway acknowledges the exact standby to activation after the Directory has committed its capacity charge.
   After the signed publication selects the same operation, the reaper or an exact `prepare_recovery` retry verifies the published successor's durability identity and opens the row for placement.
+- `release_recovery` takes the same fields as `prepare_recovery`.
+  After signed `cancel-recovery` or supersession, send it to the abandoned destination to release the exact standby capacity.
+  `recovery_released` echoes the operation and installation identity.
+  The local directory records the released selection even if cancellation arrived before its delayed prepare.
+  If the operation created provider objects or key custody, complete the separate abandoned-candidate procedure.
 - `park_regional` takes a `park` object containing `operation_id`, the current `binding`, the current serving `cell`, and `serving_epoch`.
   The top-level `cell` selects the installer handling the request.
   A cell that opens the commissioned durability media can certify a park after the original compute workers are gone.
@@ -270,12 +277,16 @@ Lossless recovery adopts that seal immediately and stages only a successor verif
 The custodian can settle the departed incarnation's storage and keys while its directory slot remains vacant.
 
 For a planned move between durability domains, begin a lossless recovery and export a portable archive from the live source with `multi-backup export-hosted`.
+Finish any selected same-domain wake for the installation before beginning cross-domain recovery.
 Run `multi-backup prestage --archive FILE` with that operation's source and destination bindings while the source still serves.
 Activation pins the successor's genesis and its independent journal, object namespace and generation vault.
 The stager re-encrypts immutable attachments in the destination and checks each provider version before saving a receipt under the successor's key.
 Repeating the pre-stage adopts verified receipts already stored for the same operation.
 
-Freeze the recovery and seal the source once the pre-stage is ready.
+Send `prepare_recovery` to the destination after pre-staging.
+Freeze and seal the source only after the installer acknowledges its charged standby.
+A full destination leaves the source grants open.
+Retry the same prepare after capacity becomes available, or cancel the open operation and release the abandoned standby before selecting another destination.
 Final staging authenticates the exact sealed history and its reachable files.
 It adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
 The installed checkpoint binds each reused provider version, and custody acquisition checks that binding before taking the holds.

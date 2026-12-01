@@ -32,7 +32,7 @@ pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
                  --loss-policy lossless|accept-unknown-tail [--cell-id UUID] [--supersede-operation-id UUID]
        rtdb multi-activation recovery-status DATABASE AUTHORITY
                  --expected-incarnation UUID --expected-revision N [--operation-id UUID]
-       rtdb multi-activation freeze-recovery|publish-recovery DATABASE AUTHORITY
+       rtdb multi-activation freeze-recovery|cancel-recovery|publish-recovery DATABASE AUTHORITY
                  --expected-incarnation UUID --expected-revision N --operation-id UUID
        rtdb multi-activation commission-ranked DATABASE --authority-socket PATH --provider NAME
                  --expected-incarnation UUID --expected-revision N
@@ -121,6 +121,7 @@ enum RecoveryAction {
     Begin { cell: Option<Uuid>, loss_policy: recovery::LossPolicy, supersedes: Option<Uuid> },
     Status,
     Freeze,
+    Cancel,
     SealSource,
     RankedOutcomes { after: u64 },
     RecordInstall {
@@ -390,7 +391,7 @@ impl Options {
                     None => Action::RecoveryStatus { predecessor },
                 }
             }
-            "begin-recovery" | "freeze-recovery" | "seal-source" | "record-install" | "publish-recovery" => {
+            "begin-recovery" | "freeze-recovery" | "cancel-recovery" | "seal-source" | "record-install" | "publish-recovery" => {
                 let selection = recovery::Operation {
                     predecessor: binding(&mut fields)?,
                     operation_id: id(take(&mut fields, "--operation-id")?)?,
@@ -406,6 +407,7 @@ impl Options {
                         },
                     },
                     "freeze-recovery" => RecoveryAction::Freeze,
+                    "cancel-recovery" => RecoveryAction::Cancel,
                     "seal-source" => RecoveryAction::SealSource,
                     "record-install" => RecoveryAction::RecordInstall { installation: None },
                     _ => RecoveryAction::Publish,
@@ -660,6 +662,10 @@ impl Request {
                         return recovery_report(authority, &database, status).await;
                     }
                     RecoveryAction::Freeze => ranked.freeze(authority, &database, operation).await?,
+                    RecoveryAction::Cancel => {
+                        authority.cancel_recovery(&database, operation).await?;
+                        return Ok(json!({ "stage": "cancelled", "operation": operation }));
+                    }
                     RecoveryAction::RankedOutcomes { after } => {
                         return ranked.outcomes(authority, &database, operation.predecessor, Some(operation.operation_id), after).await;
                     }

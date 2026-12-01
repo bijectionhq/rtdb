@@ -154,6 +154,14 @@ pub struct RegionalPlacement {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryStandby {
+    /// Position of the certified destination selection in activation.
+    pub selection: NonZeroU64,
+    pub operation: uuid::Uuid,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResidentIdle {
     pub epoch: u64,
     pub last_activity_at_ms: i64,
@@ -171,6 +179,8 @@ pub struct DeploymentRecord {
     pub install_attempt: Option<NonZeroU64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub regional_placement: Option<RegionalPlacement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery_standby: Option<RecoveryStandby>,
     pub incarnation: u64,
     pub lifecycle: Lifecycle,
     /// Directory placement epoch. The application stream owns the writer epoch.
@@ -227,6 +237,7 @@ impl DeploymentRecord {
             org: org.into(),
             install_attempt: None,
             regional_placement: None,
+            recovery_standby: None,
             incarnation: 1,
             lifecycle: Lifecycle::Live,
             epoch: 0,
@@ -526,11 +537,23 @@ fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord
     if current.install_attempt != next.install_attempt {
         return Err(install_attempt_changed());
     }
-    if current.regional_placement != next.regional_placement {
+    let regional_changed = current.regional_placement != next.regional_placement;
+    let standby_changed = current.recovery_standby != next.recovery_standby;
+    if regional_changed {
         let newer = next.regional_placement.is_some_and(|next| !next.operation.is_nil()
             && current.regional_placement.is_none_or(|current| next.epoch > current.epoch));
         if current.lifecycle != Lifecycle::Vacant || !matches!(next.lifecycle, Lifecycle::Vacant | Lifecycle::Restoring) || !newer {
             return Err(Anomaly::incorrect("rtdb.directory/regional-placement", "The next regional reservation requires a vacant slot and a newer placement epoch"));
+        }
+    }
+    if standby_changed {
+        let newer = next.recovery_standby.is_some_and(|next| !next.operation.is_nil()
+            && current.recovery_standby.is_none_or(|current| next.selection > current.selection));
+        if current.lifecycle != Lifecycle::Vacant || !matches!(next.lifecycle, Lifecycle::Vacant | Lifecycle::Restoring)
+            || current.regional_placement.is_some() || next.regional_placement.is_some() || next.install_attempt.is_none()
+            || next.holder.is_some() || current.application_retirement_requested || !newer
+        {
+            return Err(Anomaly::incorrect("rtdb.directory/recovery-standby", "A recovery standby requires a vacant slot and a newer destination selection"));
         }
     }
     if current.lifecycle == Lifecycle::Vacant && current.application_retirement_requested
@@ -540,7 +563,7 @@ fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord
         return Err(Anomaly::incorrect("rtdb.directory/vacancy", "The vacant placement is reserved for custody settlement"));
     }
     if current.lifecycle == Lifecycle::Vacant && occupies_slot(next)
-        && (next.lifecycle != Lifecycle::Restoring || current.regional_placement == next.regional_placement || write.limit().is_none())
+        && (next.lifecycle != Lifecycle::Restoring || !(regional_changed || standby_changed) || write.limit().is_none())
     {
         return Err(replacement_without_new_slot());
     }

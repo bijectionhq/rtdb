@@ -603,7 +603,9 @@ impl ActivationAuthority {
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.require(expected)?;
-            if state.custody >= Custody::Intent || state.ranked.is_some() || state.placement_is_unassigned() {
+            if state.custody >= Custody::Intent || state.ranked.is_some() || state.placement_is_unassigned()
+                || state.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some())
+            {
                 return Err(conflict());
             }
             if state.grants_closed {

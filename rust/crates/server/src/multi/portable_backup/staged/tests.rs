@@ -282,7 +282,7 @@ async fn stage_round_trip(source_state: SourceState) {
     }
     let control_binding = crate::config::JournalFile::read(&control_file).unwrap();
     let media = HostedDurability::new(source.anchor(), Uuid::new_v4(), [7; 32]).unwrap();
-    let (commissioner, source_genesis) = if parked {
+    let (commissioner, source_genesis) = if parked || source_state == SourceState::Prestage {
         let commissioner = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, source_cell).await.unwrap();
         let reservation = HostedReservation { installation: source_deployment, org: "acme".into(), attempt: std::num::NonZeroU64::MIN };
         let HostedPreparation::NeedsCommissioning(genesis) = commissioner
@@ -410,18 +410,29 @@ async fn stage_round_trip(source_state: SourceState) {
         let prepared_prefix = ObjectKey::new(format!("db/{}/file", candidate.incarnation)).unwrap();
         let [(prepared_key, prepared_version, _)] = <[_; 1]>::try_from(inventory.data_versions_under(&prepared_prefix).await.unwrap()).unwrap();
         let early_destination: rtdb_format::journal::ObjectId = prepared_key.to_string().parse().unwrap();
+        let destination_media = HostedDurability::new(
+            destination.anchor(),
+            activation::read_storage_namespace(destination_store.as_ref()).await.unwrap().unwrap(),
+            HostedDurability::vault_namespace(destination_keys.recovery_vault_identity().await.unwrap()),
+        ).unwrap();
+        let placement = reader.prepare_hosted_recovery_placement(
+            DATABASE, source_deployment, "acme", operation, &destination, destination_media,
+        ).await.unwrap();
+        assert_eq!(reader.freeze_recovery(DATABASE, operation).await.unwrap_err().code, "rtdb/recovery-standby-required");
+        reader.record_hosted_standby(DATABASE, operation, &placement, destination_media).await.unwrap();
         acquire_writer(&mut database).await.unwrap();
         let late_write = database.transact(&write(2)).await.unwrap();
         assert_eq!(late_write.outcome, Outcome::Then);
         let late = database.write_file(b"the final delta").await.unwrap();
         database.checkpoint(vec![first, late]).await.unwrap();
         database.shutdown_writer().await.unwrap();
+        aws(&stager.source.objects, "delete-object", &["--key", &format!("multi/{first}")]);
+        let freeze_started_at = Instant::now();
         reader.freeze_recovery(DATABASE, operation).await.unwrap();
         let Status::Pending { sealed_source: Some(final_cut), .. } = reader.seal_signed_source(
             DATABASE, operation, &source, PredecessorStream::Hosted(source_cell),
         ).await.unwrap() else { panic!("expected the exact final source prefix"); };
         assert!(final_cut.through.0 > prepared["source_cut"]["through"].as_u64().unwrap());
-        aws(&stager.source.objects, "delete-object", &["--key", &format!("multi/{first}")]);
         let destination = stager.destination.clone();
         let staged = Stage { archive: None, ..stager };
         let receipt = Box::pin(staged.clone().stage(&reader)).await.unwrap();
@@ -457,6 +468,13 @@ async fn stage_round_trip(source_state: SourceState) {
         let proof = Attester::for_readback(verifier, report.clone(), signing_key).attest(&reader).await.unwrap();
         let published = publisher.complete(&reader, DATABASE, operation, Some((proof.manifest_sha256(), proof))).await.unwrap();
         assert_eq!(published.incarnation, candidate.incarnation);
+        let serving = authority.serving_authority_for_cell(DATABASE, published, Some(destination_cell)).unwrap();
+        let mut current = current.with_serving_authority(serving);
+        acquire_writer(&mut current).await.unwrap();
+        let written = current.transact(&write(3)).await.unwrap();
+        assert_eq!(written.outcome, Outcome::Then);
+        assert!(!written.replayed);
+        eprintln!("loopback freeze to first committed write: {:?}", freeze_started_at.elapsed());
         let result = serde_json::to_value(reader.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
         assert_eq!(result["installation"]["source_cut"]["lsn"], final_cut.through.0);
         assert_eq!(result["installation"]["objects_sha256"], json!(report.digest().unwrap()));
@@ -466,6 +484,7 @@ async fn stage_round_trip(source_state: SourceState) {
             assert_eq!(recovered.basis.position(), original.basis.position());
             assert_eq!(recovered.basis.incarnation(), *published.incarnation.as_bytes());
         }
+        current.shutdown_writer().await.unwrap();
         broker.abort();
         source_io.close_and_wait().await;
         destination_io.close_and_wait().await;
@@ -574,9 +593,15 @@ async fn stage_round_trip(source_state: SourceState) {
         activation::HostedDurability::vault_namespace(destination_keys.enroll_recovery_vault().await.unwrap()),
     ).unwrap();
     let select = async |operation| {
+        let order = Operation { predecessor, operation_id: operation };
+        if parked {
+            let placement = destination_operator.prepare_hosted_recovery_placement(
+                DATABASE, source_deployment, "acme", order, &destination, destination_media,
+            ).await.unwrap();
+            destination_operator.record_hosted_standby(DATABASE, order, &placement, destination_media).await.unwrap();
+        }
         destination_operator.prepare_hosted_destination(
-            DATABASE, crate::multi::activation::recovery::Operation { predecessor, operation_id: operation },
-            &destination, destination_media,
+            DATABASE, order, &destination, destination_media,
         ).await.unwrap().incarnation()
     };
 
@@ -820,6 +845,7 @@ async fn stage_round_trip(source_state: SourceState) {
     if matches!(source_state, SourceState::Reaper | SourceState::ParkedReaper) {
         let pending = recover("recovery-status", operation, vec![]).await.unwrap();
         assert!(pending["candidate"].is_null());
+        if parked { select(operation).await; }
         broker.abort();
         assert!(broker.await.unwrap_err().is_cancelled());
         let recovery_config = files.path().join("reaper.json");

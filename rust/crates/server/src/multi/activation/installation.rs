@@ -10,6 +10,7 @@ use uuid::Uuid;
 #[cfg(all(test, unix, feature = "backup-object-holds"))]
 use super::{Access, JournalFile};
 use super::{ActivationAuthority, Binding, HostedDurability, HostedPreparation, HostedRecoveryOrder, ServingApplication, State, configuration, conflict, corrupt, journal_error, unavailable};
+use super::recovery::LossPolicy;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -55,6 +56,8 @@ pub struct HostedActiveBinding {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HostedRecoveryPlacement {
     pub reservation: HostedReservation,
+    pub selection: Option<NonZeroU64>,
+    pub standby_reserved: bool,
     pub published: Option<Binding>,
     pub(super) durability: Option<HostedDurability>,
 }
@@ -230,7 +233,7 @@ impl ActivationAuthority {
         }))
     }
 
-    /// Verifies the exact frozen recovery that can reserve storage in this cell.
+    /// Verifies the recovery operation and its destination selection against the control quorum.
     pub async fn hosted_recovery_placement(
         &self, name: &str, installation: Uuid, org: &str, order: HostedRecoveryOrder,
     ) -> Result<HostedRecoveryPlacement> {
@@ -238,15 +241,15 @@ impl ActivationAuthority {
         let (head, record) = self.read_record(name).await?;
         let (state, bytes) = record.ok_or_else(unavailable)?;
         let reservation = state.hosted_reservation(installation, org)?.clone();
-        let (published, durability) = if state.binding == order.predecessor {
+        let (published, durability, standby_reserved) = if state.binding == order.predecessor {
             let Some(recovery) = state.recovery else { return Err(unavailable()); };
             if recovery.intent.operation != order || recovery.intent.destination_cell != Some(cell) {
                 return Err(conflict());
             }
-            if !state.grants_closed || state.retirement.is_some() {
+            if (!state.grants_closed && recovery.intent.loss_policy != LossPolicy::Lossless) || state.retirement.is_some() {
                 return Err(unavailable());
             }
-            (None, state.recovery_target.as_ref().map(|target| target.durability))
+            (None, state.recovery_target.as_ref().map(|target| target.durability), recovery.standby_reserved)
         } else {
             let publication = state.publication.as_ref().ok_or_else(conflict)?;
             if publication.operation != order.operation_id || publication.predecessor != order.predecessor
@@ -254,10 +257,17 @@ impl ActivationAuthority {
             {
                 return Err(conflict());
             }
-            (Some(state.binding), Some(state.current_durability().ok_or_else(corrupt)?))
+            (Some(state.binding), Some(state.current_durability().ok_or_else(corrupt)?), true)
         };
         self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
-        Ok(HostedRecoveryPlacement { reservation, published, durability })
+        let selection = if let Some(media) = durability {
+            let (at, selected) = self.selected_recovery_target_at(name, order, Some(cell), head).await?.ok_or_else(corrupt)?;
+            if selected.durability != media { return Err(corrupt()); }
+            Some(NonZeroU64::new(at.0).ok_or_else(corrupt)?)
+        } else {
+            None
+        };
+        Ok(HostedRecoveryPlacement { reservation, selection, standby_reserved, published, durability })
     }
 
     #[cfg(any(test, feature = "backup-object-holds"))]
@@ -274,6 +284,57 @@ impl ActivationAuthority {
         }
         placement.require_durability(media)?;
         Ok(placement)
+    }
+
+    pub async fn record_hosted_standby(
+        &self, name: &str, order: HostedRecoveryOrder, placement: &HostedRecoveryPlacement, media: HostedDurability,
+    ) -> Result<HostedRecoveryPlacement> {
+        let cell = self.serving_cell.ok_or_else(configuration)?;
+        let HostedReservation { installation, org, .. } = &placement.reservation;
+        let exact = |current: &HostedRecoveryPlacement| {
+            current.require_durability(media)?;
+            if current.selection.is_none() || current.selection != placement.selection || current.reservation != placement.reservation {
+                return Err(conflict());
+            }
+            Ok(())
+        };
+        let current = self.hosted_recovery_placement(name, *installation, org, order).await?;
+        exact(&current)?;
+        if current.standby_reserved { return Ok(current); }
+        let recorded = self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            let mut pending = state.pending(order)?;
+            if pending.intent.destination_cell != Some(cell) || state.retirement.is_some()
+                || state.hosted_reservation(*installation, org)? != &placement.reservation
+                || state.recovery_target.as_ref().is_none_or(|target| target.durability != media)
+            {
+                return Err(conflict());
+            }
+            if pending.standby_reserved { return Ok(None); }
+            pending.standby_reserved = true;
+            let mut next = state.clone();
+            next.recovery = Some(pending);
+            Ok(Some(next))
+        }).await;
+        let confirmed = self.hosted_recovery_placement(name, *installation, org, order).await?;
+        exact(&confirmed)?;
+        if !confirmed.standby_reserved { recorded?; return Err(conflict()); }
+        Ok(confirmed)
+    }
+
+    pub async fn abandoned_hosted_recovery_placement(
+        &self, name: &str, installation: Uuid, org: &str, order: HostedRecoveryOrder,
+    ) -> Result<Option<HostedRecoveryPlacement>> {
+        let cell = self.serving_cell.ok_or_else(configuration)?;
+        let (head, state) = self.read(name).await?;
+        let reservation = state.ok_or_else(unavailable)?.hosted_reservation(installation, org)?.clone();
+        if !self.recovery_was_superseded(name, order, head).await? { return Err(conflict()); }
+        self.selected_recovery_target_at(name, order, Some(cell), head).await?.map(|(at, target)| {
+            Ok(HostedRecoveryPlacement {
+                reservation, selection: Some(NonZeroU64::new(at.0).ok_or_else(corrupt)?),
+                durability: Some(target.durability), standby_reserved: false, published: None,
+            })
+        }).transpose()
     }
 
     pub(super) fn require_hosted_installation(&self, state: &State, deployment: Uuid) -> Result<()> {

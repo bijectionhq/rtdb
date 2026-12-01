@@ -62,16 +62,16 @@ pub(super) async fn index_change(
         && previous.is_none_or(|state| state.binding != next.binding || state.serving_cell() != Some(cell))
     {
         (identity_key(CELL_ACTIVATION, cell), true)
-    } else if let Some(pending) = next.recovery {
-        let previous_operation = previous.and_then(|state| state.recovery).map(|pending| pending.intent.operation);
-        if let Some(prior) = previous_operation && prior != pending.intent.operation {
-            next.superseded_recovery = Some(prior);
-            (recovery_key(SUPERSEDED, prior), false)
-        } else if next.recovery_target.is_some() && previous.is_none_or(|state| state.recovery_target.is_none()) {
-            (recovery_key(SELECTED_RECOVERY_TARGET, pending.intent.operation), false)
-        } else {
-            return Ok(());
-        }
+    } else if let Some(previous) = previous.filter(|state| state.binding == next.binding)
+        && let Some(prior) = previous.recovery.map(|pending| pending.intent.operation)
+        && next.recovery.is_none_or(|pending| pending.intent.operation != prior)
+    {
+        next.superseded_recovery = Some(prior);
+        (recovery_key(SUPERSEDED, prior), false)
+    } else if let Some(pending) = next.recovery
+        && next.recovery_target.is_some() && previous.is_none_or(|state| state.recovery_target.is_none())
+    {
+        (recovery_key(SELECTED_RECOVERY_TARGET, pending.intent.operation), false)
     } else {
         return Ok(());
     };
@@ -173,9 +173,10 @@ impl ActivationAuthority {
         let shard = self.shard(name).await?;
         let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
         let Some(at) = reader.get(recovery_key(SUPERSEDED, operation)).await? else { return Ok(false); };
-        let (state, _) = reader.record(at).await?;
+        let (state, bytes) = reader.record(at).await?;
         self.validate(name, state)?;
         if state.superseded_recovery != Some(operation) { return Err(corrupt()); }
+        self.control_proof(name, stream, at, bytes).await?;
         Ok(true)
     }
 
@@ -183,16 +184,24 @@ impl ActivationAuthority {
     pub(super) async fn archived_recovery_target(
         &self, name: &str, operation: super::recovery::Operation, cell: Option<Uuid>, incarnation: Uuid, head: Lsn,
     ) -> Result<super::HostedApplication> {
+        let (_, target) = self.selected_recovery_target_at(name, operation, cell, head).await?.ok_or_else(conflict)?;
+        if target.incarnation() != incarnation { return Err(conflict()); }
+        Ok(target)
+    }
+
+    pub(super) async fn selected_recovery_target_at(
+        &self, name: &str, operation: Operation, cell: Option<Uuid>, head: Lsn,
+    ) -> Result<Option<(Lsn, super::HostedApplication)>> {
         let stream = self.control_stream(name)?;
         let shard = self.shard(name).await?;
         let mut reader = index::Reader::<State>::open(shard.journal.as_ref(), stream, head).await?;
-        let at = reader.get(recovery_key(SELECTED_RECOVERY_TARGET, operation)).await?.ok_or_else(conflict)?;
+        let Some(at) = reader.get(recovery_key(SELECTED_RECOVERY_TARGET, operation)).await? else { return Ok(None); };
         let (state, bytes) = reader.record(at).await?;
         self.validate(name, state)?;
         if state.pending(operation)?.intent.destination_cell != cell { return Err(conflict()); }
-        let target = state.recovery_target.as_ref().filter(|target| target.incarnation() == incarnation).ok_or_else(conflict)?;
+        let target = state.recovery_target.clone().ok_or_else(corrupt)?;
         self.control_proof(name, stream, at, bytes).await?;
-        Ok(target.clone())
+        Ok(Some((at, target)))
     }
 
     pub(super) async fn archived_hosted_application(

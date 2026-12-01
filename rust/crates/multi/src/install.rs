@@ -76,6 +76,7 @@ enum Operation {
     AdmitInstall,
     ActiveBinding,
     PrepareRecovery,
+    ReleaseRecovery,
     ParkRegional,
     ParkState,
     WakeRegional,
@@ -130,6 +131,15 @@ enum Reply {
         order: HostedWakeOrder,
     },
     RecoveryPrepared {
+        name: String,
+        authority: Uuid,
+        org: String,
+        incarnation: u64,
+        cell: Uuid,
+        recovery_operation: Uuid,
+        predecessor: Binding,
+    },
+    RecoveryReleased {
         name: String,
         authority: Uuid,
         org: String,
@@ -274,7 +284,7 @@ impl Installer {
 
     async fn dispatch(&self, directory: &dyn Directory, request: Request) -> Result<Reply> {
         let token = match request.operation {
-            Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
+            Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery | Operation::ReleaseRecovery
             | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional
             | Operation::ReleaseRecoveredPlacement | Operation::ReplaceRegionalWake | Operation::ReleaseRegionalWake => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
@@ -286,7 +296,7 @@ impl Installer {
         }
         if request.incarnation == 0 || request.authority.is_nil()
             || request.observation.is_some() != matches!(request.operation, Operation::ConfirmRecoveryArchive)
-            || request.recovery.is_some() != matches!(request.operation, Operation::PrepareRecovery)
+            || request.recovery.is_some() != matches!(request.operation, Operation::PrepareRecovery | Operation::ReleaseRecovery)
             || request.park.is_some() != matches!(request.operation, Operation::ParkRegional)
             || request.wake.is_some() != matches!(request.operation, Operation::WakeRegional | Operation::MoveRegional | Operation::ReleaseRegionalWake)
             || request.replacement.is_some() != matches!(request.operation, Operation::ReplaceRegionalWake)
@@ -296,7 +306,7 @@ impl Installer {
             return Ok(Reply::Refused);
         }
         if request.incarnation != 1 { return Ok(Reply::Refused); }
-        let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery
+        let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery | Operation::ReleaseRecovery
             | Operation::ReleaseRecoveredPlacement | Operation::SettlePredecessor | Operation::InspectPredecessor
             | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional
             | Operation::ReplaceRegionalWake | Operation::ReleaseRegionalWake);
@@ -386,13 +396,20 @@ impl Installer {
                 self.application.release_regional_wake(directory, &request.name, request.authority, &self.org, order).await?;
                 Ok(Reply::RegionalWakeReleased { order })
             }
-            Operation::PrepareRecovery => {
+            Operation::PrepareRecovery | Operation::ReleaseRecovery => {
                 let (Some(cell), Some(order), Some(capacity)) = (request.cell, request.recovery, self.install_capacity)
                 else { return Ok(Reply::Refused); };
                 if request.attempt.is_some() || order.operation_id.is_nil()
                     || order.predecessor.incarnation.is_nil() || order.predecessor.revision == 0
                 {
                     return Ok(Reply::Refused);
+                }
+                if matches!(request.operation, Operation::ReleaseRecovery) {
+                    self.application.release_recovery(directory, &request.name, &self.org, request.authority, order).await?;
+                    return Ok(Reply::RecoveryReleased {
+                        name: request.name, authority: request.authority, org: self.org.clone(), incarnation: request.incarnation,
+                        cell, recovery_operation: order.operation_id, predecessor: order.predecessor,
+                    });
                 }
                 self.application.prepare_recovery(directory, &request.name, &self.org, request.authority, order, capacity).await?;
                 Ok(Reply::RecoveryPrepared {

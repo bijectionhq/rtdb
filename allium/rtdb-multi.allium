@@ -235,7 +235,12 @@ contract HostedMulti {
         -- Delivery checks the captured generation and the attachment that opened the view.
 
     @invariant RecoveryPublishesApplicationHistory
-        -- A regional destination reserves capacity for the exact frozen recovery operation and original installation after activation pins its mounted durability.
+        -- Recovery can begin after any selected same-domain wake for the source placement has finished.
+        -- A regional destination reserves capacity for the exact recovery operation and original installation after activation pins its mounted durability.
+        -- The directory charges one slot atomically with the holderless standby and identifies it by the certified destination selection.
+        -- Closing open regional grants for lossless recovery requires the destination's standby acknowledgement in signed activation.
+        -- Only signed cancellation before freeze or signed supersession permits releasing a standby.
+        -- The released slot retains its selection order so delayed requests cannot reserve it again or affect a newer selection.
         -- Opening the standby verifies its mounted journal anchor, object namespace and generation vault against the published successor.
         -- Its directory standby has no holder until a verified signed publication selects this destination.
         -- An original cell with a pending or settled predecessor disposition cannot become active again for that installation.

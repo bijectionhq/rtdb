@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{CompletedApplicationCheckpoint, DeploymentRecord, Lifecycle, RegionalPlacement, StorageNamespaces, Version};
+use crate::{CompletedApplicationCheckpoint, DeploymentRecord, Lifecycle, RecoveryStandby, RegionalPlacement, StorageNamespaces, Version};
 
 const WIRE_VERSION: u8 = 7;
 
@@ -32,12 +32,22 @@ struct ParkedDeployment {
     application_checkpoint_recovery_revision: Option<u64>,
     #[prost(message, optional, tag = "12")]
     regional_placement: Option<PackedRegionalPlacement>,
+    #[prost(message, optional, tag = "13")]
+    recovery_standby: Option<PackedRecoveryStandby>,
 }
 
 #[derive(Clone, PartialEq, Message)]
 struct PackedRegionalPlacement {
     #[prost(uint64, tag = "1")]
     epoch: u64,
+    #[prost(bytes = "vec", tag = "2")]
+    operation: Vec<u8>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct PackedRecoveryStandby {
+    #[prost(uint64, tag = "1")]
+    selection: u64,
     #[prost(bytes = "vec", tag = "2")]
     operation: Vec<u8>,
 }
@@ -54,7 +64,7 @@ struct PackedApplicationCheckpoint {
 
 pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
     let DeploymentRecord {
-        id: _, name: _, org, install_attempt, regional_placement, incarnation, lifecycle, epoch: _, holder, resident_idle,
+        id: _, name: _, org, install_attempt, regional_placement, recovery_standby, incarnation, lifecycle, epoch: _, holder, resident_idle,
         activation_crashes, created_at_ms, placement_move, writer_handoff_pin, storage_namespaces,
         engine_pin, disposal, application_retirement_requested, completed_application_checkpoint,
         application_checkpoint_recovery_revision, version: _,
@@ -81,6 +91,9 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         application_checkpoint_recovery_revision: *application_checkpoint_recovery_revision,
         regional_placement: regional_placement.map(|placement| PackedRegionalPlacement {
             epoch: placement.epoch.get(), operation: placement.operation.as_bytes().to_vec(),
+        }),
+        recovery_standby: recovery_standby.map(|standby| PackedRecoveryStandby {
+            selection: standby.selection.get(), operation: standby.operation.as_bytes().to_vec(),
         }),
     };
     let mut encoded = Vec::with_capacity(1 + packed.encoded_len());
@@ -139,6 +152,12 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
                 .ok_or_else(|| invalid("A regional placement requires the operation identifier"))?;
             Ok(RegionalPlacement { epoch, operation })
         }).transpose()?,
+        recovery_standby: packed.recovery_standby.map(|standby| -> Result<RecoveryStandby> {
+            let selection = NonZeroU64::new(standby.selection).ok_or_else(|| invalid("A recovery standby needs a nonzero selection"))?;
+            let operation = Uuid::from_slice(&standby.operation).ok().filter(|id| !id.is_nil())
+                .ok_or_else(|| invalid("A recovery standby requires the operation identifier"))?;
+            Ok(RecoveryStandby { selection, operation })
+        }).transpose()?,
         incarnation: packed.incarnation,
         lifecycle: if packed.quarantined { Lifecycle::Quarantined } else { Lifecycle::Live },
         epoch,
@@ -166,6 +185,7 @@ mod tests {
     fn parking_preserves_the_native_installation_and_checkpoint() {
         let mut record = DeploymentRecord::new("shop", "acme", 1_000);
         record.install_attempt = NonZeroU64::new(8);
+        record.recovery_standby = Some(RecoveryStandby { selection: NonZeroU64::new(17).unwrap(), operation: Uuid::new_v4() });
         record.engine_pin = Some("rtdb-2026.11.2".into());
         let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [23; 32] };
         record.storage_namespaces = Some(namespaces);
