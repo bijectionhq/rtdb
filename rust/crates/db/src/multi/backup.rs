@@ -24,7 +24,7 @@ mod custody;
 mod files;
 mod prestage;
 mod prepared_replay;
-pub use prepared_replay::{PreparedRecoveryBackup, PreparedReplaySource};
+pub use prepared_replay::{PreparedCheckpointCache, PreparedCheckpointOffer, PreparedRecoveryBackup, PreparedReplaySource};
 pub(crate) use prepared_replay::PreparedRestore;
 pub use prestage::PreparedBackupFiles;
 pub use files::BackupFileRelocation;
@@ -527,7 +527,7 @@ impl MultiDatabase {
                             files::Attachment::Inline(bytes) => self.write_file(bytes).await?,
                             files::Attachment::Prepared(receipt) if hold.is_some() => {
                                 let prepared = PreparedBackupFiles {
-                                    store: self.store.as_ref(), keys: self.stream.kms.as_ref(), generation,
+                                    store: self.store.as_ref(), keys: self.stream.kms.as_ref(), generation, checkpoints: None,
                                 };
                                 let (destination, version) = prepared.destination(source_file, receipt).await?;
                                 index.prepared_versions.insert(destination, files::version_digest(&version));

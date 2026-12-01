@@ -423,7 +423,11 @@ They also report the prepared transaction image and sealed tail package sizes.
 They verify that publication holds the exact prepared checkpoint object version and report checkpoint read bytes and restore root write bytes from fence through the first successor acknowledgement.
 They count successful metadata-only custody checks and identify checkpoint reads by the serving node separately.
 Both verify historical inclusions on either side of the prepared cut using the two held versions after the original journal loses quorum.
-The restart case kills the destination reaper after the source seal and before final staging, then restarts the successor node after publication with the source journal unavailable.
+The prepared cases wait for the reaper and serving member to warm while the source grants remain open.
+The warm case requires zero full checkpoint reads after freeze.
+The restart case kills the warmed reaper and node after the source seal and before final staging.
+It kills the replacement node again after publication, withdraws source quorum and the source vault, and opens a fresh writer from destination custody.
+It requires one full checkpoint read by the replacement reaper and one by the fresh writer.
 The source release case adds a late attachment and trims the source journal, exercising recovery from the newer retained checkpoint.
 
 Run the reader-first upgrade case with a Multi binary whose activation schema predates the grant expiry field.
@@ -443,13 +447,12 @@ Run the scaling profile with at least two prepared history sizes.
 ```sh
 python3 rust/bench/local_planned_moves.py --target-dir rust/target/release \
   --object-store-scratch /path/to/local/scratch --output /tmp/rtdb-cutover-scaling \
-  --history-writes 32 --history-writes 512
+  --history-writes 32 --history-writes 512 --history-writes 2048
 ```
 
 Each run schedules eight writes at ten per second after pre-staging and records the actual send offsets.
 The profile measures freeze to first successor acknowledgement, source tail records and ciphertext bytes, destination replay metadata and checkpoint bytes read after freeze, and the compact restore root and tail package sizes.
-Checkpoint image reads mean part of the cutover work still scales with prepared history.
-Use that field alongside the replay count when evaluating scaling.
+The warm profile requires zero full checkpoint image reads between freeze and first write at every size.
 
 The local `unknown-tail-fence` case stops source quorum after writing past a deliberately stale survivor.
 It checks retained rows, status by original idempotency key and read floors, then restores the old keepers.

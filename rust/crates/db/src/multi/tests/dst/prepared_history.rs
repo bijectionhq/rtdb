@@ -454,7 +454,7 @@ async fn run(trace: &mut Trace<'_>) -> bool {
     let generation = Generation { database: DESTINATION, number: 1 };
     destination_keys.create(generation).await.unwrap();
     let prepared =
-        PreparedBackupFiles { store: destination_store.as_ref(), keys: destination_keys.as_ref(), generation };
+        PreparedBackupFiles { store: destination_store.as_ref(), keys: destination_keys.as_ref(), generation, checkpoints: None };
     let source = SalvageSource {
         journal: &journal,
         stream,
@@ -735,7 +735,7 @@ async fn run(trace: &mut Trace<'_>) -> bool {
     let prepared_key = ObjectKey::new(prepared_checkpoint.to_string()).unwrap();
     let prepared_reads = ObjectReads::new(destination_store.as_ref(), Some(prepared_key.clone()));
     let replay_files =
-        PreparedBackupFiles { store: &prepared_reads, keys: destination_keys.as_ref(), generation };
+        PreparedBackupFiles { store: &prepared_reads, keys: destination_keys.as_ref(), generation, checkpoints: None };
     let prepared_result =
         replay_files.replay_sealed_tail(BINDING, &staged, &recovered_source, final_cut, LINEAGE).await.unwrap();
     assert_eq!(prepared_result.is_none(), schedule.route.fallback());
@@ -942,7 +942,7 @@ async fn run(trace: &mut Trace<'_>) -> bool {
         let tail = local_reads.get_fresh(&prepared_tail_key).await.unwrap();
         assert_eq!(Sha256::digest(&image), base_digest);
         assert_eq!(Sha256::digest(&tail), tail_digest);
-        let prepared = PreparedBackupFiles { store: &reopened, keys: destination_keys.as_ref(), generation };
+        let prepared = PreparedBackupFiles { store: &reopened, keys: destination_keys.as_ref(), generation, checkpoints: None };
         let credentials = || PreparedReplaySource {
             database: DATABASE,
             application: ApplicationStream { stream, anchor: journal.anchor() },
@@ -967,7 +967,7 @@ async fn run(trace: &mut Trace<'_>) -> bool {
         );
         trace.record("offline_artifact_substitutions_refused", end, "lineage,base,tail");
         let local_prepared =
-            PreparedBackupFiles { store: &local_reads, keys: destination_keys.as_ref(), generation };
+            PreparedBackupFiles { store: &local_reads, keys: destination_keys.as_ref(), generation, checkpoints: None };
         let exact = local_prepared
             .open_sealed_tail(BINDING, &image, credentials(), &tail, LINEAGE)
             .await

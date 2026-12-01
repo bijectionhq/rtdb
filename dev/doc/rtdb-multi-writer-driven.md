@@ -304,7 +304,13 @@ Final installation writes a compact restore root containing the replay records a
 The restore root and its prepared checkpoint are retained in independent destination custody and can be reopened after the source generation and preparation record are gone.
 Custody checks the signed restore and hold records, reads the compact manifest, and checks the exact pre-verified provider versions and their holds.
 It uses full replay when the staged journal extends beyond a single read page.
-Installation and cold successor startup still hydrate transaction state from the prepared checkpoint.
+When pre-staging selects a replay base, it also queues warming for that exact recovery independently of the freeze queue.
+The destination reaper and its highest ranked eligible serving member authenticate and hydrate the checkpoint while source grants remain open.
+The reaper delivers the destination-wrapped image key only on the private cell control request, and the hydrated state stays in an expiring process-local slot.
+The signed standby, source seal, retained floor, current key availability, and provider-version and hold checks still apply.
+The reaper shares its hydrated state between sealed-tail replay and installation.
+The serving member reuses its hydrated image when the published restore names the same version, binding, cut and key.
+A fresh process reopens the durable checkpoint and compact restore root, including after the prepared state expires or a different writer takes over.
 The remaining stage is to pre-stage authenticated writer pages and let a cold restored holder open the rebased catalog and the certified tail.
 The installer and first ordinary successor write must be able to proceed using that control state and the pages their decisions require.
 The installer adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.

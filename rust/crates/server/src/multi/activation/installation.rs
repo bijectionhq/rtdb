@@ -290,6 +290,28 @@ impl ActivationAuthority {
         Ok(HostedRecoveryPlacement { reservation, selection, standby_reserved, published, durability })
     }
 
+    pub async fn require_recovery_warm(
+        &self, name: &str, reservation: &HostedReservation, order: HostedRecoveryOrder,
+        selection: NonZeroU64, candidate: Uuid, media: HostedDurability,
+    ) -> Result<()> {
+        let cell = self.serving_cell.ok_or_else(configuration)?;
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        let pending = state.pending(order)?;
+        if state.grants_closed || state.retirement.is_some() || !pending.standby_reserved
+            || pending.intent.loss_policy != LossPolicy::Lossless || pending.intent.destination_cell != Some(cell)
+            || state.hosted_reservation(reservation.installation, &reservation.org)? != reservation
+        {
+            return Err(conflict());
+        }
+        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+        let (at, target) = self.selected_recovery_target_at(name, order, Some(cell), head).await?.ok_or_else(conflict)?;
+        if at.0 != selection.get() || target.incarnation() != candidate || target.durability != media {
+            return Err(conflict());
+        }
+        Ok(())
+    }
+
     #[cfg(any(test, feature = "backup-object-holds"))]
     pub async fn prepare_hosted_recovery_placement(
         &self, name: &str, installation: Uuid, org: &str, order: HostedRecoveryOrder,

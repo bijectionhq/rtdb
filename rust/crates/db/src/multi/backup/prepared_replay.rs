@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{sync::{Arc, Mutex}, time::{Duration, Instant}};
 
 use bytes::Bytes;
 use rtdb_crypt::{Context, DataKey, Generation, Kms, Plaintext};
@@ -48,12 +48,103 @@ struct ReplayState {
     store_purge_floor: u64,
 }
 
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct PreparedImage {
     object: String,
     version: Option<PhysicalObjectVersion>,
     bytes: usize,
+}
+
+#[derive(Clone, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreparedCheckpointOffer {
+    generation: Generation,
+    image: PreparedImage,
+    binding: [u8; 32],
+    cut: BranchCut,
+    capsule: Vec<u8>,
+}
+
+impl std::fmt::Debug for PreparedCheckpointOffer {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("PreparedCheckpointOffer").field("generation", &self.generation).finish_non_exhaustive()
+    }
+}
+
+impl PreparedCheckpointOffer {
+    pub fn incarnation(&self) -> Uuid { self.generation.database }
+}
+
+#[derive(Default)]
+pub struct PreparedCheckpointCache(Mutex<Option<CachedCheckpoint>>);
+
+#[derive(Clone)]
+struct CachedCheckpoint {
+    generation: Generation,
+    image: PreparedImage,
+    binding: [u8; 32],
+    cut: BranchCut,
+    key_digest: [u8; 32],
+    state: TransactState,
+    expires: Instant,
+}
+
+impl std::fmt::Debug for PreparedCheckpointCache {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.debug_struct("PreparedCheckpointCache").finish_non_exhaustive()
+    }
+}
+
+impl PreparedCheckpointCache {
+    pub fn fork(&self) -> Arc<Self> {
+        self.expire();
+        Arc::new(Self(Mutex::new(self.0.lock().unwrap().clone())))
+    }
+
+    pub fn expire(&self) {
+        let mut slot = self.0.lock().unwrap();
+        if slot.as_ref().is_some_and(|entry| Instant::now() >= entry.expires) {
+            *slot = None;
+        }
+    }
+
+    pub async fn warm(&self, offer: &PreparedCheckpointOffer, store: &dyn ObjectStore, kms: &dyn Kms) -> Result<()> {
+        if offer.image.version.is_none() || offer.capsule.len() > 4096 { return Err(invalid_backup()); }
+        offer.transactions(store, kms, Some(self)).await.map(drop)
+    }
+}
+
+impl PreparedCheckpointOffer {
+    async fn transactions(&self, store: &dyn ObjectStore, kms: &dyn Kms, cache: Option<&PreparedCheckpointCache>) -> Result<TransactState> {
+        let context = Context::CustodyValue { binding: self.binding };
+        let key = rtdb_crypt::open(kms, self.generation.database, context, &self.capsule).await?;
+        if key.generation != self.generation { return Err(invalid_backup()); }
+        let key = DataKey::new(key.bytes.as_slice().try_into().map_err(|_| invalid_backup())?);
+        let key_digest = Sha256::digest(&key[..]).into();
+        let cache = cache.filter(|_| self.image.version.is_some());
+        if let Some(cache) = cache {
+            cache.expire();
+            let cached = cache.0.lock().unwrap().as_ref().filter(|entry| {
+                entry.generation == self.generation && entry.image == self.image && entry.binding == self.binding
+                    && entry.cut == self.cut && entry.key_digest == key_digest
+            }).map(|entry| entry.state.clone());
+            if let Some(state) = cached {
+                self.image.observe(self.image.object(self.generation)?, store).await?;
+                return Ok(state);
+            }
+        }
+        let ciphertext = self.image.read(store, kms, self.generation).await?;
+        let checkpoint = rtdb_crypt::open_detached(self.generation, context, &key, &ciphertext.bytes)?;
+        let state = TransactState::decode_binary_checkpoint(&checkpoint, self.cut)?;
+        if let Some(cache) = cache {
+            *cache.0.lock().unwrap() = Some(CachedCheckpoint {
+                generation: self.generation, image: self.image.clone(), binding: self.binding,
+                cut: self.cut, key_digest, state: state.clone(), expires: Instant::now() + Duration::from_secs(90),
+            });
+        }
+        Ok(state)
+    }
 }
 
 impl MultiDatabase {
@@ -178,6 +269,27 @@ impl PreparedBackupFiles<'_> {
         let object = prefix.image.object(self.generation)?;
         prefix.image.observe(object, self.store).await?;
         Ok((prefix.cut, object, prefix.image.bytes))
+    }
+
+    pub async fn checkpoint_offer(
+        &self, binding: [u8; 32], image: &[u8], source: &PreparedReplaySource<'_>,
+    ) -> Result<PreparedCheckpointOffer> {
+        let base = self.open_replay_base(binding, image).await?;
+        let (prefix, capsule) = ReplayPrefix::decode(&base.bytes)?;
+        prefix.require_source(source, prefix.cut)?;
+        self.offer(&prefix, source, binding, capsule).await
+    }
+
+    async fn offer(
+        &self, prefix: &ReplayPrefix, source: &PreparedReplaySource<'_>, binding: [u8; 32], capsule: &[u8],
+    ) -> Result<PreparedCheckpointOffer> {
+        let context = Context::CustodyValue { binding };
+        let key = rtdb_crypt::open(source.keys.as_ref(), source.database, context, capsule).await?;
+        if key.generation.number != prefix.state.generation { return Err(invalid_backup()); }
+        let capsule = rtdb_crypt::seal(self.keys, self.generation, context, &key.bytes).await?;
+        Ok(PreparedCheckpointOffer {
+            generation: self.generation, image: prefix.image.clone(), binding, cut: prefix.state.cut, capsule,
+        })
     }
 
     pub async fn replay_sealed_tail(
@@ -312,14 +424,13 @@ impl PreparedBackupFiles<'_> {
         }
         let suffix = HistorySuffix::new(cut, prefix.frontier.clone(), digests);
         suffix.verify(source.application.anchor).map_err(|_| source_conflict())?;
-        let key = rtdb_crypt::open(source.keys.as_ref(), source.database, Context::CustodyValue { binding }, capsule).await?;
-        if key.generation.number != prefix.state.generation { return Err(invalid_backup()); }
-        let destination_capsule = rtdb_crypt::seal(self.keys, self.generation, Context::CustodyValue { binding }, &key.bytes).await?;
+        let offer = self.offer(prefix, source, binding, capsule).await?;
+        let transactions = offer.transactions(self.store, self.keys, self.checkpoints).await?;
         let restore = PreparedRestore {
-            base: RestoreBase { image: prefix.image.clone(), binding, from, state: prefix.state.clone() },
-            destination_capsule, tail,
+            base: RestoreBase { image: offer.image, binding, from, state: prefix.state.clone() },
+            destination_capsule: offer.capsule, tail,
         };
-        let transactions = restore.fold(self.store, self.keys, self.generation, suffix.cut().end()).await?;
+        let transactions = restore.fold_tail(transactions, suffix.cut().end())?;
         Ok(Some((restore, transactions, suffix)))
     }
 }
@@ -386,18 +497,10 @@ impl PreparedRestore {
         Ok(Self { base: descriptor, destination_capsule: capsule.to_vec(), tail: tail.to_vec() })
     }
 
-    async fn fold(
-        &self, store: &dyn ObjectStore, kms: &dyn Kms, generation: Generation, through: Lsn,
-    ) -> Result<TransactState> {
-        let RestoreBase { image, binding, from, state } = &self.base;
-        let context = Context::CustodyValue { binding: *binding };
-        let key = rtdb_crypt::open(kms, generation.database, context, &self.destination_capsule).await?;
-        if key.generation != generation { return Err(invalid_backup()); }
-        let key = DataKey::new(key.bytes.as_slice().try_into().map_err(|_| invalid_backup())?);
-        let ciphertext = image.read(store, kms, generation).await?;
-        let checkpoint = rtdb_crypt::open_detached(generation, context, &key, &ciphertext.bytes)?;
+    fn fold_tail(&self, transactions: TransactState, through: Lsn) -> Result<TransactState> {
+        let RestoreBase { from, state, .. } = &self.base;
         let mut committed = Committed::empty_for(Uuid::from_bytes(state.cut.basis.incarnation()), *from);
-        committed.transactions = TransactState::decode_binary_checkpoint(&checkpoint, state.cut)?;
+        committed.transactions = transactions;
         committed.epoch = state.epoch;
         committed.generation = state.generation;
         committed.lease = state.lease;
@@ -422,13 +525,19 @@ impl PreparedRestore {
 
     pub(crate) async fn reopen(
         &self, store: &dyn ObjectStore, kms: &dyn Kms, generation: Generation, source: BackupSource,
+        checkpoints: Option<&PreparedCheckpointCache>,
     ) -> Result<TransactState> {
         if self.base.state.cut.basis.incarnation() != source.cut.basis.incarnation()
             || source.cut.basis.incarnation() == *generation.database.as_bytes()
         {
             return Err(invalid_backup());
         }
-        let mut state = self.fold(store, kms, generation, source.through_lsn).await?;
+        let offer = PreparedCheckpointOffer {
+            generation, image: self.base.image.clone(), binding: self.base.binding,
+            cut: self.base.state.cut, capsule: self.destination_capsule.clone(),
+        };
+        let base = offer.transactions(store, kms, checkpoints).await?;
+        let mut state = self.fold_tail(base, source.through_lsn)?;
         if state.index().head() != source.cut { return Err(invalid_backup()); }
         state.normalize_portable_receipts();
         state.require_authenticated_portable_checkpoint()?;

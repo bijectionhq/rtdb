@@ -39,8 +39,13 @@ impl CellApplication {
                     self.reap_recoveries(directory.as_ref(), namespaces, recovery, &cancellation).await;
                 }
             };
+            let warm = async {
+                if let Some(recovery) = &recovery {
+                    self.reap_prepared_checkpoints(directory.as_ref(), namespaces, &control, recovery, &cancellation).await;
+                }
+            };
             let source_drains = self.reap_source_drains(directory.as_ref(), namespaces, &cancellation);
-            tokio::join!(maintenance, recoveries, source_drains, moves);
+            tokio::join!(maintenance, recoveries, warm, source_drains, moves);
         }
         #[cfg(not(unix))]
         tokio::join!(maintenance, moves);
@@ -95,6 +100,45 @@ impl CellApplication {
                 Some(Ok(())) => (),
                 None => return,
             }
+        }
+    }
+
+    #[cfg(unix)]
+    async fn reap_prepared_checkpoints(
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, control: &ControlKey,
+        recovery: &HostedRecovery, cancellation: &CancellationToken,
+    ) {
+        let mut cursor = HostedRecoveryCursor::default();
+        loop {
+            let pass = recovery.warm_batch(
+                &self.authority, &mut cursor,
+                |name, order| async move {
+                    Ok(directory.deployment_by_name(&name).await?.is_some_and(|record| {
+                        record.lifecycle == Lifecycle::Restoring && record.storage_namespaces == Some(namespaces)
+                            && record.recovery_standby.is_some_and(|standby| standby.operation == order.operation_id)
+                    }))
+                },
+                |name, order, offer| async move {
+                    let Some(mut record) = directory.deployment_by_name(&name).await?.filter(|record| {
+                        record.lifecycle == Lifecycle::Restoring && record.storage_namespaces == Some(namespaces)
+                            && record.recovery_standby.is_some_and(|standby| standby.operation == order.operation_id)
+                    }) else { return Ok(false); };
+                    record.lifecycle = Lifecycle::Live;
+                    let members = directory.members().await?.into_iter()
+                        .filter(|member| member.storage_namespaces == Some(namespaces))
+                        .map(|member| (member.id.clone(), member)).collect();
+                    let Some(address) = crate::gateway::writer_candidates(&record, &members).first()
+                        .and_then(|member| member.control_address.as_deref()) else { return Ok(false); };
+                    let reply = control::call(address, &Request::WarmRecovery { name, order, offer }, MAINTENANCE_TIMEOUT, control).await?;
+                    Ok(matches!(reply, Response::Done))
+                },
+            );
+            match cancellation.run_until_cancelled(Box::pin(pass)).await {
+                Some(Ok(())) => (),
+                Some(Err(error)) => tracing::warn!(code = %error.code, "Prepared recovery warm pass deferred"),
+                None => return,
+            }
+            if cancellation.run_until_cancelled(tokio::time::sleep(RECOVERY_INTERVAL)).await.is_none() { return; }
         }
     }
 

@@ -2,6 +2,7 @@ use std::{
     collections::BTreeMap,
     future::Future,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use rtdb_s3::S3Config;
@@ -46,6 +47,7 @@ pub struct HostedRecovery {
     key_vault: PathBuf,
     objects: S3Config,
     publisher: HostedPublisher,
+    checkpoints: Arc<rtdb_db::PreparedCheckpointCache>,
 }
 
 #[derive(Debug, Default)]
@@ -98,11 +100,47 @@ impl HostedRecovery {
             key_vault: key_vault.into(),
             objects: objects.clone(),
             publisher,
+            checkpoints: Arc::default(),
         })
     }
 
     pub fn require_authority(&self, authority: &ActivationAuthority) -> Result<()> {
         self.publisher.require_authority(authority)
+    }
+
+    pub async fn warm_batch<Ready, Warm>(
+        &self, authority: &ActivationAuthority, cursor: &mut HostedRecoveryCursor,
+        ready: impl Fn(String, Operation) -> Ready + Send + Sync,
+        warm_member: impl Fn(String, Operation, rtdb_db::PreparedCheckpointOffer) -> Warm + Send + Sync,
+    ) -> Result<()>
+    where
+        Ready: Future<Output = Result<bool>> + Send,
+        Warm: Future<Output = Result<bool>> + Send,
+    {
+        self.require_authority(authority)?;
+        self.checkpoints.expire();
+        let route = RecoveryRoute { source: self.settings.source_cell, destination: self.settings.destination_cell };
+        for item in authority.hosted_recovery_warm_work(route, cursor).await? {
+            let operation = item.operation();
+            let name = item.database;
+            let attempted = async {
+                if ready(name.clone(), operation).await?
+                    && let Some(offer) = self.stage(&name, operation).prewarm(authority, &self.checkpoints).await?
+                    && warm_member(name, operation, offer).await?
+                {
+                    tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id, "Prepared recovery warmed");
+                    return Ok(true);
+                }
+                Ok::<_, Anomaly>(false)
+            }.await;
+            match attempted {
+                Ok(true) => break,
+                Ok(false) => (),
+                Err(error) => tracing::warn!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                    code = %error.code, "Prepared recovery warm deferred"),
+            }
+        }
+        Ok(())
     }
 
     pub async fn advance_batch<Placement, Rearm>(
@@ -120,6 +158,7 @@ impl HostedRecovery {
         let route = RecoveryRoute {
             source: self.settings.source_cell, destination: self.settings.destination_cell,
         };
+        self.checkpoints.expire();
         let mut pass = HostedRecoveryPass::default();
         for item in authority.hosted_recovery_work(route, cursor).await? {
             let name = item.work.database.clone();
@@ -195,26 +234,10 @@ impl HostedRecovery {
         let evidence = if installation.is_some() {
             None
         } else {
-            let archive = settings.archives.get(&operation.operation_id);
-            let destination = HostedDatabase {
-                name: name.to_owned(),
-                journal: self.destination.clone(),
-                key_vault: self.key_vault.clone(),
-                objects: self.objects.clone(),
-            };
-            let receipt = Stage {
-                archive: archive.cloned(),
-                source_key_vault: settings.source_key_vault.clone(),
-                source: BoundSource {
-                    journal: self.source.clone(),
-                    cell: source,
-                    objects: settings.source_objects.clone(),
-                },
-                operation,
-                destination: destination.clone(),
-            }
-            .stage(authority)
-            .await?;
+            let checkpoints = self.checkpoints.fork();
+            let stage = self.stage(name, operation);
+            let destination = stage.destination.clone();
+            let receipt = stage.stage_with_checkpoints(authority, Some(checkpoints.clone())).await?;
             let verifier = Verifier::from_stage(destination.clone(), receipt.clone())?;
             let readback = Acquirer::from_stage(verifier)
                 .acquire_readback(authority)
@@ -236,6 +259,21 @@ impl HostedRecovery {
             Some((attestation.manifest_sha256(), attestation))
         };
         self.publisher.complete(authority, name, operation, evidence).await.map(Some)
+    }
+
+    fn stage(&self, name: &str, operation: Operation) -> Stage {
+        Stage {
+            archive: self.settings.archives.get(&operation.operation_id).cloned(),
+            source_key_vault: self.settings.source_key_vault.clone(),
+            source: BoundSource {
+                journal: self.source.clone(), cell: self.settings.source_cell, objects: self.settings.source_objects.clone(),
+            },
+            operation,
+            destination: HostedDatabase {
+                name: name.to_owned(), journal: self.destination.clone(),
+                key_vault: self.key_vault.clone(), objects: self.objects.clone(),
+            },
+        }
     }
 }
 

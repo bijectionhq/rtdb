@@ -448,7 +448,7 @@ async fn attach_writer(directory: &dyn Directory, record: &DeploymentRecord, can
     }
 }
 
-fn writer_candidates<'a>(record: &DeploymentRecord, members: &'a Members) -> Vec<&'a MemberRecord> {
+pub(crate) fn writer_candidates<'a>(record: &DeploymentRecord, members: &'a Members) -> Vec<&'a MemberRecord> {
     let now = now_ms();
     let nodes: Vec<_> = members.values().filter(|member| {
         record.may_place_on(member, now) && member.control_address.is_some()

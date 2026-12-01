@@ -18,6 +18,46 @@ use super::{
 use crate::multi::activation::{self, HostedDurability};
 
 impl Stage {
+    pub(in crate::multi::portable_backup) async fn prewarm(
+        &self, authority: &ActivationAuthority, checkpoints: &rtdb_db::PreparedCheckpointCache,
+    ) -> Result<Option<rtdb_db::PreparedCheckpointOffer>> {
+        let name = &self.destination.name;
+        let candidate = Candidate::load(authority, name, self.operation).await?;
+        if candidate.grants_closed || candidate.loss_policy != LossPolicy::Lossless { return Ok(None); }
+        let (source, floor) = authority.hosted_recovery_source(name, self.operation, self.source.cell, &self.source.journal.anchor).await?;
+        let root = ObjectKey::new("multi")?;
+        let remotes = BTreeMap::new();
+        let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
+        let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
+        let keys = FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?;
+        let io = IoRegion::new();
+        let warm = async {
+            let store = self.destination.objects.open(&root, &remotes, io.clone()).await?;
+            let Some(bundle) = read_replay_base(store.as_ref(), uploads.replay_base_key()).await?
+            else { return Ok(None); };
+            let binding = candidate.replay_binding()?;
+            let prepared = PreparedBackupFiles {
+                store: store.as_ref(), keys: &keys,
+                generation: super::Generation { database: candidate.incarnation, number: super::DESTINATION_GENERATION },
+                checkpoints: Some(checkpoints),
+            };
+            let (prefix, image) = open_prepared_base(&bundle, &prepared, binding).await?;
+            if prefix.floor != floor || prefix.cut.through < source.minimum_head { return Ok(None); }
+            prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
+            let source = super::PreparedReplaySource {
+                database: self.operation.predecessor.incarnation,
+                application: ApplicationStream { stream: source.stream, anchor: &self.source.journal.anchor },
+                scope: Some(super::ActivationScope::for_cell(authority.identity(), name, Some(self.source.cell))?),
+                keys: Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?),
+            };
+            let offer = prepared.checkpoint_offer(binding, image, &source).await?;
+            checkpoints.warm(&offer, store.as_ref(), &keys).await?;
+            Ok(Some(offer))
+        }.await;
+        io.close_and_wait().await;
+        warm
+    }
+
     pub(in crate::multi::portable_backup) async fn run_prestage(self) -> Result<Value> {
         let authority = ActivationAuthority::for_bound_cell_operator(&self.destination.journal).await?;
         self.prestage(&authority).await
@@ -74,6 +114,7 @@ impl Stage {
                 let prepared = super::PreparedBackupFiles {
                     store: store.as_ref(), keys: keys.as_ref(),
                     generation: super::Generation { database: candidate.incarnation, number: super::DESTINATION_GENERATION },
+                    checkpoints: None,
                 };
                 let binding = current.replay_binding()?;
                 let mut selected = read_replay_base(prepared.store, uploads.replay_base_key()).await?;
@@ -115,6 +156,10 @@ impl Stage {
             let (count, replay_base, prepared_checkpoint) = prepared?;
             stopped?;
             if Candidate::load(authority, name, self.operation).await?.grants_closed { return Err(stage_source()); }
+            if replay_base.is_some() && let Err(error) = authority.queue_recovery_warm(name, self.operation).await {
+                tracing::warn!(target: "rtdb::recovery", operation_id = %self.operation.operation_id,
+                    code = %error.code, "Could not queue prepared recovery warm");
+            }
             Ok(serde_json::json!({"operation_id": self.operation.operation_id, "source_cut": cut, "staged_files": count,
                 "replay_base": replay_base, "prepared_checkpoint": prepared_checkpoint}))
         }.await;

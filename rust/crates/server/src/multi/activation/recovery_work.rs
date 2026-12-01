@@ -176,6 +176,42 @@ impl ActivationAuthority {
         }).collect())
     }
 
+    pub(in crate::multi) async fn queue_recovery_warm(&self, database: &str, operation: Operation) -> Result<()> {
+        self.access.require_operator()?;
+        let (_, state) = self.read(database).await?;
+        let state = state.ok_or_else(unavailable)?;
+        let pending = state.pending(operation)?;
+        let (Some(source), Some(destination)) = (state.destination_cell(), pending.intent.destination_cell) else {
+            return Ok(());
+        };
+        if state.grants_closed || pending.intent.loss_policy != super::recovery::LossPolicy::Lossless { return Ok(()); }
+        let work = RecoveryWork { database: database.to_owned(), intent: pending.intent, preparation: RecoveryPreparation::Freeze };
+        let shard = self.shard_number(database)?;
+        let key = self.recovery_route_key(RecoveryRoute { source, destination }, shard, true)?;
+        self.change_queued_work(shard, key, &work, true).await.map(drop)
+    }
+
+    pub(in crate::multi) async fn hosted_recovery_warm_work(
+        &self, route: RecoveryRoute, cursor: &mut HostedRecoveryCursor,
+    ) -> Result<Vec<RecoveryWork>> {
+        let items = self.queued_work(cursor, |shard| self.recovery_route_key(route, shard, true), |work: &RecoveryWork| {
+            work.valid_for(route).then_some(work.database.as_str())
+        }).await?;
+        let mut pending = Vec::new();
+        for (_, work) in items {
+            let (_, state) = self.read(&work.database).await?;
+            let state = state.ok_or_else(unavailable)?;
+            if !state.grants_closed && matches!(work.decision(route, &state)?, WorkDecision::Continue) {
+                pending.push(work);
+            } else {
+                let shard = self.shard_number(&work.database)?;
+                let key = self.recovery_route_key(route, shard, true)?;
+                self.change_queued_work(shard, key, &work, false).await?;
+            }
+        }
+        Ok(pending)
+    }
+
     pub(in crate::multi) async fn notify_source_drain(&self, route: RecoveryRoute, work: &RecoveryWork) -> Result<()> {
         self.access.require_operator()?;
         let (_, state) = self.read(&work.database).await?;
@@ -354,11 +390,16 @@ impl ActivationAuthority {
     }
 
     fn recovery_work_key(&self, route: RecoveryRoute, shard: usize) -> Result<StreamKey> {
+        self.recovery_route_key(route, shard, false)
+    }
+
+    fn recovery_route_key(&self, route: RecoveryRoute, shard: usize, warming: bool) -> Result<StreamKey> {
         if route.source.is_nil() || route.destination.is_nil() {
             return Err(conflict());
         }
         let mut hash = Sha256::new();
-        hash.update(b"rtdb.activation.recovery-route/v1\0");
+        let domain: &[u8] = if warming { b"rtdb.activation.recovery-warm-route/v1\0" } else { b"rtdb.activation.recovery-route/v1\0" };
+        hash.update(domain);
         hash.update(self.identity.as_bytes());
         hash.update(route.source.as_bytes());
         hash.update(route.destination.as_bytes());

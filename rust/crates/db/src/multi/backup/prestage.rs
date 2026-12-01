@@ -6,7 +6,7 @@ use rtdb_types::{Anomaly, PhysicalObjectVersion, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{MultiDatabase, RecoveryBackup, files::Attachment, invalid_backup};
+use super::{MultiDatabase, PreparedCheckpointCache, RecoveryBackup, files::Attachment, invalid_backup};
 
 pub(super) const MAX_RECEIPT_BYTES: usize = 8192;
 
@@ -14,6 +14,7 @@ pub struct PreparedBackupFiles<'a> {
     pub store: &'a dyn ObjectStore,
     pub keys: &'a dyn Kms,
     pub generation: Generation,
+    pub checkpoints: Option<&'a PreparedCheckpointCache>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -63,7 +64,7 @@ impl MultiDatabase {
             let Attachment::Inline(bytes) = attachment else { return Err(invalid_backup()); };
             let store = self.store.clone();
             let keys = self.stream.kms.clone();
-            let prepared = PreparedBackupFiles { store: store.as_ref(), keys: keys.as_ref(), generation };
+            let prepared = PreparedBackupFiles { store: store.as_ref(), keys: keys.as_ref(), generation, checkpoints: None };
             if prepared.lookup(source).await?.is_none() {
                 let lease = self.authority()?;
                 if self.upper().saturating_add(self.options.lease_micros / 2) >= lease.until {

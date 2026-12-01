@@ -1178,6 +1178,7 @@ impl NodeAgent {
 
     /// Reconciles holdings and replicas with the directory, handing off recently used holdings when draining.
     pub async fn reconcile(&self) {
+        self.application.expire_prepared_checkpoints();
         self.relieve_execution_memory(None).await;
         let local_member = self.lease.record();
         if let Some(gate) = &self.work_gate
@@ -1350,6 +1351,12 @@ impl Handler for NodeAgent {
             Request::ParkForHoldingHandoff { name, holding } => self.park_for_holding_handoff(&name, &holding).await,
             Request::ReleaseRegionalSource { source } => self.release_regional_source(&source).await,
             Request::PrepareRegionalWriter { request } => self.prepare_regional_writer(&request).await,
+            Request::WarmRecovery { name, order, offer } => async {
+                let record = self.record(&name).await?;
+                let _permit = self.work_permit()?;
+                self.application.prewarm_recovery(&record, order, &offer).await?;
+                Ok(Response::Done)
+            }.await,
             Request::ConfirmHoldingHandoff { name, holding, challenge } => self.confirm_holding_handoff(&name, &holding, challenge).await,
             Request::Touch { name } => { self.touch(&name); Ok(Response::Done) }
             Request::Ping => Ok(Response::Done),

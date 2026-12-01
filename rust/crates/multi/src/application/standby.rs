@@ -20,6 +20,33 @@ const SOURCE_DRAIN_INTERVAL: Duration = Duration::from_millis(500);
 const SOURCE_DRAIN_CONCURRENCY: usize = 8;
 
 impl CellApplication {
+    pub(crate) fn expire_prepared_checkpoints(&self) {
+        self.prepared_checkpoints.expire();
+    }
+
+    pub(crate) async fn prewarm_recovery(
+        &self, record: &DeploymentRecord, order: HostedRecoveryOrder, offer: &rtdb_db::PreparedCheckpointOffer,
+    ) -> Result<()> {
+        let standby = record.recovery_standby.filter(|standby| standby.operation == order.operation_id)
+            .ok_or_else(placement_unavailable)?;
+        if record.lifecycle != Lifecycle::Restoring || record.holder.is_some() { return Err(placement_unavailable()); }
+        let namespaces = record.storage_namespaces.ok_or_else(placement_unavailable)?;
+        let reservation = HostedReservation {
+            installation: record.id.parse().map_err(|_| install_conflict())?,
+            org: record.org.clone(),
+            attempt: record.install_attempt.ok_or_else(placement_unavailable)?,
+        };
+        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
+        self.authority.require_recovery_warm(&record.name, &reservation, order, standby.selection, offer.incarnation(), media).await?;
+        let io = rtdb_storage::IoRegion::new();
+        let warmed = async {
+            let store = self.objects(io.clone()).await?;
+            self.prepared_checkpoints.warm(offer, store.as_ref(), self.kms.as_ref()).await
+        }.await;
+        io.close_and_wait().await;
+        warmed
+    }
+
     pub(crate) async fn prepare_recovery(
         &self, directory: &dyn Directory, name: &str, org: &str, installation: Uuid, order: HostedRecoveryOrder, capacity: u64,
     ) -> Result<()> {

@@ -941,7 +941,7 @@ mod tests {
             destination.create().await.unwrap();
             destination.tick(&live(2)).await.unwrap();
             let prepared = PreparedBackupFiles {
-                store: destination_store.as_ref(), keys: destination_keys.as_ref(), generation,
+                store: destination_store.as_ref(), keys: destination_keys.as_ref(), generation, checkpoints: None,
             };
             let binding = [7; 32];
             let mut writer = MultiDatabase::new(options(DATABASE, stream, 1), journal.clone(), source_store.clone(),

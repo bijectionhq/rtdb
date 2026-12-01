@@ -2,7 +2,7 @@ use std::{future::Future, time::Instant};
 
 use bytes::Bytes;
 use rtdb_stream_journal::Lsn;
-use rtdb_db::{PreparedBackupFiles, PreparedRecoveryBackup, PreparedReplaySource, SalvageEvidence};
+use rtdb_db::{PreparedBackupFiles, PreparedCheckpointCache, PreparedRecoveryBackup, PreparedReplaySource, SalvageEvidence};
 use rtdb_crypt::{Generation, RecoveryKeyHold};
 use rtdb_lineage::SignedApplicationCut;
 use rtdb_storage::ObjectKey;
@@ -200,10 +200,18 @@ impl Stage {
     }
 
     pub(super) async fn stage(self, authority: &ActivationAuthority) -> Result<StageReceipt> {
-        phase(self.operation.operation_id, "stage_total", self.install(authority)).await
+        self.stage_with_checkpoints(authority, None).await
     }
 
-    async fn install(self, authority: &ActivationAuthority) -> Result<StageReceipt> {
+    pub(super) async fn stage_with_checkpoints(
+        self, authority: &ActivationAuthority, checkpoints: Option<Arc<PreparedCheckpointCache>>,
+    ) -> Result<StageReceipt> {
+        phase(self.operation.operation_id, "stage_total", self.install(authority, checkpoints)).await
+    }
+
+    async fn install(
+        self, authority: &ActivationAuthority, checkpoints: Option<Arc<PreparedCheckpointCache>>,
+    ) -> Result<StageReceipt> {
         if !self.source.journal.anchor.independent_of(&self.destination.journal.anchor) {
             return Err(stage_source());
         }
@@ -238,6 +246,7 @@ impl Stage {
             let prepared = PreparedBackupFiles {
                 store: store.as_ref(), keys: keys.as_ref(),
                 generation: Generation { database: candidate.incarnation, number: evidence.generation },
+                checkpoints: checkpoints.as_deref(),
             };
             let selected = phase(self.operation.operation_id, "select_source",
                 Box::pin(self.select_backup(authority, &candidate, &target, &uploads, &prepared)),
@@ -270,7 +279,8 @@ impl Stage {
             order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
             let mut database = phase(self.operation.operation_id, "bootstrap_destination", async {
                 let (database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone())?;
-                let database = database.with_stream_genesis(destination.stream.genesis)?;
+                let database = database.with_stream_genesis(destination.stream.genesis)?
+                    .with_prepared_checkpoints(checkpoints.clone());
                 match journal.head(database.journal_stream()).await {
                     Ok(Lsn(0)) | Err(JournalError::NotFound) if can_write => database.create().await?,
                     Ok(Lsn(0)) | Err(JournalError::NotFound) => return Err(stage_closed()),

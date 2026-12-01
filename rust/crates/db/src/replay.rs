@@ -1382,7 +1382,9 @@ impl Committed {
             let source = self.coordinates.origin.and_then(|origin| origin.backup)
                 .ok_or_else(|| invalid("The recovery base does not have a signed source"))?;
             let prepared = crate::multi::PreparedRestore::decode(&base.replay, base.object, image.generation)?;
-            let restored = prepared.reopen(store, stream.kms.as_ref(), image.generation, source).await?;
+            let restored = prepared.reopen(
+                store, stream.kms.as_ref(), image.generation, source, stream.prepared_checkpoints.as_deref(),
+            ).await?;
             if restored.index().head() != expected { return Err(invalid("The restored replay cut differs from the checkpoint")); }
             restored
         } else if let Some(paged) = paged {

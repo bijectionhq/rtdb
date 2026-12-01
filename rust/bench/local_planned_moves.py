@@ -19,7 +19,7 @@ from gateway_recovery_drill import (
     Commands, Gateway, assess_recovery, node_arguments, published_result, recovery_phases, retryable_gateway_error,
 )
 from local_gateway_recovery import (
-    REGION, LocalCase, directory, endpoint, exchange, interrupt_reaper_directory, listener, read_keeper_reply, reaper_event,
+    REGION, LocalCase, directory, endpoint, exchange, interrupt_reaper_directory, listener, reaper_event,
     reaper_event_time,
     start_minio, stop, wait_until, write_document,
 )
@@ -197,7 +197,7 @@ def activation_reader_upgrade(fixture, legacy):
             "upgraded_read_before_and_after_enable": True, "legacy_rejected_new_record": True}
 
 
-def unattended_cutover(fixture, operation, source_node, control, case, write_successor):
+def unattended_cutover(fixture, operation, source_node, destination_node, control, case, write_successor):
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
     expiry = case == "unattended-source-expiry"
     restart = case == "unattended-source-restart"
@@ -206,12 +206,13 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
     destination_directory = destination["directory"]
     if broker_restart or restart_destination:
         can_install = threading.Event()
+        armed = threading.Event() if restart_destination else None
         observed = fixture.output / "destination-installation-gated.json"
         mode = "record" if restart_destination else "warm-reaper"
         host, port = listener(
             fixture.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
             lambda connection: interrupt_reaper_directory(
-                connection, destination["directory"], fixture.name, mode, observed, can_install,
+                connection, destination["directory"], fixture.name, mode, observed, can_install, armed=armed,
             ),
         )
         destination_directory = f"{host}:{port}"
@@ -228,6 +229,13 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
     destination_reaper, destination_log = fixture.start_reaper("destination-reaper", destination_directory)
     previous_phases = []
 
+    if case in PREPARED_REPLAY_CASES:
+        wait_until(lambda: reaper_event(destination_reaper, destination_log, "Prepared recovery warmed", operation),
+                   "the destination reaper and serving member to warm the exact checkpoint")
+        if control("warmed-source-status", "recovery-status")["grants_closed"]:
+            raise RuntimeError("The destination must warm up while the source grants remain open")
+    if restart_destination:
+        armed.set()
     started = time.monotonic()
     freeze_at = time.time()
     if restart:
@@ -248,12 +256,20 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
             source_reaper, resumed_log = fixture.start_reaper("source-reaper-restarted", source["directory"], "source")
         if restart_destination:
             wait_until(observed.exists, "sealed recovery waiting for destination placement")
+            wait_until(lambda: reaper_event(destination_reaper, destination_log, "recovery phase", operation,
+                                            phase="record_source_seal", succeeded="true"),
+                       "the durable source seal before killing the destination")
             pending = control("before-destination-restart", "recovery-status")
             if pending["stage"] != "pending" or pending["sealed_source"] is None or pending["installation"] is not None:
                 raise RuntimeError(f"The destination restart missed the sealed replay boundary: {pending}")
             destination_reaper.kill()
             if destination_reaper.wait(timeout=10) != -signal.SIGKILL:
                 raise RuntimeError("The destination reaper exited before it could be killed")
+            destination_node.kill()
+            if destination_node.wait(timeout=10) != -signal.SIGKILL:
+                raise RuntimeError("The warmed destination node exited before it could be killed")
+            destination["control"] = endpoint()
+            destination_node, _ = fixture.start_node("destination", fixture.bindings["destination"], label="destination-node-after-seal")
             previous_phases = recovery_phases(destination_log, operation)
             destination_reaper, destination_log = fixture.start_reaper("destination-reaper-restarted", destination["directory"])
         if broker_restart:
@@ -279,10 +295,21 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
 
     wait_until(lambda: reaper_event(destination_reaper, destination_log, "Hosted recovery work acknowledged", operation),
                "unattended publication and destination installation")
+    published = control("published", "recovery-status")
+    if restart_destination:
+        if published["stage"] != "published":
+            raise RuntimeError("The successor must publish before the final destination crash")
+        fixture.keeper_command("lose-quorum")
+        fixture.link.set_paused(True)
+        source["vault"].rename(source["vault"].with_name("withdrawn-source-vault"))
+        destination_node.kill()
+        if destination_node.wait(timeout=10) != -signal.SIGKILL:
+            raise RuntimeError("The destination node exited before the publication interruption")
+        destination["control"] = endpoint()
+        fixture.start_node("destination", fixture.bindings["destination"], label="destination-node-after-publication")
     successor = write_successor()
     successor_ack_at = time.time()
     cutover_seconds = time.monotonic() - started
-    published = control("published", "recovery-status")
     fixture.require_regional_placement("live")
     final_slot = source_slot(fixture)
     if (expiry and final_slot["epoch"] != initial_slot["epoch"]
@@ -298,7 +325,15 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
     report = {"source_reaper_restarted": restart}
     if case in PREPARED_REPLAY_CASES:
         report["destination_reaper_restarted"] = restart_destination
+        report["destination_warmed_before_freeze"] = True
+        if restart_destination:
+            report["destination_node_restarted_after_seal"] = True
+            report["destination_node_reopened_after_publication"] = True
+            report["source_vault_unavailable_on_reopen"] = True
         report.update(checkpoint_cutover_io(fixture.output, freeze_at, successor_ack_at))
+        expected_reads = dict.fromkeys(("reaper", "node"), int(restart_destination))
+        if report["cutover_checkpoint_reads_by_process_role"] != expected_reads:
+            raise RuntimeError(f"Expected these full checkpoint reads before the first successor write: {expected_reads}, got {report}")
     if case in LOAD_CASES:
         report.update(broker_restarted=broker_restart, freeze_at_monotonic=started)
     queued = reaper_event(destination_reaper, destination_log, "Source drain queued", operation)
@@ -337,8 +372,10 @@ def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
     phases = {"Read prepared checkpoint image": 0, "Wrote prepared restore root": 0}
     custody_checks = 0
     serving_reads = 0
-    logs = [*output.glob("destination-reaper*.log"), output / "destination-node.log"]
+    reads = {"reaper": 0, "node": 0}
+    logs = [*output.glob("destination-reaper*.log"), *output.glob("destination-node*.log")]
     for path in logs:
+        role = "reaper" if path.name.startswith("destination-reaper") else "node"
         for line in path.read_text().splitlines():
             if not line.startswith("{"):
                 continue
@@ -354,11 +391,15 @@ def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
             if message in phases:
                 size = int(event["context"]["bytes"])
                 phases[message] += size
-                if message == "Read prepared checkpoint image" and path.name == "destination-node.log":
-                    serving_reads += size
+                if message == "Read prepared checkpoint image":
+                    reads[role] += 1
+                    if role == "node":
+                        serving_reads += size
             else:
                 custody_checks += 1
     return {
+        "cutover_checkpoint_reads": sum(reads.values()),
+        "cutover_checkpoint_reads_by_process_role": reads,
         "cutover_checkpoint_read_bytes": phases["Read prepared checkpoint image"],
         "cutover_serving_checkpoint_read_bytes": serving_reads,
         "cutover_restore_root_written_bytes": phases["Wrote prepared restore root"],
@@ -456,7 +497,7 @@ def retire_predecessor(fixture, operation, publication, workload):
     }
 
 
-def verify_held_history(fixture, commands, candidate, prefix, base, sealed, report):
+def verify_held_history(fixture, commands, candidate, prefix, base, sealed, report, *, source_unavailable=False):
     after = provider_versions(fixture, candidate, "published-lineage-prefix", "lineage-prefix/")
     suffix = provider_versions(fixture, candidate, "published-lineage-suffix", "lineage/")
     if after != prefix or len(suffix) != 1 or holds(fixture, prefix.keys() | suffix.keys(), "lineage-hold") != prefix.keys() | suffix.keys():
@@ -470,11 +511,9 @@ def verify_held_history(fixture, commands, candidate, prefix, base, sealed, repo
     report.update(prepared_prefix_bytes=prefix_bytes, sealed_lineage_bytes=suffix_bytes,
                   lineage_receipt_bytes=receipt_bytes)
 
-    fixture.keepers.stdin.write(b"lose-quorum\n")
-    fixture.keepers.stdin.flush()
-    if read_keeper_reply(fixture.keepers) != b"ok\n":
-        raise RuntimeError("The fixture did not remove the source journal quorum")
-    fixture.link.set_paused(True)
+    if not source_unavailable:
+        fixture.keeper_command("lose-quorum")
+        fixture.link.set_paused(True)
     source = json.loads(fixture.bindings["source"].read_text())
     target = fixture.cells["destination"]
     for label, position in (("prefix", 1), ("suffix", sealed)):
@@ -665,7 +704,7 @@ def independent_move(fixture, helper, case, history_writes=None):
 
     if unattended:
         published, successor, cutover_seconds, timings, report = unattended_cutover(
-            fixture, operation, source_node, control, case, write_successor,
+            fixture, operation, source_node, destination_node, control, case, write_successor,
         )
         staged = None
         final_versions = versions(fixture, candidate, "sealed-versions")
@@ -834,23 +873,12 @@ def independent_move(fixture, helper, case, history_writes=None):
             or ("wait_out_recovery_grants" in phases) != expiry):
         raise RuntimeError(f"The lossless move used the wrong grant-drain path, got {timings}")
     if base_writes:
-        verify_held_history(fixture, commands, candidate, lineage_prefix, base, cut, report)
+        verify_held_history(fixture, commands, candidate, lineage_prefix, base, cut, report,
+                            source_unavailable=case == "unattended-prepared-replay-restart")
         if report["prepared_custody_metadata_checks"] < 3:
             raise RuntimeError("Both hold checks and the attester must verify prepared checkpoint metadata")
         if report["cutover_restore_root_written_bytes"] <= 0:
             raise RuntimeError("The restored checkpoint did not record its compact root write")
-        if case == "unattended-prepared-replay-restart":
-            destination_node.terminate()
-            if destination_node.wait(timeout=55) != 0:
-                raise RuntimeError("The successor node did not shut down before reopen")
-            destination["control"] = endpoint()
-            fixture.start_node("destination", fixture.bindings["destination"], label="destination-node-restarted")
-            reopened = put(target_gateway, len(writes) + 2)
-            assess_recovery([*writes, successor, reopened], fixture.incarnation, result["restored_source_position"],
-                            target_gateway.read_rows(reopened))
-            if reopened["incarnation"] != successor["incarnation"]:
-                raise RuntimeError("The restarted destination must reopen the published successor")
-            report["destination_node_reopened_after_publication"] = True
     return {
         **result, **recovered, **report, **scale_workload, "standby_occupancy": occupancy, "staged_file_versions": sorted(staged_versions),
         "final_file_versions": sorted(held_files), "freeze_to_successor_write_seconds": cutover_seconds,

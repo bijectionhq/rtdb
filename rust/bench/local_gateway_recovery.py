@@ -125,7 +125,7 @@ def lose_publish_reply(connection, broker, observed):
     connection.recv(1)
 
 
-def interrupt_reaper_directory(connection, destination, database, after, observed, permit_update=None, stalled_probe=None):
+def interrupt_reaper_directory(connection, destination, database, after, observed, permit_update=None, stalled_probe=None, armed=None):
     connection.settimeout(45)
     with (connection.makefile("rb") as requests,
           socket.create_connection(address(destination), timeout=30) as backend,
@@ -138,7 +138,7 @@ def interrupt_reaper_directory(connection, destination, database, after, observe
                     write_document(stalled_probe.with_suffix(".tmp"), {"at": time.monotonic()}).replace(stalled_probe)
                 continue
             if operation.get("deployment_by_name", {}).get("name") == database:
-                if after == "record":
+                if after == "record" and (armed is None or armed.is_set()):
                     write_document(observed.with_suffix(".tmp"), {"database": database}).replace(observed)
                     connection.recv(1)
                     return

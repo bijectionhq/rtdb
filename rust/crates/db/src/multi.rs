@@ -42,7 +42,7 @@ pub(crate) mod store_hold;
 mod timed_store;
 mod timing;
 pub(crate) mod writer_checkpoint;
-pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, PreparedBackupFiles, PreparedRecoveryBackup, PreparedReplaySource, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
+pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, PreparedBackupFiles, PreparedCheckpointCache, PreparedCheckpointOffer, PreparedRecoveryBackup, PreparedReplaySource, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
 pub(crate) use backup::PreparedRestore;
 pub use handoff::ReleasedHolding;
 pub use keeper_clock::{KeeperClock, KeeperTime};
@@ -341,6 +341,11 @@ impl MultiDatabase {
 
     pub fn with_history_journal(mut self, journal: Arc<rtdb_stream_journal::StreamJournal>) -> Self {
         self.stream = self.stream.with_history(journal);
+        self
+    }
+
+    pub fn with_prepared_checkpoints(mut self, checkpoints: Option<Arc<PreparedCheckpointCache>>) -> Self {
+        self.stream.prepared_checkpoints = checkpoints;
         self
     }
 

@@ -38,6 +38,7 @@ pub(crate) struct CellApplication {
     cached: Option<(Arc<DiskCache>, ObjectKey)>,
     apple_sync: rtdb_storage::AppleSync,
     object_io: Arc<IoLane>,
+    prepared_checkpoints: Arc<rtdb_db::PreparedCheckpointCache>,
 }
 
 pub(crate) struct ApplicationResidence {
@@ -72,6 +73,7 @@ impl CellApplication {
             journal, authority, kms, storage, cached: None,
             apple_sync: settings.apple_sync,
             object_io: IoLane::cell(),
+            prepared_checkpoints: Arc::default(),
         })
     }
 
@@ -85,6 +87,7 @@ impl CellApplication {
             journal, authority, kms, storage, cached: None,
             apple_sync: settings.apple_sync,
             object_io: IoLane::cell(),
+            prepared_checkpoints: Arc::default(),
         })
     }
 
@@ -264,7 +267,7 @@ impl CellApplication {
         let opened = IoRegion::in_class(IoClass::Replay, async {
             let mut database = self.database(
                 name, selected.binding, selected.serving_epoch, stream, scope, self.serving_objects(io.clone()).await?,
-            )?;
+            )?.with_prepared_checkpoints(Some(self.prepared_checkpoints.clone()));
             if let Some(fence) = selected.handoff_fence {
                 database = database.with_handoff_fence(fence, selected.starting.is_some());
             }
