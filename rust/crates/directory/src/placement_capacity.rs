@@ -4,7 +4,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{DeploymentRecord, MemberId, MemberRecord};
+use crate::{DeploymentRecord, MemberId, MemberRecord, MemberState};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -85,6 +85,7 @@ pub enum CapacityChange {
     Initialize { demand: PlacementResources },
     Enroll { member: MemberId, capacity: PlacementResources },
     Drain { member: MemberId },
+    ForgetWorker { member: MemberId },
     Propose { revision: u64, deployment: String, pair: PlacementPair, operation: Uuid },
     Confirm { revision: u64, epoch: u64 },
     Discard { revision: u64 },
@@ -241,6 +242,17 @@ impl PlacementCapacityState {
                     return Err(invalid("The worker has no protected placement enrollment"));
                 }
                 if !self.draining.insert(member) { return Ok(false); }
+                return Ok(true);
+            }
+            CapacityChange::ForgetWorker { member } => {
+                if !self.workers.contains_key(&member) { return Ok(false); }
+                if self.uses(&member) || !members.get(&member).is_some_and(|worker| {
+                    matches!(worker.state, MemberState::Dead | MemberState::Retired)
+                }) {
+                    return Err(contended());
+                }
+                self.workers.remove(&member);
+                self.draining.remove(&member);
                 return Ok(true);
             }
             CapacityChange::Propose { revision, deployment, pair, operation } => {
@@ -412,6 +424,27 @@ mod tests {
         assert!(!settled.uses(&a));
         assert!(directory.warm_placements(&c, None).await.unwrap().placements.is_empty());
         assert_eq!(directory.warm_placements(&b, None).await.unwrap().placements.len(), 1);
+
+        let forget_a = CapacityChange::ForgetWorker { member: a.clone() };
+        assert!(directory.change_capacity(forget_a.clone()).await.is_err());
+        directory.change_capacity(CapacityChange::Drain { member: a.clone() }).await.unwrap();
+        let mut retired = members[&a].clone();
+        retired.state = MemberState::Retired;
+        directory.replace_member(retired, members[&a].version).await.unwrap();
+        assert!(directory.change_capacity(forget_a.clone()).await.unwrap());
+        assert!(!directory.change_capacity(forget_a).await.unwrap());
+        let mut dead = members[&b].clone();
+        dead.state = MemberState::Dead;
+        directory.replace_member(dead, members[&b].version).await.unwrap();
+        assert!(directory.change_capacity(CapacityChange::ForgetWorker { member: b.clone() }).await.is_err());
+
+        drop(directory);
+        let directory = MemoryDirectory::open(&root).unwrap();
+        let capacity = directory.capacity_state().await.unwrap();
+        assert!(!capacity.workers.contains_key(&a));
+        assert!(!capacity.draining.contains(&a));
+        assert!(capacity.workers.contains_key(&b));
+        assert_eq!(capacity.revision, settled.revision);
 
         drop(directory);
         std::fs::remove_dir_all(root).unwrap();
