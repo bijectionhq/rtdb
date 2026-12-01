@@ -449,6 +449,8 @@ contract HostedMulti {
         -- The restore hold retains the root and its exact base while that checkpoint is retained.
         -- For a staged prepared root, custody verifies the signed checkpoint containing the hold, the restore manifest and the exact pre-verified provider versions.
         -- An installer retry can recover prepared custody as soon as the restore commits, using the signed destination journal, the saved staging order, and the exact destination versions and key custody.
+        -- The installer reads staging records in bounded pages and verifies every retained record against the same signed destination cut before fencing or trimming.
+        -- Before the restore only fresh commissioning and lease controls are allowed, and after the restore only lease and release records are allowed.
         -- An unpublished staging writer can acquire a lease until the restore's custody hold is committed.
         -- Before returning a staging receipt for an open upload ledger, the replacement verifies the installed writer's release or a higher certified fence.
         -- After the writer is released or fenced, the replacement completes any outstanding trim, closes and drains staging uploads, and confirms the same destination journal cut.

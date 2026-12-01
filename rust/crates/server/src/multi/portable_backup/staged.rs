@@ -285,7 +285,7 @@ impl Stage {
                 let hold = order.key_hold;
                 super::held_objects::require_staging_open(store.as_ref(), hold).await?;
                 let (database, _) = self.destination.open(candidate.incarnation, candidate.scope, store.clone(), keys.clone())?;
-                let mut database = database.with_staged_prepared_restore();
+                let database = database.with_staged_prepared_restore();
                 if let Some(checked) = database.inspect_prepared_backup_custody(None, None).await? {
                     let installed = checked.installation;
                     let source = installed.signed_source_cut();

@@ -661,6 +661,9 @@ This keeps hold state out of checkpoint manifests.
    It appends `Commissioned` at position 1 and `Checkpoint { restore: true, recovery_operation: operation }` at position `a`.
    Replay activates the indefinite hold from position `a` in the same step as the restore.
    For an eligible prepared restore, a replacement can verify that commit using destination custody, fence the prior installer, and complete any outstanding trim at `a`.
+   An inclusion proof at the retained floor supplies the Merkle frontier of the trimmed prefix.
+   The replacement reads the retained records in bounded pages, extends the frontier with each record, and verifies the root at one signed head.
+   It checks the restore and lease controls against that view before fencing and confirms the same head when it seals.
 2. **Attest.** The attester holds only reader credentials.
    It reads the candidate through `head()` and checks that the retained floor is at or below `a`.
 

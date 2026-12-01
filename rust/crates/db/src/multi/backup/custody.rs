@@ -1,20 +1,31 @@
-use rtdb_store::read_versioned_manifest;
-use rtdb_stream_journal::{Epoch, JournalError, Lsn};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_format::journal::{Checkpoint, ObjectId};
+use rtdb_store::{VerifiedManifest, read_versioned_manifest};
+use rtdb_stream_journal::{Epoch, JournalError, Lsn, history::HistorySuffixVerifier};
+use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::replay::{CheckpointControl, Committed, JournalCoordinates, ReplayBase};
+use crate::journal::Entry;
+use crate::replay::{CheckpointControl, JournalCoordinates, ReplayBase};
 
 use super::{
     BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, MultiDatabase, ObjectVersionHold,
-    Record, backup_dependencies, invalid_backup, journal_error, next, recovery_lease_record,
+    Record, backup_dependencies, invalid_backup, journal_error, next,
 };
+
+struct PreparedCustody {
+    installation: InstalledBackup,
+    hold: HoldRef,
+    manifest: VerifiedManifest,
+    version: PhysicalObjectVersion,
+    index: Option<ObjectId>,
+    lease_until: i64,
+}
 
 impl MultiDatabase {
     /// Reads the compact restore and provider receipts on the unpublished staging path.
     pub async fn inspect_prepared_backup_custody(
-        &mut self, archive_sha256: Option<[u8; 32]>, holds: Option<&dyn ObjectVersionHold>,
+        &self, archive_sha256: Option<[u8; 32]>, holds: Option<&dyn ObjectVersionHold>,
     ) -> Result<Option<BackupObjectReadback>> {
         let stream = &self.stream;
         let observed = match stream.retained_prefix().await {
@@ -29,30 +40,90 @@ impl MultiDatabase {
         if observed.head < observed.floor {
             return Err(invalid_backup());
         }
-        let page = stream.read(observed.floor).await.map_err(journal_error)?;
-        if page.floor != observed.floor || page.head != observed.head { return Err(invalid_backup()); }
-        if page.records.last().map(|(at, _)| *at) != Some(observed.head) {
-            return match archive_sha256 {
-                Some(archive) => self.read_installed_backup_objects(archive, holds).await.map(Some),
-                None => Ok(None),
-            };
+        let journal = stream.history.as_ref().ok_or_else(invalid_backup)?;
+        let first = journal.inclusion(stream.id, observed.floor, observed.head).await.map_err(journal_error)?;
+        let mut history = HistorySuffixVerifier::new(first, journal.anchor()).map_err(|_| invalid_backup())?;
+        if history.cut().stream() != stream.id || history.cut().end() != observed.head {
+            return Err(invalid_backup());
         }
-        let mut staged = Committed::empty(stream, observed.floor);
-        let mut records = page.records.iter();
-        let (at, bytes, announced) = loop {
-            let Some((at, bytes)) = records.next() else { return Ok(None); };
-            let entry = stream.decode_unproven(*at, bytes).await?;
-            if matches!(entry.record, Record::Checkpoint(_)) { break (*at, bytes, entry); }
-            if observed.floor != Lsn(1) || !entry.record.permits_fresh_restore() {
-                return Err(backup_dependencies());
+        let mut from = observed.floor;
+        let mut restore = None;
+        let mut lease = None;
+        let mut epoch = Epoch(0);
+        let mut released = None;
+        let mut generation = 1;
+        loop {
+            let page = stream.read(from).await.map_err(journal_error)?;
+            if page.floor != observed.floor || page.head != observed.head {
+                return Err(invalid_backup());
             }
-            staged.apply(*at, entry, 0)?;
-        };
-        let Record::Checkpoint(checkpoint) = &announced.record else { unreachable!() };
+            let last = page.records.last().map(|(at, _)| *at).ok_or_else(invalid_backup)?;
+            for (at, bytes) in page.records {
+                let entry = stream.decode_unproven(at, &bytes).await?;
+                let digest = Sha256::digest(bytes).into();
+                history.push(at, entry.epoch, digest).map_err(|_| invalid_backup())?;
+                if entry.epoch < epoch || released == Some(entry.epoch) {
+                    return Err(invalid_backup());
+                }
+                if let Record::Checkpoint(checkpoint) = &entry.record
+                    && restore.is_none()
+                {
+                    let prepared = self.read_prepared_custody(at, digest, &entry, checkpoint, archive_sha256, holds).await?;
+                    let checkpoint_lease = Some((entry.epoch, prepared.lease_until));
+                    if at == observed.floor {
+                        generation = entry.generation;
+                        lease = checkpoint_lease;
+                    } else if lease != checkpoint_lease {
+                        return Err(invalid_backup());
+                    }
+                    restore = Some(prepared);
+                } else {
+                    if observed.floor != Lsn(1) && restore.is_none() {
+                        return Err(backup_dependencies());
+                    }
+                    match entry.record {
+                        Record::Commissioned if at == Lsn(1) => (),
+                        Record::Lease { until } if lease.is_none_or(|(epoch, old)| epoch != entry.epoch || until > old) => {
+                            lease = Some((entry.epoch, until));
+                        }
+                        Record::WriterRelease { lease_until } if lease == Some((entry.epoch, lease_until)) => {
+                            lease = None;
+                            released = Some(entry.epoch);
+                        }
+                        _ => return Err(backup_dependencies()),
+                    }
+                }
+                if entry.generation != generation { return Err(invalid_backup()); }
+                epoch = entry.epoch;
+            }
+            if last == observed.head { break; }
+            from = next(last)?;
+        }
+        history.finish().map_err(|_| invalid_backup())?;
+        let Some(restore) = restore else { return Ok(None); };
+        let id = restore.manifest.id();
+        let generation = restore.manifest.generation;
+        let versions = self.read_backup_object_versions(
+            restore.installation, restore.manifest.contents(), generation, restore.version, restore.index, holds, true,
+        ).await?;
+        let current = stream.retained_prefix().await.map_err(journal_error)?.ok_or_else(invalid_backup)?;
+        if current.head != observed.head || current.floor != observed.floor { return Err(invalid_backup()); }
+        tracing::info!(target: "rtdb::recovery", checkpoint = %id, "Verified prepared restore custody from metadata");
+        Ok(Some(BackupObjectReadback {
+            installation: restore.installation, journal_head: observed.head, hold: Some(restore.hold), checkpoint: id,
+            generation, versions, staging_floor: observed.floor, staging_lease: lease,
+        }))
+    }
+
+    async fn read_prepared_custody(
+        &self, at: Lsn, digest: [u8; 32], entry: &Entry, checkpoint: &Checkpoint,
+        archive_sha256: Option<[u8; 32]>, holds: Option<&dyn ObjectVersionHold>,
+    ) -> Result<PreparedCustody> {
+        let stream = &self.stream;
         let operation = checkpoint.recovery_operation.ok_or_else(invalid_backup)?;
         if !checkpoint.restore || checkpoint.through.checked_add(1) != Some(at.0)
-            || checkpoint.manifest.database != stream.database || checkpoint.manifest.epoch != announced.epoch.0
-            || checkpoint.key_generation != announced.generation
+            || checkpoint.manifest.database != stream.database || checkpoint.manifest.epoch != entry.epoch.0
+            || checkpoint.key_generation != entry.generation
         {
             return Err(invalid_backup());
         }
@@ -62,7 +133,7 @@ impl MultiDatabase {
         let contents = manifest.contents();
         let generation = manifest.generation;
         let base = contents.recovery_base.as_ref().ok_or_else(invalid_backup)?;
-        if generation.number != announced.generation || contents.sql.is_some()
+        if generation.number != entry.generation || contents.sql.is_some()
             || !contents.pins.is_empty() || !contents.store_holds.is_empty() || !contents.journal_holds.is_empty()
             || (base.object.epoch, base.object.seq) >= (id.epoch, id.seq) || contents.files.contains(&base.object)
         {
@@ -80,46 +151,14 @@ impl MultiDatabase {
         }
         let hold = HoldRef {
             id: operation,
-            checkpoint: CheckpointRef { at, through: Lsn(checkpoint.through), record_sha256: Sha256::digest(bytes).into() },
+            checkpoint: CheckpointRef { at, through: Lsn(checkpoint.through), record_sha256: digest },
         };
-        let checkpoint_epoch = announced.epoch;
-        if observed.floor == at {
-            staged.generation = announced.generation;
-            staged.lease = Some((checkpoint_epoch, control.until));
-        } else if staged.lease != Some((checkpoint_epoch, control.until)) {
-            return Err(invalid_backup());
-        }
-        staged.apply(at, announced, 0)?;
-        for (position, bytes) in records {
-            let entry = stream.decode_unproven(*position, bytes).await?;
-            if !recovery_lease_record(&entry.record) { return Err(backup_dependencies()); }
-            staged.apply(*position, entry, 0)?;
-        }
-        let journal = stream.history.as_ref().ok_or_else(invalid_backup)?;
-        let terminal = page.records.last().filter(|(pos, _)| archive_sha256.is_none() && *pos != at);
-        for (at, epoch, bytes) in [(at, checkpoint_epoch, bytes)].into_iter()
-            .chain(terminal.map(|(at, bytes)| (*at, staged.epoch, bytes)))
-        {
-            let proof = journal.inclusion(stream.id, at, observed.head).await.map_err(journal_error)?;
-            let leaf = proof.verify(journal.anchor()).map_err(|_| invalid_backup())?;
-            if leaf.stream != stream.id || leaf.at != at || leaf.writer_epoch != epoch
-                || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(bytes))
-            {
-                return Err(invalid_backup());
-            }
-        }
         let installation = InstalledBackup {
             source, destination_basis: control.cut.basis, manifest_sha256: origin.digest,
             activation_scope: stream.activation_scope,
         };
-        let versions = self.read_backup_object_versions(installation, contents, generation, version, origin.portable_file_index, holds, true).await?;
-        let current = stream.retained_prefix().await.map_err(journal_error)?.ok_or_else(invalid_backup)?;
-        if current.head != observed.head || current.floor != observed.floor { return Err(invalid_backup()); }
-        tracing::info!(target: "rtdb::recovery", checkpoint = %id, "Verified prepared restore custody from metadata");
-        Ok(Some(BackupObjectReadback {
-            installation, journal_head: observed.head, hold: Some(hold), checkpoint: id, generation, versions,
-            staging_floor: observed.floor, staging_lease: staged.lease,
-        }))
+        let lease_until = control.until;
+        Ok(PreparedCustody { installation, hold, manifest, version, index: origin.portable_file_index, lease_until })
     }
 
     pub async fn finish_prepared_backup_installer(&self, checked: &BackupObjectReadback) -> Result<()> {

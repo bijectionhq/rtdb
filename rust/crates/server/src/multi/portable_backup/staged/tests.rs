@@ -2,7 +2,7 @@ use std::{
     io::Write as _,
     os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _},
     path::Path,
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering},
 };
 
 use ring::{
@@ -163,7 +163,7 @@ fn signed_prepared_move_resumes_staged_custody_without_the_source() {
 
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
-fn signed_prepared_move_resumes_the_restore_commit_without_the_source() {
+fn signed_prepared_move_resumes_the_restore_commit_across_journal_pages() {
     run_hosted_stage(SourceState::PreparedBeforeTrim);
 }
 
@@ -558,6 +558,29 @@ async fn stage_round_trip(source_state: SourceState) {
         ).await.unwrap();
         assert_eq!(reader.freeze_recovery(DATABASE, operation).await.unwrap_err().code, "rtdb/recovery-standby-required");
         reader.record_hosted_standby(DATABASE, operation, &placement, destination_media).await.unwrap();
+        let target_stream = StreamId(candidate.incarnation.as_u128());
+        if before_trim {
+            let selected = reader.prepare_hosted_destination(DATABASE, operation, &destination, destination_media).await.unwrap();
+            let time = Arc::new(AtomicI64::new(SystemClock.now().0 - 300_000_000));
+            let clock = time.clone();
+            let mut installer = MultiDatabase::new(
+                MultiOptions {
+                    database: candidate.incarnation, stream: target_stream, node: Ipv4Addr::LOCALHOST.into(),
+                    lease_micros: 2_000_000, drift_micros: 0,
+                },
+                destination.clone(), destination_store.clone(), destination_keys.clone(),
+                Arc::new(move || rtdb_types::Timestamp(clock.load(Ordering::SeqCst))),
+            ).unwrap().with_activation_scope(candidate.scope).unwrap()
+                .with_history_journal(destination.clone()).with_stream_genesis(selected.stream.genesis).unwrap();
+            installer.create().await.unwrap();
+            acquire_writer(&mut installer).await.unwrap();
+            let live = BTreeSet::from([Ipv4Addr::LOCALHOST.into()]);
+            for _ in 0..128 {
+                time.fetch_add(1_100_000, Ordering::SeqCst);
+                assert!(matches!(installer.tick(&live).await.unwrap(), Role::Writer(_)));
+            }
+            installer.shutdown_writer().await.unwrap();
+        }
         acquire_writer(&mut database).await.unwrap();
         let late_write = database.transact(&write(2)).await.unwrap();
         assert_eq!(late_write.outcome, Outcome::Then);
@@ -606,7 +629,6 @@ async fn stage_round_trip(source_state: SourceState) {
             Some(Box::pin(staged.clone().stage(&reader)).await.unwrap())
         };
         assert_eq!(receipt.is_none(), before_trim);
-        let target_stream = StreamId(candidate.incarnation.as_u128());
         let uploads = inventory.staging_uploads(identity, candidate.incarnation).unwrap();
         let recovery_io = Arc::new(RecoveryIo::default());
         let abandoned_epoch = if source_state == (SourceState::PreparedResume { released: false }) {
@@ -628,9 +650,11 @@ async fn stage_round_trip(source_state: SourceState) {
         };
         let installed_head = destination.head(target_stream).await.unwrap();
         let committed_restore = if before_trim {
-            assert!(installed_head > Lsn(1));
-            let page = destination.read(target_stream, installed_head, 1, Duration::ZERO).await.unwrap();
+            let page = destination.read(target_stream, Lsn(1), 128, Duration::ZERO).await.unwrap();
             assert_eq!(page.floor, Lsn(1));
+            assert_eq!(page.records.len(), 128);
+            assert!(page.records.last().unwrap().0 < installed_head);
+            eprintln!("pre-trim staging journal reached position {}", installed_head.0);
             let proof = destination.inclusion(target_stream, installed_head, installed_head).await.unwrap();
             Some(proof.verify(destination.anchor()).unwrap().payload_sha256)
         } else {

@@ -1,7 +1,46 @@
-use journal_history::{merkle::Frontier, Archive, Cut, Leaf};
+use journal_history::{merkle::{Frontier, inclusion_ranges}, Archive, Cut, Leaf};
 use serde::{Deserialize, Serialize};
 
-use super::{AuthenticatedCut, Epoch, HistoryArchive, InvalidProof, JournalTrustAnchor, Lsn};
+use super::{AuthenticatedCut, Epoch, HistoryArchive, HistoryInclusion, InvalidProof, JournalTrustAnchor, Lsn};
+
+/// Authenticates a contiguous suffix with one frontier and a fixed signed cut.
+pub struct HistorySuffixVerifier {
+    cut: AuthenticatedCut,
+    frontier: Frontier,
+}
+
+impl HistorySuffixVerifier {
+    pub fn new(first: HistoryInclusion, anchor: &JournalTrustAnchor) -> Result<Self, InvalidProof> {
+        let leaf = first.verify(anchor)?;
+        let cut = AuthenticatedCut(first.0.cut);
+        // Left siblings on the inclusion path are the maximal subtrees before the first record.
+        let peaks = inclusion_ranges(leaf.at, cut.end().0).map_err(|_| InvalidProof)?
+            .into_iter().zip(&first.0.path).rev()
+            .filter_map(|(range, root)| (range.end < leaf.at.0).then_some(*root))
+            .collect::<Vec<_>>();
+        let frontier = Frontier::from_peaks(leaf.at.0 - 1, &peaks).ok_or(InvalidProof)?;
+        Ok(Self { cut, frontier })
+    }
+
+    pub fn cut(&self) -> &AuthenticatedCut { &self.cut }
+
+    pub fn push(&mut self, at: Lsn, epoch: Epoch, payload_sha256: [u8; 32]) -> Result<(), InvalidProof> {
+        if self.frontier.size().checked_add(1) != Some(at.0) || at > self.cut.end() {
+            return Err(InvalidProof);
+        }
+        let leaf = Leaf { stream: self.cut.stream(), at, writer_epoch: epoch, payload_sha256, timing: None };
+        if !leaf.valid() { return Err(InvalidProof); }
+        self.frontier.push(leaf.hash());
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<(), InvalidProof> {
+        if self.frontier.size() != self.cut.end().0 || self.frontier.root() != self.cut.root() {
+            return Err(InvalidProof);
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -138,6 +177,38 @@ mod tests {
     use crate::{Journal, StreamJournal, testing::{Cluster, Options, genesis}};
 
     use super::*;
+
+    #[tokio::test]
+    async fn streaming_suffix_authenticates_every_record_under_the_same_cut() {
+        const WRITER: &str = "urn:logkeeper:client:streaming-history";
+        let cluster = Cluster::in_memory(Options::new([WRITER])).await.unwrap();
+        let journal = StreamJournal::for_cluster(&cluster, WRITER).unwrap();
+        let stream = journal.create(genesis(&cluster, 1)).await.unwrap();
+        let epoch = Epoch(1);
+        journal.seal(stream, epoch).await.unwrap();
+        let records = (1..=69u8).map(|value| Bytes::from(vec![value])).collect::<Vec<_>>();
+        let end = journal.append(stream, epoch, Lsn(1), records.clone()).await.unwrap();
+        for first in [1, 6, 65, 69] {
+            let proof = journal.inclusion(stream, Lsn(first), end).await.unwrap();
+            let mut verified = HistorySuffixVerifier::new(proof, journal.anchor()).unwrap();
+            for at in first..=end.0 {
+                verified.push(Lsn(at), epoch, Sha256::digest(&records[(at - 1) as usize]).into()).unwrap();
+            }
+            verified.finish().unwrap();
+        }
+
+        let proof = journal.inclusion(stream, Lsn(6), end).await.unwrap();
+        let mut incomplete = HistorySuffixVerifier::new(proof.clone(), journal.anchor()).unwrap();
+        assert!(incomplete.push(Lsn(7), epoch, [0; 32]).is_err());
+        assert!(incomplete.finish().is_err());
+
+        let mut altered = HistorySuffixVerifier::new(proof, journal.anchor()).unwrap();
+        for at in 6..=end.0 {
+            let digest = if at == 34 { Sha256::digest(b"substitute") } else { Sha256::digest(&records[(at - 1) as usize]) };
+            altered.push(Lsn(at), epoch, digest.into()).unwrap();
+        }
+        assert!(altered.finish().is_err());
+    }
 
     #[tokio::test]
     async fn compact_history_suffix_authenticates_both_sides_of_the_seal() {
