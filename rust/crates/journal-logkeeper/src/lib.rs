@@ -19,8 +19,8 @@ pub const RECORD_FRAME_BYTES: u64 = signed_logkeeper::stream::codec::MAX_FRAME_B
 pub mod history;
 pub mod text;
 pub use history::{
-    AuthenticatedCut, HistoryArchive, HistoryInclusion, InvalidProof, JournalBinding, JournalId,
-    JournalTrustAnchor, KeeperRef, Survivor, Timing, VerifiedLeaf,
+    AuthenticatedCut, ClockBound, HistoryArchive, HistoryInclusion, InvalidProof, JournalBinding, JournalId,
+    JournalTrustAnchor, KeeperRef, QuorumClock, Survivor, Timing, VerifiedLeaf,
 };
 
 pub fn validate_named_url(url: &str) -> io::Result<()> {

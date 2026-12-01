@@ -4872,3 +4872,161 @@ async fn signed_holding_handoff_refuses_an_ordinary_hold_and_lease_release() {
     assert!(matches!(successor.tick(&live(2)).await.unwrap(), Role::Writer(_)));
     assert_eq!(successor.confirm_released_holding(hold).await.unwrap_err().code, "rtdb/writer-handoff-cut");
 }
+
+/// Three keepers whose bounds bracket the cluster's true time, each shifted by its own skew.
+struct Keepers {
+    truth: Arc<AtomicI64>,
+    skews: [AtomicI64; 3],
+    unreachable: AtomicBool,
+}
+
+impl Keepers {
+    fn of(cluster: &Cluster) -> Arc<Self> {
+        Arc::new(Self { truth: Arc::clone(&cluster.time), skews: Default::default(), unreachable: AtomicBool::new(false) })
+    }
+}
+
+impl KeeperClock for Keepers {
+    fn sample(&self, _: StreamId) -> BoxFuture<'_, Result<KeeperTime>> {
+        Box::pin(async move {
+            if self.unreachable.load(Ordering::SeqCst) {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", "keepers unreachable"));
+            }
+            let truth = self.truth.load(Ordering::SeqCst);
+            let bounds = self.skews.iter().map(|skew| {
+                let at = truth + skew.load(Ordering::SeqCst);
+                (at - 1, at + 1)
+            }).collect();
+            Ok(KeeperTime::new(bounds, 2).unwrap())
+        })
+    }
+}
+
+impl Cluster {
+    /// A node whose clock reads the cluster's true time plus `skew`, judged by `keepers`.
+    fn node_with_skew(&self, n: u8, journal: Arc<dyn Journal>, skew: Arc<AtomicI64>, keepers: Arc<Keepers>) -> MultiDatabase {
+        let genesis = crate::fixture_genesis(DATABASE);
+        let time = Arc::clone(&self.time);
+        MultiDatabase::new(
+            MultiOptions { database: DATABASE, stream: genesis.stream_id(), node: ip(n), lease_micros: LEASE, drift_micros: DRIFT },
+            journal,
+            self.store.clone(),
+            self.kms.clone(),
+            Arc::new(move || Timestamp(time.load(Ordering::SeqCst) + skew.load(Ordering::SeqCst))),
+        )
+        .unwrap()
+        .with_manifest_budget(rtdb_types::MemoryBudget::new(16 << 20))
+        .with_stream_genesis(genesis).unwrap()
+        .with_keeper_clock(keepers)
+    }
+}
+
+#[tokio::test]
+async fn a_fast_clock_cannot_take_over_a_live_lease() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let keepers = Keepers::of(&cluster);
+    let mut first = cluster.node_with_skew(1, Arc::new(journal.handle(NODE_1_IDENTITY)), Arc::default(), keepers.clone());
+    let fast = Arc::new(AtomicI64::new(1_000));
+    let mut second = cluster.node_with_skew(2, Arc::new(journal.handle(NODE_2_IDENTITY)), fast.clone(), keepers);
+    first.create().await.unwrap();
+    assert!(matches!(first.tick(&live(1)).await.unwrap(), Role::Writer(_)));
+    first.transact(&put(1, 1, "first")).await.unwrap();
+
+    // Its own clock places the first writer's lease long past, but the keepers do not.
+    assert_eq!(second.tick(&live(2)).await.unwrap_err().code, "rtdb/writer-clock-skewed");
+    assert_eq!(second.role(), Role::Follower);
+    first.transact(&put(2, 2, "still the writer")).await.unwrap();
+
+    fast.store(0, Ordering::SeqCst);
+    assert_eq!(second.tick(&live(2)).await.unwrap(), Role::Follower);
+}
+
+#[tokio::test]
+async fn a_slow_successor_takes_over_only_once_the_keepers_attest_its_clock() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let keepers = Keepers::of(&cluster);
+    let mut first = cluster.node_with_skew(1, Arc::new(journal.handle(NODE_1_IDENTITY)), Arc::default(), keepers.clone());
+    let slow = Arc::new(AtomicI64::new(-1_000));
+    let mut second = cluster.node_with_skew(2, Arc::new(journal.handle(NODE_2_IDENTITY)), slow.clone(), keepers);
+    first.create().await.unwrap();
+    assert!(matches!(first.tick(&live(1)).await.unwrap(), Role::Writer(_)));
+    cluster.at(50);
+    let committed = first.transact(&put(1, 1, "committed")).await.unwrap();
+    assert_eq!(committed.system_time, Timestamp(50));
+
+    // Well after the first lease, the successor's clock has passed it, yet lags true time beyond the drift bound.
+    cluster.at(1_500);
+    assert_eq!(second.tick(&live(2)).await.unwrap_err().code, "rtdb/writer-clock-skewed");
+    assert_eq!(second.transact(&put(2, 2, "refused")).await.unwrap_err().code, "rtdb/no-writer");
+
+    slow.store(-DRIFT + 2, Ordering::SeqCst);
+    assert!(matches!(second.tick(&live(2)).await.unwrap(), Role::Writer(_)));
+    let next = second.transact(&put(3, 3, "next")).await.unwrap();
+    assert!(next.system_time > committed.system_time);
+    assert!(next.system_time.0 >= 1_500 - DRIFT);
+}
+
+#[tokio::test]
+async fn a_writer_whose_clock_drifts_is_withdrawn_at_its_next_renewal() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let keepers = Keepers::of(&cluster);
+    let skew = Arc::new(AtomicI64::new(0));
+    let mut writer = cluster.node_with_skew(1, Arc::new(journal.handle(NODE_1_IDENTITY)), skew.clone(), keepers.clone());
+    writer.create().await.unwrap();
+    assert!(matches!(writer.tick(&live(1)).await.unwrap(), Role::Writer(_)));
+
+    // Renewal is unchanged while the keepers attest the clock.
+    cluster.at(70);
+    assert!(matches!(writer.tick(&live(1)).await.unwrap(), Role::Writer(_)));
+    assert_eq!(writer.writer.as_ref().unwrap().lease.until, 170);
+
+    // Unreachable keepers leave the current lease to lapse unrenewed.
+    keepers.unreachable.store(true, Ordering::SeqCst);
+    cluster.at(130);
+    assert_eq!(writer.tick(&live(1)).await.unwrap_err().code, "rtdb/journal-unavailable");
+    assert!(matches!(writer.role(), Role::Writer(_)));
+    writer.transact(&put(1, 1, "under the current lease")).await.unwrap();
+    keepers.unreachable.store(false, Ordering::SeqCst);
+
+    skew.store(-30, Ordering::SeqCst);
+    cluster.at(150);
+    assert_eq!(writer.tick(&live(1)).await.unwrap_err().code, "rtdb/writer-clock-skewed");
+    assert_eq!(writer.role(), Role::Follower);
+    assert_eq!(writer.transact(&put(2, 2, "refused")).await.unwrap_err().code, "rtdb/no-writer");
+}
+
+#[tokio::test]
+async fn a_cold_writer_samples_the_keepers_only_to_renew_and_is_withdrawn_when_they_refute_its_clock() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let memory = MemoryBudget::new(32 << 20);
+    let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await
+        .with_sql_checkpoints(Arc::clone(&memory));
+    writer.transact(&put(1, 1, "before checkpoint")).await.unwrap();
+    writer.checkpoint_retained_suffix(1).await.unwrap().unwrap();
+    writer.shutdown_writer().await.unwrap();
+
+    let keepers = Keepers::of(&cluster);
+    let skew = Arc::new(AtomicI64::new(0));
+    let mut successor = cluster.node_with_skew(2, Arc::new(journal.handle(NODE_2_IDENTITY)), skew.clone(), keepers.clone())
+        .with_sql_checkpoints(memory);
+    let Role::Writer(epoch) = successor.tick(&live(2)).await.unwrap() else { panic!("expected a cold writer"); };
+    assert!(successor.needs_cold_recovery());
+
+    keepers.unreachable.store(true, Ordering::SeqCst);
+    cluster.at(10);
+    assert_eq!(successor.tick(&live(2)).await.unwrap(), Role::Writer(epoch));
+    cluster.at(70);
+    assert_eq!(successor.tick(&live(2)).await.unwrap_err().code, "rtdb/journal-unavailable");
+    assert_eq!(successor.role(), Role::Writer(epoch));
+    keepers.unreachable.store(false, Ordering::SeqCst);
+    assert_eq!(successor.tick(&live(2)).await.unwrap(), Role::Writer(epoch));
+
+    skew.store(-30, Ordering::SeqCst);
+    cluster.at(150);
+    assert_eq!(successor.tick(&live(2)).await.unwrap_err().code, "rtdb/writer-clock-skewed");
+    assert_eq!(successor.role(), Role::Follower);
+}

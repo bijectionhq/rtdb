@@ -25,6 +25,7 @@ use crate::StreamJournal;
 /// A timed original's evidence: the receiver's cutoff and certificate, and the
 /// staging keepers' signed durability bound.
 pub use journal_history::{KeeperRef, Timing};
+pub use signed_logkeeper::stream::clock::{ClockBound, QuorumClock};
 
 /// The exact sealed record and receiver cutoff a timed append proves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -354,6 +355,12 @@ impl StreamJournal {
     /// Checks the installed staging members of this application stream.
     pub async fn timed_original_capacity(&self, stream: StreamId) -> Result<Option<usize>> {
         self.writer.timed_original_capacity(stream).await
+    }
+
+    /// Signed bounds on true time from at least a majority of the stream's
+    /// governing ensemble, all answering one fresh challenge.
+    pub async fn sample_clock(&self, stream: StreamId) -> Result<QuorumClock> {
+        self.writer.sample_clock(stream).await
     }
 
     /// A verified cut of `stream` at exactly `size`, once some certified head

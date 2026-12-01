@@ -28,6 +28,7 @@ mod cold_sql;
 mod deferred;
 mod handoff;
 pub(crate) mod hold;
+mod keeper_clock;
 mod pin;
 mod pipeline;
 mod ranked;
@@ -41,6 +42,7 @@ mod timed_store;
 mod timing;
 pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, PreparedBackupFiles, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
 pub use handoff::ReleasedHolding;
+pub use keeper_clock::{KeeperClock, KeeperTime};
 pub use pin::{NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport};
 pub use pipeline::WritePipeline;
 pub use ranked::{RankedBuild, RankedFiles, RankedPublication};
@@ -197,6 +199,7 @@ pub struct MultiDatabase {
     stream: Stream,
     store: Arc<dyn ObjectStore>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
+    keeper_clock: Option<Arc<dyn keeper_clock::KeeperClock>>,
     token_keys: Arc<StoredTokenKeys>,
     tokens: TokenAuthority,
     row_custody: bool,
@@ -241,6 +244,7 @@ impl MultiDatabase {
             options,
             store,
             clock,
+            keeper_clock: None,
             token_keys,
             tokens,
             row_custody: false,
@@ -396,6 +400,7 @@ impl MultiDatabase {
         if !self.observed_lapse() {
             return Ok(());
         }
+        self.confirm_clock().await?;
         let Some(attempt) = self.writer_attempt(self.state().epoch)? else { return Ok(()); };
         let (attempt, end) = match self.seal_attempt(attempt).await? {
             Some(sealed) => sealed,
@@ -494,6 +499,7 @@ impl MultiDatabase {
 
     async fn renew(&mut self) -> Result<()> {
         let current = self.authority()?;
+        self.confirm_clock_to_renew().await?;
         let until = self.lease_end();
         if until > current.until {
             let started = std::time::Instant::now();

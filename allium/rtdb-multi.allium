@@ -127,6 +127,16 @@ contract HostedMulti {
         -- The hosted gateway routes reads and writes to the current holder.
         -- Only a writer with the current sealed epoch and RTDB lease can commit to the stream.
 
+    @invariant WriterClockAgreesWithKeepers
+        -- A residence configured with keeper clocks leads only while a majority of the stream's governing keepers attest its clock.
+        -- Each keeper signs a bound on its true time for one fresh challenge, under the attestation key its chain names.
+        -- A keeper attests the clock when the whole offset its bound allows, between the residence's readings before and after the sample, lies within the drift bound.
+        -- A candidate obtains that attestation before it seals, so a clock that passes a live lease early cannot take the stream.
+        -- A writer obtains it again before each lease renewal, and every lease it records ends at a time read from an attested clock.
+        -- A majority that refutes the clock withdraws the writer at once, and one that cannot confirm it leaves the current lease to lapse unrenewed.
+        -- One drifting keeper can neither admit a skewed clock nor refuse a correct one.
+        -- System time stays strictly increasing in journal order across takeovers, whatever the clocks, because a successor stamps after the head it sealed and caught up to.
+
     @invariant UnusedOwnedWriterFence
         -- An owned writer registration binds its scheduler slot, immutable launch attempt and authenticated task identity to its member in the exact signed cell.
         -- The same member compares and replaces its admission state for the first placement attempt and the unused-writer fence.
@@ -318,6 +328,7 @@ rule TakeWriter {
     requires: EligibleDirectoryAssignment(installation, member)
               and LiveServingGrant(installation, member)
               and ReleasedOrExpiredWriterLease(installation.stream)
+              and KeeperMajorityAttestsClock(member, installation.stream)
 
     ensures:
         SealHigherEpoch(installation.stream)

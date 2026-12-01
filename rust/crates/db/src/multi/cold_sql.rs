@@ -131,6 +131,7 @@ impl MultiDatabase {
         let head = self.stream.head().await?;
         let Some(prefix) = self.sql_prefix(head, &memory).await? else { return Ok(None); };
         if prefix.lease.is_some_and(|lease| !self.observed_deadline(lease.until)) { return Ok(Some(super::Role::Follower)); }
+        self.confirm_clock().await?;
         let Some(attempt) = self.writer_attempt(prefix.epoch)? else { return Ok(Some(super::Role::Follower)); };
         let Some((lease, end)) = self.seal_attempt(attempt).await? else { return Ok(Some(super::Role::Follower)); };
         if end < head { return Err(self.fail_regressed(crate::journal::journal_head_regressed(end, head))); }
@@ -155,8 +156,12 @@ impl MultiDatabase {
 
     async fn renew_cold_writer(&mut self, lease: Lease) -> Result<super::Role> {
         self.confirm_cold_sql().await?.ok_or_else(no_writer)?;
+        if self.upper().saturating_add(self.options.lease_micros / 2) < lease.until {
+            return Ok(super::Role::Writer(lease.epoch));
+        }
+        self.confirm_clock_to_renew().await?;
         let until = self.lease_end();
-        if self.upper().saturating_add(self.options.lease_micros / 2) >= lease.until && until > lease.until {
+        if until > lease.until {
             let cold = self.cold_sql.as_ref().expect("confirmed cold writer");
             let renewal = match self.append_cold_record(&cold.prefix, lease, Record::Lease { until }, true).await {
                 Ok(acknowledged) => acknowledged,
