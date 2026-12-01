@@ -750,10 +750,18 @@ server:
 
     def admit_source(self):
         cell = self.cells["source"]["id"]
-        admitted = self.regional_request("source", "admit_install", cell=cell, attempt=INSTALL_ATTEMPT)
-        if admitted != {"outcome": "admitted", "name": self.name, "org": INSTALL_ORG, "authority": self.deployment,
-                        "incarnation": 1, "cell": cell, "attempt": INSTALL_ATTEMPT}:
-            raise RuntimeError(f"The source regional installation was not admitted: {admitted}")
+        expected = {"outcome": "admitted", "name": self.name, "org": INSTALL_ORG, "authority": self.deployment,
+                    "incarnation": 1, "cell": cell, "attempt": INSTALL_ATTEMPT}
+
+        def admit():
+            reply = self.regional_request("source", "admit_install", cell=cell, attempt=INSTALL_ATTEMPT)
+            if reply["outcome"] == "deferred":
+                return None
+            if reply != expected:
+                raise RuntimeError(f"The source regional installation was not admitted: {reply}")
+            return reply
+
+        admitted = wait_until(admit, "source regional admission", timeout=60)
         active = json.loads(self.command("source-activation", self.rtdb, "multi-activation", "status", self.name,
                                          "--authority-socket", self.broker))
         self.incarnation = str(uuid.UUID(active["incarnation"]))
