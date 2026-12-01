@@ -127,7 +127,7 @@ impl CellApplication {
                     let members = directory.members().await?.into_iter()
                         .filter(|member| member.storage_namespaces == Some(namespaces))
                         .map(|member| (member.id.clone(), member)).collect();
-                    let Some(address) = crate::gateway::writer_candidates(&record, &members).first()
+                    let Some(address) = crate::gateway::writer_candidates(&record, &members, now_ms()).first()
                         .and_then(|member| member.control_address.as_deref()) else { return Ok(false); };
                     let reply = control::call(address, &Request::WarmRecovery { name, order, offer }, MAINTENANCE_TIMEOUT, control).await?;
                     Ok(matches!(reply, Response::Done))

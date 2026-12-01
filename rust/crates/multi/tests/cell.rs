@@ -12,7 +12,11 @@ use openssl::{
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberRole, MemberState, MemoryDirectory, RegionalPlacement, WriterAdmission, WriterAssignment};
 use prost::Message as _;
 use rtdb_flight_sql::rtdb::v1;
-use rtdb_multi::{admin, control::{self, ControlKey, Request, Response}, flight_gateway, gateway};
+use rtdb_multi::{
+    admin, agent::AgentOptions, capability::CellSecret, control::{self, ControlKey, Request, Response},
+    deployment::CellStorage, flight_gateway, gateway, lease::PlacementClock, process::{NodeSettings, start_node_with_placement_clock},
+};
+use rtdb_server::config::NodeConfiguration;
 use rtdb_server::multi::activation::ActivationAuthority;
 use rtdb_stream_journal::{
     Genesis, Journal, StreamJournal,
@@ -90,12 +94,16 @@ impl Environment {
             .arg("--config").arg(config)
             .arg("--directory").arg(&self.directory)
             .arg("--storage-root").arg(&self.objects)
-            .arg("--cell-secret").arg(&self.cell_secret)
-            .env("RTDB_ACTIVATION_JOURNAL", &self.control_binding)
+            .arg("--cell-secret").arg(&self.cell_secret);
+        self.configure_cell(&mut command);
+        command
+    }
+
+    fn configure_cell(&self, command: &mut Command) {
+        command.env("RTDB_ACTIVATION_JOURNAL", &self.control_binding)
             .env("RTDB_ACTIVATION_AUTHORITY_ID", &self.authority)
             .env("RTDB_ACTIVATION_CELL_ID", &self.cell)
             .env("RTDB_V1_CHECKPOINT_KEY_VAULT", &self.vault);
-        command
     }
 }
 
@@ -143,6 +151,74 @@ fn nodes(environment: &Environment, node_config: &Path, root: &Path, owner: Opti
         }
         node.spawn().unwrap()
     }).collect()
+}
+
+const NODE_TEST: &str = "seeded_cell_node";
+const NODE_SETTINGS: &str = "RTDB_DST_NODE_SETTINGS";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SeededNode {
+    directory: String,
+    config: PathBuf,
+    secret: PathBuf,
+    storage: PathBuf,
+    cache: PathBuf,
+    clock: PathBuf,
+    zone: String,
+}
+
+fn file_placement_clock(path: PathBuf) -> PlacementClock {
+    PlacementClock::from_millis(move || std::fs::read_to_string(&path).unwrap().parse().unwrap())
+}
+
+fn set_placement_time(path: &Path, now: i64) {
+    let next = path.with_extension("next");
+    std::fs::write(&next, now.to_string()).unwrap();
+    std::fs::rename(next, path).unwrap();
+}
+
+fn seeded_nodes(environment: &Environment, node_config: &Path, root: &Path, clock: &Path) -> Vec<Child> {
+    (0..2).map(|index| {
+        let settings = SeededNode {
+            directory: environment.directory.clone(), config: node_config.into(), secret: environment.cell_secret.clone(),
+            storage: environment.objects.clone(), cache: root.join(format!("cache-{index}")), clock: clock.into(),
+            zone: format!("fixture-{index}"),
+        };
+        let mut node = Command::new(std::env::current_exe().unwrap());
+        node.args([NODE_TEST, "--exact", "--ignored", "--nocapture"])
+            .env(NODE_SETTINGS, serde_json::to_string(&settings).unwrap())
+            .stdout(Stdio::null()).kill_on_drop(true);
+        environment.configure_cell(&mut node);
+        node.spawn().unwrap()
+    }).collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "started by the hosted cell replay"]
+async fn seeded_cell_node() {
+    let settings = std::env::var(NODE_SETTINGS).unwrap();
+    let settings: SeededNode = serde_json::from_str(&settings).unwrap();
+    let directory = rtdb_directory::RemoteDirectory::connect(&settings.directory).await.unwrap();
+    let configuration = NodeConfiguration::from_hosted_yaml(&std::fs::read_to_string(settings.config).unwrap()).unwrap();
+    let clock = file_placement_clock(settings.clock);
+    let agent = AgentOptions::new(CellStorage::parse(settings.storage.to_str().unwrap()).unwrap());
+    let capabilities = Arc::new(CellSecret::from_file(&settings.secret).unwrap());
+    let _node = start_node_with_placement_clock(directory, NodeSettings {
+        writer_assignment: None,
+        configuration,
+        allocation_limit_bytes: 1 << 30,
+        control: "127.0.0.1:0".parse().unwrap(),
+        advertise_host: None,
+        availability_zone: settings.zone,
+        engine_version: None,
+        agent,
+        lease: Default::default(),
+        pool: Default::default(),
+        cache_dir: settings.cache,
+        local_compaction: true,
+        capabilities,
+    }, clock).await.unwrap();
+    std::future::pending::<()>().await;
 }
 
 fn scalar(array: ArrayRef) -> v1::Cell {
@@ -413,7 +489,13 @@ async fn signed_regional_holding(handoff: Handoff) {
     let node_config = root.path().join("node.yaml");
     std::fs::write(&node_config, format!("{application_config}server:\n  port: 0\n")).unwrap();
     let owner = owned.then(|| digest.as_ref().try_into().unwrap());
-    let mut nodes = nodes(&environment, &node_config, root.path(), owner, resident_idle);
+    let placement_time = root.path().join("placement-time");
+    let mut nodes = if matches!(handoff, Handoff::Crash { .. }) {
+        set_placement_time(&placement_time, 1_000);
+        seeded_nodes(&environment, &node_config, root.path(), &placement_time)
+    } else {
+        nodes(&environment, &node_config, root.path(), owner, resident_idle)
+    };
     let members = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let members: Vec<_> = directory.members().await.unwrap().into_iter()
@@ -467,7 +549,10 @@ async fn signed_regional_holding(handoff: Handoff) {
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let pgwire = listener.local_addr().unwrap();
-    let options = gateway::GatewayOptions::new(cell_capabilities);
+    let mut options = gateway::GatewayOptions::new(cell_capabilities);
+    if matches!(handoff, Handoff::Crash { .. }) {
+        options.placement_clock = file_placement_clock(placement_time.clone());
+    }
     let flight_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let flight = flight_listener.local_addr().unwrap();
     let flight_task = tokio::spawn(flight_gateway::serve(flight_listener, directory.clone(), options.clone(), stop.clone()));
@@ -522,15 +607,26 @@ async fn signed_regional_holding(handoff: Handoff) {
         let slot = (seed % 3) as usize;
         let keeper = application.keepers()[slot];
         application.stop(keeper).await.unwrap();
-        let mut expired = directory.member(&source).await.unwrap().unwrap();
-        let index = expired.availability_zone.strip_prefix("fixture-").unwrap().parse::<usize>().unwrap();
+        let holder = directory.member(&source).await.unwrap().unwrap();
+        let index = holder.availability_zone.strip_prefix("fixture-").unwrap().parse::<usize>().unwrap();
         nodes.swap_remove(index).kill().await.unwrap();
-        expired = directory.member(&source).await.unwrap().unwrap();
-        expired.lease_expires_at_ms = 0;
-        let version = expired.version;
-        assert!(directory.replace_member(expired, version).await.unwrap().applied().is_some());
-        assert_eq!(admin::reap_members(directory.as_ref(), Duration::ZERO).await.unwrap(), 1);
+        let expired = directory.member(&source).await.unwrap().unwrap().lease_expires_at_ms;
+        assert!(expired > 1_000);
+        set_placement_time(&placement_time, expired);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !directory.member(destination).await.unwrap().unwrap().is_live(expired) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.expect("successor did not renew against the advanced clock");
+        assert_eq!(admin::reap_members_at(directory.as_ref(), expired, Duration::ZERO).await.unwrap(), 1);
         assert_eq!(directory.member(&source).await.unwrap().unwrap().state, MemberState::Dead);
+
+        for receipt in [checkpointed, suffix] {
+            let readback = flight_receipt(flight, authority, "rtdb.v1.TxStatus", v1::TxStatusRequest { key: receipt.key.clone() }).await;
+            assert_eq!(readback.key, receipt.key);
+            assert_eq!(readback.basis, receipt.basis);
+            assert_eq!(readback.system_time_micros, receipt.system_time_micros);
+        }
 
         let (client, connection) = tokio_postgres::connect(&format!(
             "host={} port={} user=xtdb password=cell-test dbname={DATABASE}@{}", pgwire.ip(), pgwire.port(), authority.simple(),
@@ -541,12 +637,6 @@ async fn signed_regional_holding(handoff: Handoff) {
         let recovered = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
         assert_eq!(recovered.holder.as_ref(), Some(destination));
         assert!(recovered.epoch > placed.epoch);
-        for receipt in [checkpointed, suffix] {
-            let readback = flight_receipt(flight, authority, "rtdb.v1.TxStatus", v1::TxStatusRequest { key: receipt.key.clone() }).await;
-            assert_eq!(readback.key, receipt.key);
-            assert_eq!(readback.basis, receipt.basis);
-            assert_eq!(readback.system_time_micros, receipt.system_time_micros);
-        }
 
         application.restart(keeper).await.unwrap();
         let label = format!("healed-{seed}");
@@ -566,6 +656,7 @@ async fn signed_regional_holding(handoff: Handoff) {
                 json!("checkpoint_published"),
                 json!("suffix_acknowledged"),
                 json!("source_process_killed"),
+                json!({"placement_time_advanced_to_expiry": expired}),
                 json!("source_lease_reaped"),
                 json!({"successor_reopened_with_one_keeper_down": after_crash}),
                 json!("original_receipts_replayed"),

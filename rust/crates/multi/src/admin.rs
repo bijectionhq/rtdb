@@ -66,9 +66,15 @@ async fn expect(address: &str, request: Request, control: &ControlKey) -> Result
 
 /// Makes sure the deployment is held, activating it on the first node of its affinity order if not, and returns its holder.
 pub async fn ensure_held(directory: &dyn Directory, name: &str, control: &ControlKey) -> Result<MemberId> {
+    ensure_held_with_clock(directory, name, control, &Default::default()).await
+}
+
+pub(crate) async fn ensure_held_with_clock(
+    directory: &dyn Directory, name: &str, control: &ControlKey, clock: &crate::lease::PlacementClock,
+) -> Result<MemberId> {
     let current = record(directory, name).await?;
     let members = members(directory).await?;
-    let now = now_ms();
+    let now = clock.now_ms();
     let holder = effective_holder(&current, &members, now);
     if let Some(holder) = holder && !current.is_resident_idle() { return Ok(holder.clone()); }
     let resident = holder.and_then(|id| members.get(id));
@@ -538,8 +544,12 @@ pub async fn roll_engine(directory: &dyn Directory, version: &str) -> Result<Vec
 /// Marks every member whose lease expired more than `grace` ago as dead.
 /// Placements need no write: a dead member's holdings stop counting through `effective_holder`; this keeps the member list honest.
 pub async fn reap_members(directory: &dyn Directory, grace: Duration) -> Result<usize> {
+    reap_members_at(directory, now_ms(), grace).await
+}
+
+pub async fn reap_members_at(directory: &dyn Directory, now: i64, grace: Duration) -> Result<usize> {
     let mut reaped = 0;
-    let threshold = now_ms() - grace.as_millis() as i64;
+    let threshold = now - grace.as_millis() as i64;
     for member in directory.members().await? {
         if matches!(member.state, MemberState::Dead | MemberState::Retired) || member.lease_expires_at_ms > threshold
         {

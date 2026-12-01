@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use futures::stream::FuturesUnordered;
 use futures::StreamExt;
-use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberId, MemberRecord, now_ms};
+use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberId, MemberRecord};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result};
 use bytes::Bytes;
 use parking_lot::Mutex;
@@ -65,6 +65,7 @@ pub struct GatewayOptions {
     pub touch_interval: Duration,
     /// The cell's secret, with which the gateway mints a capability for each reconnection of an authenticated session.
     pub capabilities: Arc<crate::capability::CellSecret>,
+    pub placement_clock: crate::lease::PlacementClock,
 }
 
 impl GatewayOptions {
@@ -73,7 +74,7 @@ impl GatewayOptions {
             tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
             control_timeout: Duration::from_secs(35), touch_interval: Duration::from_secs(10),
             maximum_connections: 4096, maximum_connections_per_deployment: 256,
-            maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities, load: None,
+            maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities, load: None, placement_clock: Default::default(),
         }
     }
 }
@@ -331,27 +332,27 @@ async fn route(router: &GatewayRouter) -> Result<(TcpStream, Option<String>, u64
     }
     if let Some(holder) = &record.holder
         && let Some(member) = directory.member(holder).await?
-        && record.may_hold_on(&member, now_ms())
+        && record.may_hold_on(&member, options.placement_clock.now_ms())
     {
         return match attach_writer(directory.as_ref(), &record, &member, options).await {
             Err(error) if error.code == control::NOT_CLAIMABLE => Err(writer_changed()),
             result => result,
         };
     }
-    let reserved = if let Some(intent) = record.active_move(now_ms()) {
-        directory.member(&intent.target).await?.filter(|member| record.may_place_on(member, now_ms()))
+    let reserved = if let Some(intent) = record.active_move(options.placement_clock.now_ms()) {
+        directory.member(&intent.target).await?.filter(|member| record.may_place_on(member, options.placement_clock.now_ms()))
     } else {
         None
     };
     let members = router.roster.read(directory).await?;
-    let mut candidates = writer_candidates(&record, &members);
+    let mut candidates = writer_candidates(&record, &members, options.placement_clock.now_ms());
     if let Some(reserved) = &reserved {
         candidates.retain(|member| member.id != reserved.id);
         candidates.insert(0, reserved);
     }
     let record = &record;
     first_candidate(candidates, WRITER_STAGGER, |candidate| async move {
-        let Some(member) = directory.member(&candidate.id).await?.filter(|member| record.may_place_on(member, now_ms())) else {
+        let Some(member) = directory.member(&candidate.id).await?.filter(|member| record.may_place_on(member, options.placement_clock.now_ms())) else {
             return Err(no_route_node());
         };
         attach_writer(directory.as_ref(), record, &member, options).await
@@ -425,7 +426,7 @@ async fn attach_writer(directory: &dyn Directory, record: &DeploymentRecord, can
     let (mut response, mut probe) = activate_candidate(&control, request.clone(), wait, &key).await?;
     if let Response::Redirect { holder, .. } = &response && holder != member_id.as_str() {
         let member = directory.member(&MemberId(holder.clone())).await?
-            .filter(|member| record.may_hold_on(member, now_ms())).ok_or_else(control_unreachable)?;
+            .filter(|member| record.may_hold_on(member, options.placement_clock.now_ms())).ok_or_else(control_unreachable)?;
         member_id = member.id;
         control = member.control_address.ok_or_else(control_unreachable)?;
         (response, probe) = activate_candidate(&control, request, wait, &key).await?;
@@ -437,7 +438,7 @@ async fn attach_writer(directory: &dyn Directory, record: &DeploymentRecord, can
             if !matches!((fresh, member), (Some(fresh), Some(member))
                 if fresh.epoch == epoch && fresh.holder.as_ref() == Some(&member.id)
                     && matches!(fresh.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
-                    && fresh.may_hold_on(&member, now_ms()) && member.control_address.as_deref() == Some(control.as_str()))
+                    && fresh.may_hold_on(&member, options.placement_clock.now_ms()) && member.control_address.as_deref() == Some(control.as_str()))
             {
                 return Err(writer_changed());
             }
@@ -448,8 +449,7 @@ async fn attach_writer(directory: &dyn Directory, record: &DeploymentRecord, can
     }
 }
 
-pub(crate) fn writer_candidates<'a>(record: &DeploymentRecord, members: &'a Members) -> Vec<&'a MemberRecord> {
-    let now = now_ms();
+pub(crate) fn writer_candidates<'a>(record: &DeploymentRecord, members: &'a Members, now: i64) -> Vec<&'a MemberRecord> {
     let nodes: Vec<_> = members.values().filter(|member| {
         record.may_place_on(member, now) && member.control_address.is_some()
     }).collect();
@@ -675,7 +675,7 @@ mod tests {
             control_address: Some(control.local_addr().unwrap().to_string()),
             availability_zone: "a".into(),
             engine_version: "0".into(),
-            lease_expires_at_ms: now_ms() + 60_000,
+            lease_expires_at_ms: rtdb_directory::now_ms() + 60_000,
             state: MemberState::Eligible,
             drain_target_engine: None,
             pool: MemberPool::General,

@@ -6,7 +6,7 @@ use http::{HeaderMap, HeaderValue, Request, Response, Uri, header};
 use http_body_util::{BodyExt, Either, Empty, Full, combinators::UnsyncBoxBody};
 use hyper::{body::{Body, Frame, Incoming, SizeHint}, server::conn::http2, service::service_fn};
 use hyper_util::{client::legacy::{Client, connect::HttpConnector}, rt::{TokioExecutor, TokioIo, TokioTimer}};
-use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberId, MemberRecord, MemberRole, now_ms};
+use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberId, MemberRecord, MemberRole};
 use rtdb_flight_sql::{FlightEgress, FlightEgressIo, GATEWAY_ANSWER_DEADLINE_HEADER, FORWARDED_PEER_HEADER, ISOLATED_WATCH_FORWARD, LINKED_STORE_RELEASE, REQUEST_STORE_DRAIN_HEADER, RETAINED_STORE_WATCH_HEADER, STORE_DRAIN_PROOF_HEADER, STORE_RELEASE_HEADER};
 use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_types::{Anomaly, Result};
@@ -78,6 +78,7 @@ struct Router {
     calls: Arc<Semaphore>,
     deployments: Arc<DeploymentConnections>,
     timeout: Duration,
+    placement_clock: crate::lease::PlacementClock,
 }
 
 struct RoutedBody {
@@ -142,7 +143,7 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
         secret: Arc::clone(secret), routes: secret.flight_session_cipher()?, transport, isolated_watch_transport,
         calls: Arc::new(Semaphore::new(limit)),
         deployments: Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment)),
-        timeout: options.startup_timeout });
+        timeout: options.startup_timeout, placement_clock: options.placement_clock.clone() });
     if let Some(load) = &options.load {
         load.observe_flight(limit, router.calls.clone())?;
     }
@@ -254,11 +255,11 @@ impl Router {
             .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
             .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
         if record.writer_pool().is_none() { return Err(moved()); }
-        let holder = admin::ensure_held(self.directory.as_ref(), name, &self.control).await
+        let holder = admin::ensure_held_with_clock(self.directory.as_ref(), name, &self.control, &self.placement_clock).await
             .map_err(|_| Status::unavailable("The Flight SQL deployment has no available writer"))?;
         let (current, member) = tokio::try_join!(self.directory.deployment(&record.id), self.directory.member(&holder)).map_err(directory_error)?;
         let current = current.filter(|record| record.writer_pool().is_some() && record.holder.as_ref() == Some(&holder)).ok_or_else(moved)?;
-        let member = member.filter(|member| holder_is_current(&current, member)).ok_or_else(moved)?;
+        let member = member.filter(|member| holder_is_current(&current, member, self.placement_clock.now_ms())).ok_or_else(moved)?;
         let control = member.control_address.as_deref().ok_or_else(moved)?;
         let reply = control::call(control, &control::Request::FlightEndpoint, self.timeout, &self.control).await
             .map_err(|_| Status::unavailable("The holder did not report a Flight SQL endpoint"))?;
@@ -278,7 +279,7 @@ impl Router {
         }
         let holder = record.holder.as_ref().ok_or_else(moved)?;
         let holder = self.directory.member(holder).await.map_err(directory_error)?
-            .filter(|holder| holder_is_current(&record, holder)).ok_or_else(moved)?;
+            .filter(|holder| holder_is_current(&record, holder, self.placement_clock.now_ms())).ok_or_else(moved)?;
         let control = holder.control_address.as_deref().ok_or_else(moved)?;
         let target = Target {
             name: record.name, deployment: record.id, holder: holder.id.clone(), epoch: record.epoch,
@@ -300,7 +301,7 @@ impl Router {
             self.directory.deployment(&target.deployment), self.directory.member(&target.holder),
         ).map_err(directory_error)?;
         record.zip(member).filter(|(record, member)| {
-            record.name == target.name && record.epoch == target.epoch && holder_is_current(record, member)
+            record.name == target.name && record.epoch == target.epoch && holder_is_current(record, member, self.placement_clock.now_ms())
         }).ok_or_else(moved)?;
         Ok(())
     }
@@ -515,8 +516,8 @@ fn flight_cookie(headers: &HeaderMap) -> std::result::Result<Option<&str>, Statu
     Ok(first)
 }
 
-fn holder_is_current(record: &DeploymentRecord, member: &MemberRecord) -> bool {
-    record.holder.as_ref() == Some(&member.id) && record.may_hold_on(member, now_ms())
+fn holder_is_current(record: &DeploymentRecord, member: &MemberRecord, now: i64) -> bool {
+    record.holder.as_ref() == Some(&member.id) && record.may_hold_on(member, now)
 }
 
 fn header_value(value: &str) -> std::result::Result<HeaderValue, Status> {

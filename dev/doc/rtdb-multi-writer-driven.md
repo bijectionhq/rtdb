@@ -1443,7 +1443,9 @@ The test starts two fresh test processes with the same `RTDB_DST_SEED` and compa
 Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db --lib multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact`.
 
 `signed_cell_crash_replay_is_stable` runs the hosted cell with two native node processes, independent activation, a TCP directory, a shared object directory, and application Logkeeper over loopback TLS.
-It publishes a checkpoint, writes beyond its cut, stops a seeded keeper, kills the holder and reaps its directory lease.
+It publishes a checkpoint, writes beyond its cut, stops a seeded keeper and kills the holder.
+The two nodes, both gateways and the reaper share a placement clock.
+The test advances that clock to the source lease expiry and waits for the surviving node to renew before reaping the source.
 A cold successor must return both rows and their exact original Flight receipts while the keeper is still down.
 After the keeper restarts, the cell must accept and replay a new write, which is also read through Pgwire.
 Two fresh test processes compare the same seed's ordered observations, including the recovered rows.
