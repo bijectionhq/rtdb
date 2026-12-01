@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use super::{
     ActivationAuthority, Binding, Custody, HostedApplication, HostedDurability, HostedGenesis, Publication, ServingApplication, State, VerifiedSuccessor,
     clock, conflict, corrupt, recovery_work::RecoveryPreparation, unavailable,
@@ -463,7 +465,12 @@ impl ActivationAuthority {
         if !observed.grants_closed { return Err(conflict()); }
         if pending.grants_drained { return Ok(observed); }
 
-        clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
+        let started = Instant::now();
+        let drained = clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await;
+        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+            phase = "wait_out_recovery_grants", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+            succeeded = drained.is_ok(), "recovery phase");
+        drained?;
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             if state.publication_status(operation)?.is_some() { return Ok(None); }
@@ -819,11 +826,21 @@ impl ActivationAuthority {
             return self.recovery_status_at(name, &state, operation);
         }
         let floor = state.floor.as_ref().map(|floor| floor.source);
-        let cut = self.fence_application_prefix(source, stream, floor).await?;
+        let started = Instant::now();
+        let cut = self.fence_application_prefix(source, stream, floor).await;
+        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+            phase = "fence_application_prefix", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+            succeeded = cut.is_ok(), "recovery phase");
+        let cut = cut?;
         if selected.is_some_and(|application| cut.through < application.minimum_head) {
             return Err(below_lineage_floor());
         }
-        self.record_source_seal(name, operation, source_cell, cut).await
+        let started = Instant::now();
+        let sealed = self.record_source_seal(name, operation, source_cell, cut).await;
+        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+            phase = "record_source_seal", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+            succeeded = sealed.is_ok(), "recovery phase");
+        sealed
     }
 
     pub(super) async fn seal_application_prefix(

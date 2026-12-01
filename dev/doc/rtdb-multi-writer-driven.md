@@ -285,6 +285,7 @@ Repeating the pre-stage adopts verified receipts already stored for the same ope
 
 Send `prepare_recovery` to the destination after pre-staging.
 Freeze and seal the source only after the installer acknowledges its charged standby.
+The recovery broker logs the grant-drain wait, journal fencing and proof verification, and the control write that records the seal.
 A full destination leaves the source grants open.
 Retry the same prepare after capacity becomes available, or cancel the open operation and release the abandoned standby before selecting another destination.
 Final staging authenticates the exact sealed history and its reachable files.
