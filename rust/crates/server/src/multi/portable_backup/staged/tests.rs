@@ -197,8 +197,8 @@ fn abandoned_prepared_move_retires_versions_before_a_delayed_legal_hold() {
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn bounded_move_recovers_a_lost_reservation_coordinator() {
-    for records in [1, 0] {
-        run_hosted_stage(SourceState::ReservationCoordinator { records });
+    for crash in [ReservationCrash::CheckingFits, ReservationCrash::CheckingOverruns, ReservationCrash::Reserved] {
+        run_hosted_stage(SourceState::ReservationCoordinator(crash));
     }
 }
 
@@ -284,9 +284,12 @@ impl tracing::Subscriber for RecoveryIo {
         event.record(&mut fields);
         let counter = match fields.message.trim_matches('"') {
             "Acquired journal mutation serving permit" => {
-                if let Some((entered, release)) = self.append_admission.lock().unwrap().take() {
-                    entered.send(()).unwrap();
-                    release.recv_timeout(Duration::from_secs(20)).unwrap();
+                let admission = self.append_admission.lock().unwrap().take();
+                if let Some((entered, release)) = admission {
+                    tokio::task::block_in_place(|| {
+                        entered.send(()).unwrap();
+                        release.recv_timeout(Duration::from_secs(20)).unwrap();
+                    });
                 }
                 return;
             }
@@ -361,6 +364,13 @@ fn signed_hosted_recovery_profiles_checkpoint_bytes_and_object_count() {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum ReservationCrash {
+    CheckingFits,
+    CheckingOverruns,
+    Reserved,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum SourceState {
     CurrentSurvivor,
     Offline,
@@ -372,7 +382,7 @@ enum SourceState {
     PreparedAfterAppend,
     PreparedBeforeAppend,
     PreparedAbandoned,
-    ReservationCoordinator { records: u64 },
+    ReservationCoordinator(ReservationCrash),
     Profile { bytes: usize, objects: usize },
 }
 
@@ -403,12 +413,12 @@ async fn stage_round_trip(source_state: SourceState) {
     let after_append = source_state == SourceState::PreparedAfterAppend;
     let before_append = matches!(source_state, SourceState::PreparedBeforeAppend | SourceState::PreparedAbandoned);
     let budget = match source_state {
-        SourceState::PreparedBeforeAppend => Some(1),
-        SourceState::ReservationCoordinator { records } => Some(records),
+        SourceState::ReservationCoordinator(ReservationCrash::CheckingOverruns) => Some(0),
+        SourceState::PreparedBeforeAppend | SourceState::ReservationCoordinator(_) => Some(1),
         _ => None,
     }.map(|records| rtdb_db::PreparedDelta { records, bytes: 8 << 20, objects: 0 });
     let prepared_resume = before_append || after_append || source_state == SourceState::PreparedResume
-        || matches!(source_state, SourceState::ReservationCoordinator { .. });
+        || matches!(source_state, SourceState::ReservationCoordinator(_));
     let planned = prepared_resume || source_state == SourceState::Prestage;
     let supply_archive = matches!(source_state, SourceState::Offline | SourceState::OlderSurvivor | SourceState::Reaper | SourceState::ParkedReaper);
     let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
@@ -535,7 +545,7 @@ async fn stage_round_trip(source_state: SourceState) {
             stream: source_stream,
             node: Ipv4Addr::LOCALHOST.into(),
             lease_micros: match source_state {
-                SourceState::ReservationCoordinator { .. } => 10_000_000,
+                SourceState::ReservationCoordinator(_) => 10_000_000,
                 SourceState::PreparedBeforeAppend => 60_000_000,
                 _ => WRITER_LEASE_MICROS,
             },
@@ -679,7 +689,7 @@ async fn stage_round_trip(source_state: SourceState) {
                 ("--s3-endpoint".into(), endpoint.clone()),
                 ("--region".into(), "us-east-1".into()),
             ]);
-        if let SourceState::ReservationCoordinator { records } = source_state {
+        if let SourceState::ReservationCoordinator(crash) = source_state {
             let watermark = candidate.prepared_move.as_ref().unwrap().watermark.cut;
             assert_eq!(source.head(source_stream).await.unwrap(), watermark.through);
             let request = write(2);
@@ -710,7 +720,12 @@ async fn stage_round_trip(source_state: SourceState) {
             let last_source_ack = Instant::now();
             assert_eq!(late_write.outcome, Outcome::Then);
 
-            let reserved = if records > 0 {
+            let view = source.retained_prefix(source_stream).await.unwrap();
+            assert_eq!(view.head.0, watermark.through.0 + 1);
+            let source_cut = source.cut(source_stream, view.head).await.unwrap();
+            let application = ApplicationStream { stream: source_stream, anchor: source.anchor() };
+            let source_cut = SignedApplicationCut::verify(&source_cut, application).unwrap();
+            if crash == ReservationCrash::Reserved {
                 let marker = files.path().join("delta-reserved.json");
                 let mut coordinator = start_installer(
                     &control_file, identity, destination_cell, stage_fields(&stager), &marker, InterruptAt::DeltaReserved,
@@ -723,15 +738,13 @@ async fn stage_round_trip(source_state: SourceState) {
                 let Some(SourceAdmission::Reserved { cut, floor, usage }) = pending.prepared_move.unwrap().admission else {
                     panic!("expected a durable reservation");
                 };
-                assert_eq!(cut.through.0, watermark.through.0 + 1);
-                assert_eq!(usage.records, records);
+                assert_eq!(cut, source_cut);
+                assert_eq!(floor, view.floor);
+                assert_eq!(usage.records, 1);
                 assert_eq!(usage.objects, 0);
                 let source_grants = commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap();
                 assert!(source_grants.acquire().await.is_err());
-                Some((cut, floor))
-            } else {
-                None
-            };
+            }
 
             let recovery_config = files.path().join("reservation-reaper.json");
             write_json(&recovery_config, &json!({
@@ -760,7 +773,7 @@ async fn stage_round_trip(source_state: SourceState) {
                     }
                 }
             }).await.unwrap();
-            if records == 0 {
+            if crash == ReservationCrash::CheckingOverruns {
                 let Status::Pending { prepared_move: Some(refreshed), grants_closed: false, .. } = status
                 else { panic!("an overrun must reopen and refresh the source"); };
                 assert_eq!(refreshed.watermark.cut.through.0, watermark.through.0 + 1);
@@ -783,10 +796,9 @@ async fn stage_round_trip(source_state: SourceState) {
                 let Status::Published { binding, installation, sealed_segment_end: Some(sealed), .. } = status
                 else { panic!("a fitting tail must publish"); };
                 assert_eq!(binding.incarnation, candidate.incarnation);
-                let (cut, floor) = reserved.unwrap();
-                assert_eq!(sealed, cut.through);
-                assert_eq!(serde_json::to_value(installation).unwrap()["signed_authentication"]["source"], json!(cut));
-                assert_eq!(source.retained_prefix(source_stream).await.unwrap().floor, floor);
+                assert_eq!(sealed, source_cut.through);
+                assert_eq!(serde_json::to_value(installation).unwrap()["signed_authentication"]["source"], json!(source_cut));
+                assert_eq!(source.retained_prefix(source_stream).await.unwrap().floor, view.floor);
                 assert_eq!(authority.binding(DATABASE).await.unwrap(), binding);
                 let old_source = commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap();
                 assert!(old_source.acquire().await.is_err());
@@ -799,7 +811,7 @@ async fn stage_round_trip(source_state: SourceState) {
                 let write_gap = last_source_ack.elapsed();
                 assert_eq!(first_successor.outcome, Outcome::Then);
                 assert!(!first_successor.replayed);
-                eprintln!("loopback last source acknowledgement to first successor acknowledgement across two coordinator restarts: {write_gap:?}");
+                eprintln!("loopback last source acknowledgement to first successor acknowledgement: {write_gap:?}");
                 for original in [early_write, late_write] {
                     let recovered = writes.tx_status(&original.key).await.unwrap();
                     assert_eq!(recovered.outcome, original.outcome);
