@@ -1,0 +1,128 @@
+{
+  "summary": "A commissioned disposal plan needs a terminal readback without live journal or Store reader holds. Settlement compares the signed terminal provider cut.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "min_verified_functions": 8,
+  "controls": {
+    "allow_a_live_journal_hold": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/retirement/decision.rs",
+          "find": "    !live_journal_hold && !live_store_hold\n}",
+          "replace": "    !live_store_hold\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/retirement/decision.rs",
+          "function": "reader_holds_clear",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "allow_a_live_store_hold": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/retirement/decision.rs",
+          "find": "    !live_journal_hold && !live_store_hold\n}",
+          "replace": "    !live_journal_hold\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/retirement/decision.rs",
+          "function": "reader_holds_clear",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "reuse_a_stale_epoch": {
+      "mutate": [
+        {
+          "file": "rust/crates/server/src/multi/activation/retirement/decision.rs",
+          "find": "    scheduled == retired\n}",
+          "replace": "    scheduled <= retired\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/server/src/multi/activation/retirement/decision.rs",
+          "function": "matches_retirement_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "issue_for_another_signed_seal": {
+      "mutate": [
+        {
+          "file": "rust/crates/server/src/multi/activation/retirement/decision.rs",
+          "find": "&& exact_cut && generation_incarnation == stream\n}",
+          "replace": "&& generation_incarnation == stream\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/server/src/multi/activation/retirement/decision.rs",
+          "function": "admits_retirement_readback",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "accept_another_key_incarnation": {
+      "mutate": [
+        {
+          "file": "rust/crates/server/src/multi/activation/retirement/decision.rs",
+          "find": "&& exact_cut && generation_incarnation == stream\n}",
+          "replace": "&& exact_cut\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/server/src/multi/activation/retirement/decision.rs",
+          "function": "admits_retirement_readback",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "settle_at_a_different_head": {
+      "mutate": [
+        {
+          "file": "rust/crates/multi/src/application/disposal/decision.rs",
+          "find": "Some((head, exact_cut)) => head == terminal && exact_cut,",
+          "replace": "Some((head, exact_cut)) => exact_cut,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/multi/src/application/disposal/decision.rs",
+          "function": "confirms_terminal",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "settle_a_different_signed_cut_at_the_same_head": {
+      "mutate": [
+        {
+          "file": "rust/crates/multi/src/application/disposal/decision.rs",
+          "find": "Some((head, exact_cut)) => head == terminal && exact_cut,",
+          "replace": "Some((head, exact_cut)) => head == terminal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/multi/src/application/disposal/decision.rs",
+          "function": "confirms_terminal",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    }
+  }
+}

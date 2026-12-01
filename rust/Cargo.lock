@@ -5259,6 +5259,7 @@ dependencies = [
  "rtdb-flight-sql",
  "rtdb-format",
  "rtdb-journal-logkeeper",
+ "rtdb-lineage",
  "rtdb-maintenance",
  "rtdb-node",
  "rtdb-pgwire",

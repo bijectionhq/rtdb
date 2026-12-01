@@ -515,15 +515,14 @@ async fn hosted_disposal_fences_recovery_and_retains_the_exact_terminal_on_resta
     assert!(pending.retirement.unwrap().plan.is_none());
 
     let plan = HostedDisposalPlan::Uncommissioned { stream: None };
-    authority.authorize_hosted_disposal(NAME, incarnation, plan).await.unwrap();
+    authority.authorize_uncommissioned_disposal(NAME, incarnation, None).await.unwrap();
     drop(authority);
 
     let mut authority = ActivationAuthority::open_local(&path, identity).await.unwrap();
     Arc::get_mut(&mut authority).unwrap().serving_cell = Some(cell);
     assert_eq!(authority.scheduled_retirement(NAME, incarnation).await.unwrap(), Some(epoch));
     assert_eq!(authority.read(NAME).await.unwrap().1.unwrap().retirement.unwrap().plan, Some(plan));
-    let different = HostedDisposalPlan::Uncommissioned { stream: Some(StreamId(1)) };
-    assert!(authority.authorize_hosted_disposal(NAME, incarnation, different).await.is_err());
+    assert!(authority.authorize_uncommissioned_disposal(NAME, incarnation, Some(StreamId(1))).await.is_err());
     assert_eq!(authority.read(NAME).await.unwrap().1.unwrap().retirement.unwrap().plan, Some(plan));
 }
 

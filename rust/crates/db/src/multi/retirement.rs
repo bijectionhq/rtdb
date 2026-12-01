@@ -9,6 +9,8 @@ use uuid::Uuid;
 use super::{MultiDatabase, Record, next, no_writer};
 use crate::{journal::journal_error, replay::{Committed, ReplayError}};
 
+mod decision;
+
 /// The exact terminal in the deployment journal, before catalog and KMS settlement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeploymentRetirement {
@@ -77,7 +79,7 @@ impl MultiDatabase {
         if state.transactions.index().has_custody_groups() {
             return Err(independent_custody_required());
         }
-        if state.holds.blocks(cut.through.0, lower) || state.store_holds.has_live_readers(lower) {
+        if !decision::reader_holds_clear(state.holds.blocks(cut.through.0, lower), state.store_holds.has_live_readers(lower)) {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/deployment-held",
                 "A journal or Store reader hold retains this application cut"));
         }

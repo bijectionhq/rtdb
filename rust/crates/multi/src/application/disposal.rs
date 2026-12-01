@@ -5,11 +5,12 @@ use rtdb_directory::{
     DeploymentRecord, Directory, DisposalReceipt, Lifecycle, ServingInventory, StorageNamespaces,
     now_ms,
 };
+use rtdb_lineage::{ApplicationStream, SignedApplicationCut};
 use rtdb_node::{Clock, SystemClock};
 use rtdb_server::{
     config::{JournalFile, NodeConfiguration},
     multi::{
-        activation::{ActivationAuthority, HostedDisposalPlan, HostedPredecessorHandoff, PredecessorDisposalPlan, PredecessorRetirement},
+        activation::{ActivationAuthority, HostedDisposalPlan, HostedPredecessorHandoff, PredecessorRetirement},
         root_stream::connect_journal,
     },
 };
@@ -21,6 +22,8 @@ use uuid::Uuid;
 use super::{CellApplication, application_keys, namespaces};
 use crate::{admin, deployment::CellStorage};
 use rtdb_server::multi::activation::read_storage_namespace;
+
+mod decision;
 
 pub(crate) enum NativeDisposal {
     Scheduled(NonZeroU64),
@@ -128,11 +131,9 @@ impl CellApplication {
                 let database = self.database_for_maintenance(order.predecessor.incarnation, cut.stream, scope, store.clone())?;
                 database.check_activation_scope(cut.through).await?;
                 let observed = Box::pin(database.inspect_retirement_cut(cut)).await?;
-                let plan = PredecessorDisposalPlan { cut: observed.cut(), generation: observed.generation().number };
-                self.authority.authorize_pool_predecessor_disposal(&source, plan).await?;
-                plan
+                self.authority.authorize_pool_predecessor_disposal(&source, observed).await?
             };
-            self.settle_application_providers(plan.cut.stream, plan.cut.through, plan.generation, store.as_ref(), vault).await?;
+            self.settle_application_providers(plan.cut, plan.generation, store.as_ref(), vault).await?;
             // Every retry observes the same terminal providers. Wall-clock
             // observations stay outside this stable, signed receipt identity.
             let evidence = serde_json::to_vec(&(request, custody_origin, plan)).map_err(|_| identity())?;
@@ -322,11 +323,9 @@ impl CellApplication {
                 let database = self.database_for_maintenance(order.predecessor.incarnation, cut.stream, scope, store.clone())?;
                 database.check_activation_scope(cut.through).await?;
                 let readback = Box::pin(database.inspect_retirement_cut(cut)).await?;
-                let plan = PredecessorDisposalPlan { cut: readback.cut(), generation: readback.generation().number };
-                self.authority.authorize_predecessor_disposal(name, deployment, org, order, plan).await?;
-                plan
+                self.authority.authorize_predecessor_disposal(name, deployment, org, order, readback).await?
             };
-            self.settle_application_providers(plan.cut.stream, plan.cut.through, plan.generation, store.as_ref(), vault).await
+            self.settle_application_providers(plan.cut, plan.generation, store.as_ref(), vault).await
         }.await;
         io.close_and_wait().await;
         let disposed = complete_disposal(directory, record, media?.receipt(record), RetirementScope::Predecessor).await?;
@@ -359,13 +358,10 @@ impl CellApplication {
             let vault = self.kms.recovery_vault_identity().await?;
             let objects = read_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
             require_installation(record, id, &record.org, namespaces(objects, vault))?;
-            let plan = self
+            let (cut, generation) = self
                 .disposal_plan(record, id, scheduled, store.clone())
                 .await?;
-            let HostedDisposalPlan::Commissioned { stream, terminal, generation } = plan else {
-                return Err(uncommissioned());
-            };
-            self.settle_application_providers(stream, terminal, generation, store.as_ref(), vault).await
+            self.settle_application_providers(cut, generation, store.as_ref(), vault).await
         }
         .await;
         io.close_and_wait().await;
@@ -373,14 +369,22 @@ impl CellApplication {
     }
 
     async fn settle_application_providers(
-        &self, stream: rtdb_stream_journal::StreamId, terminal: Lsn, generation: u64,
+        &self, cut: SignedApplicationCut, generation: u64,
         store: &dyn ObjectStore, vault: Uuid,
     ) -> Result<ProviderDisposal> {
-        match self.journal.head(stream).await {
-            Ok(head) if head == terminal => {}
-            Ok(_) => return Err(identity()),
-            Err(JournalError::Deleted) => {}
+        let stream = cut.stream;
+        let observed = match self.journal.head(stream).await {
+            Ok(head) => {
+                let proof = self.journal.cut(stream, head).await.map_err(journal_error)?;
+                let application = ApplicationStream { stream, anchor: self.journal.anchor() };
+                let observed = SignedApplicationCut::verify(&proof, application)?;
+                Some((head.0, observed == cut))
+            },
+            Err(JournalError::Deleted) => None,
             Err(error) => return Err(journal_error(error)),
+        };
+        if !decision::confirms_terminal(cut.through.0, observed) {
+            return Err(identity());
         }
         let incarnation = Uuid::from_u128(stream.0);
         let generation = Generation {
@@ -449,13 +453,18 @@ impl CellApplication {
         deployment: Uuid,
         scheduled: NonZeroU64,
         store: Arc<dyn ObjectStore>,
-    ) -> Result<HostedDisposalPlan> {
+    ) -> Result<(SignedApplicationCut, u64)> {
         let evidence = self
             .authority
-            .inspect_disposal_source(&record.name, deployment, &self.journal)
+            .inspect_disposal_source(&record.name, deployment, scheduled, &self.journal)
             .await?;
         if let Some(plan) = evidence.plan {
-            return Ok(plan);
+            let HostedDisposalPlan::Commissioned { stream, terminal, generation } = plan else {
+                return Err(uncommissioned());
+            };
+            let cut = evidence.cut.filter(|cut| evidence.stream == Some(stream) && cut.stream == stream && cut.through == terminal)
+                .ok_or_else(identity)?;
+            return Ok((cut, generation));
         }
         let stream = evidence.stream.ok_or_else(uncommissioned)?;
         let head = match self.journal.head(stream).await {
@@ -471,15 +480,10 @@ impl CellApplication {
             .seal_bound_retirement(&record.name, deployment, scheduled, &self.journal)
             .await?;
         let readback = Box::pin(database.inspect_retirement_cut(cut)).await?;
-        let work = HostedDisposalPlan::Commissioned {
-            stream,
-            terminal: readback.cut().through,
-            generation: readback.generation().number,
-        };
         self.authority
-            .authorize_hosted_disposal(&record.name, deployment, work)
+            .authorize_hosted_disposal(&record.name, deployment, scheduled, readback)
             .await?;
-        Ok(work)
+        Ok((readback.cut(), readback.generation().number))
     }
 
     async fn purge_application(

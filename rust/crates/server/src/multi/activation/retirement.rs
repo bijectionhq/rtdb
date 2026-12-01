@@ -1,6 +1,9 @@
+use rtdb_db::RetirementReadback;
 use rtdb_stream_journal::StreamJournal;
 
 use super::*;
+
+mod decision;
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "snake_case")]
@@ -18,6 +21,7 @@ pub enum HostedDisposalPlan {
 pub struct ApplicationRetirementEvidence {
     pub stream: Option<StreamId>,
     pub plan: Option<HostedDisposalPlan>,
+    pub cut: Option<SignedApplicationCut>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -190,12 +194,16 @@ impl ActivationAuthority {
         &self,
         name: &str,
         deployment: Uuid,
+        scheduled: NonZeroU64,
         journal: &StreamJournal,
     ) -> Result<ApplicationRetirementEvidence> {
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         self.require_retirement_placement(&state, deployment)?;
         let retirement = state.retirement.ok_or_else(conflict)?;
+        if !decision::matches_retirement_epoch(scheduled.get(), retirement.epoch.get()) {
+            return Err(conflict());
+        }
         self.require_independent_application(name, journal.anchor())?;
         if state.initial_application().is_some_and(|initial| initial.journal != journal.anchor().journal().0)
         {
@@ -204,6 +212,7 @@ impl ActivationAuthority {
         Ok(ApplicationRetirementEvidence {
             stream: state.selected_application(journal.anchor())?.map(|application| application.stream),
             plan: retirement.plan,
+            cut: retirement.cut,
         })
     }
 
@@ -221,12 +230,36 @@ impl ActivationAuthority {
         &self,
         name: &str,
         deployment: Uuid,
-        plan: HostedDisposalPlan,
+        scheduled: NonZeroU64,
+        readback: RetirementReadback,
+    ) -> Result<()> {
+        let cut = readback.cut();
+        let generation = readback.generation();
+        let plan = HostedDisposalPlan::Commissioned { stream: cut.stream, terminal: cut.through, generation: generation.number };
+        self.store_disposal_plan(name, deployment, plan, Some((scheduled, readback))).await
+    }
+
+    pub async fn authorize_uncommissioned_disposal(&self, name: &str, deployment: Uuid, stream: Option<StreamId>) -> Result<()> {
+        self.store_disposal_plan(name, deployment, HostedDisposalPlan::Uncommissioned { stream }, None).await
+    }
+
+    async fn store_disposal_plan(
+        &self, name: &str, deployment: Uuid, plan: HostedDisposalPlan,
+        checked: Option<(NonZeroU64, RetirementReadback)>,
     ) -> Result<()> {
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             self.require_retirement_placement(state, deployment)?;
             let retirement = state.retirement.ok_or_else(conflict)?;
+            match (plan, checked) {
+                (HostedDisposalPlan::Uncommissioned { .. }, None) => (),
+                (HostedDisposalPlan::Commissioned { .. }, Some((scheduled, readback)))
+                    if decision::admits_retirement_readback(
+                        scheduled.get(), retirement.epoch.get(), retirement.cut == Some(readback.cut()),
+                        readback.generation().database.as_u128(), readback.cut().stream.0,
+                    ) => (),
+                _ => return Err(conflict()),
+            }
             if !retirement.valid_disposal_plan(state, plan) {
                 return Err(conflict());
             }
@@ -328,12 +361,8 @@ mod tests {
         journal.append(uncommissioned, Epoch(1), Lsn(1), vec![Bytes::from_static(b"never published")]).await.unwrap();
         assert!(operator.commission_bound_application("unregistered", Binding { incarnation: Uuid::from_u128(uncommissioned.0), revision: 1 }, &journal).await.is_err());
         assert!(operator.seal_bound_retirement("unregistered", unregistered, epoch, &journal).await.is_err());
-        assert!(operator.authorize_hosted_disposal("unregistered", unregistered, HostedDisposalPlan::Uncommissioned {
-            stream: Some(stream),
-        }).await.is_err());
-        operator.authorize_hosted_disposal("unregistered", unregistered, HostedDisposalPlan::Uncommissioned {
-            stream: Some(uncommissioned),
-        }).await.unwrap();
+        assert!(operator.authorize_uncommissioned_disposal("unregistered", unregistered, Some(stream)).await.is_err());
+        operator.authorize_uncommissioned_disposal("unregistered", unregistered, Some(uncommissioned)).await.unwrap();
 
         operator.schedule_retirement(NAME, deployment, epoch).await.unwrap();
         assert!(operator.seal_bound_retirement(NAME, deployment, NonZeroU64::new(8).unwrap(), &journal).await.is_err());
@@ -355,6 +384,9 @@ mod tests {
         let mut reopened = control.authority_as(testing::PEER, identity).await;
         Arc::get_mut(&mut reopened).unwrap().serving_cell = Some(cell);
         assert_eq!(reopened.seal_bound_retirement(NAME, deployment, epoch, &journal).await.unwrap(), sealed);
+        let evidence = reopened.inspect_disposal_source(NAME, deployment, epoch, &journal).await.unwrap();
+        assert_eq!(evidence.cut, Some(sealed));
+        assert!(reopened.inspect_disposal_source(NAME, deployment, NonZeroU64::new(8).unwrap(), &journal).await.is_err());
         let (_, state) = reopened.read(NAME).await.unwrap();
         let state = state.unwrap();
         assert_eq!(state.retirement, Some(Retirement { epoch, cut: Some(sealed), plan: None }));

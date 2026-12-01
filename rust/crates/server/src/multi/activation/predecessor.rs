@@ -1,3 +1,4 @@
+use rtdb_db::RetirementReadback;
 use rtdb_stream_journal::StreamJournal;
 
 use super::*;
@@ -31,6 +32,17 @@ pub struct HostedPredecessorPlacement {
 pub struct PredecessorDisposalPlan {
     pub cut: SignedApplicationCut,
     pub generation: u64,
+}
+
+impl PredecessorDisposalPlan {
+    fn from_readback(readback: RetirementReadback) -> Result<Self> {
+        let cut = readback.cut();
+        let generation = readback.generation();
+        if generation.database.as_u128() != cut.stream.0 {
+            return Err(conflict());
+        }
+        Ok(Self { cut, generation: generation.number })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -276,13 +288,27 @@ impl ActivationAuthority {
     }
 
     pub async fn authorize_predecessor_disposal(
+        &self, name: &str, deployment: Uuid, org: &str, order: HostedPredecessorHandoff, readback: RetirementReadback,
+    ) -> Result<PredecessorDisposalPlan> {
+        let plan = PredecessorDisposalPlan::from_readback(readback)?;
+        self.store_predecessor_disposal(name, deployment, org, order, plan).await?;
+        Ok(plan)
+    }
+
+    pub(super) async fn store_predecessor_disposal(
         &self, name: &str, deployment: Uuid, org: &str, order: HostedPredecessorHandoff, plan: PredecessorDisposalPlan,
     ) -> Result<()> {
         let source = self.serving_cell.ok_or_else(configuration)?;
         self.update_predecessor_retirement(name, deployment, org, source, None, order, |current| with_plan(current, plan)).await
     }
 
-    pub async fn authorize_pool_predecessor_disposal(&self, source: &PoolPredecessor, plan: PredecessorDisposalPlan) -> Result<()> {
+    pub async fn authorize_pool_predecessor_disposal(&self, source: &PoolPredecessor, readback: RetirementReadback) -> Result<PredecessorDisposalPlan> {
+        let plan = PredecessorDisposalPlan::from_readback(readback)?;
+        self.store_pool_predecessor_disposal(source, plan).await?;
+        Ok(plan)
+    }
+
+    pub(super) async fn store_pool_predecessor_disposal(&self, source: &PoolPredecessor, plan: PredecessorDisposalPlan) -> Result<()> {
         self.update_predecessor_retirement(&source.name, source.deployment, &source.org, source.source, Some(source.release),
             source.retirement.handoff, |current| with_plan(current, plan)).await
     }

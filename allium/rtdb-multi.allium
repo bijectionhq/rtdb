@@ -404,6 +404,8 @@ contract HostedMulti {
         -- Its directory standby has no holder until a verified signed publication selects this destination.
         -- An original cell with a pending or settled predecessor disposition cannot become active again for that installation.
         -- Its custodian retires the exact departed stream only after its committed handoff, holder drain and certified terminal history.
+        -- A commissioned disposal plan requires a terminal readback with no live journal or Store reader hold.
+        -- Physical settlement observes the identical signed terminal cut or the already deleted journal.
         -- A predecessor with fenced enrollment, an empty residence census, and no holder releases its serving slot when activation accepts retirement for the exact handoff.
         -- A predecessor without that local drain evidence retains its serving charge through provider disposal.
         -- Provider disposal and publication of its signed receipt remain queued independently of the serving charge.

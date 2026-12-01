@@ -1911,8 +1911,8 @@ mod tests {
             assert!(source.schedule_predecessor_retirement(NAME, install, ORG, handoff, journal).await.is_err());
             assert!(cutter.publish_pool_predecessor_receipt(&pending, [3; 32]).await.is_err());
             assert_eq!(cutter.seal_pool_predecessor(&pending, journal).await.unwrap(), cut);
-            assert!(cutter.authorize_pool_predecessor_disposal(&pending, wrong_prefix).await.is_err());
-            cutter.authorize_pool_predecessor_disposal(&pending, plan).await.unwrap();
+            assert!(cutter.store_pool_predecessor_disposal(&pending, wrong_prefix).await.is_err());
+            cutter.store_pool_predecessor_disposal(&pending, plan).await.unwrap();
             let restarted = control.authority(identity).await;
             assert!(restarted.prepare_pool_predecessor(NAME, install, ORG, handoff, journal, source_media, [12; 32]).await.is_err());
             let resumed = restarted.prepare_pool_predecessor(NAME, install, ORG, handoff, journal, source_media, release).await.unwrap();
@@ -1924,8 +1924,8 @@ mod tests {
             assert_eq!(reader.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), handoff).await.unwrap(), None);
             assert!(source.publish_predecessor_receipt(NAME, install, ORG, handoff, [3; 32]).await.is_err());
             assert_eq!(source.close_predecessor_stream(NAME, install, ORG, handoff, journal).await.unwrap(), cut);
-            assert!(source.authorize_predecessor_disposal(NAME, install, ORG, handoff, wrong_prefix).await.is_err());
-            source.authorize_predecessor_disposal(NAME, install, ORG, handoff, plan).await.unwrap();
+            assert!(source.store_predecessor_disposal(NAME, install, ORG, handoff, wrong_prefix).await.is_err());
+            source.store_predecessor_disposal(NAME, install, ORG, handoff, plan).await.unwrap();
             source.publish_predecessor_receipt(NAME, install, ORG, handoff, [3; 32]).await.unwrap();
             assert!(source.publish_predecessor_receipt(NAME, install, ORG, handoff, [5; 32]).await.is_err());
         }

@@ -24,6 +24,7 @@ rtdb-crypt.workspace = true
 rtdb-db.workspace = true
 rtdb-directory = { workspace = true, features = ["network"] }
 rtdb-flight-sql.workspace = true
+rtdb-lineage.workspace = true
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper" }
 rtdb-node = { workspace = true, features = ["multi"] }
 rtdb-pgwire.workspace = true
