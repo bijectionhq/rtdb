@@ -775,6 +775,11 @@ A linearizable read admitted by the writer confirms its sealed epoch on a fresh 
 A higher seal fences the old writer even when both epochs have the same committed LSN.
 A follower obtains an observer head and applies through it before serving a linearizable read.
 
+An unscoped native `Exactly` query can use a predecessor basis after lossless recovery.
+The serving authority verifies every intervening publication and preserves the requested position.
+The successor must still have the exact view at that position, and the response carries the successor's basis at that position.
+A recovery with an unknown tail returns `rtdb/basis-history-replaced` for a predecessor exact basis.
+
 | G | Mapping |
 | --- | --- |
 | G3 | Immutability plus a linearizable `head()` bound. |

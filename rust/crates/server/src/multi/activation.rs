@@ -1072,6 +1072,10 @@ impl ServingAuthority for ServingBinding {
         Box::pin(self.0.authority.translate_read_floor(&self.0.name, self.0.binding, basis))
     }
 
+    fn translate_exact_basis(&self, basis: Basis) -> BoxFuture<'_, Result<Basis>> {
+        Box::pin(self.0.authority.translate_exact_basis(&self.0.name, self.0.binding, basis))
+    }
+
     fn acquire(&self) -> BoxFuture<'_, Result<ServingPermit>> {
         Box::pin(async move {
             let binding = &self.0;
