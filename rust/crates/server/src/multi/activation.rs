@@ -179,6 +179,7 @@ struct State {
     hosted: Option<HostedInstallation>,
     grants_closed: bool,
     placement: Option<placement::Placement>,
+    prepared_wake: Option<HostedWakeOrder>,
     retirement: Option<retirement::Retirement>,
     predecessor_retirement: Option<PredecessorRetirementRecord>,
     retired_incarnations: index::Index,
@@ -203,6 +204,8 @@ struct StateRecord {
     grants_closed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     placement: Option<placement::Placement>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prepared_wake: Option<HostedWakeOrder>,
     #[serde(skip_serializing_if = "Option::is_none")]
     retirement_epoch: Option<NonZeroU64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -251,6 +254,7 @@ impl TryFrom<StateRecord> for State {
             hosted: record.hosted,
             grants_closed: record.grants_closed,
             placement: record.placement,
+            prepared_wake: record.prepared_wake,
             retirement,
             predecessor_retirement: record.predecessor_retirement,
             retired_incarnations: record.retired_incarnations,
@@ -274,6 +278,7 @@ impl From<State> for StateRecord {
             hosted: state.hosted,
             grants_closed: state.grants_closed,
             placement: state.placement,
+            prepared_wake: state.prepared_wake,
             retirement_epoch: state.retirement.map(|retirement| retirement.epoch),
             retirement_cut: state.retirement.and_then(|retirement| retirement.cut),
             retirement_plan: state.retirement.and_then(|retirement| retirement.plan),
@@ -301,6 +306,7 @@ impl State {
             hosted,
             grants_closed: false,
             placement: None,
+            prepared_wake: None,
             retirement: None,
             predecessor_retirement: None,
             retired_incarnations: index::Index::default(),

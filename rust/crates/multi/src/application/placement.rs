@@ -89,7 +89,9 @@ impl CellApplication {
                 database.verify_replay_through(cut.through).await
             }).await;
             io.close_and_wait().await;
-            verified?;
+            let journal_bytes = verified?;
+            tracing::info!(database = name, operation = %order.operation_id,
+                through = cut.through.0, ?journal_bytes, "Regional wake replay verified");
         }
         self.publish_wake(directory, &request, order, media).await
     }
@@ -123,12 +125,12 @@ impl CellApplication {
                 return Err(placement_unavailable());
             }
             let mut database = self.open_regional_replay(name, order, application.stream, application.custody_cell, io.clone()).await?;
-            database.verify_replay_through(head).await?;
+            let staged_journal_bytes = database.verify_replay_through(head).await?;
             let cut = self.authority.park_hosted_for_move(name, installation, org, order, &self.journal, media).await?;
             if cut.stream != application.stream || cut.through < head { return Err(placement_unavailable()); }
-            database.verify_replay_through(cut.through).await?;
+            let final_journal_bytes = database.verify_replay_through(cut.through).await?;
             tracing::info!(database = name, operation = %order.operation_id, staged_through = head.0,
-                sealed_through = cut.through.0, "Regional move replay verified");
+                sealed_through = cut.through.0, ?staged_journal_bytes, ?final_journal_bytes, "Regional move replay verified");
             Ok(())
         }).await;
         io.close_and_wait().await;

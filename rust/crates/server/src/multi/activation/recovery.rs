@@ -1142,7 +1142,7 @@ mod tests {
         let source_media = HostedDurability::fixture(journal.anchor());
         let park = HostedParkOrder { operation_id: Uuid::new_v4(), binding, cell: source_cell.unwrap(), serving_epoch: 0 };
         source.park_hosted(NAME, install, ORG, park, journal, source_media).await.unwrap();
-        let wake = HostedWakeOrder { operation_id: Uuid::new_v4(), park, cell: compute_cell };
+        let wake = HostedWakeOrder { operation_id: Uuid::new_v4(), attempt: NonZeroU64::MIN, park, cell: compute_cell };
         assert_eq!(compute.wake_hosted(NAME, install, ORG, wake, journal, source_media).await.unwrap(), 1);
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap().unwrap().cell, compute_cell);
 

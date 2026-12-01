@@ -277,9 +277,13 @@ impl MultiDatabase {
         self.stream.check_commissioning(head).await
     }
 
-    pub async fn verify_replay_through(&mut self, through: Lsn) -> Result<()> {
+    pub async fn verify_replay_through(&mut self, through: Lsn) -> Result<Option<u64>> {
+        let previous = self.committed.as_ref().map_or(Lsn(0), |state| state.head);
         self.catch_up(through).await?;
-        self.require_active()
+        self.require_active()?;
+        let state = self.state();
+        let base = previous.max(Lsn(state.floor.0.saturating_sub(1)));
+        Ok(state.replay_charge_after(base).map(|(_, bytes)| bytes))
     }
 
     pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }

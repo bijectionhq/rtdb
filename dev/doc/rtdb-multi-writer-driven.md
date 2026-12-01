@@ -208,6 +208,7 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   Sending the exact park to the old cell releases its directory slot and returns the same committed position.
 - `park_state` returns the certified current park order and includes `through` once the journal is sealed.
   A planned move also returns its `selected_wake`.
+  The `closing` field identifies a committed source fence in progress or an already certified park.
   A controller can recover the order after restart and resume the park or wake.
 - `wake_regional` takes a `wake` object containing `operation_id`, the exact `park` object and the destination `cell`.
   The positive `attempt` starts at one and advances on replacement.
@@ -217,10 +218,13 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
 - `move_regional` takes the same order as `wake_regional` for a planned move between two cells with the same commissioned durability media.
   The destination checks headroom and replays a certified source prefix while the source still serves.
   After the park seals the journal, the same replay state applies the final suffix through the exact cut before the installer asks activation to assign the destination.
+  The gateway logs journal replay charges for the staged prefix and final suffix.
+  A replacement wake logs replay charges for the cut it opens.
   The destination worker then takes the writer lease from the shared journal.
   The controller sends the same `park_regional` order to the original cell to reconcile its slot.
 - `replace_regional_wake` runs at the replacement cell and compares the `previous` and `next` wake orders against the exact parked cut.
   Replacement changes the selected wake and preserves the certified cut.
+  During staging, replacement compares the still-serving source and the selected attempt before changing the wake.
   If publication has already won, its serving binding remains authoritative.
 - `release_regional_wake` takes the losing `wake` order.
   Signed exclusion lets the cell return an exact vacancy receipt and reject a delayed reservation for the superseded wake.
