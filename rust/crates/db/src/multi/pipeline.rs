@@ -595,6 +595,23 @@ impl Authority {
                 Some((*at, dst_trace::digest(bytes), fields))
             }).collect::<Vec<_>>()
         });
+        let store_gate = ["before_choice", "after_choice"].into_iter()
+            .find_map(|stage| dst_trace::dev_store_gate(stage).map(|path| (stage, path)))
+            .and_then(|(stage, path)| {
+                writes.iter().zip(&records).find_map(|(write, (position, bytes))| {
+                    let Record::Tx { payload, .. } = &write.entry.record else { return None };
+                    let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
+                    let request = tx.canonical_request()?.decode().ok()?;
+                    let before = request.store_append()?.window.before?;
+                    Some((stage, path, serde_json::json!({
+                        "stage": stage, "key_sha256": dst_trace::digest(&request.key),
+                        "stream_id": format!("{:032x}", self.stream.id.0), "epoch": self.lease.epoch.0,
+                        "position": position.0, "payload_sha256": dst_trace::digest(bytes),
+                        "before_micros": before.0,
+                    })))
+                })
+            });
+        hold_store_gate(&store_gate, "before_choice").await;
         let appended = self
             .stream
             .append(self.lease.epoch, records, || {
@@ -620,7 +637,19 @@ impl Authority {
                 });
             }
         }
+        hold_store_gate(&store_gate, "after_choice").await;
         Ok(JournalAck { value: Appended { upper, tail, charges }, permit: appended.permit })
+    }
+}
+
+// Ordinary Store requests carry their window inside Op::Store. Their single
+// journal acknowledgement decides the write and its original Store receipt.
+async fn hold_store_gate(gate: &Option<(&str, &std::path::Path, serde_json::Value)>, stage: &str) {
+    if let Some((selected, path, fields)) = gate && *selected == stage {
+        dst_trace::record("store_gate_held", || fields.clone());
+        while path.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
     }
 }
 
@@ -1026,28 +1055,6 @@ async fn burst(
             }
         };
         let positions: Vec<_> = writes.iter().map(|write| write.at).collect();
-        if dst_trace::enabled() {
-            for (write, (work, original_timed)) in writes.iter().zip(&waiters) {
-                if work.request.store_append().is_none() {
-                    continue;
-                }
-                let stage = match &write.entry.record {
-                    Record::Tx { .. } if *original_timed => "choice",
-                    Record::Settle { .. } | Record::Refuse { .. } => "terminal",
-                    _ => continue,
-                };
-                if let Some(path) = dst_trace::dev_store_gate(stage) {
-                    dst_trace::record("store_gate_held", || serde_json::json!({
-                        "stage": stage, "key_sha256": dst_trace::digest(&work.request.key),
-                        "stream_id": format!("{:032x}", authority.stream.id.0),
-                        "epoch": authority.lease.epoch.0, "position": write.at.0,
-                    }));
-                    while path.exists() {
-                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                    }
-                }
-            }
-        }
         let mut database_guard = database.lock().await;
         let mut receipts = match database_guard.publish_staged(authority.lease, writes, charges, tail, permit.as_ref()).await {
             Ok(receipts) => receipts.into_iter(),

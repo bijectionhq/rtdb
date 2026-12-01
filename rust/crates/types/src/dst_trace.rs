@@ -90,15 +90,15 @@ mod tests {
     #[test]
     fn store_gate_holds_only_the_selected_stage_and_can_be_released() {
         let path = std::env::temp_dir().join(format!("rtdb-store-gate-{}", uuid::Uuid::new_v4()));
-        let unarmed = selected_gate(&path, "choice");
-        std::fs::write(&path, "terminal\n").unwrap();
-        let other_stage = selected_gate(&path, "choice");
-        let selected = selected_gate(&path, "terminal");
+        let unarmed = selected_gate(&path, "before_choice");
+        std::fs::write(&path, "after_choice\n").unwrap();
+        let other_stage = selected_gate(&path, "before_choice");
+        let selected = selected_gate(&path, "after_choice");
         std::fs::remove_file(&path).unwrap();
         assert_eq!(unarmed, None);
         assert_eq!(other_stage, None);
         assert_eq!(selected, Some(path.as_path()));
-        assert_eq!(selected_gate(&path, "terminal"), None);
+        assert_eq!(selected_gate(&path, "after_choice"), None);
     }
 
     #[test]

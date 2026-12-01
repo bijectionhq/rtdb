@@ -519,12 +519,20 @@ impl Service {
             }
         })?;
         let bytes = reply.encode_to_vec();
-        if let (Some(key_sha256), Some(proto::append_reply::Outcome::Committed(stamp))) = (trace_key, &reply.outcome) {
-            dst_trace::record("store_reply_encoded", || serde_json::json!({
-                "key_sha256": key_sha256,
-                "position": stamp.version,
-                "store_reading_micros": stamp.micros,
-            }));
+        if let Some(key_sha256) = trace_key {
+            match &reply.outcome {
+                Some(proto::append_reply::Outcome::Committed(stamp)) => {
+                    dst_trace::record("store_reply_encoded", || serde_json::json!({
+                        "key_sha256": key_sha256, "position": stamp.version, "store_reading_micros": stamp.micros,
+                    }));
+                }
+                Some(proto::append_reply::Outcome::Outside(side)) => {
+                    dst_trace::record("store_reply_outside", || serde_json::json!({
+                        "key_sha256": key_sha256, "side": proto::Side::try_from(*side).ok().map(|side| side.as_str_name()),
+                    }));
+                }
+                _ => {}
+            }
         }
         Ok(bytes)
     }
