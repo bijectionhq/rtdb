@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use rtdb_directory::{DeploymentRecord, Directory, MemberId, MemberRecord, MemberState, ReplaceOutcome, Version, claim, effective_holder, now_ms, park, suspend_holding};
 use rtdb_node::{Database, Node, PlacedOpenPermit};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
-use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
+use tokio_util::{sync::{CancellationToken, DropGuard}, task::AbortOnDropHandle};
 
 use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment, HoldingPlacement, ResidenceRegistration};
 use crate::writer_quiescence::{OwnedWriterClose, QuiescedWriter};
@@ -27,7 +27,7 @@ pub struct AgentOptions {
     pub activation_timeout: Duration,
     /// How many new deployment opens may start within one second.
     pub activations_per_second: NonZeroUsize,
-    /// How often held deployments are checked against the directory.
+    /// Cadence for placement watch fallback and idle housekeeping.
     pub watch_interval: Duration,
     /// Park a deployment nobody has touched for this long.
     pub park_after: Option<Duration>,
@@ -58,6 +58,7 @@ const PRESSURE_PARKS_PER_PASS: usize = 8;
 const RESIDENT_IDLE_PER_PASS: usize = 8;
 const DRAIN_HANDOFFS_PER_PASS: usize = 8;
 const DRAIN_CONCURRENT_HANDOFFS: usize = 1;
+const CONCURRENT_CHECKPOINT_MAINTENANCE: usize = 8;
 const ACTIVE_DRAIN_WINDOW: Duration = Duration::from_secs(60);
 
 struct LocalHolding {
@@ -70,7 +71,25 @@ struct LocalHolding {
     application: Arc<ApplicationResidence>,
     claimed_version: Version,
     placement: tokio::sync::watch::Receiver<Option<DeploymentRecord>>,
+    _stop_writer_check: DropGuard,
     maintenance: Option<AbortOnDropHandle<()>>,
+}
+
+async fn writer_check_due(
+    placement: &mut tokio::sync::watch::Receiver<Option<DeploymentRecord>>,
+    delay: Duration, stop: &CancellationToken,
+) -> bool {
+    let updated = async {
+        if placement.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+    tokio::select! {
+        biased;
+        _ = stop.cancelled() => false,
+        _ = tokio::time::sleep(delay.max(Duration::from_millis(10))) => true,
+        _ = updated => true,
+    }
 }
 
 struct HoldingCall {
@@ -152,6 +171,7 @@ impl Drop for DeploymentTurn<'_> {
 }
 /// `fragments` keeps a replica open for the fragments other nodes send it, whatever the deployment's read width.
 pub struct NodeAgent {
+    self_weak: Weak<Self>,
     storage_namespaces: rtdb_directory::StorageNamespaces,
     directory: Arc<dyn Directory>,
     node: Node,
@@ -169,6 +189,7 @@ pub struct NodeAgent {
     activations: Mutex<ActivationWindow>,
     resident_deadlines: Mutex<BTreeSet<ResidentDeadline>>,
     memory_relief: tokio::sync::Mutex<()>,
+    checkpoint_maintenance: Arc<tokio::sync::Semaphore>,
     work_gate: Option<Arc<rtdb_node::WriterWorkGate>>,
     writer_census: tokio::sync::Mutex<Option<QuiescedWriter>>,
 }
@@ -180,10 +201,12 @@ impl NodeAgent {
         secret: Arc<crate::capability::CellSecret>, application: Arc<CellApplication>,
     ) -> Arc<Self> {
         let work_gate = lease.record().assigned_writer.is_some().then(|| Arc::new(rtdb_node::WriterWorkGate::default()));
-        Arc::new(Self {
+        Arc::new_cyclic(|self_weak| Self {
+            self_weak: self_weak.clone(),
             directory, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret,
             holdings: Default::default(), placement_pressure: Default::default(), turns: Default::default(), activations: Default::default(),
             resident_deadlines: Default::default(), memory_relief: Default::default(), work_gate,
+            checkpoint_maintenance: Arc::new(tokio::sync::Semaphore::new(CONCURRENT_CHECKPOINT_MAINTENANCE)),
             writer_census: Default::default(),
         })
     }
@@ -388,25 +411,31 @@ impl NodeAgent {
         let ready = async {
             self.await_application_writer(&residence).await?;
             let writer_ready = Instant::now();
-            self.application_assignment(&residence).await?;
+            let assignment = self.application_assignment(&residence).await?;
             let installation = uuid::Uuid::parse_str(&record.id).map_err(|_| crate::application::not_held())?;
             let database = self.node.attach_multi(record.name.clone(), residence.driver.clone(), rtdb_node::ApplicationPlacement {
                 installation, directory_epoch: record.epoch,
             }, permit).await?;
-            Ok((database, writer_ready))
+            Ok((database, writer_ready, assignment))
         }.await;
-        let (database, writer_ready) = match ready {
+        let (database, writer_ready, assignment) = match ready {
             Ok(database) => database,
             Err(error) => { let _ = self.application.close_residence(&record.name, &residence).await; return Err(error); }
         };
         let placement = rtdb_directory::watch_deployment(self.directory.clone(), record.id.clone(), self.options.watch_interval);
         let opened = Instant::now();
+        let stop_writer_check = self.lease.lost().child_token();
         self.holdings.lock().insert(record.name.clone(), LocalHolding {
             id: record.id.clone(), epoch: record.epoch, active_calls: 0, last_touch: opened, opened,
             database: Arc::downgrade(&database),
-            application: residence,
-            claimed_version: record.version, placement, maintenance: None,
+            application: residence.clone(),
+            claimed_version: record.version, placement: placement.clone(),
+            _stop_writer_check: stop_writer_check.clone().drop_guard(), maintenance: None,
         });
+        tokio::spawn(Self::watch_live_writer(
+            self.self_weak.clone(), record.name.clone(), residence, placement, assignment,
+            self.options.watch_interval, stop_writer_check,
+        ));
         tracing::debug!(target: "rtdb_multi::failover", deployment = %record.id, member = %self.member(), directory_epoch = record.epoch,
             prepare_ms = (prepared - started).as_secs_f64()*1000.0,
             signed_writer_ms = (writer_ready - prepared).as_secs_f64()*1000.0,
@@ -466,6 +495,50 @@ impl NodeAgent {
         let observed = self.directory.deployment(&residence.placement.deployment).await?;
         residence.placement.assignment(residence.incarnation(), observed.as_ref(), &self.lease.record(), now_ms())
             .ok_or_else(crate::application::not_held)
+    }
+
+    async fn watch_live_writer(
+        agent: Weak<Self>, name: String, residence: Arc<ApplicationResidence>,
+        mut placement: tokio::sync::watch::Receiver<Option<DeploymentRecord>>, assignment: DirectoryAssignment,
+        fallback: Duration, stop: CancellationToken,
+    ) {
+        let initial = stop.run_until_cancelled(residence.driver.next_deadline(&assignment)).await;
+        let Some(initial) = initial else { return; };
+        let mut next = initial.unwrap_or(fallback);
+        while writer_check_due(&mut placement, next, &stop).await {
+            let Some(agent) = agent.upgrade() else { return; };
+            let turn = agent.turn(&name);
+            let Some(_turn) = stop.run_until_cancelled(turn.lock()).await else { return; };
+            if !agent.holdings.lock().get(&name).is_some_and(|holding| Arc::ptr_eq(&holding.application, &residence)) {
+                return;
+            }
+            let Ok(_admitted) = agent.work_permit() else { next = fallback; continue; };
+            let checked = stop.run_until_cancelled(async {
+                let assignment = agent.application_assignment(&residence).await.ok()?;
+                match residence.tick(&assignment).await {
+                    Ok(rtdb_db::Role::Writer(_)) => Some(residence.driver.next_deadline(&assignment).await.unwrap_or(fallback)),
+                    _ => None,
+                }
+            }).await;
+            match checked {
+                None => return,
+                Some(Some(delay)) => next = delay,
+                Some(None) => {
+                    let id = &residence.placement.deployment;
+                    if agent.work_gate.is_some() && match agent.directory.deployment(id).await {
+                        Ok(current) => current.is_some_and(|record| record.has_current_writer_handoff_pin()),
+                        Err(_) => true,
+                    } {
+                        next = fallback;
+                        continue;
+                    }
+                    let epoch = agent.holdings.lock().get(&name).expect("the placement turn protects the holding").epoch;
+                    agent.stop_running(&name).await;
+                    agent.release_failed_holding(id, epoch).await;
+                    return;
+                }
+            }
+        }
     }
 
     /// Confirms the directory assignment and the signed stream's writer epoch before a read.
@@ -1204,10 +1277,10 @@ impl NodeAgent {
         let mut handoffs = Vec::new();
         let mut suspended = 0;
         let mut held: Vec<_> = self.holdings.lock().iter().map(|(name, holding)| {
-            (name.clone(), holding.id.clone(), holding.epoch, holding.last_touch, holding.claimed_version, holding.placement.clone(), holding.opened, holding.application.clone())
+            (name.clone(), holding.epoch, holding.last_touch, holding.claimed_version, holding.placement.clone(), holding.opened, holding.application.clone())
         }).collect();
-        held.sort_by_key(|(_, _, _, touched, _, _, _, _)| std::cmp::Reverse(*touched));
-        for (rank, (name, id, epoch, last_touch, claimed_version, placement, opened, application)) in held.into_iter().enumerate() {
+        held.sort_by_key(|(_, _, touched, _, _, _, _)| std::cmp::Reverse(*touched));
+        for (rank, (name, epoch, last_touch, claimed_version, placement, opened, application)) in held.into_iter().enumerate() {
             let current = placement.borrow().as_ref().filter(|record| record.version >= claimed_version).cloned();
             let placed_here = |record: &DeploymentRecord| record.epoch == epoch && record.holder.as_ref() == Some(&me);
             let turn = self.turn(&name);
@@ -1216,22 +1289,7 @@ impl NodeAgent {
                 .filter(|holding| Arc::ptr_eq(&holding.application, &application))
                 .map(|holding| holding.active_calls);
             let Some(active_calls) = active_calls else { continue; };
-            let active = match self.application_assignment(&application).await {
-                Ok(assignment) => matches!(application.tick(&assignment).await, Ok(rtdb_db::Role::Writer(_))),
-                Err(_) => false,
-            };
-            let Ok(admitted) = self.work_permit() else { continue };
-            if !active {
-                if self.work_gate.is_some() && match self.directory.deployment(&id).await {
-                    Ok(current) => current.is_some_and(|record| record.has_current_writer_handoff_pin()),
-                    Err(_) => true,
-                } {
-                    continue;
-                }
-                self.stop_running(&name).await;
-                self.release_failed_holding(&id, epoch).await;
-                continue;
-            }
+            let Ok(_admitted) = self.work_permit() else { continue };
             if draining {
                 if let Some(record) = current.as_ref().filter(|record| placed_here(record)) {
                     if target_engine.is_none() && record.engine_pin.is_none()
@@ -1261,8 +1319,11 @@ impl NodeAgent {
                 if holding.maintenance.as_ref().is_none_or(AbortOnDropHandle::is_finished) {
                     let cell = Arc::clone(&self.application);
                     let name = name.clone();
+                    let maintenance = Arc::clone(&self.checkpoint_maintenance);
+                    let gate = self.work_gate.clone();
                     holding.maintenance = Some(AbortOnDropHandle::new(tokio::spawn(async move {
-                        let _admitted = admitted;
+                        let Ok(_slot) = maintenance.acquire_owned().await else { return; };
+                        let Ok(_admitted) = gate.as_ref().map(|gate| gate.enter()).transpose() else { return; };
                         if let Err(error) = cell.release_published_recovery_hold(&name, &application.driver).await {
                             tracing::warn!(database = name, code = %error.code, "Recovery custody release deferred");
                         }
@@ -1382,7 +1443,10 @@ impl Handler for NodeAgent {
 
 #[cfg(test)]
 mod tests {
-    use super::{ActivationWindow, DeploymentTurn, Duration, Instant, NonZeroUsize, Turns};
+    use rtdb_directory::DeploymentRecord;
+    use tokio_util::sync::CancellationToken;
+
+    use super::{ActivationWindow, DeploymentTurn, Duration, Instant, NonZeroUsize, Turns, writer_check_due};
 
     #[test]
     fn the_activation_window_counts_the_last_second_across_clock_boundaries() {
@@ -1410,6 +1474,27 @@ mod tests {
         drop(second.lock().await);
         drop(second);
         assert!(turns.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn writer_check_is_due_on_placement_change_or_lease_deadline_until_cancelled() {
+        let (send, mut placement) = tokio::sync::watch::channel(None);
+        let long_lease = Duration::from_secs(30);
+        let stop = CancellationToken::new();
+        let update = async {
+            tokio::task::yield_now().await;
+            send.send(Some(DeploymentRecord::new("shop", "owner", 0))).unwrap();
+        };
+        let (due, ()) = tokio::join!(
+            tokio::time::timeout(Duration::from_secs(1), writer_check_due(&mut placement, long_lease, &stop)),
+            update,
+        );
+        assert!(due.unwrap());
+        drop(send);
+        assert!(tokio::time::timeout(Duration::from_millis(1), writer_check_due(&mut placement, long_lease, &stop)).await.is_err());
+        assert!(writer_check_due(&mut placement, Duration::ZERO, &stop).await);
+        stop.cancel();
+        assert!(!writer_check_due(&mut placement, long_lease, &stop).await);
     }
 
     #[test]

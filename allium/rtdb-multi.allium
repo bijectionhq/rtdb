@@ -171,6 +171,8 @@ contract HostedMulti {
         -- A majority that refutes the clock withdraws the writer at once, and one that cannot confirm it leaves the current lease to lapse unrenewed.
         -- One drifting keeper can neither admit a skewed clock nor refuse a correct one.
         -- System time stays strictly increasing in journal order across takeovers, whatever the clocks, because a successor stamps after the head it sealed and caught up to.
+        -- Each hosted writer checks its current directory assignment on its lease deadline and after a placement change.
+        -- A writer's assignment check and renewal proceed independently of other holdings and of checkpoint maintenance.
 
     @invariant UnusedOwnedWriterFence
         -- An owned writer registration binds its scheduler slot, immutable launch attempt and authenticated task identity to its member in the exact signed cell.
@@ -276,6 +278,7 @@ contract HostedMulti {
         -- Append admission charges the full group against the retained record and byte budgets.
         -- The record budget counts every position still retained by the journal, including positions below a clean replay base.
         -- Settlement, checkpoint publication and writer lease establishment each have reserved journal space.
+        -- A compute member limits concurrent checkpoint maintenance and queues at most one maintenance operation per attached holding.
 
     @invariant HostedObjectIoPreservesReservedCapacity
         -- Hosted database residences on one node share provider admission.
