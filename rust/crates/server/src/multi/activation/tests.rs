@@ -1519,7 +1519,7 @@ async fn guarded_client() {
 
     let data = tempfile::tempdir().unwrap();
     const PRINCIPAL: &str = "urn:logkeeper:client:activation-test";
-    let mut keepers = Cluster::start(Options::new([PRINCIPAL]))
+    let mut keepers = Cluster::start(Options::new([PRINCIPAL]).timed())
         .await
         .unwrap();
     keepers.credentials(PRINCIPAL).unwrap();

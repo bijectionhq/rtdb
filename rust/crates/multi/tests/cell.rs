@@ -271,7 +271,7 @@ async fn signed_regional_holding(handoff: Handoff) {
     let directory_address = listener.local_addr().unwrap().to_string();
     let directory_task = tokio::spawn(rtdb_directory::serve(listener, directory.clone(), stop.clone()));
 
-    let mut application = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+    let mut application = Cluster::start(Options::new([PRINCIPAL]).timed()).await.unwrap();
     let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let application_binding = root.path().join("application.json");
     let control_binding = root.path().join("control.json");
