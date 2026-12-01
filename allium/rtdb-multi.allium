@@ -63,6 +63,10 @@ contract HostedMulti {
         -- The node checks the selected stream, storage namespace and a live serving grant.
         -- Serving grant renewal compares the incarnation, activation revision, serving cell and serving epoch of its original binding.
 
+    @invariant GrantExpiryRecordRollout
+        -- Activation writers enable new durable grant expiry fields after every activation reader supports them.
+        -- An activation writer in compatibility mode retains recorded deadlines and omits new ones.
+
     @invariant CancellableWriterHeadVerification
         -- Verification of an unchanged journal head keeps the writer's applied prefix while waiting for the journal.
         -- A cancelled verification preserves the writer's eligibility under its existing lease.

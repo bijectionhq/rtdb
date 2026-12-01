@@ -425,6 +425,42 @@ Both verify historical inclusions on either side of the prepared cut using the t
 The restart case kills the destination reaper after the source seal and before final staging, then restarts the successor node after publication with the source journal unavailable.
 The source release case adds a late attachment and trims the source journal, exercising recovery from the newer retained checkpoint.
 
+Run the reader-first upgrade case with a Multi binary whose activation schema predates the grant expiry field.
+
+```sh
+python3 rust/bench/local_planned_moves.py --target-dir rust/target/release \
+  --object-store-scratch /path/to/local/scratch --output /tmp/rtdb-activation-upgrade \
+  --case activation-reader-upgrade --legacy-rtdb /path/to/pre-expiry/rtdb
+```
+
+The upgraded writer defaults to the old record shape while the legacy reader is present.
+The drill reads the same frozen operation with the legacy and upgraded readers, enables expiry writes, and verifies readback on the upgraded reader.
+A legacy probe against the new record demonstrates the upgrade boundary.
+
+Run the scaling profile with at least two prepared history sizes.
+
+```sh
+python3 rust/bench/local_planned_moves.py --target-dir rust/target/release \
+  --object-store-scratch /path/to/local/scratch --output /tmp/rtdb-cutover-scaling \
+  --history-writes 32 --history-writes 512
+```
+
+Each run schedules eight writes at ten per second after pre-staging and records the actual send offsets.
+The profile measures freeze to first successor acknowledgement, source tail records and ciphertext bytes, destination replay metadata and checkpoint bytes read after freeze, and the compact restore root and tail package sizes.
+Checkpoint image reads mean part of the cutover work still scales with prepared history.
+Use that field alongside the replay count when evaluating scaling.
+
+The local `unknown-tail-fence` case stops source quorum after writing past a deliberately stale survivor.
+It checks retained rows, status by original idempotency key and read floors, then restores the old keepers.
+The drill verifies that both returning voters can read their certified cuts through the old acknowledgements.
+It checks that the former gateway refuses a fresh write while the successor accepts one.
+
+```sh
+python3 rust/bench/local_gateway_recovery.py --target-dir rust/target --release --no-build \
+  --object-store-scratch /path/to/local/scratch --output /tmp/rtdb-unknown-tail \
+  --case unknown-tail-fence --rounds 1
+```
+
 The `unattended-load` and `unattended-load-broker-restart` cases keep Flight readers and keyed writers running from before pre-stage until after the destination is serving.
 They checkpoint the live source after pre-stage and confirm more source writes before freeze.
 The live checkpoint drops the seed attachment, and the final installation must exclude its staged provider version from custody.

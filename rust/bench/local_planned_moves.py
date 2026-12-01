@@ -19,7 +19,7 @@ from gateway_recovery_drill import (
     Commands, Gateway, assess_recovery, node_arguments, published_result, recovery_phases, retryable_gateway_error,
 )
 from local_gateway_recovery import (
-    REGION, LocalCase, directory, endpoint, interrupt_reaper_directory, listener, read_keeper_reply, reaper_event,
+    REGION, LocalCase, directory, endpoint, exchange, interrupt_reaper_directory, listener, read_keeper_reply, reaper_event,
     reaper_event_time,
     start_minio, stop, wait_until, write_document,
 )
@@ -27,6 +27,7 @@ from planned_move_load import WINDOW, planned_load
 
 
 RETIREMENT_CASE = "unattended-load-predecessor-retirement"
+UPGRADE_CASE = "activation-reader-upgrade"
 LOAD_CASES = ("unattended-load", "unattended-load-broker-restart", RETIREMENT_CASE)
 PREPARED_REPLAY_CASES = {"unattended-prepared-replay": 1, "unattended-prepared-replay-restart": 65}
 UNATTENDED_CASES = (
@@ -37,6 +38,9 @@ INDEPENDENT_CASES = (
     "independent-custody", "independent-custody-source-expiry", "independent-custody-broker-restart", *UNATTENDED_CASES,
 )
 CASES = (*INDEPENDENT_CASES, "source-release", "grant-expiry")
+WRITE_GRANT_EXPIRY = "RTDB_ACTIVATION_WRITE_GRANT_EXPIRY"
+SCALE_TAIL_WRITES = 8
+SCALE_TAIL_WRITES_PER_SECOND = 10
 GRANT_WINDOW_MS = 5000
 JSON_LOGS = {
     "XTDB_LOG_FORMAT": "json", "XTDB_LOGGING_LEVEL": "info", "XTDB_LOGGING_LEVEL_RECOVERY": "info",
@@ -147,6 +151,50 @@ def restart_broker(fixture):
         raise RuntimeError("The original activation broker did not crash at the requested boundary")
     fixture.broker.unlink(missing_ok=True)
     fixture.start_broker("broker-after-crash")
+
+
+def activation_reader_upgrade(fixture, legacy):
+    prepare_cells(fixture, shared=False)
+    operation = str(uuid.uuid4())
+    exact = ("--operation-id", operation, "--expected-incarnation", fixture.incarnation, "--expected-revision", "1")
+    reader_socket = fixture.root / "reader.sock"
+    commands = Commands({"rtdb": str(fixture.rtdb)}, fixture.output, 20, fixture.environment)
+
+    def control(label, command, *args, socket=fixture.broker, **kwargs):
+        return commands.operator(label, "multi-activation", command, fixture.name,
+                                 "--authority-socket", socket, *exact, *args, **kwargs)
+
+    def reader(binary, label, socket=reader_socket):
+        process = fixture.process(label, binary, "multi-activation", "serve", "--authority-socket", socket,
+                                  "--broker-config", fixture.broker_config)
+        wait_until(lambda: exchange(socket), f"{label} activation socket")
+        return process
+
+    old = reader(legacy, "legacy-reader")
+    control("begin", "begin-recovery", "--loss-policy", "accept-unknown-tail",
+            "--cell-id", fixture.cells["destination"]["id"])
+    frozen = control("freeze-disabled", "freeze-recovery")
+    if not frozen["grants_closed"] or control("legacy-read", "recovery-status", socket=reader_socket) != frozen:
+        raise RuntimeError("The legacy reader must see the exact closed recovery while expiry writes are disabled")
+    stop(old)
+    reader_socket.unlink(missing_ok=True)
+    reader(fixture.rtdb, "upgraded-reader")
+    if control("upgraded-read", "recovery-status", socket=reader_socket) != frozen:
+        raise RuntimeError("The upgraded reader must see the same recovery before expiry writes are enabled")
+
+    stop(fixture.broker_process)
+    fixture.broker.unlink(missing_ok=True)
+    fixture.environment[WRITE_GRANT_EXPIRY] = "1"
+    fixture.start_broker("expiry-writer")
+    control("freeze-enabled", "freeze-recovery")
+    if control("read-after-enable", "recovery-status", socket=reader_socket) != frozen:
+        raise RuntimeError("The upgraded reader must preserve the recovery identity after an expiry record is written")
+
+    legacy_socket = fixture.root / "legacy-probe.sock"
+    reader(legacy, "legacy-probe", legacy_socket)
+    control("legacy-after-enable", "recovery-status", socket=legacy_socket, expected_error="rtdb/activation-state")
+    return {"operation_id": operation, "legacy_read_before_enable": True,
+            "upgraded_read_before_and_after_enable": True, "legacy_rejected_new_record": True}
 
 
 def unattended_cutover(fixture, operation, source_node, control, case, write_successor):
@@ -267,12 +315,17 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
             raise RuntimeError("The source worker did not certify the drained census")
         report["notification_to_enrollment_fence_seconds"] = reaper_event_time(fenced) - reaper_event_time(queued)
     with destination_log.open() as log:
-        replayed = [json.loads(line)["context"] for line in log if line.startswith("{")
-                    and '"Replayed prepared recovery tail"' in line]
+        events = [json.loads(line) for line in log if line.startswith("{")]
+    replayed = [event["context"] for event in events if event.get("message") == "Replayed prepared recovery tail"]
     if replayed:
         [replay] = replayed
         report["prepared_replay"] = {name: int(replay[name]) for name in ("base_lsn", "sealed_lsn", "replayed_records")}
         report["seal_certificate_bytes"] = int(replay["certificate_bytes"])
+        report["prepared_replay_bytes"] = {name: int(replay[name]) for name in ("source_tail_bytes", "tail_package_bytes")}
+        report["prepared_replay_bytes"]["destination_replay_metadata_read_bytes"] = sum(
+            int(event["context"]["bytes"]) for event in events
+            if event.get("message") == "Read prepared replay metadata" and event["context"].get("operation_id") == operation
+        )
         report["prepared_replay_image_bytes"] = int(replay["replay_base_bytes"])
         report["sealed_tail_package_bytes"] = int(replay["tail_package_bytes"])
     if case == RETIREMENT_CASE:
@@ -424,12 +477,12 @@ def verify_held_history(fixture, commands, candidate, prefix, base, sealed, repo
     report["lineage_verified_without_source_quorum"] = True
 
 
-def independent_move(fixture, helper, case):
+def independent_move(fixture, helper, case, history_writes=None):
     broker_restart = case == "independent-custody-broker-restart"
     expiry = case.endswith("-expiry") or broker_restart
     unattended = case in UNATTENDED_CASES
     loaded = case in LOAD_CASES
-    base_writes = PREPARED_REPLAY_CASES.get(case)
+    base_writes = history_writes or PREPARED_REPLAY_CASES.get(case)
     if base_writes:
         fixture.environment = {**fixture.environment, **JSON_LOGS}
     source_node, _, _, destination_node = prepare_cells(fixture, shared=False)
@@ -446,7 +499,11 @@ def independent_move(fixture, helper, case):
 
     source_gateway, target_gateway = flight_pair(fixture)
     first = seed_attachment(fixture, helper, "early-attachment")
-    writes = [put(source_gateway, sequence) for sequence in range(1, (base_writes or 1) + 1)]
+    connection = open_gateway(source_gateway)
+    try:
+        writes = [source_gateway.put(connection, 0, sequence) for sequence in range(1, (base_writes or 1) + 1)]
+    finally:
+        connection[0].close()
     plan = {"rtdb": str(fixture.rtdb)}
     for name, cell in fixture.cells.items():
         plan[name] = {
@@ -544,7 +601,7 @@ def independent_move(fixture, helper, case):
         parked_source = source_slot(fixture)
         if parked_source["holder"] is not None or parked_source["serving_residences"] != []:
             raise RuntimeError(f"The initial source node did not release its residence: {parked_source}")
-    else:
+    elif history_writes is None:
         writes.append(put(source_gateway, len(writes) + 1))
         if not base_writes:
             stop(source_node)
@@ -568,8 +625,23 @@ def independent_move(fixture, helper, case):
             or directory(destination["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
         raise RuntimeError("The exact holderless standby was not charged once")
 
+    scale_workload = {}
     if loaded:
         source_probe = workload.probe("source")
+    elif history_writes is not None:
+        connection = open_gateway(source_gateway)
+        try:
+            started = time.monotonic()
+            sent_at = []
+            for index in range(SCALE_TAIL_WRITES):
+                scheduled = started + index / SCALE_TAIL_WRITES_PER_SECOND
+                time.sleep(max(0, scheduled - time.monotonic()))
+                sent_at.append(time.monotonic() - started)
+                writes.append(source_gateway.put(connection, 0, len(writes) + 1))
+        finally:
+            connection[0].close()
+        scale_workload = {"history_writes": history_writes, "post_stage_writes": SCALE_TAIL_WRITES,
+                          "target_writes_per_second": SCALE_TAIL_WRITES_PER_SECOND, "write_offsets_seconds": sent_at}
     else:
         writes.append(put(source_gateway, len(writes) + 1))
 
@@ -765,7 +837,7 @@ def independent_move(fixture, helper, case):
                 raise RuntimeError("The restarted destination must reopen the published successor")
             report["destination_node_reopened_after_publication"] = True
     return {
-        **result, **recovered, **report, "standby_occupancy": occupancy, "staged_file_versions": sorted(staged_versions),
+        **result, **recovered, **report, **scale_workload, "standby_occupancy": occupancy, "staged_file_versions": sorted(staged_versions),
         "final_file_versions": sorted(held_files), "freeze_to_successor_write_seconds": cutover_seconds,
         "writes_during_prestage": concurrent, "seal_phases": timings,
         "grant_drain": "expiry" if expiry else "source_release",
@@ -842,13 +914,29 @@ def main():
     parser.add_argument("--target-dir", type=Path, required=True, help="Directory holding the compiled binaries")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--object-store-scratch", type=Path, required=True)
-    parser.add_argument("--case", choices=CASES, action="append", dest="cases")
+    parser.add_argument("--case", choices=(*CASES, UPGRADE_CASE), action="append", dest="cases")
+    parser.add_argument("--legacy-rtdb", type=Path, help="Pre-expiry Multi binary for the reader-first upgrade case")
+    parser.add_argument("--history-writes", type=int, action="append", help="Run the cutover scaling profile at this prepared history size")
     args = parser.parse_args()
     cases = args.cases or CASES
+    sizes = args.history_writes
+    if sizes and (args.cases or len(set(sizes)) != len(sizes) or len(sizes) < 2 or min(sizes) < 1):
+        parser.error("Provide at least two distinct positive history sizes without --case")
+    if (args.legacy_rtdb is not None) != (UPGRADE_CASE in cases and not sizes):
+        parser.error("Use --legacy-rtdb with --case activation-reader-upgrade")
+    jobs = [(case, case, None) for case in cases]
+    if sizes:
+        jobs = [("unattended-prepared-replay", f"history-{size}", size) for size in sorted(sizes)]
     target = args.target_dir.resolve()
     binaries = tuple(target / name for name in ("rtdb", "rtdb-multi", "examples/recovery-keeper-fixture"))
     helper = target / "examples/recovery-attachment-fixture"
-    for binary in (*binaries, *((helper,) if any(case in INDEPENDENT_CASES for case in cases) else ())):
+    required = list(binaries)
+    if any(case in INDEPENDENT_CASES for case, _, _ in jobs):
+        required.append(helper)
+    legacy = args.legacy_rtdb.resolve() if args.legacy_rtdb else None
+    if legacy:
+        required.append(legacy)
+    for binary in required:
         if not os.access(binary, os.X_OK):
             parser.error(f"Missing executable {binary}")
     output = args.output.resolve()
@@ -857,20 +945,31 @@ def main():
     with ExitStack() as services:
         objects = Path(services.enter_context(tempfile.TemporaryDirectory(prefix="planned-moves-", dir=args.object_store_scratch)))
         storage, environment = start_minio(services, objects, output, os.environ)
-        for case in cases:
-            path = output / case
+        for case, label, size in jobs:
+            path = output / label
             path.mkdir(mode=0o700)
             with tempfile.TemporaryDirectory(prefix="rtdb-pm-", dir="/tmp") as work, ExitStack() as processes:
-                fixture = LocalCase(Path(work).resolve(), path, binaries, storage, {**environment, **JSON_LOGS}, processes)
-                result = (independent_move(fixture, helper, case) if case in INDEPENDENT_CASES
-                          else source_drain(fixture, case == "grant-expiry"))
+                case_environment = {**environment, **JSON_LOGS}
+                if case != UPGRADE_CASE:
+                    case_environment[WRITE_GRANT_EXPIRY] = "1"
+                fixture = LocalCase(Path(work).resolve(), path, binaries, storage, case_environment, processes)
+                if case == UPGRADE_CASE:
+                    result = activation_reader_upgrade(fixture, legacy)
+                elif case in INDEPENDENT_CASES:
+                    result = independent_move(fixture, helper, case, size)
+                else:
+                    result = source_drain(fixture, case == "grant-expiry")
                 write_document(path / "result.json", result)
-                report[case] = result
+                report[label] = result
     if PREPARED_REPLAY_CASES.keys() <= report.keys():
         small, large = (report[case] for case in PREPARED_REPLAY_CASES)
         if (large["prepared_prefix_bytes"] <= small["prepared_prefix_bytes"]
                 or abs(large["lineage_receipt_bytes"] - small["lineage_receipt_bytes"]) > 256):
             raise RuntimeError("The lineage proof must grow with the suffix and frontier while the prepared prefix grows")
+    if sizes:
+        report = {"runs": report, "rereads_prepared_base_after_freeze": any(
+            result["cutover_checkpoint_read_bytes"] > 0 for result in report.values()
+        )}
     write_document(output / "comparison.json", report)
     print(json.dumps(report, indent=2))
 

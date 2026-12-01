@@ -72,6 +72,7 @@ pub struct ActivationAuthority {
     serving_cell: Option<Uuid>,
     access: Access,
     clock: Arc<ElapsedClock>,
+    record_grant_expiry: bool,
     recovery_grant_windows: recovery::GrantWindows,
 }
 
@@ -485,6 +486,13 @@ impl ActivationAuthority {
         }
         let clock: Arc<ElapsedClock> = Arc::new(clock::continuous_now);
         clock().ok_or_else(clock::unavailable)?;
+        let record_grant_expiry = match std::env::var("RTDB_ACTIVATION_WRITE_GRANT_EXPIRY").as_deref() {
+            Ok("1") => true,
+            Ok("0") | Err(std::env::VarError::NotPresent) => false,
+            _ => return Err(Anomaly::incorrect(
+                "rtdb/activation-configuration", "RTDB_ACTIVATION_WRITE_GRANT_EXPIRY requires 0 or 1",
+            )),
+        };
         Ok(Arc::new(Self {
             shards,
             identity,
@@ -492,6 +500,7 @@ impl ActivationAuthority {
             serving_cell: None,
             access,
             clock,
+            record_grant_expiry,
             recovery_grant_windows: recovery::GrantWindows::default(),
         }))
     }

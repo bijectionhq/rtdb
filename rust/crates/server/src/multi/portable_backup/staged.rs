@@ -359,7 +359,7 @@ impl Stage {
             let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
             let source = SalvageSource { journal: &journal, stream: application.stream, database: incarnation, activation_scope: Some(scope), kms: keys.clone(), store: store.as_ref() };
             if let Some(sealed) = candidate.sealed_source
-                && let Some(base) = read_replay_base(prepared.store, uploads.replay_base_key()).await?
+                && let Some(base) = read_cutover_replay_metadata(prepared.store, uploads.replay_base_key(), self.operation.operation_id).await?
             {
                 let (prefix, image) = prestage::open_prepared_base(&base, prepared, candidate.replay_binding()?).await?;
                 if prefix.floor == boundary.floor
@@ -437,6 +437,14 @@ async fn read_staged_source(store: &dyn ObjectStore, key: &rtdb_storage::ObjectK
     }
 }
 
+async fn read_cutover_replay_metadata(store: &dyn ObjectStore, key: &ObjectKey, operation_id: Uuid) -> Result<Option<Bytes>> {
+    let base = read_replay_base(store, key).await?;
+    if let Some(base) = &base {
+        tracing::info!(target: "rtdb::recovery", %operation_id, bytes = base.len(), "Read prepared replay metadata");
+    }
+    Ok(base)
+}
+
 async fn read_replay_base(store: &dyn ObjectStore, key: &ObjectKey) -> Result<Option<Bytes>> {
     match store.head_fresh(key).await {
         Ok(meta) if meta.size == 0 => Ok(None),
@@ -492,7 +500,7 @@ impl SourceVerification<'_> {
         let selected = if let Some(prefix) = order.prefix.clone() {
             if order.source != InstallationSource::Backup { return Err(stage_source()); }
             let binding = self.candidate.replay_binding()?;
-            let base = read_replay_base(self.prepared.store, self.uploads.replay_base_key()).await?
+            let base = read_cutover_replay_metadata(self.prepared.store, self.uploads.replay_base_key(), self.candidate.intent.operation_id).await?
                 .ok_or_else(stage_source)?;
             let (saved_prefix, image) = prestage::open_prepared_base(&base, self.prepared, binding).await?;
             if saved_prefix != prefix { return Err(stage_source()); }

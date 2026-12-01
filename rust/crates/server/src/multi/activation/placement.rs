@@ -428,7 +428,7 @@ impl ActivationAuthority {
         let local_closure = (self.clock)();
         if matches!(state.placement, Some(Placement::Draining { park, seal_epoch: None, grant_expiry: None, .. }) if park == order)
             && !state.source_grants_released(order)
-            && let Some(expiry) = self.sample_activation_clock(name).await.as_ref().and_then(clock::GrantExpiry::after_closure)
+            && let Some(expiry) = self.grant_expiry_after_closure(name).await
         {
             state = self.change(name, |current| {
                 let current = current.ok_or_else(unavailable)?;

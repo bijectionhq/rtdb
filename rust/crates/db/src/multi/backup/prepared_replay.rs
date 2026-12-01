@@ -216,9 +216,11 @@ impl PreparedBackupFiles<'_> {
             Err(error) => return Err(error),
         };
         let mut payload = Sha256::digest(image).to_vec();
+        let mut source_tail_bytes = 0;
         for (_, bytes) in &records {
             if payload.len() + 4 + bytes.len() > PortableBackup::MAX_BYTES { return Ok(None); }
             write_frame(&mut payload, bytes)?;
+            source_tail_bytes += bytes.len();
         }
         let mut body = files::archive_prefix(&payload, prefix.files.len())?;
         for key in &prefix.files {
@@ -244,7 +246,8 @@ impl PreparedBackupFiles<'_> {
         let backup = replay.assemble(&package.0, &suffix, state, files, generation, restore).await?;
         tracing::info!(target: "rtdb::recovery", stream = ?source.stream, base_lsn = prefix.cut.through.0,
             sealed_lsn = sealed.through.0, replayed_records = records.len(), certificate_bytes = suffix.certificate_bytes(),
-            replay_base_bytes = prefix.image.bytes, tail_package_bytes = package.0.len(), "Replayed prepared recovery tail");
+            replay_base_bytes = prefix.image.bytes, source_tail_bytes, tail_package_bytes = package.0.len(),
+            "Replayed prepared recovery tail");
         Ok(Some((package, PreparedRecoveryBackup { suffix, backup })))
     }
 

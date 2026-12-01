@@ -736,6 +736,10 @@ It verifies the control record and application inclusion against independent jou
 All serving grants use one elapsed-clock contract.
 An operator observes committed closure and can record an expiry deadline for that exact park or recovery operation using the activation quorum's verified clock bounds.
 The deadline uses the latest upper bound sampled after closure plus the full grant window.
+New activation processes can read existing deadlines and default to withholding new deadline fields.
+Upgrade every process that reads or writes the activation journal before setting `RTDB_ACTIVATION_WRITE_GRANT_EXPIRY=1` on activation writers.
+Keep the setting unset or set it to `0` during the reader-first rollout.
+Disabling the setting after rollout leaves any existing deadlines in the journal and still requires readers that understand them.
 A fresh quorum sample whose lower bounds all reach that deadline proves expiry after coordinator restart.
 When quorum clock evidence is unavailable, the operator waits the full conservative window from a local observation of closure.
 Staging, sealing and publication reuse the committed evidence after a restart.

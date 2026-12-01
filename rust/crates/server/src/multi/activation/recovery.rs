@@ -637,7 +637,7 @@ impl ActivationAuthority {
     async fn record_recovery_grant_expiry(&self, name: &str, operation: Operation, state: State) -> Result<State> {
         let Some(pending) = state.recovery.filter(|pending| pending.intent.operation == operation
             && state.grants_closed && !pending.grants_drained && pending.grant_expiry.is_none()) else { return Ok(state); };
-        let Some(expiry) = self.sample_activation_clock(name).await.as_ref().and_then(clock::GrantExpiry::after_closure)
+        let Some(expiry) = self.grant_expiry_after_closure(name).await
         else { return Ok(state); };
         self.change(name, |current| {
             let current = current.ok_or_else(unavailable)?;
@@ -1403,11 +1403,16 @@ mod tests {
         const NAME: &str = "expiry";
         let control = Control::timed().await;
         let identity = Uuid::new_v4();
-        let authority = control.authority(identity).await;
+        let mut authority = control.authority(identity).await;
+        Arc::get_mut(&mut authority).unwrap().record_grant_expiry = false;
         let predecessor = authority.bootstrap(NAME, Uuid::new_v4()).await.unwrap();
         let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
         let intent = Intent { operation, destination_cell: None, loss_policy: LossPolicy::AcceptUnknownTail };
         authority.begin_recovery(NAME, intent, None).await.unwrap();
+        authority.freeze_recovery(NAME, operation).await.unwrap();
+        let (_, frozen) = authority.read(NAME).await.unwrap();
+        assert!(frozen.unwrap().pending(operation).unwrap().grant_expiry.is_none());
+        Arc::get_mut(&mut authority).unwrap().record_grant_expiry = true;
         authority.freeze_recovery(NAME, operation).await.unwrap();
         drop(authority);
 

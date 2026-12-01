@@ -93,10 +93,15 @@ pub(super) fn unavailable() -> Anomaly {
 }
 
 impl ActivationAuthority {
-    pub(super) async fn sample_activation_clock(&self, name: &str) -> Option<rtdb_stream_journal::QuorumClock> {
+    async fn sample_activation_clock(&self, name: &str) -> Option<QuorumClock> {
         let stream = self.control_stream(name).ok()?;
         let journal = &self.shard(name).await.ok()?.journal;
         tokio::time::timeout(QUORUM_CLOCK_TIMEOUT, journal.sample_clock(stream)).await.ok()?.ok()
+    }
+
+    pub(super) async fn grant_expiry_after_closure(&self, name: &str) -> Option<GrantExpiry> {
+        if !self.record_grant_expiry { return None; }
+        GrantExpiry::after_closure(&self.sample_activation_clock(name).await?)
     }
 
     pub(super) async fn wait_for_grant_expiry(

@@ -28,7 +28,8 @@ import uuid
 from pyarrow import flight
 
 from gateway_recovery_drill import (
-    CASES, Gateway, POST_PUBLICATION, REAPER_CASES, REGIONAL_CASES, RETRYABLE, UNINTERRUPTED_REAPER, recovery_phases,
+    CASES, Gateway, POST_PUBLICATION, REAPER_CASES, REGIONAL_CASES, RETRYABLE, UNINTERRUPTED_REAPER,
+    UNKNOWN_TAIL_FENCE, recovery_phases,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -386,6 +387,12 @@ class LocalCase:
     def command(self, name, *command, timeout=120, environment=None):
         return run_command(command, self.environment if environment is None else environment,
                            self.output / f"{name}.log", timeout=timeout)
+
+    def keeper_command(self, command):
+        self.keepers.stdin.write(command.encode() + b"\n")
+        self.keepers.stdin.flush()
+        if read_keeper_reply(self.keepers) != b"ok\n":
+            raise RuntimeError(f"The keeper fixture did not confirm {command}")
 
     def process(self, name, *command, environment=None, **streams):
         return run_process(self.stack, command, environment or self.environment,
@@ -868,11 +875,10 @@ server:
         elif name == "lose_quorum":
             if sorted(request["lost_keepers"]) != sorted(self.lost):
                 raise ValueError("The loss request named a different keeper set")
-            self.keepers.stdin.write(b"lose-quorum\n")
-            self.keepers.stdin.flush()
-            if read_keeper_reply(self.keepers) != b"ok\n":
-                raise RuntimeError("The disposable keeper loss was not confirmed")
+            self.keeper_command("stop-quorum" if self.case == UNKNOWN_TAIL_FENCE else "lose-quorum")
             return {"incarnation": self.incarnation, "lost_keepers": self.lost}
+        elif name == "restore_source_quorum" and self.case == UNKNOWN_TAIL_FENCE:
+            return self.restore_source_quorum(request["destination_incarnation"])
         elif name == "route_successor":
             if self.case in REAPER_CASES and REAPER_CASES[self.case] not in UNINTERRUPTED_REAPER:
                 self.permit_checkpoint_update.set()
@@ -883,12 +889,60 @@ server:
                 destination = next(cell for cell in self.cells.values() if cell["id"] == signed["cell"])
                 self.flight_route.redirect(destination["flight"])
                 return {"signed_binding": signed}
+            if self.case == UNKNOWN_TAIL_FENCE:
+                self.start_gateway("destination", self.bindings["destination"])
+                self.flight_route.redirect(self.cells["destination"]["flight"])
             else:
                 stop(self.gateway)
                 self.gateway = self.start_gateway("destination", self.bindings["destination"])
         else:
             raise ValueError(f"Unknown recovery hook {name}")
         return {}
+
+    def restore_source_quorum(self, successor):
+        self.link.set_paused(False)
+        self.keeper_command("restore-quorum")
+        source = self.cells["source"]
+        probe_index = 0
+
+        def restored_head():
+            nonlocal probe_index
+            probe_index += 1
+            if self.gateway.poll() is not None:
+                raise RuntimeError("The original gateway exited before the restored quorum could be tested")
+            label = f"restored-source-head-{probe_index}"
+            report = json.loads(self.command(
+                label, self.rtdb, "multi-backup", "recovery-lag", "--journal", self.bindings["source"],
+                "--incarnation", self.incarnation, "--cell-id", source["id"], "--authority-id", self.authority,
+                "--authority-journal", self.activation_profile, "--database", self.name,
+            ))
+            write_document(self.output / (label + ".json"), report)
+            returned = [report["keepers"].get(keeper, {}) for keeper in self.lost]
+            if all(keeper.get("is_voter") and keeper.get("readable_lsn") is not None for keeper in returned):
+                return min(keeper["readable_lsn"] for keeper in returned)
+            return None
+
+        restored_through = wait_until(restored_head, "both returning voters' readable certified cuts")
+        active = json.loads(self.command("post-heal-activation", self.rtdb, "multi-activation", "status", self.name,
+                                         "--authority-socket", self.broker))
+        if active["incarnation"] != successor or active["revision"] != 2 or active["grants_closed"]:
+            raise RuntimeError(f"Restoring source quorum changed the active binding: {active}")
+        gateway = Gateway(self.gateway_plan(source["flight"]), 5, uuid.uuid4())
+        try:
+            connection = gateway.connect()
+            try:
+                gateway.put(connection, 0, 1)
+            finally:
+                connection[0].close()
+        except Exception as error:
+            if not any(reason in str(error) for reason in (
+                "The Flight SQL placement changed", "The Flight SQL deployment has no available writer",
+                f"Unknown database: {self.name}", "rtdb/no-writer",
+            )):
+                raise
+        else:
+            raise RuntimeError("The previous source served a write after its quorum returned")
+        return {"restored_quorum_readable_lsn": restored_through, "source_write_refused": True}
 
     def plan(self, case):
         hook_path = self.root / "hooks.sock"
@@ -918,6 +972,8 @@ server:
                 plan["hooks"][name] = [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), name]
         if case in REGIONAL_CASES:
             plan["hooks"]["prepare_standby"] = [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), "prepare_standby"]
+        if case == UNKNOWN_TAIL_FENCE:
+            plan["hooks"]["restore_source_quorum"] = [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), "restore_source_quorum"]
         return plan
 
     def run(self, case, clients, writes, stall_checkpoint=False):
@@ -936,8 +992,14 @@ server:
             self.flight = self.flight_route.endpoint
             self.admit_source()
         else:
+            if case == UNKNOWN_TAIL_FENCE:
+                for cell in self.cells.values():
+                    cell.update(pgwire=endpoint(), flight=endpoint())
             self.gateway = self.start_gateway("source", self.writer_binding)
             self.install(destination)
+            if case == UNKNOWN_TAIL_FENCE:
+                self.flight_route = LoopbackLink(self.stack, self.cells["source"]["flight"])
+                self.flight = self.flight_route.endpoint
         plan = self.plan(case)
 
         def warmup():
@@ -1044,6 +1106,7 @@ def main():
     parser.add_argument("--writes-before-loss", type=int, default=32)
     parser.add_argument("--target-dir", type=Path, default=Path(os.environ.get("CARGO_TARGET_DIR", HERE.parent / "target")))
     parser.add_argument("--no-build", action="store_true")
+    parser.add_argument("--release", action="store_true", help="Use release binaries for the loopback drill")
     parser.add_argument("--stall-checkpoint", action="store_true", help="Withhold checkpoint probe replies during recovery")
     parser.add_argument("--object-store-scratch", type=Path, help="Parent directory for disposable MinIO storage")
     parser.add_argument("--profile", action="store_true", help="Profile signed checkpoint recovery in a release build")
@@ -1075,11 +1138,14 @@ def main():
         return
     if not args.no_build:
         build = ["cargo", "build", "--locked", "--manifest-path", HERE.parent / "Cargo.toml", "--target-dir", target]
+        if args.release:
+            build.append("--release")
         run_command([*build, "-p", "rtdb-server", "-p", "rtdb-multi", "--features", "rtdb-server/backup-object-holds",
                      "--bin", "rtdb", "--bin", "rtdb-multi"], os.environ, args.output / "build-rtdb.log", timeout=1800)
         run_command([*build, "-p", "rtdb-journal-logkeeper", "--features", "testing",
                      "--example", "recovery-keeper-fixture"], os.environ, args.output / "build-fixture.log", timeout=1800)
-    binaries = tuple(target / "debug" / binary for binary in ("rtdb", "rtdb-multi", "examples/recovery-keeper-fixture"))
+    profile = "release" if args.release else "debug"
+    binaries = tuple(target / profile / binary for binary in ("rtdb", "rtdb-multi", "examples/recovery-keeper-fixture"))
     for binary in binaries:
         if not os.access(binary, os.X_OK):
             parser.error(f"Missing executable {binary}")

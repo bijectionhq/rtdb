@@ -285,6 +285,7 @@ fn invalid_plan() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::multi::portable_backup::lineage::LineageObject;
     use rtdb_crypt::Generation;
     use rtdb_storage::MemoryStore;
 

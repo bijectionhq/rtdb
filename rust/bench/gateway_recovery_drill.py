@@ -17,7 +17,7 @@ import uuid
 
 from pyarrow import ArrowInvalid, flight
 
-from v1_transact_commits import action, key_for, length_delimited, receipt, string, transact_request
+from v1_transact_commits import action, key_for, length_delimited, receipt, string, transact_request, tx_status_request
 
 
 RETRYABLE = (
@@ -37,8 +37,9 @@ REAPER_CASES = {
 }
 POST_PUBLICATION = {"publication", "checkpoint-assessment"}
 UNINTERRUPTED_REAPER = {"no-crash", "directory-retry", "warm-reaper"}
-CASES = ("connected", "lagging", "reconnected", "below-floor", *RESTARTS, *REAPER_CASES)
-PARTITIONED_CASES = ("lagging", "reconnected", "below-floor")
+UNKNOWN_TAIL_FENCE = "unknown-tail-fence"
+CASES = ("connected", "lagging", "reconnected", "below-floor", UNKNOWN_TAIL_FENCE, *RESTARTS, *REAPER_CASES)
+PARTITIONED_CASES = ("lagging", "reconnected", "below-floor", UNKNOWN_TAIL_FENCE)
 LOSS_POLICY = "accept-unknown-tail"
 RECOVERY_COMMANDS = ("begin", "freeze", "stage", "acquire", "attest", "record", "publish", "route_successor")
 
@@ -154,7 +155,7 @@ class Gateway:
         acknowledged = self.transact(connection, worker, sequence)
         if acknowledged["replayed"]:
             raise RuntimeError("Expected a new successful transaction receipt")
-        return {field: acknowledged[field] for field in ("row", "incarnation", "position")}
+        return {field: acknowledged[field] for field in ("row", "incarnation", "position", "key", "system_time")}
 
     def transact(self, connection, worker, sequence):
         client, options = connection
@@ -176,6 +177,10 @@ class Gateway:
         query = length_delimited(1, source) + string(2, sql)
         ticket = string(1, "type.googleapis.com/rtdb.v1.QueryRequest") + length_delimited(2, query)
         return client.do_get(flight.Ticket(ticket), options).read_all().to_pylist()
+
+    def tx_status(self, connection, key):
+        client, options = connection
+        return receipt(action(client, options, "rtdb.v1.TxStatus", tx_status_request(bytes.fromhex(key))))
 
     def read_rows(self, after):
         client, options = self.connect()
@@ -708,6 +713,47 @@ class Drill:
                     raise
                 time.sleep(min(remaining, self.args.poll_interval))
 
+    def verify_unknown_tail(self, cut, successor):
+        prior = [ack for ack in self.acknowledgements if ack["incarnation"] == self.source]
+        kept = max((ack for ack in prior if ack["position"] <= cut), key=lambda ack: ack["position"])
+        lost = min((ack for ack in prior if ack["position"] > cut), key=lambda ack: ack["position"])
+        if self.read_successor(kept).get(kept["row"]) != kept["row"] ^ 0x5A5A:
+            raise RuntimeError("The successor rejected a retained receipt as its minimum read basis")
+        connection = self.gateway.connect()
+        try:
+            returned = self.gateway.tx_status(connection, kept["key"])
+            if (not returned["replayed"] or returned["key"].hex() != kept["key"] or returned["outcome"] != "then"
+                    or returned["system_time"] != kept["system_time"]
+                    or decode_basis(returned["basis"]) != (successor, kept["position"])):
+                raise RuntimeError("The retained receipt must preserve its key, outcome, time and position in the successor")
+            for check, expected in (
+                (lambda: self.gateway.tx_status(connection, lost["key"]), "No transaction outcome is recorded"),
+                (lambda: self.gateway.query(connection, f"SELECT _id FROM public.{self.gateway.table}", after=lost),
+                 "beyond the prefix retained by recovery"),
+            ):
+                try:
+                    check()
+                except Exception as error:
+                    if expected not in str(error):
+                        raise
+                else:
+                    raise RuntimeError(f"The successor did not refuse a lost-tail request: {expected}")
+        finally:
+            connection[0].close()
+        restored = self.hook("restore_source_quorum", returns_json=True)
+        if restored["restored_quorum_readable_lsn"] < max(ack["position"] for ack in prior) or not restored["source_write_refused"]:
+            raise RuntimeError(f"The old gateway was not tested against a restored original journal: {restored}")
+        connection = self.gateway.connect()
+        try:
+            continued = self.gateway.put(connection, self.args.clients * 2 + 1, 1)
+            if continued["incarnation"] != successor:
+                raise RuntimeError("The successor must continue serving after the previous quorum returns")
+        finally:
+            connection[0].close()
+        return {"retained_read_floor": kept["position"], "unknown_read_floor": lost["position"],
+                "retained_receipt_key": kept["key"], "unknown_receipt_key": lost["key"],
+                "successor_position_after_source_quorum_restored": continued["position"], **restored}
+
     def run(self):
         first = self.gateway.connect()
         try:
@@ -730,6 +776,7 @@ class Drill:
 
         first_successor = None
         healed_after = None
+        fault_cut = None
         require_complete_readback = REAPER_CASES.get(self.args.case) in POST_PUBLICATION | UNINTERRUPTED_REAPER
         with ThreadPoolExecutor(max_workers=self.args.clients + (self.args.case in REAPER_CASES)) as pool:
             workers = []
@@ -762,6 +809,14 @@ class Drill:
                 loss = self.hook("lose_quorum", returns_json=True)
                 if loss.get("incarnation") != self.source or sorted(loss.get("lost_keepers", [])) != lost:
                     raise RuntimeError("Fault confirmation does not name the planned source and two keeper identities")
+                if self.args.case == UNKNOWN_TAIL_FENCE:
+                    fault_probe = self.probe()["probe"]
+                    readable = [keeper["readable_lsn"] for keeper in fault_probe["keepers"].values()
+                                if keeper["readable_lsn"] is not None]
+                    survivor = fault_probe["keepers"][self.survivor]
+                    fault_cut = survivor["readable_lsn"]
+                    if fault_probe["published_head_lsn"] is not None or not fault_cut or readable != [fault_cut]:
+                        raise RuntimeError(f"The source fault must leave exactly one readable certified cut: {fault_probe}")
                 if require_complete_readback:
                     workers = [pool.submit(self.worker, worker + 1 + self.args.clients) for worker in range(self.args.clients)]
                 result = self.recover(floor, pool)
@@ -815,6 +870,10 @@ class Drill:
             )
             rows = self.read_successor(latest_successor)
             result.update(assess_recovery(self.acknowledgements, self.source, result["restored_source_position"], rows))
+            if self.args.case == UNKNOWN_TAIL_FENCE:
+                if result["restored_source_lsn"] != fault_cut:
+                    raise RuntimeError("The successor must restore the greatest readable certified cut")
+                result["unknown_tail_verification"] = self.verify_unknown_tail(result["restored_source_position"], successor)
             if require_complete_readback and result["source_acknowledged_writes_lost"]:
                 raise RuntimeError("The post-publication drill lost an acknowledged source write")
             result.update(
@@ -861,6 +920,8 @@ def main():
         required_hooks.add("partition_survivor")
     if args.case == "reconnected":
         required_hooks.add("reconnect_survivor")
+    if args.case == UNKNOWN_TAIL_FENCE:
+        required_hooks.update(("route_successor", "restore_source_quorum"))
     if args.case in REAPER_CASES:
         required_hooks.update(("resume_recovery", "wait_recovery", "restore_broker", "route_successor"))
     if args.case in REGIONAL_CASES:

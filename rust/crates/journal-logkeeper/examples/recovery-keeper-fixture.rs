@@ -63,6 +63,20 @@ async fn main() -> io::Result<()> {
     output.flush()?;
     for line in io::stdin().lock().lines() {
         match line?.as_str() {
+            "stop-quorum" => {
+                for &keeper in &voters[1..] {
+                    source.stop(keeper).await?;
+                }
+                writeln!(output, "ok")?;
+                output.flush()?;
+            }
+            "restore-quorum" => {
+                for &keeper in &voters[1..] {
+                    source.restart(keeper).await?;
+                }
+                writeln!(output, "ok")?;
+                output.flush()?;
+            }
             "lose-quorum" => {
                 source.lose(&voters[1..]).await?;
                 writeln!(output, "ok")?;
