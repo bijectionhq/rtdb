@@ -198,7 +198,7 @@ impl CellApplication {
         let order = retirement.handoff;
         let io = IoRegion::new();
         let media = async {
-            let store = self.objects(io.clone()).await?;
+            let store = self.objects(Some(name), io.clone()).await?;
             let vault = self.kms.recovery_vault_identity().await?;
             let objects = read_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
             require_installation(record, deployment, org, namespaces(objects, vault))?;
@@ -243,7 +243,7 @@ impl CellApplication {
         let id = Uuid::parse_str(&record.id).map_err(|_| identity())?;
         let io = IoRegion::new();
         let media = async {
-            let store = self.objects(io.clone()).await?;
+            let store = self.objects(Some(&record.name), io.clone()).await?;
             let vault = self.kms.recovery_vault_identity().await?;
             let objects = read_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
             require_installation(record, id, &record.org, namespaces(objects, vault))?;

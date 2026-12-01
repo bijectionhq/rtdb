@@ -247,7 +247,7 @@ impl CellApplication {
         &self, name: &str, order: HostedWakeOrder, stream: StreamId, custody: Option<Uuid>, io: Arc<IoRegion>,
     ) -> Result<MultiDatabase> {
         let scope = ActivationScope::for_cell(self.authority.identity(), name, custody)?;
-        let store = self.objects(io).await?;
+        let store = self.objects(Some(name), io).await?;
         self.database_for_maintenance(order.park.binding.incarnation, stream, scope, store)
     }
 

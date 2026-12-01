@@ -40,7 +40,7 @@ impl CellApplication {
         self.authority.require_recovery_warm(&record.name, &reservation, order, standby.selection, offer.incarnation(), media).await?;
         let io = rtdb_storage::IoRegion::new();
         let warmed = async {
-            let store = self.objects(io.clone()).await?;
+            let store = self.objects(Some(&record.name), io.clone()).await?;
             self.prepared_checkpoints.warm(offer, store.as_ref(), self.kms.as_ref()).await
         }.await;
         io.close_and_wait().await;

@@ -1060,6 +1060,9 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
    `rtdb-multi status --placements-only` reports eligible and draining nodes, indexed holdings, and the holder-count target for each placement pool.
    This mode reads member holdings without scanning the parked deployment inventory.
    The load-aware rebalancer reads a bounded pressure summary per member and requests candidates only from overloaded sources.
+   The shared provider lane admits up to eight in-flight operations per deployment across foreground, replay and maintenance work on a worker.
+   A deployment can queue up to 32 operations per class and can charge up to one class's usable byte capacity to that queue.
+   Serving, standby and disposal regions for the same deployment in a lane share its quota.
    The `capacity-status` command reports minimum shared worker counts from the measured load and the supplied per-worker resource limits.
    It computes a count with enough aggregate capacity for one zone loss under even placement across the planned zones, and compares measured load with the eligible workers that remain after the largest current zone is lost.
    It reports missing measurements and withholds its capacity verdict for an incompletely measured pool.

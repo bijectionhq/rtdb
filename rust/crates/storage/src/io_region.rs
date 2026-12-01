@@ -48,10 +48,16 @@ pub struct IoRegion {
     tasks: TaskTracker,
     parent: Option<Arc<IoRegion>>,
     lifetime: Option<Arc<dyn Send + Sync>>,
-    lane: Option<Arc<IoLane>>,
+    lane: Option<ProviderLane>,
     #[cfg(feature = "remote")]
     publication_journal: Option<Arc<dyn crate::remote::PublicationJournal>>,
 }
+#[derive(Clone)]
+struct ProviderLane {
+    lane: Arc<IoLane>,
+    deployment: Option<Arc<str>>,
+}
+
 #[derive(Clone)]
 pub(crate) struct IoAdmission {
     lifetimes: Vec<Arc<dyn Send + Sync>>,
@@ -153,13 +159,18 @@ impl IoRegion {
     }
 
     pub fn child_in_lane(self: &Arc<Self>, lane: Arc<IoLane>) -> Arc<Self> {
-        Self::region(Some(self.clone()), None, Some(lane))
+        Self::region(Some(self.clone()), None, Some(ProviderLane { lane, deployment: None }))
+    }
+
+    /// Shares a deployment's provider budget with other regions for the same deployment in this lane.
+    pub fn child_in_deployment_lane(self: &Arc<Self>, lane: Arc<IoLane>, deployment: Arc<str>) -> Arc<Self> {
+        Self::region(Some(self.clone()), None, Some(ProviderLane { lane, deployment: Some(deployment) }))
     }
 
     #[cfg(feature = "remote")]
     pub(crate) fn has_provider_admission(&self) -> bool { self.lane.is_some() }
 
-    fn region(parent: Option<Arc<IoRegion>>, lifetime: Option<Arc<dyn Send + Sync>>, lane: Option<Arc<IoLane>>) -> Arc<Self> {
+    fn region(parent: Option<Arc<IoRegion>>, lifetime: Option<Arc<dyn Send + Sync>>, lane: Option<ProviderLane>) -> Arc<Self> {
         Arc::new(Self {
             closed: Mutex::new(false), tasks: TaskTracker::new(), parent, lifetime, lane,
             #[cfg(feature = "remote")]
@@ -198,9 +209,9 @@ impl IoRegion {
 
     pub(crate) async fn admit_scheduled(&self, bytes: u64) -> Result<IoAdmission> {
         let mut operation = self.admit()?;
-        if let Some(lane) = &self.lane {
+        if let Some(provider) = &self.lane {
             let class = IO_CLASS.try_with(|class| *class).unwrap_or(IoClass::Foreground);
-            let queued = lane.admit(class, bytes);
+            let queued = provider.lane.admit(class, bytes, provider.deployment.as_ref());
             let admission = match READ_CANCELLATION.try_with(Clone::clone) {
                 Ok(cancellation) => cancellation.run_until_cancelled(queued).await
                     .ok_or_else(|| Error::Closed("provider read has no subscribers".into()))??,
@@ -380,13 +391,46 @@ mod tests {
         let region = owner.child_in_lane(lane.clone());
         let mut uploads = Vec::new();
         for _ in 0..13 {
-            uploads.push(lane.admit(IoClass::Background, 1).await.unwrap());
+            uploads.push(lane.admit(IoClass::Background, 1, None).await.unwrap());
         }
         let mut background = Box::pin(IoRegion::in_class(IoClass::Background, region.run_async_sized(1, async { Ok(7) })));
         assert!(futures::poll!(&mut background).is_pending());
         assert_eq!(region.run_async(async { Ok(5) }).await.unwrap(), 5);
         drop(uploads);
         assert_eq!(background.await.unwrap(), 7);
+        owner.close_and_wait().await;
+    }
+
+    #[tokio::test]
+    async fn separate_provider_regions_for_one_deployment_share_its_request_limit() {
+        use crate::{LocalStore, ObjectKey, ObjectStore};
+
+        let lane = IoLane::cell();
+        let owner = IoRegion::new();
+        let residence = owner.child_in_deployment_lane(lane.clone(), Arc::from("first"));
+        let standby = owner.child_in_deployment_lane(lane.clone(), Arc::from("first"));
+        let peer = owner.child_in_deployment_lane(lane, Arc::from("second"));
+        let mut active = Vec::new();
+        for region in [&residence, &standby] {
+            for _ in 0..4 {
+                active.push(region.admit_scheduled(1).await.unwrap());
+            }
+        }
+        let child = residence.child();
+        let mut waiting = Box::pin(child.admit_scheduled(1));
+        assert!(futures::poll!(&mut waiting).is_pending());
+        let directory = tempfile::tempdir().unwrap();
+        let store = LocalStore::open_in(directory.path(), peer).unwrap();
+        let key = ObjectKey::new("peer-object").unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let bytes = bytes::Bytes::from_static(b"peer data");
+            store.put(&key, bytes.clone()).await.unwrap();
+            assert_eq!(store.get(&key).await.unwrap(), bytes);
+        }).await.unwrap();
+        assert!(futures::poll!(&mut waiting).is_pending());
+        drop(active.pop());
+        drop(waiting.await.unwrap());
+        drop(active);
         owner.close_and_wait().await;
     }
 

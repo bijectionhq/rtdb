@@ -111,8 +111,11 @@ impl CellApplication {
         self.authority.serving_application(name, self.journal.anchor()).await
     }
 
-    async fn objects(&self, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
-        let io = io.child_in_lane(self.object_io.clone());
+    async fn objects(&self, deployment: Option<&str>, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
+        let io = match deployment {
+            Some(name) => io.child_in_deployment_lane(self.object_io.clone(), Arc::from(name)),
+            None => io.child_in_lane(self.object_io.clone()),
+        };
         self.storage.open(io, self.apple_sync).await
     }
 
@@ -123,8 +126,8 @@ impl CellApplication {
         Ok(self)
     }
 
-    async fn serving_objects(&self, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
-        let store = self.objects(Arc::clone(&io)).await?;
+    async fn serving_objects(&self, name: &str, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
+        let store = self.objects(Some(name), Arc::clone(&io)).await?;
         match &self.cached {
             Some((cache, namespace)) => Ok(cache.scope_in(namespace.clone(), store, io)?),
             None => Ok(store),
@@ -134,7 +137,7 @@ impl CellApplication {
     pub(crate) async fn storage_namespaces(&self) -> Result<StorageNamespaces> {
         let io = IoRegion::new();
         let identity = async {
-            let objects = commission_storage_namespace(self.objects(io.clone()).await?.as_ref()).await?;
+            let objects = commission_storage_namespace(self.objects(None, io.clone()).await?.as_ref()).await?;
             let vault = self.kms.enroll_recovery_vault().await?;
             Ok(namespaces(objects, vault))
         }.await;
@@ -145,7 +148,7 @@ impl CellApplication {
     async fn retirement_namespaces(&self) -> Result<StorageNamespaces> {
         let io = IoRegion::new();
         let identity = async {
-            let objects = read_storage_namespace(self.objects(io.clone()).await?.as_ref()).await?
+            let objects = read_storage_namespace(self.objects(None, io.clone()).await?.as_ref()).await?
                 .ok_or_else(disposal::identity)?;
             let vault = self.kms.recovery_vault_identity().await?;
             Ok(namespaces(objects, vault))
@@ -238,7 +241,7 @@ impl CellApplication {
         let io = IoRegion::new();
         let scope = self.authority.scope(name)?;
         let commissioned = tokio::time::timeout(remaining, async {
-            let database = self.database(name, binding, 0, stream, scope, self.objects(io.clone()).await?)?
+            let database = self.database(name, binding, 0, stream, scope, self.objects(Some(name), io.clone()).await?)?
                 .with_stream_genesis(genesis)?;
             permit.check()?;
             database.create().await?;
@@ -266,7 +269,7 @@ impl CellApplication {
         let io = IoRegion::new();
         let opened = IoRegion::in_class(IoClass::Replay, async {
             let mut database = self.database(
-                name, selected.binding, selected.serving_epoch, stream, scope, self.serving_objects(io.clone()).await?,
+                name, selected.binding, selected.serving_epoch, stream, scope, self.serving_objects(name, io.clone()).await?,
             )?.with_prepared_checkpoints(Some(self.prepared_checkpoints.clone()));
             if let Some(fence) = selected.handoff_fence {
                 database = database.with_handoff_fence(fence, selected.starting.is_some());

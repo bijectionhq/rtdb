@@ -292,6 +292,9 @@ contract HostedMulti {
         -- A class can use shared credits and its own remaining reserve.
         -- In shared capacity eligible queued requests are selected by weighted service of their charged work.
         -- Each class has bounded pending requests and byte credits.
+        -- Regions for the same deployment in a provider lane share one active request limit across operation classes.
+        -- A deployment has its own pending request and byte limits within each class.
+        -- A queued request blocked by a deployment's active limit leaves the class eligible to serve other deployments.
         -- Scan and speculative cache misses use the background class.
         -- An admitted operation retains its credits until its provider task ends.
         -- Cached ciphertext remains subject to each application's existing read authority and verification.
