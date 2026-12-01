@@ -316,7 +316,47 @@ async fn signed_regional_move_replaces_a_full_destination_before_fencing_the_sou
     signed_regional_holding(Handoff::RegionalMove).await;
 }
 
-enum Handoff { Local, Owned, ClosedWriter, ClosedIdleWriter, RegionalPark, RegionalMove }
+const CRASH_REPLAY_TEST: &str = "signed_cell_crash_replay_is_stable";
+const CRASH_TRACE: &str = "RTDB_DST_CELL_CHILD_TRACE";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn signed_cell_crash_replay_is_stable() {
+    let seed = std::env::var("RTDB_DST_SEED").map_or(0, |seed| seed.parse::<u64>().unwrap());
+    if let Some(trace) = std::env::var_os(CRASH_TRACE) {
+        signed_regional_holding(Handoff::Crash { seed, trace: trace.into() }).await;
+        return;
+    }
+
+    let output = tempfile::tempdir().unwrap();
+    let mut traces = Vec::new();
+    for name in ["run", "replay"] {
+        let trace = output.path().join(name);
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([CRASH_REPLAY_TEST, "--exact", "--nocapture"])
+            .env(CRASH_TRACE, &trace)
+            .env("RTDB_DST_SEED", seed.to_string())
+            .kill_on_drop(true).output();
+        let child = tokio::time::timeout(Duration::from_secs(90), child).await
+            .unwrap_or_else(|_| panic!("hosted cell {name} stalled on seed {seed}")).unwrap();
+        assert!(child.status.success(), "hosted cell {name} on seed {seed}:\n{}\n{}",
+            String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
+        traces.push(std::fs::read_to_string(trace).unwrap());
+    }
+    assert_eq!(traces[0], traces[1], "hosted cell observations diverged on seed {seed}");
+    if let Some(expected) = std::env::var_os("RTDB_DST_EXPECT_TRACE") {
+        assert_eq!(std::fs::read_to_string(expected).unwrap(), traces[0]);
+    }
+    if let Some(directory) = std::env::var_os("RTDB_DST_ARTIFACTS") {
+        let directory = PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join(format!("rtdb-hosted-cell-{seed}.json")), &traces[0]).unwrap();
+    }
+}
+
+enum Handoff {
+    Local, Owned, ClosedWriter, ClosedIdleWriter, RegionalPark, RegionalMove,
+    Crash { seed: u64, trace: PathBuf },
+}
 
 async fn signed_regional_holding(handoff: Handoff) {
     let delayed_clock = matches!(handoff, Handoff::Local);
@@ -338,7 +378,9 @@ async fn signed_regional_holding(handoff: Handoff) {
         (directory_address, None)
     };
 
-    let mut application = Cluster::start(Options::new([PRINCIPAL]).timed()).await.unwrap();
+    let mut options = Options::new([PRINCIPAL]).timed();
+    if let Handoff::Crash { seed, .. } = &handoff { options = options.seed(*seed); }
+    let mut application = Cluster::start(options).await.unwrap();
     let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let application_binding = root.path().join("application.json");
     let control_binding = root.path().join("control.json");
@@ -474,6 +516,76 @@ async fn signed_regional_holding(handoff: Handoff) {
         return;
     }
     let destination = &members.iter().find(|member| member.id != source).unwrap().id;
+    if let Handoff::Crash { seed, trace } = handoff {
+        drop(client);
+        connection.await.unwrap().unwrap();
+        let slot = (seed % 3) as usize;
+        let keeper = application.keepers()[slot];
+        application.stop(keeper).await.unwrap();
+        let mut expired = directory.member(&source).await.unwrap().unwrap();
+        let index = expired.availability_zone.strip_prefix("fixture-").unwrap().parse::<usize>().unwrap();
+        nodes.swap_remove(index).kill().await.unwrap();
+        expired = directory.member(&source).await.unwrap().unwrap();
+        expired.lease_expires_at_ms = 0;
+        let version = expired.version;
+        assert!(directory.replace_member(expired, version).await.unwrap().applied().is_some());
+        assert_eq!(admin::reap_members(directory.as_ref(), Duration::ZERO).await.unwrap(), 1);
+        assert_eq!(directory.member(&source).await.unwrap().unwrap().state, MemberState::Dead);
+
+        let (client, connection) = tokio_postgres::connect(&format!(
+            "host={} port={} user=xtdb password=cell-test dbname={DATABASE}@{}", pgwire.ip(), pgwire.port(), authority.simple(),
+        ), NoTls).await.unwrap();
+        let connection = tokio::spawn(connection);
+        let after_crash = query_labels(&client, "SELECT label FROM items ORDER BY _id").await;
+        assert_eq!(after_crash, ["checkpoint", "suffix"]);
+        let recovered = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
+        assert_eq!(recovered.holder.as_ref(), Some(destination));
+        assert!(recovered.epoch > placed.epoch);
+        for receipt in [checkpointed, suffix] {
+            let readback = flight_receipt(flight, authority, "rtdb.v1.TxStatus", v1::TxStatusRequest { key: receipt.key.clone() }).await;
+            assert_eq!(readback.key, receipt.key);
+            assert_eq!(readback.basis, receipt.basis);
+            assert_eq!(readback.system_time_micros, receipt.system_time_micros);
+        }
+
+        application.restart(keeper).await.unwrap();
+        let label = format!("healed-{seed}");
+        let request = item_transaction(3, &label);
+        let receipt = flight_receipt(flight, authority, "rtdb.v1.Transact", request.clone()).await;
+        let replayed = flight_receipt(flight, authority, "rtdb.v1.Transact", request).await;
+        assert_eq!(receipt.key, replayed.key);
+        assert_eq!(receipt.basis, replayed.basis);
+        assert_eq!(receipt.system_time_micros, replayed.system_time_micros);
+        let after_heal = query_labels(&client, "SELECT label FROM items ORDER BY _id").await;
+        assert_eq!(after_heal, ["checkpoint", "suffix", label.as_str()]);
+        std::fs::write(trace, serde_json::to_vec_pretty(&json!({
+            "schema_version": 1,
+            "seed": seed,
+            "keeper_stopped": slot,
+            "observations": [
+                json!("checkpoint_published"),
+                json!("suffix_acknowledged"),
+                json!("source_process_killed"),
+                json!("source_lease_reaped"),
+                json!({"successor_reopened_with_one_keeper_down": after_crash}),
+                json!("original_receipts_replayed"),
+                json!("keeper_restarted"),
+                json!({"new_write_retried_and_visible": after_heal}),
+            ],
+        })).unwrap()).unwrap();
+
+        drop(client);
+        connection.await.unwrap().unwrap();
+        installer.kill().await.unwrap();
+        for node in &mut nodes { node.kill().await.unwrap(); }
+        stop.cancel();
+        flight_task.await.unwrap().unwrap();
+        gateway_task.await.unwrap().unwrap();
+        directory_task.await.unwrap().unwrap();
+        application.shutdown().await.unwrap();
+        activation.shutdown().await.unwrap();
+        return;
+    }
     let mut overlapping_writes = Vec::new();
     if owned {
         if resident_idle {

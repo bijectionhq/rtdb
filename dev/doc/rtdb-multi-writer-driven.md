@@ -1441,6 +1441,15 @@ The successor refuses the stale checkpoint, publishes its own checkpoint, preser
 The test starts two fresh test processes with the same `RTDB_DST_SEED` and compares their JSON Lines observations byte for byte.
 Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db --lib multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact`.
 
+`signed_cell_crash_replay_is_stable` runs the hosted cell with two native node processes, independent activation, a TCP directory, a shared object directory, and application Logkeeper over loopback TLS.
+It publishes a checkpoint, writes beyond its cut, stops a seeded keeper, kills the holder and reaps its directory lease.
+A cold successor must return both rows and their exact original Flight receipts while the keeper is still down.
+After the keeper restarts, the cell must accept and replay a new write, which is also read through Pgwire.
+Two fresh test processes compare the same seed's ordered observations, including the recovered rows.
+Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --test cell signed_cell_crash_replay_is_stable -- --exact`.
+Use `RTDB_DST_SEED` to choose a keeper slot and `RTDB_DST_ARTIFACTS` to save the resulting observation file.
+Set `RTDB_DST_EXPECT_TRACE` to compare with a saved observation file.
+
 ## 5. Guarantee matrix
 
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |
