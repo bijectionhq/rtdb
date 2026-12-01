@@ -54,5 +54,15 @@ The scheduled workflow sweeps a new seed range and spends more time on the fuzz 
 `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --test chaos` runs the real gateway, node, directory, journal, and local object store code together.
 The cold-recovery test publishes a checkpoint, writes a correction after it, kills the holder, and uses an independent interval model to check SQL results at each historical basis on the replacement.
 It also verifies that the replacement can accept a new write.
+The interrupted-trim test in the `cell` suite runs its schedule twice against fresh Rust cells.
+It loses the directory's response after the directory applies the replica anchor, replaces a journal and the holder, and then loses a second original journal.
+The two runs must agree on checkpoint and retained log positions, recovered SQL history, and the results observed after applying the original await token and committing another write.
+The scenario gates the directory response explicitly and uses real sockets for the rest of the cell.
+
+```sh
+cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --test cell \
+  journal_replacement_keeps_acknowledged_history_after_interrupted_trim -- --exact
+```
+
 The S3 integration suite covers a combined failure where the successor loses its successful pack-completion response while the old holder's completion is still delayed.
 The test verifies that the successor publishes the checkpoint and that releasing the stale upload leaves the recovered pack intact.

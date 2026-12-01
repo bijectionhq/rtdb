@@ -2605,6 +2605,22 @@ async fn a_new_holder_moves_a_degraded_stream_to_live_logkeepers() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
 async fn journal_replacement_keeps_acknowledged_history_after_interrupted_trim() {
+    let first = tokio::time::timeout(Duration::from_secs(30), interrupt_trim_and_replace_journal()).await.unwrap();
+    let replay = tokio::time::timeout(Duration::from_secs(30), interrupt_trim_and_replace_journal()).await.unwrap();
+    assert_eq!(first, replay);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct InterruptedTrimObservations {
+    checkpoint_boundary: i64,
+    certified_interval: [i64; 2],
+    retained_floor_before_reply: i64,
+    recovered_history: Vec<String>,
+    totals_after_waiting_for_the_original_write: Vec<String>,
+    totals_after_second_journal_loss: Vec<String>,
+}
+
+async fn interrupt_trim_and_replace_journal() -> InterruptedTrimObservations {
     use rtdb_storage::log::Log;
 
     let directory = ObservedDirectory::new();
@@ -2623,7 +2639,7 @@ async fn journal_replacement_keeps_acknowledged_history_after_interrupted_trim()
 
     client.simple_query("UPDATE orders SET total = 11 WHERE _id = 1").await.unwrap();
     client.simple_query("DELETE FROM orders WHERE _id = 2").await.unwrap();
-    let history = values(&client, "SELECT total FROM orders FOR ALL SYSTEM_TIME FOR ALL VALID_TIME").await;
+    let history = values(&client, "SELECT total FROM orders FOR ALL SYSTEM_TIME FOR ALL VALID_TIME ORDER BY total").await;
     let latest = values(&client, "SHOW AWAIT_TOKEN").await.pop().unwrap();
     drop(client);
 
@@ -2665,18 +2681,29 @@ async fn journal_replacement_keeps_acknowledged_history_after_interrupted_trim()
     assert_eq!(moved.replica_anchor.as_ref(), Some(anchor));
     assert!(!moved.ensemble.contains(missing));
     assert_eq!(values(&recovered, "SELECT total FROM orders").await, ["11"]);
-    assert_eq!(values(&recovered, "SELECT total FROM orders FOR ALL SYSTEM_TIME FOR ALL VALID_TIME").await, history);
+    let recovered_history = values(&recovered, "SELECT total FROM orders FOR ALL SYSTEM_TIME FOR ALL VALID_TIME ORDER BY total").await;
+    assert_eq!(recovered_history, history);
     recovered.simple_query(&format!("SET AWAIT_TOKEN TO '{latest}'")).await.unwrap();
-    assert_eq!(values(&recovered, "SELECT total FROM orders").await, ["11"]);
+    let totals_after_waiting_for_the_original_write = values(&recovered, "SELECT total FROM orders").await;
+    assert_eq!(totals_after_waiting_for_the_original_write, ["11"]);
 
     let second = cell.logkeepers.iter().position(|keeper| {
         keeper.lease.id() != *missing && checkpointed.ensemble.contains(&keeper.lease.id())
     }).unwrap();
     cell.logkeepers.remove(second).stop().await.unwrap();
     recovered.simple_query("INSERT INTO orders (_id, total) VALUES (3, 30)").await.unwrap();
-    assert_eq!(values(&recovered, "SELECT total FROM orders").await, ["11", "30"]);
+    let totals_after_second_journal_loss = values(&recovered, "SELECT total FROM orders ORDER BY total").await;
+    assert_eq!(totals_after_second_journal_loss, ["11", "30"]);
     drop(recovered);
     cell.stop().await;
+    InterruptedTrimObservations {
+        checkpoint_boundary: checkpoint.boundary,
+        certified_interval: anchor.interval,
+        retained_floor_before_reply: floor,
+        recovered_history,
+        totals_after_waiting_for_the_original_write,
+        totals_after_second_journal_loss,
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

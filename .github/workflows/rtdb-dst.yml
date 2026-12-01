@@ -60,6 +60,7 @@ jobs:
       - run: rustup toolchain install 1.94.1 --profile minimal
       - run: sudo apt-get update && sudo apt-get install -y cmake libsasl2-dev protobuf-compiler
       - run: cargo +1.94.1 test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --test chaos
+      - run: cargo +1.94.1 test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --test cell journal_replacement_keeps_acknowledged_history_after_interrupted_trim -- --exact
 
   fuzz:
     runs-on: ubuntu-latest
