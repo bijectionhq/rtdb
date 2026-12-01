@@ -1776,8 +1776,7 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
 }
 
 #[cfg(unix)]
-#[tokio::test]
-async fn independently_routed_exact_reads_use_warm_replicas_and_survive_writer_loss() {
+async fn run_exact_read_warm_replica_cell(directory: Arc<dyn Directory>, directory_arg: String, stop: CancellationToken) {
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt;
     use arrow_flight::{FlightData, Ticket, decode::FlightRecordBatchStream, sql::Any};
@@ -1785,13 +1784,6 @@ async fn independently_routed_exact_reads_use_warm_replicas_and_survive_writer_l
     use prost::Name as _;
 
     let root = tempfile::tempdir().unwrap();
-    let stop = CancellationToken::new();
-    let _stop = stop.clone().drop_guard();
-    let directory = MemoryDirectory::new();
-    let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let directory_address = directory_listener.local_addr().unwrap();
-    let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
-
     let mut application = Cluster::start(Options::new([PRINCIPAL]).timed()).await.unwrap();
     let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let application_binding = root.path().join("application.json");
@@ -1810,7 +1802,7 @@ async fn independently_routed_exact_reads_use_warm_replicas_and_survive_writer_l
     let capabilities = Arc::new(CellSecret::from_file(&cell_secret).unwrap());
     let control_key = ControlKey(capabilities.clone());
     let environment = Environment {
-        directory: directory_address.to_string(),
+        directory: directory_arg,
         objects: root.path().join("objects"),
         vault,
         control_binding: profile,
@@ -2105,7 +2097,32 @@ async fn independently_routed_exact_reads_use_warm_replicas_and_survive_writer_l
     stop.cancel();
     controller.kill().await.unwrap();
     flight_task.await.unwrap().unwrap();
-    directory_task.await.unwrap().unwrap();
     activation.shutdown().await.unwrap();
     application.shutdown().await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn independently_routed_exact_reads_use_warm_replicas_and_survive_writer_loss() {
+    let stop = CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    let directory = MemoryDirectory::new();
+    let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let directory_address = directory_listener.local_addr().unwrap();
+    let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
+    run_exact_read_warm_replica_cell(directory, directory_address.to_string(), stop.clone()).await;
+    directory_task.await.unwrap().unwrap();
+}
+
+#[cfg(all(unix, feature = "dynamodb"))]
+#[tokio::test]
+async fn dynamodb_backed_cell_serves_warm_replica_exact_reads_and_recovers_writer_loss() {
+    let Ok(endpoint) = std::env::var("RTDB_DYNAMODB_ENDPOINT") else { return; };
+    let stop = CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    let prefix = format!("rtdb-cell-{}", Uuid::new_v4().simple());
+    let directory = rtdb_directory::DynamoDirectory::local(&endpoint, rtdb_directory::DynamoTables::with_prefix(&prefix));
+    directory.create_tables().await.unwrap();
+    let directory = Arc::new(directory.follow_admission_slots().await.unwrap());
+    run_exact_read_warm_replica_cell(directory, format!("dynamodb:{prefix}"), stop).await;
 }

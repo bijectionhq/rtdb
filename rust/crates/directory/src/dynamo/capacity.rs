@@ -234,7 +234,22 @@ impl DynamoDirectory {
     }
 
     pub(super) async fn apply_capacity_change(&self, change: CapacityChange) -> Result<bool> {
-        let (item_version, mut state) = self.load_capacity().await?;
+        let retry_cas = matches!(change, CapacityChange::Initialize { .. } | CapacityChange::Enroll { .. } | CapacityChange::Drain { .. });
+        for attempt in 0u64..16 {
+            match self.try_apply_capacity_change(change.clone()).await {
+                Ok(applied) => return Ok(applied),
+                Err(CapacityAttemptError::Contended { transaction_conflict }) if (retry_cas || transaction_conflict) && attempt + 1 < 16 => {
+                    tokio::time::sleep(std::time::Duration::from_millis(5 * (attempt + 1).min(5))).await;
+                }
+                Err(CapacityAttemptError::Contended { .. }) => return Err(placement_capacity::contended()),
+                Err(CapacityAttemptError::Other(error)) => return Err(error),
+            }
+        }
+        Err(placement_capacity::contended())
+    }
+
+    async fn try_apply_capacity_change(&self, change: CapacityChange) -> std::result::Result<bool, CapacityAttemptError> {
+        let (item_version, mut state) = self.load_capacity().await.map_err(CapacityAttemptError::Other)?;
         let mut records = BTreeMap::<String, Box<DeploymentRecord>>::new();
         let mut members = BTreeMap::<MemberId, MemberRecord>::new();
         let mut checks = Vec::<TransactWriteItem>::new();
@@ -246,26 +261,28 @@ impl DynamoDirectory {
         };
         match &change {
             CapacityChange::Initialize { .. } => {
-                let (all_deployments, all_members) = tokio::try_join!(self.deployments(), self.members())?;
+                let (all_deployments, all_members) = tokio::try_join!(self.deployments(), self.members())
+                    .map_err(CapacityAttemptError::Other)?;
                 for record in all_deployments { records.insert(record.id.clone(), Box::new(record)); }
                 for member in all_members { members.insert(member.id.clone(), member); }
             }
             CapacityChange::Enroll { member, .. } => {
-                if let Some(found) = self.member(member).await? {
+                if let Some(found) = self.member(member).await.map_err(CapacityAttemptError::Other)? {
                     let check = ConditionCheck::builder()
                         .table_name(&self.tables.members)
                         .key(ID, AttributeValue::S(found.id.0.clone()))
                         .condition_expression("#v = :expected")
                         .expression_attribute_names("#v", VERSION)
                         .expression_attribute_values(":expected", number(found.version))
-                        .build().map_err(build_fault)?;
+                        .build().map_err(build_fault).map_err(CapacityAttemptError::Other)?;
                     checks.push(TransactWriteItem::builder().condition_check(check).build());
                     members.insert(found.id.clone(), found);
                 }
             }
             CapacityChange::Drain { .. } => {}
             CapacityChange::Propose { deployment, pair, .. } => {
-                let (record, all_members) = tokio::try_join!(self.deployment(deployment), self.members())?;
+                let (record, all_members) = tokio::try_join!(self.deployment(deployment), self.members())
+                    .map_err(CapacityAttemptError::Other)?;
                 if let Some(record) = record {
                     let check = ConditionCheck::builder()
                         .table_name(&self.tables.deployments)
@@ -273,7 +290,7 @@ impl DynamoDirectory {
                         .condition_expression("#v = :expected")
                         .expression_attribute_names("#v", VERSION)
                         .expression_attribute_values(":expected", number(record.version))
-                        .build().map_err(build_fault)?;
+                        .build().map_err(build_fault).map_err(CapacityAttemptError::Other)?;
                     checks.push(TransactWriteItem::builder().condition_check(check).build());
                     records.insert(record.id.clone(), Box::new(record));
                 }
@@ -286,7 +303,7 @@ impl DynamoDirectory {
                             .condition_expression("#v = :expected")
                             .expression_attribute_names("#v", VERSION)
                             .expression_attribute_values(":expected", number(member.version))
-                            .build().map_err(build_fault)?;
+                            .build().map_err(build_fault).map_err(CapacityAttemptError::Other)?;
                         checks.push(TransactWriteItem::builder().condition_check(check).build());
                     }
                 }
@@ -296,7 +313,7 @@ impl DynamoDirectory {
                     let (record, primary) = tokio::try_join!(
                         self.deployment(&pending.deployment),
                         self.member(&pending.next.primary),
-                    )?;
+                    ).map_err(CapacityAttemptError::Other)?;
                     if let Some(record) = record {
                         let check = ConditionCheck::builder()
                             .table_name(&self.tables.deployments)
@@ -304,7 +321,7 @@ impl DynamoDirectory {
                             .condition_expression("#v = :expected")
                             .expression_attribute_names("#v", VERSION)
                             .expression_attribute_values(":expected", number(record.version))
-                            .build().map_err(build_fault)?;
+                            .build().map_err(build_fault).map_err(CapacityAttemptError::Other)?;
                         checks.push(TransactWriteItem::builder().condition_check(check).build());
                         records.insert(record.id.clone(), Box::new(record));
                     }
@@ -315,21 +332,21 @@ impl DynamoDirectory {
                             .condition_expression("#v = :expected")
                             .expression_attribute_names("#v", VERSION)
                             .expression_attribute_values(":expected", number(primary.version))
-                            .build().map_err(build_fault)?;
+                            .build().map_err(build_fault).map_err(CapacityAttemptError::Other)?;
                         checks.push(TransactWriteItem::builder().condition_check(check).build());
                         members.insert(primary.id.clone(), primary);
                     }
                 }
             }
             CapacityChange::Forget { deployment, .. } => {
-                if let Some(record) = self.deployment(deployment).await? {
+                if let Some(record) = self.deployment(deployment).await.map_err(CapacityAttemptError::Other)? {
                     let check = ConditionCheck::builder()
                         .table_name(&self.tables.deployments)
                         .key(ID, AttributeValue::S(record.id.clone()))
                         .condition_expression("#v = :expected")
                         .expression_attribute_names("#v", VERSION)
                         .expression_attribute_values(":expected", number(record.version))
-                        .build().map_err(build_fault)?;
+                        .build().map_err(build_fault).map_err(CapacityAttemptError::Other)?;
                     checks.push(TransactWriteItem::builder().condition_check(check).build());
                     records.insert(record.id.clone(), Box::new(record));
                 } else {
@@ -338,25 +355,25 @@ impl DynamoDirectory {
                         .key(ID, AttributeValue::S(deployment.clone()))
                         .condition_expression(NEW_ITEM)
                         .expression_attribute_names("#id", ID)
-                        .build().map_err(build_fault)?;
+                        .build().map_err(build_fault).map_err(CapacityAttemptError::Other)?;
                     checks.push(TransactWriteItem::builder().condition_check(check).build());
                 }
             }
         }
 
         let previous_warm = deployment_id.as_deref().map(|id| state.warm_targets(id));
-        if !state.apply(change, &records, &members, now_ms())? { return Ok(false); }
-        let next_item_version = item_version.unwrap_or(0).checked_add(1).ok_or_else(placement_capacity::contended)?;
+        if !state.apply(change, &records, &members, now_ms()).map_err(CapacityAttemptError::Other)? { return Ok(false); }
+        let next_item_version = item_version.unwrap_or(0).checked_add(1).ok_or_else(|| CapacityAttemptError::Other(placement_capacity::contended()))?;
         let put = Put::builder()
             .table_name(&self.tables.deployment_names)
-            .set_item(Some(capacity_item(next_item_version, &state)?));
+            .set_item(Some(capacity_item(next_item_version, &state).map_err(CapacityAttemptError::Other)?));
         let put = match item_version {
             Some(expected) => put.condition_expression("#v = :expected")
                 .expression_attribute_names("#v", VERSION)
                 .expression_attribute_values(":expected", number(expected)),
             None => put.condition_expression("attribute_not_exists(#name)")
                 .expression_attribute_names("#name", NAME),
-        }.build().map_err(build_fault)?;
+        }.build().map_err(build_fault).map_err(CapacityAttemptError::Other)?;
         let mut items = vec![TransactWriteItem::builder().put(put).build()];
         items.extend(checks);
         if let Some((deployment, previous)) = deployment_id.as_deref().zip(previous_warm) {
@@ -370,14 +387,14 @@ impl DynamoDirectory {
                 let put = Put::builder()
                     .table_name(&self.tables.deployment_names)
                     .set_item(Some(item))
-                    .build().map_err(build_fault)?;
+                    .build().map_err(build_fault).map_err(CapacityAttemptError::Other)?;
                 items.push(TransactWriteItem::builder().put(put).build());
             }
             for member in previous.difference(&next) {
                 let delete = Delete::builder()
                     .table_name(&self.tables.deployment_names)
                     .key(NAME, AttributeValue::S(warm_placement_key(member, deployment)))
-                    .build().map_err(build_fault)?;
+                    .build().map_err(build_fault).map_err(CapacityAttemptError::Other)?;
                 items.push(TransactWriteItem::builder().delete(delete).build());
             }
         }
@@ -388,9 +405,19 @@ impl DynamoDirectory {
                 Some(TransactWriteItemsError::TransactionCanceledException(cancelled))
                     if cancelled.cancellation_reasons().iter().any(|reason| {
                         matches!(reason.code(), Some("ConditionalCheckFailed" | "TransactionConflict"))
-                    }) => Err(placement_capacity::contended()),
-                _ => Err(sdk_anomaly("TransactWriteItems", error)),
+                    }) =>
+                {
+                    let transaction_conflict = cancelled.cancellation_reasons().iter()
+                        .all(|reason| matches!(reason.code(), None | Some("None" | "TransactionConflict")));
+                    Err(CapacityAttemptError::Contended { transaction_conflict })
+                }
+                _ => Err(CapacityAttemptError::Other(sdk_anomaly("TransactWriteItems", error))),
             },
         }
     }
+}
+
+enum CapacityAttemptError {
+    Contended { transaction_conflict: bool },
+    Other(Anomaly),
 }
