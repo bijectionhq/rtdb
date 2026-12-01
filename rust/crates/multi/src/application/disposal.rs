@@ -30,6 +30,12 @@ pub(crate) enum NativeDisposal {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RetirementScope {
+    Installation,
+    Predecessor,
+}
+
 impl CellApplication {
     pub(crate) async fn inspect_predecessor(
         &self, name: &str, org: &str, id: Uuid, source: Uuid, order: HostedPredecessorHandoff,
@@ -89,7 +95,7 @@ impl CellApplication {
                 .ok_or_else(identity)?,
             _ => return Err(identity()),
         };
-        let reserved = reserve_disposal(directory, name, org, id, namespaces).await?;
+        let reserved = reserve_disposal(directory, name, org, id, namespaces, RetirementScope::Installation).await?;
         disposal_status(reserved, epoch)
     }
 
@@ -130,13 +136,9 @@ impl CellApplication {
         if retirement.handoff != order || record.install_attempt != Some(retirement.install_attempt) {
             return Err(identity());
         }
-        let reserved = reserve_disposal(directory, name, org, id, namespaces).await?;
+        let reserved = reserve_disposal(directory, name, org, id, namespaces, RetirementScope::Predecessor).await?;
         if reserved.lifecycle != Lifecycle::Deleted { return Ok(None); }
-        let digest = predecessor_receipt_digest(&reserved, order)?;
-        self.authority.publish_predecessor_receipt(name, id, org, order, digest).await?;
-        let settled = self.authority.predecessor_retirement(name, id, org, &self.journal).await?.ok_or_else(identity)?;
-        if settled.handoff != order || settled.receipt != Some(digest) { return Err(identity()); }
-        Ok(Some(digest))
+        self.publish_predecessor_settlement(directory, &reserved, id, order).await.map(Some)
     }
 
     pub(super) async fn resume_disposal(
@@ -148,17 +150,21 @@ impl CellApplication {
         let id = Uuid::parse_str(&record.id).map_err(|_| identity())?;
         if !matches!(
             record.lifecycle,
-            Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Deleting | Lifecycle::Vacant
+            Lifecycle::Live | Lifecycle::Quarantined | Lifecycle::Deleting | Lifecycle::Vacant | Lifecycle::Deleted
         ) || require_installation(record, id, &record.org, namespaces).is_err()
         {
             return Ok(());
         }
         if let Some(retirement) = self.authority.predecessor_retirement(&record.name, id, &record.org, &self.journal).await? {
             if record.install_attempt != Some(retirement.install_attempt) { return Err(identity()); }
-            if !reserves_disposal(record) {
-                reserve_disposal(directory, &record.name, &record.org, id, namespaces).await?;
-            } else if record.holder.is_none() {
-                self.finish_predecessor(directory, record, id, retirement).await?;
+            let reserved = reserve_disposal(
+                directory, &record.name, &record.org, id, namespaces, RetirementScope::Predecessor,
+            ).await?;
+            if reserved.lifecycle == Lifecycle::Deleted {
+                return self.publish_predecessor_settlement(directory, &reserved, id, retirement.handoff).await.map(drop);
+            }
+            if reserved.holder.is_none() {
+                self.finish_predecessor(directory, &reserved, id, retirement).await?;
             }
             return Ok(());
         }
@@ -176,7 +182,7 @@ impl CellApplication {
             }
             (Lifecycle::Deleting, None) => Err(identity()),
             (_, Some(_)) => {
-                reserve_disposal(directory, &record.name, &record.org, id, namespaces).await?;
+                reserve_disposal(directory, &record.name, &record.org, id, namespaces, RetirementScope::Installation).await?;
                 Ok(())
             }
             (_, None) => Ok(()),
@@ -198,7 +204,7 @@ impl CellApplication {
             let plan = if let Some(plan) = retirement.plan {
                 plan
             } else {
-                let cut = self.authority.seal_predecessor_retirement(name, deployment, org, order, &self.journal).await?;
+                let cut = self.authority.close_predecessor_stream(name, deployment, org, order, &self.journal).await?;
                 let scope = self.authority.scope(name)?;
                 let database = self.database_for_maintenance(order.predecessor.incarnation, cut.stream, scope, store.clone())?;
                 database.check_activation_scope(cut.through).await?;
@@ -210,9 +216,21 @@ impl CellApplication {
             self.settle_application_providers(record, plan.cut.stream, plan.cut.through, plan.generation, store.as_ref(), vault).await
         }.await;
         io.close_and_wait().await;
-        let disposed = complete_disposal(directory, record, media?).await?;
-        let digest = predecessor_receipt_digest(&disposed, order)?;
-        self.authority.publish_predecessor_receipt(name, deployment, org, order, digest).await
+        let disposed = complete_disposal(directory, record, media?, RetirementScope::Predecessor).await?;
+        self.publish_predecessor_settlement(directory, &disposed, deployment, order).await.map(drop)
+    }
+
+    async fn publish_predecessor_settlement(
+        &self, directory: &dyn Directory, record: &DeploymentRecord, deployment: Uuid, order: HostedPredecessorHandoff,
+    ) -> Result<[u8; 32]> {
+        let digest = predecessor_receipt_digest(record, order)?;
+        self.authority.publish_predecessor_receipt(&record.name, deployment, &record.org, order, digest).await?;
+        admin::update_installation(directory, &record.id, |current| {
+            if predecessor_receipt_digest(current, order)? != digest { return Err(identity()); }
+            current.application_retirement_requested = false;
+            Ok(())
+        }).await?;
+        Ok(digest)
     }
 
     async fn finish_disposal(
@@ -238,7 +256,7 @@ impl CellApplication {
         }
         .await;
         io.close_and_wait().await;
-        complete_disposal(directory, record, media?).await.map(drop)
+        complete_disposal(directory, record, media?, RetirementScope::Installation).await.map(drop)
     }
 
     async fn settle_application_providers(
@@ -395,7 +413,9 @@ impl CellApplication {
     }
 }
 
-async fn complete_disposal(directory: &dyn Directory, record: &DeploymentRecord, receipt: DisposalReceipt) -> Result<DeploymentRecord> {
+async fn complete_disposal(
+    directory: &dyn Directory, record: &DeploymentRecord, receipt: DisposalReceipt, scope: RetirementScope,
+) -> Result<DeploymentRecord> {
     admin::update_installation(directory, &record.id, |current| {
         if current.incarnation != record.incarnation
             || current.epoch != record.epoch
@@ -409,7 +429,7 @@ async fn complete_disposal(directory: &dyn Directory, record: &DeploymentRecord,
             _ if reserves_disposal(current) && current.disposal.is_none() => {
                 current.disposal = Some(Box::new(receipt.clone()));
                 current.lifecycle = Lifecycle::Deleted;
-                current.application_retirement_requested = false;
+                current.application_retirement_requested = scope == RetirementScope::Predecessor;
                 Ok(())
             }
             _ => Err(identity()),
@@ -420,7 +440,7 @@ async fn complete_disposal(directory: &dyn Directory, record: &DeploymentRecord,
 
 fn predecessor_receipt_digest(record: &DeploymentRecord, order: HostedPredecessorHandoff) -> Result<[u8; 32]> {
     let receipt = record.disposal.as_deref().filter(|receipt| {
-        record.lifecycle == Lifecycle::Deleted && record.holder.is_none() && !record.application_retirement_requested
+        record.lifecycle == Lifecycle::Deleted && record.holder.is_none()
             && receipt.deployment == record.id && receipt.incarnation == record.incarnation && receipt.epoch == record.epoch
     }).ok_or_else(identity)?;
     let evidence = serde_json::to_vec(&(order, &record.name, &record.org, record.storage_namespaces, receipt)).map_err(|_| identity())?;
@@ -460,13 +480,20 @@ async fn reserve_disposal(
     org: &str,
     id: Uuid,
     namespaces: StorageNamespaces,
+    scope: RetirementScope,
 ) -> Result<DeploymentRecord> {
     admin::update_installation(directory, &id.to_string(), |current| {
         require_installation(current, id, org, namespaces)?;
         if current.name != name {
             return Err(identity());
         }
+        let compute_drained = scope == RetirementScope::Predecessor && current.holder.is_none()
+            && current.recovery_enrollment_closed && current.serving_residences.as_ref().is_some_and(Vec::is_empty);
         match current.lifecycle {
+            Lifecycle::Deleting if compute_drained => {
+                current.lifecycle = Lifecycle::Vacant;
+                Ok(())
+            }
             Lifecycle::Deleting | Lifecycle::Deleted => Ok(()),
             Lifecycle::Vacant if current.application_retirement_requested => Ok(()),
             Lifecycle::Vacant => {
@@ -480,7 +507,7 @@ async fn reserve_disposal(
                 if current.holder.is_none() {
                     current.epoch = parked_epoch;
                 }
-                current.lifecycle = Lifecycle::Deleting;
+                current.lifecycle = if compute_drained { Lifecycle::Vacant } else { Lifecycle::Deleting };
                 current.application_retirement_requested = true;
                 Ok(())
             }
@@ -570,6 +597,35 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn predecessor_releases_its_slot_after_local_enrollment_drains() {
+        let directory = rtdb_directory::MemoryDirectory::new();
+        let id = Uuid::new_v4();
+        let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [7; 32] };
+        let mut record = admin::installation_record(id, "tenant", "team").unwrap();
+        record.install_attempt = Some(NonZeroU64::MIN);
+        record.storage_namespaces = Some(namespaces);
+        let residence = rtdb_directory::ServingResidence { instance: Uuid::new_v4(), control_address: "127.0.0.1:1234".into() };
+        record.serving_residences = Some(vec![residence]);
+        let admitted = directory.admit_deployment(record, 1).await.unwrap();
+        let mut fenced = admitted.clone();
+        fenced.recovery_enrollment_closed = true;
+        fenced.epoch += 1;
+        directory.replace_deployment(fenced, admitted.version).await.applied().unwrap();
+
+        let reserved = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces, RetirementScope::Predecessor).await.unwrap();
+        assert_eq!(reserved.lifecycle, Lifecycle::Deleting);
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+        let mut drained = reserved.clone();
+        drained.serving_residences = Some(Vec::new());
+        directory.replace_deployment(drained, reserved.version).await.applied().unwrap();
+        let vacant = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces, RetirementScope::Predecessor).await.unwrap();
+        assert_eq!(vacant.lifecycle, Lifecycle::Vacant);
+        assert_eq!(vacant.epoch, reserved.epoch);
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 0);
+        assert_eq!(directory.take_application_retirements(namespaces, now_ms()).await.unwrap(), [vacant]);
+    }
+
+    #[tokio::test]
     async fn vacant_predecessor_custody_is_settled_without_charging_a_slot() {
         let directory = rtdb_directory::MemoryDirectory::new();
         let id = Uuid::new_v4();
@@ -580,10 +636,10 @@ mod tests {
         vacant.lifecycle = Lifecycle::Vacant;
         let vacant = directory.replace_deployment(vacant.clone(), vacant.version).await.applied().unwrap();
 
-        let reserved = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces).await.unwrap();
+        let reserved = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces, RetirementScope::Predecessor).await.unwrap();
         assert_eq!(reserved.lifecycle, Lifecycle::Vacant);
         assert_eq!(reserved.epoch, vacant.epoch + 1);
-        assert_eq!(reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces).await.unwrap(), reserved);
+        assert_eq!(reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces, RetirementScope::Predecessor).await.unwrap(), reserved);
         let other = admin::installation_record(Uuid::new_v4(), "other", "team").unwrap();
         directory.admit_deployment(other, 1).await.unwrap();
         assert_eq!(directory.take_application_retirements(namespaces, now_ms()).await.unwrap(), [reserved.clone()]);
@@ -598,11 +654,12 @@ mod tests {
             journals_retired_at_ms: 1, key_withdrawn_at_ms: 1, serving_prefix_observed_empty_at_ms: 1,
             serving_inventory: ServingInventory::LocalDirectory,
         };
-        let settled = complete_disposal(directory.as_ref(), &reserved, receipt.clone()).await.unwrap();
+        let settled = complete_disposal(directory.as_ref(), &reserved, receipt.clone(), RetirementScope::Predecessor).await.unwrap();
         assert_eq!(settled.lifecycle, Lifecycle::Deleted);
         assert_eq!(settled.disposal.as_deref(), Some(&receipt));
-        assert!(directory.take_application_retirements(namespaces, now_ms()).await.unwrap().is_empty());
-        assert_eq!(complete_disposal(directory.as_ref(), &reserved, receipt).await.unwrap(), settled);
+        assert!(settled.application_retirement_requested);
+        assert_eq!(directory.take_application_retirements(namespaces, now_ms()).await.unwrap(), [settled.clone()]);
+        assert_eq!(complete_disposal(directory.as_ref(), &reserved, receipt, RetirementScope::Predecessor).await.unwrap(), settled);
     }
 
     #[tokio::test]
@@ -620,7 +677,7 @@ mod tests {
         record.holder = Some(holder.clone());
         let record = directory.create_deployment(record).await.unwrap();
         assert!(
-            reserve_disposal(directory.as_ref(), "tenant", "other", id, namespaces)
+            reserve_disposal(directory.as_ref(), "tenant", "other", id, namespaces, RetirementScope::Installation)
                 .await
                 .is_err()
         );
@@ -635,7 +692,7 @@ mod tests {
             },
         ] {
             assert!(
-                reserve_disposal(directory.as_ref(), "tenant", "team", id, other)
+                reserve_disposal(directory.as_ref(), "tenant", "team", id, other, RetirementScope::Installation)
                     .await
                     .is_err()
             );
@@ -648,7 +705,7 @@ mod tests {
         assert_eq!(requested.epoch, record.epoch);
         assert_eq!(directory.take_application_retirements(namespaces, now_ms()).await.unwrap(), [requested]);
 
-        let reserved = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+        let reserved = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces, RetirementScope::Installation)
             .await
             .unwrap();
         assert_eq!(reserved.lifecycle, Lifecycle::Deleting);
@@ -657,7 +714,7 @@ mod tests {
         assert!(reserved.writer_pool().is_none());
         let epoch = NonZeroU64::new(record.epoch + 1).unwrap();
         assert_eq!(
-            reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+            reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces, RetirementScope::Installation)
                 .await
                 .unwrap(),
             reserved
@@ -675,7 +732,7 @@ mod tests {
             .unwrap();
         assert!(observed.holder.is_none());
         assert_eq!(observed.epoch, epoch.get());
-        let retry = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+        let retry = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces, RetirementScope::Installation)
             .await
             .unwrap();
         assert_eq!(retry, observed);
@@ -710,7 +767,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(parked.lifecycle, Lifecycle::Live);
-        let reserved = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+        let reserved = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces, RetirementScope::Installation)
             .await
             .unwrap();
         assert_eq!(reserved.lifecycle, Lifecycle::Deleting);
@@ -721,7 +778,7 @@ mod tests {
             matches!(disposal_status(reserved.clone(), epoch).unwrap(), NativeDisposal::Scheduled(observed) if observed == epoch)
         );
         assert_eq!(
-            reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+            reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces, RetirementScope::Installation)
                 .await
                 .unwrap(),
             reserved
@@ -745,7 +802,7 @@ mod tests {
             .into_applied()
             .unwrap()
             .unwrap();
-        let retry = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+        let retry = reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces, RetirementScope::Installation)
             .await
             .unwrap();
         assert_eq!(retry, settled);
@@ -763,7 +820,7 @@ mod tests {
             keys: [9; 32],
         };
         assert!(
-            reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces)
+            reserve_disposal(directory.as_ref(), "tenant", "team", id, namespaces, RetirementScope::Installation)
                 .await
                 .is_err()
         );

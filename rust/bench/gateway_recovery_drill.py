@@ -99,6 +99,7 @@ def recovery_phases(path, operation=None):
                 phases.append({
                     "phase": fields["phase"], "elapsed_ms": float(fields["elapsed_ms"]),
                     "succeeded": fields["succeeded"] == "true",
+                    **({"evidence": fields["evidence"]} if "evidence" in fields else {}),
                 })
     return phases
 

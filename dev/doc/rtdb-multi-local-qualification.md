@@ -406,7 +406,8 @@ It reads every acknowledged source row from the successor through Flight.
 The reachable case discards the source drain reply and retries against the same publication.
 The independent-custody expiry case kills the source node with a residence still registered and measures the residual publication wait.
 The `independent-custody-broker-restart` case also kills the broker after the permanent source seal and object hold acquisition.
-The replacement broker reuses that cut, candidate, charged standby and provider inventory, and observes a full grant window before publication.
+The replacement broker reuses that cut, candidate, charged standby and provider inventory.
+It proves grant expiry using the deadline attested by the activation quorum or a conservative elapsed wait when that clock evidence is unavailable.
 The report for the operator-driven independent-custody cases records the seal, final stage, custody checks, publication, destination opening and first successor write relative to freeze.
 The unattended cases use the destination reaper for seal, final installation and publication after the operator freezes the source.
 They verify signed drain with a reachable source reaper, restart that reaper after it fences a still-registered residence, and verify expiry with the source holder killed and no source reaper running.
@@ -429,9 +430,14 @@ The source-release, source-restart and source-expiry cases retain the pre-staged
 The restart case gates the destination reaper before final installation, restarts the operator broker after the source seal, and resumes the same reaper.
 The client follows the signed binding and records each read, write and retry in `client-ledger.jsonl`.
 The drill discards one committed source reply and checks that retrying that key in the successor returns the original receipt, with a rebased incarnation.
+The successor accepts the original receipt as a read floor and refuses a source basis beyond the certified cut.
 The final read checks transaction-time history for missing acknowledgments and duplicate effects.
 The comparison reports the longest gap between write acknowledgments, the first correct read of the lost-reply row at the destination, and the first new successor write.
 Warm latency uses the pre-freeze p95 of 24 writes and reports the first destination window of 24 new writes that matches it, or null if no window matches.
+The `unattended-load-predecessor-retirement` case continues serving on the successor while the drained source releases its slot.
+It admits a fresh installation before provider retirement, observes the retired source inventory, and interrupts the source reaper after the directory commits the tombstone and before the signed receipt is published.
+The replacement reaper publishes the exact receipt, which the destination can inspect and the source can retry.
+The comparison reports the time from settlement request to reusable serving capacity separately from signed custody settlement.
 
 ## Gateway recovery under write load
 

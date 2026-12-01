@@ -35,6 +35,14 @@ impl Control {
         }
     }
 
+    pub(super) async fn timed() -> Self {
+        Self { cluster: Cluster::in_memory(Options::new([OPERATOR, PEER]).timed()).await.unwrap() }
+    }
+
+    pub(super) fn shift_clock(&self, micros: i64) {
+        self.cluster.shift_timed_clock(micros);
+    }
+
     pub(in crate::multi) fn anchor(&self) -> JournalTrustAnchor {
         self.journal(OPERATOR).anchor().clone()
     }

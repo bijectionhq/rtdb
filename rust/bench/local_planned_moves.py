@@ -26,7 +26,8 @@ from local_gateway_recovery import (
 from planned_move_load import WINDOW, planned_load
 
 
-LOAD_CASES = ("unattended-load", "unattended-load-broker-restart")
+RETIREMENT_CASE = "unattended-load-predecessor-retirement"
+LOAD_CASES = ("unattended-load", "unattended-load-broker-restart", RETIREMENT_CASE)
 PREPARED_REPLAY_CASES = {"unattended-prepared-replay": 1, "unattended-prepared-replay-restart": 65}
 UNATTENDED_CASES = (
     "unattended-source-release", "unattended-source-restart", "unattended-source-expiry",
@@ -269,7 +270,99 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
         [replay] = replayed
         report["prepared_replay"] = {name: int(replay[name]) for name in ("base_lsn", "sealed_lsn", "replayed_records")}
         report["seal_certificate_bytes"] = int(replay["certificate_bytes"])
+    if case == RETIREMENT_CASE:
+        stop(source_reaper)
     return published, successor, cutover_seconds, previous_phases + recovery_phases(destination_log, operation), report
+
+
+def retire_predecessor(fixture, operation, publication, workload):
+    source, destination = (fixture.cells[name] for name in ("source", "destination"))
+    handoff = {
+        **fixture.recovery_order(operation), "successor": publication["binding"],
+        "destination_cell": destination["id"],
+    }
+
+    def request(cell, action):
+        return fixture.regional_request(cell, action, cell=source["id"], handoff=handoff)
+
+    def storage(label, command):
+        inventory = fixture.command(
+            label, "aws", "--no-cli-pager", "--endpoint-url", fixture.object_endpoint, "--region", REGION,
+            "s3api", command, "--bucket", source["bucket"], "--prefix", f"multi/db/{fixture.incarnation}/",
+        )
+        return json.loads(inventory) if inventory.strip() else {}
+
+    if not storage("predecessor-versions-before", "list-object-versions").get("Versions"):
+        raise RuntimeError("The predecessor must have provider versions before retirement")
+    key_prefix = uuid.UUID(fixture.incarnation).hex
+    generations = sorted(source["vault"].glob(f"{key_prefix}-*.key"))
+    if not generations or any(slot.stat().st_size <= 1 for slot in generations):
+        raise RuntimeError("The predecessor must have readable generation slots before retirement")
+    started = time.monotonic()
+    if request("source", "settle_predecessor") != {"outcome": "deferred"}:
+        raise RuntimeError("The first settlement request must queue custody work")
+    vacant = source_slot(fixture)
+    if (vacant["lifecycle"] != "vacant" or not vacant.get("application_retirement_requested")
+            or directory(source["directory"], "deployment_occupancy")["deployment_occupancy"] != 0):
+        raise RuntimeError(f"Drained predecessor custody should remain queued without occupying a serving slot: {vacant}")
+    capacity_available = time.monotonic()
+    fresh_id = str(uuid.uuid4())
+    fresh = fixture.regional_request("source", "admit_install", name="reclaimed-slot", authority=fresh_id,
+                                    cell=source["id"], attempt=1)
+    if fresh["outcome"] != "admitted" or fresh["authority"] != fresh_id:
+        raise RuntimeError(f"Could not reuse the predecessor's serving capacity: {fresh}")
+
+    deleted = fixture.output / "predecessor-deleted-before-receipt.json"
+    host, port = listener(
+        fixture.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
+        lambda connection: interrupt_reaper_directory(
+            connection, source["directory"], fixture.name, "predecessor-deleted", deleted,
+        ),
+    )
+    reaper, _ = fixture.start_reaper("source-retirement-reaper", f"{host}:{port}", "source")
+    wait_until(deleted.exists, "committed predecessor deletion before its signed receipt", timeout=60)
+    reaper.kill()
+    if reaper.wait(timeout=10) != -signal.SIGKILL:
+        raise RuntimeError("The retirement reaper did not crash at the requested boundary")
+    if request("destination", "inspect_predecessor") != {"outcome": "deferred"}:
+        raise RuntimeError("The signed settlement receipt became visible before the interruption")
+    tombstone = json.loads(deleted.read_bytes())
+    if (not tombstone.get("disposal") or not tombstone.get("application_retirement_requested")
+            or tombstone["lifecycle"] != "deleted"):
+        raise RuntimeError("The predecessor tombstone must retain durable receipt publication work")
+    inventory = storage("predecessor-versions-after", "list-object-versions")
+    if inventory.get("Versions") or inventory.get("DeleteMarkers") or storage(
+        "predecessor-uploads-after", "list-multipart-uploads",
+    ).get("Uploads"):
+        raise RuntimeError("Retirement left fenced predecessor objects or uploads")
+    if (sorted(source["vault"].glob(f"{key_prefix}-*.key")) != generations
+            or any(slot.stat().st_size != 1 or slot.read_bytes() != b"\x02" for slot in generations)):
+        raise RuntimeError("Retirement must tombstone every predecessor generation slot")
+
+    fixture.start_reaper("source-retirement-restarted", source["directory"], "source")
+
+    def signed_receipt():
+        reply = request("destination", "inspect_predecessor")
+        return reply if reply["outcome"] == "predecessor_settled" else None
+
+    receipt = wait_until(signed_receipt, "signed predecessor receipt from the restarted reaper", timeout=40)
+    if (request("source", "settle_predecessor") != receipt or receipt["handoff"] != handoff
+            or not receipt["permanently_fenced"] or not receipt["duties_settled_or_transferred"]
+            or len(bytes.fromhex(receipt["receipt_id"])) != 32):
+        raise RuntimeError("The predecessor retry changed the exact signed settlement")
+    final = source_slot(fixture)
+    if (final.get("application_retirement_requested") or final.get("disposal") != tombstone["disposal"]
+            or directory(source["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
+        raise RuntimeError("Predecessor settlement changed the disposal evidence or reclaimed capacity twice")
+    settled = time.monotonic()
+    workload.wait_warm("destination", 4, after=settled)
+    return {
+        "retirement_receipt": receipt,
+        "predecessor_key_tombstones": len(generations),
+        "settle_request_to_capacity_available_seconds": capacity_available - started,
+        "settle_request_to_signed_receipt_seconds": settled - started,
+        "predecessor_reaper_restarted": True,
+    }
 
 
 def verify_held_history(fixture, commands, candidate, prefix, base, sealed, report):
@@ -563,17 +656,24 @@ def independent_move(fixture, helper, case):
     if any(ack["incarnation"] != fixture.incarnation for ack in writes):
         raise RuntimeError("The live writes did not name the original source incarnation")
     if loaded:
-        recovered = workload.finish(writes, source_probe, report["freeze_at_monotonic"], result)
-        cutover_seconds = recovered.pop("freeze_to_successor_write_seconds")
         report["post_prestage_source_checkpoint"] = checkpoint
-        predecessor = commands.operator(
-            "sealed-source-head", "multi-backup", "recovery-lag", "--journal", fixture.bindings["source"],
-            "--incarnation", fixture.incarnation, "--cell-id", source["id"], "--authority-id", fixture.authority,
-            "--authority-journal", fixture.activation_profile, "--database", fixture.name,
-        )
+        def predecessor_head(label):
+            return commands.operator(
+                label, "multi-backup", "recovery-lag", "--journal", fixture.bindings["source"],
+                "--incarnation", fixture.incarnation, "--cell-id", source["id"], "--authority-id", fixture.authority,
+                "--authority-journal", fixture.activation_profile, "--database", fixture.name,
+            )
+        predecessor = predecessor_head("sealed-source-head")
         if predecessor["published_head_lsn"] != result["restored_source_lsn"]:
             raise RuntimeError("The source journal head changed after its certified close")
         report["final_source_head_lsn"] = predecessor["published_head_lsn"]
+        if case == RETIREMENT_CASE:
+            report.update(retire_predecessor(fixture, operation, published, workload))
+            retired = predecessor_head("retired-source-head")
+            if retired["published_head_error"] != "Deleted":
+                raise RuntimeError(f"The predecessor stream is still present: {retired}")
+        recovered = workload.finish(writes, source_probe, report["freeze_at_monotonic"], result)
+        cutover_seconds = recovered.pop("freeze_to_successor_write_seconds")
     else:
         recovered = assess_recovery([*writes, successor], fixture.incarnation, result["restored_source_position"],
                                     target_gateway.read_rows(successor))
@@ -591,12 +691,13 @@ def independent_move(fixture, helper, case):
         raise RuntimeError("Publication changed the destination's standby selection or charged capacity again")
     if broker_restart:
         resumed = recovery_phases(fixture.output / "broker-after-crash.log", operation)
-        waited = [phase["elapsed_ms"] for phase in resumed
+        waited = [phase for phase in resumed
                   if phase["phase"] == "wait_out_recovery_grants" and phase["succeeded"]]
-        if (len(waited) != 1 or waited[0] < GRANT_WINDOW_MS
+        if (len(waited) != 1 or waited[0].get("evidence") not in ("quorum_clock", "elapsed_clock")
+                or waited[0]["evidence"] == "elapsed_clock" and waited[0]["elapsed_ms"] < GRANT_WINDOW_MS
                 or any(phase["phase"] == "wait_out_recovery_grants" for phase in timings)
                 or any(phase["phase"] == "record_source_seal" for phase in resumed)):
-            raise RuntimeError(f"The fresh broker must wait out the outstanding grant and reuse the seal, got {resumed}")
+            raise RuntimeError(f"The fresh broker must establish grant expiry and reuse the seal, got {resumed}")
         timings.extend(resumed)
     elif not unattended and not expiry:
         census = []
@@ -637,6 +738,7 @@ def source_drain(fixture, expiry):
     if expiry:
         source_node.kill()
         source_node.wait()
+    move_started_at = time.time()
     with ThreadPoolExecutor(max_workers=1) as pool:
         move = pool.submit(fixture.regional_request, "destination", "move_regional", cell=destination["id"], wake=wake)
 
@@ -672,14 +774,16 @@ def source_drain(fixture, expiry):
             if fields.get("park_operation") != park["operation_id"]:
                 continue
             if row.get("message") == "Regional source grants drained":
-                drain.append({"cell": cell, "reason": fields["reason"], "elapsed_ms": float(fields["drain_elapsed_ms"])})
+                drain.append({"cell": cell, "reason": fields["reason"], "evidence": fields["evidence"],
+                              "elapsed_ms": float(fields["drain_elapsed_ms"]),
+                              "since_move_started_ms": (reaper_event_time(row) - move_started_at) * 1000})
             if row.get("message") == "Regional source cohort recorded":
                 census.append({"enrolled": int(fields["enrolled"]), "remaining": int(fields["remaining"])})
     if {event["reason"] for event in drain} != {reason} or not census or census[0] != {"enrolled": 1, "remaining": 1}:
         raise RuntimeError(f"Expected {reason} after an exact one-residence census, got {drain} and {census}")
     if census[-1]["remaining"] != int(expiry):
         raise RuntimeError(f"The census did not account for the original source residence, got {census}")
-    if expiry and min(event["elapsed_ms"] for event in drain) < GRANT_WINDOW_MS:
+    if expiry and min(event["since_move_started_ms"] for event in drain) < GRANT_WINDOW_MS:
         raise RuntimeError(f"The source was sealed before its five-second grant window expired, got {drain}")
     return {"park": parked, "wake": result, "source_acknowledged_writes": len(early),
             "source_acknowledged_writes_lost": 0, "drain": drain, "census": census}

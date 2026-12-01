@@ -702,8 +702,16 @@ impl MultiServing {
     }
 
     async fn open_query_view(
-        &self, source: QuerySource, track: bool, sql: bool, now: Timestamp, cancellation: &CancellationToken,
+        &self, mut source: QuerySource, track: bool, sql: bool, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
+        if let At::AtLeast(basis) = source.at
+            && basis.incarnation() != self.incarnation
+            && let ServingAccess::Activated(authority) = &self.access
+        {
+            source.at = At::AtLeast(cancellation.run_until_cancelled(
+                authority.translate_read_floor(basis)
+            ).await.ok_or_else(interrupted)??);
+        }
         if sql && source.branch == MAIN_BRANCH && source.layer == Layer::Merged {
             let cold = self.serve(async {
                 cancellation.run_until_cancelled(async {

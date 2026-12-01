@@ -1,11 +1,18 @@
 use std::{fmt, sync::Arc, time::Duration};
 
 use rtdb_stream_journal::BoxFuture;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
 /// The host commissions a database incarnation against its publishing authority.
 pub trait ServingAuthority: Send + Sync {
     fn acquire(&self) -> BoxFuture<'_, Result<ServingPermit>>;
+
+    /// Maps a retained predecessor position onto this serving incarnation.
+    fn translate_read_floor(&self, _basis: Basis) -> BoxFuture<'_, Result<Basis>> {
+        Box::pin(async { Err(Anomaly::incorrect(
+            "rtdb/foreign-basis", "The basis belongs to another database incarnation",
+        )) })
+    }
 }
 
 #[derive(Clone)]

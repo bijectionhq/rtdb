@@ -8,7 +8,7 @@ use std::{path::Path, sync::Arc, time::Duration};
 use bytes::Bytes;
 use rtdb_stream_journal::{
     BoxFuture, Epoch, Genesis, HistoryInclusion, Identity, Journal, JournalError,
-    JournalTrustAnchor, Lsn, Page, StreamId, StreamJournal, StreamKey,
+    JournalTrustAnchor, Lsn, Page, QuorumClock, StreamId, StreamJournal, StreamKey,
     reference::{FileJournal, Limits},
 };
 
@@ -27,6 +27,10 @@ pub trait ControlJournal: Journal {
 
     /// What verifies the proofs `inclusion` returns, when it returns any.
     fn anchor(&self) -> Option<&JournalTrustAnchor>;
+
+    fn sample_clock(&self, _stream: StreamId) -> BoxFuture<'_, rtdb_stream_journal::Result<QuorumClock>> {
+        Box::pin(async { Err(JournalError::Unavailable) })
+    }
 }
 
 impl ControlJournal for StreamJournal {
@@ -48,6 +52,10 @@ impl ControlJournal for StreamJournal {
 
     fn anchor(&self) -> Option<&JournalTrustAnchor> {
         Some(StreamJournal::anchor(self))
+    }
+
+    fn sample_clock(&self, stream: StreamId) -> BoxFuture<'_, rtdb_stream_journal::Result<QuorumClock>> {
+        Box::pin(StreamJournal::sample_clock(self, stream))
     }
 }
 

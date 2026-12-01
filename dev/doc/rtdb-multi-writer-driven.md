@@ -237,6 +237,8 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   Signed exclusion lets the cell return an exact vacancy receipt and reject a delayed reservation for the superseded wake.
 - `settle_predecessor` uses the source gateway's disposal token, the source `cell`, and a `handoff` containing `operation_id`, the `predecessor` and `successor` bindings, and `destination_cell`.
   The signed control record excludes the departed cell from future placement for this installation before the source directory queues disposal.
+  An exact predecessor with fenced enrollment, an empty residence census, and no holder releases its serving slot at that point.
+  The directory keeps custody work indexed through physical disposal and signed receipt publication.
   The original custodian waits for holder drain and verifies a terminal application cut, settles the exact object versions, uploads, key generations and stream, and retains the terminal source directory record.
   Offline source quorum leaves the request pending until the custodian can verify the terminal cut.
   `inspect_predecessor` can read that same signed outcome from another cell using its own disposal token and the same authority and organization.
@@ -404,19 +406,16 @@ Control stream: `ActivationRecord`, the current `StateRecord` JSON, with these c
 
 `Fenced { current }` means that a competitor sealed. The node records `competing_seal = current` and stays a follower until that competitor's lease lapses.
 
-**Predecessor seal** (activation recovery, `LossPolicy::Lossless`):
+**Lossless source cut.**
 For a hosted predecessor, the activation record locates the source stream through its signed lineage floor or signed installation anchor.
 
-1. The activation operator closes grants and waits out the drain window. After that no node holds a serving permit, so no RTDB writer can append.
-2. It calls `seal(e)` on the predecessor stream with `e = current + 1`, learning `current` from `Fenced`.
-3. It records `SourceSeal::End(h)`, or `SourceSeal::Cut(cut at h)` for lineage, in the control stream.
+For transfers to independent custody with a charged standby, activation closes new grants and permanently closes the predecessor stream.
+The source quorum certifies the final readable cut and rejects every later append.
+Final staging can use that cut while outstanding serving grants drain.
 
-A crash retry seals again at a higher epoch and gets the same `h`, because:
-- the first seal published its adopted head to a quorum;
-- no writer can append after the drain;
-- the head never decreases.
-
-The recorded `h` is compared on retry, and a mismatch fails closed (`rtdb/activation-conflict`). The deterministic `WriterSessionId` derived from the operation, used to "reopen the original receipt", is deleted. It existed only because a consensus seal at a new session could adopt a different head, and the writer-driven seal cannot.
+An epoch-fenced lossless cut waits for grant drain before fencing the writer with `seal(e)` at a newer epoch.
+Both paths verify and record the exact cut.
+An exact retry adopts a recorded cut and a mismatch fails with `rtdb/activation-conflict`.
 
 **Clock agreement.**
 The lease rule needs each writer's clock within the drift allowance of true time.
@@ -435,7 +434,8 @@ Set `XTDB_LOGGING_LEVEL_DB=debug` to measure keeper sampling, activation permit 
 - W1. Only an epoch sealed by this process's `Writer` appends or trims, and Logkeeper enforces it.
 - W2. Replay refuses a record whose envelope epoch is below the applied epoch, or that follows a `WriterRelease` of its epoch (unchanged `Committed::apply`).
 - W3. Every mutation passes `authorize_mutation` (a live serving permit) before reaching the journal (unchanged).
-- W4. Within one process, at most one component seals a given stream. The database writer and the activation operator use different streams, and the predecessor seal runs only after the drain.
+- W4. An epoch fence that depends on grant drain follows its verified completion.
+- W5. A permanent close can run concurrently with grant drain and preserves the exact prefix for replay until retirement.
 
 | G | Mapping |
 | --- | --- |
@@ -504,6 +504,9 @@ An ordinary hosted SQL read captures the verified acknowledged head and evaluate
 The first read in a read-only transaction pins both the cut and the evaluation clock for subsequent statements.
 This lets SQL observe an acknowledged write while the receiver's next clock sample is still pending.
 Explicit clock and historical snapshot settings retain their requested semantics.
+For a hosted native query with an `AtLeast` basis from a predecessor, activation verifies every publication from the original stream to the current assignment.
+The query preserves the minimum logical position in the current incarnation when each certified source cut includes it.
+A position beyond a retained cut returns `rtdb/basis-unavailable`.
 Timed journal operations continue to use the receiver's own clock observation.
 The cold holder can open an exact or time-capped snapshot between the checkpoint cut and its verified head.
 It selects the cut and includes suffix effects through that cut, so subsequent writes cannot enter a pinned snapshot.
@@ -705,9 +708,14 @@ It verifies the control record and application inclusion against independent jou
 - `ranked` is present or absent. Its per-state protocol number is gone.
 
 All serving grants use one elapsed-clock contract.
-An operator observes committed closure, waits the conservative drain window, and records completion for the exact pending operation.
+An operator observes committed closure and can record an expiry deadline for that exact park or recovery operation using the activation quorum's verified clock bounds.
+The deadline uses the latest upper bound sampled after closure plus the full grant window.
+A fresh quorum sample whose lower bounds all reach that deadline proves expiry after coordinator restart.
+When quorum clock evidence is unavailable, the operator waits the full conservative window from a local observation of closure.
 Staging, sealing and publication reuse the committed evidence after a restart.
-An operation without matching evidence waits the full window, including after supersession.
+Supersession discards the previous operation's expiry evidence.
+Recovery publication requires the current selection, the verified installation at its eligible source cut, and recorded exclusion of the old serving assignment.
+The authority rechecks those facts at the activation head it commits against.
 
 Every successor is published through a recovery and carries its lineage segment.
 A lossless recovery accepts the cut committed by its seal.

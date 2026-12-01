@@ -90,7 +90,13 @@ impl State {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Placement {
-    Draining { park: HostedParkOrder, seal_epoch: Option<Epoch>, selected_wake: Option<HostedWakeOrder> },
+    Draining {
+        park: HostedParkOrder,
+        seal_epoch: Option<Epoch>,
+        selected_wake: Option<HostedWakeOrder>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        grant_expiry: Option<clock::GrantExpiry>,
+    },
     Parked { park: HostedParkOrder, cut: SignedApplicationCut, selected_wake: Option<HostedWakeOrder> },
     Starting { wake: HostedWakeOrder, cut: SignedApplicationCut },
     Refencing {
@@ -226,7 +232,8 @@ impl State {
                     self.regional_seal_epoch.is_some_and(|prior| fence_epoch.is_none_or(|epoch| {
                         prior.0.checked_add(1).is_some_and(|claim| epoch.0 > claim)
                     })),
-                Placement::Draining { seal_epoch, .. } => seal_epoch.is_none_or(|epoch| epoch != Epoch(0)),
+                Placement::Draining { seal_epoch, grant_expiry, .. } =>
+                    seal_epoch.is_none_or(|epoch| epoch != Epoch(0)) && grant_expiry.is_none_or(clock::GrantExpiry::valid),
             }
     }
 }
@@ -242,7 +249,7 @@ impl ActivationAuthority {
             let state = state.ok_or_else(unavailable)?;
             state.hosted_reservation(installation, org)?;
             if !matches!(state.placement, Some(Placement::Draining {
-                park, seal_epoch: None, selected_wake: Some(_),
+                park, seal_epoch: None, selected_wake: Some(_), ..
             }) if park == order) {
                 return Err(conflict());
             }
@@ -413,15 +420,32 @@ impl ActivationAuthority {
             next.prepared_wake = None;
             next.source_grant_drain = None;
             next.regional_seal_epoch = None;
-            next.placement = Some(Placement::Draining { park: order, seal_epoch: None, selected_wake });
+            next.placement = Some(Placement::Draining { park: order, seal_epoch: None, selected_wake, grant_expiry: None });
             Ok(Some(next))
         }, |_| Ok(None)).await?;
         tracing::info!(database = name, park_operation = %order.operation_id,
             close_elapsed_ms = close_started.elapsed().as_millis() as u64, "Regional source grants closed");
+        let local_closure = (self.clock)();
+        if matches!(state.placement, Some(Placement::Draining { park, seal_epoch: None, grant_expiry: None, .. }) if park == order)
+            && !state.source_grants_released(order)
+            && let Some(expiry) = self.sample_activation_clock(name).await.as_ref().and_then(clock::GrantExpiry::after_closure)
+        {
+            state = self.change(name, |current| {
+                let current = current.ok_or_else(unavailable)?;
+                let Some(Placement::Draining { park, seal_epoch: None, selected_wake, grant_expiry: None }) = current.placement
+                else { return Ok(None); };
+                if park != order || current.source_grants_released(order) { return Ok(None); }
+                let mut next = current.clone();
+                next.placement = Some(Placement::Draining {
+                    park, seal_epoch: None, selected_wake, grant_expiry: Some(expiry),
+                });
+                Ok(Some(next))
+            }).await?;
+        }
         tokio::pin!(released);
 
         for _ in 0..super::ATTEMPTS {
-            let Some(Placement::Draining { park, seal_epoch, selected_wake }) = state.placement else {
+            let Some(Placement::Draining { park, seal_epoch, selected_wake, grant_expiry }) = state.placement else {
                 return state.placement.and_then(Placement::cut).ok_or_else(corrupt);
             };
             if park != order { return Err(conflict()); }
@@ -431,17 +455,14 @@ impl ActivationAuthority {
                 Some(epoch) => epoch,
                 None => {
                     let drain_started = tokio::time::Instant::now();
-                    let reason = if state.source_grants_released(order) {
-                        "source_release"
+                    let (reason, evidence) = if state.source_grants_released(order) {
+                        ("source_release", "signed_census")
                     } else { tokio::select! {
-                        result = clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW) => {
-                            result?;
-                            "expiry"
-                        }
+                        result = self.wait_for_grant_expiry(name, local_closure, grant_expiry) => ("expiry", result?),
                         () = &mut released, if selected_wake.is_some() => {
                             let (_, refreshed) = self.read(name).await?;
                             refreshed.filter(|state| state.source_grants_released(order)).ok_or_else(conflict)?;
-                            "source_release"
+                            ("source_release", "signed_census")
                         }
                         advanced = self.observe_placement_seal(name, order), if selected_wake.is_some() => {
                             state = advanced?;
@@ -449,7 +470,7 @@ impl ActivationAuthority {
                         }
                     }};
                     tracing::info!(database = name, park_operation = %order.operation_id,
-                        drain_elapsed_ms = drain_started.elapsed().as_millis() as u64, reason, "Regional source grants drained");
+                        drain_elapsed_ms = drain_started.elapsed().as_millis() as u64, reason, evidence, "Regional source grants drained");
                     verify_cut(journal, application, floor).await?;
                     let current = journal.verified_writer_epoch(floor.stream).await.map_err(journal_error)?;
                     state = self.choose_placement_seal(name, order, None, current).await?;
@@ -474,7 +495,8 @@ impl ActivationAuthority {
                 check(state)?;
                 let placement = state.placement.filter(|placement| placement.park() == order).ok_or_else(conflict)?;
                 if placement.cut().is_some() { return Ok(None); }
-                if placement != (Placement::Draining { park: order, seal_epoch: Some(seal_epoch), selected_wake }) {
+                if !matches!(placement, Placement::Draining { park, seal_epoch: Some(epoch), selected_wake: wake, .. }
+                    if park == order && epoch == seal_epoch && wake == selected_wake) {
                     return Err(conflict());
                 }
                 let mut next = state.clone();
@@ -514,10 +536,10 @@ impl ActivationAuthority {
             let state = state.ok_or_else(unavailable)?;
             let placement = state.placement.filter(|placement| placement.park() == order).ok_or_else(conflict)?;
             // A retry can only reuse a chosen epoch or replace an explicitly fenced one.
-            let Placement::Draining { seal_epoch, selected_wake, .. } = placement else { return Ok(None); };
+            let Placement::Draining { seal_epoch, selected_wake, grant_expiry, .. } = placement else { return Ok(None); };
             if seal_epoch != previous { return Ok(None); }
             let mut next = state.clone();
-            next.placement = Some(Placement::Draining { park: order, seal_epoch: Some(epoch), selected_wake });
+            next.placement = Some(Placement::Draining { park: order, seal_epoch: Some(epoch), selected_wake, grant_expiry });
             Ok(Some(next))
         }).await
     }

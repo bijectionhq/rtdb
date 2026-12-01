@@ -70,7 +70,9 @@ contract HostedMulti {
         -- A residence remains outstanding through directory takeover until its work drains and durable enrollment is released.
         -- An unplaced Multi process cannot acquire a serving grant for a hosted reservation.
         -- The source authenticates each residence release against the exact park order, and a lost reply preserves the durable release.
-        -- A completed source cohort authorizes the early seal. An outstanding or unknown cohort uses the full grant expiry window.
+        -- A completed source cohort authorizes an early fence.
+        -- An outstanding or unknown cohort requires verified grant expiry.
+        -- A quorum clock bound recorded after closing grants gives the exact park order a restart-stable expiry deadline.
         -- The certified seal authorizes one startup claim at its immediate successor epoch.
         -- Startup permission is scoped to the exact wake and never admits client work.
         -- A wake becomes serving only after its writer lease and local attachment verify.
@@ -259,6 +261,8 @@ contract HostedMulti {
         -- A read-only transaction retains the captured journal cut and evaluation clock and checks the attachment again at delivery.
         -- An explicit clock or snapshot selection supplies the requested temporal read basis.
         -- For a covered time ceiling the holder selects the last cut at or before that time and applies effects only through the selected cut.
+        -- A hosted query's minimum basis may name a predecessor when each signed recovery publication retained that position in its successor.
+        -- A minimum basis beyond any certified recovery cut is unavailable.
         -- A clear row image that the primary run represents exactly can be stored in that run alone.
         -- The writer checkpoint proves the presence or absence of receipts, entity histories, and historical cut times at its cut.
         -- A receipt lookup combines that proof with the acknowledged suffix and preserves the original receipt and request binding.
@@ -287,7 +291,10 @@ contract HostedMulti {
         -- Its directory standby has no holder until a verified signed publication selects this destination.
         -- An original cell with a pending or settled predecessor disposition cannot become active again for that installation.
         -- Its custodian retires the exact departed stream only after its committed handoff, holder drain and certified terminal history.
-        -- A charged predecessor's slot is settled after observed provider disposal and a signed receipt tied to its exact handoff.
+        -- A predecessor with fenced enrollment, an empty residence census, and no holder releases its serving slot when activation accepts retirement for the exact handoff.
+        -- A predecessor without that local drain evidence retains its serving charge through provider disposal.
+        -- Provider disposal and publication of its signed receipt remain queued independently of the serving charge.
+        -- A terminal directory record carries pending receipt publication across reaper restart.
         -- A predecessor that released its slot at a certified park keeps the slot vacant while its custodian settles provider disposal.
         -- After lossless recovery publishes, the former compute cell can release its exact signed wake placement when custody belonged to a different cell.
         -- The release orders the original installation attempt and wake assignment against the directory slot and preserves later assignments on retry.
@@ -315,7 +322,8 @@ contract HostedMulti {
         -- The source reaper removes a request when signed activation shows its grants have drained or the operation or serving assignment has ended.
         -- Publication requires a signed empty census for the exact operation or the conservative grant window after committed grant closure.
         -- Publication uses grant expiry if the source cannot certify the drain.
-        -- A coordinator can count that window from its local observation of signed closure.
+        -- A coordinator can count that window from its local observation of signed closure or verify expiry from a quorum clock deadline recorded for the exact operation after closure.
+        -- A restarted coordinator without a verified deadline or drain counts a full window from its new observation.
         -- Superseding a recovery excludes its signed census from the successor operation.
         -- Publication records the retired incarnation by its exact identity and excludes all previous incarnations from future selections.
         -- Activation publishes the exact verified destination before granting it serving.

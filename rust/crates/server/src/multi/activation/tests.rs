@@ -711,6 +711,11 @@ async fn archived_publication_reads_the_control_history() {
     assert!(reopened.retired_incarnation(NAME, stream, head, &state, first.incarnation).await.unwrap());
     assert!(reopened.retired_incarnation(NAME, stream, head, &state, second.incarnation).await.unwrap());
     assert!(!reopened.retired_incarnation(NAME, stream, head, &state, third.incarnation).await.unwrap());
+    let original = Basis::new(*first.incarnation.as_bytes(), 5);
+    assert_eq!(reopened.translate_read_floor(NAME, third, original).await.unwrap(),
+        Basis::new(*third.incarnation.as_bytes(), original.position()));
+    assert_eq!(reopened.translate_read_floor(NAME, third, Basis::new(*first.incarnation.as_bytes(), 6))
+        .await.unwrap_err().code, "rtdb/basis-unavailable");
     let reused = Binding { incarnation: first.incarnation, revision: third.revision + 1 };
     let attempted = reopened.change(NAME, |state| {
         let state = state.unwrap();

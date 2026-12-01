@@ -1,6 +1,9 @@
 use std::time::Duration;
 
 use rtdb_types::{Anomaly, Result};
+use rtdb_stream_journal::QuorumClock;
+
+use super::ActivationAuthority;
 
 pub(super) type ElapsedClock = dyn Fn() -> Option<Duration> + Send + Sync;
 
@@ -15,6 +18,27 @@ pub(super) const HOLDER_WINDOW: Duration = Duration::from_micros(
 pub(super) const DRAIN_WINDOW: Duration = Duration::from_micros(
     MAX_GRANT_MICROS + rate_margin_micros(MAX_GRANT_MICROS),
 );
+pub(super) const QUORUM_CLOCK_TIMEOUT: Duration = Duration::from_millis(250);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(transparent)]
+pub(super) struct GrantExpiry(i64);
+
+impl GrantExpiry {
+    pub(super) fn after_closure(sample: &QuorumClock) -> Option<Self> {
+        let upper = sample.bounds().iter().map(|bound| bound.upper_micros).max()?;
+        (upper > 0).then_some(Self(upper.checked_add(DRAIN_WINDOW.as_micros().try_into().ok()?)?))
+    }
+
+    pub(super) fn elapsed(self, sample: &QuorumClock) -> bool {
+        sample.bounds().len() >= sample.quorum()
+            && sample.bounds().iter().all(|bound| bound.lower_micros >= self.0)
+    }
+
+    pub(super) fn valid(self) -> bool {
+        self.0 > 0
+    }
+}
 
 const fn rate_margin_micros(window: u64) -> u64 {
     (window * CLOCK_RATE_BOUND_PPM).div_ceil(PARTS_PER_MILLION)
@@ -66,4 +90,36 @@ pub(super) fn unavailable() -> Anomaly {
         "rtdb/activation-clock",
         "Activation requires a suspend-aware monotonic clock with a commissioned rate bound",
     )
+}
+
+impl ActivationAuthority {
+    pub(super) async fn sample_activation_clock(&self, name: &str) -> Option<rtdb_stream_journal::QuorumClock> {
+        let stream = self.control_stream(name).ok()?;
+        let journal = &self.shard(name).await.ok()?.journal;
+        tokio::time::timeout(QUORUM_CLOCK_TIMEOUT, journal.sample_clock(stream)).await.ok()?.ok()
+    }
+
+    pub(super) async fn wait_for_grant_expiry(
+        &self, name: &str, local_closure: Option<Duration>, grant_expiry: Option<GrantExpiry>,
+    ) -> Result<&'static str> {
+        let elapsed = async {
+            match local_closure {
+                Some(observed) => wait_from(self.clock.as_ref(), observed, DRAIN_WINDOW).await,
+                None => wait_out(self.clock.as_ref(), DRAIN_WINDOW).await,
+            }
+        };
+        let Some(grant_expiry) = grant_expiry else { return elapsed.await.map(|()| "elapsed_clock"); };
+        let attested = async {
+            loop {
+                if self.sample_activation_clock(name).await.is_some_and(|sample| grant_expiry.elapsed(&sample)) {
+                    return "quorum_clock";
+                }
+                tokio::time::sleep(QUORUM_CLOCK_TIMEOUT).await;
+            }
+        };
+        tokio::select! {
+            result = elapsed => result.map(|()| "elapsed_clock"),
+            evidence = attested => Ok(evidence),
+        }
+    }
 }

@@ -107,7 +107,10 @@ Each pass takes a bounded batch, and a restarted reaper resumes from the durable
 A coordinator can also ask the serving cell's private installer to `drain_recovery_source` with the exact recovery order after freezing.
 Publication observes a signed empty census or the end of the conservative grant window, whichever arrives first.
 If the source cannot certify the drain, publication relies on grant expiry.
-A coordinator that loses its local observation of grant closure waits the full window unless signed activation already records drain.
+A coordinator can verify expiry after losing its local observation when signed activation retains an exact deadline derived from the activation quorum's clock after closure.
+Without that deadline or a signed drain, a replacement coordinator observes closure and waits the full window.
+After publication, a predecessor with fenced enrollment, an empty residence census, and no holder releases its serving capacity while its separate custody work remains queued.
+The source directory retains that work through signed receipt publication, including after the provider deletion has committed.
 
 `rtdb-multi schedule-disposal --id UUID` fences an installation once in the
 directory. A reaper configured with the cell's key service completes that

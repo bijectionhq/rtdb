@@ -93,9 +93,10 @@ impl ApplicationWork {
                 Some((namespaces, due))
             }
             Self::Retirement => {
-                (record.application_retirement_requested && matches!(
-                    record.lifecycle, crate::Lifecycle::Live | crate::Lifecycle::Quarantined | crate::Lifecycle::Deleting | crate::Lifecycle::Vacant
-                )).then_some((namespaces, now))
+                (record.application_retirement_requested
+                    && (record.lifecycle != crate::Lifecycle::Restoring
+                        && (record.lifecycle != crate::Lifecycle::Deleted || record.disposal.is_some())))
+                    .then_some((namespaces, now))
             }
         }
     }

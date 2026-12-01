@@ -196,14 +196,14 @@ impl ActivationAuthority {
         Ok(Some(retirement))
     }
 
-    pub async fn seal_predecessor_retirement(
+    pub async fn close_predecessor_stream(
         &self, name: &str, deployment: Uuid, org: &str, order: HostedPredecessorHandoff, application: &StreamJournal,
     ) -> Result<SignedApplicationCut> {
         self.access.require_operator()?;
         let retirement = self.predecessor_retirement(name, deployment, org, application).await?.ok_or_else(conflict)?;
         if retirement.handoff != order || retirement.receipt.is_some() { return Err(conflict()); }
         if let Some(plan) = retirement.plan { return Ok(plan.cut); }
-        let terminal = self.seal_application_prefix(application, retirement.restored.stream, Some(retirement.restored)).await?;
+        let terminal = self.close_application_stream(application, retirement.restored).await?;
         if !retirement.contains(terminal) { return Err(conflict()); }
         Ok(terminal)
     }

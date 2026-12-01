@@ -104,19 +104,63 @@ pub(super) async fn index_retired_incarnation(
     Ok(())
 }
 
-async fn retired(reader: &mut index::Reader<'_, State>, incarnation: Uuid) -> Result<bool> {
-    let Some(at) = reader.get(identity_key(RETIRED_INCARNATION, incarnation)).await? else { return Ok(false); };
-    let (state, _) = reader.record(at).await?;
+fn checked_retired_publication(state: &State, incarnation: Uuid) -> Result<&Publication> {
     let publication = state.publication.as_ref().ok_or_else(corrupt)?;
     if publication.predecessor.incarnation != incarnation || !publication.signed_segment.valid()
         || publication.predecessor != publication.signed_segment.predecessor || state.binding != publication.signed_segment.successor
     {
         return Err(corrupt());
     }
-    Ok(true)
+    Ok(publication)
+}
+
+async fn retired(reader: &mut index::Reader<'_, State>, incarnation: Uuid) -> Result<bool> {
+    let Some(at) = reader.get(identity_key(RETIRED_INCARNATION, incarnation)).await? else { return Ok(false); };
+    let (state, _) = reader.record(at).await?;
+    checked_retired_publication(state, incarnation).map(|_| true)
 }
 
 impl ActivationAuthority {
+    pub(super) async fn translate_read_floor(&self, name: &str, binding: Binding, basis: Basis) -> Result<Basis> {
+        let foreign = || Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation");
+        if self.control_anchor(name).is_none() { return Err(foreign()); }
+        let stream = self.control_stream(name)?;
+        let (head, record) = self.read_record(name).await?;
+        let (current, bytes) = record.ok_or_else(unavailable)?;
+        current.require(binding)?;
+        self.control_proof(name, stream, head, &bytes).await?;
+        let shard = self.shard(name).await?;
+        let mut reader = index::Reader::<State>::open_index(
+            shard.journal.as_ref(), stream, head, |state| &state.retired_incarnations,
+        ).await?;
+        let mut incarnation = Uuid::from_bytes(basis.incarnation());
+        let mut expected = None;
+        while incarnation != binding.incarnation {
+            let Some(at) = reader.get(identity_key(RETIRED_INCARNATION, incarnation)).await? else {
+                return Err(if expected.is_some() { corrupt() } else { foreign() });
+            };
+            let (state, bytes) = reader.record(at).await?;
+            self.validate(name, state)?;
+            let publication = checked_retired_publication(state, incarnation)?;
+            let successor = publication.signed_segment.successor;
+            if expected.is_some_and(|predecessor| publication.predecessor != predecessor)
+                || successor.revision > binding.revision
+                || (successor.revision == binding.revision) != (successor == binding)
+            {
+                return Err(corrupt());
+            }
+            self.control_proof(name, stream, at, bytes).await?;
+            if !publication.retains_read_floor(basis.position()) {
+                return Err(Anomaly::incorrect(
+                    "rtdb/basis-unavailable", "The requested basis is beyond the prefix retained by recovery",
+                ));
+            }
+            expected = Some(successor);
+            incarnation = successor.incarnation;
+        }
+        Ok(Basis::new(*binding.incarnation.as_bytes(), basis.position()))
+    }
+
     pub(super) async fn retired_incarnation(&self, name: &str, stream: StreamId, head: Lsn, state: &State, incarnation: Uuid) -> Result<bool> {
         if state.retired_incarnations.is_empty() { return Ok(false); }
         let shard = self.shard(name).await?;

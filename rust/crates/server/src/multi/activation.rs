@@ -10,7 +10,7 @@ use rtdb_db::{ServingAuthority, ServingPermit};
 pub use rtdb_lineage::Binding;
 use rtdb_lineage::{ACTIVATION_RECORD_VERSION, SignedApplicationCut, validate_deployment_name};
 use rtdb_stream_journal::{BoxFuture, Epoch, Genesis, JournalError, JournalTrustAnchor, Lsn, StreamId, StreamJournal};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
@@ -1038,6 +1038,10 @@ impl BoundAuthority {
 struct ServingBinding(Arc<BoundAuthority>);
 
 impl ServingAuthority for ServingBinding {
+    fn translate_read_floor(&self, basis: Basis) -> BoxFuture<'_, Result<Basis>> {
+        Box::pin(self.0.authority.translate_read_floor(&self.0.name, self.0.binding, basis))
+    }
+
     fn acquire(&self) -> BoxFuture<'_, Result<ServingPermit>> {
         Box::pin(async move {
             let binding = &self.0;

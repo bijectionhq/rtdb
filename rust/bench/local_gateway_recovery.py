@@ -149,6 +149,17 @@ def interrupt_reaper_directory(connection, destination, database, after, observe
                     continue
             update = operation.get("replace_deployment", {})
             record = update.get("record", {})
+            if (after == "predecessor-deleted" and record.get("name") == database
+                    and record.get("lifecycle") == "deleted" and record.get("application_retirement_requested")):
+                backend.sendall(request)
+                reply = replies.readline()
+                applied = json.loads(reply)["result"].get("Ok", {}).get("deployment_replace", {}).get("Applied")
+                if applied is None:
+                    connection.sendall(reply)
+                    continue
+                write_document(observed.with_suffix(".tmp"), applied).replace(observed)
+                connection.recv(1)
+                return
             revision = record.get("application_checkpoint_recovery_revision") if record.get("name") == database else None
             if revision is not None and after == "directory-retry":
                 if not observed.exists():
@@ -359,6 +370,7 @@ class LocalCase:
         self.deployment = str(uuid.uuid4())
         self.password = write_private(root / "password", secrets.token_hex(24).encode())
         self.token = write_private(root / "token", secrets.token_hex(32).encode())
+        self.disposal_token = write_private(root / "disposal-token", secrets.token_hex(32).encode())
         self.secret = write_private(root / "cell-secret", secrets.token_bytes(32))
         self.certificate = root / "certificate.pem"
         self.keystore = root / "gateway.p12"
@@ -695,6 +707,7 @@ server:
         installer = cell.get("installer", self.installer)
         if name == "source" or self.case in REGIONAL_CASES or install_capacity is not None:
             command.extend(["--install-listen", installer, "--install-token-file", self.token,
+                            "--disposal-token-file", self.disposal_token,
                             "--install-org", INSTALL_ORG, "--storage-root", self.storage(cell)])
         if self.case in REGIONAL_CASES and install_capacity is None:
             install_capacity = 1
@@ -708,8 +721,9 @@ server:
         installer = self.cells[cell_name]["installer"]
         wait_until(lambda: exchange(installer), f"{cell_name} regional installer")
         tls = ssl.create_default_context(cafile=str(self.certificate))
+        token = self.disposal_token if operation in ("settle_predecessor", "inspect_predecessor") else self.token
         return exchange(installer, {
-            "operation": operation, "token": self.token.read_text(), "name": self.name, "org": INSTALL_ORG,
+            "operation": operation, "token": token.read_text(), "name": self.name, "org": INSTALL_ORG,
             "authority": self.deployment, "incarnation": 1, "activation_authority": self.authority,
             "control_connection_sha256": self.control_digest, **fields,
         }, tls=tls, discard_reply=discard_reply)

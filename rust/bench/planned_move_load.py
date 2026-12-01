@@ -9,6 +9,8 @@ from queue import Queue
 import threading
 import time
 
+from pyarrow import ArrowInvalid
+
 from gateway_recovery_drill import retryable_gateway_error
 from local_gateway_recovery import wait_until
 from v1_transact_commits import key_for
@@ -180,6 +182,16 @@ class PlannedMoveLoad:
         gateway = self.gateways["destination"]
         connection = gateway.connect()
         try:
+            probe_sql = f"SELECT _id, v FROM public.{gateway.table} WHERE _id = {PROBE_ROW}"
+            if gateway.query(connection, probe_sql, after=original_probe) != [{"_id": PROBE_ROW, "v": PROBE_ROW ^ 0x5A5A}]:
+                raise RuntimeError("The successor rejected a read floor from its retained source history")
+            try:
+                gateway.query(connection, probe_sql, after={**original_probe, "position": result["restored_source_position"] + 1})
+            except ArrowInvalid as error:
+                if "beyond the prefix retained by recovery" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("The successor admitted a source read floor beyond the certified cut")
             history = gateway.query(connection, f"SELECT _id, v FROM public.{gateway.table} FOR ALL SYSTEM_TIME",
                                     after=destination[-1]["receipt"])
         finally:
@@ -200,6 +212,7 @@ class PlannedMoveLoad:
             "last_recovered_acknowledged_position": last_source_ack,
             "distinct_write_effects": effects,
             "cross_cell_key_replayed": True,
+            "source_read_floor_verified": True,
             "destination_acknowledged_writes": len(destination),
             "freeze_to_successor_write_seconds": destination[0]["end"] - freeze_at,
             "freeze_to_first_correct_read_seconds": reads[0]["end"] - freeze_at,
