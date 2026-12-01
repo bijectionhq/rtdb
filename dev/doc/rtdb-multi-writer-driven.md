@@ -1510,9 +1510,16 @@ Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi -
 Set `RTDB_DST_SCHEDULE` to replay its saved schedule and `RTDB_DST_EXPECT_TRACE` to compare with a saved observation file.
 Set `RTDB_DST_ARTIFACTS` to retain the schedule and trace, including completed observations when a child fails.
 
+The hosted coverage campaign prioritizes mutations of schedules that exposed a new transition between observed protocol events.
+It varies the keeper taken down, the manifest and journal reply order, and which of the directory, manifest and journal replies are lost.
+Each new transition must replay with byte-identical observations in a fresh test process before its schedule enters the corpus.
+Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --features dst --test cell dst::hosted_corpus::hosted_corpus_replays_every_retained_protocol_edge -- --exact --nocapture`.
+Set `RTDB_DST_HOSTED_CASES` to bound the number of schedules tried, up to 42, and `RTDB_DST_ARTIFACTS` to save the corpus, retained schedules and traces.
+Set `RTDB_DST_HOSTED_CORPUS` to a saved `rtdb-hosted-corpus.json` to continue exploring untried schedules from its coverage.
+
 The Native RTDB deterministic simulation workflow runs the database, hosted cell and checkpoint-envelope campaigns on Rust changes and on a nightly schedule.
 The database job exercises all six directory, journal and object reply orders.
-Nightly runs advance the seed ranges, run 128 cases for each database corpus and mutate 4,096 generated checkpoint envelopes.
+Nightly runs advance the seed ranges, run 128 cases for each database corpus, try 12 hosted schedules and mutate 4,096 generated checkpoint envelopes.
 Configure `RTDB_NATIVE_DEPS_TOKEN` as a repository Actions secret with Contents read access to `bijectionhq/bijection` so the runners can check out its pinned Rust dependency.
 Runs without the credential report the missing access and skip the native commands.
 Each executed job uploads the public test observations and replay schedules.

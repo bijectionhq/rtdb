@@ -9,11 +9,13 @@ use super::*;
 
 #[path = "broker.rs"]
 mod broker;
+#[path = "hosted_corpus.rs"]
+mod hosted_corpus;
 use broker::{Broker, Decision, Point, Ticket};
 
 pub(super) const JOURNAL_CLOCK: &str = "journal-clock-micros";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum CompletionOrder { ObjectFirst, JournalFirst }
 
@@ -56,12 +58,19 @@ impl Schedule {
 
     pub fn read(path: &Path) -> Self {
         let schedule: Self = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        assert_eq!(schedule.schema_version, 1);
-        assert!(schedule.keeper_slot < 3);
-        assert!((journal_advance()..=10_000_000).contains(&schedule.journal_advance_micros));
-        assert!(!(schedule.abandons_manifest() && schedule.lose_manifest_reply),
-            "a journal-first Store reply loss abandons the pending manifest reply");
+        schedule.validate();
         schedule
+    }
+
+    fn validate(&self) {
+        assert_eq!(self.schema_version, 1);
+        assert!(self.keeper_slot < 3);
+        assert!((journal_advance()..=10_000_000).contains(&self.journal_advance_micros));
+        assert!(self.has_valid_replies(), "a journal-first Store reply loss abandons the pending manifest reply");
+    }
+
+    fn has_valid_replies(&self) -> bool {
+        !(self.abandons_manifest() && self.lose_manifest_reply)
     }
 
     fn abandons_manifest(&self) -> bool {
