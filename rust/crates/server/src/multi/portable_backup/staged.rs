@@ -1,7 +1,7 @@
 use std::{future::Future, time::Instant};
 
 use bytes::Bytes;
-use rtdb_stream_journal::Lsn;
+use rtdb_stream_journal::{Lsn, StreamJournal};
 use rtdb_db::{PreparedBackupFiles, PreparedCheckpointCache, PreparedRecoveryBackup, PreparedReplaySource, SalvageEvidence};
 use rtdb_crypt::{Generation, RecoveryKeyHold};
 use rtdb_lineage::SignedApplicationCut;
@@ -88,6 +88,35 @@ pub(super) struct StageReceipt {
     pub(super) key_hold: RecoveryKeyHold,
     pub(super) object_namespace: S3ObjectNamespace,
     pub(super) source: InstallationSource,
+}
+
+struct StagedInstallation {
+    receipt: StageReceipt,
+    source: SignedApplicationCut,
+    uploads: Option<rtdb_s3::StagingUploads>,
+    journal: Arc<StreamJournal>,
+    prepared_prefix: Option<(Lsn, Lsn)>,
+}
+
+impl StagedInstallation {
+    async fn finish(self, authority: &ActivationAuthority) -> Result<StageReceipt> {
+        let intent = &self.receipt.intent;
+        let operation = Operation { predecessor: intent.expected, operation_id: intent.operation_id };
+        Candidate::pending(authority, &intent.database, operation, self.source).await?;
+        if let Some(uploads) = self.uploads {
+            uploads.close().await?;
+        }
+        if let Some((floor, head)) = self.prepared_prefix {
+            let stream = rtdb_stream_journal::StreamId(intent.incarnation.as_u128());
+            let view = self.journal.retained_prefix(stream).await.map_err(stage_journal_error)?;
+            if view.floor != floor || view.head != head {
+                return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-installation-changed",
+                    "The destination journal advanced while staging uploads closed"));
+            }
+        }
+        Candidate::pending(authority, &intent.database, operation, self.source).await?;
+        Ok(self.receipt)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -206,12 +235,14 @@ impl Stage {
     pub(super) async fn stage_with_checkpoints(
         self, authority: &ActivationAuthority, checkpoints: Option<Arc<PreparedCheckpointCache>>,
     ) -> Result<StageReceipt> {
-        phase(self.operation.operation_id, "stage_total", self.install(authority, checkpoints)).await
+        phase(self.operation.operation_id, "stage_total", async {
+            self.install(authority, checkpoints).await?.finish(authority).await
+        }).await
     }
 
     async fn install(
         self, authority: &ActivationAuthority, checkpoints: Option<Arc<PreparedCheckpointCache>>,
-    ) -> Result<StageReceipt> {
+    ) -> Result<StagedInstallation> {
         if !self.source.journal.anchor.independent_of(&self.destination.journal.anchor) {
             return Err(stage_source());
         }
@@ -245,7 +276,6 @@ impl Stage {
             let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
             if let Some(order) = read_saved_order(store.as_ref(), authority.identity(), candidate.incarnation).await?
                 && let Some(prefix) = &order.prefix
-                && uploads.is_closed().await?
             {
                 if order.intent != candidate.intent || order.destination_journal_sha256 != target.journal_sha256
                     || order.vault_identity != target.vault_identity || order.source != InstallationSource::Backup
@@ -254,13 +284,15 @@ impl Stage {
                 }
                 let hold = order.key_hold;
                 super::held_objects::require_staging_open(store.as_ref(), hold).await?;
-                let (mut database, _) = self.destination.open(candidate.incarnation, candidate.scope, store.clone(), keys.clone())?;
+                let (database, _) = self.destination.open(candidate.incarnation, candidate.scope, store.clone(), keys.clone())?;
+                let mut database = database.with_staged_prepared_restore();
                 if let Some(checked) = database.inspect_prepared_backup_custody(None, None).await? {
                     let installed = checked.installation;
                     let source = installed.signed_source_cut();
+                    let journal_hold = checked.hold.ok_or_else(stage_source)?;
                     candidate.check_cut(source)?;
-                    if checked.hold.is_none_or(|journal_hold| journal_hold.id != self.operation.operation_id
-                        || installed.signed_installation_anchor().is_none_or(|anchor| anchor.position != journal_hold.checkpoint.at))
+                    if journal_hold.id != self.operation.operation_id
+                        || installed.signed_installation_anchor().is_none_or(|anchor| anchor.position != journal_hold.checkpoint.at)
                         || checked.generation != hold.generation
                         || candidate.intent.installed_key_hold(&installed, evidence)? != hold
                     {
@@ -280,7 +312,14 @@ impl Stage {
                     prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
                     keys.require_recovery_key(hold).await?;
                     Candidate::pending(authority, &self.destination.name, self.operation, source).await?;
-                    return Ok((candidate, installed, hold, order.source));
+                    let uploads = if uploads.is_closed().await? {
+                        None
+                    } else {
+                        database.fence_prepared_backup_installer(&checked).await?;
+                        Some(uploads)
+                    };
+                    return Ok((candidate, installed, hold, order.source, uploads,
+                        Some((journal_hold.checkpoint.at, checked.journal_head))));
                 }
             }
             let prepared = PreparedBackupFiles {
@@ -325,7 +364,7 @@ impl Stage {
                     Ok(Lsn(0)) | Err(JournalError::NotFound) if can_write => database.create().await?,
                     Ok(Lsn(0)) | Err(JournalError::NotFound) => return Err(stage_closed()),
                     Ok(_) => (),
-                    Err(error) => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())),
+                    Err(error) => return Err(stage_journal_error(error)),
                 }
                 Ok(database)
             }).await?;
@@ -350,14 +389,12 @@ impl Stage {
                 return Err(stage_source());
             }
             keys.require_recovery_key(hold).await?;
-            uploads.close().await?;
-            Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
-            Ok::<_, Anomaly>((candidate, installed, hold, source))
+            Ok::<_, Anomaly>((candidate, installed, hold, source, Some(uploads), None))
         }.await;
         writer_io.close_and_wait().await;
         io.close_and_wait().await;
-        let (candidate, installed, hold, source) = installed?;
-        Ok(StageReceipt {
+        let (candidate, installed, hold, source, uploads, prepared_prefix) = installed?;
+        let receipt = StageReceipt {
             source_incarnation: installed.source_incarnation(),
             source_lsn: installed.source_lsn().0,
             source_position: installed.source_basis().position(),
@@ -369,7 +406,8 @@ impl Stage {
             key_hold: hold,
             object_namespace: inventory.namespace().clone(),
             source,
-        })
+        };
+        Ok(StagedInstallation { receipt, source: installed.signed_source_cut(), uploads, journal, prepared_prefix })
     }
 
     async fn select_backup(
@@ -682,6 +720,10 @@ async fn acquire_writer(database: &mut MultiDatabase) -> Result<()> {
 
 fn stage_source() -> Anomaly {
     Anomaly::incorrect("rtdb/backup-stage-source", "The archive does not match the recovery's predecessor or sealed final cut")
+}
+
+fn stage_journal_error(error: JournalError) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/journal-unavailable", error.to_string())
 }
 
 fn stage_closed() -> Anomaly {

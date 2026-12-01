@@ -304,8 +304,11 @@ Final installation writes a compact restore root containing the replay records a
 The restore root and its prepared checkpoint are retained in independent destination custody and can be reopened after the source generation and preparation record are gone.
 When the quorum trim selects the restore just applied at the installer head, the installer keeps that fold and adopts the new floor without reopening the image.
 Custody checks the signed restore and hold records, reads the compact manifest, and checks the exact pre-verified provider versions and their holds.
-After the destination has committed the restore and its custody hold and closed staging uploads, a replacement installer can reconstruct the staging receipt from the signed records, saved staging order and destination custody alone.
-It rechecks the certified suffix under the source journal anchor, the exact destination versions and the destination key hold before proceeding to object hold acquisition and attestation.
+After the destination has committed the restore and its custody hold, a replacement installer can reconstruct the staging receipt from the signed records, saved staging order and destination custody alone.
+It rechecks the certified suffix under the source journal anchor, the exact destination versions and the destination key hold.
+Once the custody hold commits, an unpublished staging handle can finish its current lease and successor staging attempts stop before appending a new lease.
+If upload admission is still open, the replacement observes the writer release or takes a certified fence after the last lease expires.
+It closes and drains upload admission and confirms that the certified destination prefix still names the same checkpoint and hold before permitting object hold acquisition and attestation.
 A staged journal that extends beyond a single read page uses full replay.
 When pre-staging selects a replay base, it also queues warming for that exact recovery independently of the freeze queue.
 For a clear transaction base, preparation can use the native authenticated writer-page tree and carry its bounded catalog and directory in the sealed descriptor.

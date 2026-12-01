@@ -340,6 +340,7 @@ pub struct BackupObjectReadback {
     pub checkpoint: ObjectId,
     pub generation: Generation,
     pub versions: Vec<PhysicalObjectVersion>,
+    staging_lease: Option<(rtdb_stream_journal::Epoch, i64)>,
 }
 
 impl InstalledBackup {
@@ -730,7 +731,7 @@ impl MultiDatabase {
         }
         Ok(BackupObjectReadback {
             installation: installed, journal_head: head, hold, checkpoint: checkpoint.manifest,
-            generation: manifest.generation, versions,
+            generation: manifest.generation, versions, staging_lease: self.state().lease,
         })
     }
 
@@ -829,6 +830,10 @@ impl MultiDatabase {
 
     fn staged_backup_checkpoint(&self) -> Result<&Checkpoint> {
         self.staged_backup_records().map(|(checkpoint, _, _)| checkpoint)
+    }
+
+    pub(super) fn has_staged_custody_hold(&self) -> bool {
+        self.stream.staging_prepared_restore && self.staged_backup_records().is_ok_and(|(_, _, hold)| hold.is_some())
     }
 
     fn staged_backup_records(&self) -> Result<(&Checkpoint, Lsn, Option<Hold>)> {

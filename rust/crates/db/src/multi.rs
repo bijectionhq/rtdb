@@ -422,6 +422,7 @@ impl MultiDatabase {
 
     async fn promote(&mut self) -> Result<()> {
         Box::pin(async move {
+        if self.has_staged_custody_hold() { return Ok(()); }
         let ((attempt, end), handed_off) = if let Some(claimed) = self.claim_handoff_fence().await? {
             (claimed, true)
         } else {
@@ -439,7 +440,7 @@ impl MultiDatabase {
         if self.state().projected && self.state().retained_bytes().is_none() {
             self.refresh_with_projection(false).await?;
         }
-        if (!handed_off && !self.observed_lapse()) || !self.before(attempt.until) {
+        if self.has_staged_custody_hold() || (!handed_off && !self.observed_lapse()) || !self.before(attempt.until) {
             return Ok(());
         }
         self.candidate = None;

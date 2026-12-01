@@ -1711,7 +1711,7 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
 
         clock.store(10 + LEASE + 2 * DRIFT + 1, Ordering::SeqCst);
         let mut replacement = backup_database(backup_options(destination, stream, 3), &source_journal,
-            store.clone(), destination_keys.clone(), time);
+            store.clone(), destination_keys.clone(), time.clone());
         assert_eq!(replacement.tick(&live(3)).await.unwrap(), Role::Writer(Epoch(2)));
         assert_eq!(replacement.installed_hold().await.unwrap(), None);
         let restored = replacement.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap();
@@ -1725,6 +1725,13 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
 
         assert_eq!(replacement.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap(), restored);
         assert!(replacement.install_portable_backup_holding_journal(verify().await.unwrap(), Uuid::from_u128(78)).await.is_err());
+        assert_eq!(source_journal.head(stream).await.unwrap(), finished.at);
+        drop(replacement);
+
+        clock.fetch_add(LEASE + 2 * DRIFT + 1, Ordering::SeqCst);
+        let mut staging_retry = backup_database(backup_options(destination, stream, 4), &source_journal,
+            store.clone(), destination_keys.clone(), time).with_staged_prepared_restore();
+        assert_eq!(staging_retry.tick(&live(4)).await.unwrap(), Role::Follower);
         assert_eq!(source_journal.head(stream).await.unwrap(), finished.at);
     }
 }

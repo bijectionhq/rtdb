@@ -1,6 +1,6 @@
 use rtdb_store::read_versioned_manifest;
-use rtdb_stream_journal::{JournalError, Lsn};
-use rtdb_types::Result;
+use rtdb_stream_journal::{Epoch, JournalError, Lsn};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -88,7 +88,10 @@ impl MultiDatabase {
         }
         let Some((hold, hold_epoch, hold_bytes)) = held else { return Ok(None); };
         let journal = stream.history.as_ref().ok_or_else(invalid_backup)?;
-        for (at, epoch, bytes) in [(*at, checkpoint_epoch, bytes), (hold.at, hold_epoch, hold_bytes)] {
+        let terminal = rest.last().filter(|(at, _)| archive_sha256.is_none() && *at != hold.at);
+        for (at, epoch, bytes) in [(*at, checkpoint_epoch, bytes), (hold.at, hold_epoch, hold_bytes)]
+            .into_iter().chain(terminal.map(|(at, bytes)| (*at, staged.epoch, bytes)))
+        {
             let proof = journal.inclusion(stream.id, at, observed.head).await.map_err(journal_error)?;
             let leaf = proof.verify(journal.anchor()).map_err(|_| invalid_backup())?;
             if leaf.stream != stream.id || leaf.at != at || leaf.writer_epoch != epoch
@@ -107,6 +110,31 @@ impl MultiDatabase {
         tracing::info!(target: "rtdb::recovery", checkpoint = %id, "Verified prepared restore custody from metadata");
         Ok(Some(BackupObjectReadback {
             installation, journal_head: observed.head, hold: Some(hold), checkpoint: id, generation, versions,
+            staging_lease: staged.lease,
         }))
+    }
+
+    pub async fn fence_prepared_backup_installer(&self, checked: &BackupObjectReadback) -> Result<()> {
+        let stream = &self.stream;
+        if checked.checkpoint.database != stream.database || !stream.staging_prepared_restore || checked.hold.is_none() {
+            return Err(invalid_backup());
+        }
+        let Some((epoch, until)) = checked.staging_lease else { return Ok(()); };
+        let journal = stream.history.as_ref().ok_or_else(invalid_backup)?;
+        let verified_epoch = journal.verified_writer_epoch(stream.id).await.map_err(journal_error)?;
+        if verified_epoch > epoch { return Ok(()); }
+        if verified_epoch != epoch { return Err(invalid_backup()); }
+        if !self.observed_deadline(until) {
+            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/backup-installer-active",
+                "The installer still holds the destination writer lease"));
+        }
+        self.confirm_clock().await?;
+        let fence = Epoch(super::next(Lsn(epoch.0))?.0);
+        let head = stream.seal(fence).await.map_err(journal_error)?;
+        if head != checked.journal_head {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-installation-changed",
+                "The destination journal advanced before the installer was fenced"));
+        }
+        Ok(())
     }
 }

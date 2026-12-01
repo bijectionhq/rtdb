@@ -16,6 +16,7 @@ use rtdb_stream_journal::{
     text::{genesis_to_text, stream_to_text},
 };
 use rtdb_types::PhysicalObjectVersion;
+use tracing::instrument::WithSubscriber;
 
 use super::super::held_objects::{Acquirer, Attester, Readback, Verifier};
 use super::*;
@@ -142,7 +143,83 @@ fn signed_lossless_move_reuses_the_staged_version_and_copies_the_final_delta() {
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn signed_prepared_move_resumes_staged_custody_without_the_source() {
-    run_hosted_stage(SourceState::PreparedResume);
+    if let Ok(interruption) = std::env::var("RTDB_TEST_INTERRUPT_STAGE") {
+        let (control, authority, cell, fields, path): (PathBuf, Uuid, Uuid, BTreeMap<String, String>, PathBuf) =
+            serde_json::from_str(&interruption).unwrap();
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            let control = crate::config::JournalFile::read(&control).unwrap();
+            let operator = ActivationAuthority::hosted_operator_fixture(&control, authority, cell).await.unwrap();
+            let stage = Stage::parse(fields).unwrap();
+            let installed = Box::pin(stage.install(&operator, None)).await.unwrap();
+            let pending = path.with_extension("tmp");
+            write_json(&pending, &serde_json::to_value(&installed.receipt).unwrap());
+            fs::rename(pending, path).unwrap();
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            panic!("installer interruption was never delivered");
+        });
+        return;
+    }
+    run_hosted_stage(SourceState::PreparedResume { released: true });
+}
+
+#[test]
+#[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
+fn signed_prepared_move_reuses_the_fence_of_an_expired_installer() {
+    run_hosted_stage(SourceState::PreparedResume { released: false });
+}
+
+async fn interrupt_before_upload_close(
+    control: &Path, authority: Uuid, cell: Uuid, fields: BTreeMap<String, String>, path: &Path,
+) -> StageReceipt {
+    let child_test = format!("{}::signed_prepared_move_resumes_staged_custody_without_the_source", module_path!());
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", child_test.trim_start_matches("rtdb_server::"), "--nocapture"])
+        .env("RTDB_TEST_INTERRUPT_STAGE", serde_json::to_string(&(control, authority, cell, fields, path)).unwrap())
+        .spawn().unwrap();
+    let receipt = tokio::time::timeout(Duration::from_secs(25), async {
+        loop {
+            if let Ok(bytes) = fs::read(path) {
+                break serde_json::from_slice::<StageReceipt>(&bytes).unwrap();
+            }
+            assert!(child.try_wait().unwrap().is_none(), "installer exited before committing custody");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await;
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+    receipt.unwrap()
+}
+
+#[derive(Default)]
+struct RecoveryIo {
+    full_reads: std::sync::atomic::AtomicUsize,
+    full_folds: std::sync::atomic::AtomicUsize,
+    custody_checks: std::sync::atomic::AtomicUsize,
+}
+
+impl tracing::Subscriber for RecoveryIo {
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool { metadata.target() == "rtdb::recovery" }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id { tracing::span::Id::from_u64(1) }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        struct Count<'a>(&'a RecoveryIo);
+        impl tracing::field::Visit for Count<'_> {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                if field.name() != "message" { return; }
+                let counter = match format!("{value:?}").trim_matches('"') {
+                    "Read prepared checkpoint image" => &self.0.full_reads,
+                    "Folded full prepared checkpoint" => &self.0.full_folds,
+                    "Verified prepared restore custody from metadata" => &self.0.custody_checks,
+                    _ => return,
+                };
+                counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+        event.record(&mut Count(self));
+    }
 }
 
 #[test]
@@ -166,7 +243,7 @@ enum SourceState {
     Reaper,
     ParkedReaper,
     Prestage,
-    PreparedResume,
+    PreparedResume { released: bool },
     Profile { bytes: usize, objects: usize },
 }
 
@@ -189,7 +266,7 @@ fn run_hosted_stage(source_state: SourceState) {
 
 async fn stage_round_trip(source_state: SourceState) {
     let parked = source_state == SourceState::ParkedReaper;
-    let prepared_resume = source_state == SourceState::PreparedResume;
+    let prepared_resume = matches!(source_state, SourceState::PreparedResume { .. });
     let planned = prepared_resume || source_state == SourceState::Prestage;
     let supply_archive = matches!(source_state, SourceState::Offline | SourceState::OlderSurvivor | SourceState::Reaper | SourceState::ParkedReaper);
     let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
@@ -459,30 +536,86 @@ async fn stage_round_trip(source_state: SourceState) {
         }
         let hosted_destination = stager.destination.clone();
         let staged = Stage { archive: None, ..stager };
-        let receipt = Box::pin(staged.clone().stage(&reader)).await.unwrap();
+        let receipt = if prepared_resume {
+            let fields = BTreeMap::from([
+                ("--database".into(), DATABASE.into()),
+                ("--expected-incarnation".into(), predecessor.incarnation.to_string()),
+                ("--expected-revision".into(), predecessor.revision.to_string()),
+                ("--operation-id".into(), operation.operation_id.to_string()),
+                ("--source-cell-id".into(), source_cell.to_string()),
+                ("--source-journal".into(), path_text(&source_file)),
+                ("--source-key-vault".into(), path_text(&source_vault)),
+                ("--source-bucket".into(), staged.source.objects.bucket.clone()),
+                ("--source-s3-endpoint".into(), endpoint.clone()),
+                ("--source-region".into(), "us-east-1".into()),
+                ("--journal".into(), path_text(&destination_file)),
+                ("--key-vault".into(), path_text(&hosted_destination.key_vault)),
+                ("--bucket".into(), hosted_destination.objects.bucket.clone()),
+                ("--s3-endpoint".into(), endpoint.clone()),
+                ("--region".into(), "us-east-1".into()),
+            ]);
+            interrupt_before_upload_close(&control_file, identity, destination_cell, fields,
+                &files.path().join("installer-custody.json")).await
+        } else {
+            Box::pin(staged.clone().stage(&reader)).await.unwrap()
+        };
         assert_eq!(receipt.source_lsn, final_cut.through.0);
         let target_stream = StreamId(candidate.incarnation.as_u128());
+        let uploads = inventory.staging_uploads(identity, candidate.incarnation).unwrap();
+        let recovery_io = Arc::new(RecoveryIo::default());
+        let abandoned_epoch = if source_state == (SourceState::PreparedResume { released: false }) {
+            // Recreate a held restore whose installer never appended a release.
+            let scope = receipt.intent.scope().unwrap();
+            let (mut installer, _) =
+                hosted_destination.open(candidate.incarnation, scope, destination_store.clone(), destination_keys.clone()).unwrap();
+            acquire_writer(&mut installer).await.unwrap();
+            let epoch = destination.verified_writer_epoch(target_stream).await.unwrap();
+            let refused = Box::pin(staged.clone().stage(&reader))
+                .with_subscriber(recovery_io.clone()).await.unwrap_err();
+            assert_eq!(refused.code, "rtdb/backup-installer-active");
+            assert!(!uploads.is_closed().await.unwrap());
+            drop(installer);
+            Some(epoch)
+        } else {
+            None
+        };
         let installed_head = destination.head(target_stream).await.unwrap();
         if prepared_resume {
             assert_eq!(checkpoint_versions.len(), 1);
+            assert!(!uploads.is_closed().await.unwrap());
             fs::rename(&source_vault, source_vault.with_extension("withdrawn")).unwrap();
             let keepers = source_cluster.keepers();
             source_cluster.lose(&keepers[1..]).await.unwrap();
         }
-        let resumed = Box::pin(staged.clone().stage(&reader)).await.unwrap();
+        let verified_fence = if let Some(abandoned_epoch) = abandoned_epoch {
+            let completion = tokio::time::timeout(Duration::from_secs(12), async {
+                loop {
+                    match Box::pin(staged.clone().install(&reader, None)).with_subscriber(recovery_io.clone()).await {
+                        Ok(completion) => break completion,
+                        Err(error) if error.code == "rtdb/backup-installer-active" => {
+                            tokio::time::sleep(Duration::from_millis(100)).await;
+                        }
+                        Err(error) => panic!("expected an exact fence for the expired installer: {error:?}"),
+                    }
+                }
+            }).await.unwrap();
+            assert_eq!(serde_json::to_value(completion.receipt).unwrap(), serde_json::to_value(&receipt).unwrap());
+            assert!(!uploads.is_closed().await.unwrap());
+            let fence = destination.verified_writer_epoch(target_stream).await.unwrap();
+            assert!(fence > abandoned_epoch);
+            Some(fence)
+        } else {
+            None
+        };
+        let resumed = Box::pin(staged.clone().stage(&reader)).with_subscriber(recovery_io.clone()).await.unwrap();
         assert_eq!(serde_json::to_value(resumed).unwrap(), serde_json::to_value(&receipt).unwrap());
         assert_eq!(destination.head(target_stream).await.unwrap(), installed_head);
-        let scope = receipt.intent.scope().unwrap();
-        let (mut current, _) = hosted_destination.open(candidate.incarnation, scope, destination_store.clone(), destination_keys).unwrap();
-        let relocations = current.installed_backup_file_relocations().await.unwrap();
-        assert_eq!(relocations.len(), if prepared_resume { 1 } else { 2 });
-        let reused = relocations.iter().find(|file| file.source_file == first).unwrap().destination_file;
-        assert_eq!(reused, early_destination);
-        assert_eq!(inventory.data_versions(&prepared_key).await.unwrap(), [prepared_version.clone()]);
-        if let Some(late) = late {
-            let new = relocations.iter().find(|file| file.source_file == late).unwrap().destination_file;
-            assert!(new.epoch > reused.epoch);
+        if let Some(fence) = verified_fence {
+            assert_eq!(destination.verified_writer_epoch(target_stream).await.unwrap(), fence);
         }
+        uploads.require_closed().await.unwrap();
+        let scope = receipt.intent.scope().unwrap();
+        assert_eq!(inventory.data_versions(&prepared_key).await.unwrap(), [prepared_version.clone()]);
         let path = files.path().join("pre-staged-ciphertext");
         aws(&hosted_destination.objects, "get-object", &[
             "--key", &prepared_version.key, "--version-id", &prepared_version.version, path.to_str().unwrap(),
@@ -501,31 +634,55 @@ async fn stage_round_trip(source_state: SourceState) {
         assert_eq!(error.code, "rtdb/backup-prepared-version-changed");
         aws(&hosted_destination.objects, "delete-object", &["--key", &prepared_version.key, "--version-id", replacement]);
         let verifier = Verifier::from_stage(hosted_destination.clone(), receipt.clone()).unwrap();
-        let report = Acquirer::from_stage(verifier).acquire_readback(&reader).await.unwrap();
+        let report = Acquirer::from_stage(verifier).acquire_readback(&reader)
+            .with_subscriber(recovery_io.clone()).await.unwrap();
         assert!(report.held_versions.contains(&prepared_version));
         assert!(checkpoint_versions.iter().all(|(_, version, _)| report.held_versions.contains(version) == prepared_resume));
         let publisher = HostedPublisher::read(&broker_config, destination_cell, &hosted_destination.journal, inventory.namespace()).unwrap();
-        let verifier = Verifier::from_stage(hosted_destination, receipt).unwrap();
-        let proof = Attester::for_readback(verifier, report.clone(), signing_key).attest(&reader).await.unwrap();
+        let verifier = Verifier::from_stage(hosted_destination.clone(), receipt).unwrap();
+        let proof = Attester::for_readback(verifier, report.clone(), signing_key).attest(&reader)
+            .with_subscriber(recovery_io.clone()).await.unwrap();
         let published = publisher.complete(&reader, DATABASE, operation, Some((proof.manifest_sha256(), proof))).await.unwrap();
         assert_eq!(published.incarnation, candidate.incarnation);
         let serving = authority.serving_authority_for_cell(DATABASE, published, Some(destination_cell)).unwrap();
+        let (current, _) = hosted_destination.open(candidate.incarnation, scope, destination_store.clone(), destination_keys).unwrap();
         let mut current = current.with_serving_authority(serving);
-        acquire_writer(&mut current).await.unwrap();
-        let written = current.transact(&write(3)).await.unwrap();
+        if prepared_resume {
+            current = current.with_sql_checkpoints(MemoryBudget::new(64 << 20));
+        }
+        acquire_writer(&mut current).with_subscriber(recovery_io.clone()).await.unwrap();
+        if prepared_resume { assert!(current.accepts_checkpoint_point(&write(3))); }
+        let current = Arc::new(tokio::sync::Mutex::new(current));
+        let writes = rtdb_db::WritePipeline::start(current.clone());
+        let written = writes.transact(write(3)).await.unwrap();
+        if prepared_resume {
+            assert!(current.lock().await.accepts_checkpoint_point(&write(4)));
+            assert!(recovery_io.custody_checks.load(std::sync::atomic::Ordering::Relaxed) >= 4);
+            assert_eq!(recovery_io.full_reads.load(std::sync::atomic::Ordering::Relaxed), 0);
+            assert_eq!(recovery_io.full_folds.load(std::sync::atomic::Ordering::Relaxed), 0);
+        }
         assert_eq!(written.outcome, Outcome::Then);
         assert!(!written.replayed);
+        let relocations = current.lock().await.installed_backup_file_relocations().await.unwrap();
+        assert_eq!(relocations.len(), if prepared_resume { 1 } else { 2 });
+        let reused = relocations.iter().find(|file| file.source_file == first).unwrap().destination_file;
+        assert_eq!(reused, early_destination);
+        if let Some(late) = late {
+            let new = relocations.iter().find(|file| file.source_file == late).unwrap().destination_file;
+            assert!(new.epoch > reused.epoch);
+        }
         eprintln!("loopback freeze to first committed write: {:?}", freeze_started_at.elapsed());
         let result = serde_json::to_value(reader.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
         assert_eq!(result["installation"]["source_cut"]["lsn"], final_cut.through.0);
         assert_eq!(result["installation"]["objects_sha256"], json!(report.digest().unwrap()));
         for original in [early_write, late_write] {
-            let recovered = current.tx_status(&original.key).await.unwrap();
+            let recovered = writes.tx_status(&original.key).await.unwrap();
             assert_eq!(recovered.outcome, original.outcome);
+            assert_eq!(recovered.system_time, original.system_time);
             assert_eq!(recovered.basis.position(), original.basis.position());
             assert_eq!(recovered.basis.incarnation(), *published.incarnation.as_bytes());
         }
-        current.shutdown_writer().await.unwrap();
+        writes.shutdown().await.unwrap();
         broker.abort();
         source_io.close_and_wait().await;
         destination_io.close_and_wait().await;
