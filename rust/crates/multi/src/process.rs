@@ -147,6 +147,15 @@ pub async fn start_node_with_placement_clock(
     Ok(RunningNode { server, agent, lease, control_address, pgwire_address, cancellation, lease_cancellation, tasks, _stop_clock_on_drop })
 }
 
+pub use crate::application::{PoolSettlementReceipt, PoolSettlementRequest};
+
+pub async fn settle_pool_predecessor(
+    request: PoolSettlementRequest, profile: &std::path::Path, binding: &rtdb_server::config::JournalFile,
+    vault: &std::path::Path, storage: crate::deployment::CellStorage,
+) -> Result<PoolSettlementReceipt> {
+    Box::pin(crate::application::CellApplication::settle_pool_predecessor(request, profile, binding, vault, storage)).await
+}
+
 /// Polls parked native application deployments and commissions checkpoint maintenance through their node agents.
 pub async fn run_application_reaper(
     directory: Arc<dyn Directory>, configuration: NodeConfiguration, storage: crate::deployment::CellStorage,

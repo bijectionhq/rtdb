@@ -36,7 +36,115 @@ enum RetirementScope {
     Predecessor,
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolSettlementRequest {
+    pub name: String,
+    pub organization: String,
+    pub deployment_id: Uuid,
+    pub authority: Uuid,
+    pub activation_digest: [u8; 32],
+    pub handoff: HostedPredecessorHandoff,
+    pub pool_release: [u8; 32],
+    pub journal_anchor: [u8; 32],
+    pub journal_root: [u8; 16],
+    pub replay_namespace: Uuid,
+    pub vault_id: Uuid,
+}
+
+#[derive(serde::Serialize)]
+pub struct PoolSettlementReceipt {
+    pub custody_origin: Uuid,
+    pub pool_release: [u8; 32],
+    pub operation_id: Uuid,
+    pub receipt_id: String,
+}
+
+struct ProviderDisposal {
+    journals_retired_at_ms: i64,
+    key_withdrawn_at_ms: i64,
+    serving_prefix_observed_empty_at_ms: i64,
+    serving_inventory: ServingInventory,
+}
+
+impl ProviderDisposal {
+    fn receipt(self, record: &DeploymentRecord) -> DisposalReceipt {
+        DisposalReceipt {
+            deployment: record.id.clone(), incarnation: record.incarnation, epoch: record.epoch,
+            journals_retired_at_ms: self.journals_retired_at_ms, key_withdrawn_at_ms: self.key_withdrawn_at_ms,
+            serving_prefix_observed_empty_at_ms: self.serving_prefix_observed_empty_at_ms, serving_inventory: self.serving_inventory,
+        }
+    }
+}
+
 impl CellApplication {
+    pub(crate) async fn settle_pool_predecessor(
+        request: PoolSettlementRequest, profile: &std::path::Path, binding: &JournalFile,
+        vault: &std::path::Path, storage: CellStorage,
+    ) -> Result<PoolSettlementReceipt> {
+        if !profile.is_absolute() || !vault.is_absolute() || !matches!(storage, CellStorage::S3 { .. }) {
+            return Err(identity());
+        }
+        let mut anchor = Vec::new();
+        binding.anchor.write_to(&mut anchor).map_err(|_| identity())?;
+        if ring::digest::digest(&ring::digest::SHA256, &anchor).as_ref() != request.journal_anchor
+            || binding.root.0.to_be_bytes() != request.journal_root {
+            return Err(identity());
+        }
+        let authority = ActivationAuthority::pool_custody_operator(profile, request.authority, request.activation_digest)?;
+        let application = Self {
+            journal: connect_journal(binding)?, authority,
+            kms: Arc::new(rtdb_crypt::FileKms::open(vault, || SystemClock.now().0)?), storage,
+            cached: None, apple_sync: rtdb_server::config::apple_sync(&|key| std::env::var(key).ok())?,
+            object_io: rtdb_storage::IoLane::cell(), prepared_checkpoints: Arc::default(),
+        };
+        let io = IoRegion::new();
+        let result = application.dispose_pool_predecessor(&request, &io).await;
+        io.close_and_wait().await;
+        result
+    }
+
+    async fn dispose_pool_predecessor(&self, request: &PoolSettlementRequest, io: &Arc<IoRegion>) -> Result<PoolSettlementReceipt> {
+        let store = self.objects(Some(&request.name), io.clone()).await?;
+        let objects = read_storage_namespace(store.as_ref()).await?.ok_or_else(identity)?;
+        let vault = self.kms.recovery_vault_identity().await?;
+        if objects != request.replay_namespace || vault != request.vault_id { return Err(identity()); }
+        let media = rtdb_server::multi::activation::HostedDurability::new(self.journal.anchor(), objects, namespaces(objects, vault).keys)?;
+        let order = request.handoff;
+        let source = self.authority.prepare_pool_predecessor(&request.name, request.deployment_id, &request.organization,
+            order, &self.journal, media, request.pool_release).await?;
+        let retirement = source.retirement();
+        let custody_origin = source.custody_origin();
+        let receipt = if let Some(receipt) = retirement.receipt {
+            receipt
+        } else {
+            let plan = if let Some(plan) = retirement.plan {
+                plan
+            } else {
+                let cut = self.authority.seal_pool_predecessor(&source, &self.journal).await?;
+                let scope = rtdb_db::ActivationScope::for_cell(request.authority, &request.name, Some(custody_origin))?;
+                let database = self.database_for_maintenance(order.predecessor.incarnation, cut.stream, scope, store.clone())?;
+                database.check_activation_scope(cut.through).await?;
+                let observed = Box::pin(database.inspect_retirement_cut(cut)).await?;
+                let plan = PredecessorDisposalPlan { cut: observed.cut(), generation: observed.generation().number };
+                self.authority.authorize_pool_predecessor_disposal(&source, plan).await?;
+                plan
+            };
+            self.settle_application_providers(plan.cut.stream, plan.cut.through, plan.generation, store.as_ref(), vault).await?;
+            // Every retry observes the same terminal providers. Wall-clock
+            // observations stay outside this stable, signed receipt identity.
+            let evidence = serde_json::to_vec(&(request, custody_origin, plan)).map_err(|_| identity())?;
+            let mut sha = ring::digest::Context::new(&ring::digest::SHA256);
+            sha.update(b"rtdb.multi/pool-predecessor-settlement/v1\0");
+            sha.update(&evidence);
+            let receipt = sha.finish().as_ref().try_into().expect("SHA-256 has 32 bytes");
+            self.authority.publish_pool_predecessor_receipt(&source, receipt).await?;
+            receipt
+        };
+        Ok(PoolSettlementReceipt { custody_origin, pool_release: request.pool_release, operation_id: order.operation_id,
+            receipt_id: receipt.iter().map(|byte| format!("{byte:02x}")).collect() })
+    }
+
     pub(crate) async fn inspect_predecessor(
         &self, name: &str, org: &str, id: Uuid, source: Uuid, order: HostedPredecessorHandoff,
     ) -> Result<Option<[u8; 32]>> {
@@ -214,10 +322,10 @@ impl CellApplication {
                 self.authority.authorize_predecessor_disposal(name, deployment, org, order, plan).await?;
                 plan
             };
-            self.settle_application_providers(record, plan.cut.stream, plan.cut.through, plan.generation, store.as_ref(), vault).await
+            self.settle_application_providers(plan.cut.stream, plan.cut.through, plan.generation, store.as_ref(), vault).await
         }.await;
         io.close_and_wait().await;
-        let disposed = complete_disposal(directory, record, media?, RetirementScope::Predecessor).await?;
+        let disposed = complete_disposal(directory, record, media?.receipt(record), RetirementScope::Predecessor).await?;
         self.publish_predecessor_settlement(directory, &disposed, deployment, order).await.map(drop)
     }
 
@@ -253,17 +361,17 @@ impl CellApplication {
             let HostedDisposalPlan::Commissioned { stream, terminal, generation } = plan else {
                 return Err(uncommissioned());
             };
-            self.settle_application_providers(record, stream, terminal, generation, store.as_ref(), vault).await
+            self.settle_application_providers(stream, terminal, generation, store.as_ref(), vault).await
         }
         .await;
         io.close_and_wait().await;
-        complete_disposal(directory, record, media?, RetirementScope::Installation).await.map(drop)
+        complete_disposal(directory, record, media?.receipt(record), RetirementScope::Installation).await.map(drop)
     }
 
     async fn settle_application_providers(
-        &self, record: &DeploymentRecord, stream: rtdb_stream_journal::StreamId, terminal: Lsn, generation: u64,
+        &self, stream: rtdb_stream_journal::StreamId, terminal: Lsn, generation: u64,
         store: &dyn ObjectStore, vault: Uuid,
-    ) -> Result<DisposalReceipt> {
+    ) -> Result<ProviderDisposal> {
         match self.journal.head(stream).await {
             Ok(head) if head == terminal => {}
             Ok(_) => return Err(identity()),
@@ -323,10 +431,7 @@ impl CellApplication {
             Err(error) => return Err(journal_error(error)),
         }
         let journals_retired_at_ms = now_ms().max(key_withdrawn_at_ms);
-        Ok(DisposalReceipt {
-            deployment: record.id.clone(),
-            incarnation: record.incarnation,
-            epoch: record.epoch,
+        Ok(ProviderDisposal {
             journals_retired_at_ms,
             key_withdrawn_at_ms,
             serving_prefix_observed_empty_at_ms,

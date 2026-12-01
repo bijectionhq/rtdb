@@ -23,7 +23,7 @@ impl HostedPredecessorHandoff {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HostedPredecessorPlacement {
     pub install_attempt: NonZeroU64,
-    pub wake: HostedWakeOrder,
+    pub wake: Option<HostedWakeOrder>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -36,6 +36,8 @@ pub struct PredecessorDisposalPlan {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PredecessorRetirement {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool_release: Option<[u8; 32]>,
     pub handoff: HostedPredecessorHandoff,
     pub install_attempt: NonZeroU64,
     restored: SignedApplicationCut,
@@ -49,6 +51,22 @@ pub struct PredecessorRetirement {
 pub(super) struct PredecessorRetirementRecord {
     pub(super) source: Uuid,
     pub(super) retirement: PredecessorRetirement,
+}
+
+/// Authority for one exact, independently backed predecessor, reconstructed
+/// from the signed publication without opening the historical cell directory.
+pub struct PoolPredecessor {
+    name: String,
+    deployment: Uuid,
+    org: String,
+    source: Uuid,
+    release: [u8; 32],
+    retirement: PredecessorRetirement,
+}
+
+impl PoolPredecessor {
+    pub fn custody_origin(&self) -> Uuid { self.source }
+    pub fn retirement(&self) -> PredecessorRetirement { self.retirement }
 }
 
 impl PredecessorRetirement {
@@ -69,6 +87,7 @@ impl State {
                 .is_some_and(|reservation| reservation.attempt == retirement.install_attempt)
                 && self.custody == Custody::Hosted
                 && retirement.handoff.valid(source) && retirement.restored.valid()
+                && retirement.pool_release.is_none_or(|release| release != [0; 32] && retirement.sealed)
                 && retirement.handoff.predecessor.incarnation.as_u128() == retirement.restored.stream.0
                 && retirement.handoff.successor.revision <= self.binding.revision
                 && (retirement.handoff.successor.revision < self.binding.revision || retirement.handoff.successor == self.binding)
@@ -94,14 +113,17 @@ impl ActivationAuthority {
         let install_attempt = state.hosted_reservation(deployment, org)?.attempt;
         let (_, publication, predecessor) = self.verified_handoff(name, order, head).await?;
         if !publication.predecessor_was_sealed() || predecessor.serving_cell() != Some(source)
-            || predecessor.destination_cell() == Some(source)
             || predecessor.current_durability() != Some(media)
         {
             return Err(conflict());
         }
         let selected = predecessor.selected_application(journal)?.ok_or_else(conflict)?;
         require_restored_prefix(selected, publication.signed_segment.source, order.predecessor, journal.journal().0)?;
-        let Some(placement::Placement::Assigned { wake, .. }) = predecessor.placement else { return Err(corrupt()); };
+        let wake = match predecessor.placement {
+            Some(placement::Placement::Assigned { wake, .. }) => Some(wake),
+            None if predecessor.destination_cell() == Some(source) => None,
+            _ => return Err(corrupt()),
+        };
         Ok(HostedPredecessorPlacement { install_attempt, wake })
     }
 
@@ -118,7 +140,7 @@ impl ActivationAuthority {
         let install_attempt = state.hosted_reservation(deployment, org)?.attempt;
         let observed_binding = state.binding;
         if let Some((_, retirement, _)) = self.indexed_predecessor_retirement(name, source, head).await? {
-            if retirement.handoff != order || retirement.restored.journal != application.anchor().journal().0 {
+            if retirement.handoff != order || retirement.pool_release.is_some() || retirement.restored.journal != application.anchor().journal().0 {
                 return Err(conflict());
             }
             return Ok(());
@@ -128,14 +150,49 @@ impl ActivationAuthority {
         let restored = publication.signed_segment.source;
         require_restored_prefix(selected, restored, order.predecessor, application.anchor().journal().0)?;
         let retirement = PredecessorRetirement {
-            handoff: order, install_attempt, restored, sealed: publication.predecessor_was_sealed(), plan: None, receipt: None,
+            pool_release: None, handoff: order, install_attempt, restored, sealed: publication.predecessor_was_sealed(), plan: None, receipt: None,
         };
+        self.record_predecessor_retirement(name, deployment, org, source, observed_binding, at, retirement).await
+    }
+
+    pub async fn prepare_pool_predecessor(
+        &self, name: &str, deployment: Uuid, org: &str, order: HostedPredecessorHandoff,
+        application: &StreamJournal, media: HostedDurability, release: [u8; 32],
+    ) -> Result<PoolPredecessor> {
+        self.access.require_operator()?;
+        if self.serving_cell.is_some() || release == [0; 32] { return Err(configuration()); }
+        self.require_independent_application(name, application.anchor())?;
+        media.require_anchor(application.anchor())?;
+        let (head, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        let install_attempt = state.hosted_reservation(deployment, org)?.attempt;
+        let (at, publication, predecessor) = self.verified_handoff(name, order, head).await?;
+        let source = predecessor.destination_cell().ok_or_else(conflict)?;
+        if !order.valid(source) || !publication.predecessor_was_sealed() || predecessor.current_durability() != Some(media) {
+            return Err(conflict());
+        }
+        let selected = predecessor.commissioned_hosted_application(order.predecessor.incarnation, source, application.anchor())?;
+        let restored = publication.signed_segment.source;
+        require_restored_prefix(selected, restored, order.predecessor, application.anchor().journal().0)?;
+        let pending = PredecessorRetirement { pool_release: Some(release), handoff: order, install_attempt, restored,
+            sealed: true, plan: None, receipt: None };
+        self.record_predecessor_retirement(name, deployment, org, source, state.binding, at, pending).await?;
+        let retirement = self.read_predecessor_retirement(name, deployment, org, source).await?
+            .filter(|retirement| retirement.handoff == order && retirement.pool_release == Some(release)).ok_or_else(conflict)?;
+        Ok(PoolPredecessor { name: name.into(), deployment, org: org.into(), source, release, retirement })
+    }
+
+    async fn record_predecessor_retirement(
+        &self, name: &str, deployment: Uuid, org: &str, source: Uuid, observed_binding: Binding,
+        at: Lsn, retirement: PredecessorRetirement,
+    ) -> Result<()> {
+        let order = retirement.handoff;
         let read = TransitionRead::Predecessor { cell: source, publication: Some(at) };
         self.change_with_preparation(name, read, |state, existing| {
             let state = state.ok_or_else(unavailable)?;
             state.hosted_reservation(deployment, org)?;
             if let Some(existing) = existing {
-                return (existing.handoff == order && existing.restored == restored).then_some(None).ok_or_else(conflict);
+                return (existing.handoff == order && existing.restored == retirement.restored && existing.pool_release == retirement.pool_release).then_some(None).ok_or_else(conflict);
             }
             if state.binding != observed_binding { return Err(unavailable()); }
             if state.binding.revision < order.successor.revision || state.destination_cell() == Some(source)
@@ -170,7 +227,8 @@ impl ActivationAuthority {
 
     pub async fn predecessor_retirement(&self, name: &str, deployment: Uuid, org: &str, application: &StreamJournal) -> Result<Option<PredecessorRetirement>> {
         let source = self.serving_cell.ok_or_else(configuration)?;
-        let retirement = self.read_predecessor_retirement(name, deployment, org, source).await?;
+        let retirement = self.read_predecessor_retirement(name, deployment, org, source).await?
+            .filter(|retirement| retirement.pool_release.is_none());
         if let Some(retirement) = retirement {
             self.require_independent_application(name, application.anchor())?;
             if retirement.restored.journal != application.anchor().journal().0 { return Err(conflict()); }
@@ -208,40 +266,48 @@ impl ActivationAuthority {
         Ok(terminal)
     }
 
+    pub async fn seal_pool_predecessor(&self, source: &PoolPredecessor, application: &StreamJournal) -> Result<SignedApplicationCut> {
+        let retirement = source.retirement;
+        if retirement.restored.journal != application.anchor().journal().0 || retirement.receipt.is_some() { return Err(conflict()); }
+        if let Some(plan) = retirement.plan { return Ok(plan.cut); }
+        let cut = self.close_application_stream(application, retirement.restored).await?;
+        if !retirement.contains(cut) { return Err(conflict()); }
+        Ok(cut)
+    }
+
     pub async fn authorize_predecessor_disposal(
         &self, name: &str, deployment: Uuid, org: &str, order: HostedPredecessorHandoff, plan: PredecessorDisposalPlan,
     ) -> Result<()> {
-        self.update_predecessor_retirement(name, deployment, org, order, |mut current| {
-            if plan.generation == 0 || !current.contains(plan.cut) || current.plan.is_some_and(|prior| prior != plan) {
-                return Err(conflict());
-            }
-            current.plan = Some(plan);
-            Ok(current)
-        }).await
+        let source = self.serving_cell.ok_or_else(configuration)?;
+        self.update_predecessor_retirement(name, deployment, org, source, None, order, |current| with_plan(current, plan)).await
+    }
+
+    pub async fn authorize_pool_predecessor_disposal(&self, source: &PoolPredecessor, plan: PredecessorDisposalPlan) -> Result<()> {
+        self.update_predecessor_retirement(&source.name, source.deployment, &source.org, source.source, Some(source.release),
+            source.retirement.handoff, |current| with_plan(current, plan)).await
     }
 
     pub async fn publish_predecessor_receipt(
         &self, name: &str, deployment: Uuid, org: &str, order: HostedPredecessorHandoff, digest: [u8; 32],
     ) -> Result<()> {
-        self.update_predecessor_retirement(name, deployment, org, order, |mut current| {
-            if digest == [0; 32] || current.plan.is_none() || current.receipt.is_some_and(|prior| prior != digest) {
-                return Err(conflict());
-            }
-            current.receipt = Some(digest);
-            Ok(current)
-        }).await
+        let source = self.serving_cell.ok_or_else(configuration)?;
+        self.update_predecessor_retirement(name, deployment, org, source, None, order, |current| with_receipt(current, digest)).await
+    }
+
+    pub async fn publish_pool_predecessor_receipt(&self, source: &PoolPredecessor, digest: [u8; 32]) -> Result<()> {
+        self.update_predecessor_retirement(&source.name, source.deployment, &source.org, source.source, Some(source.release),
+            source.retirement.handoff, |current| with_receipt(current, digest)).await
     }
 
     async fn update_predecessor_retirement(
-        &self, name: &str, deployment: Uuid, org: &str, order: HostedPredecessorHandoff,
-        update: impl Fn(PredecessorRetirement) -> Result<PredecessorRetirement>,
+        &self, name: &str, deployment: Uuid, org: &str, source: Uuid, release: Option<[u8; 32]>,
+        order: HostedPredecessorHandoff, update: impl Fn(PredecessorRetirement) -> Result<PredecessorRetirement>,
     ) -> Result<()> {
-        let source = self.serving_cell.ok_or_else(configuration)?;
         let read = TransitionRead::Predecessor { cell: source, publication: None };
         self.change_with_preparation(name, read, |state, current| {
             let state = state.ok_or_else(unavailable)?;
             state.hosted_reservation(deployment, org)?;
-            let current = current.filter(|retirement| retirement.handoff == order).ok_or_else(conflict)?;
+            let current = current.filter(|retirement| retirement.handoff == order && retirement.pool_release == release).ok_or_else(conflict)?;
             let updated = update(current)?;
             if updated == current { return Ok(None); }
             let mut next = state.clone();
@@ -249,6 +315,22 @@ impl ActivationAuthority {
             Ok(Some(next))
         }, |_| Ok(None)).await.map(drop)
     }
+}
+
+fn with_plan(mut current: PredecessorRetirement, plan: PredecessorDisposalPlan) -> Result<PredecessorRetirement> {
+    if plan.generation == 0 || !current.contains(plan.cut) || current.plan.is_some_and(|prior| prior != plan) {
+        return Err(conflict());
+    }
+    current.plan = Some(plan);
+    Ok(current)
+}
+
+fn with_receipt(mut current: PredecessorRetirement, digest: [u8; 32]) -> Result<PredecessorRetirement> {
+    if digest == [0; 32] || current.plan.is_none() || current.receipt.is_some_and(|prior| prior != digest) {
+        return Err(conflict());
+    }
+    current.receipt = Some(digest);
+    Ok(current)
 }
 
 fn require_restored_prefix(selected: ServingApplication, restored: SignedApplicationCut, predecessor: Binding, journal: Uuid) -> Result<()> {

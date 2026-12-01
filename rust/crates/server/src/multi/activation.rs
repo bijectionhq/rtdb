@@ -42,7 +42,7 @@ pub use retirement::{ApplicationRetirementEvidence, HostedDisposalPlan};
 mod writer_retirement;
 pub use writer_retirement::WriterRetirementStream;
 mod predecessor;
-pub use predecessor::{HostedPredecessorHandoff, HostedPredecessorPlacement, PredecessorDisposalPlan, PredecessorRetirement};
+pub use predecessor::{HostedPredecessorHandoff, HostedPredecessorPlacement, PoolPredecessor, PredecessorDisposalPlan, PredecessorRetirement};
 #[cfg(test)]
 pub(super) mod testing;
 pub use control::ControlJournal;
@@ -445,6 +445,12 @@ impl ActivationAuthority {
     /// Opens a regional serving reader without an application cell or writer credentials.
     pub fn regional_reader(path: &Path, identity: Uuid) -> Result<Arc<Self>> {
         Self::connect_profile_reader(path, identity)
+    }
+
+    pub fn pool_custody_operator(path: &Path, identity: Uuid, digest: [u8; 32]) -> Result<Arc<Self>> {
+        let profile = ActivationProfile::read(path)?;
+        if profile.digest() != digest { return Err(configuration()); }
+        Self::from_profile(profile, identity, Access::Operator)
     }
 
     /// Reads the authority profile selected by `RTDB_ACTIVATION_JOURNAL`.

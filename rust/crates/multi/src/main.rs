@@ -28,6 +28,7 @@ Usage: rtdb-multi --build-info\n\
                           [--disposal-token-file FILE]\n\
        rtdb-multi controller --directory DIR [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] --cell-secret FILE\n\
        rtdb-multi reaper --directory DIR --storage-root PATH --config FILE --cell-secret FILE [--application-recovery-config FILE]\n\
+       rtdb-multi settle-pool-predecessor --request FILE --activation-profile FILE --journal FILE --key-vault DIR --storage-root PATH\n\
        rtdb-multi list --directory DIR\n\
        rtdb-multi drain --directory DIR --member ID\n\
        rtdb-multi resolve-writer-assignment --directory DIR --request FILE\n\
@@ -107,6 +108,7 @@ impl Arguments {
                 "rebalance-cache-bytes", "rebalance-query-cpu-ms-per-second", "cell-secret",
             ],
             "reaper" => &["directory", "storage-root", "config", "cell-secret", "application-recovery-config"],
+            "settle-pool-predecessor" => &["request", "activation-profile", "journal", "key-vault", "storage-root"],
             "list" => &["directory"],
             "drain" => &["directory", "member"],
             "resolve-writer-assignment" | "seal-unused-writer" => &["directory", "request"],
@@ -407,6 +409,21 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     directory, configuration, storage, control, recovery.as_deref(), cancellation,
                 )).await
             }).await.map_err(|error| Anomaly::fault("rtdb.multi/reaper-worker", error.to_string()))?
+        }
+        "settle-pool-predecessor" => {
+            let file = std::fs::File::open(arguments.required("request")?).map_err(io)?;
+            let mut bytes = Vec::new();
+            file.take(16_385).read_to_end(&mut bytes).map_err(io)?;
+            if bytes.len() > 16_384 { return Err(usage("Pool settlement request exceeds 16 KiB".into())); }
+            let request = serde_json::from_slice::<process::PoolSettlementRequest>(&bytes)
+                .map_err(|_| usage("Invalid pool settlement request".into()))?;
+            let binding = rtdb_server::config::JournalFile::read(Path::new(arguments.required("journal")?))?;
+            let profile = PathBuf::from(arguments.required("activation-profile")?);
+            let vault = PathBuf::from(arguments.required("key-vault")?);
+            let storage = CellStorage::parse(arguments.required("storage-root")?)?;
+            let receipt = Box::pin(process::settle_pool_predecessor(request, &profile, &binding, &vault, storage)).await?;
+            println!("{}", serde_json::to_string(&receipt).expect("a pool receipt serializes"));
+            Ok(())
         }
         "move" => {
             let control = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);

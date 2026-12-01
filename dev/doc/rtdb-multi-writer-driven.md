@@ -247,7 +247,10 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   Use this operation when the predecessor was serving from a cell other than its durability custodian.
   The gateway verifies the signed publication and releases the exact previous wake assignment.
   `recovered_placement_released` echoes the installation, cell and handoff, and an exact retry preserves any newer assignment.
-  Send `settle_predecessor` to the custodian for physical disposal.
+  A pool operator uses `rtdb-multi settle-pool-predecessor` for physical disposal of the exact departed incarnation.
+  The request supplies the fixed pool release and its journal, replay and vault identities.
+  RTDB verifies the historical signed publication, checks the mounted media, and records the terminal plan and receipt in activation.
+  A pool worker can retry after the former serving and custody cells have both been removed.
 
 A regional gateway takes initial installations through `admit_install`.
 The commissioning record binds the journal trust anchor, the object namespace and the generation vault namespace to the initial incarnation.

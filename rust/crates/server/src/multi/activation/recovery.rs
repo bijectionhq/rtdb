@@ -1430,6 +1430,15 @@ mod tests {
 
     #[tokio::test]
     async fn hosted_regional_admission_preserves_the_original_identity_across_cells() {
+        hosted_regional_recovery_case(false).await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn pool_custody_resumes_for_the_original_incarnation_without_a_cell() {
+        hosted_regional_recovery_case(true).await;
+    }
+
+    async fn hosted_regional_recovery_case(pool_custody: bool) {
         use std::{num::NonZeroU64, sync::atomic::{AtomicU64, Ordering}};
         use rtdb_stream_journal::{Journal as _, JournalError, StreamJournal, testing::{Cluster, Options}};
         use super::super::{HostedActiveBinding, HostedParkOrder, HostedPredecessorHandoff, HostedPredecessorPlacement,
@@ -1662,7 +1671,7 @@ mod tests {
         assert_eq!(reader.active_hosted_binding(NAME, install, "other").await.unwrap_err().code, "rtdb/activation-conflict");
 
         let wrong = HostedPredecessorHandoff { operation_id: Uuid::new_v4(), ..handoff };
-        let expected = HostedPredecessorPlacement { install_attempt: reservation.attempt, wake };
+        let expected = HostedPredecessorPlacement { install_attempt: reservation.attempt, wake: Some(wake) };
         assert_eq!(compute.recovered_source_placement(NAME, install, ORG, handoff, journal.anchor(), source_media).await.unwrap(), expected);
         assert!(compute.recovered_source_placement(NAME, install, ORG, wrong, journal.anchor(), source_media).await.is_err());
         assert!(compute.recovered_source_placement(NAME, install, ORG, handoff, target.anchor(), destination_media).await.is_err());
@@ -1674,17 +1683,36 @@ mod tests {
             operation: Operation { predecessor: successor, operation_id: Uuid::new_v4() },
             destination_cell: source_cell, loss_policy: LossPolicy::Lossless,
         };
-        source.schedule_predecessor_retirement(NAME, install, ORG, handoff, journal).await.unwrap();
-        assert!(destination.begin_recovery(NAME, reroute, None).await.is_err());
-        assert_eq!(reader.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), handoff).await.unwrap(), None);
-        assert!(source.publish_predecessor_receipt(NAME, install, ORG, handoff, [3; 32]).await.is_err());
-        assert_eq!(source.close_predecessor_stream(NAME, install, ORG, handoff, journal).await.unwrap(), cut);
         let plan = PredecessorDisposalPlan { cut, generation: 1 };
         let wrong_prefix = PredecessorDisposalPlan { cut: SignedApplicationCut { root: [9; 32], ..cut }, ..plan };
-        assert!(source.authorize_predecessor_disposal(NAME, install, ORG, handoff, wrong_prefix).await.is_err());
-        source.authorize_predecessor_disposal(NAME, install, ORG, handoff, plan).await.unwrap();
-        source.publish_predecessor_receipt(NAME, install, ORG, handoff, [3; 32]).await.unwrap();
-        assert!(source.publish_predecessor_receipt(NAME, install, ORG, handoff, [5; 32]).await.is_err());
+        if pool_custody {
+            let release = [11; 32];
+            assert!(cutter.prepare_pool_predecessor(NAME, install, ORG, handoff, journal, destination_media, release).await.is_err());
+            assert!(cutter.prepare_pool_predecessor(NAME, install, ORG, wrong, journal, source_media, release).await.is_err());
+            let pending = cutter.prepare_pool_predecessor(NAME, install, ORG, handoff, journal, source_media, release).await.unwrap();
+            assert_eq!(pending.custody_origin(), source_cell.unwrap());
+            assert!(source.schedule_predecessor_retirement(NAME, install, ORG, handoff, journal).await.is_err());
+            assert!(cutter.publish_pool_predecessor_receipt(&pending, [3; 32]).await.is_err());
+            assert_eq!(cutter.seal_pool_predecessor(&pending, journal).await.unwrap(), cut);
+            assert!(cutter.authorize_pool_predecessor_disposal(&pending, wrong_prefix).await.is_err());
+            cutter.authorize_pool_predecessor_disposal(&pending, plan).await.unwrap();
+            let restarted = control.authority(identity).await;
+            assert!(restarted.prepare_pool_predecessor(NAME, install, ORG, handoff, journal, source_media, [12; 32]).await.is_err());
+            let resumed = restarted.prepare_pool_predecessor(NAME, install, ORG, handoff, journal, source_media, release).await.unwrap();
+            assert_eq!(resumed.retirement().plan, Some(plan));
+            restarted.publish_pool_predecessor_receipt(&resumed, [3; 32]).await.unwrap();
+            assert!(restarted.publish_pool_predecessor_receipt(&resumed, [5; 32]).await.is_err());
+        } else {
+            source.schedule_predecessor_retirement(NAME, install, ORG, handoff, journal).await.unwrap();
+            assert_eq!(reader.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), handoff).await.unwrap(), None);
+            assert!(source.publish_predecessor_receipt(NAME, install, ORG, handoff, [3; 32]).await.is_err());
+            assert_eq!(source.close_predecessor_stream(NAME, install, ORG, handoff, journal).await.unwrap(), cut);
+            assert!(source.authorize_predecessor_disposal(NAME, install, ORG, handoff, wrong_prefix).await.is_err());
+            source.authorize_predecessor_disposal(NAME, install, ORG, handoff, plan).await.unwrap();
+            source.publish_predecessor_receipt(NAME, install, ORG, handoff, [3; 32]).await.unwrap();
+            assert!(source.publish_predecessor_receipt(NAME, install, ORG, handoff, [5; 32]).await.is_err());
+        }
+        assert!(destination.begin_recovery(NAME, reroute, None).await.is_err());
         assert_eq!(destination.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), handoff).await.unwrap(), Some([3; 32]));
         assert!(destination.inspect_predecessor_receipt(NAME, install, ORG, source_cell.unwrap(), wrong).await.is_err());
 

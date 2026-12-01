@@ -153,7 +153,7 @@ impl CellApplication {
         let mut request = crate::admin::installation_record(installation, name, org)?;
         request.storage_namespaces = Some(namespaces);
         request.install_attempt = Some(selected.install_attempt);
-        request.regional_placement = Some(wake_slot(selected.wake)?);
+        request.regional_placement = selected.wake.map(wake_slot).transpose()?;
         vacate(directory, &request, order.predecessor, VacatedSlot::Recovered).await
     }
 

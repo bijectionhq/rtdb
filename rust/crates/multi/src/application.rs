@@ -1,4 +1,5 @@
 mod disposal;
+pub use disposal::{PoolSettlementReceipt, PoolSettlementRequest};
 mod grants;
 pub(crate) use grants::ResidenceRegistration;
 pub(crate) use disposal::NativeDisposal;
