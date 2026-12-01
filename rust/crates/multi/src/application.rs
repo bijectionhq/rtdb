@@ -88,6 +88,22 @@ impl CellApplication {
         })
     }
 
+    pub(crate) async fn close_residence(&self, name: &str, residence: &ApplicationResidence) -> Result<()> {
+        residence.driver.drain_residence().await?;
+        let stopped = residence.driver.shutdown_writer().await;
+        residence.drain_provider_io().await;
+        if let Err(error) = stopped {
+            let Some(registration) = &residence.registration else { return Err(error); };
+            let binding = Binding { incarnation: residence.incarnation(), revision: residence.activation_revision };
+            if !registration.recovery_fenced().await
+                && !self.authority.hosted_recovery_source_frozen(name, binding, residence.serving_epoch).await?
+            {
+                return Err(error);
+            }
+        }
+        residence.release_registration().await
+    }
+
     async fn serving_application(&self, name: &str) -> Result<Option<ServingApplication>> {
         self.authority.serving_application(name, self.journal.anchor()).await
     }
@@ -335,17 +351,6 @@ impl ApplicationResidence {
 
     pub(crate) fn incarnation(&self) -> Uuid {
         Uuid::from_bytes(rtdb_node::serving::ServingDriver::incarnation(self.driver.as_ref()))
-    }
-
-    pub(crate) async fn close(&self) -> Result<()> {
-        self.driver.drain_residence().await?;
-        let stopped = self.driver.shutdown_writer().await;
-        self.drain_provider_io().await;
-        if let Err(error) = stopped {
-            let Some(registration) = &self.registration else { return Err(error); };
-            if !registration.recovery_fenced().await { return Err(error); }
-        }
-        self.release_registration().await
     }
 
     pub(crate) async fn drain_provider_io(&self) { self.io.close_and_wait().await; }

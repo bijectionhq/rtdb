@@ -56,7 +56,7 @@ mod provider_http;
 pub mod root_stream;
 pub use portable_backup::{MULTI_BACKUP_HELP, MultiBackupOptions};
 #[cfg(all(unix, feature = "backup-object-holds"))]
-pub use {activation::recovery_work::HostedRecoveryCursor, portable_backup::{HostedRecovery, HostedRecoveryPass}};
+pub use {activation::recovery_work::{HostedRecoveryCursor, HostedSourceDrainWork}, portable_backup::{HostedRecovery, HostedRecoveryPass}};
 use activation::ActivationAuthority;
 use catalog::{Status, TransferExport};
 use root_stream::{BindingKey, RootStream};

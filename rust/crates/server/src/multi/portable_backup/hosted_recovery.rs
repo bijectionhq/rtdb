@@ -129,7 +129,19 @@ impl HostedRecovery {
                     RecoveryWorkStatus::Pending if can_install(name.clone(), operation).await? => {
                         tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
                             "Hosted recovery work picked up");
-                        let Some(binding) = self.advance(authority, &name, operation).await? else { return Ok(()); };
+                        let installation = self.advance(authority, &name, operation);
+                        tokio::pin!(installation);
+                        let notify = async {
+                            if let Err(error) = authority.notify_source_drain(route, &item.work).await {
+                                tracing::warn!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                                    code = %error.code, "Source drain notification deferred");
+                            }
+                        };
+                        let binding = tokio::select! {
+                            result = &mut installation => result,
+                            () = notify => installation.await,
+                        }?;
+                        let Some(binding) = binding else { return Ok(()); };
                         pass.published += 1;
                         binding
                     }

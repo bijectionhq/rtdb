@@ -436,18 +436,29 @@ class LocalCase:
                                            "--authority-socket", self.broker, "--broker-config", self.broker_config)
         wait_until(lambda: exchange(self.broker), "activation broker")
 
-    def start_reaper(self, name, directory_endpoint):
-        destination = self.cells["destination"]
+    def start_reaper(self, name, directory_endpoint, cell_name="destination"):
+        cell = self.cells[cell_name]
+        recovery = ("--application-recovery-config", self.recovery_config) if cell_name == "destination" else ()
         process = self.process(
             name, self.multi, "reaper", "--directory", directory_endpoint,
-            "--storage-root", self.storage(destination), "--config", self.root / "destination-node.yaml",
-            "--cell-secret", self.secret, "--application-recovery-config", self.recovery_config,
+            "--storage-root", self.storage(cell), "--config", self.root / f"{cell_name}-node.yaml",
+            "--cell-secret", self.secret, *recovery,
             environment={
-                **self.cell_environment(destination), "XTDB_LOGGING_LEVEL_RECOVERY": "info", "XTDB_LOG_FORMAT": "json",
+                **self.cell_environment(cell), "XTDB_LOGGING_LEVEL_RECOVERY": "info", "XTDB_LOG_FORMAT": "json",
                 "XTDB_LOG_JSON_TEMPLATE": "classpath:xtdb/logging/AwsCloudWatchLayout.json",
             },
         )
         return process, self.output / f"{name}.log"
+
+    def configure_hosted_recovery(self):
+        source, destination = self.cells["source"], self.cells["destination"]
+        self.recovery_config = write_document(self.root / "hosted-recovery.json", {
+            "activation_broker": str(self.broker_config), "source_cell": source["id"], "destination_cell": destination["id"],
+            "source_journal": str(self.bindings["source"]), "source_key_vault": str(source["vault"]),
+            "source_objects": {"bucket": source["bucket"], "endpoint": self.object_endpoint,
+                               "region": REGION, "path_style_access_enabled": True},
+            "attester_journal": str(self.bindings["destination"]), "attestation_signing_key": str(self.signing_key),
+        })
 
     def start_warm_reaper(self):
         observed = self.output / "first-reaper-placement-lookup.json"
@@ -887,16 +898,7 @@ server:
                      lambda connection: lose_publish_reply(connection, self.broker, observed))
             plan["activation"].update(drop_publish_socket=str(proxy), dropped_publish_reply=str(observed))
         if case in REAPER_CASES:
-            self.recovery_config = write_document(self.root / "hosted-recovery.json", {
-                "activation_broker": str(self.broker_config), "source_cell": self.cells["source"]["id"],
-                "destination_cell": self.cells["destination"]["id"],
-                "source_journal": str(self.bindings["source"]),
-                "source_key_vault": str(self.cells["source"]["vault"]),
-                "source_objects": {"bucket": self.cells["source"]["bucket"], "endpoint": self.object_endpoint,
-                                   "region": REGION, "path_style_access_enabled": True},
-                "attester_journal": str(self.bindings["destination"]),
-                "attestation_signing_key": str(self.signing_key),
-            })
+            self.configure_hosted_recovery()
             for name in ("resume_recovery", "wait_recovery", "restore_broker"):
                 plan["hooks"][name] = [sys.executable, str(Path(__file__).resolve()), "hook", str(hook_path), name]
         if case in REGIONAL_CASES:

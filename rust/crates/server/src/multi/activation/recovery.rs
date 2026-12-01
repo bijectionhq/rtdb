@@ -297,6 +297,11 @@ impl State {
         })
     }
 
+    pub(super) fn source_needing_drain(&self, order: Operation) -> Option<HostedRecoverySource> {
+        if self.pending(order).ok()?.grants_drained { return None; }
+        self.recovery_source(order).ok()
+    }
+
     pub(super) fn valid_recovery(&self) -> bool {
         if self.recovery_grant_drain.as_ref().is_some_and(|drain| {
             self.recovery_source(drain.source.order).ok() != Some(drain.source)
@@ -526,6 +531,19 @@ impl ActivationAuthority {
             )
             .await?;
         self.recovery_status_at(name, &state, operation)
+    }
+
+    pub async fn hosted_recovery_source_frozen(&self, name: &str, binding: Binding, serving_epoch: u64) -> Result<bool> {
+        let Some(cell) = self.serving_cell else { return Ok(false); };
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        if state.binding != binding || state.serving_cell() != Some(cell) || state.serving_epoch() != serving_epoch
+            || !state.grants_closed || !state.recovery.is_some_and(|pending| pending.source_close_required)
+        {
+            return Ok(false);
+        }
+        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+        Ok(true)
     }
 
     pub async fn hosted_recovery_source_drain(
@@ -1275,7 +1293,7 @@ fn same_installation(prior: Installation, supplied: Installation) -> Result<Opti
 
 #[cfg(test)]
 mod tests {
-    use super::super::{HostedDurability, ServingApplication};
+    use super::super::{HostedDurability, ServingApplication, recovery_work::{HostedRecoveryCursor, RecoveryRoute}};
     use super::super::testing::{self, Control};
     use super::*;
     use bytes::Bytes;
@@ -1438,10 +1456,25 @@ mod tests {
             let elapsed = elapsed.clone();
             move || Some(Duration::from_micros(elapsed.load(Ordering::SeqCst)))
         });
+        assert!(!compute.hosted_recovery_source_frozen(NAME, binding, 1).await.unwrap());
         cutter.freeze_recovery(NAME, operation).await.unwrap();
+        assert!(compute.hosted_recovery_source_frozen(NAME, binding, 1).await.unwrap());
+        assert!(!compute.hosted_recovery_source_frozen(NAME, binding, 0).await.unwrap());
+        assert!(!source.hosted_recovery_source_frozen(NAME, binding, 1).await.unwrap());
+        let route = RecoveryRoute { source: source_cell.unwrap(), destination: target_cell.unwrap() };
+        let [work] = cutter.hosted_recovery_work(route, &mut HostedRecoveryCursor::default()).await.unwrap().try_into().ok().unwrap();
+        cutter.notify_source_drain(route, &work.work).await.unwrap();
+        cutter.notify_source_drain(route, &work.work).await.unwrap();
+        assert!(source.hosted_source_drain_work(&mut HostedRecoveryCursor::default()).await.unwrap().is_empty());
+        assert!(destination.hosted_source_drain_work(&mut HostedRecoveryCursor::default()).await.unwrap().is_empty());
+        let [notice] = compute.hosted_source_drain_work(&mut HostedRecoveryCursor::default()).await.unwrap().try_into().unwrap();
+        assert!(source.resolve_source_drain(&notice, source_media).await.is_err());
+        assert!(compute.resolve_source_drain(&notice, destination_media).await.is_err());
+        assert_eq!(compute.resolve_source_drain(&notice, source_media).await.unwrap(), Some(reservation.clone()));
         assert!(source.hosted_recovery_source_drain(NAME, install, ORG, operation, source_media).await.is_err());
         let release = compute.hosted_recovery_source_drain(NAME, install, ORG, operation, source_media).await.unwrap().unwrap();
         assert_eq!((release.cell, release.serving_epoch, release.serving_operation), (compute_cell, 1, Some(wake.operation_id)));
+        assert_eq!(notice.source, release);
         let holder = Uuid::new_v4();
         let departed = Uuid::new_v4();
         assert!(!compute.record_recovery_source_grants(NAME, install, ORG, release, source_media, vec![holder, departed]).await.unwrap());
@@ -1514,6 +1547,8 @@ mod tests {
             tokio::time::timeout(Duration::from_secs(3), publishing).await.unwrap().unwrap().unwrap()
         else { panic!("expected a published successor"); };
         assert_eq!(elapsed.load(Ordering::SeqCst), 0);
+        assert_eq!(compute.resolve_source_drain(&notice, source_media).await.unwrap(), None);
+        assert!(compute.hosted_source_drain_work(&mut HostedRecoveryCursor::default()).await.unwrap().is_empty());
         assert!(compute.hosted_recovery_source_drain(NAME, install, ORG, operation, source_media).await.unwrap().is_none());
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
             binding: successor, cell: target_cell.unwrap(), install_attempt: reservation.attempt,

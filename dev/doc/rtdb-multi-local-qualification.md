@@ -404,9 +404,13 @@ It checks the capacity gate through the installer, repeats pre-staging in a fres
 It reads every acknowledged source row from the successor through Flight.
 The reachable case discards the source drain reply and retries against the same publication.
 The independent-custody expiry case kills the source node with a residence still registered and measures the residual publication wait.
+The unattended cases use the destination reaper for seal, final installation and publication after the operator freezes the source.
+They verify signed drain with a reachable source reaper, restart that reaper after it fences a still-registered residence, and verify expiry with the source holder killed and no source reaper running.
+They record the time from queuing the notification to fencing source enrollment separately from cutover time.
 The same-domain cases race the source park with the destination move and record the signed census and drain timings.
 One case keeps the source holder reachable and the other stops it before the move.
-Select an individual case with `--case independent-custody`, `--case independent-custody-source-expiry`, `--case source-release` or `--case grant-expiry`.
+Select an individual case with `--case`.
+The unattended cases are `unattended-source-release`, `unattended-source-restart` and `unattended-source-expiry`.
 
 ## Gateway recovery under write load
 

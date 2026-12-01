@@ -2,13 +2,13 @@ use bytes::Bytes;
 use rtdb_lineage::validate_deployment_name;
 use rtdb_stream_journal::{JournalError, Lsn, StreamId, StreamKey};
 use rtdb_types::Result;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{
-    ATTEMPTS, CONTENTION_BACKOFF, ActivationAuthority, Binding, ConnectedShard, State, conflict,
-    corrupt, index::{self, Index, Indexed, Key}, journal_error, recovery::{Intent, Operation, Status, recovery_intent_update}, unavailable,
+    ATTEMPTS, CONTENTION_BACKOFF, ActivationAuthority, Binding, ConnectedShard, HostedDurability, HostedReservation, State, conflict,
+    corrupt, index::{self, Index, Indexed, Key}, journal_error, recovery::{HostedRecoverySource, Intent, Operation, Status, recovery_intent_update}, unavailable,
 };
 
 const WORK_PER_PASS: usize = 64;
@@ -21,7 +21,7 @@ pub(in crate::multi) struct RecoveryRoute {
 }
 
 #[derive(Default)]
-/// A reaper's position in each activation shard's route queue.
+/// A reaper's position in each activation shard of a work queue.
 pub struct HostedRecoveryCursor {
     next_shard: usize,
     positions: Vec<Option<Key>>,
@@ -55,23 +55,33 @@ impl RecoveryWork {
             && self.operation().predecessor.revision != 0
     }
 
-    fn key(&self) -> Result<Key> {
-        Ok(Sha256::digest(serde_json::to_vec(self).map_err(|_| corrupt())?).into())
-    }
+    fn key(&self) -> Result<Key> { work_key(self) }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostedSourceDrainWork {
+    pub database: String,
+    pub source: HostedRecoverySource,
+}
+
+fn work_key<T: Serialize>(work: &T) -> Result<Key> {
+    Ok(Sha256::digest(serde_json::to_vec(work).map_err(|_| corrupt())?).into())
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct WorkRecord {
+struct WorkRecord<T> {
     index: Index,
-    work: Option<RecoveryWork>,
+    work: Option<T>,
 }
 
-impl Indexed for WorkRecord {
+impl<T: DeserializeOwned> Indexed for WorkRecord<T> {
     fn index(&self) -> &Index { &self.index }
 }
 
 pub(in crate::multi) struct RecoveryWorkItem {
+    #[cfg(test)]
     key: Key,
     pub work: RecoveryWork,
 }
@@ -108,35 +118,103 @@ impl ActivationAuthority {
     pub(in crate::multi) async fn hosted_recovery_work(
         &self, route: RecoveryRoute, cursor: &mut HostedRecoveryCursor,
     ) -> Result<Vec<RecoveryWorkItem>> {
-        self.recovery_work_key(route, 0)?;
+        let items = self.queued_work(cursor, |index| self.recovery_work_key(route, index), |work: &RecoveryWork| {
+            work.valid_for(route).then_some(work.database.as_str())
+        }).await?;
+        Ok(items.into_iter().map(|(_key, work)| RecoveryWorkItem {
+            #[cfg(test)]
+            key: _key,
+            work,
+        }).collect())
+    }
+
+    pub(in crate::multi) async fn notify_source_drain(&self, route: RecoveryRoute, work: &RecoveryWork) -> Result<()> {
+        self.access.require_operator()?;
+        let (_, state) = self.read(&work.database).await?;
+        let state = state.ok_or_else(unavailable)?;
+        if !matches!(work.decision(route, &state)?, WorkDecision::Continue) { return Ok(()); }
+        let Some(source) = state.source_needing_drain(work.operation()) else { return Ok(()); };
+        let request = HostedSourceDrainWork { database: work.database.clone(), source };
+        let index = self.shard_number(&request.database)?;
+        let changed = self.change_queued_work(index, self.source_drain_key(source.cell, index)?, &request, true).await?;
+        if changed {
+            tracing::info!(target: "rtdb::recovery", operation_id = %source.order.operation_id,
+                serving_cell = %source.cell, "Source drain queued");
+        }
+        Ok(())
+    }
+
+    pub async fn hosted_source_drain_work(&self, cursor: &mut HostedRecoveryCursor) -> Result<Vec<HostedSourceDrainWork>> {
+        self.access.require_operator()?;
+        let Some(cell) = self.serving_cell else { return Ok(Vec::new()); };
+        let items = self.queued_work(cursor, |index| self.source_drain_key(cell, index), |work: &HostedSourceDrainWork| {
+            (work.source.cell == cell).then_some(work.database.as_str())
+        }).await?;
+        Ok(items.into_iter().map(|(_, work)| work).collect())
+    }
+
+    pub async fn resolve_source_drain(
+        &self, work: &HostedSourceDrainWork, media: HostedDurability,
+    ) -> Result<Option<HostedReservation>> {
+        self.access.require_operator()?;
+        if self.serving_cell != Some(work.source.cell) { return Err(conflict()); }
+
+        let (head, record) = self.read_record(&work.database).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        let stream = self.control_stream(&work.database)?;
+        self.control_proof(&work.database, stream, head, &bytes).await?;
+        if state.source_needing_drain(work.source.order) != Some(work.source) {
+            let index = self.shard_number(&work.database)?;
+            self.change_queued_work(index, self.source_drain_key(work.source.cell, index)?, work, false).await?;
+            return Ok(None);
+        }
+        if state.current_durability() != Some(media) { return Err(conflict()); }
+        let reservation = state.hosted.and_then(|hosted| hosted.reservation).ok_or_else(corrupt)?;
+        Ok(Some(reservation))
+    }
+
+    fn source_drain_key(&self, cell: Uuid, shard: usize) -> Result<StreamKey> {
+        if cell.is_nil() { return Err(conflict()); }
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.activation.source-drain/v1\0");
+        hash.update(self.identity.as_bytes());
+        hash.update(cell.as_bytes());
+        self.shards[shard].key(hash.finalize().into())
+    }
+
+    async fn queued_work<T: Clone + DeserializeOwned + Serialize>(
+        &self, cursor: &mut HostedRecoveryCursor, stream_key: impl Fn(usize) -> Result<StreamKey>,
+        database: impl Fn(&T) -> Option<&str>,
+    ) -> Result<Vec<(Key, T)>> {
+        stream_key(0)?;
         let count = self.shards.len();
         cursor.positions.resize(count, None);
         for _ in 0..count {
             let index = cursor.next_shard % count;
             cursor.next_shard = (index + 1) % count;
             let after = cursor.positions[index];
-            let items = match self.recovery_work_in_shard(route, index, after).await {
+            let items = match self.queued_work_in_shard(stream_key(index)?, index, after, &database).await {
                 Ok(items) => items,
                 Err(error) => {
-                    tracing::warn!(shard = index, code = %error.code, "Activation recovery queue unavailable");
+                    tracing::warn!(shard = index, code = %error.code, "Activation work queue unavailable");
                     continue;
                 }
             };
-            if let Some(last) = items.last() {
-                cursor.positions[index] = Some(last.key);
+            if let Some((key, _)) = items.last() {
+                cursor.positions[index] = Some(*key);
                 return Ok(items);
             }
         }
         Ok(Vec::new())
     }
 
-    async fn recovery_work_in_shard(
-        &self, route: RecoveryRoute, index: usize, after: Option<Key>,
-    ) -> Result<Vec<RecoveryWorkItem>> {
-        let stream = self.recovery_work_key(route, index)?.stream_id();
+    async fn queued_work_in_shard<T: Clone + DeserializeOwned + Serialize>(
+        &self, key: StreamKey, index: usize, after: Option<Key>, database: impl Fn(&T) -> Option<&str>,
+    ) -> Result<Vec<(Key, T)>> {
+        let stream = key.stream_id();
         let shard = self.shards[index].connect().await?;
         let head = queue_head(shard, stream).await?;
-        let mut reader = index::Reader::<WorkRecord>::open(shard.journal.as_ref(), stream, head).await?;
+        let mut reader = index::Reader::<WorkRecord<T>>::open(shard.journal.as_ref(), stream, head).await?;
         let mut positions = reader.values_after(after, WORK_PER_PASS).await?;
         if let Some(after) = after && positions.len() < WORK_PER_PASS {
             let first = reader.values_after(None, WORK_PER_PASS - positions.len()).await?;
@@ -145,12 +223,21 @@ impl ActivationAuthority {
         let mut items = Vec::with_capacity(positions.len());
         for (key, position) in positions {
             let work = reader.record(position).await?.0.work.clone().ok_or_else(corrupt)?;
-            if !work.valid_for(route) || self.shard_number(&work.database).ok() != Some(index) || work.key()? != key {
-                return Err(corrupt());
-            }
-            items.push(RecoveryWorkItem { key, work });
+            let name = database(&work).ok_or_else(corrupt)?;
+            if self.shard_number(name).ok() != Some(index) || work_key(&work)? != key { return Err(corrupt()); }
+            items.push((key, work));
         }
         Ok(items)
+    }
+
+    #[cfg(test)]
+    async fn recovery_work_in_shard(
+        &self, route: RecoveryRoute, index: usize, after: Option<Key>,
+    ) -> Result<Vec<RecoveryWorkItem>> {
+        let items = self.queued_work_in_shard(self.recovery_work_key(route, index)?, index, after, |work: &RecoveryWork| {
+            work.valid_for(route).then_some(work.database.as_str())
+        }).await?;
+        Ok(items.into_iter().map(|(key, work)| RecoveryWorkItem { key, work }).collect())
     }
 
     pub(super) async fn resolve_hosted_recovery_work(
@@ -198,7 +285,7 @@ impl ActivationAuthority {
         let stream = self.recovery_work_key(route, index)?.stream_id();
         let shard = self.shards[index].connect().await?;
         let head = queue_head(shard, stream).await?;
-        let mut reader = index::Reader::<WorkRecord>::open(shard.journal.as_ref(), stream, head).await?;
+        let mut reader = index::Reader::<WorkRecord<RecoveryWork>>::open(shard.journal.as_ref(), stream, head).await?;
         let Some(position) = reader.get(work.key()?).await? else { return Ok(false); };
         if reader.record(position).await?.0.work.as_ref() != Some(work) { return Err(corrupt()); }
         Ok(true)
@@ -235,23 +322,29 @@ impl ActivationAuthority {
     ) -> Result<()> {
         self.access.require_operator()?;
         let index = self.shard_number(&work.database)?;
-        let key = self.recovery_work_key(route, index)?;
+        self.change_queued_work(index, self.recovery_work_key(route, index)?, work, reserve).await?;
+        Ok(())
+    }
+
+    async fn change_queued_work<T: Clone + DeserializeOwned + Eq + Serialize>(
+        &self, index: usize, stream_key: StreamKey, work: &T, reserve: bool,
+    ) -> Result<bool> {
         let shard = self.shards[index].connect().await?;
-        let stream = shard.journal.open_keyed(key).await.map_err(journal_error)?;
-        if stream != key.stream_id() { return Err(corrupt()); }
-        let key = work.key()?;
+        let stream = shard.journal.open_keyed(stream_key).await.map_err(journal_error)?;
+        if stream != stream_key.stream_id() { return Err(corrupt()); }
+        let key = work_key(work)?;
         for attempt in 0..ATTEMPTS {
             if attempt != 0 {
                 let jitter = (Uuid::new_v4().as_u128() % 4) as u32;
                 tokio::time::sleep(CONTENTION_BACKOFF * (attempt as u32 + jitter)).await;
             }
             let head = queue_head(shard, stream).await?;
-            let mut reader = index::Reader::<WorkRecord>::open(shard.journal.as_ref(), stream, head).await?;
+            let mut reader = index::Reader::<WorkRecord<T>>::open(shard.journal.as_ref(), stream, head).await?;
             let position = reader.get(key).await?;
             if let Some(position) = position && reader.record(position).await?.0.work.as_ref() != Some(work) {
                 return Err(corrupt());
             }
-            if reserve == position.is_some() { return Ok(()); }
+            if reserve == position.is_some() { return Ok(false); }
 
             let discard_through = reader.discard_through();
             let mut records = Vec::with_capacity(2);
@@ -259,7 +352,7 @@ impl ActivationAuthority {
                 && Some(oldest) != position
             {
                 let work = reader.record(oldest).await?.0.work.clone().ok_or_else(corrupt)?;
-                let index = reader.relocate(work.key()?, oldest).await?;
+                let index = reader.relocate(work_key(&work)?, oldest).await?;
                 let refreshed = WorkRecord { index, work: Some(work) };
                 let bytes = serde_json::to_vec(&refreshed).map(Bytes::from).map_err(|_| corrupt())?;
                 reader.stage(refreshed, bytes.clone())?;
@@ -270,7 +363,7 @@ impl ActivationAuthority {
             let record = WorkRecord { index, work: reserve.then(|| work.clone()) };
             records.push(serde_json::to_vec(&record).map(Bytes::from).map_err(|_| corrupt())?);
             if shard.append_control_records(stream, head, records, discard_through).await? {
-                return Ok(());
+                return Ok(true);
             }
         }
         Err(unavailable())
@@ -450,7 +543,7 @@ mod tests {
         assert_eq!(page.floor, Lsn(1));
         assert_eq!(page.head, Lsn(3));
         for ((_, bytes), name) in page.records.iter().zip(["first", "second", "third"]) {
-            let record: WorkRecord = serde_json::from_slice(bytes).unwrap();
+            let record: WorkRecord<RecoveryWork> = serde_json::from_slice(bytes).unwrap();
             assert_eq!(record.work.unwrap().database, name);
         }
 

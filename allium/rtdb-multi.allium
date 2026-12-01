@@ -301,12 +301,16 @@ contract HostedMulti {
         -- The source keepers recover the exact committed prefix and certify a close that prevents further appends under every writer epoch.
         -- The close preserves the retained recovery records until independent predecessor disposal.
         -- The final installer can use the certified close while previously issued serving grants expire.
+        -- The destination reaper attempts to queue a drain for the exact operation and signed source serving assignment while the final installation proceeds.
+        -- The source reaper consumes bounded batches from its cell's activation queues and validates each request against signed activation.
         -- The current serving cell fences enrollment in the exact source slot while retaining its capacity charge for settlement.
         -- Its first complete observation of the fenced census records the outstanding process instances for the exact recovery operation.
         -- A residence releases its enrollment only after closing admission and draining local work and provider I/O.
-        -- Later observations can only remove members of the original census, and a lost reply preserves those removals.
+        -- A residence that cannot append a writer release can discharge its enrollment once signed activation has closed grants for its exact binding and serving epoch for permanent lossless recovery.
+        -- Later observations can only remove members of the original census, and a lost reply or reaper restart preserves those removals.
+        -- The source reaper removes a request when signed activation shows its grants have drained or the operation or serving assignment has ended.
         -- Publication requires a signed empty census for the exact operation or the conservative grant window after committed grant closure.
-        -- A crashed residence or an incomplete census requires expiry.
+        -- Publication uses grant expiry if the source cannot certify the drain.
         -- A coordinator can count that window from its local observation of signed closure.
         -- Superseding a recovery excludes its signed census from the successor operation.
         -- Publication records the retired incarnation by its exact identity and excludes all previous incarnations from future selections.

@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import json
 import os
+import signal
 from pathlib import Path
 import tempfile
 import time
@@ -15,11 +16,12 @@ from gateway_recovery_drill import (
     Commands, Gateway, assess_recovery, node_arguments, published_result, recovery_phases, retryable_gateway_error,
 )
 from local_gateway_recovery import (
-    REGION, LocalCase, directory, endpoint, start_minio, stop, wait_until, write_document,
+    REGION, LocalCase, directory, endpoint, reaper_event, reaper_event_time, start_minio, stop, wait_until, write_document,
 )
 
 
-INDEPENDENT_CASES = ("independent-custody", "independent-custody-source-expiry")
+UNATTENDED_CASES = ("unattended-source-release", "unattended-source-restart", "unattended-source-expiry")
+INDEPENDENT_CASES = ("independent-custody", "independent-custody-source-expiry", *UNATTENDED_CASES)
 CASES = (*INDEPENDENT_CASES, "source-release", "grant-expiry")
 JSON_LOGS = {
     "XTDB_LOG_FORMAT": "json", "XTDB_LOGGING_LEVEL": "info", "XTDB_LOGGING_LEVEL_RECOVERY": "info",
@@ -94,7 +96,86 @@ def versions(fixture, candidate, label):
     return {(entry["Key"], entry["VersionId"]) for entry in listing.get("Versions", [])}
 
 
-def independent_move(fixture, helper, expiry):
+def source_slot(fixture):
+    return directory(fixture.cells["source"]["directory"], {
+        "deployment_by_name": {"name": fixture.name},
+    })["optional_deployment"]
+
+
+def unattended_cutover(fixture, operation, source_node, control, case, write_successor):
+    source, destination = (fixture.cells[name] for name in ("source", "destination"))
+    expiry = case == "unattended-source-expiry"
+    restart = case == "unattended-source-restart"
+    fixture.configure_hosted_recovery()
+    initial_slot = source_slot(fixture)
+    if initial_slot["holder"] is None or len(initial_slot["serving_residences"]) != 1:
+        raise RuntimeError(f"The test requires one registered source holder before cutover: {initial_slot}")
+
+    if expiry:
+        source_node.kill()
+        source_node.wait(timeout=10)
+    else:
+        source_reaper, source_log = fixture.start_reaper("source-reaper", source["directory"], "source")
+    destination_reaper, destination_log = fixture.start_reaper("destination-reaper", destination["directory"])
+
+    started = time.monotonic()
+    if restart:
+        source_node.send_signal(signal.SIGSTOP)
+    try:
+        control("freeze", "freeze-recovery")
+        if restart:
+            fenced = wait_until(
+                lambda: reaper_event(source_reaper, source_log, "Source drain fenced enrollment", operation),
+                "source enrollment fence with a paused residence",
+            )
+            interrupted_slot = source_slot(fixture)
+            if (not interrupted_slot["recovery_enrollment_closed"] or fenced["context"]["outstanding"] != "1"
+                    or interrupted_slot["serving_residences"] != initial_slot["serving_residences"]):
+                raise RuntimeError("The fence did not preserve the outstanding original residence")
+            source_reaper.kill()
+            source_reaper.wait(timeout=10)
+            source_reaper, resumed_log = fixture.start_reaper("source-reaper-restarted", source["directory"], "source")
+    finally:
+        if restart:
+            source_node.send_signal(signal.SIGCONT)
+
+    wait_until(lambda: reaper_event(destination_reaper, destination_log, "Hosted recovery work acknowledged", operation),
+               "unattended publication and destination installation")
+    successor = write_successor()
+    cutover_seconds = time.monotonic() - started
+    published = control("published", "recovery-status")
+    fixture.require_regional_placement("live")
+    final_slot = source_slot(fixture)
+    if (expiry and final_slot["epoch"] != initial_slot["epoch"]
+            or not expiry and final_slot["epoch"] <= initial_slot["epoch"]
+            or restart and final_slot["epoch"] != interrupted_slot["epoch"]
+            or final_slot.get("recovery_enrollment_closed", False) != (not expiry)
+            or bool(final_slot["serving_residences"]) != expiry
+            or (final_slot["holder"] is None) != (not expiry)
+            or final_slot["lifecycle"] != "live"
+            or directory(source["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
+        raise RuntimeError(f"The source slot did not preserve custody and the exact enrollment result: {final_slot}")
+
+    report = {"source_reaper_restarted": restart}
+    queued = reaper_event(destination_reaper, destination_log, "Source drain queued", operation)
+    if queued is None or queued["context"]["serving_cell"] != source["id"]:
+        raise RuntimeError("The destination did not queue a drain at the signed serving cell")
+    if not expiry:
+        if not restart:
+            fenced = reaper_event(source_reaper, source_log, "Source drain fenced enrollment", operation)
+            resumed_log = source_log
+        with resumed_log.open() as log:
+            census = [json.loads(line) for line in log if line.startswith("{") and '"record_recovery_source_grants"' in line]
+        if not fenced or not any(event["context"].get("operation_id") == operation
+                                 and event["context"].get("drained") == "true" for event in census):
+            raise RuntimeError("The source worker did not certify the drained census")
+        report["notification_to_enrollment_fence_seconds"] = reaper_event_time(fenced) - reaper_event_time(queued)
+    return published, successor, cutover_seconds, recovery_phases(destination_log, operation), report
+
+
+def independent_move(fixture, helper, case):
+    expiry = case.endswith("-expiry")
+    unattended = case in UNATTENDED_CASES
     source_node, _, _ = prepare_cells(fixture, shared=False)
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
     broker = json.loads(fixture.broker_config.read_bytes())
@@ -171,11 +252,18 @@ def independent_move(fixture, helper, expiry):
         raise RuntimeError(f"A full destination unexpectedly admitted the standby, got {deferred}")
     control("freeze-refused", "freeze-recovery", expected_error="rtdb/recovery-standby-required")
     writes.append(put(source_gateway, len(writes) + 1))
-    stop(source_node)
+    if unattended:
+        source_node.terminate()
+        if source_node.wait(timeout=55) != 0:
+            raise RuntimeError("The initial source node did not shut down cleanly")
+        parked_source = source_slot(fixture)
+        if parked_source["holder"] is not None or parked_source["serving_residences"] != []:
+            raise RuntimeError(f"The initial source node did not release its residence: {parked_source}")
+    else:
+        stop(source_node)
     seed_attachment(fixture, helper, "late-attachment", [first])
     source["control"] = endpoint()
     source_node, _ = fixture.start_node("source", fixture.writer_binding, label="source-restarted")
-    writes.append(put(source_gateway, len(writes) + 1))
 
     busy_binding = fixture.regional_request("destination", "active_binding", name=busy_name, authority=busy_id)
     parked = fixture.regional_request("destination", "park_regional", name=busy_name, authority=busy_id,
@@ -192,71 +280,88 @@ def independent_move(fixture, helper, expiry):
             or directory(destination["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
         raise RuntimeError("The exact holderless standby was not charged once")
 
-    cutover_started = time.monotonic()
-    control("freeze", "freeze-recovery")
-    order = fixture.recovery_order(operation)
-    if expiry:
-        source_node.kill()
-        source_node.wait()
+    writes.append(put(source_gateway, len(writes) + 1))
+    if unattended:
+        published, successor, cutover_seconds, timings, report = unattended_cutover(
+            fixture, operation, source_node, control, case, lambda: put(target_gateway, len(writes) + 1),
+        )
+        staged = None
+        held_files = versions(fixture, candidate, "sealed-versions")
+        installation = published["installation"]
+        cut = installation["source_cut"]["lsn"]
+        if (cut <= early["source_cut"]["through"] or cut != published["sealed_segment_end"]
+                or not installation["key_hold"] or not installation["hold"] or not installation["objects_sha256"]
+                or not staged_versions < held_files or len(held_files - staged_versions) != 2):
+            raise RuntimeError("Unattended staging must reuse the pre-staged version and copy the exact final delta")
+    else:
+        cutover_started = time.monotonic()
+        control("freeze", "freeze-recovery")
+        order = fixture.recovery_order(operation)
+        if expiry:
+            source_node.kill()
+            source_node.wait()
 
-    def drain_source():
-        started = time.monotonic()
-        reply = fixture.regional_request("source", "drain_recovery_source",
-                                         cell=source["id"], recovery=order, discard_reply=not expiry)
-        return reply, time.monotonic() - started
+        def drain_source():
+            started = time.monotonic()
+            reply = fixture.regional_request("source", "drain_recovery_source",
+                                             cell=source["id"], recovery=order, discard_reply=not expiry)
+            return reply, time.monotonic() - started
 
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        drain = pool.submit(drain_source)
-        sealed = control("seal", "seal-source")["sealed_source"]
-        if sealed["through"] <= early["source_cut"]["through"]:
-            raise RuntimeError("The final seal did not advance beyond the pre-stage cut")
-        staged = commands.operator("stage", "multi-backup", "stage", *stage_args, cell=destination["id"])
-        if staged["source_lsn"] != sealed["through"] or staged["destination_incarnation"] != candidate:
-            raise RuntimeError("Final staging changed the certified source cut or candidate")
-        custody = [*target, "--authority-id", fixture.authority, "--cell-id", destination["id"],
-                   "--incarnation", candidate, "--stage-receipt", output / "stage.stdout"]
-        acquired = commands.operator("acquire", "multi-backup", "acquire-object-holds", *custody)
-        held_files = {(entry["key"], entry["version"]) for entry in acquired["held_versions"]
-                      if entry["key"].startswith(f"multi/db/{candidate}/file/")}
-        if (not acquired["object_holds_verified"] or not staged_versions < held_files
-                or len(held_files - staged_versions) != 2 or versions(fixture, candidate, "sealed-versions") != held_files):
-            raise RuntimeError("Final custody must retain the pre-staged version and hold one late file and its relocation index")
-        commands.operator("attest", "multi-backup", "attest", *custody, "--readback", output / "acquire.stdout",
-                          "--attestation-signing-key", fixture.signing_key)
-        control("record", "record-install", "--cell-id", destination["id"], "--manifest-sha256", staged["manifest_sha256"],
-                "--installation-proof", output / "attest.stdout")
-        published = control("publish", "publish-recovery")
-        drain_reply, drain_seconds = drain.result()
-    if expiry and drain_reply != {"outcome": "deferred"}:
-        raise RuntimeError(f"A crashed holder must stay outstanding, got {drain_reply}")
-    retry = fixture.regional_request("source", "drain_recovery_source", cell=source["id"], recovery=order)
-    if retry != {"outcome": "recovery_source_drained", "cell": source["id"], "recovery": order}:
-        raise RuntimeError(f"The drain retry must observe the published operation, got {retry}")
-    source_slot = directory(source["directory"], {"deployment_by_name": {"name": fixture.name}})["optional_deployment"]
-    if (not source_slot.get("recovery_enrollment_closed") or source_slot["holder"] is not None
-            or source_slot["lifecycle"] != "live" or bool(source_slot["serving_residences"]) != expiry
-            or directory(source["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
-        raise RuntimeError(f"Recovery must fence enrollment and preserve custody and the source charge, got {source_slot}")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            drain = pool.submit(drain_source)
+            sealed = control("seal", "seal-source")["sealed_source"]
+            if sealed["through"] <= early["source_cut"]["through"]:
+                raise RuntimeError("The final seal did not advance beyond the pre-stage cut")
+            staged = commands.operator("stage", "multi-backup", "stage", *stage_args, cell=destination["id"])
+            if staged["source_lsn"] != sealed["through"] or staged["destination_incarnation"] != candidate:
+                raise RuntimeError("Final staging changed the certified source cut or candidate")
+            custody = [*target, "--authority-id", fixture.authority, "--cell-id", destination["id"],
+                       "--incarnation", candidate, "--stage-receipt", output / "stage.stdout"]
+            acquired = commands.operator("acquire", "multi-backup", "acquire-object-holds", *custody)
+            held_files = {(entry["key"], entry["version"]) for entry in acquired["held_versions"]
+                          if entry["key"].startswith(f"multi/db/{candidate}/file/")}
+            if (not acquired["object_holds_verified"] or not staged_versions < held_files
+                    or len(held_files - staged_versions) != 2 or versions(fixture, candidate, "sealed-versions") != held_files):
+                raise RuntimeError("Final custody must retain the pre-staged version and hold one late file and its relocation index")
+            commands.operator("attest", "multi-backup", "attest", *custody, "--readback", output / "acquire.stdout",
+                              "--attestation-signing-key", fixture.signing_key)
+            control("record", "record-install", "--cell-id", destination["id"], "--manifest-sha256", staged["manifest_sha256"],
+                    "--installation-proof", output / "attest.stdout")
+            published = control("publish", "publish-recovery")
+            drain_reply, drain_seconds = drain.result()
+        if expiry and drain_reply != {"outcome": "deferred"}:
+            raise RuntimeError(f"A crashed holder must stay outstanding, got {drain_reply}")
+        retry = fixture.regional_request("source", "drain_recovery_source", cell=source["id"], recovery=order)
+        if retry != {"outcome": "recovery_source_drained", "cell": source["id"], "recovery": order}:
+            raise RuntimeError(f"The drain retry must observe the published operation, got {retry}")
+        slot = source_slot(fixture)
+        if (not slot.get("recovery_enrollment_closed") or slot["holder"] is not None
+                or slot["lifecycle"] != "live" or bool(slot["serving_residences"]) != expiry
+                or directory(source["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
+            raise RuntimeError(f"Recovery must fence enrollment and preserve custody and the source charge, got {slot}")
+        report = {"drain_request_seconds": drain_seconds}
+        timings = recovery_phases(fixture.output / "broker-with-source.log", operation)
+        fixture.prepare_destination(operation)
     result = published_result(published, operation, plan["source"], candidate, staged)
-    fixture.prepare_destination(operation)
     fixture.regional_binding("source", published["binding"], operation)
-    successor = put(target_gateway, len(writes) + 1)
+    if not unattended:
+        successor = put(target_gateway, len(writes) + 1)
+        cutover_seconds = time.monotonic() - cutover_started
     if any(ack["incarnation"] != fixture.incarnation for ack in writes):
         raise RuntimeError("The live writes did not name the original source incarnation")
     recovered = assess_recovery([*writes, successor], fixture.incarnation, result["restored_source_position"],
                                 target_gateway.read_rows(successor))
     if recovered["source_acknowledged_writes_lost"] or successor["incarnation"] != candidate:
         raise RuntimeError("The signed lossless move did not retain every acknowledged write")
-    timings = recovery_phases(fixture.output / "broker-with-source.log", operation)
     phases = {phase["phase"] for phase in timings if phase["succeeded"]}
     if (not {"fence_application_prefix", "record_source_seal"} <= phases
             or ("wait_out_recovery_grants" in phases) != expiry):
         raise RuntimeError(f"The lossless move used the wrong grant-drain path, got {timings}")
     return {
-        **result, **recovered, "standby_occupancy": 1, "staged_file_versions": sorted(staged_versions),
-        "final_file_versions": sorted(held_files), "freeze_to_successor_write_seconds": time.monotonic() - cutover_started,
+        **result, **recovered, **report, "standby_occupancy": 1, "staged_file_versions": sorted(staged_versions),
+        "final_file_versions": sorted(held_files), "freeze_to_successor_write_seconds": cutover_seconds,
         "writes_during_prestage": concurrent, "seal_phases": timings,
-        "drain_request_seconds": drain_seconds, "grant_drain": "expiry" if expiry else "source_release",
+        "grant_drain": "expiry" if expiry else "source_release",
     }
 
 
@@ -347,7 +452,7 @@ def main():
             path.mkdir(mode=0o700)
             with tempfile.TemporaryDirectory(prefix="rtdb-pm-", dir="/tmp") as work, ExitStack() as processes:
                 fixture = LocalCase(Path(work).resolve(), path, binaries, storage, {**environment, **JSON_LOGS}, processes)
-                result = (independent_move(fixture, helper, case.endswith("-expiry")) if case in INDEPENDENT_CASES
+                result = (independent_move(fixture, helper, case) if case in INDEPENDENT_CASES
                           else source_drain(fixture, case == "grant-expiry"))
                 write_document(path / "result.json", result)
                 report[case] = result

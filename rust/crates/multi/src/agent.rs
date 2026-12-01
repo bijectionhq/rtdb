@@ -396,7 +396,7 @@ impl NodeAgent {
         }.await;
         let (database, writer_ready) = match ready {
             Ok(database) => database,
-            Err(error) => { let _ = residence.close().await; return Err(error); }
+            Err(error) => { let _ = self.application.close_residence(&record.name, &residence).await; return Err(error); }
         };
         let placement = rtdb_directory::watch_deployment(self.directory.clone(), record.id.clone(), self.options.watch_interval);
         let opened = Instant::now();
@@ -527,7 +527,7 @@ impl NodeAgent {
 
     async fn stop_serving(&self, name: &str) {
         if let Some(application) = self.detach_holding(name).await
-            && let Err(error) = application.close().await
+            && let Err(error) = self.application.close_residence(name, &application).await
         {
             tracing::warn!(database = name, code = %error.code, "The application writer release failed");
         }
@@ -584,7 +584,7 @@ impl NodeAgent {
             }
         };
         if parked.as_ref().is_some_and(|expected| expected.application != residence.incarnation()) {
-            let closed = residence.close().await;
+            let closed = application.close_residence(name, &residence).await;
             self.release_failed_holding(&held.id, held.epoch).await;
             closed?;
             return Err(crate::application::not_held());
@@ -594,7 +594,7 @@ impl NodeAgent {
             application.release_published_recovery_hold(name, &residence.driver).await?;
             residence.driver.checkpoint_journal(minimum_retained).await
         }.await;
-        if let Err(error) = residence.close().await {
+        if let Err(error) = application.close_residence(name, &residence).await {
             self.release_failed_holding(&held.id, held.epoch).await;
             return Err(error);
         }
@@ -755,7 +755,7 @@ impl NodeAgent {
         }.await;
         let release = match result {
             Ok(release) => { residence.drain_provider_io().await; release }
-            Err(error) => { let _ = residence.close().await; return Err(error); }
+            Err(error) => { let _ = self.application.close_residence(&record.name, &residence).await; return Err(error); }
         };
         self.forget_released_residence(&record.name, &residence).await;
         closing.closing_member(self.directory.as_ref()).await?;

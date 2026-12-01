@@ -1,11 +1,23 @@
 use std::{num::NonZeroU64, time::Duration};
 
+#[cfg(unix)]
+use futures::{StreamExt, stream};
+#[cfg(unix)]
+use rtdb_server::multi::{HostedRecoveryCursor, HostedSourceDrainWork};
+#[cfg(unix)]
+use tokio_util::sync::CancellationToken;
+
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, RecoveryStandby, ReplaceOutcome, StorageNamespaces};
-use rtdb_server::multi::activation::{HostedDurability, HostedRecoveryOrder, HostedRecoveryPlacement, HostedRecoverySource};
+use rtdb_server::multi::activation::{HostedDurability, HostedRecoveryOrder, HostedRecoveryPlacement, HostedRecoverySource, HostedReservation};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
 use super::{CellApplication, install_conflict, same_installation};
+
+#[cfg(unix)]
+const SOURCE_DRAIN_INTERVAL: Duration = Duration::from_millis(500);
+#[cfg(unix)]
+const SOURCE_DRAIN_CONCURRENCY: usize = 8;
 
 impl CellApplication {
     pub(crate) async fn prepare_recovery(
@@ -31,14 +43,12 @@ impl CellApplication {
         let Some(source) = self.authority.hosted_recovery_source_drain(name, installation, org, order, media).await? else {
             return Ok(true);
         };
-        let scope = |record: &DeploymentRecord| matches_recovery_source(record, installation, org, source, namespaces);
-        let Some(record) = fence_source_enrollment(directory, name, scope).await? else { return Ok(false); };
-        let Some(census) = record.serving_residences else { return Ok(false); };
-        if self.authority.record_recovery_source_grants(name, installation, org, source, media,
-            census.into_iter().map(|member| member.instance).collect()).await?
-        {
-            return Ok(true);
+        let reservation = HostedReservation { installation, org: org.to_owned(), attempt: source.install_attempt };
+        match self.observe_source_grants(directory, name, &reservation, source, namespaces, media).await? {
+            Some(false) => (),
+            observed => return Ok(observed.unwrap_or(false)),
         }
+        let scope = |record: &DeploymentRecord| matches_recovery_source(record, installation, org, source, namespaces);
         let drained = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -52,6 +62,57 @@ impl CellApplication {
             }
         }).await;
         drained.unwrap_or(Ok(false))
+    }
+
+    async fn observe_source_grants(
+        &self, directory: &dyn Directory, name: &str, reservation: &HostedReservation,
+        source: HostedRecoverySource, namespaces: StorageNamespaces, media: HostedDurability,
+    ) -> Result<Option<bool>> {
+        let scope = |record: &DeploymentRecord| {
+            matches_recovery_source(record, reservation.installation, &reservation.org, source, namespaces)
+        };
+        let Some(record) = fence_source_enrollment(directory, name, source.order, scope).await? else { return Ok(None); };
+        let Some(census) = record.serving_residences else { return Ok(None); };
+        let drained = self.authority.record_recovery_source_grants(name, reservation.installation, &reservation.org,
+            source, media, census.into_iter().map(|member| member.instance).collect()).await?;
+        Ok(Some(drained))
+    }
+
+    #[cfg(unix)]
+    pub(super) async fn reap_source_drains(
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, cancellation: &CancellationToken,
+    ) {
+        let mut cursor = HostedRecoveryCursor::default();
+        loop {
+            let pass = self.advance_source_drains(directory, namespaces, &mut cursor);
+            match cancellation.run_until_cancelled(Box::pin(pass)).await {
+                Some(Ok(())) => (),
+                Some(Err(error)) => tracing::warn!(code = %error.code, "Source drain pass deferred"),
+                None => return,
+            }
+            if cancellation.run_until_cancelled(tokio::time::sleep(SOURCE_DRAIN_INTERVAL)).await.is_none() { return; }
+        }
+    }
+
+    #[cfg(unix)]
+    async fn advance_source_drains(
+        &self, directory: &dyn Directory, namespaces: StorageNamespaces, cursor: &mut HostedRecoveryCursor,
+    ) -> Result<()> {
+        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
+        let work = self.authority.hosted_source_drain_work(cursor).await?;
+        stream::iter(work).map(|work: HostedSourceDrainWork| async move {
+            let attempted = async {
+                if let Some(reservation) = self.authority.resolve_source_drain(&work, media).await? {
+                    self.observe_source_grants(directory, &work.database, &reservation, work.source, namespaces, media).await?;
+                }
+                Ok::<_, Anomaly>(())
+            }.await;
+            if let Err(error) = attempted {
+                tracing::warn!(target: "rtdb::recovery", operation_id = %work.source.order.operation_id,
+                    code = %error.code, "Source drain deferred");
+            }
+        }).buffer_unordered(SOURCE_DRAIN_CONCURRENCY).collect::<Vec<()>>().await;
+        Ok(())
     }
 
     pub(crate) async fn release_recovery(
@@ -84,7 +145,7 @@ fn matches_recovery_source(
 }
 
 async fn fence_source_enrollment(
-    directory: &dyn Directory, name: &str, scope: impl Fn(&DeploymentRecord) -> bool,
+    directory: &dyn Directory, name: &str, order: HostedRecoveryOrder, scope: impl Fn(&DeploymentRecord) -> bool,
 ) -> Result<Option<DeploymentRecord>> {
     for _ in 0..8 {
         let Some(mut record) = directory.deployment_by_name(name).await?.filter(&scope) else { return Ok(None); };
@@ -102,7 +163,11 @@ async fn fence_source_enrollment(
         record.completed_application_checkpoint = None;
         let version = record.version;
         match directory.replace_deployment(record, version).await {
-            ReplaceOutcome::Applied(record) => return Ok(Some(record)),
+            ReplaceOutcome::Applied(record) => {
+                tracing::info!(target: "rtdb::recovery", operation_id = %order.operation_id,
+                    outstanding = record.serving_residences.as_ref().map_or(0, Vec::len), "Source drain fenced enrollment");
+                return Ok(Some(record));
+            }
             ReplaceOutcome::Refused(error) => return Err(error),
             ReplaceOutcome::Conflict(_) | ReplaceOutcome::Unknown(_) => (),
         }

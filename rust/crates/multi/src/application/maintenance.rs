@@ -31,10 +31,16 @@ impl CellApplication {
         let namespaces = self.storage_namespaces().await?;
         let maintenance = self.reap_maintenance(directory.as_ref(), namespaces, &control, &cancellation);
         #[cfg(unix)]
-        if let Some(recovery) = recovery {
-            tokio::join!(maintenance, self.reap_recoveries(directory.as_ref(), namespaces, &recovery, &cancellation));
-            return Ok(());
+        {
+            let recoveries = async {
+                if let Some(recovery) = &recovery {
+                    self.reap_recoveries(directory.as_ref(), namespaces, recovery, &cancellation).await;
+                }
+            };
+            let source_drains = self.reap_source_drains(directory.as_ref(), namespaces, &cancellation);
+            tokio::join!(maintenance, recoveries, source_drains);
         }
+        #[cfg(not(unix))]
         maintenance.await;
         Ok(())
     }
