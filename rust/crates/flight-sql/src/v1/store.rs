@@ -43,6 +43,7 @@ mod append_decode;
 #[cfg(feature = "multi")]
 mod hold_version;
 mod purge;
+mod read_reply;
 mod sizes;
 #[cfg(feature = "multi")]
 pub(crate) mod timed_append;
@@ -77,6 +78,7 @@ pub(crate) const ACTIONS: &[&str] = &[
 
 struct StoreBatch {
     basis: Basis,
+    clock: Timestamp,
     pages: Vec<StorePage>,
     #[cfg(feature = "multi")]
     delivery: Option<rtdb_node::FollowerStoreDelivery>,
@@ -228,15 +230,26 @@ fn incarnation(bytes: &[u8]) -> Result<[u8; 16], Status> {
 }
 
 fn read_batch_basis(at: At, incarnation: [u8; 16], expected_pages: usize, pages: &[StorePage]) -> Result<Basis, Status> {
+    use read_reply::PageBasisMatch;
+
     let first = pages.first().filter(|_| pages.len() == expected_pages)
         .ok_or_else(|| Status::internal("A Store read must return one page per range in a nonempty batch"))?;
     let basis = first.cut.basis;
-    if pages.iter().any(|page| page.cut.basis.incarnation() != incarnation) {
-        return Err(Status::failed_precondition("The store incarnation changed"));
+    let mut same_version = match at {
+        At::Exactly(expected) => matches!(read_reply::match_page_basis(
+            expected.incarnation(), expected.position(), basis.incarnation(), basis.position(),
+        ), PageBasisMatch::Exact),
+        _ => true,
+    };
+    for page in pages {
+        let observed = page.cut.basis;
+        match read_reply::match_page_basis(incarnation, basis.position(), observed.incarnation(), observed.position()) {
+            PageBasisMatch::ForeignIncarnation => return Err(Status::failed_precondition("The store incarnation changed")),
+            PageBasisMatch::WrongVersion => same_version = false,
+            PageBasisMatch::Exact => (),
+        }
     }
-    if matches!(at, At::Exactly(expected) if basis != expected)
-        || pages.iter().any(|page| page.cut.basis != basis)
-    {
+    if !same_version {
         return Err(Status::internal("A Store read must return every page at the selected version"));
     }
     Ok(basis)
@@ -333,7 +346,7 @@ impl Service {
         let pages = driver.read_store_batch(reads, at, now, cancellation).await.map_err(error::anomaly)?;
         let basis = read_batch_basis(at, incarnation, expected_pages, &pages)?;
         Ok(StoreBatch {
-            basis, pages,
+            basis, clock: now, pages,
             #[cfg(feature = "multi")]
             delivery,
             #[cfg(feature = "multi")]
@@ -452,11 +465,12 @@ impl Service {
             let after = request.after.clone().filter(|after| range.contains(after));
             StoreRead { range, after, limit, projection, filter: filter.clone(), reverse: request.reverse }
         });
-        let clock = self.0.node.now();
-        let batch = self.read_store_batch(driver, &mut reads, at, incarnation, clock, &call.cancellation,
+        let sample = self.0.node.now();
+        let batch = self.read_store_batch(driver, &mut reads, at, incarnation, sample, &call.cancellation,
             #[cfg(feature = "multi")]
             retained,
         ).await?;
+        let header = read_reply::header(batch.basis.incarnation(), batch.basis.position(), batch.clock.0);
         let pages = batch.pages.into_iter().map(|page| proto::RangePage {
             entries: page.entries.into_iter().map(|entry| proto::Entry {
                 key: entry.key, value: entry.value, written: entry.written.position(),
@@ -464,10 +478,10 @@ impl Service {
             resume: page.resume,
         }).collect();
         let reply = proto::ReadReply {
-            incarnation: incarnation.to_vec(),
-            at: batch.basis.position(),
+            incarnation: header.incarnation.to_vec(),
+            at: header.at,
             pages,
-            clock_micros: Some(clock.0),
+            clock_micros: header.clock_micros,
             retention,
             retention_window: request.retention_window,
         }.encode_to_vec();

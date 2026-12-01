@@ -1,0 +1,104 @@
+{
+  "summary": "A successful Store read carries its matched basis and the raw Store clock sample, including zero and regressed readings.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "min_verified_functions": 7,
+  "controls": {
+    "omit_the_raw_clock": {
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "find": "clock_micros: Some(raw_clock_micros)",
+          "replace": "clock_micros: None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "function": "header",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 6
+    },
+    "raise_the_raw_clock": {
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "find": "clock_micros: Some(raw_clock_micros)",
+          "replace": "clock_micros: Some(if raw_clock_micros < 0 { 0 } else { raw_clock_micros })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "function": "header",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 6
+    },
+    "encode_a_different_basis": {
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "find": "Header { incarnation, at, clock_micros:",
+          "replace": "Header { incarnation, at: 0, clock_micros:"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "function": "header",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 6
+    },
+    "admit_a_later_page_at_the_wrong_basis": {
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "find": "else if expected_at != observed_at",
+          "replace": "else if expected_at > observed_at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "function": "match_page_basis",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "function": "match_page_basis",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 6
+    },
+    "admit_a_foreign_incarnation_at_the_same_position": {
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "find": "if !same_bytes(expected_incarnation.as_slice(), observed_incarnation.as_slice())",
+          "replace": "if expected_at != observed_at && !same_bytes(expected_incarnation.as_slice(), observed_incarnation.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "function": "match_page_basis",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+          "function": "match_page_basis",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 6
+    }
+  }
+}
