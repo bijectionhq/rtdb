@@ -13,6 +13,8 @@ mod broker;
 mod checkpoint_oracle;
 #[path = "hosted_corpus.rs"]
 mod hosted_corpus;
+#[path = "warm_replica_dst.rs"]
+mod warm_replica_dst;
 use broker::{Broker, Decision, Point, Ticket};
 use checkpoint_oracle::{CheckpointCheck, require};
 
@@ -39,6 +41,8 @@ pub(super) struct Schedule {
     lose_store_reply: bool,
     #[serde(default, skip_serializing_if = "CheckpointCheck::is_off")]
     checkpoint_check: CheckpointCheck,
+    #[serde(default, skip_serializing_if = "is_false")]
+    minority_outage: bool,
 }
 
 fn is_false(value: &bool) -> bool { !value }
@@ -59,6 +63,7 @@ impl Schedule {
             lose_manifest_reply: seed / 12 % 2 == 1 && !(lose_store_reply && order == CompletionOrder::JournalFirst),
             lose_store_reply,
             checkpoint_check: CheckpointCheck::Off,
+            minority_outage: false,
         }
     }
 
@@ -210,7 +215,7 @@ async fn proxy_connection(client: TcpStream, backend: SocketAddr, broker: Arc<Br
 
 pub(super) async fn run_node(
     directory: Arc<dyn Directory>, settings: NodeSettings, clock: PlacementClock,
-    address: SocketAddr, journal_offset: PathBuf,
+    address: SocketAddr, journal_offset: Option<PathBuf>,
 ) {
     rtdb_types::dst_trace::enable();
     let owner = settings.availability_zone.clone();
@@ -234,18 +239,28 @@ pub(super) async fn run_node(
     let decorate = Arc::new(move |store| -> Arc<dyn ObjectStore> {
         Arc::new(ManifestGate { store, broker: address, owner: checkpoint_owner.clone() })
     });
+    let paced_heartbeat = journal_offset.is_none();
     let journal_clock = Arc::new(move || {
         use rtdb_node::{Clock, SystemClock};
-        let offset: i64 = std::fs::read_to_string(&journal_offset).unwrap().parse().unwrap();
+        let offset: i64 = journal_offset.as_ref()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|raw| raw.trim().parse().ok())
+            .unwrap_or(0);
         rtdb_types::Timestamp(SystemClock.now().0 + offset)
     });
     let lease_owner = owner.clone();
+    let renew_interval = settings.lease.heartbeat;
     let sequence = std::sync::atomic::AtomicU64::new(0);
     let heartbeat = Arc::new(move || -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
         let point = Point::Heartbeat {
             owner: lease_owner.clone(), sequence: sequence.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
-        Box::pin(async move { broker::report(address, point, serde_json::Value::Null).await.unwrap(); })
+        Box::pin(async move {
+            if paced_heartbeat {
+                tokio::time::sleep(renew_interval).await;
+            }
+            broker::report(address, point, serde_json::Value::Null).await.unwrap();
+        })
     });
     let simulation = rtdb_multi::process::HostedSimulation { wrap_objects: decorate, journal_clock, heartbeat };
     let node = rtdb_multi::process::start_simulated_node(directory, settings, clock, simulation).await.unwrap();
@@ -322,7 +337,7 @@ impl HostedCell<'_> {
         request_receipt(&mut client, &bearer, "rtdb.v1.TxStatus", request).await
     }
 
-    pub async fn run(self, schedule: &Schedule, trace: &Path) {
+    pub async fn run(mut self, schedule: &Schedule, trace: &Path) {
         let mut observations = Observations { path: trace, schedule, events: Vec::new() };
         let owner = self.source.availability_zone.clone();
         let broker = self.runtime.broker.clone();
@@ -468,7 +483,60 @@ impl HostedCell<'_> {
         if !schedule.checkpoint_check.is_off() {
             self.check_successor_checkpoint(&observer, stream, schedule.checkpoint_check, &mut observations).await;
         }
+        if schedule.minority_outage {
+            self.check_minority_outage(&observer, stream, schedule, &mut observations).await;
         }
+    }
+
+    async fn check_minority_outage(
+        &mut self, observer: &StreamJournal, stream: StreamId, schedule: &Schedule, observations: &mut Observations<'_>,
+    ) {
+        let first = self.cluster.keepers()[schedule.keeper_slot];
+        let second = self.cluster.keepers()[(schedule.keeper_slot + 1) % 3];
+        self.cluster.stop(first).await.unwrap();
+        self.cluster.stop(second).await.unwrap();
+        let minority = store::AppendRequest {
+            incarnation: self.incarnation.as_bytes().to_vec(),
+            key: Uuid::from_u128(44).into_bytes().into(),
+            writes: vec![store::Write { key: b"\x00\x01p/minority-probe".to_vec(), value: Some(b"after-minority".to_vec()), ..Default::default() }],
+            window: Some(store::Window { before: Some(rtdb_directory::now_ms() * 1_000 + 60_000_000), not_before: None }),
+            ..Default::default()
+        };
+        let (mut client, bearer) = store_session(self.flight, self.installation).await;
+        let attempt = tokio::time::timeout(Duration::from_millis(600), append_store(&mut client, &bearer, minority.clone())).await;
+        assert!(!matches!(attempt, Ok(Ok(ref reply)) if matches!(reply.outcome, Some(store::append_reply::Outcome::Committed(_)))),
+            "one reachable keeper acknowledged a Store write: {attempt:?}");
+        observations.record(json!("minority_quorum_withheld_write"));
+
+        self.cluster.restart(second).await.unwrap();
+        let healed = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                let (mut client, bearer) = store_session(self.flight, self.installation).await;
+                if let Ok(reply) = append_store(&mut client, &bearer, minority.clone()).await
+                    && matches!(reply.outcome, Some(store::append_reply::Outcome::Committed(_)))
+                {
+                    break reply;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }).await.expect("healed 2-of-3 quorum did not commit the retried Store write");
+        let Some(store::append_reply::Outcome::Committed(stamp)) = &healed.outcome else { panic!("{healed:?}") };
+        let position = Lsn(stamp.version);
+        let proof = observer.inclusion(stream, position, position).await.unwrap().verify(observer.anchor()).unwrap();
+        let retained = observer.retained_prefix(stream).await.unwrap();
+        require("minority_heal_retains_committed_write", position >= retained.floor && position <= retained.head);
+        let (mut client, bearer) = store_session(self.flight, self.installation).await;
+        assert_eq!(append_store(&mut client, &bearer, minority).await.unwrap().outcome, healed.outcome);
+        assert_eq!(observer.inclusion(stream, position, position).await.unwrap().verify(observer.anchor()).unwrap(), proof);
+
+        self.cluster.restart(first).await.unwrap();
+        let receipt = write_item(self.flight, self.installation, 4, "after-minority").await;
+        let retry = v1::TxStatusRequest { key: receipt.key };
+        assert_eq!(flight_receipt(self.flight, self.installation, "rtdb.v1.TxStatus", retry).await.basis, receipt.basis);
+        let rows = query_labels(self.client, "SELECT label FROM items ORDER BY _id").await;
+        assert_eq!(rows.last().map(String::as_str), Some("after-minority"));
+        observations.record(json!("minority_quorum_healed_and_committed"));
+    }
 }
 
 const SCHEDULE_TEST: &str = "dst::scheduled_hosted_handoff_replays_across_processes";
@@ -530,4 +598,16 @@ async fn scheduled_hosted_handoff_replays_across_processes() {
         std::fs::write(artifacts.join(format!("rtdb-scheduled-cell-{}.json", schedule.seed)), trace).unwrap();
         std::fs::copy(files.path().join("run.schedule.json"), artifacts.join(format!("rtdb-scheduled-cell-{}.schedule.json", schedule.seed))).unwrap();
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn minority_outage_replays_across_processes() {
+    let mut schedule = Schedule::from_seed(0);
+    schedule.checkpoint_check = CheckpointCheck::Verify;
+    schedule.minority_outage = true;
+    let files = tempfile::tempdir().unwrap();
+    let first = run_child(&schedule, &files.path().join("minority-run.json")).await;
+    let second = run_child(&schedule, &files.path().join("minority-replay.json")).await;
+    assert_eq!(first, second, "hosted minority-outage observations diverged");
+    assert!(first.contains("minority_quorum_withheld_write") && first.contains("minority_quorum_healed_and_committed"));
 }

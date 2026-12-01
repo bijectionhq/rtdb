@@ -54,6 +54,11 @@ fn simplifications(schedule: &Schedule) -> Vec<Schedule> {
         candidate.checkpoint_check = CheckpointCheck::Off;
         candidates.push(candidate);
     }
+    if schedule.minority_outage {
+        let mut candidate = schedule.clone();
+        candidate.minority_outage = false;
+        candidates.push(candidate);
+    }
     if schedule.order != CompletionOrder::ObjectFirst {
         let mut candidate = schedule.clone();
         candidate.order = CompletionOrder::ObjectFirst;
@@ -160,10 +165,12 @@ fn reducer_simplifications_cover_reply_losses_checkpoint_order_and_keeper_slot()
     schedule.order = CompletionOrder::JournalFirst;
     schedule.lose_manifest_reply = false;
     schedule.checkpoint_check = CheckpointCheck::Verify;
+    schedule.minority_outage = true;
     let candidates = simplifications(&schedule);
     assert!(candidates.iter().any(|c| !c.lose_directory_reply));
     assert!(candidates.iter().any(|c| !c.lose_store_reply));
     assert!(candidates.iter().any(|c| c.checkpoint_check == CheckpointCheck::Off));
+    assert!(candidates.iter().any(|c| !c.minority_outage));
     assert!(candidates.iter().any(|c| c.order == CompletionOrder::ObjectFirst));
     assert!(candidates.iter().any(|c| c.keeper_slot == 0));
 }

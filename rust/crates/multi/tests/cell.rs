@@ -167,9 +167,13 @@ struct SeededNode {
     secret: PathBuf,
     storage: PathBuf,
     cache: PathBuf,
-    clock: PathBuf,
+    clock: Option<PathBuf>,
     zone: String,
     broker: Option<SocketAddr>,
+    #[serde(default)]
+    placement_capacity: Option<rtdb_directory::PlacementResources>,
+    #[serde(default)]
+    warm_replica_bytes: Option<usize>,
 }
 
 fn file_placement_clock(path: PathBuf) -> PlacementClock {
@@ -186,9 +190,11 @@ fn seeded_nodes(environment: &Environment, node_config: &Path, root: &Path, cloc
     (0..2).map(|index| {
         let settings = SeededNode {
             directory: environment.directory.clone(), config: node_config.into(), secret: environment.cell_secret.clone(),
-            storage: environment.objects.clone(), cache: root.join(format!("cache-{index}")), clock: clock.into(),
+            storage: environment.objects.clone(), cache: root.join(format!("cache-{index}")), clock: Some(clock.into()),
             zone: format!("fixture-{index}"),
             broker,
+            placement_capacity: None,
+            warm_replica_bytes: None,
         };
         let mut node = Command::new(std::env::current_exe().unwrap());
         node.args([NODE_TEST, "--exact", "--ignored", "--nocapture"])
@@ -212,9 +218,11 @@ async fn seeded_cell_node() {
     let directory = rtdb_directory::RemoteDirectory::connect(&settings.directory).await.unwrap();
     let configuration = NodeConfiguration::from_hosted_yaml(&std::fs::read_to_string(settings.config).unwrap()).unwrap();
     #[cfg(feature = "dst")]
-    let journal_offset = settings.clock.with_file_name(dst::JOURNAL_CLOCK);
-    let clock = file_placement_clock(settings.clock);
-    let agent = AgentOptions::new(CellStorage::parse(settings.storage.to_str().unwrap()).unwrap());
+    let journal_offset = settings.clock.as_ref().map(|clock| clock.with_file_name(dst::JOURNAL_CLOCK));
+    let clock = settings.clock.map_or_else(PlacementClock::default, file_placement_clock);
+    let mut agent = AgentOptions::new(CellStorage::parse(settings.storage.to_str().unwrap()).unwrap());
+    agent.placement_capacity = settings.placement_capacity;
+    agent.warm_replica_bytes = settings.warm_replica_bytes.and_then(std::num::NonZeroUsize::new);
     let capabilities = Arc::new(CellSecret::from_file(&settings.secret).unwrap());
     let settings = (settings.broker, NodeSettings {
         writer_assignment: None,

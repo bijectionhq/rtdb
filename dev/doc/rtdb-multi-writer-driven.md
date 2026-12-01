@@ -1543,14 +1543,16 @@ It requires the retained floor to stop immediately after the captured cut and ve
 The negative control seals a fresh writer in the disposable signed quorum, trims one record too far and requires the same named failure after removing all three earlier reply losses and normalizing the keeper slot.
 Run the control with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --features dst --test cell dst::checkpoint_oracle::hosted_checkpoint_oracle_detects_and_reduces_committed_overtrim -- --exact`.
 The saved `rtdb-hosted-overtrim.reduced.schedule.json` replays the deliberate failure with the ordinary hosted schedule runner.
-Set `RTDB_DST_REDUCE=1` and `RTDB_DST_ARTIFACTS` to try removing reply losses, optional checkpoint verification, non-default reply order and non-zero keeper slots from a named hosted failure and save the reduced replay when it preserves the same invariant violation.
+Set `RTDB_DST_REDUCE=1` and `RTDB_DST_ARTIFACTS` to try removing reply losses, optional checkpoint verification, optional minority outage, non-default reply order and non-zero keeper slots from a named hosted failure and save the reduced replay when it preserves the same invariant violation.
 
 The hosted coverage campaign prioritizes mutations of schedules that exposed a new transition between observed protocol events.
-It varies whether the successor checkpoint oracle runs, the keeper taken down, the manifest and journal reply order, and which of the directory, manifest and journal replies are lost.
+It varies whether the successor checkpoint oracle and minority-quorum outage run, the keeper taken down, the manifest and journal reply order, and which of the directory, manifest and journal replies are lost.
 Each new transition must replay with byte-identical observations in a fresh test process before its schedule enters the corpus.
 Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --features dst --test cell dst::hosted_corpus::hosted_corpus_replays_every_retained_protocol_edge -- --exact --nocapture`.
-Set `RTDB_DST_HOSTED_CASES` to bound the number of schedules tried, up to 84, and `RTDB_DST_ARTIFACTS` to save the corpus, retained schedules and traces.
+Set `RTDB_DST_HOSTED_CASES` to bound the number of schedules tried, up to 168, and `RTDB_DST_ARTIFACTS` to save the corpus, retained schedules and traces.
 Set `RTDB_DST_HOSTED_CORPUS` to a saved `rtdb-hosted-corpus.json` to continue exploring untried schedules from its coverage.
+Run `dst::minority_outage_replays_across_processes` to verify that a 1-of-3 keeper minority withholds Store commits and that restoring a 2-of-3 quorum commits the retried write and replays identically across processes.
+Run `dst::warm_replica_dst::warm_replica_exact_reads_and_adoption_replay_across_processes` to exercise exact Flight SQL reads on an enrolled warm replica across a gated checkpoint trim, keeper outage, primary loss, warm adoption and successor checkpoint with cross-process trace replay.
 
 The Native RTDB deterministic simulation workflow runs the database, hosted cell and checkpoint-envelope campaigns on Rust changes and on a nightly schedule.
 The database job exercises all six directory, journal and object reply orders.
