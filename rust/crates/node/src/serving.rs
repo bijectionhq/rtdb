@@ -23,6 +23,7 @@ pub mod custody_release;
 pub(crate) mod default;
 pub mod ranked_ivf;
 mod store_changes;
+mod store_watch_window;
 mod visibility;
 pub use visibility::{ServingScope, ROW_VISIBILITY};
 pub use store_changes::{StoreChangedKeys, StoreChanges};
@@ -99,18 +100,49 @@ pub struct StoreWatchResult {
 
 impl StoreWatch {
     pub(crate) fn inspect(&self, watches: &StoreWatchIndex, floor: Basis, through: Basis) -> Result<StoreWatchResult> {
-        if self.after.incarnation() != through.incarnation() || self.after < floor {
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The Store watch cursor is below the retained floor"));
+        if floor.incarnation() != through.incarnation() {
+            return Err(Anomaly::fault("rtdb.store/watch-cut", "The Store watch floor belongs to another incarnation"));
         }
-        if self.after > through {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
+        let after = self.after.position();
+        let same_incarnation = self.after.incarnation() == through.incarnation();
+        match store_watch_window::cursor(same_incarnation, after, floor.position(), through.position()) {
+            store_watch_window::Cursor::Expired => {
+                return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The Store watch cursor is below the retained floor"));
+            }
+            store_watch_window::Cursor::Ahead => {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
+            }
+            store_watch_window::Cursor::Retained => (),
         }
-        let Some(touch) = watches.first_touch(&self.ranges, self.after.position())? else {
+        let Some(touch) = watches.first_touch(&self.ranges, after)? else {
             return Ok(StoreWatchResult { touched: None, through, matched_ranges: Vec::new() });
         };
+        if !store_watch_window::admits_touch(after, through.position(), touch.position) {
+            return Err(Anomaly::fault("rtdb.store/watch-cut", "The Store watch touch is outside the inspected history"));
+        }
         let touched = Basis::new(through.incarnation(), touch.position);
         Ok(StoreWatchResult { touched: Some(touched), through: touched, matched_ranges: touch.matched_ranges })
     }
+}
+
+#[test]
+fn store_watch_rejects_an_expired_cursor_and_a_touch_past_the_head() {
+    let incarnation = [1; 16];
+    let watch = StoreWatch {
+        ranges: vec![KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }],
+        after: Basis::new(incarnation, 7),
+        deadline: Instant::now(),
+    };
+    let head = Basis::new(incarnation, 9);
+    let mut watches = StoreWatchIndex::default();
+    watches.record(b"a", 10);
+    let expired = watch.inspect(&watches, Basis::new(incarnation, 8), head).unwrap_err();
+    assert_eq!(expired.category, AnomalyCategory::NotFound);
+    let invalid = watch.inspect(&watches, watch.after, head).unwrap_err();
+    assert_eq!(invalid.category, AnomalyCategory::Fault);
+    let result = watch.inspect(&watches, watch.after, Basis::new(incarnation, 10)).unwrap();
+    assert_eq!(result.touched, Some(Basis::new(incarnation, 10)));
+    assert_eq!(result.matched_ranges, vec![0]);
 }
 
 pub struct ChangePage {

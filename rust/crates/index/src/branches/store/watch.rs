@@ -1,9 +1,13 @@
-use std::{cmp::Ordering, ops::Bound::{Excluded, Included, Unbounded}};
+use std::ops::Bound::{Excluded, Included, Unbounded};
 
 use imbl::{OrdMap, OrdSet};
 use rtdb_types::{EntityId, Result, TableRef};
 
 use super::{KeyRange, STORE_RELATION, STORE_SCHEMA};
+
+mod decision;
+pub use decision::StoreTouch;
+use decision::range_minimum;
 
 pub fn store_key<'a>(table: &TableRef, id: &'a EntityId) -> Option<&'a [u8]> {
     match id {
@@ -31,12 +35,6 @@ impl Positions {
 /// A derived index over retained Store effects, fed in commit order.
 #[derive(Clone, Default)]
 pub struct StoreWatchIndex(OrdMap<Vec<u8>, Positions>);
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct StoreTouch {
-    pub position: u64,
-    pub matched_ranges: Vec<usize>,
-}
 
 impl StoreWatchIndex {
     pub fn record(&mut self, key: &[u8], position: u64) {
@@ -68,22 +66,15 @@ impl StoreWatchIndex {
             range.check()?;
             let mut in_range = None;
             for position in self.positions_in(range).filter_map(|positions| positions.first_after(after)) {
-                in_range = Some(in_range.map_or(position, |previous: u64| previous.min(position)));
-                if position == after.saturating_add(1) {
+                let (minimum, stop) = range_minimum(in_range.unwrap_or(position), position, after);
+                in_range = Some(minimum);
+                if stop {
                     break;
                 }
             }
             let Some(position) = in_range else { continue };
             let touch = first.get_or_insert_with(|| StoreTouch { position, matched_ranges: Vec::new() });
-            match position.cmp(&touch.position) {
-                Ordering::Less => {
-                    touch.position = position;
-                    touch.matched_ranges.clear();
-                    touch.matched_ranges.push(ordinal);
-                }
-                Ordering::Equal => touch.matched_ranges.push(ordinal),
-                Ordering::Greater => (),
-            }
+            touch.record_ordinal(position, ordinal);
         }
         Ok(first)
     }

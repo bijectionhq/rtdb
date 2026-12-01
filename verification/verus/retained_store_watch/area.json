@@ -1,0 +1,144 @@
+{
+  "summary": "The Store append fills the exact stamp slot, and Watch selects the earliest eligible touch and all matching original range ordinals inside its retained cut.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode", "silent",
+    "--crate-type=lib",
+    "--verify-module", "stamp",
+    "--verify-module", "decision",
+    "--verify-module", "store_watch_window",
+    "--verify-root"
+  ],
+  "min_verified_functions": 15,
+  "controls": {
+    "drop_position_byte": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/stamp.rs",
+          "find": "(position >> 8u64) as u8, position as u8,",
+          "replace": "(position >> 8u64) as u8, 0u8,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/stamp.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 14
+    },
+    "clobber_partition_prefix": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/stamp.rs",
+          "find": "        i += 1;\n    }",
+          "replace": "        i += 1;\n    }\n    if at > 0 { bytes[at - 1] = 0; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/stamp.rs",
+          "function": "fill",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 14
+    },
+    "choose_later_range_touch": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/watch/decision.rs",
+          "find": "    let first = if next < previous { next } else { previous };",
+          "replace": "    let first = if next > previous { next } else { previous };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/watch/decision.rs",
+          "function": "range_minimum",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 14
+    },
+    "drop_tied_range_ordinal": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/watch/decision.rs",
+          "find": "        if position == self.position {",
+          "replace": "        if position == self.position && self.matched_ranges.is_empty() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/watch/decision.rs",
+          "function": "record_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 14
+    },
+    "ignore_physical_floor": {
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "find": "    log_floor.max(physical_floor)",
+          "replace": "    log_floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "function": "retained_floor",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 14
+    },
+    "exclude_cursor_at_floor": {
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "find": "    if !same_incarnation || after < floor {",
+          "replace": "    if !same_incarnation || after <= floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "function": "cursor",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "function": "cursor",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "function": "cursor",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 14
+    },
+    "allow_touch_past_head": {
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "find": "    after < touched && touched <= through",
+          "replace": "    after < touched"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/node/src/serving/store_watch_window.rs",
+          "function": "admits_touch",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 14
+    }
+  }
+}

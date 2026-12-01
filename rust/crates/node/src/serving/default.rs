@@ -370,7 +370,10 @@ impl ServingDriver for DefaultServing {
         loop {
             let view = self.handle.view(At::Latest, cancellation).await?;
             let head = view.index.head().basis;
-            let result = watch.inspect(&view.store_touches, view.floor, head)?;
+            let floor = Basis::new(view.floor.incarnation(), super::store_watch_window::retained_floor(
+                view.floor.position(), view.index.store_history_floor(),
+            ));
+            let result = watch.inspect(&view.store_touches, floor, head)?;
             view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, self.clock.now())?;
             if result.touched.is_some() || tokio::time::Instant::now() >= watch.deadline {
                 return Ok(result);

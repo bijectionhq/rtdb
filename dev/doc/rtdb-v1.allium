@@ -213,6 +213,12 @@ surface StatelessDatabase {
         -- An exact request uses its requested version.
         -- An empty range result carries its page's version.
 
+    @guarantee StoreWatchCut
+        -- Watch admits a cursor in the inspected incarnation at or above the later of the retained change-log floor and the ordered Store history floor.
+        -- A touch is the earliest matching committed position strictly after the cursor through the inspected head.
+        -- The reply includes every original range ordinal matched at that position.
+        -- When no range was touched, the reply certifies coverage through the inspected head.
+
     @guarantee StoreChangedKeysPage
         -- ChangedKeys reads at most one matching group in a bounded page over a fixed version interval and the admitted incarnation.
         -- It yields distinct ascending keys from that version, including deleted keys, under the requested ranges.

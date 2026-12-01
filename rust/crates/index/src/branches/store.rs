@@ -67,8 +67,9 @@ impl KeyRange {
     }
 }
 
-/// The encoded width of a stamp, and of a placeholder.
-pub const STAMP_BYTES: usize = 16;
+mod stamp;
+
+pub use stamp::STAMP_BYTES;
 
 /// A store commit's stamp: the writer's clock sampled at the ordering point,
 /// in microseconds, and the commit's position.
@@ -82,10 +83,7 @@ impl StoreStamp {
     /// Micros big-endian with the sign bit flipped, then the version
     /// big-endian: byte order is stamp order.
     pub fn encode(self) -> [u8; STAMP_BYTES] {
-        let mut out = [0; STAMP_BYTES];
-        out[..8].copy_from_slice(&((self.micros as u64) ^ (1 << 63)).to_be_bytes());
-        out[8..].copy_from_slice(&self.version.to_be_bytes());
-        out
+        stamp::encode(self.micros, self.version)
     }
 }
 
@@ -216,11 +214,10 @@ pub fn stamp_writes(writes: &[StoreWrite], stamp: StoreStamp) -> Result<Vec<(Vec
     let encoded = stamp.encode();
     Ok(writes.iter().map(|write| {
         let mut key = write.key.clone();
-        if let Some(region) = key_region(write) { key[region].copy_from_slice(&encoded); }
+        if let Some(offset) = write.key_stamp { stamp::fill(&mut key, offset as usize, &encoded); }
         let value = write.value.clone().map(|mut value| {
             if let Some(offset) = write.value_stamp {
-                let start = offset as usize;
-                value[start..start + STAMP_BYTES].copy_from_slice(&encoded);
+                stamp::fill(&mut value, offset as usize, &encoded);
             }
             value
         });
