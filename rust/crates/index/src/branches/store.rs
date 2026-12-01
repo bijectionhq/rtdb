@@ -737,9 +737,8 @@ pub(super) fn committed_put(effect: &BranchEffect, at: Timestamp) -> Option<Bran
 }
 
 pub(super) fn require_committed_put(index: &BranchIndex, expected: &BranchEvent) -> Result<()> {
-    fn row(event: &BranchEvent) -> Result<replayed_row::Row<'_>> {
+    fn row(event: &BranchEvent, written: Basis) -> Result<replayed_row::Row<'_>> {
         let EntityId::Binary(key) = &event.id else { return Err(invalid_store_value()); };
-        let written = event.written_basis().ok_or_else(invalid_store_value)?;
         Ok(replayed_row::Row {
             key, value: value_of(event)?, incarnation: written.incarnation(), written: written.position(),
         })
@@ -747,8 +746,10 @@ pub(super) fn require_committed_put(index: &BranchIndex, expected: &BranchEvent)
 
     let cut = expected.cut;
     let view = index.view(MAIN_BRANCH, At::Exactly(cut.basis), Layer::Merged, cut.system_time)?;
-    let observed = view.row(&store_table(), &expected.id, cut.system_time).map(row).transpose()?;
-    if !replayed_row::same_row(row(expected)?, observed) {
+    let observed = view.row(&store_table(), &expected.id, cut.system_time)
+        .map(|event| row(event, event.written_basis().ok_or_else(invalid_store_value)?))
+        .transpose()?;
+    if !replayed_row::same_row(row(expected, cut.basis)?, observed) {
         return Err(Anomaly::fault("rtdb.store/replayed-entry", "The committed store row differs from its ordered effect"));
     }
     Ok(())
