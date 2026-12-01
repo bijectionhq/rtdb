@@ -78,7 +78,8 @@ An exact retry returns the prior generation while it remains current.
 A superseded attempt, changed incarnation, earlier epoch or incompatible assignment refuses.
 Each new Append after fencing requires the live placement epoch, assignment, generation and opaque claim identity in `writer_fence`.
 An exact retry still recovers the previously ordered append's receipt.
-The authenticated writer handshake advertises `x-rtdb-store-writer-fence: 2`.
+Every new release-checked Store session acknowledges the writer-fence protocol with exactly one `x-rtdb-store-writer-fence: 2` header.
+This applies to both writer and reader routes.
 A checkpoint preserves the fence at its selected cut, and a restored incarnation starts with that epoch closed for a new claim.
 Fence changes produce no byte-key writes or range-watch matches.
 Both control actions accept a verified installation-wide write credential or the exact managed placement fence grant for that action.

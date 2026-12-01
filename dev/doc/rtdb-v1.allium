@@ -195,6 +195,7 @@ surface StatelessDatabase {
     @guarantee StoreReleaseAgreement
         -- A caller offers one store release in the x-rtdb-store-release metadata of a new Flight handshake using verified credentials.
         -- The listener confirms only an exact match and returns its linked release in the handshake metadata.
+        -- Every admitted Store handshake includes one x-rtdb-store-writer-fence header with value 2.
         -- A release-checked session on a reader route retains the exact admitted database attachment.
         -- The gateway acknowledges a fresh handshake when the writer serves the fresh reader route.
         -- Read, Watch, ChangedKeys and Rank are the Store actions admitted on a reader route after agreement.

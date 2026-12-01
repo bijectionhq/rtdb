@@ -125,6 +125,7 @@ use rtdb_types::EntityId;
 
 const CHANGE_IMAGE_HEADER: &str = "x-rtdb-changes-images";
 const STORE_RELEASE_HEADER: &str = "x-rtdb-store-release";
+const WRITER_FENCE_HEADER: &str = "x-rtdb-store-writer-fence";
 
 #[path = "store_purge.rs"]
 mod store_purge;
@@ -259,7 +260,7 @@ async fn a_store_read_requires_the_session_that_negotiated_the_linked_release() 
 
     let reply = client.handshake(handshake()).await.unwrap();
     assert!(!reply.metadata().contains_key(STORE_RELEASE_HEADER));
-    assert_eq!(reply.metadata().get("x-rtdb-store-writer-fence").unwrap(), "2");
+    assert!(!reply.metadata().contains_key(WRITER_FENCE_HEADER));
     let bearer = reply.metadata().get("authorization").unwrap().clone();
     assert!(reply.into_inner().message().await.unwrap().is_none());
 
@@ -280,6 +281,7 @@ async fn a_store_read_requires_the_session_that_negotiated_the_linked_release() 
     matching.metadata_mut().insert(STORE_RELEASE_HEADER, release.clone());
     let reply = client.handshake(matching).await.unwrap();
     assert_eq!(reply.metadata().get_all(STORE_RELEASE_HEADER).iter().collect::<Vec<_>>(), [&release]);
+    assert_eq!(reply.metadata().get(WRITER_FENCE_HEADER).unwrap(), "2");
     let bearer = reply.metadata().get("authorization").unwrap().clone();
     assert!(reply.into_inner().message().await.unwrap().is_none());
     let status = client.do_action(direct(bearer)).await.err().expect("the empty store read is refused");
@@ -331,6 +333,8 @@ async fn a_forwarded_reader_checks_the_release_before_issuing_a_session() {
 
     let reply = client.handshake(handshake(::store::CONTRACT_VERSION)).await.unwrap();
     assert_eq!(reply.metadata().get(STORE_RELEASE_HEADER).unwrap().as_encoded_bytes(), ::store::CONTRACT_VERSION.as_bytes());
+    assert_eq!(reply.metadata().get(WRITER_FENCE_HEADER).unwrap(), "2");
+    assert!(!reply.metadata().contains_key("x-rtdb-store-close-receipt"));
     let mut headers = MetadataMap::new();
     headers.insert("authorization", reply.metadata().get("authorization").unwrap().clone());
     headers.insert("x-xtdb-database", "application".parse().unwrap());
@@ -350,6 +354,7 @@ async fn a_forwarded_reader_checks_the_release_before_issuing_a_session() {
     let status = client.handshake(handshake("mismatched")).await.err().unwrap();
     assert_eq!(status.code(), tonic::Code::FailedPrecondition);
     let reply = client.handshake(handshake(::store::CONTRACT_VERSION)).await.unwrap();
+    assert_eq!(reply.metadata().get(WRITER_FENCE_HEADER).unwrap(), "2");
     checked.headers.insert("authorization", reply.metadata().get("authorization").unwrap().clone());
     assert!(reply.into_inner().message().await.unwrap().is_none());
     let status = checked.action("rtdb.store.v1.Read", Bytes::new()).await.unwrap_err();
