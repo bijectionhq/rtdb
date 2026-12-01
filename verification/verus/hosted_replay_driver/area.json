@@ -1,0 +1,155 @@
+{
+  "summary": "Hosted replay consumes exact consecutive positions inside the returned page and captured cut. Completion needs that exact cut, and a retry or trim must move its request forward.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "min_verified_functions": 11,
+  "controls": {
+    "accept_a_skipped_position": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && floor <= position && position <= page_head && position <= target && position >= expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 10
+    },
+    "accept_a_position_above_the_page_head": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && floor <= position && position <= target && position == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 10
+    },
+    "accept_a_position_beyond_the_captured_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && floor <= position && position <= page_head && position == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 10
+    },
+    "verify_a_trimmed_anchor": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && position <= page_head && position <= target && position == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 10
+    },
+    "publish_an_incomplete_prefix": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    if applied == target {\n",
+          "replace": "    if applied <= target {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 10
+    },
+    "keep_the_prefix_for_a_foreign_anchor": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    if verify == Some(requested_from) && requested_from <= target && following(requested_from) == Some(floor) {\n",
+          "replace": "    if verify.is_some() && requested_from <= target && following(requested_from) == Some(floor) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_trim",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 10
+    },
+    "restart_past_the_captured_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    } else if requested_from < floor && floor <= target {\n",
+          "replace": "    } else if requested_from < floor {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_trim",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 10
+    },
+    "retry_a_stalled_page": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "if from > requested_from",
+          "replace": "if from >= requested_from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 10
+    }
+  }
+}

@@ -773,14 +773,14 @@ impl Committed {
             }
             let page = match stream.read(from).await {
                 Ok(page) => page,
-                // A trim through the head leaves no record to re-read.
-                Err(JournalError::Trimmed { floor }) if verify.is_some_and(|at| next(at).ok() == Some(floor)) => {
-                    verify = None;
-                    from = floor;
-                    continue;
-                }
-                Err(JournalError::Trimmed { floor }) if from < floor && floor <= end => {
-                    previous = None;
+                Err(error @ JournalError::Trimmed { floor }) => {
+                    match replay_order::after_trim(from.0, verify.map(|at| at.0), end.0, floor.0) {
+                        replay_order::TrimProgress::RetainPrefix => {},
+                        replay_order::TrimProgress::Restart => previous = None,
+                        replay_order::TrimProgress::Unavailable => {
+                            return Err(ReplayError::failed(journal_error(error), previous));
+                        },
+                    }
                     verify = None;
                     from = floor;
                     continue;
@@ -841,7 +841,9 @@ impl Committed {
             }
             let mut records = page.records.into_iter().take_while(|(lsn, _)| *lsn <= end);
             if let Some(at) = verify.take() {
-                let Some((lsn, bytes)) = records.next().filter(|(lsn, _)| *lsn == at) else {
+                let Some((lsn, bytes)) = records.next().filter(|(lsn, _)| {
+                    replay_order::admits_page_position(page.floor.0, page.head.0, end.0, at.0, lsn.0)
+                }) else {
                     return Err(ReplayError::failed(journal_error(JournalError::Unavailable), Some(state)));
                 };
                 match state.replayed(stream, lsn, &bytes).await {
@@ -851,6 +853,11 @@ impl Committed {
                 }
             }
             for (lsn, bytes) in records {
+                if !replay_order::following(state.head.0).is_some_and(|expected| {
+                    replay_order::admits_page_position(page.floor.0, page.head.0, end.0, expected, lsn.0)
+                }) {
+                    return Err(ReplayError::failed(invalid("The journal page does not supply the next record"), Some(state)));
+                }
                 let (entry, charge) = match stream.decode_charged(lsn, &bytes).await {
                     Ok(entry) => entry,
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
@@ -865,18 +872,18 @@ impl Committed {
                 state.tail = Some(digest);
                 state.replay_trace.applied(lsn, digest);
             }
-            if state.head == end {
-                if page.head == end {
-                    state.holds.discard_trimmed(state.journal_floor);
-                }
-                return Ok(state);
+            match replay_order::after_page(from.0, state.head.0, end.0) {
+                replay_order::PageProgress::Complete => {
+                    if page.head == end {
+                        state.holds.discard_trimmed(state.journal_floor);
+                    }
+                    return Ok(state);
+                },
+                replay_order::PageProgress::Fetch(following) => from = Lsn(following),
+                replay_order::PageProgress::Unavailable => {
+                    return Err(ReplayError::failed(journal_error(JournalError::Unavailable), Some(state)));
+                },
             }
-            let following = match next(state.head) {
-                Ok(following) if following > from => following,
-                Ok(_) => return Err(ReplayError::failed(journal_error(JournalError::Unavailable), Some(state))),
-                Err(error) => return Err(ReplayError::failed(error, Some(state))),
-            };
-            from = following;
             previous = Some(state);
         }
     }
