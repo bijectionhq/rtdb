@@ -1244,6 +1244,7 @@ mod tests {
                 through: 2,
                 key_generation: 1,
                 restore: false,
+                recovery_operation: None,
             }),
         };
         let retained = Retained {

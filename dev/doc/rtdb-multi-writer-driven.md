@@ -36,7 +36,9 @@ The control stream retains its publication history.
 The signed journal view carries the first retained position and the opaque announcement bookmark.
 RTDB verifies that the announcement covers exactly `floor - 1` and verifies the manifest before applying the retained suffix.
 
-**Holds.** Two new records, `Hold { id, from, until }` and `Unhold { id }`, protect journal positions. They mirror `Pin`/`Unpin`, which protect objects. The stream's sealed writer is the only party that trims, and only under the trim rule in section 4.4. Recovery custody becomes a `Hold` that the installer writes beside the restored checkpoint. The attester verifies it by reading and an inclusion proof, and writes nothing. The separate custodian identity is deleted.
+**Holds.** Two new records, `Hold { id, from, until }` and `Unhold { id }`, protect journal positions. They mirror `Pin`/`Unpin`, which protect objects. The stream's sealed writer is the only party that trims, and only under the trim rule in section 4.4.
+A recovery checkpoint carries its own hold, and the attester verifies it with an inclusion proof.
+The separate custodian identity is deleted.
 
 **Activation.** A change is: read the head record, `seal(e)`, require the sealed head to be unchanged, then append the next state at `head + 1`. There is no install, no trim and no history stream. Every stream is authenticated and immutable, so the `supports_lineage` probe and the immutable-mode switches disappear.
 
@@ -642,28 +644,26 @@ Pgwire closes the connection if cancellation interrupts a result write because p
 - **T2.** No hold is active with `from <= T`.
 - **T3.** Store watch history is preserved through `T` (unchanged `preserves_store_watch_history`).
 
-T2 also keeps every active `Hold` record itself: its position is at or above its `from`, which is above `T`. So hold state never needs to move into checkpoint manifests.
+T2 also retains the record that establishes each active hold, since its position is at or above its `from`, which is above `T`.
+This keeps hold state out of checkpoint manifests.
 
 **Hold uses.**
 
 | Use | `id` | `from` | `until` | Written by | Released by |
 | --- | --- | --- | --- | --- | --- |
-| Recovery custody | recovery `operation_id` | the restored checkpoint's position | none | the installer, after the restored `Checkpoint` | the serving writer, after the activation authority shows the candidate published (section 4.6) |
+| Recovery custody | recovery `operation_id` | the restored checkpoint's position | none | the installer, in the restored `Checkpoint` | the serving writer, after the activation authority shows the candidate published (section 4.6) |
 | Journal export or long read | export ID | first position to keep | deadline | the serving writer, at the holder's request | the holder's `Unhold` request, or expiry |
 
 **Recovery custody, end to end** (this replaces `journal_custody.rs`):
 1. **Install.** The installer is the candidate stream's only writer and holds the candidate's KMS generation.
-   It appends `Commissioned` (1), the restored `Checkpoint { restore: true }` at `a`, then `Hold { id: operation, from: a, until: None }`.
-   After an interruption, the replacement installer can complete the trim and append the hold under its own lease.
+   It appends `Commissioned` at position 1 and `Checkpoint { restore: true, recovery_operation: operation }` at position `a`.
+   Replay activates the indefinite hold from position `a` in the same step as the restore.
+   For an eligible prepared restore, a replacement can verify that commit using destination custody, fence the prior installer, and complete any outstanding trim at `a`.
 2. **Attest.** The attester holds only reader credentials.
-   It reads the candidate through `head()` and checks the exact records.
+   It reads the candidate through `head()` and checks that the retained floor is at or below `a`.
 
-   - The record at `a` is the restored checkpoint, with `record_sha256` matching the readback anchor.
-   - A record at `b > a` is the `Hold` for this operation, with `from == a`.
-   - Any intervening records establish, renew or release writer leases.
-   - The floor is at or below `a`.
-
-   It obtains a `HistoryInclusion` for `a` and `b` under a cut at the observed head and verifies both against the destination anchor.
+   The record at `a` names the operation and its `record_sha256` matches the readback anchor.
+   The attester verifies one `HistoryInclusion` for `a` under a cut at the observed head against the destination anchor.
    It signs `Evidence { …, hold: HoldRef }`.
 3. **Publish.** The activation authority records `Installation.hold`.
 4. **Release.** The serving writer of the published successor appends `Unhold { id }` once its activation state shows the publication: its maintenance turn reads the authority, and when the current binding is this incarnation, published by the operation `id`, it releases the hold as one writer turn. Normal checkpoints and trims follow.
@@ -690,7 +690,8 @@ A development restore writes the same hold with `rtdb multi-backup restore --ope
 | G7 | A duplicate, unknown `Unhold` or misplaced `Hold` fails replay. If the attester cannot find the hold, there is no attestation and no publication. |
 
 **Failures.**
-- Installer crash before the `Hold`: the candidate has no hold, so the attester refuses and the operator retries or abandons.
+- If the installer crashes before the restore commits, the operation must retry installation or abandon the candidate.
+- If a prepared restore commits before the installer crashes, the replacement resumes from the destination checkpoint and the exact staged provider versions.
 - Writer clock regression with `until`: the lower bound only moves forward, so a hold never ends early.
 - Lost exporter: its hold expires.
 - Lost successor writer: the hold stays until the next writer releases it, which costs only retention.
@@ -947,7 +948,7 @@ Recovery requires at least one source that satisfies its checks.
 1. `begin_recovery(intent { predecessor, operation, destination_cell, loss_policy: AcceptUnknownTail })`.
 2. Hosted staging selects the predecessor's greatest restorable cut and pins its restore material before installing.
 3. The installer records the destination genesis in activation and creates its stream.
-   It installs the base and suffix through the cut as a restore checkpoint, then appends `Commissioned`, the restored `Checkpoint { restore: true }` and the custody `Hold`.
+   It appends `Commissioned` and installs the base and suffix through the cut as `Checkpoint { restore: true, recovery_operation: operation }`.
 4. Attest (section 4.4), then `record_recovery_installation`.
    A salvage attestation signs the survivor's keeper ID and the exact authenticated cut alongside the destination's custody evidence.
    The installation and its published recovery retain the keeper ID and cut.

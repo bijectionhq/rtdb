@@ -23,7 +23,7 @@ struct HoldPlan {
     key_hold: RecoveryKeyHold,
     intent: attestation::Intent,
     journal_head: u64,
-    /// The custody hold the installer wrote beside the restored checkpoint.
+    /// The custody hold carried by the restored checkpoint.
     hold: HoldRef,
     checkpoint: String,
     versions: Vec<PhysicalObjectVersion>,
@@ -311,7 +311,7 @@ mod tests {
             },
         };
         let sample_hold = HoldRef {
-            id: intent.operation_id, at: rtdb_stream_journal::Lsn(4),
+            id: intent.operation_id,
             checkpoint: rtdb_db::CheckpointRef { at: rtdb_stream_journal::Lsn(3), through: rtdb_stream_journal::Lsn(2), record_sha256: [5; 32] },
         };
         let mut plan = HoldPlan {

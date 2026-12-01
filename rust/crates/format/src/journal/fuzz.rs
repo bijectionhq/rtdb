@@ -36,6 +36,7 @@ fn seeded_checkpoint_envelopes() {
             through: seed | 1,
             key_generation: 1 + seed % 256,
             restore: seed % 2 == 0,
+            recovery_operation: (seed % 4 == 2).then(|| Uuid::from_u128(seed as u128)),
         });
         let file = object(ObjectKind::File);
         let pins = if seed % 3 == 0 {

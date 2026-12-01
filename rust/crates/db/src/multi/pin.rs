@@ -464,7 +464,7 @@ impl MultiDatabase {
             backup: None,
             portable_file_index: None,
         };
-        self.install_restored_state(lease, transactions, None, origin, Vec::new(), async || export.check_readable().await).await
+        self.install_restored_state(lease, transactions, None, origin, Vec::new(), None, async || export.check_readable().await).await
         }).await
     }
 

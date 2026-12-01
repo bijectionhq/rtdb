@@ -27,7 +27,7 @@ pub(super) struct Readback {
     pub(super) object_holds_verified: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) key_hold: Option<RecoveryKeyHold>,
-    /// The custody hold the installer wrote beside the restored checkpoint, proved included.
+    /// The restored checkpoint's custody hold, proved in the destination's history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) hold: Option<HoldRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -311,7 +311,7 @@ impl Verifier {
 }
 
 /// Signs the hosted installation the verifier read back: the staged backup's key, its provider
-/// objects, and the custody hold the installer wrote beside the restored checkpoint. The attester
+/// objects, and the restored checkpoint's custody hold. The attester
 /// holds only reader credentials and writes nothing to the destination journal. A readback with no
 /// hold for this operation has no attestation.
 #[cfg(unix)]

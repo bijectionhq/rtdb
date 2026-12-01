@@ -108,6 +108,7 @@ impl ErasurePlan {
             through: self.trim_through,
             key_generation: self.next.number,
             restore: false,
+            recovery_operation: None,
         };
         let checkpoint_record = self
             .seal_record(kms, self.cut, Record::Checkpoint(checkpoint.clone()))

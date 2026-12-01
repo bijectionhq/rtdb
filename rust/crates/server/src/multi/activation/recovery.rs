@@ -1622,7 +1622,7 @@ mod tests {
             generation: rtdb_crypt::Generation { database: candidate, number: 1 }, installation_sha256: [5; 32],
         });
         installation.hold = Some(HoldRef {
-            id: operation.operation_id, at: Lsn(2),
+            id: operation.operation_id,
             checkpoint: rtdb_db::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },
         });
         installation.objects_sha256 = Some([6; 32]);
@@ -1780,7 +1780,7 @@ mod tests {
 
         let successor_stream = journal.create(genesis(&application, 22)).await.unwrap();
         let hold = HoldRef {
-            id: operation.operation_id, at: Lsn(2),
+            id: operation.operation_id,
             checkpoint: rtdb_db::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },
         };
         let key_hold = rtdb_crypt::RecoveryKeyHold {

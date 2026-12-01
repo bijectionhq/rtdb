@@ -1,7 +1,7 @@
 use std::{ops::AsyncFnOnce, sync::Arc};
 
 use rtdb_crypt::{Context, Generation, Kms, RecoveryKeyHold};
-use rtdb_format::journal::{Checkpoint, Hold, Manifest, ObjectId, Record, RecoveryBase};
+use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, Record, RecoveryBase};
 use rtdb_index::branches::BranchCut;
 use rtdb_lineage::{ApplicationStream, SignedApplicationCut, SignedInstallationAnchor};
 use rtdb_stream_journal::{AuthenticatedCut, HistoryArchive, Lsn};
@@ -53,7 +53,6 @@ pub struct CheckpointRef {
 #[serde(deny_unknown_fields)]
 pub struct HoldRef {
     pub id: Uuid,
-    pub at: Lsn,
     pub checkpoint: CheckpointRef,
 }
 
@@ -340,6 +339,7 @@ pub struct BackupObjectReadback {
     pub checkpoint: ObjectId,
     pub generation: Generation,
     pub versions: Vec<PhysicalObjectVersion>,
+    staging_floor: Lsn,
     staging_lease: Option<(rtdb_stream_journal::Epoch, i64)>,
 }
 
@@ -457,18 +457,16 @@ impl MultiDatabase {
         self.install_portable_backup_with_custody(backup, None, None).await
     }
 
-    /// Writes the recovery custody `Hold` for `operation` beside the restored
-    /// checkpoint. Use it where the destination key is held elsewhere.
+    /// Commits journal custody for `operation` when the destination key is held elsewhere.
     pub async fn install_portable_backup_holding_journal(
         &mut self, backup: VerifiedBackup, operation: Uuid,
     ) -> Result<InstalledBackup> {
         self.install_portable_backup_with_custody(backup, None, Some(operation)).await
     }
 
-    /// Retains the destination generation for the selected authority and recovery operation before writing a commissioned backup,
-    /// then writes the operation's `Hold` on the restored checkpoint.
+    /// Retains the destination key generation before committing the restore and its journal hold.
     /// A fresh install requires the destination writer lease.
-    /// A retry of an installed backup requires the original active hold, and writes the `Hold` when the crash came before it.
+    /// A retry verifies the original active hold and completes any outstanding trim.
     pub async fn install_portable_backup_holding_key(
         &mut self, backup: VerifiedBackup, hold: RecoveryKeyHold,
     ) -> Result<InstalledBackup> {
@@ -496,7 +494,7 @@ impl MultiDatabase {
                         self.stream.kms.require_recovery_key(hold).await?;
                     }
                     if let Some(operation) = operation {
-                        self.hold_restored_checkpoint(operation).await?;
+                        self.finish_installed_backup(operation).await?;
                     }
                     return Ok(installed);
                 }
@@ -564,12 +562,9 @@ impl MultiDatabase {
                 backup: Some(source),
                 portable_file_index,
             };
-            let cut = self.install_restored_state(lease, transactions, prepared_restore, origin, destination_files, async || {
+            let cut = self.install_restored_state(lease, transactions, prepared_restore, origin, destination_files, operation, async || {
                 source_kms.check_readable(source_generation).await
             }).await?;
-            if let Some(operation) = operation {
-                self.hold_restored_checkpoint(operation).await?;
-            }
             Ok(InstalledBackup {
                 source,
                 destination_basis: cut.basis,
@@ -579,85 +574,46 @@ impl MultiDatabase {
         }).await
     }
 
-    fn restored_base(&self) -> Option<&crate::replay::ReplayBase> {
-        self.state().base.as_ref().filter(|base| base.checkpoint.restore)
+    async fn finish_installed_backup(&mut self, operation: Uuid) -> Result<()> {
+        let (at, checkpoint) = self.staged_backup_records()?;
+        if checkpoint.recovery_operation != Some(operation) || !self.state().holds.contains(*operation.as_bytes()) {
+            return Err(invalid_backup());
+        }
+        if self.state().journal_floor == at { return Ok(()); }
+        let through = Lsn(checkpoint.through);
+        if let Ok(lease) = self.authority() {
+            return self.trim_committed_checkpoint(lease, at, through).await;
+        }
+        let hold = self.installed_hold().await?.filter(|hold| hold.id == operation).ok_or_else(invalid_backup)?;
+        let state = self.state();
+        self.finish_backup_installer(hold, state.journal_floor, state.head, state.lease).await
     }
 
-    async fn hold_restored_checkpoint(&mut self, operation: Uuid) -> Result<()> {
-        let (_, at, held) = self.staged_backup_records()?;
-        let id = *operation.as_bytes();
-        if self.restored_base().is_none() {
-            let lease = self.authority()?;
-            let through = Lsn(self.state().checkpoint_at(at)?.checkpoint.through);
-            self.trim_committed_checkpoint(lease, at, through).await?;
-            if self.restored_base().is_none_or(|base| base.announced != at) {
-                return Err(invalid_backup());
-            }
-        }
-        match held {
-            None => self.hold_journal(id, at, None).await,
-            Some(hold) if hold.id == id && self.state().holds.contains(id)
-                && self.installed_hold().await?.is_some_and(|held| held.id == operation) => Ok(()),
-            Some(_) => Err(invalid_backup()),
-        }
-    }
-
-    /// Proves the custody hold and restored checkpoint at the same signed journal head.
+    /// Proves the checkpoint that committed the recovery custody hold.
     pub async fn installed_hold(&mut self) -> Result<Option<HoldRef>> {
         self.refresh_with_projection(false).await?;
         self.require_active()?;
-        let Some(base) = self.restored_base() else {
-            return Ok(None);
-        };
-        let (checkpoint_at, checkpoint) = (base.announced, base.checkpoint.clone());
-        let (head, floor) = (self.state().head, self.state().floor);
-        let Some((index, expected)) = self.state().records.iter().enumerate()
-            .skip((checkpoint_at.0 - floor.0) as usize + 1)
-            .find(|(_, record)| !recovery_lease_record(record))
-            .and_then(|(index, record)| recovery_hold(checkpoint_at, record).map(|hold| (index, hold)))
+        let state = self.state();
+        let Some(at) = self.applied_backup()?.and_then(|installed| installed.signed_installation_anchor()).map(|anchor| anchor.position)
         else { return Ok(None); };
-        let hold_at = Lsn(floor.0 + index as u64);
-        let page = self.stream.read(checkpoint_at).await.map_err(journal_error)?;
-        let Some((first, checkpoint_bytes)) = page.records.first() else { return Err(invalid_backup()); };
-        if *first != checkpoint_at || page.floor != floor || page.head < head {
+        if at < state.floor { return Ok(None); }
+        let base = state.checkpoint_at(at)?;
+        let Some(operation) = base.checkpoint.recovery_operation else { return Ok(None); };
+        let page = self.stream.read_checkpoint_record(at).await.map_err(journal_error)?;
+        let [(position, bytes)] = page.records.as_slice() else { return Err(invalid_backup()); };
+        if *position != at || page.floor != state.journal_floor || page.head < state.head {
             return Err(invalid_backup());
         }
-        let hold_bytes = match page.records.get((hold_at.0 - checkpoint_at.0) as usize) {
-            Some((at, bytes)) if *at == hold_at => bytes.clone(),
-            Some(_) => return Err(invalid_backup()),
-            None => {
-                let page = self.stream.read_checkpoint_record(hold_at).await.map_err(journal_error)?;
-                let [(at, bytes)] = page.records.as_slice() else { return Err(invalid_backup()); };
-                if *at != hold_at || page.floor != floor || page.head < head { return Err(invalid_backup()); }
-                bytes.clone()
-            }
-        };
-        let announced = self.stream.decode_unproven(checkpoint_at, checkpoint_bytes).await?;
-        if !matches!(announced.record, Record::Checkpoint(announced) if announced == checkpoint) {
-            return Err(invalid_backup());
-        }
-        let held = self.stream.decode_unproven(hold_at, &hold_bytes).await?;
-        if held.record != Record::Hold(expected) { return Err(invalid_backup()); }
-        let stream = self.journal_stream();
+        let announced = self.stream.decode_unproven(at, bytes).await?;
+        if announced.record != Record::Checkpoint(base.checkpoint.clone()) { return Err(invalid_backup()); }
         let journal = self.stream.history.as_ref().ok_or_else(invalid_backup)?;
-        for (at, epoch, bytes) in [(checkpoint_at, announced.epoch, checkpoint_bytes), (hold_at, held.epoch, &hold_bytes)] {
-            let inclusion = journal.inclusion(stream, at, head).await.map_err(journal_error)?;
-            let leaf = inclusion.verify(journal.anchor()).map_err(|_| invalid_backup())?;
-            if leaf.at != at || leaf.stream != stream || leaf.writer_epoch != epoch
-                || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(bytes))
-            {
-                return Err(invalid_backup());
-            }
+        let inclusion = journal.inclusion(self.stream.id, at, state.head).await.map_err(journal_error)?;
+        let leaf = inclusion.verify(journal.anchor()).map_err(|_| invalid_backup())?;
+        let digest: [u8; 32] = Sha256::digest(bytes).into();
+        if leaf.at != at || leaf.stream != self.stream.id || leaf.writer_epoch != announced.epoch || leaf.payload_sha256 != digest {
+            return Err(invalid_backup());
         }
-        Ok(Some(HoldRef {
-            id: Uuid::from_bytes(expected.id),
-            at: hold_at,
-            checkpoint: CheckpointRef {
-                at: checkpoint_at,
-                through: Lsn(checkpoint.through),
-                record_sha256: Sha256::digest(checkpoint_bytes).into(),
-            },
-        }))
+        Ok(Some(HoldRef { id: operation, checkpoint: CheckpointRef { at, through: Lsn(base.checkpoint.through), record_sha256: digest } }))
     }
 
     /// Whether custody is over: the journal's `Unhold` released the hold and a
@@ -731,7 +687,7 @@ impl MultiDatabase {
         }
         Ok(BackupObjectReadback {
             installation: installed, journal_head: head, hold, checkpoint: checkpoint.manifest,
-            generation: manifest.generation, versions, staging_lease: self.state().lease,
+            generation: manifest.generation, versions, staging_floor: self.state().journal_floor, staging_lease: self.state().lease,
         })
     }
 
@@ -829,14 +785,14 @@ impl MultiDatabase {
     }
 
     fn staged_backup_checkpoint(&self) -> Result<&Checkpoint> {
-        self.staged_backup_records().map(|(checkpoint, _, _)| checkpoint)
+        self.staged_backup_records().map(|(_, checkpoint)| checkpoint)
     }
 
     pub(super) fn has_staged_custody_hold(&self) -> bool {
-        self.stream.staging_prepared_restore && self.staged_backup_records().is_ok_and(|(_, _, hold)| hold.is_some())
+        self.stream.staging_prepared_restore && self.staged_backup_records().is_ok()
     }
 
-    fn staged_backup_records(&self) -> Result<(&Checkpoint, Lsn, Option<Hold>)> {
+    fn staged_backup_records(&self) -> Result<(Lsn, &Checkpoint)> {
         let state = self.state();
         let anchor = state.coordinates.origin.and_then(|origin| origin.backup)
             .and_then(|source| source.authentication.signed_installation).ok_or_else(invalid_backup)?;
@@ -845,15 +801,12 @@ impl MultiDatabase {
             .ok_or_else(backup_dependencies)?;
         let (before, restore) = state.records.split_at_checked(index).ok_or_else(invalid_backup)?;
         let [Record::Checkpoint(checkpoint), after @ ..] = restore else { return Err(invalid_backup()); };
-        if !checkpoint.restore || !before.iter().all(Record::permits_fresh_restore) {
+        if !checkpoint.restore || checkpoint.recovery_operation.is_none()
+            || !before.iter().all(Record::permits_fresh_restore) || !after.iter().all(recovery_lease_record)
+        {
             return Err(backup_dependencies());
         }
-        let mut held = None;
-        for record in after.iter().filter(|record| !recovery_lease_record(record)) {
-            if held.is_some() { return Err(backup_dependencies()); }
-            held = Some(recovery_hold(at, record).ok_or_else(backup_dependencies)?);
-        }
-        Ok((checkpoint, at, held))
+        Ok((at, checkpoint))
     }
 
     fn applied_backup(&self) -> Result<Option<InstalledBackup>> {
@@ -876,6 +829,7 @@ impl MultiDatabase {
         prepared: Option<PreparedRestore>,
         origin: RestoreOrigin,
         files: Vec<ObjectId>,
+        recovery_operation: Option<Uuid>,
         check_source: impl AsyncFnOnce() -> Result<()>,
     ) -> Result<BranchCut> {
         let through = self.state().head;
@@ -915,6 +869,7 @@ impl MultiDatabase {
             through: through.0,
             key_generation: generation,
             restore: true,
+            recovery_operation,
         }, lease.until, 0).await?;
         Ok(cut)
     }
@@ -922,13 +877,6 @@ impl MultiDatabase {
 
 fn recovery_lease_record(record: &Record) -> bool {
     matches!(record, Record::Lease { .. } | Record::WriterRelease { .. })
-}
-
-fn recovery_hold(checkpoint: Lsn, record: &Record) -> Option<Hold> {
-    match record {
-        Record::Hold(hold) if hold.from == checkpoint.0 && hold.until.is_none() => Some(*hold),
-        _ => None,
-    }
 }
 
 pub(super) async fn portable_attachment_files(

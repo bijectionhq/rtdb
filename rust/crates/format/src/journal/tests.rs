@@ -11,6 +11,26 @@ fn object(kind: ObjectKind) -> ObjectId {
 }
 
 #[test]
+fn recovery_custody_requires_a_restore_and_a_non_nil_operation() {
+    let checkpoint = Checkpoint {
+        manifest: object(ObjectKind::Manifest),
+        through: 9,
+        key_generation: 2,
+        restore: false,
+        recovery_operation: Some(Uuid::from_u128(11)),
+    };
+    assert!(Record::Checkpoint(checkpoint).encode().is_err());
+    let invalid_operation = Checkpoint {
+        manifest: object(ObjectKind::Manifest),
+        through: 9,
+        key_generation: 2,
+        restore: true,
+        recovery_operation: Some(Uuid::nil()),
+    };
+    assert!(Record::Checkpoint(invalid_operation).encode().is_err());
+}
+
+#[test]
 fn record_kinds_round_trip_with_fixed_tags() {
     let manifest = object(ObjectKind::Manifest);
     let pin = Pin {
@@ -28,6 +48,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
             through: 9,
             key_generation: 2,
             restore: true,
+            recovery_operation: Some(Uuid::from_u128(11)),
         }),
         Record::Lease { until: i64::MIN },
         Record::Pin(pin.clone()),
@@ -133,6 +154,7 @@ fn malformed_record_envelopes_are_refused() {
             through: 3,
             key_generation: 1,
             restore: false,
+            recovery_operation: None,
         })
         .encode()
         .is_err()

@@ -229,6 +229,7 @@ impl MultiDatabase {
             through: prepared.through.0,
             key_generation: prepared.generation,
             restore: false,
+            recovery_operation: None,
         };
         let state = self.state();
         if lease.epoch != prepared.lease.epoch

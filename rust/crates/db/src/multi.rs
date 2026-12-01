@@ -1183,6 +1183,7 @@ impl MultiDatabase {
             through: through.0,
             key_generation: generation,
             restore: false,
+            recovery_operation: None,
         };
         self.install_checkpoint(lease, checkpoint, lease.until, store_history_floor).await?;
         timing.mark("install");

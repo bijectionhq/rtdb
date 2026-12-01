@@ -2,6 +2,7 @@ use std::{
     io::Write as _,
     os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _},
     path::Path,
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
 use ring::{
@@ -144,18 +145,16 @@ fn signed_lossless_move_reuses_the_staged_version_and_copies_the_final_delta() {
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn signed_prepared_move_resumes_staged_custody_without_the_source() {
     if let Ok(interruption) = std::env::var("RTDB_TEST_INTERRUPT_STAGE") {
-        let (control, authority, cell, fields, path): (PathBuf, Uuid, Uuid, BTreeMap<String, String>, PathBuf) =
+        let (control, authority, cell, fields, path, before_trim): (PathBuf, Uuid, Uuid, BTreeMap<String, String>, PathBuf, bool) =
             serde_json::from_str(&interruption).unwrap();
         tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
             let control = crate::config::JournalFile::read(&control).unwrap();
             let operator = ActivationAuthority::hosted_operator_fixture(&control, authority, cell).await.unwrap();
             let stage = Stage::parse(fields).unwrap();
-            let installed = Box::pin(stage.install(&operator, None)).await.unwrap();
-            let pending = path.with_extension("tmp");
-            write_json(&pending, &serde_json::to_value(&installed.receipt).unwrap());
-            fs::rename(pending, path).unwrap();
-            tokio::time::sleep(Duration::from_secs(30)).await;
-            panic!("installer interruption was never delivered");
+            let io = RecoveryIo { interrupt_before_trim: before_trim.then(|| path.clone()), ..Default::default() };
+            let installed = Box::pin(stage.install(&operator, None)).with_subscriber(io).await.unwrap();
+            assert!(!before_trim, "the installer was not interrupted at the restore append");
+            signal_installer_interruption(&path, Some(&installed.receipt));
         });
         return;
     }
@@ -164,22 +163,36 @@ fn signed_prepared_move_resumes_staged_custody_without_the_source() {
 
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
+fn signed_prepared_move_resumes_the_restore_commit_without_the_source() {
+    run_hosted_stage(SourceState::PreparedBeforeTrim);
+}
+
+#[test]
+#[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn signed_prepared_move_reuses_the_fence_of_an_expired_installer() {
     run_hosted_stage(SourceState::PreparedResume { released: false });
 }
 
-async fn interrupt_before_upload_close(
-    control: &Path, authority: Uuid, cell: Uuid, fields: BTreeMap<String, String>, path: &Path,
-) -> StageReceipt {
+fn signal_installer_interruption(path: &Path, receipt: Option<&StageReceipt>) -> ! {
+    let pending = path.with_extension("tmp");
+    write_json(&pending, &serde_json::to_value(receipt).unwrap());
+    fs::rename(pending, path).unwrap();
+    std::thread::sleep(Duration::from_secs(30));
+    panic!("installer interruption was never delivered");
+}
+
+async fn interrupt_installer(
+    control: &Path, authority: Uuid, cell: Uuid, fields: BTreeMap<String, String>, path: &Path, before_trim: bool,
+) -> Option<StageReceipt> {
     let child_test = format!("{}::signed_prepared_move_resumes_staged_custody_without_the_source", module_path!());
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--ignored", "--exact", child_test.trim_start_matches("rtdb_server::"), "--nocapture"])
-        .env("RTDB_TEST_INTERRUPT_STAGE", serde_json::to_string(&(control, authority, cell, fields, path)).unwrap())
+        .env("RTDB_TEST_INTERRUPT_STAGE", serde_json::to_string(&(control, authority, cell, fields, path, before_trim)).unwrap())
         .spawn().unwrap();
     let receipt = tokio::time::timeout(Duration::from_secs(25), async {
         loop {
             if let Ok(bytes) = fs::read(path) {
-                break serde_json::from_slice::<StageReceipt>(&bytes).unwrap();
+                break serde_json::from_slice(&bytes).unwrap();
             }
             assert!(child.try_wait().unwrap().is_none(), "installer exited before committing custody");
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -192,33 +205,59 @@ async fn interrupt_before_upload_close(
 
 #[derive(Default)]
 struct RecoveryIo {
-    full_reads: std::sync::atomic::AtomicUsize,
-    full_folds: std::sync::atomic::AtomicUsize,
-    custody_checks: std::sync::atomic::AtomicUsize,
+    full_reads: AtomicUsize,
+    full_folds: AtomicUsize,
+    custody_checks: AtomicUsize,
+    point_reads: AtomicUsize,
+    interrupt_before_trim: Option<PathBuf>,
+    wrote_restore_root: AtomicBool,
 }
 
 impl tracing::Subscriber for RecoveryIo {
-    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool { metadata.target() == "rtdb::recovery" }
+    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+        metadata.target() == "rtdb::recovery"
+            || metadata.target() == "rtdb_db::recovery"
+            || (self.interrupt_before_trim.is_some() && metadata.target() == "rtdb_db::journal")
+    }
     fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id { tracing::span::Id::from_u64(1) }
     fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
     fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
     fn enter(&self, _: &tracing::span::Id) {}
     fn exit(&self, _: &tracing::span::Id) {}
     fn event(&self, event: &tracing::Event<'_>) {
-        struct Count<'a>(&'a RecoveryIo);
-        impl tracing::field::Visit for Count<'_> {
+        #[derive(Default)]
+        struct Fields { message: String, appended: bool }
+        impl tracing::field::Visit for Fields {
             fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-                if field.name() != "message" { return; }
-                let counter = match format!("{value:?}").trim_matches('"') {
-                    "Read prepared checkpoint image" => &self.0.full_reads,
-                    "Folded full prepared checkpoint" => &self.0.full_folds,
-                    "Verified prepared restore custody from metadata" => &self.0.custody_checks,
-                    _ => return,
-                };
-                counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                match field.name() {
+                    "message" => self.message = format!("{value:?}"),
+                    "refusal" => self.appended = format!("{value:?}") == "None",
+                    _ => {}
+                }
             }
         }
-        event.record(&mut Count(self));
+        let mut fields = Fields::default();
+        event.record(&mut fields);
+        let counter = match fields.message.trim_matches('"') {
+            "Read prepared checkpoint image" => &self.full_reads,
+            "Folded full prepared checkpoint" => &self.full_folds,
+            "Verified prepared restore custody from metadata" => &self.custody_checks,
+            "Prepared checkpoint point facts" => &self.point_reads,
+            "Wrote prepared restore root" => {
+                self.wrote_restore_root.store(true, Ordering::Relaxed);
+                return;
+            }
+            "Appended a journal quorum group" => {
+                if let Some(path) = self.interrupt_before_trim.as_deref()
+                    && fields.appended && self.wrote_restore_root.load(Ordering::Relaxed)
+                {
+                    signal_installer_interruption(path, None);
+                }
+                return;
+            }
+            _ => return,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -244,6 +283,7 @@ enum SourceState {
     ParkedReaper,
     Prestage,
     PreparedResume { released: bool },
+    PreparedBeforeTrim,
     Profile { bytes: usize, objects: usize },
 }
 
@@ -251,9 +291,14 @@ fn run_hosted_stage(source_state: SourceState) {
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(move || {
-            tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(4)
-                .thread_stack_size(32 << 20)
+            let mut runtime = if source_state == SourceState::PreparedBeforeTrim {
+                tokio::runtime::Builder::new_current_thread()
+            } else {
+                let mut runtime = tokio::runtime::Builder::new_multi_thread();
+                runtime.worker_threads(4).thread_stack_size(32 << 20);
+                runtime
+            };
+            runtime
                 .enable_all()
                 .build()
                 .unwrap()
@@ -266,7 +311,8 @@ fn run_hosted_stage(source_state: SourceState) {
 
 async fn stage_round_trip(source_state: SourceState) {
     let parked = source_state == SourceState::ParkedReaper;
-    let prepared_resume = matches!(source_state, SourceState::PreparedResume { .. });
+    let before_trim = source_state == SourceState::PreparedBeforeTrim;
+    let prepared_resume = before_trim || matches!(source_state, SourceState::PreparedResume { .. });
     let planned = prepared_resume || source_state == SourceState::Prestage;
     let supply_archive = matches!(source_state, SourceState::Offline | SourceState::OlderSurvivor | SourceState::Reaper | SourceState::ParkedReaper);
     let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
@@ -554,18 +600,17 @@ async fn stage_round_trip(source_state: SourceState) {
                 ("--s3-endpoint".into(), endpoint.clone()),
                 ("--region".into(), "us-east-1".into()),
             ]);
-            interrupt_before_upload_close(&control_file, identity, destination_cell, fields,
-                &files.path().join("installer-custody.json")).await
+            interrupt_installer(&control_file, identity, destination_cell, fields,
+                &files.path().join("installer-custody.json"), before_trim).await
         } else {
-            Box::pin(staged.clone().stage(&reader)).await.unwrap()
+            Some(Box::pin(staged.clone().stage(&reader)).await.unwrap())
         };
-        assert_eq!(receipt.source_lsn, final_cut.through.0);
+        assert_eq!(receipt.is_none(), before_trim);
         let target_stream = StreamId(candidate.incarnation.as_u128());
         let uploads = inventory.staging_uploads(identity, candidate.incarnation).unwrap();
         let recovery_io = Arc::new(RecoveryIo::default());
         let abandoned_epoch = if source_state == (SourceState::PreparedResume { released: false }) {
-            // Recreate a held restore whose installer never appended a release.
-            let scope = receipt.intent.scope().unwrap();
+            let scope = receipt.as_ref().unwrap().intent.scope().unwrap();
             let (mut installer, _) =
                 hosted_destination.open(candidate.incarnation, scope, destination_store.clone(), destination_keys.clone()).unwrap();
             acquire_writer(&mut installer).await.unwrap();
@@ -576,10 +621,21 @@ async fn stage_round_trip(source_state: SourceState) {
             assert!(!uploads.is_closed().await.unwrap());
             drop(installer);
             Some(epoch)
+        } else if before_trim {
+            Some(destination.verified_writer_epoch(target_stream).await.unwrap())
         } else {
             None
         };
         let installed_head = destination.head(target_stream).await.unwrap();
+        let committed_restore = if before_trim {
+            assert!(installed_head > Lsn(1));
+            let page = destination.read(target_stream, installed_head, 1, Duration::ZERO).await.unwrap();
+            assert_eq!(page.floor, Lsn(1));
+            let proof = destination.inclusion(target_stream, installed_head, installed_head).await.unwrap();
+            Some(proof.verify(destination.anchor()).unwrap().payload_sha256)
+        } else {
+            None
+        };
         if prepared_resume {
             assert_eq!(checkpoint_versions.len(), 1);
             assert!(!uploads.is_closed().await.unwrap());
@@ -599,7 +655,13 @@ async fn stage_round_trip(source_state: SourceState) {
                     }
                 }
             }).await.unwrap();
-            assert_eq!(serde_json::to_value(completion.receipt).unwrap(), serde_json::to_value(&receipt).unwrap());
+            if let Some(receipt) = &receipt {
+                assert_eq!(serde_json::to_value(&completion.receipt).unwrap(), serde_json::to_value(receipt).unwrap());
+            }
+            if before_trim {
+                let page = destination.read(target_stream, installed_head, 1, Duration::ZERO).await.unwrap();
+                assert_eq!(page.floor, installed_head);
+            }
             assert!(!uploads.is_closed().await.unwrap());
             let fence = destination.verified_writer_epoch(target_stream).await.unwrap();
             assert!(fence > abandoned_epoch);
@@ -608,7 +670,12 @@ async fn stage_round_trip(source_state: SourceState) {
             None
         };
         let resumed = Box::pin(staged.clone().stage(&reader)).with_subscriber(recovery_io.clone()).await.unwrap();
-        assert_eq!(serde_json::to_value(resumed).unwrap(), serde_json::to_value(&receipt).unwrap());
+        if let Some(receipt) = receipt {
+            assert_eq!(serde_json::to_value(&resumed).unwrap(), serde_json::to_value(receipt).unwrap());
+        }
+        let receipt = resumed;
+        assert_eq!(receipt.intent, candidate.intent);
+        assert_eq!(receipt.source_lsn, final_cut.through.0);
         assert_eq!(destination.head(target_stream).await.unwrap(), installed_head);
         if let Some(fence) = verified_fence {
             assert_eq!(destination.verified_writer_epoch(target_stream).await.unwrap(), fence);
@@ -636,6 +703,12 @@ async fn stage_round_trip(source_state: SourceState) {
         let verifier = Verifier::from_stage(hosted_destination.clone(), receipt.clone()).unwrap();
         let report = Acquirer::from_stage(verifier).acquire_readback(&reader)
             .with_subscriber(recovery_io.clone()).await.unwrap();
+        if let Some(digest) = committed_restore {
+            let hold = report.hold.unwrap();
+            assert_eq!(hold.id, operation.operation_id);
+            assert_eq!(hold.checkpoint.at, installed_head);
+            assert_eq!(hold.checkpoint.record_sha256, digest);
+        }
         assert!(report.held_versions.contains(&prepared_version));
         assert!(checkpoint_versions.iter().all(|(_, version, _)| report.held_versions.contains(version) == prepared_resume));
         let publisher = HostedPublisher::read(&broker_config, destination_cell, &hosted_destination.journal, inventory.namespace()).unwrap();
@@ -644,6 +717,8 @@ async fn stage_round_trip(source_state: SourceState) {
             .with_subscriber(recovery_io.clone()).await.unwrap();
         let published = publisher.complete(&reader, DATABASE, operation, Some((proof.manifest_sha256(), proof))).await.unwrap();
         assert_eq!(published.incarnation, candidate.incarnation);
+        assert_eq!(authority.binding(DATABASE).await.unwrap(), published);
+        assert!(commissioner.serving_application(DATABASE, source.anchor()).await.unwrap().is_none());
         let serving = authority.serving_authority_for_cell(DATABASE, published, Some(destination_cell)).unwrap();
         let (current, _) = hosted_destination.open(candidate.incarnation, scope, destination_store.clone(), destination_keys).unwrap();
         let mut current = current.with_serving_authority(serving);
@@ -654,12 +729,16 @@ async fn stage_round_trip(source_state: SourceState) {
         if prepared_resume { assert!(current.accepts_checkpoint_point(&write(3))); }
         let current = Arc::new(tokio::sync::Mutex::new(current));
         let writes = rtdb_db::WritePipeline::start(current.clone());
-        let written = writes.transact(write(3)).await.unwrap();
+        let written = {
+            let _trace = before_trim.then(|| tracing::subscriber::set_default(recovery_io.clone()));
+            writes.transact(write(3)).await.unwrap()
+        };
         if prepared_resume {
             assert!(current.lock().await.accepts_checkpoint_point(&write(4)));
-            assert!(recovery_io.custody_checks.load(std::sync::atomic::Ordering::Relaxed) >= 4);
-            assert_eq!(recovery_io.full_reads.load(std::sync::atomic::Ordering::Relaxed), 0);
-            assert_eq!(recovery_io.full_folds.load(std::sync::atomic::Ordering::Relaxed), 0);
+            assert!(recovery_io.custody_checks.load(Ordering::Relaxed) >= 4);
+            assert_eq!(recovery_io.full_reads.load(Ordering::Relaxed), 0);
+            assert_eq!(recovery_io.full_folds.load(Ordering::Relaxed), 0);
+            if before_trim { assert!(recovery_io.point_reads.load(Ordering::Relaxed) > 0); }
         }
         assert_eq!(written.outcome, Outcome::Then);
         assert!(!written.replayed);

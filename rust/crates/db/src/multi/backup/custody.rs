@@ -4,11 +4,11 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::replay::{CheckpointControl, Committed, JournalCoordinates};
+use crate::replay::{CheckpointControl, Committed, JournalCoordinates, ReplayBase};
 
 use super::{
     BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, MultiDatabase, ObjectVersionHold,
-    Record, backup_dependencies, invalid_backup, journal_error, recovery_hold, recovery_lease_record,
+    Record, backup_dependencies, invalid_backup, journal_error, next, recovery_lease_record,
 };
 
 impl MultiDatabase {
@@ -23,7 +23,7 @@ impl MultiDatabase {
             Ok(None) => return Err(invalid_backup()),
             Err(error) => return Err(journal_error(error)),
         };
-        if observed.floor <= Lsn(1) || observed.head == observed.floor {
+        if observed.head == Lsn(0) {
             return Ok(None);
         }
         if observed.head < observed.floor {
@@ -37,12 +37,22 @@ impl MultiDatabase {
                 None => Ok(None),
             };
         }
-        let [(at, bytes), rest @ ..] = page.records.as_slice() else { return Err(invalid_backup()); };
-        let announced = stream.decode_unproven(*at, bytes).await?;
-        let Record::Checkpoint(checkpoint) = &announced.record else { return Err(invalid_backup()); };
-        if *at != observed.floor || !checkpoint.restore
-            || checkpoint.through.checked_add(1) != Some(at.0) || checkpoint.manifest.database != stream.database
-            || checkpoint.manifest.epoch != announced.epoch.0 || checkpoint.key_generation != announced.generation
+        let mut staged = Committed::empty(stream, observed.floor);
+        let mut records = page.records.iter();
+        let (at, bytes, announced) = loop {
+            let Some((at, bytes)) = records.next() else { return Ok(None); };
+            let entry = stream.decode_unproven(*at, bytes).await?;
+            if matches!(entry.record, Record::Checkpoint(_)) { break (*at, bytes, entry); }
+            if observed.floor != Lsn(1) || !entry.record.permits_fresh_restore() {
+                return Err(backup_dependencies());
+            }
+            staged.apply(*at, entry, 0)?;
+        };
+        let Record::Checkpoint(checkpoint) = &announced.record else { unreachable!() };
+        let operation = checkpoint.recovery_operation.ok_or_else(invalid_backup)?;
+        if !checkpoint.restore || checkpoint.through.checked_add(1) != Some(at.0)
+            || checkpoint.manifest.database != stream.database || checkpoint.manifest.epoch != announced.epoch.0
+            || checkpoint.key_generation != announced.generation
         {
             return Err(invalid_backup());
         }
@@ -59,7 +69,7 @@ impl MultiDatabase {
             return Err(invalid_backup());
         }
         let control = CheckpointControl::decode(
-            stream, *at, checkpoint, false, JournalCoordinates::default(), &contents.files, &contents.payload,
+            stream, at, checkpoint, false, JournalCoordinates::default(), &contents.files, &contents.payload,
         )?;
         let origin = control.coordinates.origin.ok_or_else(invalid_backup)?;
         let source = origin.backup.ok_or_else(invalid_backup)?;
@@ -68,29 +78,27 @@ impl MultiDatabase {
         {
             return Err(invalid_backup());
         }
-        let checkpoint = CheckpointRef { at: *at, through: Lsn(checkpoint.through), record_sha256: Sha256::digest(bytes).into() };
+        let hold = HoldRef {
+            id: operation,
+            checkpoint: CheckpointRef { at, through: Lsn(checkpoint.through), record_sha256: Sha256::digest(bytes).into() },
+        };
         let checkpoint_epoch = announced.epoch;
-        let mut staged = Committed::empty(stream, observed.floor);
-        staged.generation = announced.generation;
-        staged.lease = Some((checkpoint_epoch, control.until));
-        staged.apply(*at, announced, 0)?;
-        let mut held = None;
-        for (position, bytes) in rest {
+        if observed.floor == at {
+            staged.generation = announced.generation;
+            staged.lease = Some((checkpoint_epoch, control.until));
+        } else if staged.lease != Some((checkpoint_epoch, control.until)) {
+            return Err(invalid_backup());
+        }
+        staged.apply(at, announced, 0)?;
+        for (position, bytes) in records {
             let entry = stream.decode_unproven(*position, bytes).await?;
-            if !recovery_lease_record(&entry.record) {
-                if held.is_some() || staged.lease.is_none_or(|(epoch, _)| epoch != entry.epoch) {
-                    return Err(backup_dependencies());
-                }
-                let hold = recovery_hold(*at, &entry.record).ok_or_else(backup_dependencies)?;
-                held = Some((HoldRef { id: Uuid::from_bytes(hold.id), at: *position, checkpoint }, entry.epoch, bytes));
-            }
+            if !recovery_lease_record(&entry.record) { return Err(backup_dependencies()); }
             staged.apply(*position, entry, 0)?;
         }
-        let Some((hold, hold_epoch, hold_bytes)) = held else { return Ok(None); };
         let journal = stream.history.as_ref().ok_or_else(invalid_backup)?;
-        let terminal = rest.last().filter(|(at, _)| archive_sha256.is_none() && *at != hold.at);
-        for (at, epoch, bytes) in [(*at, checkpoint_epoch, bytes), (hold.at, hold_epoch, hold_bytes)]
-            .into_iter().chain(terminal.map(|(at, bytes)| (*at, staged.epoch, bytes)))
+        let terminal = page.records.last().filter(|(pos, _)| archive_sha256.is_none() && *pos != at);
+        for (at, epoch, bytes) in [(at, checkpoint_epoch, bytes)].into_iter()
+            .chain(terminal.map(|(at, bytes)| (*at, staged.epoch, bytes)))
         {
             let proof = journal.inclusion(stream.id, at, observed.head).await.map_err(journal_error)?;
             let leaf = proof.verify(journal.anchor()).map_err(|_| invalid_backup())?;
@@ -110,30 +118,60 @@ impl MultiDatabase {
         tracing::info!(target: "rtdb::recovery", checkpoint = %id, "Verified prepared restore custody from metadata");
         Ok(Some(BackupObjectReadback {
             installation, journal_head: observed.head, hold: Some(hold), checkpoint: id, generation, versions,
-            staging_lease: staged.lease,
+            staging_floor: observed.floor, staging_lease: staged.lease,
         }))
     }
 
-    pub async fn fence_prepared_backup_installer(&self, checked: &BackupObjectReadback) -> Result<()> {
-        let stream = &self.stream;
-        if checked.checkpoint.database != stream.database || !stream.staging_prepared_restore || checked.hold.is_none() {
+    pub async fn finish_prepared_backup_installer(&self, checked: &BackupObjectReadback) -> Result<()> {
+        if checked.checkpoint.database != self.stream.database || !self.stream.staging_prepared_restore {
             return Err(invalid_backup());
         }
-        let Some((epoch, until)) = checked.staging_lease else { return Ok(()); };
+        let hold = checked.hold.ok_or_else(invalid_backup)?;
+        self.finish_backup_installer(hold, checked.staging_floor, checked.journal_head, checked.staging_lease).await
+    }
+
+    pub(super) async fn finish_backup_installer(
+        &self, hold: HoldRef, floor: Lsn, head: Lsn, lease: Option<(Epoch, i64)>,
+    ) -> Result<()> {
+        let stream = &self.stream;
+        let at = hold.checkpoint.at;
+        if floor > at || at > head { return Err(invalid_backup()); }
+        let trim = floor < at;
+        if !trim && lease.is_none() { return Ok(()); }
+
         let journal = stream.history.as_ref().ok_or_else(invalid_backup)?;
         let verified_epoch = journal.verified_writer_epoch(stream.id).await.map_err(journal_error)?;
-        if verified_epoch > epoch { return Ok(()); }
-        if verified_epoch != epoch { return Err(invalid_backup()); }
-        if !self.observed_deadline(until) {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/backup-installer-active",
-                "The installer still holds the destination writer lease"));
+        if let Some((epoch, until)) = lease {
+            if verified_epoch < epoch { return Err(invalid_backup()); }
+            if verified_epoch == epoch && !self.observed_deadline(until) {
+                return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/backup-installer-active",
+                    "The installer still holds the destination writer lease"));
+            }
+            if verified_epoch > epoch && !trim { return Ok(()); }
         }
         self.confirm_clock().await?;
-        let fence = Epoch(super::next(Lsn(epoch.0))?.0);
-        let head = stream.seal(fence).await.map_err(journal_error)?;
-        if head != checked.journal_head {
+        let fence = Epoch(next(Lsn(verified_epoch.0))?.0);
+        let sealed = stream.seal(fence).await.map_err(journal_error)?;
+        if sealed != head {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-installation-changed",
                 "The destination journal advanced before the installer was fenced"));
+        }
+        if trim {
+            let page = stream.read_checkpoint_record(at).await.map_err(journal_error)?;
+            let [(position, bytes)] = page.records.as_slice() else { return Err(invalid_backup()); };
+            if *position != at || page.head != head || page.floor != floor
+                || <[u8; 32]>::from(Sha256::digest(bytes)) != hold.checkpoint.record_sha256
+            {
+                return Err(invalid_backup());
+            }
+            let entry = stream.decode_unproven(at, bytes).await?;
+            let Record::Checkpoint(checkpoint) = entry.record else { return Err(invalid_backup()); };
+            if checkpoint.recovery_operation != Some(hold.id) || checkpoint.through != hold.checkpoint.through.0 {
+                return Err(invalid_backup());
+            }
+            // Every discarded record was checked as fresh staging control before adopting the restore.
+            let proof = stream.certify_checkpoint(&ReplayBase { announced: at, checkpoint }, head).await?;
+            stream.trim(fence, proof).await.map_err(journal_error)?;
         }
         Ok(())
     }

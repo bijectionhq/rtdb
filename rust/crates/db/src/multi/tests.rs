@@ -1636,7 +1636,6 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
     );
     let hold_id = *operation.as_bytes();
 
-    // The installer writes the `Hold` right after the restored checkpoint and before anything else.
     let held = Uuid::from_u128(1001);
     let held_stream = backup_stream(&cluster, &source_journal, 2).await;
     let mut successor = open(held, held_stream, 2);
@@ -1645,8 +1644,7 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
     successor.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap();
     let hold = successor.installed_hold().await.unwrap().unwrap();
     assert_eq!(hold.id, operation);
-    assert_eq!(hold.at, next(hold.checkpoint.at).unwrap());
-    assert_eq!(successor.state().head, hold.at);
+    assert_eq!(successor.state().head, hold.checkpoint.at);
     assert_eq!(successor.state().floor, hold.checkpoint.at);
     assert_eq!(successor.journal_holds(), vec![hold_id]);
     let page = successor.stream.read(hold.checkpoint.at).await.unwrap();
@@ -1702,7 +1700,7 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
                 }
             }).await.unwrap();
         } else {
-            installer.install_portable_backup(backup).await.unwrap();
+            installer.install_portable_backup_holding_journal(backup, operation).await.unwrap();
         }
         drop(installer);
         let retained = source_journal.retained_prefix(stream).await.unwrap();
@@ -1712,27 +1710,25 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
         clock.store(10 + LEASE + 2 * DRIFT + 1, Ordering::SeqCst);
         let mut replacement = backup_database(backup_options(destination, stream, 3), &source_journal,
             store.clone(), destination_keys.clone(), time.clone());
-        assert_eq!(replacement.tick(&live(3)).await.unwrap(), Role::Writer(Epoch(2)));
-        assert_eq!(replacement.installed_hold().await.unwrap(), None);
+        assert_eq!(replacement.installed_hold().await.unwrap().unwrap().checkpoint.at, checkpoint);
         let restored = replacement.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap();
         let finished = replacement.installed_hold().await.unwrap().unwrap();
         assert_eq!(restored.signed_installation_anchor().unwrap().position, checkpoint);
         assert_eq!(finished.checkpoint.at, checkpoint);
-        assert_eq!(finished.at, Lsn(checkpoint.0 + 2));
         assert_eq!(finished.id, operation);
         assert_eq!(replacement.retained_floor(), Some(checkpoint));
         assert_eq!(replacement.journal_holds(), vec![hold_id]);
 
         assert_eq!(replacement.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap(), restored);
         assert!(replacement.install_portable_backup_holding_journal(verify().await.unwrap(), Uuid::from_u128(78)).await.is_err());
-        assert_eq!(source_journal.head(stream).await.unwrap(), finished.at);
+        assert_eq!(source_journal.head(stream).await.unwrap(), checkpoint);
         drop(replacement);
 
         clock.fetch_add(LEASE + 2 * DRIFT + 1, Ordering::SeqCst);
         let mut staging_retry = backup_database(backup_options(destination, stream, 4), &source_journal,
             store.clone(), destination_keys.clone(), time).with_staged_prepared_restore();
         assert_eq!(staging_retry.tick(&live(4)).await.unwrap(), Role::Follower);
-        assert_eq!(source_journal.head(stream).await.unwrap(), finished.at);
+        assert_eq!(source_journal.head(stream).await.unwrap(), checkpoint);
     }
 }
 
@@ -3516,6 +3512,7 @@ async fn signed_trim_requires_the_exact_committed_checkpoint() {
         through: through.0,
         key_generation: generation,
         restore: false,
+        recovery_operation: None,
     })).await.unwrap();
     let announced = writer.state().head;
     let base = writer.state().checkpoint_at(announced).unwrap();

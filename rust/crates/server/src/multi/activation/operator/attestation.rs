@@ -125,9 +125,7 @@ struct Evidence {
     source_lsn: u64,
     manifest_sha256: [u8; 32],
     key: KeyEvidence,
-    /// The custody `Hold` the attester read beside the restored checkpoint and
-    /// proved included in the destination's history. It follows the key: a
-    /// destination's custody is its key, then its journal hold, then its objects.
+    /// The restored checkpoint's custody hold, proved in the destination's history.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hold: Option<HoldRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -219,14 +217,13 @@ impl Evidence {
         }
         if let Some(hold) = self.hold {
             if hold.id != self.intent.operation_id || hold.checkpoint.at.0 == 0
-                || hold.at <= hold.checkpoint.at || hold.checkpoint.through >= hold.checkpoint.at
+                || hold.checkpoint.through >= hold.checkpoint.at
                 || hold.checkpoint.record_sha256 == [0; 32]
             {
                 return Err(invalid());
             }
             bytes.extend_from_slice(b"journal-hold\0");
             bytes.extend_from_slice(hold.id.as_bytes());
-            bytes.extend_from_slice(&hold.at.0.to_be_bytes());
             bytes.extend_from_slice(&hold.checkpoint.at.0.to_be_bytes());
             bytes.extend_from_slice(&hold.checkpoint.through.0.to_be_bytes());
             bytes.extend_from_slice(&hold.checkpoint.record_sha256);
@@ -483,7 +480,6 @@ mod tests {
     fn held(operation_id: Uuid, checkpoint_at: rtdb_stream_journal::Lsn) -> HoldRef {
         HoldRef {
             id: operation_id,
-            at: rtdb_stream_journal::Lsn(checkpoint_at.0 + 1),
             checkpoint: rtdb_db::CheckpointRef {
                 at: checkpoint_at,
                 through: rtdb_stream_journal::Lsn(0),

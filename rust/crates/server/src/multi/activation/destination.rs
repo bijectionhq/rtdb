@@ -51,31 +51,15 @@ impl DestinationJournal {
         &self, anchor: rtdb_lineage::SignedInstallationAnchor, hold: HoldRef,
     ) -> Result<()> {
         let journal = &self.journal;
-        if hold.checkpoint.at != anchor.position || hold.at <= anchor.position {
-            return Err(conflict());
-        }
+        if hold.checkpoint.at != anchor.position { return Err(conflict()); }
         self.require_signed_binding(anchor)?;
-        let page = journal.read(anchor.stream, anchor.position, 2, Duration::ZERO).await.map_err(journal_error)?;
-        let Some((checkpoint_at, checkpoint)) = page.records.first() else { return Err(conflict()); };
-        let checkpoint_digest: [u8; 32] = Sha256::digest(checkpoint).into();
-        if *checkpoint_at != anchor.position || checkpoint_digest != hold.checkpoint.record_sha256 {
+        let proof = journal.inclusion(anchor.stream, anchor.position, anchor.position).await.map_err(journal_error)?;
+        let leaf = proof.verify(journal.anchor()).map_err(|_| conflict())?;
+        if leaf.stream != anchor.stream || leaf.at != anchor.position
+            || leaf.payload_sha256 != hold.checkpoint.record_sha256
+            || journal.retained_prefix(anchor.stream).await.map_err(journal_error)?.floor > anchor.position
+        {
             return Err(conflict());
-        }
-        let held = match page.records.get(1) {
-            Some((at, bytes)) if *at == hold.at => bytes.clone(),
-            _ => {
-                let page = journal.read(anchor.stream, hold.at, 1, Duration::ZERO).await.map_err(journal_error)?;
-                let [(at, bytes)] = page.records.as_slice() else { return Err(conflict()); };
-                if *at != hold.at || page.floor > anchor.position { return Err(conflict()); }
-                bytes.clone()
-            }
-        };
-        for (at, record) in [(*checkpoint_at, checkpoint), (hold.at, &held)] {
-            let proof = journal.inclusion(anchor.stream, at, hold.at).await.map_err(journal_error)?;
-            let leaf = proof.verify(journal.anchor()).map_err(|_| conflict())?;
-            if leaf.stream != anchor.stream || leaf.at != at || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(record)) {
-                return Err(conflict());
-            }
         }
         Ok(())
     }
@@ -140,7 +124,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn verifies_custody_hold_after_a_replacement_lease() {
+    async fn verifies_the_checkpoint_that_committed_recovery_custody() {
         use bytes::Bytes;
         use rtdb_db::CheckpointRef;
         use rtdb_lineage::SignedInstallationAnchor;
@@ -158,15 +142,17 @@ mod tests {
         journal.append(stream, Epoch(1), Lsn(1), vec![checkpoint.clone()]).await.unwrap();
         assert_eq!(journal.seal(stream, Epoch(2)).await.unwrap(), Lsn(1));
         journal.append(stream, Epoch(2), Lsn(2),
-            vec![Bytes::from_static(b"lease"), Bytes::from_static(b"hold")]).await.unwrap();
+            vec![Bytes::from_static(b"lease")]).await.unwrap();
 
         let anchor = SignedInstallationAnchor { journal: journal.anchor().journal().0, stream, position: Lsn(1) };
         let hold = HoldRef {
-            id: Uuid::from_u128(1), at: Lsn(3),
+            id: Uuid::from_u128(1),
             checkpoint: CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: Sha256::digest(&checkpoint).into() },
         };
         destination.require_signed_installation(anchor, hold).await.unwrap();
-        assert!(destination.require_signed_installation(anchor, HoldRef { at: Lsn(4), ..hold }).await.is_err());
+        assert!(destination.require_signed_installation(anchor, HoldRef {
+            checkpoint: CheckpointRef { at: Lsn(2), ..hold.checkpoint }, ..hold
+        }).await.is_err());
         assert!(destination.require_signed_installation(anchor, HoldRef {
             checkpoint: CheckpointRef { record_sha256: [1; 32], ..hold.checkpoint }, ..hold
         }).await.is_err());

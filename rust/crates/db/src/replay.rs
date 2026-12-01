@@ -237,6 +237,9 @@ impl<'a> CheckpointControl<'a> {
             if checkpoint.restore { return Err(invalid("A restored checkpoint cannot stage a rotation")); }
             if deferred { return Err(invalid("A deferred checkpoint cannot stage a rotation")); }
         }
+        if checkpoint.recovery_operation.is_some() && coordinates.origin.and_then(|origin| origin.backup).is_none() {
+            return Err(invalid("Recovery custody requires a signed portable restore"));
+        }
         if position > coordinates.position(Lsn(checkpoint.through))?
             || coordinates.origin.is_some_and(|origin| {
                 origin.through > position || (checkpoint.restore && origin.through != position)
@@ -926,9 +929,9 @@ impl Committed {
         &mut self, stream: &Stream, store: &dyn ObjectStore, lsn: Lsn, entry: Entry, charge: u64,
     ) -> Result<Option<Receipt>> {
         if stream.staging_prepared_restore && self.coordinates.origin.is_some()
-            && !matches!(&entry.record, Record::Hold(_) | Record::Lease { .. } | Record::WriterRelease { .. })
+            && !matches!(&entry.record, Record::Lease { .. } | Record::WriterRelease { .. })
         {
-            return Err(invalid("An unpublished restore accepts only ordered custody and lease records"));
+            return Err(invalid("An unpublished restore accepts only lease and release records"));
         }
         if let Record::Checkpoint(checkpoint) = &entry.record {
             let first = self.records.is_empty() && self.base.is_none();
@@ -1080,6 +1083,12 @@ impl Committed {
                     self.checkpoint_suffix_bytes = self.replay_charge_after(Lsn(checkpoint.through))
                         .map_or(0, |(_, bytes)| bytes);
                     self.latest_checkpoint = Some(ReplayBase { announced: lsn, checkpoint: checkpoint.clone() });
+                }
+                if let Some(hold) = checkpoint.recovery_hold(lsn.0) {
+                    if !checkpoint.restore || checkpoint.through.checked_add(1) != Some(lsn.0) {
+                        return Err(invalid("Recovery custody requires an exact restore announcement"));
+                    }
+                    self.holds.hold(hold, lsn.0)?;
                 }
                 checkpoint.key_generation
             }
@@ -1947,7 +1956,7 @@ mod tests {
         }
 
         fn checkpoint(seq: u64, through: u64) -> Record {
-            Record::Checkpoint(Checkpoint { manifest: id(seq), through, key_generation: 1, restore: false })
+            Record::Checkpoint(Checkpoint { manifest: id(seq), through, key_generation: 1, restore: false, recovery_operation: None })
         }
 
         fn filler() -> Record {

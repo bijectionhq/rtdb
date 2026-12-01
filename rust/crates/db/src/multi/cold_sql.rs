@@ -185,6 +185,9 @@ impl MultiDatabase {
                     if !matches!(&entry.record, Record::Checkpoint(checkpoint) if *checkpoint == base.checkpoint) {
                         return Err(invalid("The retained SQL checkpoint announcement changed"));
                     }
+                    if let Some(hold) = base.checkpoint.recovery_hold(at.0) {
+                        prefix.holds.hold(hold, at.0)?;
+                    }
                     announced = true;
                 } else if !prefix.apply(&entry, *at, bytes.len(), memory)? {
                     return Ok(None);

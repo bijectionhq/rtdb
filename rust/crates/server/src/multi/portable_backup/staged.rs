@@ -315,7 +315,7 @@ impl Stage {
                     let uploads = if uploads.is_closed().await? {
                         None
                     } else {
-                        database.fence_prepared_backup_installer(&checked).await?;
+                        database.finish_prepared_backup_installer(&checked).await?;
                         Some(uploads)
                     };
                     return Ok((candidate, installed, hold, order.source, uploads,
@@ -369,7 +369,6 @@ impl Stage {
                 Ok(database)
             }).await?;
             let installed = phase(self.operation.operation_id, "install_destination", async {
-                // A restore that crashed before writing its custody hold needs the writer to finish it.
                 let held = database.installed_backup().await?.is_some() && database.installed_hold().await?.is_some();
                 if !held {
                     if !can_write { return Err(stage_closed()); }

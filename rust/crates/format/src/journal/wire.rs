@@ -97,6 +97,8 @@ struct Checkpoint {
     key_generation: u64,
     #[prost(bool, tag = "4")]
     restore: bool,
+    #[prost(bytes, optional, tag = "5")]
+    recovery_operation: Option<Vec<u8>>,
 }
 
 #[derive(Message)]
@@ -277,12 +279,18 @@ impl TryFrom<&super::Record> for Record {
                 payload: payload.clone(),
                 objects: objects.iter().map(ToString::to_string).collect(),
             }),
-            Checkpoint(checkpoint) => Kind::Checkpoint(self::Checkpoint {
-                manifest: require_kind(checkpoint.manifest, ObjectKind::Manifest)?.to_string(),
-                through: checkpoint.through,
-                key_generation: checkpoint.key_generation,
-                restore: checkpoint.restore,
-            }),
+            Checkpoint(checkpoint) => {
+                if checkpoint.recovery_operation.is_some_and(|id| !checkpoint.restore || id.is_nil()) {
+                    return Err(invalid("Recovery custody requires a restored checkpoint and operation"));
+                }
+                Kind::Checkpoint(self::Checkpoint {
+                    manifest: require_kind(checkpoint.manifest, ObjectKind::Manifest)?.to_string(),
+                    through: checkpoint.through,
+                    key_generation: checkpoint.key_generation,
+                    restore: checkpoint.restore,
+                    recovery_operation: checkpoint.recovery_operation.map(|id| id.as_bytes().to_vec()),
+                })
+            }
             RankedCatalog(catalog) => Kind::RankedCatalog(self::RankedCatalog {
                 manifest: require_kind(catalog.manifest, ObjectKind::Manifest)?.to_string(),
                 position: catalog.position,
@@ -362,12 +370,19 @@ impl TryFrom<Record> for super::Record {
                         .map(|key| key.parse())
                         .collect::<Result<_>>()?,
                 },
-                Kind::Checkpoint(checkpoint) => Self::Checkpoint(super::Checkpoint {
-                    manifest: require_kind(checkpoint.manifest.parse()?, ObjectKind::Manifest)?,
-                    through: checkpoint.through,
-                    key_generation: checkpoint.key_generation,
-                    restore: checkpoint.restore,
-                }),
+                Kind::Checkpoint(checkpoint) => {
+                    let recovery_operation = checkpoint.recovery_operation.as_deref().map(uuid).transpose()?;
+                    if recovery_operation.is_some_and(|id| !checkpoint.restore || id.is_nil()) {
+                        return Err(invalid("Recovery custody requires a restored checkpoint and operation"));
+                    }
+                    Self::Checkpoint(super::Checkpoint {
+                        manifest: require_kind(checkpoint.manifest.parse()?, ObjectKind::Manifest)?,
+                        through: checkpoint.through,
+                        key_generation: checkpoint.key_generation,
+                        restore: checkpoint.restore,
+                        recovery_operation,
+                    })
+                }
                 Kind::RankedCatalog(catalog) => Self::RankedCatalog(super::RankedCatalog {
                     manifest: require_kind(catalog.manifest.parse()?, ObjectKind::Manifest)?,
                     position: catalog.position,

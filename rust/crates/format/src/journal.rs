@@ -100,6 +100,13 @@ pub struct Checkpoint {
     pub key_generation: u64,
     /// Installs an independently rewritten state into a fresh deployment.
     pub restore: bool,
+    pub recovery_operation: Option<Uuid>,
+}
+
+impl Checkpoint {
+    pub fn recovery_hold(&self, at: u64) -> Option<Hold> {
+        self.recovery_operation.map(|id| Hold { id: *id.as_bytes(), from: at, until: None })
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
