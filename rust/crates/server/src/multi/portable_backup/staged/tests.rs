@@ -156,6 +156,12 @@ fn signed_prepared_move_resumes_staged_custody_without_the_source() {
                 let reservation = Box::pin(stage.reserve_delta(&operator)).with_subscriber(io).await;
                 panic!("expected a paused delta admission, got {reservation:?}");
             }
+            if boundary == InterruptAt::DeltaReserved {
+                let candidate = Candidate::load(&operator, &stage.destination.name, stage.operation).await.unwrap();
+                let watermark = candidate.prepared_move.unwrap().watermark.cut;
+                let recovery = Box::pin(stage.resume_delta(&operator, watermark)).with_subscriber(io).await;
+                panic!("expected an interruption before freeze, got {recovery:?}");
+            }
             let installed = Box::pin(stage.install(&operator, None, None)).with_subscriber(io).await;
             if boundary == InterruptAt::HoldRequest {
                 assert!(installed.is_err(), "abandonment must defeat a delayed hold request");
@@ -207,6 +213,7 @@ fn signal_installer_interruption(path: &Path, receipt: Option<&StageReceipt>) ->
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 enum InterruptAt {
     DeltaChecking,
+    DeltaReserved,
     RestorePoint,
     RestoreCommit,
     UploadClose,
@@ -285,6 +292,12 @@ impl tracing::Subscriber for RecoveryIo {
             }
             "Prepared delta admission paused" => {
                 if let Some((InterruptAt::DeltaChecking, path)) = &self.interrupt {
+                    signal_installer_interruption(path, None);
+                }
+                return;
+            }
+            "Prepared delta reservation ready to freeze" => {
+                if let Some((InterruptAt::DeltaReserved, path)) = &self.interrupt {
                     signal_installer_interruption(path, None);
                 }
                 return;
@@ -694,7 +707,31 @@ async fn stage_round_trip(source_state: SourceState) {
             release.send(()).unwrap();
             let (database, receipt) = append.await.unwrap();
             let late_write = receipt.unwrap();
+            let last_source_ack = Instant::now();
             assert_eq!(late_write.outcome, Outcome::Then);
+
+            let reserved = if records > 0 {
+                let marker = files.path().join("delta-reserved.json");
+                let mut coordinator = start_installer(
+                    &control_file, identity, destination_cell, stage_fields(&stager), &marker, InterruptAt::DeltaReserved,
+                );
+                assert!(wait_for_installer(&mut coordinator, &marker).await.is_none());
+                coordinator.kill().unwrap();
+                assert!(!coordinator.wait().unwrap().success());
+                let pending = Candidate::load(&reader, DATABASE, operation).await.unwrap();
+                assert!(!pending.grants_closed);
+                let Some(SourceAdmission::Reserved { cut, floor, usage }) = pending.prepared_move.unwrap().admission else {
+                    panic!("expected a durable reservation");
+                };
+                assert_eq!(cut.through.0, watermark.through.0 + 1);
+                assert_eq!(usage.records, records);
+                assert_eq!(usage.objects, 0);
+                let source_grants = commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap();
+                assert!(source_grants.acquire().await.is_err());
+                Some((cut, floor))
+            } else {
+                None
+            };
 
             let recovery_config = files.path().join("reservation-reaper.json");
             write_json(&recovery_config, &json!({
@@ -743,15 +780,26 @@ async fn stage_round_trip(source_state: SourceState) {
                 assert_eq!(replacement.transact(&write(3)).await.unwrap().outcome, Outcome::Then);
                 replacement.shutdown_writer().await.unwrap();
             } else {
-                let Status::Published { binding, sealed_segment_end: Some(sealed), .. } = status
+                let Status::Published { binding, installation, sealed_segment_end: Some(sealed), .. } = status
                 else { panic!("a fitting tail must publish"); };
                 assert_eq!(binding.incarnation, candidate.incarnation);
-                assert_eq!(sealed.0, watermark.through.0 + 1);
+                let (cut, floor) = reserved.unwrap();
+                assert_eq!(sealed, cut.through);
+                assert_eq!(serde_json::to_value(installation).unwrap()["signed_authentication"]["source"], json!(cut));
+                assert_eq!(source.retained_prefix(source_stream).await.unwrap().floor, floor);
+                assert_eq!(authority.binding(DATABASE).await.unwrap(), binding);
+                let old_source = commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap();
+                assert!(old_source.acquire().await.is_err());
                 let serving = authority.serving_authority_for_cell(DATABASE, binding, Some(destination_cell)).unwrap();
                 let (current, _) = stager.destination.open(binding.incarnation, candidate.scope, destination_store.clone(), destination_keys).unwrap();
                 let mut current = current.with_serving_authority(serving);
                 acquire_writer(&mut current).await.unwrap();
                 let writes = rtdb_db::WritePipeline::start(Arc::new(tokio::sync::Mutex::new(current)));
+                let first_successor = writes.transact(write(3)).await.unwrap();
+                let write_gap = last_source_ack.elapsed();
+                assert_eq!(first_successor.outcome, Outcome::Then);
+                assert!(!first_successor.replayed);
+                eprintln!("loopback last source acknowledgement to first successor acknowledgement across two coordinator restarts: {write_gap:?}");
                 for original in [early_write, late_write] {
                     let recovered = writes.tx_status(&original.key).await.unwrap();
                     assert_eq!(recovered.outcome, original.outcome);

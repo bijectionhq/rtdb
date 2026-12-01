@@ -41,7 +41,11 @@ impl Stage {
         let prepared = candidate.prepared_move.as_ref().ok_or_else(delta_unavailable)?;
         if prepared.watermark.cut != watermark || candidate.grants_closed { return Ok(()); }
         match self.resolve_delta(authority, &candidate, prepared, true).await? {
-            SourceAdmission::Reserved { .. } => authority.freeze_recovery(name, self.operation).await.map(drop),
+            SourceAdmission::Reserved { .. } => {
+                tracing::info!(target: "rtdb::recovery", operation_id = %self.operation.operation_id,
+                    "Prepared delta reservation ready to freeze");
+                authority.freeze_recovery(name, self.operation).await.map(drop)
+            }
             SourceAdmission::Refreshing => self.clone().refresh_delta(authority, watermark).await,
             SourceAdmission::Checking(_) => unreachable!("a completed check decides the source admission"),
         }
