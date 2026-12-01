@@ -180,6 +180,7 @@ struct State {
     grants_closed: bool,
     placement: Option<placement::Placement>,
     prepared_wake: Option<HostedWakeOrder>,
+    source_grant_drain: Option<placement::SourceGrantDrain>,
     retirement: Option<retirement::Retirement>,
     predecessor_retirement: Option<PredecessorRetirementRecord>,
     retired_incarnations: index::Index,
@@ -206,6 +207,8 @@ struct StateRecord {
     placement: Option<placement::Placement>,
     #[serde(skip_serializing_if = "Option::is_none")]
     prepared_wake: Option<HostedWakeOrder>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_grant_drain: Option<placement::SourceGrantDrain>,
     #[serde(skip_serializing_if = "Option::is_none")]
     retirement_epoch: Option<NonZeroU64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -255,6 +258,7 @@ impl TryFrom<StateRecord> for State {
             grants_closed: record.grants_closed,
             placement: record.placement,
             prepared_wake: record.prepared_wake,
+            source_grant_drain: record.source_grant_drain,
             retirement,
             predecessor_retirement: record.predecessor_retirement,
             retired_incarnations: record.retired_incarnations,
@@ -279,6 +283,7 @@ impl From<State> for StateRecord {
             grants_closed: state.grants_closed,
             placement: state.placement,
             prepared_wake: state.prepared_wake,
+            source_grant_drain: state.source_grant_drain,
             retirement_epoch: state.retirement.map(|retirement| retirement.epoch),
             retirement_cut: state.retirement.and_then(|retirement| retirement.cut),
             retirement_plan: state.retirement.and_then(|retirement| retirement.plan),
@@ -307,6 +312,7 @@ impl State {
             grants_closed: false,
             placement: None,
             prepared_wake: None,
+            source_grant_drain: None,
             retirement: None,
             predecessor_retirement: None,
             retired_incarnations: index::Index::default(),
@@ -633,6 +639,7 @@ impl ActivationAuthority {
         };
         next.grants_closed = false;
         next.placement = None;
+        next.source_grant_drain = None;
         next.publication = Some(publication.clone());
         next.recovery = None;
         next.recovery_target = None;

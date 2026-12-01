@@ -677,10 +677,15 @@ impl MultiServing {
         self
     }
 
-    pub async fn close_residence(&self) -> Result<()> {
+    pub async fn drain_residence(&self) -> Result<()> {
         let gate = self.residence_gate.as_ref().ok_or_else(interrupted)?;
         gate.close();
         gate.wait_drained().await;
+        Ok(())
+    }
+
+    pub async fn close_residence(&self) -> Result<()> {
+        self.drain_residence().await?;
         self.shutdown_writer().await
     }
 

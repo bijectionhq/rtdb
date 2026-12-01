@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::{CompletedApplicationCheckpoint, DeploymentRecord, Lifecycle, RecoveryStandby, RegionalPlacement, StorageNamespaces, Version};
+use crate::{CompletedApplicationCheckpoint, DeploymentRecord, Lifecycle, RecoveryStandby, RegionalPlacement, ServingResidence, StorageNamespaces, Version};
 
 const WIRE_VERSION: u8 = 7;
 
@@ -34,6 +34,22 @@ struct ParkedDeployment {
     regional_placement: Option<PackedRegionalPlacement>,
     #[prost(message, optional, tag = "13")]
     recovery_standby: Option<PackedRecoveryStandby>,
+    #[prost(message, optional, tag = "14")]
+    serving_residences: Option<PackedServingResidences>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct PackedServingResidences {
+    #[prost(message, repeated, tag = "1")]
+    entries: Vec<PackedServingResidence>,
+}
+
+#[derive(Clone, PartialEq, Message)]
+struct PackedServingResidence {
+    #[prost(bytes = "vec", tag = "1")]
+    instance: Vec<u8>,
+    #[prost(string, tag = "2")]
+    control_address: String,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -67,7 +83,7 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         id: _, name: _, org, install_attempt, regional_placement, recovery_standby, incarnation, lifecycle, epoch: _, holder, resident_idle,
         activation_crashes, created_at_ms, placement_move, writer_handoff_pin, storage_namespaces,
         engine_pin, disposal, application_retirement_requested, completed_application_checkpoint,
-        application_checkpoint_recovery_revision, version: _,
+        application_checkpoint_recovery_revision, serving_residences, version: _,
     } = record;
     if holder.is_some() || resident_idle.is_some() || placement_move.is_some() || writer_handoff_pin.is_some() || disposal.is_some()
         || *application_retirement_requested || !matches!(lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
@@ -94,6 +110,12 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         }),
         recovery_standby: recovery_standby.map(|standby| PackedRecoveryStandby {
             selection: standby.selection.get(), operation: standby.operation.as_bytes().to_vec(),
+        }),
+        serving_residences: serving_residences.as_ref().map(|residences| PackedServingResidences {
+            entries: residences.iter().map(|residence| PackedServingResidence {
+                instance: residence.instance.as_bytes().to_vec(),
+                control_address: residence.control_address.clone(),
+            }).collect(),
         }),
     };
     let mut encoded = Vec::with_capacity(1 + packed.encoded_len());
@@ -158,6 +180,13 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
                 .ok_or_else(|| invalid("A recovery standby requires the operation identifier"))?;
             Ok(RecoveryStandby { selection, operation })
         }).transpose()?,
+        serving_residences: packed.serving_residences.map(|residences| {
+            residences.entries.into_iter().map(|residence| {
+                let instance = Uuid::from_slice(&residence.instance).ok().filter(|id| !id.is_nil())
+                    .ok_or_else(|| invalid("A serving residence requires its instance identifier"))?;
+                Ok(ServingResidence { instance, control_address: residence.control_address })
+            }).collect::<Result<Vec<_>>>()
+        }).transpose()?,
         incarnation: packed.incarnation,
         lifecycle: if packed.quarantined { Lifecycle::Quarantined } else { Lifecycle::Live },
         epoch,
@@ -180,6 +209,20 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parking_keeps_an_empty_census_distinct_from_an_unknown_one() {
+        let mut record = DeploymentRecord::new("shop", "acme", 1_000);
+        for census in [None, Some(Vec::new()), Some(vec![ServingResidence {
+            instance: Uuid::new_v4(),
+            control_address: "127.0.0.1:8080".into(),
+        }])] {
+            record.serving_residences = census;
+            let bytes = encode(&record).unwrap();
+            let restored = decode(&bytes, &record.id, &record.name, record.epoch, record.version).unwrap();
+            assert_eq!(restored.serving_residences, record.serving_residences);
+        }
+    }
 
     #[test]
     fn parking_preserves_the_native_installation_and_checkpoint() {

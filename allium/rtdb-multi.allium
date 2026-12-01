@@ -65,10 +65,12 @@ contract HostedMulti {
     @invariant RegionalPlacementAuthority
         -- A regional park closes serving grants for the exact current binding, cell and serving epoch.
         -- Activation records the application seal epoch before advancing the journal fence after grant drain.
-        -- A planned source can prove grant drain when its directory shows exactly one holder has ever claimed that slot.
+        -- Hosted residences enroll unique process instances in the exact directory slot before acquiring a cached grant.
+        -- A planned park fences the directory slot and records the complete outstanding cohort in the signed activation journal.
+        -- A residence remains outstanding through directory takeover until its work drains and durable enrollment is released.
         -- An unplaced Multi process cannot acquire a serving grant for a hosted reservation.
-        -- That holder fences the exact slot, drains the residence, and authenticates a receipt scoped to the park order.
-        -- An unreachable holder or an ambiguous holding history uses the full grant expiry window.
+        -- The source authenticates each residence release against the exact park order, and a lost reply preserves the durable release.
+        -- A completed source cohort authorizes the early seal. An outstanding or unknown cohort uses the full grant expiry window.
         -- The parked state carries the certified exact committed cut and has no serving cell.
         -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
         -- A planned regional move reserves the destination and verifies its replay base while source grants remain open.

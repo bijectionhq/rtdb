@@ -43,7 +43,7 @@ impl CellApplication {
         let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
         let cut = if local_cell == order.cell {
             let release = async {
-                if !matches!(self.release_source(directory, name, installation, order, control).await, Ok(true)) {
+                if !matches!(self.release_source(directory, name, installation, org, order, namespaces, control).await, Ok(true)) {
                     pending::<()>().await;
                 }
             };
@@ -64,15 +64,42 @@ impl CellApplication {
     }
 
     async fn release_source(
-        &self, directory: &dyn Directory, name: &str, installation: Uuid, park: HostedParkOrder, key: &ControlKey,
+        &self, directory: &dyn Directory, name: &str, installation: Uuid, org: &str, park: HostedParkOrder,
+        namespaces: StorageNamespaces, key: &ControlKey,
     ) -> Result<bool> {
-        let Some(record) = directory.deployment_by_name(name).await? else { return Ok(false); };
-        let Some(holder) = record.holder.clone() else { return Ok(false); };
-        let source = RegionalSource { name: name.to_owned(), installation, holder, park, challenge: Uuid::new_v4() };
-        if !source.matches(&record) { return Ok(false); }
-        let Some(address) = directory.member(&source.holder).await?.and_then(|member| member.control_address) else { return Ok(false); };
-        let response = control::call(&address, &Request::ReleaseRegionalSource { source: source.clone() }, Duration::from_secs(2), key).await?;
-        Ok(matches!(response, Response::RegionalSourceReleased { proof } if key.0.verify_route(&source.confirmation(), &proof)))
+        let mut request = crate::admin::installation_record(installation, name, org)?;
+        request.storage_namespaces = Some(namespaces);
+        let scope = |record: &DeploymentRecord| record.id == request.id
+            && record.org == org && record.storage_namespaces == Some(namespaces)
+            && record.regional_placement.map_or(0, |placement| placement.epoch.get()) == park.serving_epoch
+            && record.observes_application_checkpoint_recovery(park.binding.revision);
+        let Some(record) = directory.deployment_by_name(name).await?.filter(scope) else { return Ok(false); };
+        if record.serving_residences.is_none() || record.has_current_writer_handoff_pin() || record.application_retirement_requested {
+            return Ok(false);
+        }
+        vacate(directory, &request, park.binding, VacatedSlot::Park(park.serving_epoch)).await?;
+        let census = || async {
+            Ok::<_, rtdb_types::Anomaly>(directory.deployment_by_name(name).await?
+                .filter(|record| scope(record) && record.lifecycle == Lifecycle::Vacant)
+                .and_then(|record| record.serving_residences))
+        };
+        let Some(residences) = census().await? else { return Ok(false); };
+        self.authority.record_source_grants(name, installation, org, park, residences.iter().map(|r| r.instance).collect()).await?;
+        futures::future::join_all(residences.into_iter().map(|residence| async move {
+            let source = RegionalSource {
+                name: name.to_owned(), installation, residence: residence.instance, park, challenge: Uuid::new_v4(),
+            };
+            let response = control::call(&residence.control_address, &Request::ReleaseRegionalSource { source: source.clone() },
+                Duration::from_secs(2), key).await;
+            if matches!(response, Ok(Response::RegionalSourceReleased { proof }) if key.0.verify_route(&source.confirmation(), &proof)) {
+                tracing::debug!(database = name, instance = %residence.instance, "Serving residence released");
+            }
+        })).await;
+        // The authenticated holder removes its registration after its ordered
+        // shutdown. A lost control reply cannot erase that durable evidence.
+        let Some(remaining) = census().await? else { return Ok(false); };
+        self.authority.record_source_grants(name, installation, org, park, remaining.iter().map(|r| r.instance).collect()).await?;
+        Ok(remaining.is_empty())
     }
 
     pub(crate) async fn release_recovered_placement(
@@ -227,6 +254,7 @@ fn wake_record(
     request.storage_namespaces = Some(namespaces);
     request.install_attempt = Some(attempt);
     request.regional_placement = Some(wake_slot(order)?);
+    request.serving_residences = Some(Vec::new());
     request.lifecycle = Lifecycle::Restoring;
     Ok(request)
 }
@@ -265,6 +293,7 @@ async fn reserve(directory: &dyn Directory, request: &DeploymentRecord, capacity
             return Err(install_conflict());
         }
         record.regional_placement = request.regional_placement;
+        record.serving_residences = request.serving_residences.clone();
         record.lifecycle = Lifecycle::Restoring;
         match directory.admit_replacement(record.clone(), record.version, capacity).await {
             ReplaceOutcome::Applied(_) => return Ok(()),
@@ -298,6 +327,7 @@ async fn close_wake(directory: &dyn Directory, request: DeploymentRecord) -> Res
         }
         record.lifecycle = Lifecycle::Vacant;
         record.regional_placement = Some(order);
+        record.serving_residences = None;
         let expected = record.version;
         if directory.replace_deployment(record, expected).await.into_applied()?.is_some() { return Ok(()); }
     }

@@ -153,6 +153,13 @@ pub struct RegionalPlacement {
     pub operation: uuid::Uuid,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServingResidence {
+    pub instance: uuid::Uuid,
+    pub control_address: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecoveryStandby {
@@ -179,6 +186,10 @@ pub struct DeploymentRecord {
     pub install_attempt: Option<NonZeroU64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub regional_placement: Option<RegionalPlacement>,
+    /// Outstanding process instances for this regional serving slot. An
+    /// absent census forces expiry because older grants may be untracked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub serving_residences: Option<Vec<ServingResidence>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recovery_standby: Option<RecoveryStandby>,
     pub incarnation: u64,
@@ -237,6 +248,7 @@ impl DeploymentRecord {
             org: org.into(),
             install_attempt: None,
             regional_placement: None,
+            serving_residences: None,
             recovery_standby: None,
             incarnation: 1,
             lifecycle: Lifecycle::Live,

@@ -43,6 +43,28 @@ pub struct HostedParkState {
     pub selected_wake: Option<HostedWakeOrder>,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SourceGrantDrain {
+    park: HostedParkOrder,
+    cohort: Vec<Uuid>,
+    remaining: Vec<Uuid>,
+}
+
+impl State {
+    fn source_grants_released(&self, park: HostedParkOrder) -> bool {
+        self.source_grant_drain.as_ref().is_some_and(|drain| drain.park == park && drain.remaining.is_empty())
+    }
+}
+
+impl SourceGrantDrain {
+    fn valid(&self) -> bool {
+        self.cohort.iter().all(|id| !id.is_nil())
+            && self.cohort.windows(2).all(|pair| pair[0] < pair[1])
+            && self.remaining.windows(2).all(|pair| pair[0] < pair[1])
+            && self.remaining.iter().all(|id| self.cohort.binary_search(id).is_ok())
+    }
+}
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Placement {
@@ -119,6 +141,11 @@ impl State {
     }
 
     pub(super) fn valid_placement(&self) -> bool {
+        if self.source_grant_drain.as_ref().is_some_and(|drain| !drain.valid()
+            || self.placement.is_none_or(|placement| placement.park() != drain.park))
+        {
+            return false;
+        }
         if self.prepared_wake.is_some_and(|wake| {
             !self.matches_park(wake.park) || wake.cell.is_nil() || wake.operation_id.is_nil() || wake.cell == wake.park.cell
         }) {
@@ -147,6 +174,45 @@ impl State {
 }
 
 impl ActivationAuthority {
+    /// Records a census read after the source fenced its exact Directory slot.
+    /// Later reads can only account for members of that original census.
+    pub async fn record_source_grants(
+        &self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder, mut remaining: Vec<Uuid>,
+    ) -> Result<()> {
+        if self.serving_cell != Some(order.cell) { return Err(conflict()); }
+        remaining.sort_unstable();
+        if remaining.iter().any(Uuid::is_nil) || remaining.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(conflict());
+        }
+        let state = self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            state.hosted_reservation(installation, org)?;
+            if !matches!(state.placement, Some(Placement::Draining {
+                park, seal_epoch: None, selected_wake: Some(_),
+            }) if park == order) {
+                return Err(conflict());
+            }
+            let drain = match &state.source_grant_drain {
+                Some(prior) if prior.park == order => {
+                    if remaining.iter().any(|id| prior.cohort.binary_search(id).is_err()) { return Err(conflict()); }
+                    let mut drain = prior.clone();
+                    drain.remaining.retain(|id| remaining.binary_search(id).is_ok());
+                    if drain == *prior { return Ok(None); }
+                    drain
+                }
+                Some(_) => return Err(conflict()),
+                None => SourceGrantDrain { park: order, cohort: remaining.clone(), remaining: remaining.clone() },
+            };
+            let mut next = state.clone();
+            next.source_grant_drain = Some(drain);
+            Ok(Some(next))
+        }).await?;
+        let drain = state.source_grant_drain.as_ref().ok_or_else(corrupt)?;
+        tracing::info!(database = name, park_operation = %order.operation_id,
+            enrolled = drain.cohort.len(), remaining = drain.remaining.len(), "Regional source cohort recorded");
+        Ok(())
+    }
+
     pub async fn source_grants_closing(&self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder) -> Result<bool> {
         Ok(self.serving_cell == Some(order.cell) &&
             self.hosted_park_state(name, installation, org).await?.is_some_and(|park| {
@@ -234,9 +300,8 @@ impl ActivationAuthority {
         self.park_hosted_at(name, installation, org, order, journal, media, None, pending()).await
     }
 
-    // The local cell operator verifies that the exact source holder has drained
-    // before resolving this future. The regional journal records the result as
-    // the same irrevocable seal choice used by expiry.
+    // The source operator updates the signed census while the destination can
+    // independently observe it or finish using grant expiry.
     pub async fn park_hosted_with_source_release(
         &self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder, journal: &StreamJournal,
         media: HostedDurability, released: impl Future<Output = ()>,
@@ -292,6 +357,7 @@ impl ActivationAuthority {
             let mut next = state.clone();
             if next.floor.is_none() { next.floor = Some(floor.clone()); }
             next.prepared_wake = None;
+            next.source_grant_drain = None;
             next.placement = Some(Placement::Draining { park: order, seal_epoch: None, selected_wake });
             Ok(Some(next))
         }, |_| Ok(None)).await?;
@@ -304,23 +370,29 @@ impl ActivationAuthority {
                 return state.placement.and_then(Placement::cut).ok_or_else(corrupt);
             };
             if park != order { return Err(conflict()); }
-            let floor = state.floor.ok_or_else(corrupt)?.source;
+            let floor = state.floor.as_ref().ok_or_else(corrupt)?.source;
             let application = ApplicationStream { stream: floor.stream, anchor: journal.anchor() };
             let seal_epoch = match seal_epoch {
                 Some(epoch) => epoch,
                 None => {
                     let drain_started = tokio::time::Instant::now();
-                    let reason = tokio::select! {
+                    let reason = if state.source_grants_released(order) {
+                        "source_release"
+                    } else { tokio::select! {
                         result = clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW) => {
                             result?;
                             "expiry"
                         }
-                        () = &mut released, if selected_wake.is_some() => "source_release",
+                        () = &mut released, if selected_wake.is_some() => {
+                            let (_, refreshed) = self.read(name).await?;
+                            refreshed.filter(|state| state.source_grants_released(order)).ok_or_else(conflict)?;
+                            "source_release"
+                        }
                         advanced = self.observe_placement_seal(name, order), if selected_wake.is_some() => {
                             state = advanced?;
                             continue;
                         }
-                    };
+                    }};
                     tracing::info!(database = name, park_operation = %order.operation_id,
                         drain_elapsed_ms = drain_started.elapsed().as_millis() as u64, reason, "Regional source grants drained");
                     verify_cut(journal, application, floor).await?;
@@ -367,7 +439,7 @@ impl ActivationAuthority {
             tokio::time::sleep(Duration::from_millis(150)).await;
             let Ok((head, Some((state, bytes)))) = self.read_record(name).await else { continue; };
             match state.placement {
-                Some(Placement::Draining { park, seal_epoch: None, .. }) if park == order => (),
+                Some(Placement::Draining { park, seal_epoch: None, .. }) if park == order && !state.source_grants_released(order) => (),
                 Some(placement) if placement.park() == order => {
                     if self.control_proof(name, self.control_stream(name)?, head, &bytes).await.is_ok() {
                         return Ok(state);

@@ -40,6 +40,7 @@ fn standby_record(
     let reservation = &placement.reservation;
     let mut record = crate::admin::installation_record(reservation.installation, name, &reservation.org)?;
     record.install_attempt = Some(reservation.attempt);
+    record.serving_residences = Some(Vec::new());
     record.storage_namespaces = Some(namespaces);
     record.lifecycle = Lifecycle::Restoring;
     record.recovery_standby = Some(RecoveryStandby {
@@ -82,6 +83,7 @@ async fn reserve_standby(directory: &dyn Directory, request: DeploymentRecord, c
             return Err(install_conflict());
         }
         current.recovery_standby = Some(standby);
+        current.serving_residences = Some(Vec::new());
         current.lifecycle = Lifecycle::Restoring;
         let version = current.version;
         match directory.admit_replacement(current, version, capacity).await {

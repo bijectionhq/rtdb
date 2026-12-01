@@ -1063,6 +1063,7 @@ pub(super) fn recovery_intent_update(
         next.floor.as_mut().ok_or_else(corrupt)?.source = cut;
         next.grants_closed = true;
         next.placement = None;
+        next.source_grant_drain = None;
         if intent.loss_policy == LossPolicy::Lossless { seal = Some(cut); }
     }
     next.custody = next.custody.max(Custody::Intent);

@@ -79,21 +79,20 @@ pub struct MoveTicket {
 pub struct RegionalSource {
     pub name: String,
     pub installation: uuid::Uuid,
-    pub holder: rtdb_directory::MemberId,
+    pub residence: uuid::Uuid,
     pub park: rtdb_server::multi::activation::HostedParkOrder,
     pub challenge: uuid::Uuid,
 }
 
 impl RegionalSource {
     pub(crate) fn matches(&self, record: &rtdb_directory::DeploymentRecord) -> bool {
-        // An epoch of one proves that this is the slot's first claim.
-        // Every subsequent claim, suspension or release advances the epoch.
-        record.epoch == 1 && record.name == self.name
+        record.lifecycle == rtdb_directory::Lifecycle::Vacant && record.name == self.name
             && record.id == self.installation.to_string()
-            && record.holder.as_ref() == Some(&self.holder)
-            && record.writer_pool().is_some()
             && record.regional_placement.map_or(0, |placement| placement.epoch.get()) == self.park.serving_epoch
-            && !record.application_retirement_requested && !record.has_current_writer_handoff_pin()
+            && record.observes_application_checkpoint_recovery(self.park.binding.revision)
+            && record.serving_residences.as_ref().is_some_and(|residences| {
+                residences.iter().any(|residence| residence.instance == self.residence)
+            })
     }
 
     pub(crate) fn confirmation(&self) -> Vec<u8> {
@@ -338,14 +337,13 @@ fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavaila
 #[cfg(test)]
 mod tests {
     #[test]
-    fn regional_source_release_is_exact_to_the_first_holding_and_challenge() {
-        use rtdb_directory::{DeploymentRecord, MemberId};
+    fn regional_source_release_is_exact_to_the_registered_process_and_challenge() {
+        use rtdb_directory::{DeploymentRecord, Lifecycle, ServingResidence};
         use rtdb_server::multi::activation::{Binding, HostedParkOrder};
         use uuid::Uuid;
-        let holder = MemberId::fresh();
         let installation = Uuid::new_v4();
         let source = super::RegionalSource {
-            name: "source".into(), installation, holder: holder.clone(), challenge: Uuid::new_v4(),
+            name: "source".into(), installation, residence: Uuid::new_v4(), challenge: Uuid::new_v4(),
             park: HostedParkOrder {
                 operation_id: Uuid::new_v4(), binding: Binding { incarnation: Uuid::new_v4(), revision: 1 },
                 cell: Uuid::new_v4(), serving_epoch: 0,
@@ -353,10 +351,13 @@ mod tests {
         };
         let mut record = DeploymentRecord::new(&source.name, "owner", 0);
         record.id = installation.to_string();
-        record.holder = Some(holder);
-        record.epoch = 1;
+        record.serving_residences = Some(vec![ServingResidence {
+            instance: source.residence, control_address: "127.0.0.1:8080".into(),
+        }]);
+        assert!(!source.matches(&record));
+        record.lifecycle = Lifecycle::Vacant;
         assert!(source.matches(&record));
-        record.epoch += 2;
+        record.serving_residences.as_mut().unwrap().clear();
         assert!(!source.matches(&record));
 
         let key = crate::capability::CellSecret::generate().unwrap();

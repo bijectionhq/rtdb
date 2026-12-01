@@ -1,4 +1,6 @@
 mod disposal;
+mod grants;
+pub(crate) use grants::ResidenceRegistration;
 pub(crate) use disposal::NativeDisposal;
 mod maintenance;
 mod placement;
@@ -48,6 +50,7 @@ pub(crate) struct ApplicationResidence {
     pub(crate) serving_epoch: u64,
     io: Arc<IoRegion>,
     pub(crate) placement: HoldingPlacement,
+    pub(crate) registration: Option<ResidenceRegistration>,
 }
 
 #[derive(Clone, Copy)]
@@ -171,6 +174,7 @@ impl CellApplication {
         let namespaces = self.storage_namespaces().await?;
         request.storage_namespaces = Some(namespaces);
         request.install_attempt = regional.map(|regional| regional.attempt);
+        request.serving_residences = regional.map(|_| Vec::new());
         let confirm = |record: DeploymentRecord| {
             if same_installation(&request, &record) && matches!(record.lifecycle, Lifecycle::Live | Lifecycle::Quarantined) {
                 Ok(())
@@ -254,7 +258,7 @@ impl CellApplication {
         match opened {
             Ok(driver) => Ok(ApplicationResidence {
                 driver, activation_revision: selected.binding.revision, serving_epoch: selected.serving_epoch,
-                io, placement: HoldingPlacement::new(placement),
+                io, placement: HoldingPlacement::new(placement), registration: None,
             }),
             Err(error) => { io.close_and_wait().await; Err(error) }
         }
@@ -312,12 +316,18 @@ impl ApplicationResidence {
     }
 
     pub(crate) async fn close(&self) -> Result<()> {
-        let stopped = self.driver.shutdown_writer().await;
+        let stopped = self.driver.close_residence().await;
         self.drain_provider_io().await;
-        stopped
+        stopped?;
+        self.release_registration().await
     }
 
     pub(crate) async fn drain_provider_io(&self) { self.io.close_and_wait().await; }
+
+    pub(crate) async fn release_registration(&self) -> Result<()> {
+        if let Some(registration) = &self.registration { registration.release().await?; }
+        Ok(())
+    }
 }
 
 /// The physical directory holding this application residence was opened for.

@@ -9,12 +9,12 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberId, MemberRecord, MemberState, ReplaceOutcome, Version, claim, effective_holder, now_ms, park, suspend_holding};
+use rtdb_directory::{DeploymentRecord, Directory, MemberId, MemberRecord, MemberState, ReplaceOutcome, Version, claim, effective_holder, now_ms, park, suspend_holding};
 use rtdb_node::{Database, Node, PlacedOpenPermit};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment, HoldingPlacement};
+use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment, HoldingPlacement, ResidenceRegistration};
 use crate::writer_quiescence::{OwnedWriterClose, QuiescedWriter};
 use crate::control::{ACTIVATION_RATE_LIMITED, CLAIM_CONTENDED, Handler, MoveTicket, NODE_UNDER_PRESSURE, ParkedApplication, RegionalSource, NOT_CLAIMABLE, Request, Response};
 use crate::deployment::CellStorage;
@@ -356,7 +356,7 @@ impl NodeAgent {
 
     async fn open_application(&self, record: &DeploymentRecord, permit: PlacedOpenPermit) -> Result<Response> {
         let started = Instant::now();
-        let residence = Arc::new(self.application.open(record, self.node.memory().clone(), self.work_gate.clone()).await?);
+        let residence = Arc::new(self.open_residence(record).await?);
         let prepared = Instant::now();
         let ready = async {
             self.await_application_writer(&residence).await?;
@@ -385,7 +385,23 @@ impl NodeAgent {
             signed_writer_ms = (writer_ready - prepared).as_secs_f64()*1000.0,
             attach_ms = (opened - writer_ready).as_secs_f64()*1000.0,
             "Installed a serving writer");
+        if let Some(placement) = record.regional_placement {
+            tracing::info!(database = record.name, operation = %placement.operation, serving_epoch = placement.epoch.get(),
+                writer_prepare_ms = (prepared - started).as_millis() as u64,
+                writer_claim_ms = (writer_ready - prepared).as_millis() as u64,
+                writer_attach_ms = (opened - writer_ready).as_millis() as u64,
+                "Regional writer opened");
+        }
         Ok(Response::Held { epoch: record.epoch, address: self.address.clone() })
+    }
+
+    async fn open_residence(&self, record: &DeploymentRecord) -> Result<ApplicationResidence> {
+        let mut residence = self.application.open(record, self.node.memory().clone(), self.work_gate.clone()).await?;
+        if record.serving_residences.is_some() {
+            let address = self.lease.record().control_address.ok_or_else(crate::application::not_held)?;
+            residence.registration = ResidenceRegistration::enroll(self.directory.clone(), record, address).await?;
+        }
+        Ok(residence)
     }
 
     async fn await_application_writer(&self, residence: &ApplicationResidence) -> Result<()> {
@@ -497,6 +513,12 @@ impl NodeAgent {
         self.wait_until_detached(name).await;
     }
 
+    async fn forget_released_residence(&self, name: &str, application: &ApplicationResidence) {
+        if let Err(error) = application.release_registration().await {
+            tracing::warn!(database = name, code = %error.code, "Serving residence release deferred");
+        }
+    }
+
     async fn maintain_application(&self, name: &str, parked: Option<ParkedApplication>) -> Result<Response> {
         let _admitted = self.work_permit()?;
         let application = self.application.as_ref();
@@ -528,7 +550,7 @@ impl NodeAgent {
         let claimed = claim(&record, &member, &members, now_ms()).ok_or_else(crate::application::not_held)?;
         let held = self.claim_application(claimed).await.into_applied()?
             .ok_or_else(crate::application::not_held)?;
-        let residence = match application.open(&held, self.node.memory().clone(), self.work_gate.clone()).await {
+        let residence = match self.open_residence(&held).await {
             Ok(residence) => residence,
             Err(error) => {
                 self.release_failed_holding(&held.id, held.epoch).await;
@@ -579,7 +601,7 @@ impl NodeAgent {
 
     async fn release_regional_source(&self, source: &RegionalSource) -> Result<Response> {
         use crate::application::not_held;
-        if source.holder != self.member() || source.challenge.is_nil() { return Err(not_held()); }
+        if source.challenge.is_nil() { return Err(not_held()); }
         let turn = self.turn(&source.name);
         let _turn = turn.lock().await;
         let current = self.record(&source.name).await?;
@@ -588,20 +610,15 @@ impl NodeAgent {
         {
             return Err(not_held());
         }
-        let residence = self.holdings.lock().get(&source.name).filter(|local| local.epoch == current.epoch
-            && local.id == current.id
+        let residence = self.holdings.lock().get(&source.name).filter(|local| local.id == current.id
             && local.application.incarnation() == source.park.binding.incarnation
             && local.application.activation_revision == source.park.binding.revision
-            && local.application.serving_epoch == source.park.serving_epoch)
+            && local.application.serving_epoch == source.park.serving_epoch
+            && local.application.registration.as_ref().is_some_and(|registered| registered.instance() == source.residence))
             .map(|local| local.application.clone()).ok_or_else(not_held)?;
-        let mut fenced = park(&current, &source.holder, current.epoch).ok_or_else(not_held)?;
-        fenced.lifecycle = Lifecycle::Vacant;
-        fenced.placement_move = None;
-        fenced.completed_application_checkpoint = None;
-        let applied = self.directory.replace_deployment(fenced, current.version).await.into_applied()?;
-        if applied.is_none() { return Err(not_held()); }
         residence.driver.close_residence().await?;
         self.stop_released_holding(&source.name, &residence).await;
+        residence.release_registration().await?;
         Ok(Response::RegionalSourceReleased { proof: self.secret.sign_route(&source.confirmation()) })
     }
 
@@ -693,7 +710,7 @@ impl NodeAgent {
         if self.holdings.lock().contains_key(&record.name) { return Err(conflict()); }
         closing.closing_member(self.directory.as_ref()).await?;
         let _replay = self.reserve_placed_open()?;
-        let residence = self.application.open(record, self.node.memory().clone(), self.work_gate.clone()).await?;
+        let residence = self.open_residence(record).await?;
         let read_assignment = || async {
             let current = self.record(&record.name).await?;
             let member = closing.closing_member(self.directory.as_ref()).await?;
@@ -714,6 +731,7 @@ impl NodeAgent {
             Ok(release) => { residence.drain_provider_io().await; release }
             Err(error) => { let _ = residence.close().await; return Err(error); }
         };
+        self.forget_released_residence(&record.name, &residence).await;
         closing.closing_member(self.directory.as_ref()).await?;
         self.park_certified_holding(holding, None).await?;
         Ok(Response::HoldingReleased { release })
@@ -923,6 +941,7 @@ impl NodeAgent {
         } else {
             false
         };
+        application.driver.drain_residence().await?;
         let released = match certified {
             Some(certified) => application.driver.shutdown_writer_for_handoff(certified.hold()).await.map(Some),
             None => application.driver.shutdown_writer().await.map(|()| None),
@@ -930,7 +949,10 @@ impl NodeAgent {
         let complete = (recovery_released && released.is_ok() && application.driver
             .released_journal_within_checkpoint_bounds(rtdb_db::JOURNAL_CHECKPOINT_RECORDS).await)
             .then_some(application.activation_revision);
-        if released.is_ok() { self.stop_released_holding(name, &application).await; }
+        if released.is_ok() {
+            self.stop_released_holding(name, &application).await;
+            self.forget_released_residence(name, &application).await;
+        }
         else { self.stop_running(name).await; }
         let released = match released {
             Ok(released) => released,
