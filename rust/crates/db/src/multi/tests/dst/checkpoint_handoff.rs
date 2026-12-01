@@ -1,9 +1,13 @@
-use std::process::Command;
+use std::{collections::BTreeMap, process::Command};
 
 use super::*;
-use crate::multi::tests::PausedCheckpointUpload;
+use crate::{Assigned, multi::tests::{PausedCheckpointUpload, ip}};
+use rtdb_directory::{
+    DeploymentRecord, Directory, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, MemoryDirectory, claim, effective_holder,
+};
 use rtdb_format::journal::{ObjectId, ObjectKind};
 use rtdb_store::ObjectStore;
+use tokio::sync::oneshot;
 
 const TEST: &str = "multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes";
 const CHILD_TRACE: &str = "RTDB_DST_CHECKPOINT_HANDOFF_CHILD_TRACE";
@@ -35,6 +39,33 @@ async fn late_checkpoint_and_commit_replay_across_processes() {
     check_replay(seed, &traces[0], &traces[1]);
 }
 
+async fn register_holder(directory: &dyn Directory, number: u8, until: i64) -> MemberRecord {
+    directory.register_member(MemberRecord {
+        id: MemberId(format!("holder-{number}")),
+        assigned_writer: None,
+        role: MemberRole::Node,
+        address: ip(number).to_string(),
+        control_address: None,
+        availability_zone: "simulated".into(),
+        engine_version: "test".into(),
+        lease_expires_at_ms: until,
+        state: MemberState::Eligible,
+        drain_target_engine: None,
+        pool: MemberPool::General,
+        storage_namespaces: None,
+        version: 0,
+    }).await.unwrap()
+}
+
+fn assigned(record: &DeploymentRecord, members: &BTreeMap<MemberId, MemberRecord>, tick: u64) -> Assigned {
+    let preferred = effective_holder(record, members, tick as i64)
+        .map(|id| members[id].address.parse().unwrap());
+    Assigned { preferred, known: true }
+}
+
+#[derive(Clone, Copy)]
+enum Completion { Directory, Journal, Objects }
+
 async fn checkpoint_handoff(recorder: &mut Recorder) {
     let schedule = recorder.schedule.clone();
     let options = testing::Options::new(SIGNED_PRINCIPALS).seed(schedule.seed);
@@ -43,13 +74,23 @@ async fn checkpoint_handoff(recorder: &mut Recorder) {
     let observer = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[2]).unwrap();
     let stream = journal.create(testing::genesis(&keepers, 1)).await.unwrap();
     let cluster = Cluster::new();
+    let directory = MemoryDirectory::new();
+    let source_member = register_holder(directory.as_ref(), 1, 120).await;
+    let destination_member = register_holder(directory.as_ref(), 2, 1_000).await;
+    let source_id = source_member.id.clone();
+    let destination_id = destination_member.id.clone();
+    let members = BTreeMap::from([(source_id.clone(), source_member), (destination_id.clone(), destination_member)]);
+    let deployment = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
+    let initial_placement = claim(&deployment, &source_id, &members, recorder.tick as i64).unwrap();
+    let placed = directory.replace_deployment(initial_placement, deployment.version).await.applied().unwrap();
     let mut source = cluster.node_on(DATABASE, stream, 1, journal.clone()).with_history_journal(journal.clone());
     let replies = Arc::new(FaultJournal::new(journal));
     source.stream.set_test_journal(replies.clone());
     let upload = Arc::new(PausedCheckpointUpload { after_put: true, ..PausedCheckpointUpload::new(cluster.store.clone()) });
     source.store = upload.clone();
     source.create().await.unwrap();
-    let Role::Writer(old_epoch) = source.tick(&live(1)).await.unwrap() else { panic!("initial holder is unavailable") };
+    let assignment = assigned(&placed, &members, recorder.tick);
+    let Role::Writer(old_epoch) = source.tick(&assignment).await.unwrap() else { panic!("initial holder is unavailable") };
 
     let mut model = Model::default();
     recorder.tick = 20;
@@ -94,10 +135,29 @@ async fn checkpoint_handoff(recorder: &mut Recorder) {
     keepers.stop(unavailable).await.unwrap();
     isolate(&keepers, SIGNED_PRINCIPALS[0]);
     recorder.record("holder_and_keeper_unavailable", "journal", None, Some(old_epoch), at);
+    assert!(claim(&placed, &destination_id, &members, recorder.tick as i64).is_none());
     recorder.tick = schedule.takeover_tick;
     cluster.at(recorder.tick as i64);
+    let replacement = claim(&placed, &destination_id, &members, recorder.tick as i64).unwrap();
+    let (applied, reached) = oneshot::channel();
+    let (release_claim, release) = oneshot::channel();
+    let mut placement = Box::pin(async {
+        let result = directory.replace_deployment(replacement, placed.version).await.applied().unwrap();
+        applied.send(()).unwrap();
+        release.await.unwrap();
+        result
+    });
+    tokio::select! {
+        _ = &mut placement => panic!("placement bypassed its directory reply gate"),
+        result = reached => result.unwrap(),
+    }
+    let moved = directory.deployment(&placed.id).await.unwrap().unwrap();
+    assert_eq!(moved.epoch, placed.epoch + 1);
+    assert_eq!(moved.holder.as_ref(), Some(&destination_id));
+    let held_claim = recorder.record("placement_applied_reply_held", "directory", Some(("claim", None)), None, at);
+    let assignment = assigned(&moved, &members, recorder.tick);
     let mut successor = cluster.signed_node(&keepers, stream, 2);
-    let Role::Writer(epoch) = successor.tick(&live(2)).await.unwrap() else { panic!("successor is unavailable") };
+    let Role::Writer(epoch) = successor.tick(&assignment).await.unwrap() else { panic!("successor is unavailable") };
     assert!(epoch > old_epoch);
     let taken = observer.retained_prefix(stream).await.unwrap();
     recorder.record("successor_sealed", "successor", None, Some(epoch), taken.head);
@@ -111,16 +171,28 @@ async fn checkpoint_handoff(recorder: &mut Recorder) {
     let mut paused = Some(paused);
     let mut checkpoint = Some(checkpoint);
     let mut prepared = None;
-    let object_first = schedule.store_hold_released_first;
-    for complete_object in [object_first, !object_first] {
-        if complete_object {
-            upload.resume.notify_one();
-            prepared = Some(checkpoint.take().unwrap().await.unwrap());
-            recorder.record("manifest_reply_delivered", "objects", Some(("checkpoint", Some(held_object))), Some(old_epoch), cut);
-        } else {
-            assert!(paused.take().unwrap().drop_reply());
-            assert!(append.take().unwrap().await.is_err());
-            recorder.record("commit_reply_lost", "journal", Some(("suffix", Some(held_append))), Some(old_epoch), at);
+    let mut placement = Some(placement);
+    let mut release_claim = Some(release_claim);
+    let mut order = [Completion::Directory, Completion::Journal, Completion::Objects];
+    if schedule.store_hold_released_first { order.swap(1, 2); }
+    order.rotate_right((schedule.seed % 3) as usize);
+    for completion in order {
+        match completion {
+            Completion::Directory => {
+                release_claim.take().unwrap().send(()).unwrap();
+                assert_eq!(placement.take().unwrap().await, moved);
+                recorder.record("placement_reply_delivered", "directory", Some(("claim", Some(held_claim))), None, at);
+            }
+            Completion::Journal => {
+                assert!(paused.take().unwrap().drop_reply());
+                assert!(append.take().unwrap().await.is_err());
+                recorder.record("commit_reply_lost", "journal", Some(("suffix", Some(held_append))), Some(old_epoch), at);
+            }
+            Completion::Objects => {
+                upload.resume.notify_one();
+                prepared = Some(checkpoint.take().unwrap().await.unwrap());
+                recorder.record("manifest_reply_delivered", "objects", Some(("checkpoint", Some(held_object))), Some(old_epoch), cut);
+            }
         }
     }
     drop(append);

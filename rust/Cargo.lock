@@ -4829,6 +4829,7 @@ dependencies = [
  "prost",
  "ring",
  "rtdb-crypt",
+ "rtdb-directory",
  "rtdb-format",
  "rtdb-index",
  "rtdb-journal-logkeeper",
