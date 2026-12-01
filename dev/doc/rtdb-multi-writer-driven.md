@@ -1497,6 +1497,9 @@ The scheduler advances both placement time and the application clock offset shar
 The directory proxy pauses the replacement claim reply after the directory applies the compare and replace.
 The checked-in `lost-directory-reply.json` schedule discards that reply and requires the successor to complete the same placement epoch by reading back the committed claim.
 The scheduler then starts a new gateway request and requires the original durable receipt.
+The checked-in `lost-provider-replies.json` schedule also loses the committed Store append reply and the completed manifest upload reply after the successor seals.
+The old Store caller receives an interrupted write, and a new signed inclusion proof must still open the original journal leaf.
+The `journal-loss-abandons-manifest.json` schedule loses the Store reply first and requires the pending manifest operation to disconnect without acknowledgement.
 A separate read verifies the actual placement, and an independent signed Logkeeper proof verifies the withheld Store write.
 The hosted scheduler receives explicit notifications from the manifest store, signed append and directory, with the exact node, deployment or renewed expiry needed to identify each operation.
 It wakes the surviving member's normal renewal loop after advancing placement time and verifies the renewed lease in the directory before reaping the source.

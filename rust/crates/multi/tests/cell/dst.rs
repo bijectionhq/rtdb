@@ -28,7 +28,13 @@ pub(super) struct Schedule {
     journal_advance_micros: i64,
     #[serde(default)]
     lose_directory_reply: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    lose_manifest_reply: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    lose_store_reply: bool,
 }
+
+fn is_false(value: &bool) -> bool { !value }
 
 fn journal_advance() -> i64 {
     use rtdb_server::multi::activation::{HOSTED_WRITER_DRIFT_MICROS, HOSTED_WRITER_LEASE_MICROS};
@@ -39,7 +45,13 @@ impl Schedule {
     pub fn from_seed(seed: u64) -> Self {
         let keeper_slot = (seed % 3) as usize;
         let order = if seed / 3 % 2 == 0 { CompletionOrder::ObjectFirst } else { CompletionOrder::JournalFirst };
-        Self { schema_version: 1, seed, keeper_slot, order, journal_advance_micros: journal_advance(), lose_directory_reply: seed / 6 % 2 == 1 }
+        let lose_store_reply = seed / 24 % 2 == 1;
+        Self {
+            schema_version: 1, seed, keeper_slot, order, journal_advance_micros: journal_advance(),
+            lose_directory_reply: seed / 6 % 2 == 1,
+            lose_manifest_reply: seed / 12 % 2 == 1 && !(lose_store_reply && order == CompletionOrder::JournalFirst),
+            lose_store_reply,
+        }
     }
 
     pub fn read(path: &Path) -> Self {
@@ -47,7 +59,13 @@ impl Schedule {
         assert_eq!(schedule.schema_version, 1);
         assert!(schedule.keeper_slot < 3);
         assert!((journal_advance()..=10_000_000).contains(&schedule.journal_advance_micros));
+        assert!(!(schedule.abandons_manifest() && schedule.lose_manifest_reply),
+            "a journal-first Store reply loss abandons the pending manifest reply");
         schedule
+    }
+
+    fn abandons_manifest(&self) -> bool {
+        self.lose_store_reply && self.order == CompletionOrder::JournalFirst
     }
 }
 
@@ -98,8 +116,12 @@ impl ObjectStore for ManifestGate {
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> StorageResult<()> {
         self.store.put(key, bytes).await?;
         if key.as_str().parse::<ObjectId>().is_ok_and(|id| id.kind == ObjectKind::Manifest) {
-            broker::report(self.broker, Point::Manifest(self.owner.clone()), json!(key.as_str())).await
+            let decision = broker::report(self.broker, Point::Manifest(self.owner.clone()), json!(key.as_str())).await
                 .map_err(|error| rtdb_storage::Error::Task(error.to_string()))?;
+            if decision == Decision::Drop {
+                self.store.head(key).await?;
+                return Err(rtdb_storage::Error::Task("the scheduled manifest reply was lost".into()));
+            }
         }
         Ok(())
     }
@@ -180,7 +202,13 @@ pub(super) async fn run_node(
     let store_reply = Point::StoreReply(owner.clone());
     assert!(rtdb_types::dst_trace::set_store_reply_hook(Box::new(move |fields| {
         let point = store_reply.clone();
-        Box::pin(async move { broker::report(address, point, fields).await.unwrap(); })
+        Box::pin(async move {
+            use rtdb_types::dst_trace::StoreReplyDecision;
+            match broker::report(address, point, fields).await.unwrap() {
+                Decision::Deliver => StoreReplyDecision::Deliver,
+                Decision::Drop => StoreReplyDecision::Lose,
+            }
+        })
     })));
     let checkpoint_owner = owner.clone();
     let decorate = Arc::new(move |store| -> Arc<dyn ObjectStore> {
@@ -366,21 +394,42 @@ impl HostedCell<'_> {
         let prefix = observer.retained_prefix(stream).await.unwrap();
         observations.record(json!("successor_sealed_replayed_captured_receipt"));
 
-        let manifest_reply = (manifest, "old_manifest_reply_released");
-        let journal_reply = (journal, "old_journal_reply_released");
-        for (paused, event) in match schedule.order {
+        let manifest_reply = if schedule.abandons_manifest() {
+            (manifest, None, "old_manifest_reply_abandoned")
+        } else if schedule.lose_manifest_reply {
+            (manifest, Some(Decision::Drop), "old_manifest_reply_lost")
+        } else {
+            (manifest, Some(Decision::Deliver), "old_manifest_reply_released")
+        };
+        let journal_reply = if schedule.lose_store_reply {
+            (journal, Some(Decision::Drop), "old_journal_reply_lost")
+        } else {
+            (journal, Some(Decision::Deliver), "old_journal_reply_released")
+        };
+        for (paused, decision, event) in match schedule.order {
             CompletionOrder::ObjectFirst => [manifest_reply, journal_reply],
             CompletionOrder::JournalFirst => [journal_reply, manifest_reply],
         } {
-            assert!(paused.complete(Decision::Deliver).await, "{event} did not reach its provider");
+            if let Some(decision) = decision {
+                assert!(paused.complete(decision).await, "{event} did not reach its provider");
+            } else {
+                paused.expect_abandoned().await;
+            }
             observations.record(json!(event));
         }
         let late_manifest = checkpoint.await.unwrap();
         assert!(!matches!(late_manifest, Ok(Response::ApplicationMaintained { manifest: Some(_) })), "{late_manifest:?}");
         let late_append = append.await.unwrap();
+        if schedule.lose_store_reply {
+            let interrupted = late_append.as_ref().unwrap_err();
+            assert_eq!(interrupted.code(), tonic::Code::Cancelled, "{interrupted}");
+            observations.record(json!("old_store_caller_interrupted"));
+        }
         let after = observer.retained_prefix(stream).await.unwrap();
         assert_eq!((after.floor, after.checkpoint), (prefix.floor, prefix.checkpoint));
         assert!(at >= after.floor && at <= after.head);
+        let retained = observer.inclusion(stream, at, at).await.unwrap().verify(observer.anchor()).unwrap();
+        assert_eq!(retained, proof);
         observations.record(json!("stale_completion_preserves_the_signed_prefix"));
 
         self.cluster.restart(keeper).await.unwrap();

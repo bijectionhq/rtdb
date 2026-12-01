@@ -14,7 +14,10 @@ static DEV_CHECKPOINT_KEY: OnceLock<String> = OnceLock::new();
 static DEV_STORE_GATE: OnceLock<PathBuf> = OnceLock::new();
 
 #[cfg(feature = "dst")]
-pub type StoreReplyHook = Box<dyn Fn(Value) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
+pub enum StoreReplyDecision { Deliver, Lose }
+
+#[cfg(feature = "dst")]
+pub type StoreReplyHook = Box<dyn Fn(Value) -> std::pin::Pin<Box<dyn std::future::Future<Output = StoreReplyDecision> + Send>> + Send + Sync>;
 
 #[cfg(feature = "dst")]
 static STORE_REPLY_HOOK: OnceLock<StoreReplyHook> = OnceLock::new();

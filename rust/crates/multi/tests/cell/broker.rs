@@ -53,6 +53,13 @@ impl Ticket {
 }
 
 impl Paused {
+    pub async fn expect_abandoned(self) {
+        let Self { decide, consumed, .. } = self;
+        assert!(tokio::time::timeout(Duration::from_secs(15), consumed).await
+            .expect("a provider did not abandon its pending reply").is_err());
+        assert!(decide.is_closed());
+    }
+
     pub async fn complete(self, decision: Decision) -> bool {
         if self.decide.send(decision).is_err() { return false; }
         tokio::time::timeout(Duration::from_secs(15), self.consumed).await
@@ -174,8 +181,7 @@ async fn hosted_broker_abandons_a_disconnected_provider_before_releasing_it() {
     socket.write_all(&observation).await.unwrap();
     let paused = ticket.reached().await;
     drop(socket);
-    assert!(tokio::time::timeout(Duration::from_secs(2), paused.consumed).await.unwrap().is_err());
-    assert!(paused.decide.is_closed());
+    paused.expect_abandoned().await;
     stop.cancel();
     server.await.unwrap();
 }

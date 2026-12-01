@@ -654,7 +654,11 @@ impl Authority {
         }
         hold_store_gate(file_gate, store_fields.as_ref(), "after_choice").await;
         #[cfg(feature = "dst")]
-        if let (Some(hook), Some(fields)) = (reply_hook, store_fields) { hook(fields).await; }
+        if let (Some(hook), Some(fields)) = (reply_hook, store_fields)
+            && let dst_trace::StoreReplyDecision::Lose = hook(fields).await
+        {
+            return Err(AttemptError::Journal(JournalError::Unavailable));
+        }
         Ok(JournalAck { value: Appended { upper, tail, charges }, permit: appended.permit })
     }
 }
