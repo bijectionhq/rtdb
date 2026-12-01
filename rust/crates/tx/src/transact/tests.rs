@@ -2300,3 +2300,21 @@ fn derivation_work_bound_shares_one_declining_budget_across_primary_and_denial_a
     };
     assert_eq!(apply(&mut state, 2, prepared.record()).unwrap().outcome, Outcome::StoreDenied);
 }
+
+#[test]
+fn checkpoint_decoders_reject_trailing_bytes() {
+    let state = TransactState::new(INCARNATION);
+    let index = state.index();
+    let cut = index.head();
+    let mut binary = state.encode_binary_checkpoint().unwrap().to_vec();
+    binary.push(0);
+    assert!(TransactState::decode_binary_checkpoint(&binary, cut).is_err());
+
+    let mut entries = Vec::new();
+    let mut header = state.split_checkpoint(index, |key, value| {
+        entries.push(Ok((key, value)));
+        Ok(())
+    }).unwrap();
+    header.push(0);
+    assert!(TransactState::restore_paged_checkpoint(&header, entries, cut, Ok).is_err());
+}

@@ -13,7 +13,7 @@ use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, ds
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, next};
+use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, next, replay_order};
 use crate::multi::{hold::Holds, sql_checkpoint::RecoveryRuns, store_hold::StoreHolds};
 
 mod change_history;
@@ -1040,7 +1040,7 @@ impl Committed {
     }
 
     pub(crate) fn apply(&mut self, lsn: Lsn, entry: Entry, charge: u64) -> Result<Option<Receipt>> {
-        if lsn != next(self.head)? || entry.epoch < self.epoch {
+        if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The journal records are out of order"));
         }
         if self.released == Some(entry.epoch) {
@@ -1401,10 +1401,9 @@ impl Committed {
         epoch: Epoch,
         checkpoint: &Checkpoint,
     ) -> Result<()> {
-        let deferred = next(self.head)? != lsn;
-        if checkpoint.through != self.head.0
-            || deferred && (lsn <= self.head || checkpoint.restore)
-        {
+        let first = next(self.head)?;
+        let deferred = first != lsn;
+        if !replay_order::admits_checkpoint(self.head.0, first.0, checkpoint.through, lsn.0, checkpoint.restore) {
             return Err(invalid("The manifest does not belong to the retained checkpoint"));
         }
         let verified = VerifiedCheckpoint::open(stream.database, store, stream.kms.as_ref(), checkpoint).await?;

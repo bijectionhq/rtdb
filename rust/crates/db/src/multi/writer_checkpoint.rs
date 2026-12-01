@@ -4,7 +4,7 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_format::journal::ObjectId;
 use rtdb_storage::{FrameRange, ObjectKey, ObjectStore, ReadPriority, cache::BufferPool, sealing::cipher::{Cipher, SEALED_OVERHEAD}};
-use rtdb_tx::transact::checkpoint_pages::{CheckpointKey, CheckpointValue};
+use rtdb_tx::transact::checkpoint_pages::{CheckpointKey, CheckpointValue, decode_cbor};
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, PhysicalObjectVersion, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -454,7 +454,7 @@ impl Directory {
 }
 
 fn decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T> {
-    ciborium::from_reader(bytes).map_err(invalid)
+    decode_cbor(bytes).map_err(invalid)
 }
 
 fn associated(offset: u64) -> String { format!("rtdb.writer-checkpoint/page/{offset}") }

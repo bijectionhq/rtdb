@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
 pub mod checkpoint_pages;
+mod checkpoint_input;
 mod custody_prepare;
 mod custody_release;
 pub mod encoding;
@@ -1263,8 +1264,7 @@ impl TransactState {
     pub fn decode_binary_checkpoint_with_index(
         bytes: &[u8], expected: BranchCut, assemble: impl FnOnce(BranchIndex) -> Result<BranchIndex>,
     ) -> Result<Self> {
-        let (version, index, receipts): (u8, BranchIndex, Vec<StoredReceipt>) = ciborium::from_reader(bytes)
-            .map_err(|error| Anomaly::fault("rtdb/transaction-checkpoint", error.to_string()))?;
+        let (version, index, receipts) = checkpoint_pages::decode_cbor(bytes)?;
         Self::from_checkpoint(version, assemble(index)?, receipts, expected)
     }
 

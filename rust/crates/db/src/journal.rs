@@ -16,6 +16,7 @@ const PAGE_SIZE: usize = 128;
 const APPEND_RECORDS: usize = 4096;
 const APPEND_BYTES: usize = 4 * 1024 * 1024;
 mod record_frame;
+pub(crate) mod replay_order;
 use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
 /// How long a commissioner waits for the winner of a commissioning race.
 const COMMISSIONING_WAIT: Duration = Duration::from_millis(25);
@@ -663,8 +664,7 @@ fn unpack_record(bytes: &[u8]) -> Result<Record> {
 }
 
 pub(crate) fn next(lsn: Lsn) -> Result<Lsn> {
-    lsn.0
-        .checked_add(1)
+    replay_order::following(lsn.0)
         .map(Lsn)
         .ok_or_else(|| Anomaly::fault("rtdb/journal-exhausted", "The journal has no next position"))
 }

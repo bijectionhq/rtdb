@@ -1,4 +1,4 @@
-use super::{Guard, Op, StoredReceipt, Transact, TransactState, Version, validate_key};
+use super::{Guard, Op, StoredReceipt, Transact, TransactState, Version, checkpoint_input, validate_key};
 use rtdb_index::branches::{BranchCut, BranchIndex, CheckpointHistory};
 use rtdb_types::{Anomaly, EntityId, Result, TableRef, Timestamp, rtdb_v1::{Basis, Branch, MAIN_BRANCH}};
 use std::collections::BTreeSet;
@@ -101,7 +101,7 @@ impl TransactState {
         header: &[u8], entries: impl IntoIterator<Item = Result<(CheckpointKey, CheckpointValue)>>,
         cut: BranchCut, assemble: impl FnOnce(BranchIndex) -> Result<BranchIndex>,
     ) -> Result<Self> {
-        let (version, mut index): (u8, BranchIndex) = ciborium::from_reader(header).map_err(invalid)?;
+        let (version, mut index): (u8, BranchIndex) = decode_cbor(header)?;
         let mut receipts = Vec::new();
         for entry in entries {
             match entry? {
@@ -133,6 +133,15 @@ impl TransactState {
         }
         state
     }
+}
+
+pub fn decode_cbor<T: serde::de::DeserializeOwned>(mut input: &[u8]) -> Result<T> {
+    let decoded = ciborium::from_reader(&mut input)
+        .map_err(invalid)?;
+    if !checkpoint_input::consumed(input.len()) {
+        return Err(invalid("Trailing bytes in transaction checkpoint"));
+    }
+    Ok(decoded)
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
