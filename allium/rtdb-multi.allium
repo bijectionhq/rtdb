@@ -424,6 +424,7 @@ contract HostedMulti {
         -- Closing open grants for a funded lossless recovery to another custody cell records that its source incarnation must close permanently.
         -- Superseding that operation preserves the lossless requirement and any certified source cut.
         -- The source keepers recover the exact committed prefix and certify a close that prevents further appends under every writer epoch.
+        -- A permanent close proof verifies the cut and retained floor under the same certified authority chain, including the terminal close at that cut.
         -- The close preserves the retained recovery records until independent predecessor disposal.
         -- The final installer can use the certified close while previously issued serving grants expire.
         -- The destination reaper attempts to queue a drain for the exact operation and signed source serving assignment while the final installation proceeds.

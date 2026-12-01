@@ -15,7 +15,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use journal_contract::{Epoch, Genesis, Lsn, Page, Result, StreamId};
+use journal_contract::{Epoch, Genesis, JournalError, Lsn, Page, Result, StreamId};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use journal_history::{self as history, Anchor, Archive, Cut, History as _, Inclusion, Leaf};
 use uuid::Uuid;
@@ -137,6 +137,11 @@ impl AuthenticatedCut {
     /// The latest certified writer epoch carried by the cut's authority chain.
     pub fn verified_epoch(&self, anchor: &JournalTrustAnchor) -> std::result::Result<Epoch, InvalidProof> {
         self.0.verified(&anchor.0).map(|chain| chain.checkpoint().epoch).map_err(|_| InvalidProof)
+    }
+
+    pub fn verified_closed_floor(&self, anchor: &JournalTrustAnchor) -> std::result::Result<Option<Lsn>, InvalidProof> {
+        let terminal = self.0.verified(&anchor.0).map_err(|_| InvalidProof)?.checkpoint();
+        Ok(terminal.closed_floor.filter(|_| terminal.at == self.end()))
     }
 
     pub fn journal(&self) -> JournalId {
@@ -369,13 +374,24 @@ impl StreamJournal {
     /// Close record admission permanently and return the authenticated final prefix.
     pub async fn close(&self, stream: StreamId) -> Result<AuthenticatedCut> {
         let head = self.writer.close(stream).await?;
-        self.cut(stream, head).await
+        self.closed_cut(stream, head).await.map(|(cut, _)| cut)
     }
 
     /// Reconcile the writer epoch and close only at the selected head and retained floor.
     pub async fn close_at(&self, stream: StreamId, head: Lsn, floor: Lsn) -> Result<AuthenticatedCut> {
         let closed = self.writer.close_at(stream, head, floor).await?;
-        self.cut(stream, closed).await
+        let (cut, closed_floor) = self.closed_cut(stream, closed).await?;
+        if cut.end() != head || closed_floor != floor { return Err(JournalError::Corrupted); }
+        Ok(cut)
+    }
+
+    async fn closed_cut(&self, stream: StreamId, head: Lsn) -> Result<(AuthenticatedCut, Lsn)> {
+        let AuthenticatedCut(cut) = self.cut(stream, head).await?;
+        let (authority, _) = self.writer.verified_authority(stream).await?;
+        let terminal = AuthenticatedCut(Cut { authority, ..cut });
+        let floor = terminal.verified_closed_floor(&self.anchor).map_err(|_| JournalError::Corrupted)?
+            .ok_or(JournalError::Unavailable)?;
+        Ok((terminal, floor))
     }
 
     /// A verified cut of `stream` at exactly `size`, once some certified head
