@@ -19,6 +19,8 @@ pub use owned_changes::{ChangeEdgeOrder, OwnedChangeEdge, archived_changes_at_cu
 pub use owned_changes::{TypedExpiryCandidate, TypedExpiryCandidatePage};
 
 use rtdb_types::StructFields;
+#[cfg(feature = "checkpoint-bench")]
+use rtdb_types::write_path_trace;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -811,6 +813,8 @@ impl Node {
     }
 
     async fn submit(&self, database: &str, operations: Vec<ScheduledOperation>, mut options: SubmitOptions, permit: Option<crate::ReplaySubmissionPermit>, mode: CommitMode, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        #[cfg(feature = "checkpoint-bench")]
+        let admitted_at = write_path_trace::start(database);
         self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
         if self.factory.resources.journal_native_sql() {
             return Err(Anomaly::unsupported("rtdb.multi/sql-write", "Multi writes use rtdb.v1.Transact"));
@@ -889,6 +893,8 @@ impl Node {
             let _append = rtdb_plan::ExecutionSample::new(self.execution_observer(), rtdb_plan::ExecutionTimer::SourceAppend);
             cancellation.run_until_cancelled(database.replication.submit_source_encoded(payload, append_time)).await.ok_or_else(cancelled)??
         };
+        #[cfg(feature = "checkpoint-bench")]
+        write_path_trace::record(database.name(), position.0, "node_admission", admitted_at);
         if let Some(admission) = &admission {
             database.record_submission(submitted_bytes);
             let mut latest = admission.lock();

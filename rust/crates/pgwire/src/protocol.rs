@@ -9,6 +9,8 @@ use rtdb_query::{BoundParameters, QueryCursor};
 use rtdb_tx::SqlArguments;
 use rtdb_sql::{AdmittedControl, BatchExecution, ContextualStatementDiagnostic, ExecutableSyntax, ExtendedStatement, SqlPrepareChild, SqlPrepareSyntax};
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, PgType, Result, Value};
+#[cfg(feature = "checkpoint-bench")]
+use rtdb_types::write_path_trace;
 use tokio::io::AsyncWrite;
 use tokio_util::sync::CancellationToken;
 use crate::{GATEWAY_KEY_CONFIRM_KIND, GATEWAY_KEY_KIND, GATEWAY_NAMED_PARSE_KIND, GATEWAY_REPLAY_PERMIT_KIND, GATEWAY_SESSION_STATE_TAG, GATEWAY_SETTINGS_KIND, GATEWAY_SQL_PREPARE_KIND, GatewayReplayMode, GatewayReplayPermit, ServerConfig, connection::{Startup, apply_startup, display_parameter}, error::{cancelled, protocol}, server::CancellationSlot, wire::{Column, Frame, Input, Writer}};
@@ -277,10 +279,19 @@ impl ProtocolSession {
     async fn commit(&mut self, permit: Option<ReplaySubmissionPermit>) -> Result<()> {
         let _sample = rtdb_plan::ExecutionSample::new(self.node.execution_observer(), rtdb_plan::ExecutionTimer::PgwireTransaction);
         let state = self.session.state_mut();
+        #[cfg(feature = "checkpoint-bench")]
+        let started = write_path_trace::start(state.database());
         let result = match permit {
             Some(permit) => state.commit_tx_with_replay_permit(permit).await,
             None => state.commit_tx(None).await,
         };
+        #[cfg(feature = "checkpoint-bench")]
+        if let (Some(started), Ok(CommitResult::Executed(tx))) = (started, &result) {
+            let database = state.database();
+            let source = tx.tx_key().tx_id.0;
+            write_path_trace::record(database, source, "pgwire_commit", Some(started));
+            write_path_trace::record(database, source, "pgwire_ack_ready", write_path_trace::start(database));
+        }
         self.end_transaction();
         if let CommitResult::Executed(tx) = result? && let Some(error) = tx.error() { return Err(error.clone()); }
         Ok(())

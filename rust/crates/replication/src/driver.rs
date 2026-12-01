@@ -11,6 +11,8 @@ use rtdb_index::{CatalogCut, CatalogTrie, PartitionState, PreparedSearchDelta, S
 use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, log::{AppendCapacity, LogOffset, LogRecord, ReplayHead}, object_store::ReadReservation};
 use rtdb_tx::{ResolveContext, ResolvedTx, SourceTransaction, TransactionResult, TransactionWriter, TxResolver, WriterPublication};
 use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, EventOp, PlacedReservation, PlacedTerminal, ReplicaPosition, Result, SourcePosition, TableRef, Term, TermSequence, Timestamp, TransactionKey, TxId};
+#[cfg(feature = "checkpoint-bench")]
+use rtdb_types::write_path_trace;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
@@ -1404,6 +1406,8 @@ impl ReplicationDriver {
         self.consume_record(raw, None).await
     }
     async fn consume_record(&mut self, raw: LogRecord, decode_reservation: Option<Arc<MemoryReservation>>) -> Result<()> {
+        #[cfg(feature = "checkpoint-bench")]
+        let started = write_path_trace::start(&self.resolve.database);
         let position = ReplicaPosition::from_epoch_offset(self.logs.replica_epoch, raw.metadata.offset.0)?;
         if position <= self.read_position { return Err(invalid("Replica reader did not advance")); }
         if !self.applied_prefix.admit(position.0) { return Err(invalid("Replica record regressed the applied prefix")); }
@@ -1418,6 +1422,17 @@ impl ReplicationDriver {
         };
         let (observed_term, admission, record, lost_prefix) = match decoded {
             DecodedReplica::Known(record) => {
+                #[cfg(feature = "checkpoint-bench")]
+                if started.is_some() && let ReplicaBody::ResolvedTx(message) = &record.envelope.message {
+                    let source = message.src_msg_id.or_else(|| {
+                        let pending = self.own_pending_tx_at(record.envelope.term, record.envelope.term_sequence)?;
+                        let WriteBody::Resolved(transaction, _) = &pending.body else { return None; };
+                        Some(transaction.source_position().0)
+                    });
+                    if let Some(source) = source {
+                        write_path_trace::replica_read(&self.resolve.database, source, position.offset(), started);
+                    }
+                }
                 let term = record.envelope.term;
                 let (admission, record) = self.fence.admit_record(record)?;
                 (term, admission, record, false)
@@ -1762,6 +1777,8 @@ impl ReplicationDriver {
                         let expected = Arc::clone(expected);
                         let applied: Result<_> = async {
                             let head = head.filter(|head| Arc::ptr_eq(head, &expected)).ok_or_else(|| readback_mismatch(message.tx_id))?;
+                            #[cfg(feature = "checkpoint-bench")]
+                            write_path_trace::record(&self.resolve.database, head.source_position().0, "apply_start", write_path_trace::start(&self.resolve.database));
                             if let Some(prepared) = &pending.interactive {
                                 let _apply = rtdb_plan::ExecutionSample::new(self.resolve.execution_observer.clone(), rtdb_plan::ExecutionTimer::ReadBackApply);
                                 let revision = prepared.revision.lock().take().ok_or_else(|| invalid("Interactive publication lost its prepared revision"))?;
@@ -1784,6 +1801,8 @@ impl ReplicationDriver {
                             }
                             let result = Arc::new(head.result().clone());
                             self.record_applied(record.metadata.position)?;
+                            #[cfg(feature = "checkpoint-bench")]
+                            write_path_trace::record(&self.resolve.database, head.source_position().0, "applied", write_path_trace::start(&self.resolve.database));
                             self.progress.applied(Some(head.source_position()), Some(AppliedTransaction::new(Arc::clone(&result), head.placed_attempt())), head.external_token().map(<[u8]>::to_vec))?;
                             Ok(result)
                         }.await;
@@ -2271,6 +2290,8 @@ impl ReplicationDriver {
         Ok(())
     }
     async fn resolve_next_source(&mut self) -> Result<()> {
+        #[cfg(feature = "checkpoint-bench")]
+        let started = write_path_trace::start(&self.resolve.database);
         let deferred_checkpoint = self.has_deferred_checkpoint();
         let checkpoint_pending = self.pending_block.is_some();
         let serving_pending = self.serving.as_ref().is_some_and(NativeServing::main_write_pending);
@@ -2310,6 +2331,8 @@ impl ReplicationDriver {
         };
         let metadata = record.metadata;
         let position = self.logs.source_position(metadata)?;
+        #[cfg(feature = "checkpoint-bench")]
+        write_path_trace::record(&self.resolve.database, position.0, "source_read", started);
         if let Some(attachment) = record.local_attachment.as_ref() {
             if record.payload.as_ref() != crate::logs::LOCAL_INTERACTIVE_MARKER
                 || !permits_interactive
@@ -2638,6 +2661,8 @@ impl ReplicationDriver {
         let publication = interactive.clone();
         leader.resolution = Some(Resolution { completion: Completion(None), direct_admission, interactive, future: Box::pin(async move {
             let SourceInput { position, log_time, work, placement, _decode_charge } = source;
+            #[cfg(feature = "checkpoint-bench")]
+            write_path_trace::record(&context.database, position.0, "resolve_start", write_path_trace::start(&context.database));
             let _resolution = rtdb_plan::ExecutionSample::new(context.execution_observer.clone(), rtdb_plan::ExecutionTimer::ResolveSource);
             let result = match work {
                 SourceWork::Resolve(request, _) if publication.is_some() => {
@@ -2711,6 +2736,8 @@ impl ReplicationDriver {
                     resolver.resolve_skipped(durable, position, log_time, attempt, &context).await
                 }.await,
             };
+            #[cfg(feature = "checkpoint-bench")]
+            write_path_trace::record(&context.database, position.0, "resolve_end", write_path_trace::start(&context.database));
             (resolver, result)
         }) });
         Ok(())
@@ -2722,6 +2749,8 @@ impl ReplicationDriver {
 
     async fn enqueue_resolved_with_preparation(&mut self, resolved: Arc<ResolvedTx>, completion: Option<oneshot::Sender<Result<Applied>>>,
         direct_admission: Option<PlacedReservation>, interactive: Option<PreparedInteractivePublication>) -> Result<()> {
+        #[cfg(feature = "checkpoint-bench")]
+        write_path_trace::record(&self.resolve.database, resolved.source_position().0, "replica_enter", write_path_trace::start(&self.resolve.database));
         let mut completion = Completion(completion);
         let result = async {
             let strict = resolved.staging_clock_upper().is_some();

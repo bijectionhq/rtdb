@@ -5,6 +5,8 @@ pub use future::{boxed, boxed_with};
 pub mod readset;
 pub mod rtdb_v1;
 pub mod point_trace;
+#[cfg(feature = "checkpoint-bench")]
+pub mod write_path_trace;
 pub mod residence_trace;
 mod error;
 mod calendar;

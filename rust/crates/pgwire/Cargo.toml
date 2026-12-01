@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+checkpoint-bench = ["rtdb-types/checkpoint-bench"]
+
 [dependencies]
 async-trait.workspace = true
 rtdb-types.workspace = true

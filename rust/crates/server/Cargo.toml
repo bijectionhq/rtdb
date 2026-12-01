@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [features]
 default = []
-checkpoint-bench = ["rtdb-node/checkpoint-bench"]
+checkpoint-bench = ["rtdb-node/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
 multi = ["rtdb-node/multi", "rtdb-flight-sql/multi", "dep:lru", "dep:rtdb-db", "dep:rtdb-stream-journal", "dep:rtdb-lineage", "dep:sha2", "dep:tonic", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka = ["rtdb-node/kafka", "dep:rtdb-kafka", "rtdb-metrics/kafka"]
