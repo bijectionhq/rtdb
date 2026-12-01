@@ -22,6 +22,20 @@ fn heap_profiler() -> Option<dhat::Profiler> {
 }
 
 fn main() -> ExitCode {
+    let command = std::thread::Builder::new()
+        .name("rtdb-command".into())
+        .stack_size(rtdb_node::WORKER_STACK_BYTES)
+        .spawn(run_command);
+    match command {
+        Ok(command) => command.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        Err(error) => {
+            eprintln!("Could not start RTDB command: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_command() -> ExitCode {
     #[cfg(feature = "dhat-heap")]
     let _heap_profiler = heap_profiler();
     let point_trace = match rtdb_types::point_trace::Output::from_environment() {
