@@ -6,7 +6,7 @@ use rtdb_directory::{
     DeploymentRecord, Directory, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, MemoryDirectory, claim, effective_holder,
 };
 use rtdb_format::journal::{ObjectId, ObjectKind};
-use rtdb_store::ObjectStore;
+use rtdb_store::{LocalStore, ObjectStore};
 use tokio::sync::oneshot;
 
 const TEST: &str = "multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes";
@@ -160,6 +160,9 @@ async fn checkpoint_handoff(recorder: &mut Recorder) {
     let observer = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[2]).unwrap();
     let stream = journal.create(testing::genesis(&keepers, 1)).await.unwrap();
     let cluster = Cluster::new();
+    let files = tempfile::tempdir().unwrap();
+    let objects = files.path().join("objects");
+    let store = Arc::new(LocalStore::open(&objects).unwrap());
     let directory = MemoryDirectory::new();
     let source_member = register_holder(directory.as_ref(), 1, 120).await;
     let destination_member = register_holder(directory.as_ref(), 2, 1_000).await;
@@ -172,7 +175,7 @@ async fn checkpoint_handoff(recorder: &mut Recorder) {
     let mut source = cluster.node_on(DATABASE, stream, 1, journal.clone()).with_history_journal(journal.clone());
     let replies = Arc::new(FaultJournal::new(journal));
     source.stream.set_test_journal(replies.clone());
-    let upload = Arc::new(PausedCheckpointUpload { after_put: true, ..PausedCheckpointUpload::new(cluster.store.clone()) });
+    let upload = Arc::new(PausedCheckpointUpload { after_put: true, ..PausedCheckpointUpload::new(store.clone()) });
     source.store = upload.clone();
     source.create().await.unwrap();
     let assignment = assigned(&placed, &members, recorder.tick);
@@ -193,7 +196,7 @@ async fn checkpoint_handoff(recorder: &mut Recorder) {
         prepared = &mut checkpoint => panic!("checkpoint bypassed its object reply gate: {}", prepared.is_ok()),
         _ = upload.started.notified() => {}
     }
-    let manifest_count = cluster.store.list(None).await.unwrap().into_iter().filter(|object| {
+    let manifest_count = store.list(None).await.unwrap().into_iter().filter(|object| {
         object.key.to_string().parse::<ObjectId>().is_ok_and(|id| id.kind == ObjectKind::Manifest)
     }).count();
     assert_eq!(manifest_count, 1);
@@ -243,6 +246,7 @@ async fn checkpoint_handoff(recorder: &mut Recorder) {
     let held_claim = recorder.record("placement_applied_reply_held", "directory", Some(("claim", None)), None, at);
     let assignment = assigned(&moved, &members, recorder.tick);
     let mut successor = cluster.signed_node(&keepers, stream, 2);
+    successor.store = Arc::new(LocalStore::open(&objects).unwrap());
     let Role::Writer(epoch) = successor.tick(&assignment).await.unwrap() else { panic!("successor is unavailable") };
     assert!(epoch > old_epoch);
     let taken = observer.retained_prefix(stream).await.unwrap();
@@ -310,6 +314,7 @@ async fn checkpoint_handoff(recorder: &mut Recorder) {
         .eq(trimmed.floor.0..=trimmed.head.0));
     recorder.record("successor_trim_preserves_suffix", "successor", None, Some(epoch), trimmed.floor);
     let mut reopened = cluster.signed_node(&keepers, stream, 3);
+    reopened.store = Arc::new(LocalStore::open(&objects).unwrap());
     check_receipt(boot_receipt, &reopened.tx_status(&boot.key).await.unwrap(), true);
     check_receipt(expected, &reopened.tx_status(&suffix.key).await.unwrap(), true);
     check_receipt(probe_receipt, &reopened.tx_status(&probe.key).await.unwrap(), true);

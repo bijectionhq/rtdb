@@ -89,7 +89,9 @@ jobs:
                 RTDB_DST_SEED="$first" RTDB_DST_SEEDS="$cases" cargo_test -p rtdb-db --lib \
                   "multi::tests::dst::$test" -- --exact --nocapture
               done
-              for seed in "$((first + 3))" "$((first + 19))"; do
+              for offset in 3 4 5 19 20 21; do
+                seed=$((first + offset))
+                printf 'checkpoint_handoff_seed=%s\n' "$seed"
                 RTDB_DST_SEED="$seed" RTDB_DST_REDUCE=1 cargo_test -p rtdb-db --lib \
                   multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact --nocapture
               done

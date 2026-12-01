@@ -1441,9 +1441,10 @@ Seed 8 checks reduced-core prepared replay and a local reopen with all source ke
 Seed 13 removes one required filesystem object after the reduced core verifies the full cut, then requires typed refusal at the same cut with the same eligible keepers.
 Reduced-core schedules also attempt the old writer's append after the new epoch seals and verify that the authenticated head stays unchanged.
 
-`multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes` holds a manifest upload reply after the objects have stored it and a Store write reply after a quorum of the three signed keepers has chosen the write.
+`multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes` holds a manifest upload reply after the filesystem object store has persisted it and a Store write reply after a quorum of the three signed keepers has chosen the write.
 It advances past the old lease, applies a replacement claim in the native directory and holds the claim reply while a separate observer reads back the new assignment.
 The successor seals with one keeper offline, then the fixture resolves the directory, journal and object replies in the seed's order.
+The successor and the cold reader open the filesystem store independently.
 The successor refuses the stale checkpoint, publishes its own checkpoint, preserves the contiguous suffix and serves a cold read checked against the ordered-map model.
 The test starts two fresh test processes and compares their JSON Lines observations byte for byte.
 Use `RTDB_DST_SEED` to generate a schedule, or `RTDB_DST_SCHEDULE` and `RTDB_DST_EXPECT_TRACE` to replay archived observations against an exact schedule.
@@ -1463,6 +1464,7 @@ Use `RTDB_DST_SEED` to choose a keeper slot and `RTDB_DST_ARTIFACTS` to save the
 Set `RTDB_DST_EXPECT_TRACE` to compare with a saved observation file.
 
 The Native RTDB deterministic simulation workflow runs the database, hosted cell and checkpoint-envelope campaigns on Rust changes and on a nightly schedule.
+The database job exercises all six directory, journal and object reply orders.
 Nightly runs advance the seed ranges, run 128 cases for each database corpus and mutate 4,096 generated checkpoint envelopes.
 Configure `RTDB_NATIVE_DEPS_TOKEN` as a repository Actions secret with Contents read access to `bijectionhq/bijection` so the runners can check out its pinned Rust dependency.
 Runs without the credential report the missing access and skip the native commands.

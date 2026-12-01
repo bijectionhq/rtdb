@@ -4070,7 +4070,7 @@ async fn the_pipeline_commits_while_a_deferred_checkpoint_uploads_and_replays_th
     let journal = FileJournal::open(&path, Limits::default()).unwrap();
     let cluster = Cluster::new();
     let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
-    let upload = Arc::new(PausedCheckpointUpload::new(Arc::clone(&cluster.store)));
+    let upload = Arc::new(PausedCheckpointUpload::new(cluster.store.clone()));
     writer.store = upload.clone();
     let database = Arc::new(Mutex::new(writer));
     let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
@@ -4111,7 +4111,7 @@ async fn stopping_the_pipeline_cancels_a_deferred_checkpoint_upload() {
     let cluster = Cluster::new();
     let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await;
     writer.transact(&put(1, 1, "before")).await.unwrap();
-    let upload = Arc::new(PausedCheckpointUpload::new(Arc::clone(&cluster.store)));
+    let upload = Arc::new(PausedCheckpointUpload::new(cluster.store.clone()));
     writer.store = upload.clone();
     let writes = Arc::new(WritePipeline::start(Arc::new(Mutex::new(writer))));
     let checkpoint = {
@@ -4128,13 +4128,13 @@ async fn stopping_the_pipeline_cancels_a_deferred_checkpoint_upload() {
 
 struct PausedCheckpointUpload {
     after_put: bool,
-    store: Arc<MemoryStore>,
+    store: Arc<dyn ObjectStore>,
     started: Notify,
     resume: Notify,
 }
 
 impl PausedCheckpointUpload {
-    fn new(store: Arc<MemoryStore>) -> Self {
+    fn new(store: Arc<dyn ObjectStore>) -> Self {
         Self { after_put: false, store, started: Notify::new(), resume: Notify::new() }
     }
 }
@@ -4743,7 +4743,7 @@ async fn checkpoint_byte_budget_deferred_trim_keeps_post_capture_charges_and_res
     assert_eq!(writer.retained_floor(), Some(Lsn(1)));
     assert!(writer.release_journal_hold([1; 16]).await.unwrap());
 
-    let upload = Arc::new(PausedCheckpointUpload::new(Arc::clone(&cluster.store)));
+    let upload = Arc::new(PausedCheckpointUpload::new(cluster.store.clone()));
     writer.store = upload.clone();
     let database = Arc::new(Mutex::new(writer));
     let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
