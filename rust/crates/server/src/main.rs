@@ -205,6 +205,8 @@ async fn run() -> Result<()> {
         }
         Command::Dev(options) => {
             let limit = options.allocation_limit_bytes;
+            #[cfg(feature = "multi")]
+            let clock_offset = options.clock_offset()?;
             let (config, memory, _configuration) = options.load_reserved()?.into_execution(limit)?;
             if options.multi {
                 #[cfg(feature = "multi")]
@@ -223,8 +225,8 @@ async fn run() -> Result<()> {
                     }).transpose()?;
                     let expected = qualification.as_ref().map(|(incarnation, _)| *incarnation);
                     let journal = options.journal()?;
-                    let multi = rtdb_server::multi::MultiRuntime::development_with_journal(
-                        &options.data, &mut config, memory.clone(), expected, journal,
+                    let multi = rtdb_server::multi::MultiRuntime::development_with_journal_clock(
+                        &options.data, &mut config, memory.clone(), expected, journal, clock_offset,
                     ).await?;
                     return serve_multi(config, limit, memory, multi, qualification).await;
                 }

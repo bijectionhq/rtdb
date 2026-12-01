@@ -24,7 +24,7 @@ pub const NATIVE_DEPENDENT_CUSTODY_HELP: &str = "Usage: rtdb native-dependent-cu
 
 pub const ADMIN_HELP: &str = "Usage: rtdb admin create NAME [--incarnation UUID]\n       rtdb admin delete NAME\n       rtdb admin export NAME BASIS_HEX PIN_UUID\n       rtdb admin fork NAME SOURCE BASIS_HEX PIN_UUID\n       rtdb admin restore NAME SOURCE CHECKPOINT_HEX\n\nUse --endpoint URL and --authorization-file PATH, or set RTDB_ADMIN_ENDPOINT and RTDB_ADMIN_AUTHORIZATION_FILE. Export and fork also accept --retain-until-micros TIME.\n";
 
-pub const HELP: &str = "RTDB\n\nUsage: rtdb --build-info\n       rtdb dev [--data PATH] [--port PORT] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE [--data PATH] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE --data PATH --multi-tls-dir DIR --incarnation UUID [--multi-authn FILE] [--multi-receiver-clock FILE] [--custody-provider-config FILE] [--flight-sql-port PORT]\n       rtdb initialize-standalone --state STAGE --name NAME --id UUID [--memory-limit BYTES]\n       rtdb standalone --state PATH --name NAME --id UUID --certificate PEM --private-key PEM\n                       --password-file FILE --ready-file FILE --parent-stdin [--custody-provider-config FILE] [--memory-limit BYTES]\n       rtdb admin --help\n       rtdb multi-activation --help\n       rtdb multi-backup --help\n       rtdb multi-journal init --journal FILE\n       rtdb multi-journal init-activation --journal FILE\n       rtdb native-dependent-custody --help\n       rtdb node --multi (-f FILE | --config-env NAME) [--native-follower FILE] [--memory-limit BYTES]\n       rtdb [node|ingest|playground|compactor] [-f FILE] [--memory-limit BYTES]\n       rtdb [export-snapshot|reset-compactor] DATABASE [-f FILE] [--dry-run] [--memory-limit BYTES]\n       rtdb reset-compactor DATABASE --retained-base PATH [-f FILE] [--dry-run]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT BASE@SHA256 THROUGH@SHA256 [--base-storage PATH] [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT THROUGH@SHA256 --retained-base --base-storage PATH [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb retain-repair-base STORAGE REPLICA_LOG EXPORTED_STORAGE BASE@SHA256 [--reclaim-receipts] [--memory-limit BYTES]\n       rtdb hash-password [--argon2id|--bcrypt] [PASSWORD]\n\nNode defaults to xtdb.yaml, xtdb.yml or xtdb.edn in the working directory.\nIngest configuration uses YAML.\nDev stores data in .rtdb by default and binds to loopback.\nPlayground accepts --port PORT and --flight-sql-port PORT.\nStartup accepts -Djava.util.Arrays.useLegacyMergeSort=true before or after the command.\nPasswords may be read from standard input.\nFile inspection: read-arrow-file, read-arrow-stream-file, read-hash-trie-file,\n                 read-table-block-file, read-block-file PATH [--memory-limit BYTES].\nInspection output is typed JSON.\nMemory defaults to RTDB_MEMORY_LIMIT_BYTES, else half the available physical or cgroup memory. If both are unknown, it defaults to 1073741824 bytes.\n";
+pub const HELP: &str = "RTDB\n\nUsage: rtdb --build-info\n       rtdb dev [--data PATH] [--port PORT] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE [--data PATH] [--flight-sql-port PORT] [--memory-limit BYTES]\n       rtdb dev --multi --multi-journal FILE --data PATH --multi-tls-dir DIR --incarnation UUID [--multi-authn FILE] [--multi-receiver-clock FILE] [--clock-offset-file FILE] [--custody-provider-config FILE] [--flight-sql-port PORT]\n       rtdb initialize-standalone --state STAGE --name NAME --id UUID [--memory-limit BYTES]\n       rtdb standalone --state PATH --name NAME --id UUID --certificate PEM --private-key PEM\n                       --password-file FILE --ready-file FILE --parent-stdin [--custody-provider-config FILE] [--memory-limit BYTES]\n       rtdb admin --help\n       rtdb multi-activation --help\n       rtdb multi-backup --help\n       rtdb multi-journal init --journal FILE\n       rtdb multi-journal init-activation --journal FILE\n       rtdb native-dependent-custody --help\n       rtdb node --multi (-f FILE | --config-env NAME) [--native-follower FILE] [--memory-limit BYTES]\n       rtdb [node|ingest|playground|compactor] [-f FILE] [--memory-limit BYTES]\n       rtdb [export-snapshot|reset-compactor] DATABASE [-f FILE] [--dry-run] [--memory-limit BYTES]\n       rtdb reset-compactor DATABASE --retained-base PATH [-f FILE] [--dry-run]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT BASE@SHA256 THROUGH@SHA256 [--base-storage PATH] [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb repair-checkpoint STORAGE REPLICA_LOG OUTPUT_PARENT THROUGH@SHA256 --retained-base --base-storage PATH [--checkpoint-key-vault PATH] [--memory-limit BYTES]\n       rtdb retain-repair-base STORAGE REPLICA_LOG EXPORTED_STORAGE BASE@SHA256 [--reclaim-receipts] [--memory-limit BYTES]\n       rtdb hash-password [--argon2id|--bcrypt] [PASSWORD]\n\nNode defaults to xtdb.yaml, xtdb.yml or xtdb.edn in the working directory.\nIngest configuration uses YAML.\nDev stores data in .rtdb by default and binds to loopback.\nPlayground accepts --port PORT and --flight-sql-port PORT.\nStartup accepts -Djava.util.Arrays.useLegacyMergeSort=true before or after the command.\nPasswords may be read from standard input.\nFile inspection: read-arrow-file, read-arrow-stream-file, read-hash-trie-file,\n                 read-table-block-file, read-block-file PATH [--memory-limit BYTES].\nInspection output is typed JSON.\nMemory defaults to RTDB_MEMORY_LIMIT_BYTES, else half the available physical or cgroup memory. If both are unknown, it defaults to 1073741824 bytes.\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeMode { Node, Ingest, Playground, Compactor }
@@ -49,6 +49,7 @@ pub struct MultiDevTls {
     authn: Option<PathBuf>,
     receiver_clock: Option<PathBuf>,
     custody_provider_config: Option<PathBuf>,
+    clock_offset_file: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug)]
@@ -288,6 +289,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
         let mut authn = None;
         let mut receiver_clock = None;
         let mut custody_provider_config = None;
+        let mut clock_offset_file = None;
         let mut incarnation = None;
         while let Some(argument) = arguments.next() {
             match argument.as_str() {
@@ -319,6 +321,11 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
                         .ok_or_else(|| invalid("--multi-receiver-clock requires a YAML file"))?;
                     receiver_clock = Some(PathBuf::from(file));
                 }
+                "--clock-offset-file" if clock_offset_file.is_none() => {
+                    let file = arguments.next().filter(|file| !file.is_empty() && !file.starts_with('-'))
+                        .ok_or_else(|| invalid("--clock-offset-file requires a path"))?;
+                    clock_offset_file = Some(PathBuf::from(file));
+                }
                 "--custody-provider-config" if custody_provider_config.is_none() => {
                     let path = arguments.next().filter(|path| !path.is_empty() && !path.starts_with('-'))
                         .ok_or_else(|| invalid("--custody-provider-config requires a YAML file"))?;
@@ -346,6 +353,12 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
             (false, Some(_)) => return Err(invalid("--multi-journal requires --multi")),
             _ => (),
         }
+        if clock_offset_file.is_some() && (environment("RTDB_DST_TRACE").as_deref() != Some("1")
+            || tls_directory.is_none() || incarnation.is_none() || !options.multi || !data_requested
+            || options.flight_sql_port < 0)
+        {
+            return Err(invalid("--clock-offset-file requires RTDB_DST_TRACE=1 and the complete Multi TLS development profile"));
+        }
         options.multi_tls = match (tls_directory, incarnation, authn, receiver_clock, custody_provider_config) {
             (None, None, None, None, None) => None,
             (_, _, Some(_), _, Some(_)) => {
@@ -354,7 +367,7 @@ pub fn parse(arguments: impl IntoIterator<Item = String>, environment: &impl Fn(
             (Some(directory), Some(incarnation), authn, receiver_clock, custody_provider_config)
                 if options.multi && data_requested && options.flight_sql_port >= 0 =>
             {
-                Some(MultiDevTls { directory, incarnation, authn, receiver_clock, custody_provider_config })
+                Some(MultiDevTls { directory, incarnation, authn, receiver_clock, custody_provider_config, clock_offset_file })
             }
             (_, _, Some(_), _, _) | (_, _, _, Some(_), _) | (_, _, _, _, Some(_)) => {
                 return Err(invalid("Authentication, receiver clock and custody options require the complete Multi TLS development profile"));
@@ -479,6 +492,14 @@ impl DevOptions {
         crate::config::JournalFile::read(file)
     }
 
+    #[cfg(feature = "multi")]
+    pub fn clock_offset(&self) -> Result<Option<MultiDevClock>> {
+        let Some(path) = self.multi_tls.as_ref().and_then(|tls| tls.clock_offset_file.clone()) else { return Ok(None) };
+        let clock = MultiDevClock(path);
+        clock.read()?;
+        Ok(Some(clock))
+    }
+
     pub fn load_reserved(&self) -> Result<ParsedConfiguration> {
         let memory = MemoryBudget::new(self.allocation_limit_bytes);
         let authn = self.multi_tls.as_ref().and_then(|tls| tls.authn.as_deref());
@@ -508,6 +529,49 @@ impl DevOptions {
         };
         config.flight_sql = Some(FlightSettings { port: self.flight_sql_port, custody_providers, ..Default::default() });
         Ok(parsed.with_object_sort(self.object_sort))
+    }
+}
+
+#[cfg(feature = "multi")]
+#[derive(Clone, Debug)]
+pub struct MultiDevClock(PathBuf);
+
+#[cfg(feature = "multi")]
+impl MultiDevClock {
+    fn read(&self) -> Result<rtdb_types::Timestamp> {
+        use rtdb_node::{Clock, SystemClock};
+
+        let invalid_offset = || invalid("The development clock offset must be a signed decimal number of microseconds in a regular file");
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NONBLOCK);
+        }
+        let file = options.open(&self.0).map_err(|error| invalid(format!("Read development clock offset: {error}")))?;
+        if !file.metadata().map_err(|error| invalid(format!("Read development clock offset metadata: {error}")))?.is_file() {
+            return Err(invalid_offset());
+        }
+        let mut bytes = Vec::new();
+        file.take(65).read_to_end(&mut bytes).map_err(|error| invalid(format!("Read development clock offset: {error}")))?;
+        if bytes.len() > 64 { return Err(invalid_offset()); }
+        let offset = std::str::from_utf8(&bytes).ok().and_then(|text| text.trim().parse::<i64>().ok()).ok_or_else(invalid_offset)?;
+        SystemClock.now().0.checked_add(offset).map(rtdb_types::Timestamp).ok_or_else(invalid_offset)
+    }
+
+}
+
+#[cfg(feature = "multi")]
+impl rtdb_node::Clock for MultiDevClock {
+    fn now(&self) -> rtdb_types::Timestamp {
+        match self.read() {
+            Ok(now) => now,
+            Err(error) => {
+                eprintln!("RTDB development clock stopped: {error}");
+                std::process::exit(2);
+            }
+        }
     }
 }
 

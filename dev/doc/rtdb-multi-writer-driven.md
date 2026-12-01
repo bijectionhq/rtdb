@@ -1347,6 +1347,11 @@ The client owns delivery observations and the independent Logkeeper observer own
 A loopback `rtdb dev --multi` process with private mTLS and `RTDB_DST_TRACE=1` accepts `RTDB_DST_CHECKPOINT_AT_STORE_APPEND` with the lowercase SHA-256 of one synthetic Store append key.
 Start its fresh `logkeeper dev` cluster with `--timed` so the enrolled keepers can attest the serving writer's clock.
 `XTDB_LOGGING_LEVEL=DEBUG` reports rejected keeper-clock samples during the writer-readiness retry window.
+For cases that advance ordered time, pass the same `--clock-offset-file PATH` to `logkeeper dev --timed` and to private TLS `rtdb dev --multi` with `RTDB_DST_TRACE=1`.
+Initialize the regular file with `0` and atomically replace it with a signed decimal offset in microseconds when the fixture advances time.
+The shared clock feeds keeper agreement, ordered Store operations and the timestamp in Flight Store read replies.
+The RTDB development process exits if the configured file becomes unreadable or invalid.
+For jumps that expire the serving lease, stop the incumbent before advancing and wait for ordered successor readiness.
 The original successful append waits for the ordinary writer pipeline to install its checkpoint before the Store response is encoded.
 `checkpoint_certified` identifies the retained checkpoint announcement, its ciphertext digest, the position it covers and the installed floor.
 `recovery_checkpoint` identifies the same announcement and the actual bytes applied over `(covered_position, tail_through]` before the successor's own lease append.

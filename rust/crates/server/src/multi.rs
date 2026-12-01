@@ -73,12 +73,13 @@ type ServingDatabases = Arc<RwLock<BTreeMap<String, Arc<MultiServing>>>>;
 /// The journal a Multi development or maintenance process writes to.
 pub struct DevelopmentStreamJournal {
     binding: JournalFile,
+    clock: Option<crate::cli::MultiDevClock>,
 }
 
 impl DevelopmentStreamJournal {
     /// The writer-driven journal `logkeeper dev` started, from its binding.
     pub fn bound(binding: JournalFile) -> Self {
-        Self { binding }
+        Self { binding, clock: None }
     }
 
     async fn open(&self, path: &Path) -> Result<(JournalBackend, Arc<File>)> {
@@ -128,6 +129,10 @@ pub struct MultiRuntime {
 }
 
 impl MultiRuntime {
+    pub(crate) fn development_clock(&self) -> Option<Arc<dyn Clock>> {
+        self.backends.development_clock.clone()
+    }
+
     pub(crate) fn timed_original_writes_configured(&self) -> bool {
         matches!(&self.backends.streams, Streams::Bound { history, .. }
             if history.maximum_timed_original_bytes().is_some())
@@ -157,8 +162,19 @@ impl MultiRuntime {
         expected: Option<Uuid>,
         journal: JournalFile,
     ) -> Result<Self> {
+        Self::development_with_journal_clock(path, config, memory, expected, journal, None).await
+    }
+
+    pub async fn development_with_journal_clock(
+        path: &Path,
+        config: &mut NodeConfiguration,
+        memory: Arc<MemoryBudget>,
+        expected: Option<Uuid>,
+        journal: JournalFile,
+        clock: Option<crate::cli::MultiDevClock>,
+    ) -> Result<Self> {
         let activation = ActivationAuthority::for_development(&journal).await?;
-        let journal = DevelopmentStreamJournal::bound(journal);
+        let journal = DevelopmentStreamJournal { binding: journal, clock };
         Self::development_with_access(path, config, memory, expected, Some(journal), activation, None).await
     }
 
@@ -217,6 +233,8 @@ impl MultiRuntime {
             return Err(invalid("Multi development data belongs to another incarnation"));
         }
         let journal_path = path.join("journal");
+        let development_clock = stream_journal.as_ref().and_then(|stream| stream.clock.clone())
+            .map(|clock| Arc::new(clock) as Arc<dyn Clock>);
         let (journal, writer_lock, streams): (Arc<dyn Journal>, _, _) =
             match stream_journal {
                 Some(stream) => {
@@ -254,6 +272,7 @@ impl MultiRuntime {
             node: Ipv4Addr::LOCALHOST.into(),
             peers: None,
             activation,
+            development_clock,
             #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
             ranked_provider: None,
             offline_scope,
@@ -368,6 +387,7 @@ impl MultiRuntime {
             node,
             peers,
             activation,
+            development_clock: None,
             #[cfg(feature = "backup-object-holds")]
             ranked_provider: Some(s3),
             offline_scope: None,
@@ -1402,6 +1422,7 @@ struct Backends {
     node: IpAddr,
     peers: Option<String>,
     activation: Option<Arc<ActivationAuthority>>,
+    development_clock: Option<Arc<dyn Clock>>,
     #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
     ranked_provider: Option<rtdb_s3::S3Config>,
     offline_scope: Option<ActivationScope>,
@@ -1517,6 +1538,10 @@ async fn open_database_for_name(
     } else {
         backends.streams.bind(id).await?
     };
+    let clock: Arc<dyn Fn() -> Timestamp + Send + Sync> = match backends.development_clock.clone() {
+        Some(clock) => Arc::new(move || clock.now()),
+        None => Arc::new(|| SystemClock.now()),
+    };
     let mut database = MultiDatabase::new(
         MultiOptions {
             database: id,
@@ -1528,7 +1553,7 @@ async fn open_database_for_name(
         Arc::clone(&backends.journal),
         Arc::clone(&backends.store),
         Arc::clone(kms),
-        Arc::new(|| SystemClock.now()),
+        clock,
     )?;
     if !matches!(mode, DatabaseOpen::Prepared) {
         database = database.with_row_custody()?;
@@ -2146,6 +2171,7 @@ mod tests {
             node: Ipv4Addr::LOCALHOST.into(),
             peers: None,
             activation: None,
+            development_clock: None,
             #[cfg(all(feature = "s3", feature = "backup-object-holds"))]
             ranked_provider: None,
             offline_scope: None,
