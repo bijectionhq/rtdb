@@ -21,7 +21,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi initialize-directory --state PATH\n\
        rtdb-multi directory --state PATH --listen ADDR\n\
 \
-       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--writer-assignment FILE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--placement-capacity-plan FILE | --placement-capacity FILE] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] --cell-secret FILE\n\
+       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--writer-assignment FILE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--placement-capacity-plan FILE | --placement-capacity FILE] [--warm-replica-bytes BYTES] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] --cell-secret FILE\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR --cell-secret FILE\n\
        rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--load-listen LOOPBACK:PORT] --cell-secret FILE [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
@@ -93,7 +93,7 @@ impl Arguments {
             "node" => &[
                 "directory", "storage-root", "cache", "config", "control", "advertise-host",
                 "zone", "writer-assignment", "engine-version", "park-after", "resident-idle-after",
-                "min-residency", "max-active", "placement-capacity-plan", "placement-capacity", "activations-per-second", "isolation",
+                "min-residency", "max-active", "placement-capacity-plan", "placement-capacity", "warm-replica-bytes", "activations-per-second", "isolation",
                 "no-local-compaction", "memory-limit", "cell-secret",
             ],
             "maintain-application" => &["deployment", "node-control", "cell-secret"],
@@ -267,6 +267,10 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             agent.placement_capacity_plan = capacity_plan;
             if arguments.present("placement-capacity") {
                 agent.placement_capacity = Some(read_private_json(arguments.required("placement-capacity")?, 16 * 1024)?);
+            }
+            if arguments.present("warm-replica-bytes") {
+                agent.warm_replica_bytes = Some(arguments.required("warm-replica-bytes")?.parse()
+                    .map_err(|_| usage("--warm-replica-bytes must be a positive number of bytes".into()))?);
             }
             agent.activations_per_second = arguments.number("activations-per-second", agent.activations_per_second)?;
             agent.max_active = arguments.optional("max-active").map(|count| count.parse()).transpose().map_err(|_| usage("--max-active must be a number".into()))?;

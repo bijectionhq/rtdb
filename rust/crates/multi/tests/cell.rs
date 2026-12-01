@@ -300,6 +300,16 @@ async fn request_receipt(
     Ok(receipt)
 }
 
+fn is_transaction_pending(status: &tonic::Status) -> bool {
+    status.code() == tonic::Code::ResourceExhausted
+        && status
+            .metadata()
+            .get_bin("rtdb-error-bin")
+            .and_then(|detail| detail.to_bytes().ok())
+            .and_then(|bytes| v1::Error::decode(bytes).ok())
+            .is_some_and(|error| error.code == "rtdb/transaction-pending")
+}
+
 async fn flight_receipt(
     address: std::net::SocketAddr, installation: Uuid, action: &str, body: impl prost::Message,
 ) -> v1::Receipt {
@@ -1271,7 +1281,7 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
         let mut command = environment.process("node", &node_config);
         command.arg("--cache").arg(root.path().join(format!("cache-{index}")))
             .args(["--control", &addresses[index], "--zone", zones[index]]);
-        if dynamic { command.arg("--placement-capacity").arg(&budgets); }
+        if dynamic { command.arg("--placement-capacity").arg(&budgets).args(["--warm-replica-bytes", "134217728"]); }
         else { command.arg("--placement-capacity-plan").arg(&plan); }
         command.spawn().unwrap()
     };
@@ -1317,11 +1327,95 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
             }
         }).await.expect("the controller did not assign initial protected routes");
     }
+    if dynamic {
+        let sockets: Vec<_> = (0..2).map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+        let endpoints: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap()).collect();
+        drop(sockets);
+        let mut gateways: Vec<_> = endpoints.iter().map(|endpoint| environment.process("gateway", &gateway_config)
+            .args(["--listen", "127.0.0.1:0", "--flight-listen", &endpoint.to_string()]).spawn().unwrap()).collect();
+        let connect = |endpoint| {
+            let certificate = certificate.clone();
+            async move {
+                let certificate = tonic::transport::Certificate::from_pem(X509::from_der(&certificate).unwrap().to_pem().unwrap());
+                let tls = tonic::transport::ClientTlsConfig::new().domain_name("localhost").ca_certificate(certificate);
+                let endpoint = tonic::transport::Endpoint::from_shared(format!("https://{endpoint}")).unwrap().tls_config(tls).unwrap();
+                tokio::time::timeout(Duration::from_secs(10), async {
+                    loop {
+                        if let Ok(channel) = endpoint.connect().await { break FlightServiceClient::new(channel); }
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                    }
+                }).await.unwrap()
+            }
+        };
+        let mut second = connect(endpoints[1]).await;
+        drop(connect(endpoints[0]).await);
+        let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy_address = proxy.local_addr().unwrap();
+        let primary = endpoints[0];
+        let cut_return_path = CancellationToken::new();
+        let cut = cut_return_path.clone();
+        let (paused, observer) = tokio::sync::oneshot::channel();
+        let relay = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+            let (mut client, _) = proxy.accept().await.unwrap();
+            let mut gateway = TcpStream::connect(primary).await.unwrap();
+            let (mut from_client, mut to_client) = client.split();
+            let (mut from_gateway, mut to_gateway) = gateway.split();
+            tokio::select! {
+                _ = tokio::io::copy(&mut from_client, &mut to_gateway) => {},
+                _ = async {
+                    tokio::select! {
+                        biased;
+                        _ = cut.cancelled() => {},
+                        _ = tokio::io::copy(&mut from_gateway, &mut to_client) => return,
+                    }
+                    paused.send(()).unwrap();
+                    std::future::pending::<()>().await;
+                } => {}
+            }
+        }));
+        let mut first = connect(proxy_address).await;
+        let (name, installation, _) = &installations[0];
+        let bearer = open_flight_session(&mut first, name, *installation).await.unwrap();
+        let transaction = item_transaction(50_000, "gateway-death");
+        let held = directory.deployment_by_name(name).await.unwrap().unwrap();
+        cut_return_path.cancel();
+        observer.await.unwrap();
+        let submitted = transaction.clone();
+        let token = bearer.clone();
+        let pending = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+            request_receipt(&mut first, &token, "rtdb.v1.Transact", submitted).await
+        }));
+        let witness = v1::TxStatusRequest { key: transaction.key.clone() };
+        let original = tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                match request_receipt(&mut second, &bearer, "rtdb.v1.TxStatus", witness.clone()).await {
+                    Ok(receipt) => break receipt,
+                    Err(error)
+                        if matches!(error.code(), tonic::Code::NotFound | tonic::Code::Unavailable)
+                            || is_transaction_pending(&error) => (),
+                    Err(error) => panic!("Could not witness the gateway write: {error}"),
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.expect("The write did not commit while its response path was cut");
+        assert!(!pending.is_finished());
+        gateways[0].start_kill().unwrap();
+        assert!(!gateways[0].wait().await.unwrap().success());
+        drop(relay);
+        assert!(pending.await.unwrap().is_err());
+        let retried = request_receipt(&mut second, &bearer, "rtdb.v1.Transact", transaction).await.unwrap();
+        assert_eq!(retried, original);
+        let current = directory.deployment_by_name(name).await.unwrap().unwrap();
+        assert_eq!((held.holder, held.epoch), (current.holder, current.epoch));
+        gateways[1].kill().await.unwrap();
+    }
+
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let flight_address = listener.local_addr().unwrap();
     let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), gateway::GatewayOptions::new(capabilities), stop.clone()));
     let mut sessions = Vec::new();
     let mut before = BTreeMap::new();
+    let mut tail_positions = BTreeMap::new();
     for (name, installation, primary) in &installations {
         let (mut flight, bearer) = flight_session_for(flight_address, name, *installation).await;
         let checkpointed = request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(1, "checkpoint")).await.unwrap();
@@ -1339,6 +1433,8 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
             assert!(matches!(response, Response::ApplicationMaintained { manifest: Some(_) }), "{response:?}");
         }
         let suffix = request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(2, "tail")).await.unwrap();
+        let basis = rtdb_types::rtdb_v1::Basis::from_bytes(&suffix.basis.as_ref().unwrap().value).unwrap();
+        tail_positions.insert(name.clone(), basis.position());
         before.insert(name.clone(), held);
         sessions.push((name.clone(), *installation, flight, bearer, vec![checkpointed, suffix]));
     }
@@ -1562,6 +1658,25 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
         installations.iter().filter(|(_, _, primary)| *primary < 2)
             .map(|(name, _, primary)| (name.clone(), members[&addresses[backups[*primary]]].clone())).collect()
     };
+    let mut warm_before = BTreeMap::new();
+    if dynamic {
+        for (name, backup) in &failed_routes {
+            let address = directory.member(backup).await.unwrap().unwrap().control_address.unwrap();
+            let request = Request::WarmReplicaStatus { name: name.clone() };
+            let (instance, through) = tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    if let Ok(Response::WarmReplicaStatus { replica: Some(replica) }) =
+                        control::call(&address, &request, Duration::from_secs(2), &control_key).await
+                        && replica.through >= tail_positions[name]
+                    {
+                        break (replica.instance, replica.through);
+                    }
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }).await.unwrap_or_else(|_| panic!("No verified warm replica of {name} on {backup}"));
+            warm_before.insert(name.clone(), (instance, through, address));
+        }
+    }
     let failed_routes = Arc::new(failed_routes);
     let killed_at = Instant::now();
     let pre_fault_active_ms = killed_at.duration_since(active_since).as_millis();
@@ -1580,6 +1695,14 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
         if let Some(backup) = failed_routes.get(&name) {
             assert_eq!(record.holder.as_ref(), Some(backup));
             assert!(record.epoch > before[&name].epoch);
+            if let Some((instance, _, address)) = warm_before.get(&name) {
+                let census = record.serving_residences.as_ref().unwrap();
+                let registrations: Vec<_> = census.iter().filter(|registered| &registered.control_address == address)
+                    .map(|registered| registered.instance).collect();
+                assert_eq!(registrations, [*instance], "{name} did not promote the warmed residence");
+                assert!(matches!(control::call(address, &Request::WarmReplicaStatus { name: name.clone() },
+                    Duration::from_secs(2), &control_key).await.unwrap(), Response::WarmReplicaStatus { replica: None }));
+            }
             recovered_latencies.extend(&latencies);
         } else {
             assert_eq!(record.holder, before[&name].holder, "{name}");
@@ -1623,6 +1746,8 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
         "receipts_verified": receipt_checks, "recovered_writers_p99_ms": p99(recovered_latencies),
         "surviving_writers_p99_ms": p99(surviving_latencies), "writers": report,
         "failure_mode": "SIGKILL", "move_refused_with_live_primary": !dynamic, "failback_verified": !dynamic,
+        "gateway_sigkill_exact_retry": dynamic, "warm_replicas_promoted": warm_before.len(),
+        "warm_journal_positions": warm_before.iter().map(|(name, (_, through, _))| (name, through)).collect::<BTreeMap<_, _>>(),
         "dynamic_scale_out": dynamic, "dynamic_drain": drained.is_some(),
         "checkpoints_under_load": checkpoints_under_load, "pre_fault_active_ms": pre_fault_active_ms,
         "unaffected_epoch_changes": unaffected_epoch_changes, "scale_out_ms": scale_out_ms, "drain_ms": drain_ms,

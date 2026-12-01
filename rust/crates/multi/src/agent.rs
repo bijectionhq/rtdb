@@ -2,6 +2,8 @@
 //!
 //! The directory assigns the deployment. The signed application stream grants the writer epoch.
 
+mod warm;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Weak};
@@ -39,6 +41,7 @@ pub struct AgentOptions {
     pub max_active: Option<usize>,
     pub placement_capacity_plan: Option<Arc<PlacementCapacityPlan>>,
     pub placement_capacity: Option<rtdb_directory::PlacementResources>,
+    pub warm_replica_bytes: Option<NonZeroUsize>,
 }
 
 impl AgentOptions {
@@ -54,6 +57,7 @@ impl AgentOptions {
             max_active: None,
             placement_capacity_plan: None,
             placement_capacity: None,
+            warm_replica_bytes: None,
         }
     }
 }
@@ -212,6 +216,7 @@ pub struct NodeAgent {
     activations: Mutex<ActivationWindow>,
     placement_capacity: Option<PlacementCapacity>,
     capacity_ledger: Option<Arc<Ledger>>,
+    warm: Option<warm::WarmReplicas>,
     pending_placements: Mutex<BTreeMap<String, PendingPlacement>>,
     resident_deadlines: Mutex<BTreeSet<ResidentDeadline>>,
     memory_relief: tokio::sync::Mutex<()>,
@@ -228,10 +233,11 @@ impl NodeAgent {
     ) -> Arc<Self> {
         let work_gate = lease.record().assigned_writer.is_some().then(|| Arc::new(rtdb_node::WriterWorkGate::default()));
         let capacity_ledger = options.placement_capacity.map(Ledger::new);
+        let warm = options.warm_replica_bytes.map(warm::WarmReplicas::new);
         Arc::new_cyclic(|self_weak| Self {
             self_weak: self_weak.clone(),
             directory, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret, placement_capacity,
-            capacity_ledger, pending_placements: Default::default(),
+            capacity_ledger, warm, pending_placements: Default::default(),
             holdings: Default::default(), placement_pressure: Default::default(), turns: Default::default(), activations: Default::default(),
             resident_deadlines: Default::default(), memory_relief: Default::default(), work_gate,
             checkpoint_maintenance: Arc::new(tokio::sync::Semaphore::new(CONCURRENT_CHECKPOINT_MAINTENANCE)),
@@ -523,7 +529,12 @@ impl NodeAgent {
         let ReservedOpen { replay_slot, mut capacity, revision } = open;
         let started = Instant::now();
         let demand = revision.and_then(|_| capacity.as_ref().map(CapacityGrant::demand));
-        let mut residence = self.open_residence(record, demand).await?;
+        let warm = self.take_warm_residence(record, demand).await;
+        let reused = warm.is_some();
+        let mut residence = match warm {
+            Some(residence) => residence,
+            None => self.open_residence(record, demand).await?,
+        };
         let prepared = Instant::now();
         let ready = async {
             self.await_application_writer(&residence).await?;
@@ -559,7 +570,7 @@ impl NodeAgent {
         tracing::debug!(target: "rtdb_multi::failover", deployment = %record.id, member = %self.member(), directory_epoch = record.epoch,
             prepare_ms = (prepared - started).as_secs_f64()*1000.0,
             signed_writer_ms = (writer_ready - prepared).as_secs_f64()*1000.0,
-            attach_ms = (opened - writer_ready).as_secs_f64()*1000.0,
+            attach_ms = (opened - writer_ready).as_secs_f64()*1000.0, warm_reused = reused,
             "Installed a serving writer");
         if let Some(placement) = record.regional_placement {
             tracing::info!(database = record.name, operation = %placement.operation, serving_epoch = placement.epoch.get(),
@@ -849,15 +860,23 @@ impl NodeAgent {
         {
             return Err(not_held());
         }
-        let residence = self.holdings.lock().get(&source.name).filter(|local| local.id == current.id
-            && local.application.incarnation() == source.park.binding.incarnation
-            && local.application.activation_revision == source.park.binding.revision
-            && local.application.serving_epoch == source.park.serving_epoch
-            && local.application.registration.as_ref().is_some_and(|registered| registered.instance() == source.residence))
-            .map(|local| local.application.clone()).ok_or_else(not_held)?;
-        residence.driver.close_residence().await?;
-        self.stop_released_holding(&source.name, &residence).await;
-        residence.release_registration().await?;
+        let matches = |residence: &ApplicationResidence| {
+            residence.placement.deployment == current.id
+                && residence.incarnation() == source.park.binding.incarnation
+                && residence.activation_revision == source.park.binding.revision
+                && residence.serving_epoch == source.park.serving_epoch
+                && residence.registration.as_ref().is_some_and(|registered| registered.instance() == source.residence)
+        };
+        let active = self.holdings.lock().get(&source.name).filter(|local| matches(&local.application))
+            .map(|local| local.application.clone());
+        if let Some(residence) = active {
+            residence.driver.close_residence().await?;
+            self.stop_released_holding(&source.name, &residence).await;
+            residence.release_registration().await?;
+        } else {
+            let warm = self.warm.as_ref().filter(|warm| warm.matches(&source.name, matches)).ok_or_else(not_held)?;
+            warm.close(&source.name).await?;
+        }
         Ok(Response::RegionalSourceReleased { proof: self.secret.sign_route(&source.confirmation()) })
     }
 
@@ -1344,6 +1363,8 @@ impl NodeAgent {
         if !self.execution_memory_pressured() { return; }
         let budget = self.node.memory();
         let target = budget.limit_bytes() - budget.limit_bytes() / 4;
+        self.relieve_warm_memory(protected, target).await;
+        if budget.used_bytes() <= target { return; }
         let mut candidates: Vec<_> = self.holdings.lock().iter()
             .filter(|(name, holding)| Some(name.as_str()) != protected
                 && holding.opened.elapsed() >= self.options.min_residency)
@@ -1498,6 +1519,7 @@ impl NodeAgent {
     }
 
     pub(crate) async fn close_application_residences(&self) {
+        self.close_warm_residences().await;
         let names: Vec<_> = self.holdings.lock().keys().cloned().collect();
         for name in names {
             let turn = self.turn(&name);
@@ -1562,6 +1584,12 @@ impl Handler for NodeAgent {
             Request::Ping => Ok(Response::Done),
             Request::OpenPgwire => Err(Anomaly::unsupported("rtdb.multi/control-request", "This control endpoint does not provide Pgwire")),
             Request::HoldingLoads { measure_query_cpu } => Ok(Response::HoldingLoads { holdings: self.holding_loads(measure_query_cpu) }),
+            Request::WarmReplicaStatus { name } => {
+                let turn = self.turn(&name);
+                let _turn = turn.lock().await;
+                let replica = self.warm.as_ref().and_then(|warm| warm.status(&name));
+                Ok(Response::WarmReplicaStatus { replica })
+            }
             Request::CapacityDemand { name, epoch } => {
                 let residence = self.holdings.lock().get(&name)
                     .filter(|holding| holding.epoch == epoch && holding.application.placement_capacity.is_some())

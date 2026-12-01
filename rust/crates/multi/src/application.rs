@@ -49,6 +49,7 @@ pub(crate) struct ApplicationResidence {
     pub(crate) activation_revision: u64,
     pub(crate) serving_epoch: u64,
     starting: bool,
+    warm_binding: Option<ServingApplication>,
     io: Arc<IoRegion>,
     pub(crate) placement: HoldingPlacement,
     pub(crate) registration: Option<ResidenceRegistration>,
@@ -274,11 +275,23 @@ impl CellApplication {
     pub(crate) async fn open(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>,
                              work_gate: Option<Arc<rtdb_node::WriterWorkGate>>,
                              demand: Option<rtdb_directory::PlacementResources>) -> Result<ApplicationResidence> {
+        self.open_serving(placement, memory, work_gate, demand, false).await
+    }
+
+    pub(crate) async fn open_warm(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>,
+                                  demand: rtdb_directory::PlacementResources) -> Result<ApplicationResidence> {
+        self.open_serving(placement, memory, None, Some(demand), true).await
+    }
+
+    async fn open_serving(&self, placement: &DeploymentRecord, memory: Arc<MemoryBudget>,
+                          work_gate: Option<Arc<rtdb_node::WriterWorkGate>>,
+                          demand: Option<rtdb_directory::PlacementResources>, warm: bool) -> Result<ApplicationResidence> {
         let name = &placement.name;
         let selected = self.serving_application(name).await?.ok_or_else(not_held)?;
         if placement.regional_placement.map_or(0, |placement| placement.epoch.get()) != selected.serving_epoch {
             return Err(not_held());
         }
+        if warm && (selected.starting.is_some() || selected.handoff_fence.is_some()) { return Err(not_held()); }
         let namespaces = placement.storage_namespaces.ok_or_else(not_held)?;
         selected.require_commissioned_namespaces(namespaces.objects, namespaces.keys)?;
         let scope = ActivationScope::for_cell(self.authority.identity(), name, selected.custody_cell)?;
@@ -321,10 +334,27 @@ impl CellApplication {
             Ok(driver) => Ok(ApplicationResidence {
                 driver, activation_revision: selected.binding.revision, serving_epoch: selected.serving_epoch,
                 starting: selected.starting.is_some(),
+                warm_binding: warm.then_some(selected),
                 io, placement: HoldingPlacement::new(placement), registration: None, placement_capacity: None,
             }),
             Err(error) => { io.close_and_wait().await; Err(error) }
         }
+    }
+
+    pub(crate) async fn confirm_warm(&self, record: &DeploymentRecord, residence: &ApplicationResidence) -> Result<()> {
+        if record.recovery_enrollment_closed || record.serving_residences.as_ref().is_none_or(|census| {
+            residence.registration.as_ref().is_none_or(|registration| !census.iter().any(|entry| entry.instance == registration.instance()))
+        }) {
+            return Err(not_held());
+        }
+        let placement_epoch = record.regional_placement.map_or(0, |placement| placement.epoch.get());
+        let selected = self.serving_application(&record.name).await?.filter(|selected| selected.serving_epoch == placement_epoch)
+            .ok_or_else(not_held)?;
+        let namespaces = record.storage_namespaces.ok_or_else(not_held)?;
+        selected.require_commissioned_namespaces(namespaces.objects, namespaces.keys)?;
+        let opened = residence.warm_binding.ok_or_else(not_held)?;
+        if selected != opened { return Err(not_held()); }
+        Ok(())
     }
 
     fn database(

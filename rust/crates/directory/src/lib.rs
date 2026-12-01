@@ -390,10 +390,14 @@ impl<T> ReplaceOutcome<T> {
 }
 
 mod placement_capacity;
-pub use placement_capacity::{CapacityChange, PlacementAdmission, PlacementCapacityState, PlacementPair, PlacementResources, PlacementTransition};
+pub use placement_capacity::{CapacityChange, PlacementAdmission, PlacementCapacityState, PlacementPair, PlacementResources, PlacementTransition, WarmPlacement, WarmPlacementPage};
 
 #[async_trait]
 pub trait Directory: Send + Sync {
+    async fn warm_placements(&self, _member: &MemberId, _after: Option<&str>) -> Result<WarmPlacementPage> {
+        Ok(WarmPlacementPage::default())
+    }
+
     async fn capacity_state(&self) -> Result<PlacementCapacityState> { Ok(PlacementCapacityState::default()) }
     async fn change_capacity(&self, _change: CapacityChange) -> Result<bool> { Err(capacity_unsupported()) }
     async fn capacity_admission(&self, _deployment: &str, _incarnation: u64, _member: &MemberId) -> Result<Option<PlacementAdmission>> {
@@ -686,6 +690,8 @@ struct MemoryState {
     receiver_clocks: BTreeMap<uuid::Uuid, ReceiverClockSample>,
     #[serde(default, skip_serializing_if = "PlacementCapacityState::is_unused")]
     capacity: PlacementCapacityState,
+    #[serde(skip)]
+    warm_by_worker: BTreeMap<MemberId, BTreeSet<String>>,
     deployments: BTreeMap<String, Box<DeploymentRecord>>,
     #[serde(skip)]
     occupancy: u64,
@@ -702,6 +708,19 @@ struct MemoryState {
 }
 
 impl MemoryState {
+    fn index_warm_placement(&mut self, deployment: &str, previous: BTreeSet<MemberId>) {
+        let current = self.capacity.warm_targets(deployment);
+        for worker in previous.difference(&current) {
+            if let Some(deployments) = self.warm_by_worker.get_mut(worker) {
+                deployments.remove(deployment);
+                if deployments.is_empty() { self.warm_by_worker.remove(worker); }
+            }
+        }
+        for worker in current.difference(&previous) {
+            self.warm_by_worker.entry(worker.clone()).or_default().insert(deployment.to_owned());
+        }
+    }
+
     fn store_deployment(&mut self, record: &DeploymentRecord) {
         let previous = self.deployments.insert(record.id.clone(), Box::new(record.clone()));
         self.occupancy = self.occupancy.checked_add_signed(occupancy_changed(previous.as_deref(), record))
@@ -721,6 +740,8 @@ impl MemoryDirectory {
         let file = state_file::StateFile::lock(root)?;
         let mut state = file.load()?;
         let now = now_ms();
+        let routes: Vec<_> = state.capacity.routes.keys().cloned().collect();
+        for deployment in routes { state.index_warm_placement(&deployment, BTreeSet::new()); }
         for deployment in state.deployments.values() {
             state.occupancy += u64::from(occupies_slot(deployment));
             if let Some(holder) = &deployment.holder {
@@ -853,14 +874,41 @@ impl MemoryDirectory {
 
 #[async_trait]
 impl Directory for MemoryDirectory {
+    async fn warm_placements(&self, member: &MemberId, after: Option<&str>) -> Result<WarmPlacementPage> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        const PAGE_SIZE: usize = 8;
+        let state = self.state()?;
+        let Some(deployments) = state.warm_by_worker.get(member) else { return Ok(WarmPlacementPage::default()); };
+        let now = now_ms();
+        let mut page = WarmPlacementPage::default();
+        let mut ids = deployments.range::<str, _>((after.map_or(Unbounded, Excluded), Unbounded));
+        for id in ids.by_ref().take(PAGE_SIZE) {
+            page.after = Some(id.clone());
+            if let Some(record) = state.deployments.get(id)
+                && let Some(demand) = state.capacity.warm_demand(record, member, &state.members, now)
+            {
+                page.placements.push(WarmPlacement { record: record.as_ref().clone(), demand });
+            }
+        }
+        if ids.next().is_none() { page.after = None; }
+        Ok(page)
+    }
+
     async fn capacity_state(&self) -> Result<PlacementCapacityState> {
         Ok(self.state()?.capacity.clone())
     }
 
     async fn change_capacity(&self, change: CapacityChange) -> Result<bool> {
         let mut state = self.state()?;
+        let deployment = match &change {
+            CapacityChange::Propose { deployment, .. } | CapacityChange::Forget { deployment, .. } => Some(deployment.clone()),
+            CapacityChange::Confirm { .. } | CapacityChange::Discard { .. } => state.capacity.pending.as_ref().map(|pending| pending.deployment.clone()),
+            _ => None,
+        };
+        let previous = deployment.as_ref().map(|deployment| state.capacity.warm_targets(deployment));
         let MemoryState { capacity, deployments, members, .. } = &mut *state;
         if !capacity.apply(change, deployments, members, now_ms())? { return Ok(false); }
+        if let Some((deployment, previous)) = deployment.zip(previous) { state.index_warm_placement(&deployment, previous); }
         self.persist(&mut state)?;
         Ok(true)
     }

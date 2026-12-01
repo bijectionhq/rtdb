@@ -67,6 +67,7 @@ pub enum Request {
     FlightEndpoint,
     HoldingLoads { measure_query_cpu: bool },
     CapacityDemand { name: String, epoch: u64 },
+    WarmReplicaStatus { name: String },
     PlacementPressure { measure: crate::load::MeasurePressure },
     PlacementCandidates { generation: uuid::Uuid, dimension: crate::load::LoadDimension, limit: u16 },
     /// A client is using the deployment through a gateway.
@@ -162,6 +163,7 @@ pub enum Response {
     FlightEndpoint { address: String },
     HoldingLoads { holdings: Vec<crate::load::HoldingLoad> },
     CapacityDemand { usage: rtdb_directory::PlacementResources },
+    WarmReplicaStatus { replica: Option<WarmReplicaStatus> },
     PlacementPressure { sample: Option<crate::load::PlacementPressure> },
     PlacementCandidates { holdings: Vec<crate::load::HoldingLoad> },
     Done,
@@ -173,6 +175,13 @@ pub enum Response {
     OwnedWriterQuiesced { census: crate::writer_quiescence::QuiescedWriter, proof: [u8; 32] },
     ApplicationMaintained { manifest: Option<String> },
     Refused { code: String, message: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WarmReplicaStatus {
+    pub instance: uuid::Uuid,
+    pub through: u64,
 }
 
 /// The secret a cell's members use to sign and verify their control requests.

@@ -72,6 +72,8 @@ pub struct AppliedWatch {
 }
 
 impl AppliedWatch {
+    pub fn position(&self) -> u64 { *self.applied.borrow() }
+
     /// Marks the residence's current applied position seen.
     pub fn mark_seen(&mut self) {
         let _ = self.applied.borrow_and_update();

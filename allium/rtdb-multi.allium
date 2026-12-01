@@ -186,6 +186,18 @@ contract HostedMulti {
         -- Measured query CPU can refuse further execution in the current window.
         -- A limited writer checks its signed retained journal charge against its replay allocation before opening and admits later appends within that limit.
 
+    @invariant WarmPlacementReplay
+        -- A directory-managed backup or staged move target can enroll a read-only residence while the incumbent serves.
+        -- The directory pages the eligible assignments of the requesting worker through a worker-to-installation index.
+        -- A warm residence enrolls in the serving census before opening the selected application stream.
+        -- Each worker funds warmed residences from a separate execution-memory allocation and refreshes one warm residence at a time.
+        -- Warm replay verifies the selected application checkpoint and journal suffix.
+        -- A worker adopts a warm residence only after taking the placement and verifying its demand, serving census entry and signed application selection.
+        -- The promoted residence obtains the usual signed writer lease and applies through the new seal before admitting client work.
+        -- Memory relief evicts warm residences before parking serving writers.
+        -- An expired or evicted warm residence drains provider I/O and releases its census entry.
+        -- A regional source release closes the exact registered warm residence before issuing its proof.
+
     @invariant WriterClockAgreesWithKeepers
         -- A hosted application writer leads only while a majority of the stream's governing keepers attest its clock.
         -- Each keeper signs a bound on its true time for one fresh challenge, under the attestation key its chain names.

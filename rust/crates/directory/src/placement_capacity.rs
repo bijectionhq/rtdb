@@ -98,11 +98,48 @@ pub struct PlacementAdmission {
     pub demand: PlacementResources,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+pub struct WarmPlacement {
+    pub record: DeploymentRecord,
+    pub demand: PlacementResources,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+pub struct WarmPlacementPage {
+    pub placements: Vec<WarmPlacement>,
+    pub after: Option<String>,
+}
+
 impl PlacementCapacityState {
     pub(crate) fn is_unused(&self) -> bool { self.default_demand.is_none() && self.workers.is_empty() }
 
     pub fn uses(&self, member: &MemberId) -> bool {
         self.routes.values().any(|pair| pair.uses(member)) || self.pending.as_ref().is_some_and(|move_| move_.next.uses(member))
+    }
+
+    pub(crate) fn warm_targets(&self, deployment: &str) -> BTreeSet<MemberId> {
+        self.routes.get(deployment).map(|pair| &pair.backup).into_iter()
+            .chain(self.pending.iter().filter(|pending| pending.deployment == deployment).map(|pending| &pending.next.primary))
+            .cloned().collect()
+    }
+
+    pub(crate) fn warm_demand(
+        &self, record: &DeploymentRecord, member: &MemberId, members: &BTreeMap<MemberId, MemberRecord>, now: i64,
+    ) -> Option<PlacementResources> {
+        let holder = members.get(record.holder.as_ref()?)?;
+        let worker = members.get(member)?;
+        if member == &holder.id || !self.workers.contains_key(member) || self.draining.contains(member)
+            || record.is_resident_idle() || record.recovery_enrollment_closed || record.serving_residences.is_none()
+            || !record.may_hold_on(holder, now) || !record.may_place_on(worker, now)
+            || worker.storage_namespaces != record.storage_namespaces
+            || holder.engine_version != worker.engine_version
+        {
+            return None;
+        }
+        let stable = self.routes.get(&record.id).filter(|pair| pair.incarnation == record.incarnation)?;
+        self.pending.as_ref().filter(|pending| pending.deployment == record.id
+            && pending.next.incarnation == record.incarnation && &pending.next.primary == member).map(|pending| pending.next.demand)
+            .or_else(|| (&stable.backup == member).then_some(stable.demand))
     }
 
     pub(crate) fn admission(
@@ -319,6 +356,7 @@ mod tests {
         directory.change_capacity(CapacityChange::Initialize { demand: vector(50) }).await.unwrap();
         let mut app = DeploymentRecord::new("one", "test", now_ms());
         app.storage_namespaces = Some(namespaces);
+        app.serving_residences = Some(Vec::new());
         let installed = directory.create_deployment(app).await.unwrap();
         let propose = |revision, pair, operation| CapacityChange::Propose {
             revision, deployment: installed.id.clone(), pair, operation,
@@ -340,6 +378,10 @@ mod tests {
         assert!(directory.claim_with_capacity(open.clone(), installed.version, revision).await.into_cas().is_err());
         let mut held = directory.claim_with_capacity(open, installed.version, admission.revision)
             .await.into_applied().unwrap().unwrap();
+        let page = directory.warm_placements(&b, None).await.unwrap();
+        assert_eq!(page.placements.iter().map(|warm| warm.record.id.as_str()).collect::<Vec<_>>(), [held.id.as_str()]);
+        assert!(page.after.is_none());
+        assert!(directory.warm_placements(&a, None).await.unwrap().placements.is_empty());
         let operation = Uuid::new_v4();
         directory.change_capacity(propose(admission.revision, pair(&c, &b, 50), operation)).await.unwrap();
         let pending = directory.capacity_state().await.unwrap();
@@ -353,6 +395,8 @@ mod tests {
         drop(directory);
         let directory = MemoryDirectory::open(&root).unwrap();
         assert_eq!(directory.capacity_state().await.unwrap().pending.unwrap().operation, operation);
+        assert_eq!(directory.warm_placements(&b, None).await.unwrap().placements.len(), 1);
+        assert_eq!(directory.warm_placements(&c, None).await.unwrap().placements.len(), 1);
         held.placement_move = Some(crate::PlacementMove { request: operation, target: c.clone(), expires_at_ms: now_ms() + 60_000 });
         let version = held.version;
         let held = directory.replace_deployment(held, version).await.into_applied().unwrap().unwrap();
@@ -366,6 +410,9 @@ mod tests {
         assert!(settled.pending.is_none());
         assert_eq!(settled.routes[&held.id].primary, c);
         assert!(!settled.uses(&a));
+        assert!(directory.warm_placements(&c, None).await.unwrap().placements.is_empty());
+        assert_eq!(directory.warm_placements(&b, None).await.unwrap().placements.len(), 1);
+
         drop(directory);
         std::fs::remove_dir_all(root).unwrap();
     }

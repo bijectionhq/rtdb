@@ -1104,6 +1104,16 @@ For a planned move, the controller stages a compatible pair, reserves destinatio
 The `drain` command queues an intent and the member reaches `Draining` after its assignments and holdings have moved.
 A zone loss uses the funded routes while the controller waits for compatible workers to return to the missing zone.
 
+Set `--warm-replica-bytes BYTES` on a worker to fund warm replay for its protected backups and staged move targets.
+The warm allocation and the worker's active-placement memory allocation must fit together inside its execution budget.
+The worker pages its own assignments from the directory and refreshes one warm residence at a time.
+Each warm residence enrolls before opening the selected application stream and follows the verified journal alongside the serving writer.
+At takeover, a worker can reuse that residence after the directory claim if its registration, allocation and signed application selection still match.
+It takes the normal journal seal and lease and applies through that seal before attaching client traffic.
+With a missing or expired warm residence, the worker takes the same writer path from its retained checkpoint and journal.
+Under memory pressure, the worker can discard warm replicas before parking a writer.
+A regional source release drains the exact warm residence and its provider I/O before releasing its grant.
+
 Memory admission uses a per-residence limit nested under the worker's execution budget.
 Query CPU is measured at execution-poll boundaries and excess work is refused until the next one-second window.
 The writer checks the signed retained-journal charge against the replay allocation before opening and uses that allocation in its subsequent journal admission.

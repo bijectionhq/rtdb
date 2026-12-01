@@ -47,6 +47,7 @@ impl Default for ServeOptions {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
     CapacityState,
+    WarmPlacements { member: MemberId, after: Option<String> },
     ChangeCapacity { change: crate::CapacityChange },
     CapacityAdmission { deployment: String, incarnation: u64, member: MemberId },
     ClaimWithCapacity { record: DeploymentRecord, expected: Version, revision: u64 },
@@ -78,7 +79,7 @@ enum Op {
 impl Op {
     /// A read may be resent after a lost connection; a write may already have applied.
     fn is_read(&self) -> bool {
-        matches!(self, Self::CapacityState | Self::CapacityAdmission { .. } | Self::ReceiverClock { .. } | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::FleetCreationClosed { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members)
+        matches!(self, Self::CapacityState | Self::WarmPlacements { .. } | Self::CapacityAdmission { .. } | Self::ReceiverClock { .. } | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::FleetCreationClosed { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members)
     }
 }
 
@@ -86,6 +87,7 @@ impl Op {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Reply {
     CapacityState(crate::PlacementCapacityState),
+    WarmPlacements(crate::WarmPlacementPage),
     CapacityChanged(bool),
     CapacityAdmission(Option<crate::PlacementAdmission>),
     ReceiverClock(Option<crate::ReceiverClockSample>),
@@ -138,6 +140,7 @@ struct Response { id: u64, result: std::result::Result<Reply, Anomaly> }
 
 async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
     Ok(match op {
+        Op::WarmPlacements { member, after } => Reply::WarmPlacements(directory.warm_placements(&member, after.as_deref()).await?),
         Op::CapacityState => Reply::CapacityState(directory.capacity_state().await?),
         Op::ChangeCapacity { change } => Reply::CapacityChanged(directory.change_capacity(change).await?),
         Op::CapacityAdmission { deployment, incarnation, member } => {
@@ -585,6 +588,13 @@ fn protocol(reply: Reply) -> Anomaly {
 
 #[async_trait]
 impl Directory for RemoteDirectory {
+    async fn warm_placements(&self, member: &MemberId, after: Option<&str>) -> Result<crate::WarmPlacementPage> {
+        match self.call(Op::WarmPlacements { member: member.clone(), after: after.map(str::to_owned) }).await? {
+            Reply::WarmPlacements(page) => Ok(page),
+            other => Err(protocol(other)),
+        }
+    }
+
     async fn capacity_state(&self) -> Result<crate::PlacementCapacityState> {
         match self.call(Op::CapacityState).await? { Reply::CapacityState(state) => Ok(state), other => Err(protocol(other)) }
     }

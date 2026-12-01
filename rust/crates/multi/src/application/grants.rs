@@ -21,6 +21,18 @@ impl ResidenceRegistration {
     pub(crate) async fn enroll(
         directory: Arc<dyn Directory>, claimed: &DeploymentRecord, control_address: String,
     ) -> Result<Option<Self>> {
+        Self::register(directory, claimed, control_address, false).await
+    }
+
+    pub(crate) async fn enroll_warm(
+        directory: Arc<dyn Directory>, claimed: &DeploymentRecord, control_address: String,
+    ) -> Result<Option<Self>> {
+        Self::register(directory, claimed, control_address, true).await
+    }
+
+    async fn register(
+        directory: Arc<dyn Directory>, claimed: &DeploymentRecord, control_address: String, warm: bool,
+    ) -> Result<Option<Self>> {
         let registration = Self {
             directory, deployment: claimed.id.clone(), placement: claimed.regional_placement,
             residence: ServingResidence { instance: Uuid::new_v4(), control_address },
@@ -31,10 +43,12 @@ impl ResidenceRegistration {
                     && record.holder == claimed.holder && record.holder.is_some()
                     && record.regional_placement == claimed.regional_placement
                     && record.storage_namespaces == claimed.storage_namespaces && record.writer_pool().is_some()
+                    && !record.recovery_enrollment_closed
             }) else { return Err(not_held()); };
             let Some(residences) = &mut record.serving_residences else { return Ok(None); };
             if residences.contains(&registration.residence) { return Ok(Some(registration)); }
             let tracked = residences.len() < MAX_RESIDENCES;
+            if warm && !tracked { return Ok(None); }
             if tracked {
                 residences.push(registration.residence.clone());
             } else {

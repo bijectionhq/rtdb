@@ -153,6 +153,14 @@ async fn start_placed_node(
     {
         return Err(Anomaly::incorrect("rtdb.multi/placement-capacity", "Dynamic capacity needs a shared worker, one positive capacity vector within execution memory, and no resident-idle policy"));
     }
+    if let Some(warm_bytes) = settings.agent.warm_replica_bytes
+        && settings.agent.placement_capacity.is_none_or(|capacity| {
+            capacity.memory_bytes.checked_add(warm_bytes.get() as u64)
+                .is_none_or(|total| total > options.execution_memory_bytes as u64)
+        })
+    {
+        return Err(Anomaly::incorrect("rtdb.multi/warm-replica-bytes", "Warm replicas need dynamic placement and a separate allocation within worker execution memory"));
+    }
     let lease = MemberLease::register_with_clock(Arc::clone(&directory), Registration {
         writer_assignment: settings.writer_assignment,
         role: MemberRole::Node, address: pgwire_endpoint.clone(), control_address: Some(control_endpoint), availability_zone: settings.availability_zone, pool: settings.pool, engine_version, storage_namespaces: Some(storage_namespaces),
@@ -191,6 +199,11 @@ async fn start_placed_node(
         });
     }
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
+    if agent.has_warm_replicas() {
+        let agent = agent.clone();
+        let cancellation = cancellation.clone();
+        tasks.spawn(async move { agent.run_warm_replicas(cancellation).await; Ok(()) });
+    }
     tasks.spawn(crate::control::serve_with_pgwire(
         control, agent.clone(), crate::control::ControlKey(settings.capabilities.clone()),
         cancellation.clone(), pgwire_address, relay_limit, pgwire.watch_status(),
