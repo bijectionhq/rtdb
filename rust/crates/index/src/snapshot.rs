@@ -187,6 +187,14 @@ impl Snapshot {
     pub fn certified_read(&self) -> Option<&Arc<rtdb_types::residence_trace::CertifiedRead>> {
         self.certified_read.as_ref()
     }
+    /// Retains catalog, read-custody and certified-read permits without pinning in-memory live batches.
+    pub fn delivery_custody(&self) -> Arc<dyn std::any::Any + Send + Sync> {
+        Arc::new((
+            self.catalog_read.clone(),
+            self.read_custody.as_ref().map(|(read, _)| read.clone()),
+            self.certified_read.clone(),
+        ))
+    }
     pub fn tx_basis(&self) -> Option<TransactionKey> { self.visible.basis }
     /// Owns derived state for this immutable snapshot and its clones.
     pub fn memo<T: Any + Default + Send + Sync>(&self) -> Arc<T> {

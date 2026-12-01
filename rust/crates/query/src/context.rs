@@ -168,7 +168,11 @@ impl CatalogSnapshot {
                     }
                 }
             }
-            let owners = Arc::new((Arc::clone(&self.databases), self.delivery_owner.clone()));
+            let storage_and_custody: Vec<_> = self.databases.values().map(|database| {
+                let custody: Vec<_> = database.partitions.iter().map(Snapshot::delivery_custody).collect();
+                (Arc::clone(&database.storage), custody)
+            }).collect();
+            let owners = Arc::new((storage_and_custody, self.delivery_owner.clone()));
             Ok(Arc::new(rtdb_storage::HeldView::new(owners, admissions)))
         }).await.map(Arc::clone)
     }
@@ -1210,4 +1214,59 @@ fn outer_bindings_past_addressable_memory_are_a_program_limit() {
     let error = outer_bindings_size();
     assert_eq!(error.code, "rtdb.query/expression-size");
     assert!(error.is(rtdb_types::AnomalyKind::ProgramLimitExceeded));
+}
+
+#[tokio::test]
+async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custody() -> Result<()> {
+    use rtdb_index::{LiveIndex, TableCatalog, TransactionBuffer, TrieCatalog};
+    use rtdb_types::{BlockIndex, Interval, StructFields, TransactionKey, TxId, Value};
+
+    let memory = MemoryBudget::new(4 << 20);
+    let base = Snapshot::new(
+        Arc::new(TrieCatalog::default()),
+        Arc::new(TableCatalog::default()),
+        Arc::new(LiveIndex::new(BlockIndex(0), None, Default::default())),
+    );
+    let mut buffer = TransactionBuffer::new(
+        base,
+        TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) },
+        Arc::clone(&memory),
+    )?;
+    buffer.put(
+        TableRef::new("public", "items"),
+        StructFields::from([("_id".into(), Value::I64(1)), ("label".into(), Value::Utf8("held".into()))]),
+        Interval::ALL,
+    )?;
+    let live = Arc::new(LiveIndex::new(BlockIndex(0), None, Default::default()).apply(&buffer.stage()?)?);
+    let catalog_permit = Arc::new(());
+    let read_permit = Arc::new(());
+    let delivery_owner = Arc::new(());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), live)
+        .with_catalog_read(Arc::clone(&catalog_permit) as Arc<dyn std::any::Any + Send + Sync>)
+        .with_read_custody(Arc::clone(&read_permit) as Arc<dyn std::any::Any + Send + Sync>, deadline);
+    assert!(memory.used_bytes() > 0);
+
+    let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20));
+    let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
+        partitions: vec![snapshot],
+        storage: Arc::clone(&storage),
+    })]), false)?;
+    catalog.delivery_owner = Some((Arc::clone(&delivery_owner) as Arc<dyn Send + Sync>, deadline));
+
+    let held = catalog.held_view().await?;
+    drop(catalog);
+
+    assert_eq!(memory.used_bytes(), 0);
+    assert_eq!(Arc::strong_count(&catalog_permit), 2);
+    assert_eq!(Arc::strong_count(&read_permit), 2);
+    assert_eq!(Arc::strong_count(&delivery_owner), 2);
+    assert_eq!(Arc::strong_count(&storage), 2);
+
+    drop(held);
+    assert_eq!(Arc::strong_count(&catalog_permit), 1);
+    assert_eq!(Arc::strong_count(&read_permit), 1);
+    assert_eq!(Arc::strong_count(&delivery_owner), 1);
+    assert_eq!(Arc::strong_count(&storage), 1);
+    Ok(())
 }
