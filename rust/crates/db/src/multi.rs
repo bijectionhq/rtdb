@@ -1364,8 +1364,7 @@ impl MultiDatabase {
     }
 
     /// Trims through the announced checkpoint and keeps the applied state over
-    /// the new floor when it still covers the same checkpoint. Restores and
-    /// changed histories replay instead.
+    /// the new floor when it still covers the same checkpoint.
     async fn finish_checkpoint(
         &mut self, lease: Lease, announced: Lsn, until: i64, store_history_floor: u64,
     ) -> Result<()> {

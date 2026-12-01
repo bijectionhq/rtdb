@@ -302,6 +302,7 @@ The prepared path persists the certified tail and attachment receipts in a recov
 A retry reads that pair and verifies the tail without reaching the source journal.
 Final installation writes a compact restore root containing the replay records and a destination-wrapped key for the exact prepared checkpoint.
 The restore root and its prepared checkpoint are retained in independent destination custody and can be reopened after the source generation and preparation record are gone.
+When the quorum trim selects the restore just applied at the installer head, the installer keeps that fold and adopts the new floor without reopening the image.
 Custody checks the signed restore and hold records, reads the compact manifest, and checks the exact pre-verified provider versions and their holds.
 It uses full replay when the staged journal extends beyond a single read page.
 When pre-staging selects a replay base, it also queues warming for that exact recovery independently of the freeze queue.

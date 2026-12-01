@@ -1572,10 +1572,11 @@ impl Committed {
     /// are those the base installs unless a retained record set them.
     pub(crate) fn adopt_checkpoint(&mut self, base: ReplayBase, until: i64, epoch: Epoch, store_history_floor: u64) -> bool {
         let floor = Lsn(base.checkpoint.through + 1);
+        let restore = base.checkpoint.restore;
         if floor < self.floor || floor > next(self.head).unwrap_or(self.head) || base.announced < floor
             || (floor == self.floor && self.base.as_ref().is_some_and(|current| current.announced >= base.announced))
             || base.announced > self.head || self.rotation.is_some() || self.retired.is_some()
-            || base.checkpoint.restore || base.checkpoint.key_generation != self.generation
+            || base.checkpoint.key_generation != self.generation
             || !matches!(self.records.get((base.announced.0 - self.floor.0) as usize),
                 Some(Record::Checkpoint(announced)) if *announced == base.checkpoint)
         {
@@ -1583,6 +1584,13 @@ impl Committed {
         }
         let Ok(position) = self.coordinates.position(floor) else { return false };
         let removed = (floor.0 - self.floor.0) as usize;
+        if restore && (base.announced != floor || self.head != floor || self.projected
+            || self.coordinates.origin.is_none() || self.lease != Some((epoch, until))
+            || self.epoch != epoch || base.checkpoint.manifest.epoch != epoch.0
+            || !self.records[..removed].iter().all(Record::permits_fresh_restore))
+        {
+            return false;
+        }
         self.records.drain(..removed);
         self.record_charges.drain(..removed);
         self.retained_bytes = self.record_charges.iter().sum();
@@ -1598,7 +1606,9 @@ impl Committed {
         self.journal_floor = floor;
         self.holds.discard_trimmed(floor);
         self.base = Some(base);
-        self.checkpointed_store_history_floor = store_history_floor;
+        if !restore {
+            self.checkpointed_store_history_floor = store_history_floor;
+        }
         if !self.records.iter().any(|record| matches!(record, Record::Lease { .. })) {
             self.lease = Some((epoch, until));
         }

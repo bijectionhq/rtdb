@@ -625,7 +625,7 @@ fn below_lineage_floor() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeSet, net::IpAddr};
+    use std::{collections::BTreeSet, net::IpAddr, ops::Range, path::Path, sync::Mutex};
 
     use rtdb_crypt::{FileKms, LocalKms};
     use rtdb_format::journal::{ObjectId, ObjectKind};
@@ -641,6 +641,45 @@ mod tests {
 
     const WRITER: &str = "urn:logkeeper:client:app";
     const DATABASE: Uuid = Uuid::from_u128(0x1234_5678_9abc_def0_1234_5678_9abc_def0);
+
+    #[derive(Default)]
+    struct ObservedStore {
+        store: MemoryStore,
+        full_reads: Mutex<Vec<ObjectKey>>,
+    }
+
+    impl ObservedStore {
+        fn full_reads_of(&self, id: ObjectId) -> usize {
+            let key = ObjectKey::new(id.to_string()).unwrap();
+            self.full_reads.lock().unwrap().iter().filter(|read| **read == key).count()
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl rtdb_store::ObjectStore for ObservedStore {
+        async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_store::StoredObject> {
+            self.store.head(key).await
+        }
+        async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
+            self.full_reads.lock().unwrap().push(key.clone());
+            self.store.get(key).await
+        }
+        async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> {
+            self.store.get_range(key, range).await
+        }
+        async fn put(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> {
+            self.store.put(key, bytes).await
+        }
+        async fn put_file(&self, key: &ObjectKey, source: &Path) -> rtdb_storage::Result<()> {
+            self.store.put_file(key, source).await
+        }
+        async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_store::StoredObject>> {
+            self.store.list(directory).await
+        }
+        async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> {
+            self.store.delete(key).await
+        }
+    }
 
     fn live(n: u8) -> BTreeSet<IpAddr> {
         BTreeSet::from([IpAddr::from([192, 0, 2, n])])
@@ -925,7 +964,7 @@ mod tests {
             let source_keys = keys(&vault, "source");
             let destination_keys = keys(&vault, "destination");
             let source_store = Arc::new(MemoryStore::default());
-            let destination_store = Arc::new(MemoryStore::default());
+            let destination_store = Arc::new(ObservedStore::default());
             let source = SalvageSource {
                 journal: &journal, stream, database: DATABASE, activation_scope: None,
                 kms: source_keys.clone(), store: source_store.as_ref(),
@@ -991,7 +1030,9 @@ mod tests {
             assert_eq!(exact.source_receipt(&[1; 16]).await.unwrap(), first);
             assert_eq!(exact.source_receipt(&[2; 16]).await.unwrap(), second);
 
+            let reads_before_install = destination_store.full_reads_of(base_id);
             let installed = destination.install_portable_backup_holding_journal(exact, Uuid::from_u128(17)).await.unwrap();
+            assert_eq!(destination_store.full_reads_of(base_id) - reads_before_install, 1);
             let checkpoint = destination.installed_backup_checkpoint().unwrap().manifest;
             let root = rtdb_store::read_manifest(destination_store.as_ref(), destination_keys.as_ref(), checkpoint).await.unwrap();
             assert_eq!(root.contents().recovery_base.as_ref().unwrap().object, base_id);
@@ -1006,6 +1047,7 @@ mod tests {
             assert!(prepared.open_sealed_tail(binding, &staged, credentials(), &package, metadata).await.is_err());
 
             let mut reopened = open_destination();
+            let reads_before_reopen = destination_store.full_reads_of(base_id);
             assert_eq!(reopened.installed_backup().await.unwrap(), Some(installed));
             let state = reopened.state();
             let closure = state.reachability(&reopened.stream, destination_store.as_ref(), state.epoch).await.unwrap();
@@ -1014,6 +1056,7 @@ mod tests {
             reopened.tick(&live(2)).await.unwrap();
             assert!(reopened.transact(&put(2, 2, "two")).await.unwrap().replayed);
             assert!(reopened.transact(&put(3, 3, "three")).await.unwrap().basis.position() > installed.destination_basis().position());
+            assert_eq!(destination_store.full_reads_of(base_id) - reads_before_reopen, 1);
         }
         let [(small_base, small_tail, small_root), (large_base, large_tail, large_root)] = sizes.as_slice() else {
             panic!("expected both prepared cuts");

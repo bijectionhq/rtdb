@@ -381,6 +381,7 @@ contract HostedMulti {
         -- Final staging chooses a sealed tail artifact that binds the exact prepared image, certified records and attachment receipts.
         -- A retry reopens that artifact against the chosen image and verifies the same cut without consulting the source journal.
         -- The installed restore root binds the verified base version, its key under the destination generation, and the final replay records.
+        -- The installer can keep the applied restore fold when quorum trim selects that exact checkpoint at the current head.
         -- Recovery opens the restore root using destination objects and keys after source retirement.
         -- The restore hold retains the root and its exact base while that checkpoint is retained.
         -- For a staged prepared root, custody verifies the signed adjacent records, the restore manifest and the exact pre-verified provider versions.
