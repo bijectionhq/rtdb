@@ -24,7 +24,7 @@ use rtdb_crypt::LocalKms;
 use rtdb_db::{Assigned, MultiDatabase, MultiOptions, Role};
 use rtdb_format::journal::ObjectId;
 use rtdb_journal_logkeeper::{
-    Journal, JournalError, Lsn, StreamId, StreamJournal,
+    Epoch, Journal, JournalError, Lsn, StreamId, StreamJournal,
     testing::{
         self, KeeperId,
         dst::{Effect, Io, Owner},
@@ -128,17 +128,23 @@ impl Fixture {
             stale_residence: None,
             connections: Arc::new(AtomicU64::new(0)),
         };
-        fixture.residence = Some(fixture.open(0, true).await?);
+        fixture.residence = Some(fixture.open(0, true, None).await?);
         Ok(fixture)
     }
 
-    async fn open(&self, principal: usize, create: bool) -> Result<Residence> {
+    async fn open(&self, principal: usize, create: bool, settle: Option<Epoch>) -> Result<Residence> {
         let placement = u64::try_from(principal)? + 1;
         let node_ip = IpAddr::from([192, 0, 2, u8::try_from(placement)?]);
         let journal = Arc::new(StreamJournal::for_cluster(
             &self.keepers,
             PRINCIPALS[principal],
         )?);
+        if let Some(epoch) = settle {
+            journal
+                .seal(self.stream, epoch)
+                .await
+                .context("Seal the unconfirmed journal tail")?;
+        }
         let options = MultiOptions {
             database: self.database,
             stream: self.stream,
@@ -298,12 +304,12 @@ impl Fixture {
 
     /// Crashes the holder, expires its lease on virtual time, and mounts the recovered writer.
     pub async fn takeover(&mut self) -> Result<()> {
-        self.replace_writer(false).await
+        self.replace_writer(false, false).await
     }
 
     /// Leaves the expired holder's Flight service available for a stale request.
     pub async fn takeover_with_expired_holder(&mut self) -> Result<()> {
-        self.replace_writer(true).await
+        self.replace_writer(true, false).await
     }
 
     pub async fn pause_writer_renewal(&mut self) -> Result<()> {
@@ -314,7 +320,12 @@ impl Fixture {
             .await
     }
 
-    async fn replace_writer(&mut self, retain_holder: bool) -> Result<()> {
+    /// Explicitly seals the journal after the known holder's lease expires.
+    pub async fn takeover_after_minority(&mut self) -> Result<()> {
+        self.replace_writer(false, true).await
+    }
+
+    async fn replace_writer(&mut self, retain_holder: bool, settle_suffix: bool) -> Result<()> {
         let effect = if retain_holder {
             "residence.expire"
         } else {
@@ -338,7 +349,15 @@ impl Fixture {
         }
         let expiry = u64::try_from(LEASE_MICROS + 2 * DRIFT_MICROS)?;
         time::advance(Duration::from_micros(expiry)).await;
-        let next = self.open(1 - principal, false).await?;
+        let settle = if settle_suffix {
+            self.io
+                .complete(Effect::new(Owner::Rtdb, "multi", "residence.seal_suffix"))
+                .await?;
+            Some(Epoch(epoch.checked_add(1).context("The writer epoch overflowed")?))
+        } else {
+            None
+        };
+        let next = self.open(1 - principal, false, settle).await?;
         ensure!(
             next.epoch > epoch,
             "RTDB takeover did not advance the writer epoch"
