@@ -454,7 +454,7 @@ async fn run(trace: &mut Trace<'_>) -> bool {
     let generation = Generation { database: DESTINATION, number: 1 };
     destination_keys.create(generation).await.unwrap();
     let prepared =
-        PreparedBackupFiles { store: destination_store.as_ref(), keys: destination_keys.as_ref(), generation, checkpoints: None };
+        PreparedBackupFiles { store: &(destination_store.clone() as Arc<dyn ObjectStore>), keys: destination_keys.as_ref(), generation, checkpoints: None };
     let source = SalvageSource {
         journal: &journal,
         stream,
@@ -644,8 +644,8 @@ async fn run(trace: &mut Trace<'_>) -> bool {
     };
     drop(writer);
     source_store.close_and_wait().await;
-    let direct = LocalStore::open(&source_path).unwrap();
-    let recovered_source = SalvageSource { store: &direct, ..source };
+    let direct = Arc::new(LocalStore::open(&source_path).unwrap());
+    let recovered_source = SalvageSource { store: direct.as_ref(), ..source };
     let core = if let Some(slot) = schedule.stopped {
         let outsider = keepers.keepers()[slot];
         keepers.stop(outsider).await.unwrap();
@@ -733,9 +733,9 @@ async fn run(trace: &mut Trace<'_>) -> bool {
     });
     write_artifact(schedule.seed, "certified.json", &serde_json::to_vec_pretty(&evidence).unwrap());
     let prepared_key = ObjectKey::new(prepared_checkpoint.to_string()).unwrap();
-    let prepared_reads = ObjectReads::new(destination_store.as_ref(), Some(prepared_key.clone()));
+    let prepared_reads = Arc::new(ObjectReads::new(destination_store.clone(), Some(prepared_key.clone())));
     let replay_files =
-        PreparedBackupFiles { store: &prepared_reads, keys: destination_keys.as_ref(), generation, checkpoints: None };
+        PreparedBackupFiles { store: &(prepared_reads.clone() as Arc<dyn ObjectStore>), keys: destination_keys.as_ref(), generation, checkpoints: None };
     let prepared_result =
         replay_files.replay_sealed_tail(BINDING, &staged, &recovered_source, final_cut, LINEAGE).await.unwrap();
     assert_eq!(prepared_result.is_none(), schedule.route.fallback());
@@ -799,10 +799,10 @@ async fn run(trace: &mut Trace<'_>) -> bool {
 
     if let Some(file) = object {
         let checkpoint_id = checkpoint.unwrap();
-        let manifest = read_fresh_manifest(&direct, source_keys.as_ref(), checkpoint_id).await.unwrap();
+        let manifest = read_fresh_manifest(direct.as_ref(), source_keys.as_ref(), checkpoint_id).await.unwrap();
         assert_eq!(manifest.contents().files, vec![file]);
         assert_eq!(
-            read_file(&direct, source_keys.as_ref(), file).await.unwrap().bytes.as_slice(),
+            read_file(direct.as_ref(), source_keys.as_ref(), file).await.unwrap().bytes.as_slice(),
             object_body.as_bytes()
         );
         trace.record("physical_file_reachable", end, "manifest_and_ciphertext_verified");
@@ -820,7 +820,7 @@ async fn run(trace: &mut Trace<'_>) -> bool {
                     .await
                     .unwrap();
             }
-            selected_error(read_file(&direct, source_keys.as_ref(), file).await, error);
+            selected_error(read_file(direct.as_ref(), source_keys.as_ref(), file).await, error);
             trace.record("required_object_disqualified", end, error);
             selected_error(RecoveryBackup::select(&recovered_source, end, vec![]).await, error);
             assert_eq!(journal.retained_prefix(stream).await.unwrap(), surviving);
@@ -830,7 +830,7 @@ async fn run(trace: &mut Trace<'_>) -> bool {
 
     if schedule.route.file_error().is_none() {
         let checkpoint_key = checkpoint.map(|id| ObjectKey::new(id.to_string()).unwrap());
-        let core_reads = ObjectReads::new(&direct, checkpoint_key.clone());
+        let core_reads = ObjectReads::new(direct.clone(), checkpoint_key.clone());
         let measured =
             SalvageSource { store: &core_reads, kms: recovered_source.kms.clone(), ..recovered_source };
         let (full, keeper) = RecoveryBackup::select_with_prepared_files(
@@ -880,8 +880,8 @@ async fn run(trace: &mut Trace<'_>) -> bool {
             direct.delete(&key).await.unwrap();
             if core == 2 {
                 const MISSING: &str = "rtdb.storage/missing-object";
-                selected_error(read_file(&direct, source_keys.as_ref(), file).await, MISSING);
-                let missing_reads = ObjectReads::new(&direct, checkpoint_key);
+                selected_error(read_file(direct.as_ref(), source_keys.as_ref(), file).await, MISSING);
+                let missing_reads = ObjectReads::new(direct.clone(), checkpoint_key);
                 let unavailable = SalvageSource {
                     store: &missing_reads,
                     kms: recovered_source.kms.clone(),
@@ -936,13 +936,13 @@ async fn run(trace: &mut Trace<'_>) -> bool {
     keepers.shutdown().await.unwrap();
     if let Some((base_digest, tail_digest)) = persisted {
         trace.record("source_keepers_offline", end, "zero_reachable");
-        let reopened = LocalStore::open(&destination_path).unwrap();
-        let local_reads = ObjectReads::new(&reopened, Some(prepared_key));
+        let reopened = Arc::new(LocalStore::open(&destination_path).unwrap());
+        let local_reads = Arc::new(ObjectReads::new(reopened.clone(), Some(prepared_key)));
         let image = local_reads.get_fresh(&prepared_base_key).await.unwrap();
         let tail = local_reads.get_fresh(&prepared_tail_key).await.unwrap();
         assert_eq!(Sha256::digest(&image), base_digest);
         assert_eq!(Sha256::digest(&tail), tail_digest);
-        let prepared = PreparedBackupFiles { store: &reopened, keys: destination_keys.as_ref(), generation, checkpoints: None };
+        let prepared = PreparedBackupFiles { store: &(reopened.clone() as Arc<dyn ObjectStore>), keys: destination_keys.as_ref(), generation, checkpoints: None };
         let credentials = || PreparedReplaySource {
             database: DATABASE,
             application: ApplicationStream { stream, anchor: journal.anchor() },
@@ -967,7 +967,7 @@ async fn run(trace: &mut Trace<'_>) -> bool {
         );
         trace.record("offline_artifact_substitutions_refused", end, "lineage,base,tail");
         let local_prepared =
-            PreparedBackupFiles { store: &local_reads, keys: destination_keys.as_ref(), generation, checkpoints: None };
+            PreparedBackupFiles { store: &(local_reads.clone() as Arc<dyn ObjectStore>), keys: destination_keys.as_ref(), generation, checkpoints: None };
         let exact = local_prepared
             .open_sealed_tail(BINDING, &image, credentials(), &tail, LINEAGE)
             .await

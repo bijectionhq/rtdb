@@ -1,14 +1,17 @@
-use std::{sync::{Arc, Mutex}, time::{Duration, Instant}};
+use std::{collections::BTreeSet, sync::{Arc, Mutex}, time::{Duration, Instant}};
 
 use bytes::Bytes;
+use prost::Message;
+use ring::rand::{SecureRandom, SystemRandom};
 use rtdb_crypt::{Context, DataKey, Generation, Kms, Plaintext};
 use rtdb_format::journal::{ObjectId, Record};
-use rtdb_index::branches::BranchCut;
+use rtdb_index::branches::{BranchCut, BranchIndex};
 use rtdb_lineage::{ApplicationStream, SignedApplicationCut};
 use rtdb_stream_journal::{AuthenticatedCut, Epoch, HistoryArchive, HistoryFrontier, HistorySuffix, Journal, JournalError, Lsn};
-use rtdb_tx::transact::{TransactState, TransactionRecord};
+use rtdb_tx::transact::{TransactState, TransactionRecord, ResolvedTransact, checkpoint_pages::{CheckpointKey, CheckpointValue}};
 use rtdb_store::{ObjectKey, ObjectStore, ObjectVersionHold, read_observed_file};
-use rtdb_types::{Anomaly, PhysicalObjectVersion, Result};
+use rtdb_storage::{cache::{BufferPool, CacheBudget}, sealing::cipher::Cipher};
+use rtdb_types::{Anomaly, AnomalyKind, MemoryBudget, MemoryReservation, PhysicalObjectVersion, Result, rtdb_v1::{Basis, MAIN_BRANCH}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -16,6 +19,7 @@ use uuid::Uuid;
 use crate::{
     ActivationScope,
     journal::{Entry, Stream, journal_error, next, retained_charge},
+    multi::writer_checkpoint::{Builder, Complete, Directory, Reader},
     replay::{BackupAuthentication, BackupSource, Committed},
 };
 
@@ -54,6 +58,31 @@ struct PreparedImage {
     object: String,
     version: Option<PhysicalObjectVersion>,
     bytes: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pages: Option<PreparedPages>,
+}
+
+const MAX_PREPARED_CATALOG_BYTES: usize = 1 << 20;
+const MAX_PREPARED_TAIL_BYTES: usize = 8 << 20;
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PreparedPages {
+    directory: Vec<u8>,
+    catalog: Vec<u8>,
+}
+
+impl PreparedPages {
+    fn open(&self, image: &PreparedImage, cut: BranchCut) -> Result<(Directory, BranchIndex)> {
+        if self.catalog.len() > MAX_PREPARED_CATALOG_BYTES || self.directory.len() > 4096 {
+            return Err(invalid_backup());
+        }
+        let directory = Directory::decode(self.directory.as_slice()).map_err(|_| invalid_backup())?;
+        if directory.length() != image.bytes as u64 || !prepared_pack_fits(&directory) { return Err(invalid_backup()); }
+        let catalog: BranchIndex = ciborium::from_reader(self.catalog.as_slice()).map_err(|_| invalid_backup())?;
+        if catalog.head() != cut || !catalog.can_publish_sql_checkpoint() { return Err(invalid_backup()); }
+        Ok((directory, catalog))
+    }
 }
 
 #[derive(Clone, Eq, PartialEq, Deserialize, Serialize)]
@@ -111,16 +140,66 @@ impl PreparedCheckpointCache {
 
     pub async fn warm(&self, offer: &PreparedCheckpointOffer, store: &dyn ObjectStore, kms: &dyn Kms) -> Result<()> {
         if offer.image.version.is_none() || offer.capsule.len() > 4096 { return Err(invalid_backup()); }
+        if let Some(pages) = &offer.image.pages {
+            let (directory, _) = pages.open(&offer.image, offer.cut)?;
+            directory.check()?;
+            offer.open_key(kms).await?;
+            offer.image.observe(offer.image.object(offer.generation)?, store).await?;
+            return Ok(());
+        }
         offer.transactions(store, kms, Some(self)).await.map(drop)
     }
 }
 
+pub(super) struct PreparedSourcePages {
+    reader: Reader,
+    memory: Arc<MemoryBudget>,
+    _charge: Arc<MemoryReservation>,
+}
+
+impl PreparedSourcePages {
+    pub(super) async fn receipt(&self, state: &TransactState, key: &[u8]) -> Result<rtdb_tx::transact::Receipt> {
+        let mut found = self.reader.lookup(&[CheckpointKey::Receipt(None, key.to_vec())], &self.memory).await?;
+        let Some((_, CheckpointValue::Receipt(receipt), _charge)) = found.pop() else { return state.tx_status(key); };
+        if !receipt.matches_key(None, key) { return Err(invalid_backup()); }
+        TransactState::for_point_decision(state.index().clone(), Some(receipt)).tx_status(key)
+    }
+}
+
 impl PreparedCheckpointOffer {
-    async fn transactions(&self, store: &dyn ObjectStore, kms: &dyn Kms, cache: Option<&PreparedCheckpointCache>) -> Result<TransactState> {
+    async fn open_pages(
+        &self, store: Arc<dyn ObjectStore>, kms: &dyn Kms, memory: &Arc<MemoryBudget>,
+    ) -> Result<(BranchIndex, Reader)> {
+        let pages = self.image.pages.as_ref().ok_or_else(invalid_backup)?;
+        let (directory, catalog) = pages.open(&self.image, self.cut)?;
+        let key = self.open_key(kms).await?;
+        let id = self.image.object(self.generation)?;
+        self.image.observe(id, store.as_ref()).await?;
+        let pool = Arc::new(BufferPool::with_budget(store, CacheBudget::with_memory(Arc::clone(memory))));
+        let reader = Reader::new(directory, Cipher::new(&key[..])?, id, pool)?.for_prepared(self.image.version.clone());
+        Ok((catalog, reader))
+    }
+
+    async fn open_key(&self, kms: &dyn Kms) -> Result<DataKey> {
         let context = Context::CustodyValue { binding: self.binding };
         let key = rtdb_crypt::open(kms, self.generation.database, context, &self.capsule).await?;
         if key.generation != self.generation { return Err(invalid_backup()); }
-        let key = DataKey::new(key.bytes.as_slice().try_into().map_err(|_| invalid_backup())?);
+        Ok(DataKey::new(key.bytes.as_slice().try_into().map_err(|_| invalid_backup())?))
+    }
+
+    async fn transactions(&self, store: &dyn ObjectStore, kms: &dyn Kms, cache: Option<&PreparedCheckpointCache>) -> Result<TransactState> {
+        let context = Context::CustodyValue { binding: self.binding };
+        let key = self.open_key(kms).await?;
+        if let Some(pages) = &self.image.pages {
+            let (directory, _) = pages.open(&self.image, self.cut)?;
+            let memory = MemoryBudget::new(PortableBackup::MAX_BYTES.saturating_mul(3));
+            let id = self.image.object(self.generation)?;
+            let paged = Complete::read_observed(directory, Cipher::new(&key[..])?, id, store, &memory, self.image.version.as_ref()).await?;
+            tracing::info!(target: "rtdb::recovery", checkpoint = %id, bytes = self.image.bytes, "Read prepared checkpoint image");
+            let state = TransactState::restore_paged_checkpoint(&paged.control()?, paged.entries(), self.cut, Ok)?;
+            kms.check_readable(self.generation).await?;
+            return Ok(state);
+        }
         let key_digest = Sha256::digest(&key[..]).into();
         let cache = cache.filter(|_| self.image.version.is_some());
         if let Some(cache) = cache {
@@ -188,24 +267,40 @@ impl MultiDatabase {
         if !files.iter().copied().eq(backup.backup.files.iter().flat_map(|files| files.entries()).map(|(id, _)| id)) {
             return Ok(None);
         }
-        let checkpoint = state.transactions.encode_binary_checkpoint()?;
-        if checkpoint.len() >= PortableBackup::MAX_BYTES { return Ok(None); }
         let context = Context::CustodyValue { binding };
         let source_generation = Generation { database: source.database, number: state.generation };
         let generation = Generation { database: self.options.database, number: self.state().generation };
-        let (key, ciphertext) = rtdb_crypt::seal_detached(generation, context, &checkpoint)?;
+        let paged = build_prepared_pages(&state.transactions)?;
+        let (key, image) = if let Some((key, pages, pack)) = paged {
+            let lease = self.authority()?;
+            let object = self.writer.as_mut().ok_or_else(crate::multi::no_writer)?.objects.reserve_file()?.seal_run_pack(pack);
+            let (bytes, version) = object.put_observed(self.store.as_ref()).await?;
+            self.require_authority(lease)?;
+            let id = object.id();
+            let image = PreparedImage { object: id.to_string(), version, bytes, pages: Some(pages) };
+            let observed = self.store.observe_fresh_exact(&ObjectKey::new(id.to_string())?, bytes).await?;
+            if observed.version != image.version || Sha256::digest(&observed.value)[..] != id.digest {
+                return Err(invalid_backup());
+            }
+            (key, image)
+        } else {
+            let checkpoint = state.transactions.encode_binary_checkpoint()?;
+            if checkpoint.len() >= PortableBackup::MAX_BYTES { return Ok(None); }
+            let (key, ciphertext) = rtdb_crypt::seal_detached(generation, context, &checkpoint)?;
+            let object = self.write_file(&ciphertext).await?;
+            let observed = self.store.observe_head(&ObjectKey::new(object.to_string())?).await?;
+            let bytes = usize::try_from(observed.value.size).ok().filter(|size| *size <= PortableBackup::MAX_BYTES + 4096)
+                .ok_or_else(backup_too_large)?;
+            let image = PreparedImage { object: object.to_string(), version: observed.version, bytes, pages: None };
+            let stored = image.read(self.store.as_ref(), self.stream.kms.as_ref(), generation).await?;
+            if stored.bytes.as_slice() != ciphertext { return Err(invalid_backup()); }
+            (key, image)
+        };
+        if self.stream.activation_scope.is_some() && image.version.is_none() { return Err(invalid_backup()); }
         let capsule = match rtdb_crypt::seal(source.kms.as_ref(), source_generation, context, &key[..]).await {
             Err(error) if generation_unavailable(&error) => return Ok(None),
             result => result?,
         };
-        let object = self.write_file(&ciphertext).await?;
-        let observed = self.store.observe_head(&ObjectKey::new(object.to_string())?).await?;
-        if self.stream.activation_scope.is_some() && observed.version.is_none() { return Err(invalid_backup()); }
-        let bytes = usize::try_from(observed.value.size).ok().filter(|size| *size <= PortableBackup::MAX_BYTES + 4096)
-            .ok_or_else(backup_too_large)?;
-        let image = PreparedImage { object: object.to_string(), version: observed.version, bytes };
-        let stored = image.read(self.store.as_ref(), self.stream.kms.as_ref(), generation).await?;
-        if stored.bytes.as_slice() != ciphertext { return Err(invalid_backup()); }
         source.kms.check_readable(source_generation).await?;
         let prefix = ReplayPrefix {
             cut, frontier: backup.archive().frontier().map_err(|_| invalid_backup())?, retained_floor: floor,
@@ -267,7 +362,7 @@ impl PreparedBackupFiles<'_> {
         let base = self.open_replay_base(binding, bytes).await?;
         let (prefix, _) = ReplayPrefix::decode(&base.bytes)?;
         let object = prefix.image.object(self.generation)?;
-        prefix.image.observe(object, self.store).await?;
+        prefix.image.observe(object, self.store.as_ref()).await?;
         Ok((prefix.cut, object, prefix.image.bytes))
     }
 
@@ -321,7 +416,7 @@ impl PreparedBackupFiles<'_> {
             return Ok(None);
         };
         let records = tail.records.iter().map(|(at, bytes)| (*at, bytes.as_ref())).collect::<Vec<_>>();
-        let (restore, state, suffix) = match self.replay(&prefix, &replay, binding, capsule, cut, &records).await {
+        let (restore, state, pages, suffix) = match self.replay(&prefix, &replay, binding, capsule, cut, &records).await {
             Ok(Some(replayed)) => replayed,
             Ok(None) => return Ok(None),
             Err(error) if generation_unavailable(&error) => return Ok(None),
@@ -355,7 +450,7 @@ impl PreparedBackupFiles<'_> {
         };
         let (_, files) = ArchivedFiles::parse(Plaintext { generation, bytes: body.into() }, replay.database)?;
         prefix.require_files(&files)?;
-        let backup = replay.assemble(&package.0, &suffix, state, files, generation, restore).await?;
+        let backup = replay.assemble(&package.0, &suffix, state, files, generation, restore, pages).await?;
         tracing::info!(target: "rtdb::recovery", stream = ?source.stream, base_lsn = prefix.cut.through.0,
             sealed_lsn = sealed.through.0, replayed_records = records.len(), certificate_bytes = suffix.certificate_bytes(),
             replay_base_bytes = prefix.image.bytes, source_tail_bytes, tail_package_bytes = package.0.len(),
@@ -394,44 +489,65 @@ impl PreparedBackupFiles<'_> {
             records.push((at, record));
             tail = rest;
         }
-        let (restore, state, suffix) = self.replay(&prefix, &source, binding, capsule, cut.clone(), &records).await?
+        let (restore, state, pages, suffix) = self.replay(&prefix, &source, binding, capsule, cut.clone(), &records).await?
             .ok_or_else(invalid_backup)?;
         if state.index().head() != header.cut
             || suffix.to_bytes().map_err(|_| invalid_backup())? != saved_suffix.to_bytes().map_err(|_| invalid_backup())?
         {
             return Err(invalid_backup());
         }
-        let backup = source.assemble(bytes, &suffix, state, files, generation, restore).await?;
+        let backup = source.assemble(bytes, &suffix, state, files, generation, restore, pages).await?;
         Ok(PreparedRecoveryBackup { suffix, backup })
     }
 
     async fn replay(
         &self, prefix: &ReplayPrefix, source: &PreparedReplaySource<'_>, binding: [u8; 32],
         capsule: &[u8], cut: AuthenticatedCut, records: &[(Lsn, &[u8])],
-    ) -> Result<Option<(PreparedRestore, TransactState, HistorySuffix)>> {
+    ) -> Result<Option<(PreparedRestore, TransactState, Option<PreparedSourcePages>, HistorySuffix)>> {
         let from = next(prefix.cut.through)?;
         let mut digests = Vec::with_capacity(records.len());
         let mut tail = Vec::new();
+        let mut receipts = BTreeSet::new();
         for (index, &(at, bytes)) in records.iter().enumerate() {
             if at.0.checked_sub(from.0) != Some(index as u64) { return Err(invalid_backup()); }
             let entry = Stream::decode_record(source.keys.as_ref(), source.database, source.scope, at, bytes).await?;
             if !replays_over_prepared_base(&entry.record)? { return Ok(None); }
+            if prefix.image.pages.is_some() {
+                if !replays_over_prepared_pages(&entry.record, prefix.state.cut.basis.position())? { return Ok(None); }
+                if let Record::Tx { payload, .. } = &entry.record {
+                    let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else { return Err(invalid_backup()); };
+                    if !receipts.insert(CheckpointKey::Receipt(None, tx.receipt().key.clone())) { return Err(source_conflict()); }
+                }
+            }
             if entry.generation != prefix.state.generation { return Err(source_conflict()); }
             digests.push((entry.epoch, Sha256::digest(bytes).into()));
             tail.extend_from_slice(&entry.epoch.0.to_be_bytes());
             write_frame(&mut tail, &entry.record.encode()?)?;
-            if tail.len() > PortableBackup::MAX_BYTES { return Ok(None); }
+            let limit = if prefix.image.pages.is_some() { MAX_PREPARED_TAIL_BYTES } else { PortableBackup::MAX_BYTES };
+            if tail.len() > limit { return Ok(None); }
         }
         let suffix = HistorySuffix::new(cut, prefix.frontier.clone(), digests);
         suffix.verify(source.application.anchor).map_err(|_| source_conflict())?;
         let offer = self.offer(prefix, source, binding, capsule).await?;
-        let transactions = offer.transactions(self.store, self.keys, self.checkpoints).await?;
         let restore = PreparedRestore {
-            base: RestoreBase { image: offer.image, binding, from, state: prefix.state.clone() },
-            destination_capsule: offer.capsule, tail,
+            base: RestoreBase { image: offer.image.clone(), binding, from, state: prefix.state.clone() },
+            destination_capsule: offer.capsule.clone(), tail,
         };
-        let transactions = restore.fold_tail(transactions, suffix.cut().end())?;
-        Ok(Some((restore, transactions, suffix)))
+        let (base, pages) = if let Some(pages) = &offer.image.pages {
+            let memory = MemoryBudget::new(PortableBackup::MAX_BYTES);
+            let charge = memory.reserve(pages.catalog.len().saturating_add(restore.tail.len()).saturating_mul(8).saturating_add(4096))?;
+            let (catalog, reader) = offer.open_pages(Arc::clone(self.store), self.keys, &memory).await?;
+            let keys = receipts.into_iter().collect::<Vec<_>>();
+            if !reader.lookup(&keys, &memory).await?.is_empty() { return Err(source_conflict()); }
+            (TransactState::for_point_decision(catalog, None), Some(PreparedSourcePages { reader, memory, _charge: charge }))
+        } else {
+            (offer.transactions(self.store.as_ref(), self.keys, self.checkpoints).await?, None)
+        };
+        let transactions = restore.fold_tail(base, suffix.cut().end())?;
+        if restore.is_paged() && !transactions.index().can_overlay_sql_checkpoint(restore.base.state.cut.basis) {
+            return Ok(None);
+        }
+        Ok(Some((restore, transactions, pages, suffix)))
     }
 }
 
@@ -461,6 +577,37 @@ impl PreparedImage {
     }
 }
 
+fn build_prepared_pages(transactions: &TransactState) -> Result<Option<(DataKey, PreparedPages, Bytes)>> {
+    let index = transactions.index();
+    if !index.can_publish_sql_checkpoint() || index.has_store_writer_fence() || index.store_history_floor() != 0
+        || index.last_store_reading().is_some() || transactions.require_authenticated_portable_checkpoint().is_err()
+    {
+        return Ok(None);
+    }
+    let mut catalog = Vec::new();
+    ciborium::into_writer(&index.sql_checkpoint_catalog(), &mut catalog).map_err(|_| invalid_backup())?;
+    if catalog.len() > MAX_PREPARED_CATALOG_BYTES { return Ok(None); }
+    let mut key = DataKey::new([0; 32]);
+    SystemRandom::new().fill(key.as_mut()).map_err(|_| invalid_backup())?;
+    let cipher = Cipher::new(&key[..])?;
+    let memory = MemoryBudget::new(PortableBackup::MAX_BYTES);
+    let mut writer = Builder::new(&cipher, &memory)?;
+    let packed = (|| {
+        let control = transactions.split_checkpoint(index, |key, value| writer.push(key, value))?;
+        writer.finish(&control)
+    })();
+    let (directory, pack) = match packed {
+        Err(error) if error.is(AnomalyKind::ResourceExhausted) => return Ok(None),
+        result => result?,
+    };
+    if !prepared_pack_fits(&directory) { return Ok(None); }
+    Ok(Some((key, PreparedPages { directory: directory.encode_to_vec(), catalog }, pack)))
+}
+
+fn prepared_pack_fits(directory: &Directory) -> bool {
+    directory.length().max(directory.decode_limit()) <= PortableBackup::MAX_BYTES as u64
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct RestoreBase {
@@ -476,7 +623,56 @@ pub(crate) struct PreparedRestore {
     tail: Vec<u8>,
 }
 
+pub(in crate::multi) struct PreparedProjection {
+    pub(crate) cut: BranchCut,
+    pub(crate) transactions: TransactState,
+    pub(in crate::multi) reader: Arc<Reader>,
+    pub(crate) charge: Arc<MemoryReservation>,
+}
+
 impl PreparedRestore {
+    pub(crate) fn is_paged(&self) -> bool { self.base.image.pages.is_some() }
+
+    fn offer(&self, generation: Generation, source: BackupSource) -> Result<PreparedCheckpointOffer> {
+        if self.base.state.cut.basis.incarnation() != source.cut.basis.incarnation()
+            || source.cut.basis.incarnation() == *generation.database.as_bytes()
+            || self.base.state.cut.basis.position() > source.cut.basis.position()
+        {
+            return Err(invalid_backup());
+        }
+        Ok(PreparedCheckpointOffer {
+            generation, image: self.base.image.clone(), binding: self.base.binding,
+            cut: self.base.state.cut, capsule: self.destination_capsule.clone(),
+        })
+    }
+
+    pub(crate) async fn staged_transactions(
+        &self, store: &dyn ObjectStore, kms: &dyn Kms, generation: Generation, source: BackupSource,
+    ) -> Result<TransactState> {
+        let offer = self.offer(generation, source)?;
+        let pages = offer.image.pages.as_ref().ok_or_else(invalid_backup)?;
+        let (directory, catalog) = pages.open(&offer.image, offer.cut)?;
+        directory.check()?;
+        offer.open_key(kms).await?;
+        offer.image.observe(offer.image.object(generation)?, store).await?;
+        self.restore_transactions(TransactState::for_point_decision(catalog, None), generation, source)
+    }
+
+    pub(in crate::multi) async fn project(
+        &self, store: Arc<dyn ObjectStore>, kms: &dyn Kms, generation: Generation, source: BackupSource,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<PreparedProjection> {
+        let pages = self.base.image.pages.as_ref().ok_or_else(invalid_backup)?;
+        let accounted_bytes = pages.catalog.len().saturating_add(self.tail.len());
+        let charge = memory.reserve(accounted_bytes.saturating_mul(8).saturating_add(4096))?;
+        let offer = self.offer(generation, source)?;
+        let (catalog, reader) = offer.open_pages(store, kms, memory).await?;
+        let cut = BranchCut { basis: Basis::new(*generation.database.as_bytes(), offer.cut.basis.position()), ..offer.cut };
+        let transactions = self.restore_transactions(TransactState::for_point_decision(catalog, None), generation, source)?;
+        tracing::info!(target: "rtdb::recovery", bytes = accounted_bytes, "Opened prepared writer catalog");
+        Ok(PreparedProjection { cut, transactions, reader: Arc::new(reader), charge })
+    }
+
     pub(crate) fn encode(&self, generation: Generation) -> Result<(ObjectId, Vec<u8>)> {
         let mut encoded = Vec::new();
         write_frame(&mut encoded, &serde_json::to_vec(&self.base).map_err(|_| invalid_backup())?)?;
@@ -490,7 +686,8 @@ impl PreparedRestore {
         let descriptor: RestoreBase = serde_json::from_slice(descriptor).map_err(|_| invalid_backup())?;
         let (capsule, tail) = take_frame(rest)?;
         if descriptor.image.object(generation)? != base || descriptor.from.0 < 2
-            || descriptor.state.generation == 0 || capsule.is_empty() || tail.len() > PortableBackup::MAX_BYTES
+            || descriptor.state.generation == 0 || capsule.is_empty()
+            || tail.len() > if descriptor.image.pages.is_some() { MAX_PREPARED_TAIL_BYTES } else { PortableBackup::MAX_BYTES }
         {
             return Err(invalid_backup());
         }
@@ -514,7 +711,9 @@ impl PreparedRestore {
             let (epoch, rest) = tail.split_first_chunk::<8>().ok_or_else(invalid_backup)?;
             let (bytes, rest) = take_frame(rest)?;
             let record = Record::decode(bytes)?;
-            if !replays_over_prepared_base(&record)? { return Err(invalid_backup()); }
+            if !replays_over_prepared_base(&record)? || self.is_paged() && !replays_over_prepared_pages(&record, state.cut.basis.position())? {
+                return Err(invalid_backup());
+            }
             committed.apply(at, Entry { epoch: Epoch(u64::from_be_bytes(*epoch)), generation: state.generation, record },
                 retained_charge(bytes.len(), false))?;
             tail = rest;
@@ -527,18 +726,18 @@ impl PreparedRestore {
         &self, store: &dyn ObjectStore, kms: &dyn Kms, generation: Generation, source: BackupSource,
         checkpoints: Option<&PreparedCheckpointCache>,
     ) -> Result<TransactState> {
-        if self.base.state.cut.basis.incarnation() != source.cut.basis.incarnation()
-            || source.cut.basis.incarnation() == *generation.database.as_bytes()
+        let offer = self.offer(generation, source)?;
+        let base = offer.transactions(store, kms, checkpoints).await?;
+        self.restore_transactions(base, generation, source)
+    }
+
+    fn restore_transactions(&self, base: TransactState, generation: Generation, source: BackupSource) -> Result<TransactState> {
+        let mut state = self.fold_tail(base, source.through_lsn)?;
+        if state.index().head() != source.cut
+            || self.is_paged() && !state.index().can_overlay_sql_checkpoint(self.base.state.cut.basis)
         {
             return Err(invalid_backup());
         }
-        let offer = PreparedCheckpointOffer {
-            generation, image: self.base.image.clone(), binding: self.base.binding,
-            cut: self.base.state.cut, capsule: self.destination_capsule.clone(),
-        };
-        let base = offer.transactions(store, kms, checkpoints).await?;
-        let mut state = self.fold_tail(base, source.through_lsn)?;
-        if state.index().head() != source.cut { return Err(invalid_backup()); }
         state.normalize_portable_receipts();
         state.require_authenticated_portable_checkpoint()?;
         state.restore_in(*generation.database.as_bytes())?;
@@ -558,7 +757,7 @@ impl PreparedRestore {
 impl PreparedReplaySource<'_> {
     async fn assemble(
         self, bytes: &[u8], suffix: &HistorySuffix, mut transactions: TransactState, files: ArchivedFiles, generation: Generation,
-        restore: PreparedRestore,
+        restore: PreparedRestore, pages: Option<PreparedSourcePages>,
     ) -> Result<VerifiedBackup> {
         let source = BackupSource {
             cut: transactions.index().head(), through_lsn: suffix.cut().end(),
@@ -570,6 +769,7 @@ impl PreparedReplaySource<'_> {
             source, Sha256::digest(bytes).into(), transactions, files, self.keys, generation,
         ).await?;
         backup.prepared_restore = Some(restore);
+        backup.prepared_pages = pages;
         Ok(backup)
     }
 }
@@ -637,6 +837,27 @@ fn replays_over_prepared_base(record: &Record) -> Result<bool> {
     })
 }
 
+fn replays_over_prepared_pages(record: &Record, base_position: u64) -> Result<bool> {
+    Ok(match record {
+        Record::Tx { payload, objects } if objects.is_empty() => {
+            let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else { return Ok(false); };
+            is_clear_main_write(&tx)
+        }
+        Record::RankedCatalog(catalog) => catalog.position >= base_position,
+        Record::Lease { .. } | Record::WriterRelease { .. } => true,
+        _ => false,
+    })
+}
+
+fn is_clear_main_write(tx: &ResolvedTransact) -> bool {
+    tx.immediate_clear_cut().is_some() && tx.effects().iter().all(|effect| {
+        matches!(effect, rtdb_index::branches::BranchEffect::Write { branch, event, .. }
+            if branch == MAIN_BRANCH && event.image.as_ref().is_none_or(|image| {
+                image.custody_group.is_none() && image.custody_payload.is_none()
+            }))
+    })
+}
+
 async fn read_certified_range(
     source: &SalvageSource<'_>, archive: &HistoryArchive, floor: Lsn, start: Lsn, end: Lsn,
 ) -> Result<Option<Retained>> {
@@ -659,4 +880,19 @@ async fn read_range(source: &SalvageSource<'_>, floor: Lsn, start: Lsn, end: Lsn
         from = Lsn(start.0.checked_add(retained.records.len() as u64).ok_or_else(invalid_backup)?);
     }
     Ok(Some(retained))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_format::journal::{ObjectKind, RankedCatalog};
+
+    #[test]
+    fn prepared_replay_falls_back_when_ranked_catalog_needs_an_earlier_cut() {
+        let manifest = ObjectId { database: Uuid::nil(), kind: ObjectKind::Manifest, epoch: 1, seq: 1, digest: [0; 32] };
+        let ranked = Record::RankedCatalog(RankedCatalog { manifest, position: 11, system_time: 12, key_generation: 1 });
+        assert!(replays_over_prepared_base(&ranked).unwrap());
+        assert!(replays_over_prepared_pages(&ranked, 11).unwrap());
+        assert!(!replays_over_prepared_pages(&ranked, 12).unwrap());
+    }
 }

@@ -349,6 +349,12 @@ impl MultiDatabase {
         self
     }
 
+    /// Enables catalog-only restore replay for the unpublished installer, which orders only custody and lease records.
+    pub fn with_staged_prepared_restore(mut self) -> Self {
+        self.stream.staging_prepared_restore = true;
+        self
+    }
+
     pub fn with_handoff_fence(mut self, fence: HandoffFence, startup_only: bool) -> Self {
         self.handoff_fence = Some(fence);
         self.startup_only = startup_only;

@@ -284,7 +284,7 @@ impl Stage {
                 }
             }
             let prepared = PreparedBackupFiles {
-                store: store.as_ref(), keys: keys.as_ref(),
+                store: &store, keys: keys.as_ref(),
                 generation: Generation { database: candidate.incarnation, number: evidence.generation },
                 checkpoints: checkpoints.as_deref(),
             };
@@ -320,7 +320,7 @@ impl Stage {
             let mut database = phase(self.operation.operation_id, "bootstrap_destination", async {
                 let (database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone())?;
                 let database = database.with_stream_genesis(destination.stream.genesis)?
-                    .with_prepared_checkpoints(checkpoints.clone());
+                    .with_prepared_checkpoints(checkpoints.clone()).with_staged_prepared_restore();
                 match journal.head(database.journal_stream()).await {
                     Ok(Lsn(0)) | Err(JournalError::NotFound) if can_write => database.create().await?,
                     Ok(Lsn(0)) | Err(JournalError::NotFound) => return Err(stage_closed()),
@@ -376,7 +376,7 @@ impl Stage {
         &self, authority: &ActivationAuthority, candidate: &Candidate, target: &StageTarget,
         uploads: &rtdb_s3::StagingUploads, prepared: &PreparedBackupFiles<'_>,
     ) -> Result<SelectedBackup> {
-        let store = prepared.store;
+        let store = prepared.store.as_ref();
         let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
         let source = &self.source;
         let name = &self.destination.name;
@@ -409,7 +409,7 @@ impl Stage {
             let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
             let source = SalvageSource { journal: &journal, stream: application.stream, database: incarnation, activation_scope: Some(scope), kms: keys.clone(), store: store.as_ref() };
             if let Some(sealed) = candidate.sealed_source
-                && let Some(base) = read_cutover_replay_metadata(prepared.store, uploads.replay_base_key(), self.operation.operation_id).await?
+                && let Some(base) = read_cutover_replay_metadata(prepared.store.as_ref(), uploads.replay_base_key(), self.operation.operation_id).await?
             {
                 let (prefix, image) = prestage::open_prepared_base(&base, prepared, candidate.replay_binding()?).await?;
                 if prefix.floor == boundary.floor
@@ -550,7 +550,7 @@ impl SourceVerification<'_> {
         let selected = if let Some(prefix) = order.prefix.clone() {
             if order.source != InstallationSource::Backup { return Err(stage_source()); }
             let binding = self.candidate.replay_binding()?;
-            let base = read_cutover_replay_metadata(self.prepared.store, self.uploads.replay_base_key(), self.candidate.intent.operation_id).await?
+            let base = read_cutover_replay_metadata(self.prepared.store.as_ref(), self.uploads.replay_base_key(), self.candidate.intent.operation_id).await?
                 .ok_or_else(stage_source)?;
             let (saved_prefix, image) = prestage::open_prepared_base(&base, self.prepared, binding).await?;
             if saved_prefix != prefix { return Err(stage_source()); }

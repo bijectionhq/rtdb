@@ -134,6 +134,7 @@ pub(crate) struct Stream {
     pub(crate) kms: Arc<dyn Kms>,
     pub(crate) manifests: Arc<crate::replay::ManifestCache>,
     pub(crate) prepared_checkpoints: Option<Arc<crate::PreparedCheckpointCache>>,
+    pub(crate) staging_prepared_restore: bool,
     tail: Arc<TailPoll>,
 }
 
@@ -196,6 +197,7 @@ impl Stream {
             kms,
             manifests: Arc::default(),
             prepared_checkpoints: None,
+            staging_prepared_restore: false,
             tail: Arc::default(),
         }
     }

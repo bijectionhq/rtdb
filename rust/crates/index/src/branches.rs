@@ -240,6 +240,23 @@ pub struct CheckpointHistory {
     visibility_erasures: Option<Arc<Vec<visibility::VisibilityErasure>>>,
 }
 
+impl CheckpointHistory {
+    pub fn rebase(&mut self, incarnation: [u8; 16]) {
+        let rebase = |basis: Basis| Basis::new(incarnation, basis.position());
+        self.erased = self.erased.map(rebase);
+        if let Some(events) = self.events.as_mut() {
+            for (_, event) in Arc::make_mut(events) {
+                event.cut.basis = rebase(event.cut.basis);
+            }
+        }
+        if let Some(erasures) = self.visibility_erasures.as_mut() {
+            for erasure in Arc::make_mut(erasures) {
+                erasure.rebase(rebase);
+            }
+        }
+    }
+}
+
 impl BranchData {
     fn expires_at(&self, basis: Basis) -> Option<Timestamp> {
         self.expiries.iter().rev().find(|(at, _)| *at <= basis).and_then(|(_, expiry)| *expiry)

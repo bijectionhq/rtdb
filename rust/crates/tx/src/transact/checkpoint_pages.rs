@@ -1,6 +1,6 @@
 use super::{Guard, Op, StoredReceipt, Transact, TransactState, Version, validate_key};
 use rtdb_index::branches::{BranchCut, BranchIndex, CheckpointHistory};
-use rtdb_types::{Anomaly, EntityId, Result, TableRef, Timestamp, rtdb_v1::{Branch, MAIN_BRANCH}};
+use rtdb_types::{Anomaly, EntityId, Result, TableRef, Timestamp, rtdb_v1::{Basis, Branch, MAIN_BRANCH}};
 use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +24,10 @@ pub struct CheckpointReceipt(StoredReceipt);
 impl CheckpointReceipt {
     pub fn matches_key(&self, namespace: Option<[u8; 32]>, key: &[u8]) -> bool {
         self.0.receipt_namespace == namespace && self.0.receipt.key == key
+    }
+
+    pub fn rebase(&mut self, incarnation: [u8; 16]) {
+        self.0.receipt.basis = Basis::new(incarnation, self.0.receipt.basis.position());
     }
 }
 

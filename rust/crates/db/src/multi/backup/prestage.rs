@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bytes::Bytes;
 use rtdb_crypt::{Context, Generation, Kms};
 use rtdb_format::journal::{ObjectId, ObjectKind};
@@ -11,7 +13,7 @@ use super::{MultiDatabase, PreparedCheckpointCache, RecoveryBackup, files::Attac
 pub(super) const MAX_RECEIPT_BYTES: usize = 8192;
 
 pub struct PreparedBackupFiles<'a> {
-    pub store: &'a dyn ObjectStore,
+    pub store: &'a Arc<dyn ObjectStore>,
     pub keys: &'a dyn Kms,
     pub generation: Generation,
     pub checkpoints: Option<&'a PreparedCheckpointCache>,
@@ -64,7 +66,7 @@ impl MultiDatabase {
             let Attachment::Inline(bytes) = attachment else { return Err(invalid_backup()); };
             let store = self.store.clone();
             let keys = self.stream.kms.clone();
-            let prepared = PreparedBackupFiles { store: store.as_ref(), keys: keys.as_ref(), generation, checkpoints: None };
+            let prepared = PreparedBackupFiles { store: &store, keys: keys.as_ref(), generation, checkpoints: None };
             if prepared.lookup(source).await?.is_none() {
                 let lease = self.authority()?;
                 if self.upper().saturating_add(self.options.lease_micros / 2) >= lease.until {

@@ -925,6 +925,11 @@ impl Committed {
     pub(crate) async fn apply_entry(
         &mut self, stream: &Stream, store: &dyn ObjectStore, lsn: Lsn, entry: Entry, charge: u64,
     ) -> Result<Option<Receipt>> {
+        if stream.staging_prepared_restore && self.coordinates.origin.is_some()
+            && !matches!(&entry.record, Record::Hold(_) | Record::Lease { .. } | Record::WriterRelease { .. })
+        {
+            return Err(invalid("An unpublished restore accepts only ordered custody and lease records"));
+        }
         if let Record::Checkpoint(checkpoint) = &entry.record {
             let first = self.records.is_empty() && self.base.is_none();
             if first || checkpoint.restore {
@@ -1382,9 +1387,11 @@ impl Committed {
             let source = self.coordinates.origin.and_then(|origin| origin.backup)
                 .ok_or_else(|| invalid("The recovery base does not have a signed source"))?;
             let prepared = crate::multi::PreparedRestore::decode(&base.replay, base.object, image.generation)?;
-            let restored = prepared.reopen(
-                store, stream.kms.as_ref(), image.generation, source, stream.prepared_checkpoints.as_deref(),
-            ).await?;
+            let restored = if stream.staging_prepared_restore && prepared.is_paged() {
+                prepared.staged_transactions(store, stream.kms.as_ref(), image.generation, source).await?
+            } else {
+                prepared.reopen(store, stream.kms.as_ref(), image.generation, source, stream.prepared_checkpoints.as_deref()).await?
+            };
             if restored.index().head() != expected { return Err(invalid("The restored replay cut differs from the checkpoint")); }
             restored
         } else if let Some(paged) = paged {
@@ -1711,7 +1718,7 @@ pub(crate) async fn sql_checkpoint_base(stream: &Stream, head: Lsn) -> Result<Op
         }
         BaseSearch::Moved(_) => return Ok(None),
     };
-    if checkpoint.restore || checkpoint.through.checked_add(1) != Some(floor.0) || announced > head {
+    if checkpoint.through.checked_add(1) != Some(floor.0) || announced > head {
         return Ok(None);
     }
     Ok(Some((ReplayBase { announced, checkpoint }, page)))

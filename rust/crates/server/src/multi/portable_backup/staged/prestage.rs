@@ -37,7 +37,7 @@ impl Stage {
             else { return Ok(None); };
             let binding = candidate.replay_binding()?;
             let prepared = PreparedBackupFiles {
-                store: store.as_ref(), keys: &keys,
+                store: &store, keys: &keys,
                 generation: super::Generation { database: candidate.incarnation, number: super::DESTINATION_GENERATION },
                 checkpoints: Some(checkpoints),
             };
@@ -112,12 +112,12 @@ impl Stage {
                 let current = Candidate::load(authority, name, self.operation).await?;
                 if current.grants_closed { return Err(stage_source()); }
                 let prepared = super::PreparedBackupFiles {
-                    store: store.as_ref(), keys: keys.as_ref(),
+                    store: &store, keys: keys.as_ref(),
                     generation: super::Generation { database: candidate.incarnation, number: super::DESTINATION_GENERATION },
                     checkpoints: None,
                 };
                 let binding = current.replay_binding()?;
-                let mut selected = read_replay_base(prepared.store, uploads.replay_base_key()).await?;
+                let mut selected = read_replay_base(prepared.store.as_ref(), uploads.replay_base_key()).await?;
                 if selected.is_none() {
                     let source_journal = root_stream::connect_journal(&self.source.journal)?;
                     let objects = self.source.objects.open(&root, &remotes, io.clone()).await?;
@@ -133,7 +133,7 @@ impl Stage {
                         ).await?;
                         let bundle = seal_prepared_base(&prepared, binding, &prefix, base).await?;
                         let written = uploads.choose_replay_base(bundle).await;
-                        selected = read_replay_base(prepared.store, uploads.replay_base_key()).await?;
+                        selected = read_replay_base(prepared.store.as_ref(), uploads.replay_base_key()).await?;
                         if selected.is_none() {
                             written?;
                             return Err(stage_source());

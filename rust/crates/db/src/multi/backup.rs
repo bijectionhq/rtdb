@@ -26,6 +26,7 @@ mod prestage;
 mod prepared_replay;
 pub use prepared_replay::{PreparedCheckpointCache, PreparedCheckpointOffer, PreparedRecoveryBackup, PreparedReplaySource};
 pub(crate) use prepared_replay::PreparedRestore;
+use prepared_replay::PreparedSourcePages;
 pub use prestage::PreparedBackupFiles;
 pub use files::BackupFileRelocation;
 use files::{ArchivedFiles, RelocationIndex};
@@ -248,6 +249,7 @@ pub struct VerifiedBackup {
     source_kms: Arc<dyn Kms>,
     source_generation: Generation,
     prepared_restore: Option<PreparedRestore>,
+    prepared_pages: Option<PreparedSourcePages>,
 }
 
 impl VerifiedBackup {
@@ -260,10 +262,11 @@ impl VerifiedBackup {
     ) -> Result<Self> {
         transactions.require_authenticated_portable_checkpoint()?;
         source_kms.check_readable(source_generation).await?;
-        Ok(Self { source, manifest_sha256, transactions, files, source_kms, source_generation, prepared_restore: None })
+        Ok(Self { source, manifest_sha256, transactions, files, source_kms, source_generation, prepared_restore: None, prepared_pages: None })
     }
 
     async fn package_checkpoint(&self, proof: &[u8]) -> Result<PortableBackup> {
+        if self.prepared_pages.is_some() { return Err(invalid_backup()); }
         let checkpoint;
         let body = match &self.files {
             Some(files) => files.as_bytes(),
@@ -307,7 +310,13 @@ impl VerifiedBackup {
 
     pub async fn source_receipt(&self, key: &[u8]) -> Result<Receipt> {
         self.source_kms.check_readable(self.source_generation).await?;
-        self.transactions.tx_status(key)
+        let result = self.transactions.tx_status(key);
+        if let Some(pages) = &self.prepared_pages
+            && result.as_ref().is_err_and(|error| error.code == "rtdb/unknown-transaction")
+        {
+            return pages.receipt(&self.transactions, key).await;
+        }
+        result
     }
 
     #[cfg(test)]
@@ -470,7 +479,7 @@ impl MultiDatabase {
         &mut self, backup: VerifiedBackup, hold: Option<RecoveryKeyHold>, operation: Option<Uuid>,
     ) -> Result<InstalledBackup> {
         Box::pin(async move {
-            let VerifiedBackup { mut source, manifest_sha256, mut transactions, files, source_kms, source_generation, prepared_restore } = backup;
+            let VerifiedBackup { mut source, manifest_sha256, mut transactions, files, source_kms, source_generation, prepared_restore, prepared_pages: _ } = backup;
             if source.cut.basis.incarnation() == self.incarnation() {
                 return Err(Anomaly::incorrect("rtdb/restore-same-deployment", "Restore needs a fresh deployment identity"));
             }
@@ -527,7 +536,7 @@ impl MultiDatabase {
                             files::Attachment::Inline(bytes) => self.write_file(bytes).await?,
                             files::Attachment::Prepared(receipt) if hold.is_some() => {
                                 let prepared = PreparedBackupFiles {
-                                    store: self.store.as_ref(), keys: self.stream.kms.as_ref(), generation, checkpoints: None,
+                                    store: &self.store, keys: self.stream.kms.as_ref(), generation, checkpoints: None,
                                 };
                                 let (destination, version) = prepared.destination(source_file, receipt).await?;
                                 index.prepared_versions.insert(destination, files::version_digest(&version));

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -109,16 +111,16 @@ impl RecoveryRecord {
     }
 }
 
-pub(super) struct ObjectReads<'a> {
-    store: &'a LocalStore,
+pub(super) struct ObjectReads {
+    store: Arc<LocalStore>,
     checkpoint: Option<ObjectKey>,
     reads: AtomicU64,
     bytes: AtomicU64,
     checkpoint_reads: AtomicU64,
 }
 
-impl<'a> ObjectReads<'a> {
-    pub(super) fn new(store: &'a LocalStore, checkpoint: Option<ObjectKey>) -> Self {
+impl ObjectReads {
+    pub(super) fn new(store: Arc<LocalStore>, checkpoint: Option<ObjectKey>) -> Self {
         Self { store, checkpoint, reads: 0.into(), bytes: 0.into(), checkpoint_reads: 0.into() }
     }
 
@@ -146,7 +148,7 @@ impl<'a> ObjectReads<'a> {
 }
 
 #[async_trait::async_trait]
-impl ObjectStore for ObjectReads<'_> {
+impl ObjectStore for ObjectReads {
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         self.store.head(key).await
     }

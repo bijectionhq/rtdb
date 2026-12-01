@@ -5,7 +5,7 @@ use prost::Message;
 use rtdb_format::journal::ObjectId;
 use rtdb_storage::{FrameRange, ObjectKey, ObjectStore, ReadPriority, cache::BufferPool, sealing::cipher::{Cipher, SEALED_OVERHEAD}};
 use rtdb_tx::transact::checkpoint_pages::{CheckpointKey, CheckpointValue};
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result};
+use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, PhysicalObjectVersion, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -249,12 +249,20 @@ pub(super) struct Reader {
     cipher: Cipher,
     key: ObjectKey,
     store: Arc<BufferPool>,
+    version: Option<PhysicalObjectVersion>,
+    report_prepared_reads: bool,
 }
 
 impl Reader {
     pub(super) fn new(directory: Directory, cipher: Cipher, id: ObjectId, store: Arc<BufferPool>) -> Result<Self> {
         directory.check()?;
-        Ok(Self { directory, cipher, key: ObjectKey::new(id.to_string())?, store })
+        Ok(Self { directory, cipher, key: ObjectKey::new(id.to_string())?, store, version: None, report_prepared_reads: false })
+    }
+
+    pub(super) fn for_prepared(mut self, version: Option<PhysicalObjectVersion>) -> Self {
+        self.version = version;
+        self.report_prepared_reads = true;
+        self
     }
 
     pub(super) async fn lookup(
@@ -273,7 +281,7 @@ impl Reader {
             let digest = reference.digest.as_slice().try_into().map_err(invalid)?;
             let decoded = usize::try_from(self.directory.page_plain_length(&reference)?).map_err(invalid)?;
             let charge = memory.reserve(decoded.max(reference.length as usize).saturating_mul(8).saturating_add(4096))?;
-            let body = self.store.scan_frame(&self.key, self.directory.length, None,
+            let body = self.store.scan_frame(&self.key, self.directory.length, self.version.as_ref(),
                 FrameRange { range, digest }, ReadPriority::Interactive, memory).await?;
             let opened = Page::read(&reference.open(&self.cipher, body.as_slice())?)?;
             opened.require_bounds(lower.as_ref(), upper.as_ref())?;
@@ -303,6 +311,9 @@ impl Reader {
         }
         tracing::debug!(target: "rtdb_db::recovery", pages, bytes, elapsed_micros = started.elapsed().as_micros(),
             "Read authenticated writer checkpoint pages");
+        if self.report_prepared_reads {
+            tracing::info!(target: "rtdb::recovery", pages, bytes, "Read prepared writer pages");
+        }
         Ok(found)
     }
 }
@@ -318,11 +329,25 @@ impl Complete {
     pub(super) async fn read(
         directory: Directory, cipher: Cipher, id: ObjectId, store: &dyn ObjectStore, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
+        Self::read_observed(directory, cipher, id, store, memory, None).await
+    }
+
+    pub(super) async fn read_observed(
+        directory: Directory, cipher: Cipher, id: ObjectId, store: &dyn ObjectStore, memory: &Arc<MemoryBudget>,
+        version: Option<&PhysicalObjectVersion>,
+    ) -> Result<Self> {
         directory.check()?;
         let size = usize::try_from(directory.length).map_err(invalid)?;
         let decoded = usize::try_from(directory.decode_limit()).map_err(invalid)?;
         let charge = memory.reserve(size.max(decoded).checked_mul(3).ok_or_else(|| invalid("Checkpoint pack is too large"))?)?;
-        let bytes = store.get(&ObjectKey::new(id.to_string())?).await?;
+        let key = ObjectKey::new(id.to_string())?;
+        let bytes = if let Some(version) = version {
+            let observed = store.observe_fresh_exact(&key, size).await?;
+            if observed.version.as_ref() != Some(version) { return Err(invalid("Writer checkpoint provider version changed")); }
+            observed.value
+        } else {
+            store.get(&key).await?
+        };
         if bytes.len() != size || Sha256::digest(&bytes)[..] != id.digest {
             return Err(invalid("Writer checkpoint pack differs from its manifest"));
         }
@@ -372,7 +397,9 @@ impl Complete {
 }
 
 impl Directory {
-    fn decode_limit(&self) -> u64 {
+    pub(super) fn length(&self) -> u64 { self.length }
+
+    pub(super) fn decode_limit(&self) -> u64 {
         if self.expanded_length == 0 { self.length } else { self.expanded_length }
     }
 
@@ -386,7 +413,7 @@ impl Directory {
         Ok(length)
     }
 
-    fn check(&self) -> Result<()> {
+    pub(super) fn check(&self) -> Result<()> {
         let control = self.control.as_ref().ok_or_else(|| invalid("Writer checkpoint has no control page"))?;
         if control.range(self.length)?.end != self.length {
             return Err(invalid("Writer checkpoint control must end the pack"));

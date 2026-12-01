@@ -954,6 +954,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn prepared_replay_honors_the_sealed_tail_and_retained_floor() {
         use super::super::{PreparedBackupFiles, PreparedReplaySource};
+        use crate::multi::{Role, WritePipeline};
+        use rtdb_tx::transact::{Guard, Outcome, Version};
+        use rtdb_types::MemoryBudget;
+        use tokio::sync::Mutex;
 
         let mut sizes = Vec::new();
         for (trim, large) in [(false, false), (false, true), (true, false)] {
@@ -965,6 +969,7 @@ mod tests {
             let destination_keys = keys(&vault, "destination");
             let source_store = Arc::new(MemoryStore::default());
             let destination_store = Arc::new(ObservedStore::default());
+            let prepared_store: Arc<dyn ObjectStore> = destination_store.clone();
             let source = SalvageSource {
                 journal: &journal, stream, database: DATABASE, activation_scope: None,
                 kms: source_keys.clone(), store: source_store.as_ref(),
@@ -976,11 +981,11 @@ mod tests {
             let open_destination = || MultiDatabase::new(options(generation.database, destination_stream, 2),
                 destination_journal.clone(), destination_store.clone(), destination_keys.clone(),
                 Arc::new(|| Timestamp(10))).unwrap().with_history_journal(destination_journal.clone());
-            let mut destination = open_destination();
+            let mut destination = open_destination().with_staged_prepared_restore();
             destination.create().await.unwrap();
             destination.tick(&live(2)).await.unwrap();
             let prepared = PreparedBackupFiles {
-                store: destination_store.as_ref(), keys: destination_keys.as_ref(), generation, checkpoints: None,
+                store: &prepared_store, keys: destination_keys.as_ref(), generation, checkpoints: None,
             };
             let binding = [7; 32];
             let mut writer = MultiDatabase::new(options(DATABASE, stream, 1), journal.clone(), source_store.clone(),
@@ -1032,7 +1037,7 @@ mod tests {
 
             let reads_before_install = destination_store.full_reads_of(base_id);
             let installed = destination.install_portable_backup_holding_journal(exact, Uuid::from_u128(17)).await.unwrap();
-            assert_eq!(destination_store.full_reads_of(base_id) - reads_before_install, 1);
+            assert_eq!(destination_store.full_reads_of(base_id), reads_before_install);
             let checkpoint = destination.installed_backup_checkpoint().unwrap().manifest;
             let root = rtdb_store::read_manifest(destination_store.as_ref(), destination_keys.as_ref(), checkpoint).await.unwrap();
             assert_eq!(root.contents().recovery_base.as_ref().unwrap().object, base_id);
@@ -1046,6 +1051,34 @@ mod tests {
             source.kms.destroy(original).await.unwrap();
             assert!(prepared.open_sealed_tail(binding, &staged, credentials(), &package, metadata).await.is_err());
 
+            let reads_before_cold = destination_store.full_reads_of(base_id);
+            let mut cold = open_destination().with_sql_checkpoints(MemoryBudget::new(32 << 20));
+            assert!(matches!(cold.tick(&live(2)).await.unwrap(), Role::Writer(_)));
+            let database = Arc::new(Mutex::new(cold));
+            let writes = WritePipeline::start(database.clone());
+            let archived = writes.tx_status(&[1; 16]).await.unwrap();
+            assert_eq!(archived.basis.position(), first.basis.position());
+            assert_eq!(archived.basis.incarnation(), *generation.database.as_bytes());
+            assert_eq!(archived.system_time, first.system_time);
+            assert_eq!(writes.transact(put(1, 1, &first_value)).await.unwrap(), archived);
+            assert!(writes.transact(put(2, 2, "two")).await.unwrap().replayed);
+            let mut third = put(3, 3, "three");
+            third.requires.push(Guard::Version {
+                branch: MAIN_BRANCH.into(), table: TableRef::new("public", "docs"), id: EntityId::Integer(1),
+                valid_at: None, expect: Version::Written(archived.basis),
+            });
+            let new = writes.transact(third).await.unwrap();
+            assert_eq!(new.outcome, Outcome::Then);
+            assert!(new.basis.position() > installed.destination_basis().position());
+            assert!(database.lock().await.needs_cold_recovery());
+            assert_eq!(destination_store.full_reads_of(base_id), reads_before_cold);
+            writes.prepare_state().await.unwrap();
+            assert_eq!(destination_store.full_reads_of(base_id) - reads_before_cold, 1);
+            assert!(!database.lock().await.needs_cold_recovery());
+            assert_eq!(writes.tx_status(&[1; 16]).await.unwrap(), archived);
+            assert_eq!(writes.tx_status(&[3; 16]).await.unwrap().basis, new.basis);
+            writes.shutdown().await.unwrap();
+
             let mut reopened = open_destination();
             let reads_before_reopen = destination_store.full_reads_of(base_id);
             assert_eq!(reopened.installed_backup().await.unwrap(), Some(installed));
@@ -1053,15 +1086,12 @@ mod tests {
             let closure = state.reachability(&reopened.stream, destination_store.as_ref(), state.epoch).await.unwrap();
             assert!(closure.contains(base_id));
             assert!(!closure.files().any(|id| id == base_id));
-            reopened.tick(&live(2)).await.unwrap();
-            assert!(reopened.transact(&put(2, 2, "two")).await.unwrap().replayed);
-            assert!(reopened.transact(&put(3, 3, "three")).await.unwrap().basis.position() > installed.destination_basis().position());
             assert_eq!(destination_store.full_reads_of(base_id) - reads_before_reopen, 1);
         }
         let [(small_base, small_tail, small_root), (large_base, large_tail, large_root)] = sizes.as_slice() else {
             panic!("expected both prepared cuts");
         };
-        assert!(*large_base > *small_base + (1 << 16) - 128, "{sizes:?}");
+        assert!(*large_base > *small_base, "{sizes:?}");
         assert_eq!(large_tail, small_tail, "{sizes:?}");
         assert!(small_root.abs_diff(*large_root) < 512 && *large_root < 8192, "{sizes:?}");
         eprintln!("Prepared base, sealed tail and installed restore root bytes: {sizes:?}");

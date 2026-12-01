@@ -331,9 +331,10 @@ def unattended_cutover(fixture, operation, source_node, destination_node, contro
             report["destination_node_reopened_after_publication"] = True
             report["source_vault_unavailable_on_reopen"] = True
         report.update(checkpoint_cutover_io(fixture.output, freeze_at, successor_ack_at))
-        expected_reads = dict.fromkeys(("reaper", "node"), int(restart_destination))
-        if report["cutover_checkpoint_reads_by_process_role"] != expected_reads:
-            raise RuntimeError(f"Expected these full checkpoint reads before the first successor write: {expected_reads}, got {report}")
+        if report["cutover_checkpoint_reads"] != 0:
+            raise RuntimeError(f"The prepared cutover opened a full checkpoint before first write: {report}")
+        if report["cutover_writer_page_bytes_by_process_role"]["node"] <= 0:
+            raise RuntimeError(f"The successor must decide its first write using authenticated writer pages: {report}")
     if case in LOAD_CASES:
         report.update(broker_restarted=broker_restart, freeze_at_monotonic=started)
     queued = reaper_event(destination_reaper, destination_log, "Source drain queued", operation)
@@ -373,6 +374,8 @@ def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
     custody_checks = 0
     serving_reads = 0
     reads = {"reaper": 0, "node": 0}
+    page_bytes = {"reaper": 0, "node": 0}
+    catalog_bytes = {"reaper": 0, "node": 0}
     logs = [*output.glob("destination-reaper*.log"), *output.glob("destination-node*.log")]
     for path in logs:
         role = "reaper" if path.name.startswith("destination-reaper") else "node"
@@ -384,7 +387,8 @@ def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
             except json.JSONDecodeError:
                 continue
             message = event.get("message")
-            if message not in (*phases, "Verified prepared restore custody from metadata"):
+            if message not in (*phases, "Verified prepared restore custody from metadata",
+                               "Read prepared writer pages", "Opened prepared writer catalog"):
                 continue
             if not freeze_at <= reaper_event_time(event) <= successor_ack_at:
                 continue
@@ -395,9 +399,15 @@ def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
                     reads[role] += 1
                     if role == "node":
                         serving_reads += size
+            elif message == "Read prepared writer pages":
+                page_bytes[role] += int(event["context"]["bytes"])
+            elif message == "Opened prepared writer catalog":
+                catalog_bytes[role] += int(event["context"]["bytes"])
             else:
                 custody_checks += 1
     return {
+        "cutover_writer_page_bytes_by_process_role": page_bytes,
+        "cutover_writer_catalog_bytes_by_process_role": catalog_bytes,
         "cutover_checkpoint_reads": sum(reads.values()),
         "cutover_checkpoint_reads_by_process_role": reads,
         "cutover_checkpoint_read_bytes": phases["Read prepared checkpoint image"],
@@ -700,7 +710,18 @@ def independent_move(fixture, helper, case, history_writes=None):
     def write_successor():
         if loaded:
             return workload.wait_warm("destination", 1)[0]["receipt"]
-        return put(target_gateway, len(writes) + 1)
+        if not base_writes:
+            return put(target_gateway, len(writes) + 1)
+        connection = open_gateway(target_gateway)
+        try:
+            original = writes[0]
+            retried = target_gateway.transact(connection, 0, original["row"])
+            if (not retried["replayed"] or retried["incarnation"] != candidate
+                    or any(retried[field] != original[field] for field in ("key", "position", "system_time"))):
+                raise RuntimeError(f"The cold successor changed the prepared receipt: {retried}")
+            return target_gateway.put(connection, 0, len(writes) + 1)
+        finally:
+            connection[0].close()
 
     if unattended:
         published, successor, cutover_seconds, timings, report = unattended_cutover(
@@ -960,16 +981,20 @@ def main():
     parser.add_argument("--case", choices=(*CASES, UPGRADE_CASE), action="append", dest="cases")
     parser.add_argument("--legacy-rtdb", type=Path, help="Pre-expiry Multi binary for the reader-first upgrade case")
     parser.add_argument("--history-writes", type=int, action="append", help="Run the cutover scaling profile at this prepared history size")
+    parser.add_argument("--cold-restart", action="store_true", help="Restart the destination and withdraw source custody in the scaling profile")
     args = parser.parse_args()
     cases = args.cases or CASES
     sizes = args.history_writes
     if sizes and (args.cases or len(set(sizes)) != len(sizes) or len(sizes) < 2 or min(sizes) < 1):
         parser.error("Provide at least two distinct positive history sizes without --case")
+    if args.cold_restart and not sizes:
+        parser.error("Use --cold-restart with --history-writes")
     if (args.legacy_rtdb is not None) != (UPGRADE_CASE in cases and not sizes):
         parser.error("Use --legacy-rtdb with --case activation-reader-upgrade")
     jobs = [(case, case, None) for case in cases]
     if sizes:
-        jobs = [("unattended-prepared-replay", f"history-{size}", size) for size in sorted(sizes)]
+        case = "unattended-prepared-replay-restart" if args.cold_restart else "unattended-prepared-replay"
+        jobs = [(case, f"history-{size}", size) for size in sorted(sizes)]
     target = args.target_dir.resolve()
     binaries = tuple(target / name for name in ("rtdb", "rtdb-multi", "examples/recovery-keeper-fixture"))
     helper = target / "examples/recovery-attachment-fixture"

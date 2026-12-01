@@ -308,14 +308,24 @@ After the destination has committed the restore and its custody hold and closed 
 It rechecks the certified suffix under the source journal anchor, the exact destination versions and the destination key hold before proceeding to object hold acquisition and attestation.
 A staged journal that extends beyond a single read page uses full replay.
 When pre-staging selects a replay base, it also queues warming for that exact recovery independently of the freeze queue.
-The destination reaper and its highest ranked eligible serving member authenticate and hydrate the checkpoint while source grants remain open.
-The reaper delivers the destination-wrapped image key only on the private cell control request, and the hydrated state stays in an expiring process-local slot.
+For a clear transaction base, preparation can use the native authenticated writer-page tree and carry its bounded catalog and directory in the sealed descriptor.
+The prepared object is published and read back at its exact provider version before the source is frozen.
+A catalog larger than 1 MiB or a state ineligible for paged preparation uses the whole-state preparation path.
+A prepared pack must fit the full recovery budget in both its sealed and expanded forms.
+A tail of ordinary clear main writes, allowed control records and at most 8 MiB of decoded replay can fold over the catalog after the source seal verifies.
+The reaper reads the authenticated receipt pages needed to verify that the tail introduces new keys.
+An older catalog reference, a dependency change, or an oversized paged tail uses normal authenticated source selection.
+The regional installer uses the rebased catalog and sealed tail while writing the restore checkpoint and custody hold.
+Its unpublished replay admits only the custody and writer lease records after restoration.
 The signed standby, source seal, retained floor, current key availability, and provider-version and hold checks still apply.
-The reaper shares its hydrated state between sealed-tail replay and installation.
-The serving member reuses its hydrated image when the published restore names the same version, binding, cut and key.
-A fresh process reopens the durable checkpoint and compact restore root, including after the prepared state expires or a different writer takes over.
-The remaining stage is to pre-stage authenticated writer pages and let a cold restored holder open the rebased catalog and the certified tail.
-The installer and first ordinary successor write must be able to proceed using that control state and the pages their decisions require.
+The reaper can verify the page directory and exact object version before freeze.
+For a whole-state image, the authenticated standby can hydrate it from a transient destination-wrapped offer delivered over private cell control.
+The hydrated image expires with its process-local cache slot.
+A fresh writer can reopen the durable paged root using destination custody, even after the source quorum and vault disappear.
+A point transaction then loads the authenticated receipt, entity history, and historical time pages its decision requires.
+The selected facts use the successor incarnation and retain their original logical positions and times.
+A full-state operation reassembles every page from the same object and applies the same certified tail.
+Paged descriptors require matching support in the installer and serving processes that open them.
 The installer adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
 The installed checkpoint binds each reused provider version, and custody acquisition checks that binding before taking the holds.
 The installer restores the exact sealed checkpoint, records key custody, and verifies complete object custody before signed publication can grant serving to the successor.
