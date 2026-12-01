@@ -90,12 +90,16 @@ impl ExpectedReceipt {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Model {
     cells: BTreeMap<Vec<u8>, (Vec<u8>, Basis)>,
 }
 
 impl Model {
+    pub fn value(&self, key: &[u8]) -> Option<&[u8]> {
+        self.cells.get(key).map(|(value, _)| value.as_slice())
+    }
+
     pub fn commit(&mut self, receipt: ExpectedReceipt, mutations: &[Mutation]) {
         for mutation in mutations {
             let key = mutation.key.as_bytes();

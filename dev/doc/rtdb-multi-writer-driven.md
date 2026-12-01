@@ -1314,11 +1314,23 @@ Each process numbers its own observations from one and writes each line synchron
 The client owns delivery observations and the independent Logkeeper observer owns inclusion proof verification.
 
 A loopback `rtdb dev --multi` process with private mTLS and `RTDB_DST_TRACE=1` accepts `RTDB_DST_CHECKPOINT_AT_STORE_APPEND` with the lowercase SHA-256 of one synthetic Store append key.
+Start its fresh `logkeeper dev` cluster with `--timed` so the enrolled keepers can attest the serving writer's clock.
+`XTDB_LOGGING_LEVEL=DEBUG` reports rejected keeper-clock samples during the writer-readiness retry window.
 The original successful append waits for the ordinary writer pipeline to install its checkpoint before the Store response is encoded.
 `checkpoint_certified` identifies the retained checkpoint announcement, its ciphertext digest, the position it covers and the installed floor.
 `recovery_checkpoint` identifies the same announcement and the actual bytes applied over `(covered_position, tail_through]` before the successor's own lease append.
 The recovery observation lists each retained journal position and ciphertext digest including the checkpoint announcement, for exact intervals of at most 256 records.
 Its `epoch` identifies the receiving writer and `checkpoint_epoch` identifies the writer of the checkpoint announcement.
+
+`multi::tests::dst::snapshot_tail::seeded_snapshot_tail` checks actual Store checkpoints and certified retained intervals against an independent ordered map.
+It commits one append between checkpoint capture and announcement, retains a historical cut, and adds a receipt-only append before the final old-writer cut.
+It reconstructs that cut from a survivor's verified archive and retained bytes and compares it with uninterrupted reads and exact receipt lookup.
+An ordinary successor then makes a new append with the former holder isolated, preserves the held floor and trims to the exact selected cut after release.
+The default 16-seed corpus requires each tail disposition to reach its expected result with all keepers running and with one keeper still stopped.
+The refusal corpus changes one retained premise at a time, including positional gaps, duplicates, reordering, a foreign signed stream, an early end, an omitted receipt-only record and a changed checkpoint payload.
+Run the test with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db multi::tests::dst::snapshot_tail::seeded_snapshot_tail -- --exact --nocapture`.
+Use the same `RTDB_DST_*` replay controls as the takeover test, with a schedule produced by the snapshot-tail suite.
+Seed zero also exports the signed archive, its anchor and a digest inventory for the exact retained cut when `RTDB_DST_ARTIFACTS` is set.
 
 ## 5. Guarantee matrix
 

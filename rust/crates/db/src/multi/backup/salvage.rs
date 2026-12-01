@@ -31,6 +31,11 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+#[cfg(test)]
+mod dst;
+#[cfg(test)]
+pub(in crate::multi) use dst::replay_test_retained;
+
 use super::{
     ArchivedFiles, BackupAuthentication, BackupSource, HEADER_BYTES, PortableBackup, VerifiedBackup, backup_dependencies, backup_too_large,
     files, invalid_backup, read_relocation_index, relocation_ids, require_durable_custody, signed_cut,

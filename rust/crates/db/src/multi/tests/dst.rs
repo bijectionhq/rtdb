@@ -6,7 +6,7 @@ use rtdb_stream_journal::{
     testing::{self, FaultJournal},
 };
 use rtdb_format::journal::Record;
-use rtdb_index::branches::store::{StorePage, StoreWrite};
+use rtdb_index::branches::{BranchIndex, store::{StorePage, StoreWrite}};
 use rtdb_tx::transact::{Op, Receipt, Transact, TransactionRecord};
 use rtdb_types::{
     AnomalyCategory, Timestamp,
@@ -26,6 +26,7 @@ use crate::{
 };
 
 mod oracle;
+mod snapshot_tail;
 
 use oracle::{ExpectedReceipt, Layout, Model, Mutation};
 
@@ -545,7 +546,10 @@ async fn chosen_record(journal: &StreamJournal, stream: StreamId, at: Lsn) -> (V
 }
 
 async fn store_pages(database: &mut MultiDatabase, at: At, layout: Layout) -> Vec<StorePage> {
-    let index = database.fresh_index().await.unwrap();
+    index_pages(database.fresh_index().await.unwrap(), at, layout)
+}
+
+fn index_pages(index: &BranchIndex, at: At, layout: Layout) -> Vec<StorePage> {
     let time = index.head().system_time;
     let view = index.view(MAIN_BRANCH, at, Layer::Merged, time).unwrap();
     let mut request = layout.request();

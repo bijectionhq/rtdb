@@ -27,6 +27,8 @@ pub use files::BackupFileRelocation;
 use files::{ArchivedFiles, RelocationIndex};
 mod salvage;
 pub use salvage::{RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup};
+#[cfg(test)]
+pub(super) use salvage::replay_test_retained;
 
 pub struct PortableBackup(Vec<u8>);
 
