@@ -75,6 +75,8 @@ impl PreparedCheckpoint {
 
 /// The store and keys a build needs, detached from the database.
 pub struct CheckpointBuilder {
+    #[cfg(feature = "dst")]
+    inline_build: bool,
     stream: Stream,
     store: Arc<dyn ObjectStore>,
 }
@@ -85,6 +87,15 @@ impl CheckpointBuilder {
     /// database lock.
     pub async fn build(&self, capture: CheckpointCapture) -> Result<PreparedCheckpoint> {
         IoRegion::in_class(IoClass::Background, self.build_checkpoint(capture)).await
+    }
+
+    async fn build_image<T: Send + 'static>(&self, build: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+        #[cfg(feature = "dst")]
+        if self.inline_build {
+            return build();
+        }
+        tokio::task::spawn_blocking(build).await
+            .map_err(|error| Anomaly::fault("rtdb/checkpoint-build", error.to_string()))?
     }
 
     async fn build_checkpoint(&self, capture: CheckpointCapture) -> Result<PreparedCheckpoint> {
@@ -108,9 +119,9 @@ impl CheckpointBuilder {
         let pages = if let Some(pack) = pack {
             let memory = Arc::clone(&sql.as_ref().expect("SQL build has a budget").memory);
             let transactions = transactions.clone();
-            match tokio::task::spawn_blocking(move || {
+            match self.build_image(move || {
                 pack.with_writer_pages(&transactions, until, coordinates, store_purge_floor, &memory)
-            }).await.map_err(|error| Anomaly::fault("rtdb/checkpoint-build", error.to_string()))? {
+            }).await {
                 Err(error) if error.is(AnomalyKind::ResourceExhausted) => None,
                 result => Some(result?),
             }
@@ -125,9 +136,9 @@ impl CheckpointBuilder {
             tokio::try_join!(runs.put(self.store.as_ref()), state.put(self.store.as_ref()))?;
             (Some(SqlCheckpointFiles { runs: runs.id(), state: state.id() }), metadata)
         } else {
-            let payload = tokio::task::spawn_blocking(move || {
+            let payload = self.build_image(move || {
                 Committed::checkpoint_payload_in(&transactions, until, false, coordinates, store_purge_floor)
-            }).await.map_err(|error| Anomaly::fault("rtdb/checkpoint-build", error.to_string()))??;
+            }).await?;
             (None, payload)
         };
         let manifest = Manifest { sql, recovery_base: None, files, pins: closure.pins().cloned().collect(), store_holds: capture.store_holds, journal_holds: capture.journal_holds, payload };
@@ -212,8 +223,21 @@ impl MultiDatabase {
         }))
     }
 
+    /// Keeps checkpoint CPU work on the simulation runtime so wall-clock worker
+    /// completion cannot advance virtual time ahead of the checkpoint writes.
+    #[cfg(feature = "dst")]
+    pub fn with_inline_checkpoint_build(mut self) -> Self {
+        self.inline_checkpoint_build = true;
+        self
+    }
+
     pub fn checkpoint_builder(&self) -> CheckpointBuilder {
-        CheckpointBuilder { stream: self.stream.clone(), store: Arc::clone(&self.store) }
+        CheckpointBuilder {
+            #[cfg(feature = "dst")]
+            inline_build: self.inline_checkpoint_build,
+            stream: self.stream.clone(),
+            store: Arc::clone(&self.store),
+        }
     }
 
     /// Installs a prepared checkpoint through its cut. Returns

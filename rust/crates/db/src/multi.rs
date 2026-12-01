@@ -209,6 +209,8 @@ pub struct MultiDatabase {
     row_custody: bool,
     ranked_admission: Option<Arc<dyn RankedAdmissionWriter>>,
     sql_checkpoint_memory: Option<Arc<MemoryBudget>>,
+    #[cfg(feature = "dst")]
+    inline_checkpoint_build: bool,
     cold_sql: Option<cold_sql::ColdWriter>,
     committed: Option<Committed>,
     applied: tokio::sync::watch::Sender<u64>,
@@ -265,6 +267,8 @@ impl MultiDatabase {
             startup_only: false,
             assigned_follower: Weak::new(),
             sql_checkpoint_memory: None,
+            #[cfg(feature = "dst")]
+            inline_checkpoint_build: false,
             cold_sql: None,
             store_reads: store_hold::StoreReads::default(),
             regressed: None,

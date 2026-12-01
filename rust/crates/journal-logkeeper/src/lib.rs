@@ -218,6 +218,8 @@ impl Journal for StreamJournal {
 /// `StreamJournal::for_cluster`.
 #[cfg(any(test, feature = "testing"))]
 pub mod testing {
+    #[cfg(feature = "dst")]
+    pub use signed_logkeeper::stream::{testing::dst, wire::KeeperId};
     pub use journal_contract::StreamId;
     pub use signed_logkeeper::stream::{
         testing::{Call, Cluster, Fault, FaultJournal, Options},

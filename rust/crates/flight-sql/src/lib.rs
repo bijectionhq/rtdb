@@ -13,6 +13,8 @@ mod state;
 mod store_release;
 mod ticket;
 mod wire;
+#[cfg(feature = "dst")]
+pub mod dst;
 #[cfg(feature = "multi")]
 mod follower;
 #[cfg(feature = "multi")]

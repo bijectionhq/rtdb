@@ -7,6 +7,7 @@ publish.workspace = true
 
 [features]
 multi = ["rtdb-node/multi", "tonic/tls-ring", "tonic/tls-native-roots"]
+dst = ["multi", "dep:hyper-util", "dep:rtdb-db", "dep:rtdb-journal-logkeeper", "dep:rtdb-maintenance", "dep:tower", "tokio/test-util"]
 
 [dependencies]
 anyhow = "1"
@@ -22,6 +23,11 @@ rtdb-query.workspace = true
 rtdb-expr.workspace = true
 rtdb-sql.workspace = true
 rtdb-node.workspace = true
+rtdb-db = { workspace = true, optional = true, features = ["dst"] }
+rtdb-journal-logkeeper = { path = "../journal-logkeeper", features = ["dst"], optional = true }
+rtdb-maintenance = { workspace = true, optional = true }
+hyper-util = { version = "=0.1.18", features = ["tokio"], optional = true }
+tower = { version = "=0.5.3", features = ["util"], optional = true }
 rtdb-storage.workspace = true
 rtdb-auth.workspace = true
 rtdb-tx.workspace = true

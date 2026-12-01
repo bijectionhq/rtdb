@@ -3083,7 +3083,7 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=79609d3e284838533f1d9c16c822192d0b66cd08#79609d3e284838533f1d9c16c822192d0b66cd08"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=4c2a171386152cce91884644abf1313f6af7901e#4c2a171386152cce91884644abf1313f6af7901e"
 dependencies = [
  "bytes",
  "serde",
@@ -3093,7 +3093,7 @@ dependencies = [
 [[package]]
 name = "journal-history"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=79609d3e284838533f1d9c16c822192d0b66cd08#79609d3e284838533f1d9c16c822192d0b66cd08"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=4c2a171386152cce91884644abf1313f6af7901e#4c2a171386152cce91884644abf1313f6af7901e"
 dependencies = [
  "journal-contract",
  "ring",
@@ -3279,7 +3279,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=79609d3e284838533f1d9c16c822192d0b66cd08#79609d3e284838533f1d9c16c822192d0b66cd08"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=4c2a171386152cce91884644abf1313f6af7901e#4c2a171386152cce91884644abf1313f6af7901e"
 dependencies = [
  "bytes",
  "crc32fast",
@@ -4969,6 +4969,7 @@ dependencies = [
  "futures",
  "hmac 0.12.1",
  "http-body 1.1.0",
+ "hyper-util",
  "lz4_flex",
  "prost",
  "prost-build",
@@ -4976,9 +4977,11 @@ dependencies = [
  "rtdb-auth",
  "rtdb-columnar",
  "rtdb-crypt",
+ "rtdb-db",
  "rtdb-expr",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-journal-logkeeper",
  "rtdb-maintenance",
  "rtdb-metrics",
  "rtdb-node",
@@ -4999,6 +5002,7 @@ dependencies = [
  "tokio-stream",
  "tokio-util",
  "tonic",
+ "tower",
  "uuid",
  "zeroize",
 ]
