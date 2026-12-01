@@ -302,8 +302,11 @@ The prepared path persists the certified tail and attachment receipts in a recov
 A retry reads that pair and verifies the tail without reaching the source journal.
 Final installation writes a compact restore root containing the replay records and a destination-wrapped key for the exact prepared checkpoint.
 The restore root and its prepared checkpoint are retained in independent destination custody and can be reopened after the source generation and preparation record are gone.
-Installation, custody readback and cold successor startup still hydrate transaction state from the prepared checkpoint.
-The remaining stage is to serve from prewarmed or indexed prepared state so the first successor write can avoid a full checkpoint read.
+Custody checks the signed restore and hold records, reads the compact manifest, and checks the exact pre-verified provider versions and their holds.
+It uses full replay when the staged journal extends beyond a single read page.
+Installation and cold successor startup still hydrate transaction state from the prepared checkpoint.
+The remaining stage is to pre-stage authenticated writer pages and let a cold restored holder open the rebased catalog and the certified tail.
+The installer and first ordinary successor write must be able to proceed using that control state and the pages their decisions require.
 The installer adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
 The installed checkpoint binds each reused provider version, and custody acquisition checks that binding before taking the holds.
 The installer restores the exact sealed checkpoint, records key custody, and verifies complete object custody before signed publication can grant serving to the successor.

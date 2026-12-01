@@ -264,7 +264,7 @@ impl Verifier {
                 acquire::require_attestation_plan(store.as_ref(), &staged.receipt, readback).await?;
             }
             let held_lineage = staged.held_lineage(self.incarnation, &order, store.as_ref(), Some(&inventory)).await?;
-            let (checked, key_hold) = self.inspect(&staged, store, Some(&inventory)).await?;
+            let (checked, key_hold) = self.inspect(&staged, &order, store, Some(&inventory)).await?;
             Ok::<_, Anomaly>((checked, key_hold, held_lineage, durability))
         }.await;
         io.close_and_wait().await;
@@ -289,13 +289,14 @@ impl Verifier {
     }
 
     async fn inspect(
-        &self, staged: &StagedBackup, store: Arc<dyn ObjectStore>, holds: Option<&dyn ObjectVersionHold>,
+        &self, staged: &StagedBackup, order: &staged::StagingOrder, store: Arc<dyn ObjectStore>, holds: Option<&dyn ObjectVersionHold>,
     ) -> Result<(BackupObjectReadback, RecoveryKeyHold)> {
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
         let (mut database, _) = self.destination.open(self.incarnation, self.scope, store, keys.clone())?;
-        let checked = match holds {
-            Some(holds) => database.check_installed_backup_object_holds(staged.archive_sha256, holds).await?,
-            None => database.observe_installed_backup_object_versions(staged.archive_sha256).await?,
+        let checked = match (order.prefix.is_some(), holds) {
+            (true, holds) => database.inspect_prepared_backup_custody(staged.archive_sha256, holds).await?,
+            (false, Some(holds)) => database.check_installed_backup_object_holds(staged.archive_sha256, holds).await?,
+            (false, None) => database.observe_installed_backup_object_versions(staged.archive_sha256).await?,
         };
         let receipt = &staged.receipt;
         let key = KeyEvidence { generation: checked.generation.number, authority_sha256: receipt.key_hold.authority_sha256 };

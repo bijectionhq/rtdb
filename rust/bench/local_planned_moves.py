@@ -335,6 +335,8 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
 
 def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
     phases = {"Read prepared checkpoint image": 0, "Wrote prepared restore root": 0}
+    custody_checks = 0
+    serving_reads = 0
     logs = [*output.glob("destination-reaper*.log"), output / "destination-node.log"]
     for path in logs:
         for line in path.read_text().splitlines():
@@ -345,11 +347,22 @@ def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
             except json.JSONDecodeError:
                 continue
             message = event.get("message")
-            if message in phases and freeze_at <= reaper_event_time(event) <= successor_ack_at:
-                phases[message] += int(event["context"]["bytes"])
+            if message not in (*phases, "Verified prepared restore custody from metadata"):
+                continue
+            if not freeze_at <= reaper_event_time(event) <= successor_ack_at:
+                continue
+            if message in phases:
+                size = int(event["context"]["bytes"])
+                phases[message] += size
+                if message == "Read prepared checkpoint image" and path.name == "destination-node.log":
+                    serving_reads += size
+            else:
+                custody_checks += 1
     return {
         "cutover_checkpoint_read_bytes": phases["Read prepared checkpoint image"],
+        "cutover_serving_checkpoint_read_bytes": serving_reads,
         "cutover_restore_root_written_bytes": phases["Wrote prepared restore root"],
+        "prepared_custody_metadata_checks": custody_checks,
     }
 
 
@@ -822,6 +835,8 @@ def independent_move(fixture, helper, case, history_writes=None):
         raise RuntimeError(f"The lossless move used the wrong grant-drain path, got {timings}")
     if base_writes:
         verify_held_history(fixture, commands, candidate, lineage_prefix, base, cut, report)
+        if report["prepared_custody_metadata_checks"] < 3:
+            raise RuntimeError("Both hold checks and the attester must verify prepared checkpoint metadata")
         if report["cutover_restore_root_written_bytes"] <= 0:
             raise RuntimeError("The restored checkpoint did not record its compact root write")
         if case == "unattended-prepared-replay-restart":

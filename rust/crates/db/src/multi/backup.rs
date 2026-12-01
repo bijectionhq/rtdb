@@ -20,6 +20,7 @@ const HISTORY_BACKUP_FILES_HEADER: &[u8; 8] = b"RTDBHST\x01";
 const HISTORY_BACKUP_TAIL_HEADER: &[u8; 8] = b"RTDBHST\x02";
 const HEADER_BYTES: usize = HISTORY_BACKUP_HEADER.len() + Basis::WIDTH + 8 + 8;
 
+mod custody;
 mod files;
 mod prestage;
 mod prepared_replay;
@@ -706,17 +707,39 @@ impl MultiDatabase {
         if manifest.generation.number != checkpoint.key_generation || !manifest.contents().pins.is_empty() {
             return Err(invalid_backup());
         }
-        let members = &manifest.contents().files;
+        let index_id = state.coordinates.origin.and_then(|origin| origin.portable_file_index);
+        let versions = self.read_backup_object_versions(
+            installed, manifest.contents(), manifest.generation, checkpoint_version, index_id, holds, false,
+        ).await?;
+        let hold = self.installed_hold().await?;
+        self.refresh_with_projection(false).await?;
+        if self.state().head != head || self.staged_backup_checkpoint()? != &checkpoint {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-installation-changed",
+                "The staged backup changed during the object hold readback"));
+        }
+        Ok(BackupObjectReadback {
+            installation: installed, journal_head: head, hold, checkpoint: checkpoint.manifest,
+            generation: manifest.generation, versions,
+        })
+    }
+
+    async fn read_backup_object_versions(
+        &self, installed: InstalledBackup, manifest: &Manifest, generation: Generation,
+        checkpoint_version: PhysicalObjectVersion, index_id: Option<ObjectId>,
+        holds: Option<&dyn ObjectVersionHold>, prepared: bool,
+    ) -> Result<Vec<PhysicalObjectVersion>> {
+        let store = self.store.as_ref();
+        let kms = self.stream.kms.as_ref();
+        let members = &manifest.files;
         if members.iter().any(|file| file.database != self.options.database) {
             return Err(invalid_backup());
         }
         let mut versions = Vec::with_capacity(members.len() + 2);
         versions.push(checkpoint_version);
-        if let Some(base) = &manifest.contents().recovery_base {
-            let prepared = PreparedRestore::decode(&base.replay, base.object, manifest.generation)?;
+        if let Some(base) = &manifest.recovery_base {
+            let prepared = PreparedRestore::decode(&base.replay, base.object, generation)?;
             versions.push(prepared.observe_version(base.object, store, holds).await?);
         }
-        let index_id = state.coordinates.origin.and_then(|origin| origin.portable_file_index);
         let index = if let Some(index_id) = index_id {
             if !members.contains(&index_id) {
                 return Err(invalid_backup());
@@ -733,25 +756,28 @@ impl MultiDatabase {
         };
         for &file in members {
             if Some(file) != index_id {
-                let (_, version) = read_versioned_file(store, kms, file, PortableBackup::MAX_BYTES, holds).await?;
-                if index.prepared_versions.get(&file).is_some_and(|expected| *expected != files::version_digest(&version)) {
+                let expected = index.prepared_versions.get(&file);
+                let version = if prepared {
+                    let key = rtdb_store::ObjectKey::new(file.to_string())?;
+                    let observed = store.observe_head(&key).await?;
+                    let version = observed.version.ok_or_else(invalid_backup)?;
+                    if expected.is_none() || observed.value.size == 0 || observed.value.size > PortableBackup::MAX_BYTES as u64 {
+                        return Err(invalid_backup());
+                    }
+                    if let Some(holds) = holds { holds.require_held(&key, &version).await?; }
+                    version
+                } else {
+                    read_versioned_file(store, kms, file, PortableBackup::MAX_BYTES, holds).await?.1
+                };
+                if expected.is_some_and(|expected| *expected != files::version_digest(&version)) {
                     return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-prepared-version-changed",
                         "A pre-staged backup file no longer resolves to its verified provider version"));
                 }
                 versions.push(version);
             }
         }
-        versions.push(self.token_keys.read_object_version(checkpoint.key_generation, kms, holds).await?);
-        let hold = self.installed_hold().await?;
-        self.refresh_with_projection(false).await?;
-        if self.state().head != head || self.staged_backup_checkpoint()? != &checkpoint {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-installation-changed",
-                "The staged backup changed during the object hold readback"));
-        }
-        Ok(BackupObjectReadback {
-            installation: installed, journal_head: head, hold, checkpoint: checkpoint.manifest,
-            generation: manifest.generation, versions,
-        })
+        versions.push(self.token_keys.read_object_version(generation.number, kms, holds).await?);
+        Ok(versions)
     }
 
     async fn verify_installed_files(&self) -> Result<Vec<BackupFileRelocation>> {

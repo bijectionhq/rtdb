@@ -110,6 +110,150 @@ impl JournalCoordinates {
     }
 }
 
+pub(crate) struct CheckpointControl<'a> {
+    pub(crate) cut: BranchCut,
+    pub(crate) coordinates: JournalCoordinates,
+    pub(crate) until: i64,
+    store_purge_floor: u64,
+    shared_rows: bool,
+    rotating: bool,
+    pub(crate) bytes: &'a [u8],
+}
+
+impl<'a> CheckpointControl<'a> {
+    pub(crate) fn decode(
+        stream: &Stream, lsn: Lsn, checkpoint: &Checkpoint, deferred: bool, mut coordinates: JournalCoordinates,
+        files: &[ObjectId], payload: &'a [u8],
+    ) -> Result<Self> {
+        let (header, mut bytes) = payload
+            .split_first_chunk::<25>()
+            .ok_or_else(|| invalid("The checkpoint image has no basis"))?;
+        let position = u64::from_be_bytes(header[..8].try_into().unwrap());
+        let system_time = Timestamp(i64::from_be_bytes(header[8..16].try_into().unwrap()));
+        let until = i64::from_be_bytes(header[16..24].try_into().unwrap());
+        let flags = header[24];
+        let known_flags = ROTATING_CHECKPOINT | RESTORED_HISTORY | CHECKPOINT_SOURCE | BINARY_STATE
+            | PORTABLE_BACKUP_SOURCE | PORTABLE_FILE_INDEX | STORE_PURGE_FLOOR | SHARED_SQL_ROWS;
+        if flags & BINARY_STATE == 0 || flags & !known_flags != 0
+            || flags & (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE) != 0 && flags & RESTORED_HISTORY == 0
+            || flags & (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE) == (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE)
+            || flags & PORTABLE_FILE_INDEX != 0 && flags & PORTABLE_BACKUP_SOURCE == 0
+            || flags & SHARED_SQL_ROWS != 0 && (flags & ROTATING_CHECKPOINT != 0 || checkpoint.restore)
+        {
+            return Err(invalid("The checkpoint has an unknown generation marker"));
+        }
+        if flags & RESTORED_HISTORY != 0 {
+            let (offset, rest) = bytes.split_first_chunk::<8>().ok_or_else(|| invalid("The checkpoint has no restoration offset"))?;
+            let (digest, rest) = rest.split_first_chunk::<32>().ok_or_else(|| invalid("The checkpoint has no restoration identity"))?;
+            let (through, rest) = rest.split_first_chunk::<8>().ok_or_else(|| invalid("The checkpoint has no restoration cut"))?;
+            let through = u64::from_be_bytes(*through);
+            let (source, rest) = if flags & CHECKPOINT_SOURCE != 0 {
+                let (basis, rest) = rest.split_first_chunk::<24>().ok_or_else(|| invalid("The checkpoint has no source basis"))?;
+                let (time, rest) = rest.split_first_chunk::<8>().ok_or_else(|| invalid("The checkpoint has no source system time"))?;
+                let (pin, rest) = rest.split_first_chunk::<16>().ok_or_else(|| invalid("The checkpoint has no source pin"))?;
+                let basis = Basis::from_bytes(basis)?;
+                let time = Timestamp(i64::from_be_bytes(*time));
+                let pin = Uuid::from_bytes(*pin);
+                if pin.is_nil() || basis.incarnation() == *stream.database.as_bytes()
+                    || basis.position() != through || checkpoint.restore && time != system_time
+                {
+                    return Err(invalid("The source pin does not match the restored cut"));
+                }
+                (Some(CheckpointSource { cut: BranchCut { basis, system_time: time }, pin }), rest)
+            } else {
+                (None, rest)
+            };
+            let (backup, rest) = if flags & PORTABLE_BACKUP_SOURCE != 0 {
+                let (basis, rest) = rest.split_first_chunk::<24>().ok_or_else(|| invalid("The checkpoint has no backup basis"))?;
+                let (time, rest) = rest.split_first_chunk::<8>().ok_or_else(|| invalid("The checkpoint has no backup system time"))?;
+                let (source_lsn, rest) = rest.split_first_chunk::<8>().ok_or_else(|| invalid("The checkpoint has no backup source LSN"))?;
+                let basis = Basis::from_bytes(basis)?;
+                let time = Timestamp(i64::from_be_bytes(*time));
+                let through_lsn = Lsn(u64::from_be_bytes(*source_lsn));
+                if basis.incarnation() == [0; 16] || basis.incarnation() == *stream.database.as_bytes()
+                    || basis.position() != through || through_lsn.0 == 0 || checkpoint.restore && time != system_time
+                {
+                    return Err(invalid("The backup source does not match the restored cut"));
+                }
+                let (length, rest) = rest.split_first_chunk::<2>()
+                    .ok_or_else(|| invalid("The checkpoint has no signed backup length"))?;
+                let (encoded, rest) = rest.split_at_checked(u16::from_be_bytes(*length) as usize)
+                    .ok_or_else(|| invalid("The checkpoint has no signed backup"))?;
+                let authentication: BackupAuthentication = serde_json::from_slice(encoded)
+                    .map_err(|_| invalid("The checkpoint has an invalid signed backup"))?;
+                let journal = stream.history.as_ref().map(|history| history.anchor().journal().0)
+                    .or_else(|| stream.verified_archive.as_ref().map(|archive| archive.cut().journal().0));
+                let anchor = authentication.signed_installation
+                    .ok_or_else(|| invalid("The backup has no signed installation anchor"))?;
+                let cut = authentication.signed_source;
+                if !cut.valid() || cut.through != through_lsn || !anchor.valid()
+                    || anchor.stream != stream.id || journal != Some(anchor.journal)
+                    || anchor.position > lsn || checkpoint.restore && anchor.position != lsn
+                {
+                    return Err(invalid("The signed backup does not match the restored cut"));
+                }
+                (Some(BackupSource { cut: BranchCut { basis, system_time: time }, through_lsn, authentication }), rest)
+            } else {
+                (None, rest)
+            };
+            let (portable_file_index, rest) = if flags & PORTABLE_FILE_INDEX != 0 {
+                let (length, rest) = rest.split_first_chunk::<2>()
+                    .ok_or_else(|| invalid("The checkpoint has no portable file index length"))?;
+                let (key, rest) = rest.split_at_checked(u16::from_be_bytes(*length) as usize)
+                    .ok_or_else(|| invalid("The checkpoint has no portable file index"))?;
+                let index: ObjectId = std::str::from_utf8(key)
+                    .map_err(|_| invalid("The checkpoint has an invalid portable file index"))?.parse()?;
+                if index.database != stream.database || index.epoch > checkpoint.manifest.epoch
+                    || index.kind != ObjectKind::File || !files.contains(&index)
+                {
+                    return Err(invalid("The portable file index is outside the checkpoint closure"));
+                }
+                (Some(index), rest)
+            } else {
+                (None, rest)
+            };
+            coordinates = JournalCoordinates {
+                offset: u64::from_be_bytes(*offset),
+                origin: Some(RestoreOrigin { digest: *digest, through, source, backup, portable_file_index }),
+            };
+            bytes = rest;
+        } else if checkpoint.restore {
+            return Err(invalid("The restored checkpoint has no origin"));
+        }
+        let store_purge_floor = if flags & STORE_PURGE_FLOOR != 0 {
+            let (floor, rest) = bytes.split_first_chunk::<8>()
+                .ok_or_else(|| invalid("The checkpoint has no store purge floor"))?;
+            let floor = u64::from_be_bytes(*floor);
+            if checkpoint.restore || floor == 0 || floor > position {
+                return Err(invalid("The store purge floor is outside its checkpoint history"));
+            }
+            bytes = rest;
+            floor
+        } else {
+            0
+        };
+        let rotating = flags & ROTATING_CHECKPOINT != 0;
+        if rotating {
+            if checkpoint.restore { return Err(invalid("A restored checkpoint cannot stage a rotation")); }
+            if deferred { return Err(invalid("A deferred checkpoint cannot stage a rotation")); }
+        }
+        if position > coordinates.position(Lsn(checkpoint.through))?
+            || coordinates.origin.is_some_and(|origin| {
+                origin.through > position || (checkpoint.restore && origin.through != position)
+            })
+        {
+            return Err(invalid("The checkpoint image extends past its cut"));
+        }
+        let expected = BranchCut {
+            basis: Basis::new(*stream.database.as_bytes(), position),
+            system_time,
+        };
+        Ok(Self {
+            cut: expected, coordinates, until, store_purge_floor, shared_rows: flags & SHARED_SQL_ROWS != 0, rotating, bytes,
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Rotation {
     pub(crate) cut: Lsn,
@@ -1204,116 +1348,12 @@ impl Committed {
         let payload = paged_control.as_deref().or_else(|| state.as_ref().map(|state| state.bytes.as_slice()))
             .unwrap_or(&image.contents().payload);
         let state_load_micros = load_started.elapsed().as_micros();
-        let (header, mut bytes) = payload
-            .split_first_chunk::<25>()
-            .ok_or_else(|| invalid("The checkpoint image has no basis"))?;
-        let position = u64::from_be_bytes(header[..8].try_into().unwrap());
-        let system_time = Timestamp(i64::from_be_bytes(header[8..16].try_into().unwrap()));
-        let until = i64::from_be_bytes(header[16..24].try_into().unwrap());
-        let flags = header[24];
-        let known_flags = ROTATING_CHECKPOINT | RESTORED_HISTORY | CHECKPOINT_SOURCE | BINARY_STATE
-            | PORTABLE_BACKUP_SOURCE | PORTABLE_FILE_INDEX | STORE_PURGE_FLOOR | SHARED_SQL_ROWS;
-        if flags & BINARY_STATE == 0 || flags & !known_flags != 0
-            || flags & (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE) != 0 && flags & RESTORED_HISTORY == 0
-            || flags & (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE) == (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE)
-            || flags & PORTABLE_FILE_INDEX != 0 && flags & PORTABLE_BACKUP_SOURCE == 0
-            || flags & SHARED_SQL_ROWS != 0 && (flags & ROTATING_CHECKPOINT != 0 || checkpoint.restore)
-        {
-            return Err(invalid("The checkpoint has an unknown generation marker"));
-        }
-        if flags & RESTORED_HISTORY != 0 {
-            let (offset, rest) = bytes.split_first_chunk::<8>().ok_or_else(|| invalid("The checkpoint has no restoration offset"))?;
-            let (digest, rest) = rest.split_first_chunk::<32>().ok_or_else(|| invalid("The checkpoint has no restoration identity"))?;
-            let (through, rest) = rest.split_first_chunk::<8>().ok_or_else(|| invalid("The checkpoint has no restoration cut"))?;
-            let through = u64::from_be_bytes(*through);
-            let (source, rest) = if flags & CHECKPOINT_SOURCE != 0 {
-                let (basis, rest) = rest.split_first_chunk::<24>().ok_or_else(|| invalid("The checkpoint has no source basis"))?;
-                let (time, rest) = rest.split_first_chunk::<8>().ok_or_else(|| invalid("The checkpoint has no source system time"))?;
-                let (pin, rest) = rest.split_first_chunk::<16>().ok_or_else(|| invalid("The checkpoint has no source pin"))?;
-                let basis = Basis::from_bytes(basis)?;
-                let time = Timestamp(i64::from_be_bytes(*time));
-                let pin = Uuid::from_bytes(*pin);
-                if pin.is_nil() || basis.incarnation() == *stream.database.as_bytes()
-                    || basis.position() != through || checkpoint.restore && time != system_time
-                {
-                    return Err(invalid("The source pin does not match the restored cut"));
-                }
-                (Some(CheckpointSource { cut: BranchCut { basis, system_time: time }, pin }), rest)
-            } else {
-                (None, rest)
-            };
-            let (backup, rest) = if flags & PORTABLE_BACKUP_SOURCE != 0 {
-                let (basis, rest) = rest.split_first_chunk::<24>().ok_or_else(|| invalid("The checkpoint has no backup basis"))?;
-                let (time, rest) = rest.split_first_chunk::<8>().ok_or_else(|| invalid("The checkpoint has no backup system time"))?;
-                let (source_lsn, rest) = rest.split_first_chunk::<8>().ok_or_else(|| invalid("The checkpoint has no backup source LSN"))?;
-                let basis = Basis::from_bytes(basis)?;
-                let time = Timestamp(i64::from_be_bytes(*time));
-                let through_lsn = Lsn(u64::from_be_bytes(*source_lsn));
-                if basis.incarnation() == [0; 16] || basis.incarnation() == *stream.database.as_bytes()
-                    || basis.position() != through || through_lsn.0 == 0 || checkpoint.restore && time != system_time
-                {
-                    return Err(invalid("The backup source does not match the restored cut"));
-                }
-                let (length, rest) = rest.split_first_chunk::<2>()
-                    .ok_or_else(|| invalid("The checkpoint has no signed backup length"))?;
-                let (encoded, rest) = rest.split_at_checked(u16::from_be_bytes(*length) as usize)
-                    .ok_or_else(|| invalid("The checkpoint has no signed backup"))?;
-                let authentication: BackupAuthentication = serde_json::from_slice(encoded)
-                    .map_err(|_| invalid("The checkpoint has an invalid signed backup"))?;
-                let journal = stream.history.as_ref().map(|history| history.anchor().journal().0)
-                    .or_else(|| stream.verified_archive.as_ref().map(|archive| archive.cut().journal().0));
-                let anchor = authentication.signed_installation
-                    .ok_or_else(|| invalid("The backup has no signed installation anchor"))?;
-                let cut = authentication.signed_source;
-                if !cut.valid() || cut.through != through_lsn || !anchor.valid()
-                    || anchor.stream != stream.id || journal != Some(anchor.journal)
-                    || anchor.position > lsn || checkpoint.restore && anchor.position != lsn
-                {
-                    return Err(invalid("The signed backup does not match the restored cut"));
-                }
-                (Some(BackupSource { cut: BranchCut { basis, system_time: time }, through_lsn, authentication }), rest)
-            } else {
-                (None, rest)
-            };
-            let (portable_file_index, rest) = if flags & PORTABLE_FILE_INDEX != 0 {
-                let (length, rest) = rest.split_first_chunk::<2>()
-                    .ok_or_else(|| invalid("The checkpoint has no portable file index length"))?;
-                let (key, rest) = rest.split_at_checked(u16::from_be_bytes(*length) as usize)
-                    .ok_or_else(|| invalid("The checkpoint has no portable file index"))?;
-                let index: ObjectId = std::str::from_utf8(key)
-                    .map_err(|_| invalid("The checkpoint has an invalid portable file index"))?.parse()?;
-                if index.database != stream.database || index.epoch > checkpoint.manifest.epoch
-                    || index.kind != ObjectKind::File || !image.contents().files.contains(&index)
-                {
-                    return Err(invalid("The portable file index is outside the checkpoint closure"));
-                }
-                (Some(index), rest)
-            } else {
-                (None, rest)
-            };
-            self.coordinates = JournalCoordinates {
-                offset: u64::from_be_bytes(*offset),
-                origin: Some(RestoreOrigin { digest: *digest, through, source, backup, portable_file_index }),
-            };
-            bytes = rest;
-        } else if checkpoint.restore {
-            return Err(invalid("The restored checkpoint has no origin"));
-        }
-        let store_purge_floor = if flags & STORE_PURGE_FLOOR != 0 {
-            let (floor, rest) = bytes.split_first_chunk::<8>()
-                .ok_or_else(|| invalid("The checkpoint has no store purge floor"))?;
-            let floor = u64::from_be_bytes(*floor);
-            if checkpoint.restore || floor == 0 || floor > position {
-                return Err(invalid("The store purge floor is outside its checkpoint history"));
-            }
-            bytes = rest;
-            floor
-        } else {
-            0
-        };
-        if flags & ROTATING_CHECKPOINT != 0 {
-            if checkpoint.restore { return Err(invalid("A restored checkpoint cannot stage a rotation")); }
-            if deferred { return Err(invalid("A deferred checkpoint cannot stage a rotation")); }
+        let control = CheckpointControl::decode(
+            stream, lsn, checkpoint, deferred, self.coordinates, &image.contents().files, payload,
+        )?;
+        let CheckpointControl { cut: expected, coordinates, until, store_purge_floor, shared_rows, rotating, bytes } = control;
+        self.coordinates = coordinates;
+        if rotating {
             self.rotation = Some(Rotation {
                 cut: lsn,
                 generation: checkpoint.key_generation,
@@ -1322,19 +1362,8 @@ impl Committed {
                 retirement_armed: false,
             });
         }
-        if position > self.coordinates.position(Lsn(checkpoint.through))?
-            || self.coordinates.origin.is_some_and(|origin| {
-                origin.through > position || (checkpoint.restore && origin.through != position)
-            })
-        {
-            return Err(invalid("The checkpoint image extends past its cut"));
-        }
-        let expected = BranchCut {
-            basis: Basis::new(*stream.database.as_bytes(), position),
-            system_time,
-        };
         let runs_started = std::time::Instant::now();
-        let runs = if flags & SHARED_SQL_ROWS != 0 {
+        let runs = if shared_rows {
             let files = image.contents().sql.ok_or_else(|| invalid("The checkpoint has no recovery runs"))?;
             Some(RecoveryRuns::read(&image.contents().payload, files.runs, expected, store, &memory).await?)
         } else {
