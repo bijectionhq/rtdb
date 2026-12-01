@@ -404,6 +404,9 @@ It checks the capacity gate through the installer, repeats pre-staging in a fres
 It reads every acknowledged source row from the successor through Flight.
 The reachable case discards the source drain reply and retries against the same publication.
 The independent-custody expiry case kills the source node with a residence still registered and measures the residual publication wait.
+The `independent-custody-broker-restart` case also kills the broker after the permanent source seal and object hold acquisition.
+The replacement broker reuses that cut, candidate, charged standby and provider inventory, and observes a full grant window before publication.
+The report for the operator-driven independent-custody cases records the seal, final stage, custody checks, publication, destination opening and first successor write relative to freeze.
 The unattended cases use the destination reaper for seal, final installation and publication after the operator freezes the source.
 They verify signed drain with a reachable source reaper, restart that reaper after it fences a still-registered residence, and verify expiry with the source holder killed and no source reaper running.
 They record the time from queuing the notification to fencing source enrollment separately from cutover time.

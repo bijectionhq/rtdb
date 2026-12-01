@@ -21,8 +21,11 @@ from local_gateway_recovery import (
 
 
 UNATTENDED_CASES = ("unattended-source-release", "unattended-source-restart", "unattended-source-expiry")
-INDEPENDENT_CASES = ("independent-custody", "independent-custody-source-expiry", *UNATTENDED_CASES)
+INDEPENDENT_CASES = (
+    "independent-custody", "independent-custody-source-expiry", "independent-custody-broker-restart", *UNATTENDED_CASES,
+)
 CASES = (*INDEPENDENT_CASES, "source-release", "grant-expiry")
+GRANT_WINDOW_MS = 5000
 JSON_LOGS = {
     "XTDB_LOG_FORMAT": "json", "XTDB_LOGGING_LEVEL": "info", "XTDB_LOGGING_LEVEL_RECOVERY": "info",
     "XTDB_LOG_JSON_TEMPLATE": "classpath:xtdb/logging/AwsCloudWatchLayout.json",
@@ -174,7 +177,8 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
 
 
 def independent_move(fixture, helper, case):
-    expiry = case.endswith("-expiry")
+    broker_restart = case == "independent-custody-broker-restart"
+    expiry = case.endswith("-expiry") or broker_restart
     unattended = case in UNATTENDED_CASES
     source_node, _, _ = prepare_cells(fixture, shared=False)
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
@@ -294,12 +298,15 @@ def independent_move(fixture, helper, case):
                 or not staged_versions < held_files or len(held_files - staged_versions) != 2):
             raise RuntimeError("Unattended staging must reuse the pre-staged version and copy the exact final delta")
     else:
-        cutover_started = time.monotonic()
-        control("freeze", "freeze-recovery")
-        order = fixture.recovery_order(operation)
+        enrolled = source_slot(fixture)
+        if enrolled["holder"] is None or not enrolled["serving_residences"]:
+            raise RuntimeError("The cutover requires a live, enrolled source holder")
         if expiry:
             source_node.kill()
             source_node.wait()
+        cutover_started = commands.now()
+        control("freeze", "freeze-recovery")
+        order = fixture.recovery_order(operation)
 
         def drain_source():
             started = time.monotonic()
@@ -323,6 +330,29 @@ def independent_move(fixture, helper, case):
             if (not acquired["object_holds_verified"] or not staged_versions < held_files
                     or len(held_files - staged_versions) != 2 or versions(fixture, candidate, "sealed-versions") != held_files):
                 raise RuntimeError("Final custody must retain the pre-staged version and hold one late file and its relocation index")
+            if broker_restart:
+                if drain.result()[0] != {"outcome": "deferred"}:
+                    raise RuntimeError("The source holder must remain outstanding at the broker crash")
+                pending = control("before-crash", "recovery-status")
+                if (pending["stage"] != "pending" or not pending["grants_closed"] or pending["installation"] is not None
+                        or pending["sealed_source"] != sealed or pending["candidate"] != candidate):
+                    raise RuntimeError("The broker crash must occur after the permanent seal and before installation is recorded")
+                before_restart = commands.now()
+                fixture.broker_process.kill()
+                if fixture.broker_process.wait(timeout=10) != -signal.SIGKILL:
+                    raise RuntimeError("The original activation broker did not crash at the requested boundary")
+                fixture.broker.unlink(missing_ok=True)
+                fixture.start_broker("broker-after-crash")
+                commands.timings["restart_broker"] = [before_restart, commands.now()]
+                if (control("restarted-status", "recovery-status") != pending
+                        or control("seal-retry", "seal-source") != pending
+                        or fixture.destination_record() != standby
+                        or directory(destination["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
+                    raise RuntimeError("Restart changed the signed source cut, candidate, or exact charged standby")
+                if (commands.operator("stage-retry", "multi-backup", "stage", *stage_args, cell=destination["id"]) != staged
+                        or commands.operator("acquire-retry", "multi-backup", "acquire-object-holds", *custody) != acquired
+                        or versions(fixture, candidate, "restart-versions") != held_files):
+                    raise RuntimeError("Restart changed staging, object custody, or the physical file versions")
             commands.operator("attest", "multi-backup", "attest", *custody, "--readback", output / "acquire.stdout",
                               "--attestation-signing-key", fixture.signing_key)
             control("record", "record-install", "--cell-id", destination["id"], "--manifest-sha256", staged["manifest_sha256"],
@@ -339,26 +369,61 @@ def independent_move(fixture, helper, case):
                 or slot["lifecycle"] != "live" or bool(slot["serving_residences"]) != expiry
                 or directory(source["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
             raise RuntimeError(f"Recovery must fence enrollment and preserve custody and the source charge, got {slot}")
-        report = {"drain_request_seconds": drain_seconds}
+        report = {"drain_request_seconds": drain_seconds, "broker_restarted": broker_restart}
         timings = recovery_phases(fixture.output / "broker-with-source.log", operation)
+        open_started = commands.now()
         fixture.prepare_destination(operation)
+        commands.timings["open_destination"] = [open_started, commands.now()]
     result = published_result(published, operation, plan["source"], candidate, staged)
     fixture.regional_binding("source", published["binding"], operation)
     if not unattended:
+        write_started = commands.now()
         successor = put(target_gateway, len(writes) + 1)
-        cutover_seconds = time.monotonic() - cutover_started
+        first_write = commands.now()
+        commands.timings["first_successor_write"] = [write_started, first_write]
+        cutover_seconds = first_write - cutover_started
     if any(ack["incarnation"] != fixture.incarnation for ack in writes):
         raise RuntimeError("The live writes did not name the original source incarnation")
     recovered = assess_recovery([*writes, successor], fixture.incarnation, result["restored_source_position"],
                                 target_gateway.read_rows(successor))
+    if not unattended:
+        report["freeze_to_verified_readback_seconds"] = commands.now() - cutover_started
+        report["cutover_timeline_seconds"] = {
+            label: {"start": start - cutover_started, "end": end - cutover_started}
+            for label, (start, end) in commands.timings.items() if start >= cutover_started
+        }
     if recovered["source_acknowledged_writes_lost"] or successor["incarnation"] != candidate:
         raise RuntimeError("The signed lossless move did not retain every acknowledged write")
+    live = fixture.require_regional_placement("live")
+    occupancy = directory(destination["directory"], "deployment_occupancy")["deployment_occupancy"]
+    if live.get("recovery_standby") != standby["recovery_standby"] or occupancy != 1:
+        raise RuntimeError("Publication changed the destination's standby selection or charged capacity again")
+    if broker_restart:
+        resumed = recovery_phases(fixture.output / "broker-after-crash.log", operation)
+        waited = [phase["elapsed_ms"] for phase in resumed
+                  if phase["phase"] == "wait_out_recovery_grants" and phase["succeeded"]]
+        if (len(waited) != 1 or waited[0] < GRANT_WINDOW_MS
+                or any(phase["phase"] == "wait_out_recovery_grants" for phase in timings)
+                or any(phase["phase"] == "record_source_seal" for phase in resumed)):
+            raise RuntimeError(f"The fresh broker must wait out the outstanding grant and reuse the seal, got {resumed}")
+        timings.extend(resumed)
+    elif not unattended and not expiry:
+        census = []
+        for line in (fixture.output / "source-gateway.log").read_text().splitlines():
+            if not line.startswith("{"):
+                continue
+            event = json.loads(line)
+            fields = event.get("context", {})
+            if event.get("message") == "Recovery source census recorded" and fields.get("operation_id") == operation:
+                census.append(fields["drained"])
+        if not census or census[0] != "false" or census[-1] != "true":
+            raise RuntimeError(f"Expected a signed release of an outstanding source residence, got {census}")
     phases = {phase["phase"] for phase in timings if phase["succeeded"]}
     if (not {"fence_application_prefix", "record_source_seal"} <= phases
             or ("wait_out_recovery_grants" in phases) != expiry):
         raise RuntimeError(f"The lossless move used the wrong grant-drain path, got {timings}")
     return {
-        **result, **recovered, **report, "standby_occupancy": 1, "staged_file_versions": sorted(staged_versions),
+        **result, **recovered, **report, "standby_occupancy": occupancy, "staged_file_versions": sorted(staged_versions),
         "final_file_versions": sorted(held_files), "freeze_to_successor_write_seconds": cutover_seconds,
         "writes_during_prestage": concurrent, "seal_phases": timings,
         "grant_drain": "expiry" if expiry else "source_release",
@@ -421,7 +486,7 @@ def source_drain(fixture, expiry):
         raise RuntimeError(f"Expected {reason} after an exact one-residence census, got {drain} and {census}")
     if census[-1]["remaining"] != int(expiry):
         raise RuntimeError(f"The census did not account for the original source residence, got {census}")
-    if expiry and min(event["elapsed_ms"] for event in drain) < 5000:
+    if expiry and min(event["elapsed_ms"] for event in drain) < GRANT_WINDOW_MS:
         raise RuntimeError(f"The source was sealed before its five-second grant window expired, got {drain}")
     return {"park": parked, "wake": result, "source_acknowledged_writes": len(early),
             "source_acknowledged_writes_lost": 0, "drain": drain, "census": census}
