@@ -116,6 +116,7 @@ impl MultiDatabase {
                 generation.number,
                 &Manifest {
                     sql: None,
+                    recovery_base: None,
                     files,
                     pins: Vec::new(),
                     store_holds,

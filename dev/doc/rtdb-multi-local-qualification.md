@@ -420,8 +420,9 @@ The `unattended-prepared-replay` and `unattended-prepared-replay-restart` cases 
 They assert the exact number of records applied after the base and verify retention of the prepared provider version.
 They measure pre-staged history bytes, the encoded seal certificate and the final suffix proof separately.
 They also report the prepared transaction image and sealed tail package sizes.
+They verify that publication holds the exact prepared checkpoint object version and report checkpoint read bytes and restore root write bytes from fence through the first successor acknowledgement.
 Both verify historical inclusions on either side of the prepared cut using the two held versions after the original journal loses quorum.
-The restart case kills the destination reaper after the source seal and before final staging.
+The restart case kills the destination reaper after the source seal and before final staging, then restarts the successor node after publication with the source journal unavailable.
 The source release case adds a late attachment and trims the source journal, exercising recovery from the newer retained checkpoint.
 
 The `unattended-load` and `unattended-load-broker-restart` cases keep Flight readers and keyed writers running from before pre-stage until after the destination is serving.

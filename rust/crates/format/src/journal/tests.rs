@@ -146,6 +146,7 @@ fn manifest_round_trips_complete_file_and_pin_state() {
             state: ObjectId { seq: 40, ..object(ObjectKind::File) },
             runs: ObjectId { seq: 41, ..object(ObjectKind::File) },
         }),
+        recovery_base: None,
         files: vec![object(ObjectKind::File)],
         pins: vec![Pin {
             id: Uuid::from_u128(42),

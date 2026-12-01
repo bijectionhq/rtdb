@@ -914,7 +914,6 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn prepared_replay_honors_the_sealed_tail_and_retained_floor() {
-        use rtdb_crypt::Kms;
         use super::super::{PreparedBackupFiles, PreparedReplaySource};
 
         let mut sizes = Vec::new();
@@ -926,15 +925,23 @@ mod tests {
             let source_keys = keys(&vault, "source");
             let destination_keys = keys(&vault, "destination");
             let source_store = Arc::new(MemoryStore::default());
-            let destination_store = MemoryStore::default();
+            let destination_store = Arc::new(MemoryStore::default());
             let source = SalvageSource {
                 journal: &journal, stream, database: DATABASE, activation_scope: None,
                 kms: source_keys.clone(), store: source_store.as_ref(),
             };
             let generation = Generation { database: Uuid::new_v4(), number: 1 };
-            destination_keys.create(generation).await.unwrap();
+            let destination_cluster = Cluster::in_memory(Options::new([WRITER])).await.unwrap();
+            let destination_journal = Arc::new(StreamJournal::for_cluster(&destination_cluster, WRITER).unwrap());
+            let destination_stream = destination_journal.create(testing::genesis(&destination_cluster, 2)).await.unwrap();
+            let open_destination = || MultiDatabase::new(options(generation.database, destination_stream, 2),
+                destination_journal.clone(), destination_store.clone(), destination_keys.clone(),
+                Arc::new(|| Timestamp(10))).unwrap().with_history_journal(destination_journal.clone());
+            let mut destination = open_destination();
+            destination.create().await.unwrap();
+            destination.tick(&live(2)).await.unwrap();
             let prepared = PreparedBackupFiles {
-                store: &destination_store, keys: destination_keys.as_ref(), generation,
+                store: destination_store.as_ref(), keys: destination_keys.as_ref(), generation,
             };
             let binding = [7; 32];
             let mut writer = MultiDatabase::new(options(DATABASE, stream, 1), journal.clone(), source_store.clone(),
@@ -947,10 +954,11 @@ mod tests {
             certified(&journal, stream, base_head).await;
             let portable = writer.portable_backup().await.unwrap().into_bytes();
             let base = PortableBackup::verify_history(&portable, &source).await.unwrap();
-            let staged = base.prepare_replay_base(&source, &prepared, binding).await.unwrap().unwrap();
-            assert!(prepared.replay_base_cut([8; 32], &staged).await.is_err());
-            assert_eq!(prepared.replay_base_cut(binding, &staged).await.unwrap(), signed_cut(base.cut()));
-            let replacement = base.prepare_replay_base(&source, &prepared, binding).await.unwrap().unwrap();
+            let staged = destination.prepare_replay_base(&base, &source, binding).await.unwrap().unwrap();
+            assert!(prepared.replay_base_details([8; 32], &staged).await.is_err());
+            let (base_cut, base_id, base_bytes) = prepared.replay_base_details(binding, &staged).await.unwrap();
+            assert_eq!(base_cut, signed_cut(base.cut()));
+            let replacement = destination.prepare_replay_base(&base, &source, binding).await.unwrap().unwrap();
             assert_ne!(replacement, staged);
 
             let mut second = writer.transact(&put(2, 2, "two")).await.unwrap();
@@ -969,7 +977,6 @@ mod tests {
             let (package, installed) = prepared.replay_sealed_tail(binding, &staged, &source, final_cut, metadata).await.unwrap().unwrap();
             assert!(installed.cut().same_prefix(&cut));
             let package = package.into_bytes();
-            sizes.push((staged.len(), package.len()));
             let application = rtdb_lineage::ApplicationStream { stream, anchor: journal.anchor() };
             let credentials = || PreparedReplaySource { database: DATABASE, application, scope: None, keys: source.kms.clone() };
             let keepers = cluster.keepers();
@@ -984,15 +991,37 @@ mod tests {
             assert_eq!(exact.source_receipt(&[1; 16]).await.unwrap(), first);
             assert_eq!(exact.source_receipt(&[2; 16]).await.unwrap(), second);
 
+            let installed = destination.install_portable_backup_holding_journal(exact, Uuid::from_u128(17)).await.unwrap();
+            let checkpoint = destination.installed_backup_checkpoint().unwrap().manifest;
+            let root = rtdb_store::read_manifest(destination_store.as_ref(), destination_keys.as_ref(), checkpoint).await.unwrap();
+            assert_eq!(root.contents().recovery_base.as_ref().unwrap().object, base_id);
+            let root_bytes = destination_store.head_fresh(&rtdb_store::ObjectKey::new(checkpoint.to_string()).unwrap()).await.unwrap().size;
+            sizes.push((base_bytes, package.len(), root_bytes));
+            destination.shutdown_writer().await.unwrap();
+            drop(destination);
+
             let original = Generation { database: DATABASE, number: 1 };
             source.kms.retire(original, 10).await.unwrap();
             source.kms.destroy(original).await.unwrap();
             assert!(prepared.open_sealed_tail(binding, &staged, credentials(), &package, metadata).await.is_err());
+
+            let mut reopened = open_destination();
+            assert_eq!(reopened.installed_backup().await.unwrap(), Some(installed));
+            let state = reopened.state();
+            let closure = state.reachability(&reopened.stream, destination_store.as_ref(), state.epoch).await.unwrap();
+            assert!(closure.contains(base_id));
+            assert!(!closure.files().any(|id| id == base_id));
+            reopened.tick(&live(2)).await.unwrap();
+            assert!(reopened.transact(&put(2, 2, "two")).await.unwrap().replayed);
+            assert!(reopened.transact(&put(3, 3, "three")).await.unwrap().basis.position() > installed.destination_basis().position());
         }
-        let [(small_base, small_tail), (large_base, large_tail)] = sizes.as_slice() else { panic!("expected both prepared cuts"); };
+        let [(small_base, small_tail, small_root), (large_base, large_tail, large_root)] = sizes.as_slice() else {
+            panic!("expected both prepared cuts");
+        };
         assert!(*large_base > *small_base + (1 << 16) - 128, "{sizes:?}");
         assert_eq!(large_tail, small_tail, "{sizes:?}");
-        eprintln!("Prepared replay base and sealed tail package bytes: {sizes:?}");
+        assert!(small_root.abs_diff(*large_root) < 512 && *large_root < 8192, "{sizes:?}");
+        eprintln!("Prepared base, sealed tail and installed restore root bytes: {sizes:?}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

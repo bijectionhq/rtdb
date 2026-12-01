@@ -24,6 +24,7 @@ fn manifest(epoch: u64, seq: u64, files: Vec<ObjectId>, pins: Vec<Pin>) -> Verif
     };
     let manifest = Manifest {
         sql: None,
+        recovery_base: None,
         files,
         pins,
         store_holds: Vec::new(),

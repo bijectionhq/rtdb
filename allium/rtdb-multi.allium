@@ -356,12 +356,15 @@ contract HostedMulti {
         -- Pre-staging verifies the source archive on the current application's authenticated history and re-encrypts its immutable files under the successor's key.
         -- A receipt binds the exact source file identity to a verified destination ciphertext and provider version.
         -- Pre-staging may choose one replay base that recovers transaction state and file reachability from the verified source prefix.
-        -- The base is encrypted by the selected destination generation and bound to the exact recovery intent.
-        -- Its transaction image also requires the readable source generation that produced it.
+        -- The base is an immutable destination object bound to the exact recovery intent.
+        -- Its data key is protected by the source generation until the installer verifies the eligible certified tail.
         -- Pre-staging saves the verified history prefix at an exact destination object version and binds that version and its frontier to the replay base.
         -- For an ordinary write tail, the installer extends the saved frontier with exact record digests and verifies the result against the certified source seal before applying records.
         -- Final staging chooses a sealed tail artifact that binds the exact prepared image, certified records and attachment receipts.
         -- A retry reopens that artifact against the chosen image and verifies the same cut without consulting the source journal.
+        -- The installed restore root binds the verified base version, its key under the destination generation, and the final replay records.
+        -- Recovery opens the restore root using destination objects and keys after source retirement.
+        -- The restore hold retains the root and its exact base while that checkpoint is retained.
         -- The installed custody receipt binds the prepared prefix version and its certified suffix, and publication requires both versions held.
         -- The destination uses those versions to prove any position at or below the published cut after the source journal is retired.
         -- The retained floor and supported tail records must preserve the base's file reachability and replay assumptions.

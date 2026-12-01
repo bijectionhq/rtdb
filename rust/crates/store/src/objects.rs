@@ -107,6 +107,7 @@ impl ReservedManifest {
             .files
             .iter()
             .chain(manifest.sql.iter().flat_map(|files| [&files.state, &files.runs]))
+            .chain(manifest.recovery_base.iter().map(|base| &base.object))
             .chain(manifest.pins.iter().map(|pin| &pin.manifest))
             .any(|id| id.database != database || id.epoch > epoch)
         {
@@ -191,7 +192,7 @@ impl VerifiedManifest {
     pub fn summary(&self) -> Self {
         Self {
             id: self.id,
-            manifest: Manifest { files: self.manifest.files.clone(), sql: self.manifest.sql, pins: self.manifest.pins.clone(), store_holds: self.manifest.store_holds.clone(), journal_holds: Vec::new(), payload: Vec::new() },
+            manifest: Manifest { files: self.manifest.files.clone(), sql: self.manifest.sql, recovery_base: self.manifest.recovery_base.as_ref().map(|base| rtdb_format::journal::RecoveryBase { object: base.object, replay: Vec::new() }), pins: self.manifest.pins.clone(), store_holds: self.manifest.store_holds.clone(), journal_holds: Vec::new(), payload: Vec::new() },
             generation: self.generation,
         }
     }
@@ -204,7 +205,7 @@ impl PreparedObject {
         require_kind(self.id, ObjectKind::Manifest)?;
         Ok(VerifiedManifest {
             id: self.id,
-            manifest: Manifest { files: manifest.files.clone(), sql: manifest.sql, pins: manifest.pins.clone(), store_holds: manifest.store_holds.clone(), journal_holds: Vec::new(), payload: Vec::new() },
+            manifest: Manifest { files: manifest.files.clone(), sql: manifest.sql, recovery_base: manifest.recovery_base.as_ref().map(|base| rtdb_format::journal::RecoveryBase { object: base.object, replay: Vec::new() }), pins: manifest.pins.clone(), store_holds: manifest.store_holds.clone(), journal_holds: Vec::new(), payload: Vec::new() },
             generation,
         })
     }

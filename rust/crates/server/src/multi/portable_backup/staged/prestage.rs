@@ -67,52 +67,56 @@ impl Stage {
             let mut database = database.with_stream_genesis(target.stream.genesis)?;
             database.create().await?;
             acquire_writer(&mut database).await?;
-            let prepared = database.prepare_backup_files(&backup).await;
-            let stopped = database.shutdown_writer().await;
-            let count = prepared?;
-            stopped?;
-            let current = Candidate::load(authority, name, self.operation).await?;
-            if current.grants_closed { return Err(stage_source()); }
-            let prepared = super::PreparedBackupFiles {
-                store: store.as_ref(), keys: keys.as_ref(),
-                generation: super::Generation { database: candidate.incarnation, number: super::DESTINATION_GENERATION },
-            };
-            let binding = current.replay_binding()?;
-            let mut selected = read_replay_base(prepared.store, uploads.replay_base_key()).await?;
-            if selected.is_none() {
-                let source_journal = root_stream::connect_journal(&self.source.journal)?;
-                let objects = self.source.objects.open(&root, &remotes, io.clone()).await?;
-                let source = super::SalvageSource {
-                    journal: &source_journal, stream: source.stream, database: self.operation.predecessor.incarnation,
-                    activation_scope: Some(super::ActivationScope::for_cell(authority.identity(), name, Some(self.source.cell))?),
-                    kms: source_keys.clone(), store: objects.as_ref(),
+            let prepared = async {
+                let count = database.prepare_backup_files(&backup).await?;
+                let current = Candidate::load(authority, name, self.operation).await?;
+                if current.grants_closed { return Err(stage_source()); }
+                let prepared = super::PreparedBackupFiles {
+                    store: store.as_ref(), keys: keys.as_ref(),
+                    generation: super::Generation { database: candidate.incarnation, number: super::DESTINATION_GENERATION },
                 };
-                if let Some(base) = backup.prepare_replay_base(&source, &prepared, binding).await? {
-                    if Candidate::load(authority, name, self.operation).await?.grants_closed { return Err(stage_source()); }
-                    let prefix = PreparedLineage::stage(
-                        candidate.incarnation, backup.archive(), cut, floor, writes.as_ref(), store.as_ref(),
-                    ).await?;
-                    let bundle = seal_prepared_base(&prepared, binding, &prefix, base).await?;
-                    let written = uploads.choose_replay_base(bundle).await;
-                    selected = read_replay_base(prepared.store, uploads.replay_base_key()).await?;
-                    if selected.is_none() {
-                        written?;
-                        return Err(stage_source());
+                let binding = current.replay_binding()?;
+                let mut selected = read_replay_base(prepared.store, uploads.replay_base_key()).await?;
+                if selected.is_none() {
+                    let source_journal = root_stream::connect_journal(&self.source.journal)?;
+                    let objects = self.source.objects.open(&root, &remotes, io.clone()).await?;
+                    let source = super::SalvageSource {
+                        journal: &source_journal, stream: source.stream, database: self.operation.predecessor.incarnation,
+                        activation_scope: Some(super::ActivationScope::for_cell(authority.identity(), name, Some(self.source.cell))?),
+                        kms: source_keys.clone(), store: objects.as_ref(),
+                    };
+                    if let Some(base) = database.prepare_replay_base(&backup, &source, binding).await? {
+                        if Candidate::load(authority, name, self.operation).await?.grants_closed { return Err(stage_source()); }
+                        let prefix = PreparedLineage::stage(
+                            candidate.incarnation, backup.archive(), cut, floor, writes.as_ref(), store.as_ref(),
+                        ).await?;
+                        let bundle = seal_prepared_base(&prepared, binding, &prefix, base).await?;
+                        let written = uploads.choose_replay_base(bundle).await;
+                        selected = read_replay_base(prepared.store, uploads.replay_base_key()).await?;
+                        if selected.is_none() {
+                            written?;
+                            return Err(stage_source());
+                        }
                     }
                 }
-            }
-            let replay_base = match selected {
-                Some(bundle) => {
-                    let (prefix, image) = open_prepared_base(&bundle, &prepared, binding).await?;
-                    let base = prepared.replay_base_cut(binding, image).await?;
-                    if prefix.cut != base { return Err(stage_source()); }
-                    prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
-                    Some(base)
-                }
-                None => None,
-            };
+                let (replay_base, prepared_checkpoint) = match selected {
+                    Some(bundle) => {
+                        let (prefix, image) = open_prepared_base(&bundle, &prepared, binding).await?;
+                        let (base, checkpoint, _) = prepared.replay_base_details(binding, image).await?;
+                        if prefix.cut != base { return Err(stage_source()); }
+                        prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
+                        (Some(base), Some(checkpoint.to_string()))
+                    }
+                    None => (None, None),
+                };
+                Ok::<_, rtdb_types::Anomaly>((count, replay_base, prepared_checkpoint))
+            }.await;
+            let stopped = database.shutdown_writer().await;
+            let (count, replay_base, prepared_checkpoint) = prepared?;
+            stopped?;
             if Candidate::load(authority, name, self.operation).await?.grants_closed { return Err(stage_source()); }
-            Ok(serde_json::json!({"operation_id": self.operation.operation_id, "source_cut": cut, "staged_files": count, "replay_base": replay_base}))
+            Ok(serde_json::json!({"operation_id": self.operation.operation_id, "source_cut": cut, "staged_files": count,
+                "replay_base": replay_base, "prepared_checkpoint": prepared_checkpoint}))
         }.await;
         writer_io.close_and_wait().await;
         io.close_and_wait().await;

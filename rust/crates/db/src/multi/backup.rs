@@ -1,7 +1,7 @@
 use std::{ops::AsyncFnOnce, sync::Arc};
 
 use rtdb_crypt::{Context, Generation, Kms, RecoveryKeyHold};
-use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, Record};
+use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, Record, RecoveryBase};
 use rtdb_index::branches::BranchCut;
 use rtdb_lineage::{ApplicationStream, SignedApplicationCut, SignedInstallationAnchor};
 use rtdb_stream_journal::{AuthenticatedCut, HistoryArchive, Lsn};
@@ -24,6 +24,7 @@ mod files;
 mod prestage;
 mod prepared_replay;
 pub use prepared_replay::{PreparedRecoveryBackup, PreparedReplaySource};
+pub(crate) use prepared_replay::PreparedRestore;
 pub use prestage::PreparedBackupFiles;
 pub use files::BackupFileRelocation;
 use files::{ArchivedFiles, RelocationIndex};
@@ -245,6 +246,7 @@ pub struct VerifiedBackup {
     files: Option<ArchivedFiles>,
     source_kms: Arc<dyn Kms>,
     source_generation: Generation,
+    prepared_restore: Option<PreparedRestore>,
 }
 
 impl VerifiedBackup {
@@ -257,7 +259,7 @@ impl VerifiedBackup {
     ) -> Result<Self> {
         transactions.require_authenticated_portable_checkpoint()?;
         source_kms.check_readable(source_generation).await?;
-        Ok(Self { source, manifest_sha256, transactions, files, source_kms, source_generation })
+        Ok(Self { source, manifest_sha256, transactions, files, source_kms, source_generation, prepared_restore: None })
     }
 
     async fn package_checkpoint(&self, proof: &[u8]) -> Result<PortableBackup> {
@@ -467,7 +469,7 @@ impl MultiDatabase {
         &mut self, backup: VerifiedBackup, hold: Option<RecoveryKeyHold>, operation: Option<Uuid>,
     ) -> Result<InstalledBackup> {
         Box::pin(async move {
-            let VerifiedBackup { mut source, manifest_sha256, mut transactions, files, source_kms, source_generation } = backup;
+            let VerifiedBackup { mut source, manifest_sha256, mut transactions, files, source_kms, source_generation, prepared_restore } = backup;
             if source.cut.basis.incarnation() == self.incarnation() {
                 return Err(Anomaly::incorrect("rtdb/restore-same-deployment", "Restore needs a fresh deployment identity"));
             }
@@ -552,7 +554,7 @@ impl MultiDatabase {
                 backup: Some(source),
                 portable_file_index,
             };
-            let cut = self.install_restored_state(lease, transactions, origin, destination_files, async || {
+            let cut = self.install_restored_state(lease, transactions, prepared_restore, origin, destination_files, async || {
                 source_kms.check_readable(source_generation).await
             }).await?;
             if let Some(operation) = operation {
@@ -710,6 +712,10 @@ impl MultiDatabase {
         }
         let mut versions = Vec::with_capacity(members.len() + 2);
         versions.push(checkpoint_version);
+        if let Some(base) = &manifest.contents().recovery_base {
+            let prepared = PreparedRestore::decode(&base.replay, base.object, manifest.generation)?;
+            versions.push(prepared.observe_version(base.object, store, holds).await?);
+        }
         let index_id = state.coordinates.origin.and_then(|origin| origin.portable_file_index);
         let index = if let Some(index_id) = index_id {
             if !members.contains(&index_id) {
@@ -821,6 +827,7 @@ impl MultiDatabase {
         &mut self,
         lease: Lease,
         transactions: TransactState,
+        prepared: Option<PreparedRestore>,
         origin: RestoreOrigin,
         files: Vec<ObjectId>,
         check_source: impl AsyncFnOnce() -> Result<()>,
@@ -833,17 +840,28 @@ impl MultiDatabase {
             origin: Some(origin),
         };
         coordinates.position(next(next(through)?)?)?;
+        let (recovery_base, payload) = if let Some(prepared) = prepared {
+            let (object, replay) = prepared.encode(Generation { database: self.options.database, number: generation })?;
+            let payload = Committed::restored_checkpoint_payload(cut, lease.until, coordinates)?;
+            (Some(RecoveryBase { object, replay }), payload)
+        } else {
+            (None, Committed::checkpoint_payload(&transactions, lease.until, false, coordinates)?)
+        };
         let manifest = Manifest {
             sql: None,
+            recovery_base,
             files,
             pins: Vec::new(),
             store_holds: Vec::new(),
             journal_holds: Vec::new(),
-            payload: Committed::checkpoint_payload(&transactions, lease.until, false, coordinates)?,
+            payload,
         };
         let image = self.writer.as_mut().ok_or_else(no_writer)?.objects
             .manifest(self.stream.kms.as_ref(), generation, &manifest).await?;
         image.put(self.store.as_ref()).await?;
+        if let Some(base) = &manifest.recovery_base {
+            tracing::info!(target: "rtdb::recovery", checkpoint = %base.object, bytes = image.ciphertext().len(), "Wrote prepared restore root");
+        }
         check_source().await?;
         self.require_authority(lease)?;
         self.install_checkpoint(lease, Checkpoint {

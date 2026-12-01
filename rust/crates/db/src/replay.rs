@@ -1343,7 +1343,20 @@ impl Committed {
         let runs_load_micros = runs_started.elapsed().as_micros();
         let offset = payload.len() - bytes.len();
         let decode_started = std::time::Instant::now();
-        self.transactions = if let Some(paged) = paged {
+        self.transactions = if let Some(base) = &image.contents().recovery_base {
+            if !checkpoint.restore || !bytes.is_empty() || image.contents().sql.is_some()
+                || (base.object.epoch, base.object.seq) >= (checkpoint.manifest.epoch, checkpoint.manifest.seq)
+                || image.contents().files.contains(&base.object)
+            {
+                return Err(invalid("The recovery base does not belong to this restored checkpoint"));
+            }
+            let source = self.coordinates.origin.and_then(|origin| origin.backup)
+                .ok_or_else(|| invalid("The recovery base does not have a signed source"))?;
+            let prepared = crate::multi::PreparedRestore::decode(&base.replay, base.object, image.generation)?;
+            let restored = prepared.reopen(store, stream.kms.as_ref(), image.generation, source).await?;
+            if restored.index().head() != expected { return Err(invalid("The restored replay cut differs from the checkpoint")); }
+            restored
+        } else if let Some(paged) = paged {
             let control = paged_control.expect("a paged checkpoint has control bytes");
             let permit = checkpoint_decoder().acquire().await.expect("checkpoint decoder stays open");
             tokio::task::spawn_blocking(move || {
@@ -1408,6 +1421,10 @@ impl Committed {
         coordinates: JournalCoordinates,
     ) -> Result<Vec<u8>> {
         Self::checkpoint_payload_in(transactions, until, rotating, coordinates, 0)
+    }
+
+    pub(crate) fn restored_checkpoint_payload(cut: BranchCut, until: i64, coordinates: JournalCoordinates) -> Result<Vec<u8>> {
+        Self::encode_checkpoint_payload(cut, &[], until, 0, coordinates, 0)
     }
 
     pub(crate) fn checkpoint_payload_in(

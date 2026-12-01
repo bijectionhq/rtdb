@@ -247,6 +247,16 @@ pub(super) struct Manifest {
     journal_holds: Vec<Hold>,
     #[prost(message, optional, tag = "6")]
     sql: Option<SqlCheckpointFiles>,
+    #[prost(message, optional, tag = "7")]
+    recovery_base: Option<RecoveryBase>,
+}
+
+#[derive(Message)]
+struct RecoveryBase {
+    #[prost(string, tag = "1")]
+    object: String,
+    #[prost(bytes, tag = "2")]
+    replay: Vec<u8>,
 }
 
 #[derive(Message)]
@@ -526,6 +536,9 @@ impl TryFrom<&super::Manifest> for Manifest {
             store_holds: manifest.store_holds.iter().map(OrderedStoreHold::from).collect(),
             journal_holds: manifest.journal_holds.iter().map(Hold::from).collect(),
             payload: manifest.payload.clone(),
+            recovery_base: manifest.recovery_base.as_ref().map(|base| -> Result<_> { Ok(RecoveryBase {
+                object: require_kind(base.object, ObjectKind::File)?.to_string(), replay: base.replay.clone(),
+            }) }).transpose()?,
             sql: manifest.sql.map(|files| -> Result<_> { Ok(SqlCheckpointFiles {
                 state: require_kind(files.state, ObjectKind::File)?.to_string(),
                 runs: require_kind(files.runs, ObjectKind::File)?.to_string(),
@@ -552,6 +565,9 @@ impl TryFrom<Manifest> for super::Manifest {
             store_holds: manifest.store_holds.into_iter().map(super::OrderedStoreHold::try_from).collect::<Result<_>>()?,
             journal_holds: manifest.journal_holds.into_iter().map(super::Hold::try_from).collect::<Result<_>>()?,
             payload: manifest.payload,
+            recovery_base: manifest.recovery_base.map(|base| -> Result<_> { Ok(super::RecoveryBase {
+                object: require_kind(base.object.parse()?, ObjectKind::File)?, replay: base.replay,
+            }) }).transpose()?,
             sql: manifest.sql.map(|files| -> Result<_> { Ok(super::SqlCheckpointFiles {
                 state: require_kind(files.state.parse()?, ObjectKind::File)?,
                 runs: require_kind(files.runs.parse()?, ObjectKind::File)?,

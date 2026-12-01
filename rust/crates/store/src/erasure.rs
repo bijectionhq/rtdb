@@ -93,6 +93,7 @@ impl ErasurePlan {
                 self.next.number,
                 &Manifest {
                     sql: None,
+                    recovery_base: None,
                     files: files.iter().map(PreparedObject::id).collect(),
                     pins,
                     store_holds,

@@ -80,11 +80,11 @@ def prepare_cells(fixture, shared):
     for cell in (source, destination):
         cell.update(pgwire=endpoint(), flight=endpoint(), installer=endpoint())
     source_node, _ = fixture.start_node("source", fixture.writer_binding)
-    fixture.start_node("destination", destination_binding)
+    destination_node, _ = fixture.start_node("destination", destination_binding)
     source_gateway = fixture.start_gateway("source", fixture.writer_binding, install_capacity=1)
     destination_gateway = fixture.start_gateway("destination", destination_binding, install_capacity=1)
     fixture.admit_source()
-    return source_node, source_gateway, destination_gateway
+    return source_node, source_gateway, destination_gateway, destination_node
 
 
 def flight_pair(fixture):
@@ -181,6 +181,7 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
     previous_phases = []
 
     started = time.monotonic()
+    freeze_at = time.time()
     if restart:
         source_node.send_signal(signal.SIGSTOP)
     try:
@@ -231,6 +232,7 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
     wait_until(lambda: reaper_event(destination_reaper, destination_log, "Hosted recovery work acknowledged", operation),
                "unattended publication and destination installation")
     successor = write_successor()
+    successor_ack_at = time.time()
     cutover_seconds = time.monotonic() - started
     published = control("published", "recovery-status")
     fixture.require_regional_placement("live")
@@ -248,6 +250,7 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
     report = {"source_reaper_restarted": restart}
     if case in PREPARED_REPLAY_CASES:
         report["destination_reaper_restarted"] = restart_destination
+        report.update(checkpoint_cutover_io(fixture.output, freeze_at, successor_ack_at))
     if case in LOAD_CASES:
         report.update(broker_restarted=broker_restart, freeze_at_monotonic=started)
     queued = reaper_event(destination_reaper, destination_log, "Source drain queued", operation)
@@ -275,6 +278,26 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
     if case == RETIREMENT_CASE:
         stop(source_reaper)
     return published, successor, cutover_seconds, previous_phases + recovery_phases(destination_log, operation), report
+
+
+def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
+    phases = {"Read prepared checkpoint image": 0, "Wrote prepared restore root": 0}
+    logs = [*output.glob("destination-reaper*.log"), output / "destination-node.log"]
+    for path in logs:
+        for line in path.read_text().splitlines():
+            if not line.startswith("{"):
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            message = event.get("message")
+            if message in phases and freeze_at <= reaper_event_time(event) <= successor_ack_at:
+                phases[message] += int(event["context"]["bytes"])
+    return {
+        "cutover_checkpoint_read_bytes": phases["Read prepared checkpoint image"],
+        "cutover_restore_root_written_bytes": phases["Wrote prepared restore root"],
+    }
 
 
 def retire_predecessor(fixture, operation, publication, workload):
@@ -407,7 +430,9 @@ def independent_move(fixture, helper, case):
     unattended = case in UNATTENDED_CASES
     loaded = case in LOAD_CASES
     base_writes = PREPARED_REPLAY_CASES.get(case)
-    source_node, _, _ = prepare_cells(fixture, shared=False)
+    if base_writes:
+        fixture.environment = {**fixture.environment, **JSON_LOGS}
+    source_node, _, _, destination_node = prepare_cells(fixture, shared=False)
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
     broker = json.loads(fixture.broker_config.read_bytes())
     broker["source"] = {
@@ -480,10 +505,15 @@ def independent_move(fixture, helper, case):
         raise RuntimeError(f"Expected a pre-staged file and continued source writes, got {early}")
     if base_writes and early["replay_base"] != early["source_cut"]:
         raise RuntimeError(f"Expected a durable replay base at the verified export cut, got {early}")
-    staged_versions = versions(fixture, candidate, "prestage-versions")
+    all_staged = versions(fixture, candidate, "prestage-versions")
+    base_key = early.get("prepared_checkpoint")
+    checkpoint_versions = {item for item in all_staged if item[0] == f"multi/{base_key}"}
+    if base_writes and len(checkpoint_versions) != 1:
+        raise RuntimeError("The destination must prepare one exact checkpoint object version before fencing")
+    staged_versions = all_staged - checkpoint_versions
     resumed = commands.operator("prestage-retry", "multi-backup", "prestage",
                                *stage_args, "--archive", archive, cell=destination["id"])
-    if early != resumed or len(staged_versions) != 1 or versions(fixture, candidate, "retry-versions") != staged_versions:
+    if early != resumed or len(staged_versions) != 1 or versions(fixture, candidate, "retry-versions") != all_staged:
         raise RuntimeError("Pre-stage retry changed the durable provider version")
 
     if base_writes:
@@ -561,11 +591,12 @@ def independent_move(fixture, helper, case):
             raise RuntimeError("The unattended installer did not publish custody of the exact final cut")
         held_files = holds(fixture, final_versions)
         if loaded:
-            if held_files or final_versions != staged_versions:
+            if held_files or final_versions != all_staged:
                 raise RuntimeError(f"The live checkpoint dropped the seed attachment but final staging used {held_files}")
             report["excluded_stale_file_versions"] = sorted(staged_versions)
-        elif (not staged_versions < held_files or len(held_files - staged_versions) != (1 if base_writes else 2)
-              or final_versions != held_files):
+        elif (not staged_versions < held_files or len(held_files - all_staged) != (1 if base_writes else 2)
+              or held_files & checkpoint_versions != (checkpoint_versions if base_writes else set())
+              or final_versions - checkpoint_versions != held_files - checkpoint_versions):
             raise RuntimeError("Unattended staging must reuse the pre-staged version and copy the exact final delta")
         if base_writes:
             base = early["replay_base"]["through"]
@@ -605,7 +636,8 @@ def independent_move(fixture, helper, case):
             held_files = {(entry["key"], entry["version"]) for entry in acquired["held_versions"]
                           if entry["key"].startswith(f"multi/db/{candidate}/file/")}
             if (not acquired["object_holds_verified"] or not staged_versions < held_files
-                    or len(held_files - staged_versions) != 2 or versions(fixture, candidate, "sealed-versions") != held_files):
+                    or len(held_files - staged_versions) != 2 or held_files & checkpoint_versions
+                    or versions(fixture, candidate, "sealed-versions") - checkpoint_versions != held_files):
                 raise RuntimeError("Final custody must retain the pre-staged version and hold one late file and its relocation index")
             if broker_restart:
                 if drain.result()[0] != {"outcome": "deferred"}:
@@ -624,7 +656,7 @@ def independent_move(fixture, helper, case):
                     raise RuntimeError("Restart changed the signed source cut, candidate, or exact charged standby")
                 if (commands.operator("stage-retry", "multi-backup", "stage", *stage_args, cell=destination["id"]) != staged
                         or commands.operator("acquire-retry", "multi-backup", "acquire-object-holds", *custody) != acquired
-                        or versions(fixture, candidate, "restart-versions") != held_files):
+                        or versions(fixture, candidate, "restart-versions") - checkpoint_versions != held_files):
                     raise RuntimeError("Restart changed staging, object custody, or the physical file versions")
             commands.operator("attest", "multi-backup", "attest", *custody, "--readback", output / "acquire.stdout",
                               "--attestation-signing-key", fixture.signing_key)
@@ -718,6 +750,20 @@ def independent_move(fixture, helper, case):
         raise RuntimeError(f"The lossless move used the wrong grant-drain path, got {timings}")
     if base_writes:
         verify_held_history(fixture, commands, candidate, lineage_prefix, base, cut, report)
+        if report["cutover_restore_root_written_bytes"] <= 0:
+            raise RuntimeError("The restored checkpoint did not record its compact root write")
+        if case == "unattended-prepared-replay-restart":
+            destination_node.terminate()
+            if destination_node.wait(timeout=55) != 0:
+                raise RuntimeError("The successor node did not shut down before reopen")
+            destination["control"] = endpoint()
+            fixture.start_node("destination", fixture.bindings["destination"], label="destination-node-restarted")
+            reopened = put(target_gateway, len(writes) + 2)
+            assess_recovery([*writes, successor, reopened], fixture.incarnation, result["restored_source_position"],
+                            target_gateway.read_rows(reopened))
+            if reopened["incarnation"] != successor["incarnation"]:
+                raise RuntimeError("The restarted destination must reopen the published successor")
+            report["destination_node_reopened_after_publication"] = True
     return {
         **result, **recovered, **report, "standby_occupancy": occupancy, "staged_file_versions": sorted(staged_versions),
         "final_file_versions": sorted(held_files), "freeze_to_successor_write_seconds": cutover_seconds,
@@ -727,7 +773,7 @@ def independent_move(fixture, helper, case):
 
 
 def source_drain(fixture, expiry):
-    source_node, _, _ = prepare_cells(fixture, shared=True)
+    source_node, _, _, _ = prepare_cells(fixture, shared=True)
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
     source_gateway, target_gateway = flight_pair(fixture)
     early = [put(source_gateway, seq) for seq in (1, 2)]

@@ -483,18 +483,30 @@ async fn run(trace: &mut Trace<'_>) {
     let prefix = journal.retained_prefix(stream).await.unwrap();
     let portable = writer.portable_backup().await.unwrap().into_bytes();
     let base = PortableBackup::verify_history(&portable, &source).await.unwrap();
-    let staged = base.prepare_replay_base(&source, &prepared, BINDING).await.unwrap().unwrap();
+    let staging_stream = writer_journal.create(testing::genesis(&keepers, 13)).await.unwrap();
+    let staging_clock = clock.clone();
+    let mut stager = backup_database(
+        backup_options(DESTINATION, staging_stream, 2),
+        &writer_journal,
+        destination_store.clone(),
+        destination_keys.clone(),
+        Arc::new(move || Timestamp(staging_clock.load(Ordering::SeqCst))),
+    );
+    stager.create().await.unwrap();
+    assert_eq!(stager.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(1)));
+    let staged = stager.prepare_replay_base(&base, &source, BINDING).await.unwrap().unwrap();
     let replacement = if schedule.route.fallback() {
         None
     } else {
-        let replacement = base.prepare_replay_base(&source, &prepared, BINDING).await.unwrap().unwrap();
+        let replacement = stager.prepare_replay_base(&base, &source, BINDING).await.unwrap().unwrap();
         assert_ne!(replacement, staged);
         Some(replacement)
     };
-    let bound = prepared.replay_base_cut(BINDING, &staged).await.unwrap();
+    stager.shutdown_writer().await.unwrap();
+    let (bound, prepared_checkpoint, _) = prepared.replay_base_details(BINDING, &staged).await.unwrap();
     assert_eq!(bound.through, base_head);
     assert_eq!(bound, signed_cut(base.cut()));
-    selected_error(prepared.replay_base_cut([42; 32], &staged).await, "rtdb.crypt/invalid-envelope");
+    selected_error(prepared.replay_base_details([42; 32], &staged).await, "rtdb.crypt/invalid-envelope");
     trace.record("prepared_base_chosen", base_head, format!("floor={}", prefix.floor.0));
     trace.record("wrong_recovery_binding_refused", base_head, "rtdb.crypt/invalid-envelope");
 
@@ -700,6 +712,8 @@ async fn run(trace: &mut Trace<'_>) {
         destination_store.put(&prepared_base_key, staged.clone()).await.unwrap();
         destination_store.put(&prepared_tail_key, package.clone()).await.unwrap();
         write_artifact(schedule.seed, "prepared-base", &staged);
+        let checkpoint = destination_store.get_fresh(&ObjectKey::new(prepared_checkpoint.to_string()).unwrap()).await.unwrap();
+        write_artifact(schedule.seed, "prepared-checkpoint", &checkpoint);
         write_artifact(schedule.seed, "prepared-tail", &package);
         trace.record("prepared_package_verified", end, "all_exact_cuts_and_receipts");
         Some((Sha256::digest(&staged), Sha256::digest(&package)))

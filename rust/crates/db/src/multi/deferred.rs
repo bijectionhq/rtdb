@@ -130,7 +130,7 @@ impl CheckpointBuilder {
             }).await.map_err(|error| Anomaly::fault("rtdb/checkpoint-build", error.to_string()))??;
             (None, payload)
         };
-        let manifest = Manifest { sql, files, pins: closure.pins().cloned().collect(), store_holds: capture.store_holds, journal_holds: capture.journal_holds, payload };
+        let manifest = Manifest { sql, recovery_base: None, files, pins: closure.pins().cloned().collect(), store_holds: capture.store_holds, journal_holds: capture.journal_holds, payload };
         timing.mark("payload");
         let image = capture.slot.seal(self.stream.kms.as_ref(), capture.generation, &manifest).await?;
         timing.mark("seal");

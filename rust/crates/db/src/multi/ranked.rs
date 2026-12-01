@@ -229,6 +229,7 @@ impl MultiDatabase {
                 build.generation,
                 &Manifest {
                     sql: None,
+                    recovery_base: None,
                     files: members,
                     pins: Vec::new(),
                     store_holds: Vec::new(),

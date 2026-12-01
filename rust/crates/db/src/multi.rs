@@ -43,6 +43,7 @@ mod timed_store;
 mod timing;
 pub(crate) mod writer_checkpoint;
 pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, PreparedBackupFiles, PreparedRecoveryBackup, PreparedReplaySource, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
+pub(crate) use backup::PreparedRestore;
 pub use handoff::ReleasedHolding;
 pub use keeper_clock::{KeeperClock, KeeperTime};
 pub use pin::{NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport};
@@ -1140,6 +1141,7 @@ impl MultiDatabase {
         let store_history_floor = self.durable_transactions().index().store_history_floor();
         let manifest = Manifest {
             sql: None,
+            recovery_base: None,
             files,
             pins: closure.pins().cloned().collect(),
             store_holds: self.state().store_holds.checkpoint(),

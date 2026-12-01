@@ -151,6 +151,19 @@ pub struct Plaintext {
     pub bytes: Zeroizing<Vec<u8>>,
 }
 
+/// Encrypts an immutable object whose data key is held and transferred separately.
+pub fn seal_detached(generation: Generation, context: Context, plaintext: &[u8]) -> Result<(DataKey, Vec<u8>)> {
+    let key = aead::random_key()?;
+    let ciphertext = aead::seal(&key, &context.aad(generation), plaintext)?;
+    Ok((key, ciphertext))
+}
+
+pub fn open_detached(
+    generation: Generation, context: Context, key: &DataKey, ciphertext: &[u8],
+) -> Result<Zeroizing<Vec<u8>>> {
+    aead::open(key, &context.aad(generation), ciphertext)
+}
+
 /// Opening checks custody again after authentication.
 /// A caller that defers delivery must check readability at delivery time.
 pub async fn open(

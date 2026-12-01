@@ -408,7 +408,10 @@ async fn stage_round_trip(source_state: SourceState) {
         let candidate = Candidate::load(&reader, DATABASE, operation).await.unwrap();
         let first = attachments[0];
         let prepared_prefix = ObjectKey::new(format!("db/{}/file", candidate.incarnation)).unwrap();
-        let [(prepared_key, prepared_version, _)] = <[_; 1]>::try_from(inventory.data_versions_under(&prepared_prefix).await.unwrap()).unwrap();
+        let prepared_checkpoint = prepared["prepared_checkpoint"].as_str().map(ObjectKey::new).transpose().unwrap();
+        let (checkpoint_versions, attachments): (Vec<_>, Vec<_>) = inventory.data_versions_under(&prepared_prefix).await.unwrap()
+            .into_iter().partition(|(key, _, _)| Some(key) == prepared_checkpoint.as_ref());
+        let [(prepared_key, prepared_version, _)] = <[_; 1]>::try_from(attachments).unwrap();
         let early_destination: rtdb_format::journal::ObjectId = prepared_key.to_string().parse().unwrap();
         let destination_media = HostedDurability::new(
             destination.anchor(),
@@ -463,6 +466,7 @@ async fn stage_round_trip(source_state: SourceState) {
         let verifier = Verifier::from_stage(destination.clone(), receipt.clone()).unwrap();
         let report = Acquirer::from_stage(verifier).acquire_readback(&reader).await.unwrap();
         assert!(report.held_versions.contains(&prepared_version));
+        assert!(checkpoint_versions.iter().all(|(_, version, _)| !report.held_versions.contains(version)));
         let publisher = HostedPublisher::read(&broker_config, destination_cell, &destination.journal, inventory.namespace()).unwrap();
         let verifier = Verifier::from_stage(destination, receipt).unwrap();
         let proof = Attester::for_readback(verifier, report.clone(), signing_key).attest(&reader).await.unwrap();

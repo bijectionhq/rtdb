@@ -283,8 +283,8 @@ Finish any selected same-domain wake for the installation before beginning cross
 Run `multi-backup prestage --archive FILE` with that operation's source and destination bindings while the source still serves.
 Activation pins the successor's genesis and its independent journal, object namespace and generation vault.
 The stager re-encrypts immutable attachments in the destination and checks each provider version before saving a receipt under the successor's key.
-Pre-staging can also materialize one replay base at the verified export cut, with its source prefix, transaction state and reachable attachment identities encrypted under the selected destination generation.
-The source generation also protects the staged transaction image, so deleting that generation prevents replay from the base.
+Pre-staging can also materialize one transaction checkpoint at the verified export cut and record its exact destination version alongside the source prefix and reachable attachment identities.
+The source generation protects the checkpoint's data key until verification of the certified final tail.
 Repeating the pre-stage adopts verified receipts and the replay base already stored for the same operation.
 
 Send `prepare_recovery` to the destination after pre-staging.
@@ -300,9 +300,10 @@ The held lineage command can prove positions on either side of that boundary aft
 A trim, generation change, dependency-changing record or transaction with a keeper-timed original uses normal authenticated source selection and the full signed source archive.
 The prepared path persists the certified tail and attachment receipts in a recovery artifact addressed to the exact prepared image.
 A retry reads that pair and verifies the tail without reaching the source journal.
-The destination still reads the prepared image to fold the tail and writes a full standalone checkpoint for the successor.
-Removing that work from cutover requires a restore root that binds an independently readable destination checkpoint and its final authenticated tail.
-Recovery must be able to open both dependencies after the preparation record is retired, and custody must retain their exact versions for as long as that root is held.
+Final installation writes a compact restore root containing the replay records and a destination-wrapped key for the exact prepared checkpoint.
+The restore root and its prepared checkpoint are retained in independent destination custody and can be reopened after the source generation and preparation record are gone.
+Installation, custody readback and cold successor startup still hydrate transaction state from the prepared checkpoint.
+The remaining stage is to serve from prewarmed or indexed prepared state so the first successor write can avoid a full checkpoint read.
 The installer adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
 The installed checkpoint binds each reused provider version, and custody acquisition checks that binding before taking the holds.
 The installer restores the exact sealed checkpoint, records key custody, and verifies complete object custody before signed publication can grant serving to the successor.
