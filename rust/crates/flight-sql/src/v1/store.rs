@@ -502,10 +502,22 @@ impl Service {
             dst_trace::record("store_request", || serde_json::json!({"key_sha256": key_sha256}));
         }
         let decided = driver.transact(transaction, &call.cancellation).await;
-        if decided.is_ok() {
-            self.check_attachment(call, &database)?;
-        }
-        let reply = append_reply(incarnation, decided, validation)?;
+        let reply = (|| {
+            if decided.is_ok() {
+                self.check_attachment(call, &database)?;
+            }
+            append_reply(incarnation, decided, validation)
+        })().inspect_err(|status| {
+            if let Some(key_sha256) = &trace_key {
+                let detail = status.metadata().get_bin("rtdb-error-bin")
+                    .and_then(|value| value.to_bytes().ok())
+                    .and_then(|bytes| crate::rtdb::v1::Error::decode(bytes).ok());
+                dst_trace::record("store_reply_refused", || serde_json::json!({
+                    "key_sha256": key_sha256, "grpc_code": format!("{:?}", status.code()),
+                    "code": detail.map(|error| error.code),
+                }));
+            }
+        })?;
         let bytes = reply.encode_to_vec();
         if let (Some(key_sha256), Some(proto::append_reply::Outcome::Committed(stamp))) = (trace_key, &reply.outcome) {
             dst_trace::record("store_reply_encoded", || serde_json::json!({

@@ -582,9 +582,17 @@ impl Authority {
         let tail = Sha256::digest(&records.last().expect("nonempty append group").1).into();
         let trace = dst_trace::enabled().then(|| {
             writes.iter().zip(&records).filter_map(|(write, (at, bytes))| {
-                let Record::Tx { payload, .. } = &write.entry.record else { return None };
-                let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
-                Some((*at, dst_trace::digest(tx.admission().0), dst_trace::digest(bytes)))
+                let fields = match &write.entry.record {
+                    Record::Tx { payload, .. } => {
+                        let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
+                        ("journal_chosen", serde_json::json!({"key_sha256": dst_trace::digest(tx.admission().0)}))
+                    }
+                    record => {
+                        let (original_position, outcome) = super::terminal_outcome(record)?;
+                        ("journal_terminal", serde_json::json!({"original_position": original_position, "outcome": outcome}))
+                    }
+                };
+                Some((*at, dst_trace::digest(bytes), fields))
             }).collect::<Vec<_>>()
         });
         let appended = self
@@ -602,14 +610,14 @@ impl Authority {
             )));
         }
         if let Some(trace) = trace {
-            for (at, key_sha256, payload_sha256) in trace {
-                dst_trace::record("journal_chosen", || serde_json::json!({
-                    "key_sha256": key_sha256,
-                    "stream_id": format!("{:032x}", self.stream.id.0),
-                    "epoch": self.lease.epoch.0,
-                    "position": at.0,
-                    "payload_sha256": payload_sha256,
-                }));
+            for (at, payload_sha256, (event, mut fields)) in trace {
+                dst_trace::record(event, || {
+                    fields["stream_id"] = serde_json::json!(format!("{:032x}", self.stream.id.0));
+                    fields["epoch"] = serde_json::json!(self.lease.epoch.0);
+                    fields["position"] = serde_json::json!(at.0);
+                    fields["payload_sha256"] = serde_json::json!(payload_sha256);
+                    fields
+                });
             }
         }
         Ok(JournalAck { value: Appended { upper, tail, charges }, permit: appended.permit })
@@ -1018,6 +1026,28 @@ async fn burst(
             }
         };
         let positions: Vec<_> = writes.iter().map(|write| write.at).collect();
+        if dst_trace::enabled() {
+            for (write, (work, original_timed)) in writes.iter().zip(&waiters) {
+                if work.request.store_append().is_none() {
+                    continue;
+                }
+                let stage = match &write.entry.record {
+                    Record::Tx { .. } if *original_timed => "choice",
+                    Record::Settle { .. } | Record::Refuse { .. } => "terminal",
+                    _ => continue,
+                };
+                if let Some(path) = dst_trace::dev_store_gate(stage) {
+                    dst_trace::record("store_gate_held", || serde_json::json!({
+                        "stage": stage, "key_sha256": dst_trace::digest(&work.request.key),
+                        "stream_id": format!("{:032x}", authority.stream.id.0),
+                        "epoch": authority.lease.epoch.0, "position": write.at.0,
+                    }));
+                    while path.exists() {
+                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    }
+                }
+            }
+        }
         let mut database_guard = database.lock().await;
         let mut receipts = match database_guard.publish_staged(authority.lease, writes, charges, tail, permit.as_ref()).await {
             Ok(receipts) => receipts.into_iter(),
@@ -1171,6 +1201,10 @@ fn trace_store_receipt(database: &MultiDatabase, request: &Transact, result: &Re
         "position": position,
         "journal_position": database.state().coordinates.lsn(position).ok().map(|lsn| lsn.0),
         "replayed": receipt.replayed,
+        "refusal_code": match &receipt.outcome {
+            rtdb_tx::transact::Outcome::Refused { error } => Some(error.code.as_str()),
+            _ => None,
+        },
         "system_time_micros": receipt.system_time.0,
         "store_reading_micros": receipt.store_reading.map(|time| time.0),
     }));

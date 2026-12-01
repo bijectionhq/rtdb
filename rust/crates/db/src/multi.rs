@@ -1437,7 +1437,7 @@ impl MultiDatabase {
             record,
         };
         let bytes = self.stream.encode(at, &entry).await?;
-        let tail = Sha256::digest(&bytes).into();
+        let tail: [u8; 32] = Sha256::digest(&bytes).into();
         let charge = retained_charge(bytes.len(), false);
         self.require_authority(lease)?;
         self.journal_budget().admit(1, charge, JournalAppend::Settlement)?;
@@ -1457,6 +1457,15 @@ impl MultiDatabase {
             }
             Err(error) => return Err(self.mutation_failed(error)),
         };
+        if rtdb_types::dst_trace::enabled()
+            && let Some((original_position, outcome)) = terminal_outcome(&entry.record)
+        {
+            rtdb_types::dst_trace::record("journal_terminal", || serde_json::json!({
+                "stream_id": format!("{:032x}", self.stream.id.0), "epoch": lease.epoch.0,
+                "position": at.0, "payload_sha256": rtdb_types::dst_trace::hex(&tail),
+                "original_position": original_position, "outcome": outcome,
+            }));
+        }
         let mut state = self
             .committed
             .take()
@@ -1808,6 +1817,14 @@ impl MultiDatabase {
 
     fn observed_deadline(&self, until: i64) -> bool {
         (self.clock)().0 > until.saturating_add(self.options.drift_micros)
+    }
+}
+
+fn terminal_outcome(record: &Record) -> Option<(u64, &'static str)> {
+    match record {
+        Record::Settle { tx_lsn } => Some((*tx_lsn, "settled")),
+        Record::Refuse { tx_lsn } => Some((*tx_lsn, "refused")),
+        _ => None,
     }
 }
 

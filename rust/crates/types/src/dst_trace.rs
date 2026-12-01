@@ -1,5 +1,6 @@
 use std::{
     io::{self, Write},
+    path::{Path, PathBuf},
     sync::{OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}},
 };
 
@@ -10,6 +11,7 @@ use sha2::{Digest, Sha256};
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static NEXT_SEQ: AtomicU64 = AtomicU64::new(1);
 static DEV_CHECKPOINT_KEY: OnceLock<String> = OnceLock::new();
+static DEV_STORE_GATE: OnceLock<PathBuf> = OnceLock::new();
 
 #[derive(Serialize)]
 struct Observation {
@@ -50,6 +52,19 @@ pub fn dev_checkpoint_matches(key: &[u8]) -> bool {
     DEV_CHECKPOINT_KEY.get().is_some_and(|expected| *expected == digest(key))
 }
 
+pub fn set_dev_store_gate(path: PathBuf) -> bool {
+    enabled() && path.is_absolute() && DEV_STORE_GATE.set(path).is_ok()
+}
+
+pub fn dev_store_gate(stage: &str) -> Option<&'static Path> {
+    selected_gate(DEV_STORE_GATE.get()?, stage)
+}
+
+fn selected_gate<'a>(path: &'a Path, stage: &str) -> Option<&'a Path> {
+    let armed = std::fs::read_to_string(path).ok()?;
+    (armed.trim() == stage).then_some(path)
+}
+
 pub fn record(event: &'static str, fields: impl FnOnce() -> Value) {
     if !enabled() {
         return;
@@ -71,6 +86,20 @@ fn write_observation(mut output: impl Write, observation: &Observation) -> io::R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_gate_holds_only_the_selected_stage_and_can_be_released() {
+        let path = std::env::temp_dir().join(format!("rtdb-store-gate-{}", uuid::Uuid::new_v4()));
+        let unarmed = selected_gate(&path, "choice");
+        std::fs::write(&path, "terminal\n").unwrap();
+        let other_stage = selected_gate(&path, "choice");
+        let selected = selected_gate(&path, "terminal");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(unarmed, None);
+        assert_eq!(other_stage, None);
+        assert_eq!(selected, Some(path.as_path()));
+        assert_eq!(selected_gate(&path, "terminal"), None);
+    }
 
     #[test]
     fn observation_is_a_single_prefixed_json_line() {

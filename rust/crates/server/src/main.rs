@@ -220,6 +220,7 @@ async fn run() -> Result<()> {
                                 "The development checkpoint trigger requires Multi mTLS, RTDB_DST_TRACE=1 and a lowercase SHA-256 key"));
                         }
                     }
+                    configure_dst_store_gate(options.multi_tls.is_some(), std::env::var_os("RTDB_DST_STORE_GATE"))?;
                     let qualification = options.multi_tls.as_ref().map(|options| {
                         options.server_tls().map(|tls| (options.incarnation, tls))
                     }).transpose()?;
@@ -237,6 +238,17 @@ async fn run() -> Result<()> {
             run_started(&handle, driver).await
         }
     }
+}
+
+#[cfg(feature = "multi")]
+fn configure_dst_store_gate(multi_tls: bool, path: Option<std::ffi::OsString>) -> Result<()> {
+    if let Some(path) = path
+        && (!multi_tls || !rtdb_types::dst_trace::set_dev_store_gate(path.into()))
+    {
+        return Err(Anomaly::incorrect("rtdb.cli/arguments",
+            "The development Store gate requires Multi mTLS, RTDB_DST_TRACE=1 and an absolute path"));
+    }
+    Ok(())
 }
 
 /// Commands that print their own output to stdout log to stderr; serving a node logs to stdout, as upstream does.
@@ -488,6 +500,15 @@ fn signal_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::fault("rtdb
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "multi")]
+    #[test]
+    fn dst_store_gate_requires_private_multi_and_absolute_path() {
+        assert!(super::configure_dst_store_gate(false, None).is_ok());
+        for (tls, path) in [(false, "/private/task/arm"), (true, "relative")] {
+            let failure = super::configure_dst_store_gate(tls, Some(path.into())).unwrap_err();
+            assert_eq!(failure.code, "rtdb.cli/arguments");
+        }
+    }
     use super::*;
     use std::{future::{Future, poll_fn, ready}, sync::{Arc, atomic::{AtomicBool, Ordering}}, task::Poll};
     use rtdb_server::config::NodeConfiguration;
