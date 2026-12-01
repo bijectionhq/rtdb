@@ -780,13 +780,16 @@ impl MultiServing {
     async fn open_query_view(
         &self, mut source: QuerySource, track: bool, sql: bool, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
-        if let At::AtLeast(basis) = source.at
-            && basis.incarnation() != self.incarnation
-            && let ServingAccess::Activated(authority) = &self.access
-        {
-            source.at = At::AtLeast(cancellation.run_until_cancelled(
-                authority.translate_read_floor(basis)
-            ).await.ok_or_else(interrupted)??);
+        if let ServingAccess::Activated(authority) = &self.access {
+            source.at = match source.at {
+                At::AtLeast(basis) if basis.incarnation() != self.incarnation => At::AtLeast(cancellation.run_until_cancelled(
+                    authority.translate_read_floor(basis)
+                ).await.ok_or_else(interrupted)??),
+                At::Exactly(basis) if basis.incarnation() != self.incarnation => At::Exactly(cancellation.run_until_cancelled(
+                    authority.translate_exact_basis(basis)
+                ).await.ok_or_else(interrupted)??),
+                at => at,
+            };
         }
         if sql && source.branch == MAIN_BRANCH && source.layer == Layer::Merged {
             let cold = self.serve(async {
@@ -2597,8 +2600,33 @@ mod tests {
         assert!(storage.is_none());
         assert!(latest.snapshot.contains_table(&TableRef::new("public", "other")));
         let storage = Arc::new(BufferPool::new(store, driver.memory.limit_bytes()));
-        assert_eq!(read(latest, storage, "SELECT title FROM notes WHERE _id = 2").await,
+        assert_eq!(read(latest, storage.clone(), "SELECT title FROM notes WHERE _id = 2").await,
             [Value::Utf8("recover from run".into())]);
+
+        struct ExactPredecessor {
+            predecessor: Basis,
+            successor: Basis,
+        }
+        impl ServingAuthority for ExactPredecessor {
+            fn acquire(&self) -> rtdb_stream_journal::BoxFuture<'_, Result<rtdb_db::ServingPermit>> {
+                Box::pin(async {
+                    rtdb_db::ServingPermit::bounded(Duration::ZERO, Duration::from_secs(1), Arc::new(|| Some(Duration::ZERO)))
+                })
+            }
+
+            fn translate_exact_basis(&self, basis: Basis) -> rtdb_stream_journal::BoxFuture<'_, Result<Basis>> {
+                Box::pin(async move {
+                    assert_eq!(basis, self.predecessor);
+                    Ok(self.successor)
+                })
+            }
+        }
+        let predecessor = Basis::new([2; 16], intermediate.basis.position());
+        let successor = successor.with_public_serving_authority(Arc::new(ExactPredecessor { predecessor, successor: intermediate.basis }));
+        let (historical, backing) = successor.query_sql(QuerySource { at: At::Exactly(predecessor), ..source() }, Timestamp(20), &cancel).await.unwrap();
+        assert_eq!(historical.cut.basis, intermediate.basis);
+        assert_eq!(read(historical, backing.unwrap_or(storage), "SELECT title FROM notes WHERE _id = 1").await,
+            [Value::Utf8("successor row".into())]);
     }
 
     #[tokio::test]

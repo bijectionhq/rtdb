@@ -383,6 +383,7 @@ contract HostedMulti {
         -- An explicit clock or snapshot selection supplies the requested temporal read basis.
         -- For a covered time ceiling the holder selects the last cut at or before that time and applies effects only through the selected cut.
         -- A hosted query's minimum basis may name a predecessor when each signed recovery publication retained that position in its successor.
+        -- An unscoped native exact query may name a predecessor when every intervening publication proves lossless recovery and the exact view is still retained.
         -- A minimum basis beyond any certified recovery cut is unavailable.
         -- A clear row image that the primary run represents exactly can be stored in that run alone.
         -- The writer checkpoint proves the presence or absence of receipts, entity histories, and historical cut times at its cut.
