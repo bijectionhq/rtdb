@@ -16,6 +16,9 @@ use uuid::Uuid;
 use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, next};
 use crate::multi::{hold::Holds, sql_checkpoint::RecoveryRuns, store_hold::StoreHolds};
 
+mod change_history;
+use change_history::ChangeHistoryCoverage;
+
 const ROTATING_CHECKPOINT: u8 = 1;
 const RESTORED_HISTORY: u8 = 2;
 const CHECKPOINT_SOURCE: u8 = 4;
@@ -60,6 +63,30 @@ pub struct ChangeHistory<'a> {
     pub groups: &'a [AppliedEffects],
     pub store_touches: &'a StoreWatchIndex,
     pub now: Timestamp,
+}
+
+#[derive(Default)]
+struct RetainedEffects {
+    groups: Vec<AppliedEffects>,
+    store_touches: StoreWatchIndex,
+}
+
+impl RetainedEffects {
+    fn push(&mut self, group: AppliedEffects) {
+        for key in group.store_keys() {
+            self.store_touches.record(key, group.cut.basis.position());
+        }
+        self.groups.push(group);
+    }
+
+    fn trim_before(&mut self, position: u64) {
+        let trimmed = self.groups.partition_point(|group| group.cut.basis.position() < position);
+        for group in self.groups.drain(..trimmed) {
+            for key in group.store_keys() {
+                self.store_touches.forget(key, group.cut.basis.position());
+            }
+        }
+    }
 }
 
 /// A restored history occupies the positions before the new stream's suffix.
@@ -486,8 +513,7 @@ pub(crate) struct Committed {
     record_charges: VecDeque<u64>,
     retained_bytes: u64,
     retained_bytes_complete: bool,
-    pub(crate) effects: Vec<AppliedEffects>,
-    pub(crate) store_touches: StoreWatchIndex,
+    effects: RetainedEffects,
     pub(crate) rotation: Option<Rotation>,
     pub(crate) coordinates: JournalCoordinates,
     pub(crate) store_purge_floor: u64,
@@ -557,8 +583,7 @@ impl Committed {
             record_charges: VecDeque::new(),
             retained_bytes: 0,
             retained_bytes_complete: true,
-            effects: Vec::new(),
-            store_touches: StoreWatchIndex::default(),
+            effects: RetainedEffects::default(),
             rotation: None,
             coordinates: JournalCoordinates::default(),
             store_purge_floor: 0,
@@ -849,6 +874,21 @@ impl Committed {
             .max(self.coordinates.origin.map_or(0, |origin| origin.through))
             .max(self.store_purge_floor)
             .max(self.transactions.index().store_history_floor()))
+    }
+
+    pub(crate) fn change_history_coverage(&self) -> Result<ChangeHistoryCoverage> {
+        let retained_after = self.retained_changes_after()?;
+        // A projected checkpoint can skip effects the journal still retains.
+        let indexed_after = if self.projected {
+            self.changes_lost_through(Lsn(self.floor.0 - 1))?
+        } else {
+            retained_after
+        };
+        Ok(ChangeHistoryCoverage { retained_after, indexed_after })
+    }
+
+    pub(crate) fn retained_effects(&self) -> (&[AppliedEffects], &StoreWatchIndex) {
+        (&self.effects.groups, &self.effects.store_touches)
     }
 
     /// Validate a locally materialized Store read against the current ordered
@@ -1247,18 +1287,14 @@ impl Committed {
         if let (Some(receipt), Some(effects)) = (&receipt, effects)
             && !effects.is_empty()
         {
-            let group = AppliedEffects {
+            self.effects.push(AppliedEffects {
                 cut: BranchCut {
                     basis: receipt.basis,
                     system_time: receipt.system_time,
                 },
                 previous,
                 effects,
-            };
-            for key in group.store_keys() {
-                self.store_touches.record(key, receipt.basis.position());
-            }
-            self.effects.push(group);
+            });
         }
         Ok(receipt)
     }
@@ -1612,12 +1648,7 @@ impl Committed {
         self.retained_bytes = self.record_charges.iter().sum();
         self.retained_bytes_complete = true;
         self.projected = false;
-        let trimmed = self.effects.partition_point(|group| group.cut.basis.position() < position);
-        for group in self.effects.drain(..trimmed) {
-            for key in group.store_keys() {
-                self.store_touches.forget(key, group.cut.basis.position());
-            }
-        }
+        self.effects.trim_before(position);
         self.floor = floor;
         self.journal_floor = floor;
         self.holds.discard_trimmed(floor);

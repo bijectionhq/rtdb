@@ -1,0 +1,66 @@
+{
+  "summary": "Multi change history exposes only the intersection of retained and indexed history, and replays when a live cursor precedes the indexed suffix.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode", "silent",
+    "--crate-type=lib",
+    "--verify-module", "change_history",
+    "--verify-module", "store_watch_window",
+    "--verify-root"
+  ],
+  "min_verified_functions": 10,
+  "controls": {
+    "advertise_the_skipped_prefix": {
+      "mutate": [{
+        "file": "rust/crates/db/src/replay/change_history.rs",
+        "find": "        self.retained_after.max(self.indexed_after)",
+        "replace": "        self.retained_after"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/replay/change_history.rs",
+        "function": "after_floor",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 9
+    },
+    "replay_past_the_durable_floor": {
+      "mutate": [{
+        "file": "rust/crates/db/src/replay/change_history.rs",
+        "find": "        self.retained_after <= after && after < self.indexed_after",
+        "replace": "        after < self.indexed_after"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/replay/change_history.rs",
+        "function": "needs_replay",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 9
+    },
+    "skip_replay_at_retained_floor": {
+      "mutate": [{
+        "file": "rust/crates/db/src/replay/change_history.rs",
+        "find": "        self.retained_after <= after && after < self.indexed_after",
+        "replace": "        self.retained_after < after && after < self.indexed_after"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/replay/change_history.rs",
+        "function": "needs_replay",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 9
+    },
+    "replay_the_already_indexed_boundary": {
+      "mutate": [{
+        "file": "rust/crates/db/src/replay/change_history.rs",
+        "find": "        self.retained_after <= after && after < self.indexed_after",
+        "replace": "        self.retained_after <= after && after <= self.indexed_after"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/replay/change_history.rs",
+        "function": "needs_replay",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 9
+    }
+  }
+}

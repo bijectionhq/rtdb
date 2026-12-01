@@ -768,7 +768,8 @@ impl PreparedRestore {
         let cut = rebase_cut(offer.cut, generation.database);
         let state = self.fold_tail(TransactState::for_point_decision(catalog, None), source.through_lsn)?;
         let mut changes = BTreeMap::<TableRef, BTreeSet<EntityId>>::new();
-        for group in &state.effects {
+        let (groups, _) = state.retained_effects();
+        for group in groups {
             for effect in &group.effects {
                 if let BranchEffect::Write { table, event, .. } = effect {
                     changes.entry(table.clone()).or_default().insert(event.id.clone());

@@ -4612,7 +4612,7 @@ async fn cold_residences_replay_a_later_checkpoint_while_holds_preserve_the_old_
     let capture = writer.capture_checkpoint(1).await.unwrap().unwrap();
     let through = capture.through();
     let prepared = writer.checkpoint_builder().build(capture).await.unwrap();
-    let later = writer.transact(&store_write(3, b"b", Some(b"later"))).await.unwrap().basis;
+    let later = writer.transact(&store_write(3, b"a", Some(b"later"))).await.unwrap().basis;
     assert!(matches!(writer.announce_checkpoint(prepared).await.unwrap(), deferred::Announcement::Retained(_)));
     assert_eq!(journal.retained_prefix(stream).await.unwrap().floor, Lsn(1));
 
@@ -4632,6 +4632,7 @@ async fn cold_residences_replay_a_later_checkpoint_while_holds_preserve_the_old_
     let suffix = follower.fresh_history_since(Some(current)).await.unwrap();
     assert_eq!(suffix.groups.len(), 1);
     assert_eq!(suffix.groups[0].cut.basis, later);
+    assert_eq!(suffix.after_floor, current.position());
     assert!(follower.state().projected);
 
     let changes = follower.fresh_history().await.unwrap();
@@ -4643,6 +4644,11 @@ async fn cold_residences_replay_a_later_checkpoint_while_holds_preserve_the_old_
     assert_eq!(successor.tick(&live(3)).await.unwrap(), Role::Writer(Epoch(2)));
     assert!(successor.state().projected);
     assert_eq!(successor.state().floor, next(through).unwrap());
+    let watched = [rtdb_index::branches::store::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
+    let changes = successor.fresh_history_since(Some(old)).await.unwrap();
+    assert!(changes.after_floor <= old.position());
+    assert_eq!(changes.store_touches.first_touch(&watched, old.position()).unwrap().map(|touch| touch.position), Some(current.position()));
+    assert!(!successor.state().projected);
     successor.transact(&store_write(4, b"c", Some(b"successor"))).await.unwrap();
     let prefix = journal.retained_prefix(stream).await.unwrap();
     assert_eq!(successor.state().retained_bytes(), prefix.retained_bytes);
@@ -4652,6 +4658,9 @@ async fn cold_residences_replay_a_later_checkpoint_while_holds_preserve_the_old_
     assert!(successor.checkpoint_retained_suffix(1).await.unwrap().is_some());
     assert!(!successor.state().projected);
     assert_eq!(journal.retained_prefix(stream).await.unwrap().floor, next(through).unwrap());
+    let changes = successor.fresh_history_since(Some(current)).await.unwrap();
+    assert_eq!(changes.after_floor, current.position());
+    assert_eq!(changes.store_touches.first_touch(&watched, 0).unwrap().map(|touch| touch.position), Some(later.position()));
 }
 
 #[tokio::test]

@@ -777,8 +777,9 @@ impl MultiDatabase {
         let floor = Basis::new(self.incarnation(), state.coordinates.position(state.floor)?);
         let Some(cut) = index.before(floor)? else { return Ok(None) };
         if !index.can_overlay_sql_checkpoint(cut.basis) { return Ok(None); }
-        let suffix = state.effects.partition_point(|group| group.cut.basis <= cut.basis);
-        let writes = state.effects[suffix..].iter().flat_map(|group| &group.effects).filter_map(|effect| match effect {
+        let (groups, _) = state.retained_effects();
+        let suffix = groups.partition_point(|group| group.cut.basis <= cut.basis);
+        let writes = groups[suffix..].iter().flat_map(|group| &group.effects).filter_map(|effect| match effect {
             BranchEffect::Write { branch, table, event } if branch == MAIN_BRANCH => Some((table, &event.id)),
             _ => None,
         });
@@ -861,24 +862,25 @@ impl MultiDatabase {
     pub async fn fresh_history_since(&mut self, after: Option<Basis>) -> Result<ChangeHistory<'_>> {
         self.refresh_with_projection(after.is_some()).await?;
         self.require_active()?;
-        let state = self.state();
-        if state.projected && let Some(after) = after && after.incarnation() == self.incarnation()
-            && after.position() >= state.retained_changes_after()?
-            && after.position() < state.changes_lost_through(Lsn(state.floor.0 - 1))?
+        let mut coverage = self.state().change_history_coverage()?;
+        if let Some(after) = after && after.incarnation() == self.incarnation()
+            && coverage.needs_replay(after.position())
         {
             self.refresh_with_projection(false).await?;
             self.require_active()?;
+            coverage = self.state().change_history_coverage()?;
         }
         let state = self.state();
         let index = self.durable_transactions().index();
-        let after_floor = state.retained_changes_after()?.max(index.store_history_floor());
+        let after_floor = coverage.after_floor().max(index.store_history_floor());
+        let (groups, store_touches) = state.retained_effects();
         Ok(ChangeHistory {
             index,
             after_floor,
             through: state.coordinates.position(state.head)?,
             generation: state.generation,
-            groups: &state.effects,
-            store_touches: &state.store_touches,
+            groups,
+            store_touches,
             now: (self.clock)(),
         })
     }
