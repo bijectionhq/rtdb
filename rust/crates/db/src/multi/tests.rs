@@ -3612,6 +3612,128 @@ async fn signed_checkpoint_replays_the_exact_cut_after_keeper_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn signed_store_version_hold_replays_pages_and_drains_after_keeper_restart() {
+    use rtdb_index::branches::store::{KeyRange, Projection, StoreRead};
+
+    use super::store_hold::StoreReadPoint;
+
+    let (mut keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut writer = cluster.signed_node(&keepers, stream, 1);
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let first = writer.transact(&store_write(1, b"a", Some(b"old"))).await.unwrap().basis;
+    let old = writer.transact(&store_write(2, b"b", Some(b"retained"))).await.unwrap().basis;
+    let current = writer.transact(&store_write(3, b"a", Some(b"new"))).await.unwrap().basis;
+
+    let reader = [1; 32];
+    let retain = StoreVersionHoldRequest::Retain { basis: old, expires_at: Timestamp(1_000), change_history: false };
+    let StoreVersionHoldReply::Held(hold) = writer.store_version_hold(reader, retain).await.unwrap()
+        else { panic!("expected a hold"); };
+    let reopen = StoreVersionHoldRequest::Reopen(hold.key);
+    let exact = StoreReadPoint::Read(At::Exactly(old));
+    let session = [8; 16];
+    let original = rtdb_crypt::store_watch_drain::Signer::from_seed(&[7; 32], session).unwrap();
+    let receiver = rtdb_format::journal::StoreWatchReceiver { session, drain_key: original.public_key() };
+    let stale_id = [11; 16];
+    let stale = writer.enter_held_store_turn(exact, reader, hold.key, stale_id, receiver).await.unwrap();
+
+    let through = writer.state().head;
+    writer.checkpoint(Vec::new()).await.unwrap();
+    let floor = writer.retained_floor().unwrap();
+    assert!(floor > through);
+    let announced = writer.state().base.as_ref().unwrap().announced;
+    let head = writer.state().head;
+    let epoch = writer.authority().unwrap().epoch;
+
+    restart_keepers(&mut keepers).await;
+
+    let mut successor = cluster.signed_node(&keepers, stream, 2);
+    let prefix = successor.stream.retained_prefix().await.unwrap().unwrap();
+    assert_eq!((prefix.head, prefix.floor, prefix.checkpoint), (head, floor, Some(announced)));
+    assert_eq!(successor.store_version_hold(reader, reopen).await.unwrap_err().code, "rtdb/no-writer");
+    let next_journal = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[1]).unwrap();
+    assert_eq!(next_journal.seal(stream, Epoch(epoch.0 + 1)).await.unwrap(), head);
+    assert_eq!(writer.store_version_hold(reader, reopen).await.unwrap_err().code, "rtdb/writer-fenced");
+
+    cluster.at(200);
+    if successor.tick(&live(2)).await.unwrap() == Role::Follower {
+        cluster.at(320);
+        assert_eq!(successor.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(epoch.0 + 2)));
+    }
+    assert_eq!(writer.store_version_hold(reader, reopen).await.unwrap_err().code, "rtdb/no-writer");
+    assert_eq!(successor.store_version_hold([2; 32], reopen).await.unwrap_err().code, "rtdb.store/hold-unavailable");
+    assert_eq!(successor.store_version_hold(reader, reopen).await.unwrap(), StoreVersionHoldReply::Held(hold));
+    assert_eq!(successor.check_local_store_basis(old, Some(&stale)).await.unwrap_err().code,
+        "rtdb.store/stale-read-turn");
+    drop(stale);
+    assert_eq!(successor.publish_store_purge_floor(current, current.position(), 0, &[], None).await.unwrap_err().code,
+        "rtdb.store/purge-retention");
+
+    let id = [9; 16];
+    let wrong = StoreReadPoint::Read(At::Exactly(current));
+    assert_eq!(successor.enter_held_store_turn(wrong, reader, hold.key, id, receiver).await.err().unwrap().code,
+        "rtdb/cursor-expired");
+    let earlier = Basis::new(old.incarnation(), old.position() - 1);
+    let before_window = StoreReadPoint::ReadWindow(At::Exactly(earlier));
+    assert_eq!(successor.enter_held_store_turn(before_window, reader, hold.key, id, receiver).await.err().unwrap().code,
+        "rtdb/cursor-expired");
+    let window_id = [10; 16];
+    let in_window = StoreReadPoint::ReadWindow(At::Exactly(current));
+    let window = successor.enter_held_store_turn(in_window, reader, hold.key, window_id, receiver).await.unwrap();
+    assert_eq!(window.basis(), current);
+    let turn = successor.enter_held_store_turn(exact, reader, hold.key, id, receiver).await.unwrap();
+    let (index, _) = successor.fresh_view().await.unwrap();
+    for (read_turn, expected, written) in [(&turn, b"old".as_slice(), first), (&window, b"new".as_slice(), current)] {
+        let basis = read_turn.basis();
+        let view = index.view(MAIN_BRANCH, At::Exactly(basis), Layer::Merged, Timestamp(200)).unwrap();
+        let read = StoreRead {
+            range: KeyRange { start: b"a".to_vec(), end: Some(b"c".to_vec()) },
+            after: None, limit: 1, projection: Projection::Values, filter: None, reverse: false,
+        };
+        let page = view.store_page(&read).unwrap();
+        assert_eq!(page.cut.basis, basis);
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].value.as_deref(), Some(expected));
+        assert_eq!(page.entries[0].written, written);
+        assert_eq!(page.resume.as_deref(), Some(b"a".as_slice()));
+        let page = view.store_page(&StoreRead { after: page.resume, ..read }).unwrap();
+        assert_eq!(page.cut.basis, basis);
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].value.as_deref(), Some(b"retained".as_slice()));
+        assert_eq!(page.entries[0].written, old);
+        assert!(page.resume.is_none());
+        successor.check_local_store_basis(basis, Some(read_turn)).await.unwrap();
+    }
+
+    let release = StoreVersionHoldRequest::Release(hold.key);
+    assert_eq!(successor.store_version_hold(reader, release).await.unwrap(), StoreVersionHoldReply::Released(hold.key));
+    successor.check_local_store_basis(old, Some(&turn)).await.unwrap();
+    successor.check_local_store_basis(current, Some(&window)).await.unwrap();
+    drop(window);
+    drop(turn);
+    successor.finish_held_store_watch(StoreVersionHoldKey { basis: old, id }, reader, receiver).await.unwrap();
+    successor.finish_held_store_watch(StoreVersionHoldKey { basis: old, id: window_id }, reader, receiver).await.unwrap();
+    assert_eq!(successor.publish_store_purge_floor(current, current.position(), 0, &[], None).await.unwrap_err().code,
+        "rtdb.store/purge-retention");
+
+    let replacement = rtdb_crypt::store_watch_drain::Signer::from_seed(&[6; 32], session).unwrap();
+    let drain = |signer: &rtdb_crypt::store_watch_drain::Signer| StoreVersionHoldRequest::DrainWatch {
+        key: hold.key, proof: rtdb_crypt::store_watch_drain::Proof::decode(&signer.drained()).unwrap(),
+    };
+    assert_eq!(successor.store_version_hold(reader, drain(&replacement)).await.unwrap_err().code, "rtdb.store/watch-drain");
+    let expected = StoreVersionHoldReply::WatchDrained { key: hold.key, receiver: session };
+    successor.store_version_hold([2; 32], drain(&original)).await.unwrap();
+    assert_eq!(successor.publish_store_purge_floor(current, current.position(), 0, &[], None).await.unwrap_err().code,
+        "rtdb.store/purge-retention");
+    assert_eq!(successor.store_version_hold(reader, drain(&original)).await.unwrap(), expected);
+    assert_eq!(successor.store_version_hold(reader, drain(&original)).await.unwrap(), expected);
+    successor.publish_store_purge_floor(current, current.position(), 0, &[], None).await.unwrap();
+    assert_eq!(successor.store_version_hold(reader, retain).await.unwrap_err().code, "rtdb/cursor-expired");
+    keepers.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn signed_replay_refuses_a_bookmark_for_a_non_checkpoint_record() {
     let (mut keepers, stream) = signed_keepers().await;
     let cluster = Cluster::new();
