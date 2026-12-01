@@ -1,0 +1,76 @@
+{
+  "summary": "The native Multi retained Store read admission binds exact and window versions to their hold, keeps the oldest version above the ordered floor and refuses delivery of a superseded or unregistered turn.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--crate-type=lib"
+  ],
+  "min_verified_functions": 6,
+  "controls": {
+    "exact_read_accepts_later_version": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "find": "        Some(at) => same_incarnation && match mode {\n            HeldReadMode::Exact => at == retained,\n            HeldReadMode::Window | HeldReadMode::Watch => retained <= at,\n        },\n    }\n}",
+          "replace": "        Some(at) => same_incarnation && match mode {\n            HeldReadMode::Exact => at >= retained,\n            HeldReadMode::Window | HeldReadMode::Watch => retained <= at,\n        },\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "function": "admits_request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "floor_checks_only_selected_version": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "find": "    same_incarnation && floor <= retained_from && retained_from <= selected\n}",
+          "replace": "    same_incarnation && floor <= selected && retained_from <= selected\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "function": "admits_retained_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_application_writer_fence": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "find": "        && fence == admitted_fence && ordered && registered\n}",
+          "replace": "        && ordered && registered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "function": "admits_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_ordered_turn": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "find": "        && fence == admitted_fence && ordered && registered\n}",
+          "replace": "        && fence == admitted_fence && registered\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/store_hold/admission.rs",
+          "function": "admits_delivery",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

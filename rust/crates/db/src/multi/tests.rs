@@ -753,17 +753,26 @@ async fn store_version_holds_and_purge_share_the_writer_queue() {
 
 #[tokio::test]
 async fn store_version_hold_survives_checkpoint_and_replacement_writer() {
+    use rtdb_index::branches::store::{KeyRange, Projection, StoreRead};
+
+    use super::store_hold::StoreReadPoint;
+
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
     let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
     writer.create().await.unwrap();
     writer.tick(&live(1)).await.unwrap();
-    let old = writer.transact(&store_write(1, b"a", Some(b"old"))).await.unwrap().basis;
-    let current = writer.transact(&store_write(2, b"a", Some(b"new"))).await.unwrap().basis;
+    let first = writer.transact(&store_write(1, b"a", Some(b"old"))).await.unwrap().basis;
+    let old = writer.transact(&store_write(2, b"b", Some(b"retained"))).await.unwrap().basis;
+    let current = writer.transact(&store_write(3, b"a", Some(b"new"))).await.unwrap().basis;
     let reader = [1; 32];
     let retain = StoreVersionHoldRequest::Retain { basis: old, expires_at: Timestamp(1_000), change_history: false };
     let StoreVersionHoldReply::Held(hold) = writer.store_version_hold(reader, retain).await.unwrap() else { panic!("expected a hold"); };
     let reopen = StoreVersionHoldRequest::Reopen(hold.key);
+    let exact = StoreReadPoint::Read(At::Exactly(old));
+    let receiver = watch_receiver(8);
+    let stale_id = [11; 16];
+    let stale = writer.enter_held_store_turn(exact, reader, hold.key, stale_id, receiver).await.unwrap();
     let through = writer.state().head;
     writer.checkpoint(Vec::new()).await.unwrap();
     assert!(writer.retained_floor().unwrap() > through);
@@ -783,8 +792,10 @@ async fn store_version_hold_survives_checkpoint_and_replacement_writer() {
         "rtdb.store/purge-retention");
     assert_eq!(successor.enter_held_store_watch(current, reader, hold.key, [9; 16], watch_receiver(8)).await.err().unwrap().code,
         "rtdb/cursor-expired");
-    use super::store_hold::StoreReadPoint;
-    let receiver = watch_receiver(8);
+    assert_eq!(successor.check_local_store_basis(old, Some(&stale)).await.unwrap_err().code,
+        "rtdb.store/stale-read-turn");
+    drop(stale);
+    successor.finish_held_store_watch(StoreVersionHoldKey { basis: old, id: stale_id }, reader, receiver).await.unwrap();
     let id = [9; 16];
     let wrong = StoreReadPoint::Read(At::Exactly(current));
     assert_eq!(successor.enter_held_store_turn(wrong, reader, hold.key, id, receiver).await.err().unwrap().code,
@@ -797,8 +808,29 @@ async fn store_version_hold_survives_checkpoint_and_replacement_writer() {
     let in_window = StoreReadPoint::ReadWindow(At::Exactly(current));
     let window = successor.enter_held_store_turn(in_window, reader, hold.key, window_id, receiver).await.unwrap();
     assert_eq!(window.basis(), current);
-    let exact = StoreReadPoint::Read(At::Exactly(old));
     let turn = successor.enter_held_store_turn(exact, reader, hold.key, id, receiver).await.unwrap();
+    let (index, _) = successor.fresh_view().await.unwrap();
+    for (read_turn, expected, written) in [(&turn, b"old".as_slice(), first), (&window, b"new".as_slice(), current)] {
+        let basis = read_turn.basis();
+        let view = index.view(MAIN_BRANCH, At::Exactly(basis), Layer::Merged, Timestamp(200)).unwrap();
+        let read = StoreRead {
+            range: KeyRange { start: b"a".to_vec(), end: Some(b"c".to_vec()) },
+            after: None, limit: 1, projection: Projection::Values, filter: None, reverse: false,
+        };
+        let page = view.store_page(&read).unwrap();
+        assert_eq!(page.cut.basis, basis);
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].value.as_deref(), Some(expected));
+        assert_eq!(page.entries[0].written, written);
+        assert_eq!(page.resume.as_deref(), Some(b"a".as_slice()));
+        let page = view.store_page(&StoreRead { after: page.resume, ..read }).unwrap();
+        assert_eq!(page.cut.basis, basis);
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].value.as_deref(), Some(b"retained".as_slice()));
+        assert_eq!(page.entries[0].written, old);
+        assert!(page.resume.is_none());
+        successor.check_local_store_basis(basis, Some(read_turn)).await.unwrap();
+    }
     let release = StoreVersionHoldRequest::Release(hold.key);
     assert_eq!(successor.store_version_hold(reader, release).await.unwrap(), StoreVersionHoldReply::Released(hold.key));
     successor.check_local_store_basis(old, Some(&turn)).await.unwrap();

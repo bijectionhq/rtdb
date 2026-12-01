@@ -885,7 +885,7 @@ impl MultiDatabase {
         let turn = turn.ok_or_else(store_hold::stale_read_turn)?;
         self.require_local_store_turn(basis, turn).await?;
         let state = self.state();
-        state.require_retained_store_delivery(&self.stream, basis).await?;
+        state.require_retained_store_delivery(&self.stream, turn.retained_from()).await?;
         self.check_generation(state.generation).await?;
         turn.require_unexpired(self.upper())
     }

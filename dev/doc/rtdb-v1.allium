@@ -291,9 +291,13 @@ surface StatelessDatabase {
         -- Retain requires a settled writer prefix, a current fence, the exact physical incarnation and a known retained Version at or above the admitted Store floor.
         -- The writer assigns a quota-accounted opaque identity and an exclusive deadline.
         -- Reopen and Release require the original identity, exact Version and verified reader binding.
+        -- An exact retained read selects the held Version.
+        -- A retained read window selects the held Version or a later Version in the same incarnation.
+        -- Delivery confirms the oldest Version retained by the admitted turn against the ordered floor.
         -- A live hold prevents the writer from advancing the Store floor past its Version.
         -- Reopen stops at the upper clock bound. Expiry alone releases floor protection only once the lower bound has reached the deadline.
-        -- Released and expired holds and holds from an earlier writer or key generation cannot reopen.
+        -- Released and expired holds refuse reopen. A replacement writer may reopen a live hold recovered at the same Version for the verified reader.
+        -- An in-flight delivery turn requires its original writer epoch, storage key generation, application fence and registered ownership.
         -- Flight dispatch requires matching guarded consumers on the admitted reader route.
 
     @guarantee OrderedIndexCatalog

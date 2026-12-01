@@ -10,6 +10,9 @@ use rtdb_types::{
 
 use super::{Lsn, MultiDatabase, Uuid, erasure_pending};
 
+mod admission;
+use admission::HeldReadMode;
+
 const MAX_DATABASE_HOLDS: usize = 256;
 const MAX_READER_HOLDS: usize = 32;
 const MAX_HOLD_MICROS: i64 = 3_600_000_000;
@@ -57,6 +60,8 @@ impl Drop for StoreWatchDrain {
 
 impl StoreReadTurn {
     pub fn basis(&self) -> Basis { self.basis }
+
+    pub(super) fn retained_from(&self) -> Basis { self.retained_from }
 
     pub(super) fn settle_watch_on_drop(&mut self, drain: StoreWatchDrain) {
         self.drain = Some(drain);
@@ -361,18 +366,20 @@ impl MultiDatabase {
     pub(super) async fn enter_held_store_turn(
         &mut self, point: StoreReadPoint, reader: [u8; 32], hold: StoreVersionHoldKey, id: [u8; 16], receiver: StoreWatchReceiver,
     ) -> Result<StoreReadTurn> {
-        let change_history = match point {
-            StoreReadPoint::Read(At::Exactly(basis)) if basis == hold.basis => false,
-            StoreReadPoint::ReadWindow(At::Latest) => false,
-            StoreReadPoint::ReadWindow(At::Exactly(basis))
-                if hold.basis.incarnation() == basis.incarnation() && hold.basis.position() <= basis.position() => false,
-            StoreReadPoint::Watch(after)
-                if hold.basis.incarnation() == after.incarnation() && hold.basis.position() <= after.position() => true,
+        let (mode, requested) = match point {
+            StoreReadPoint::Read(At::Exactly(basis)) => (HeldReadMode::Exact, Some(basis)),
+            StoreReadPoint::ReadWindow(At::Latest) => (HeldReadMode::Window, None),
+            StoreReadPoint::ReadWindow(At::Exactly(basis)) => (HeldReadMode::Window, Some(basis)),
+            StoreReadPoint::Watch(after) => (HeldReadMode::Watch, Some(after)),
             _ => return Err(watch_gap()),
         };
-        if hold.basis.incarnation() != self.incarnation() {
+        let same_incarnation = requested.is_none_or(|basis| basis.incarnation() == hold.basis.incarnation());
+        if hold.basis.incarnation() != self.incarnation()
+            || !admission::admits_request(mode, hold.basis.position(), requested.map(Basis::position), same_incarnation)
+        {
             return Err(watch_gap());
         }
+        let change_history = matches!(point, StoreReadPoint::Watch(_));
         self.stream.require_serving().await?;
         self.refresh().await?;
         let lease = self.settled_store_writer()?;
@@ -451,8 +458,8 @@ impl MultiDatabase {
             }
         };
         let retained_from = retained.map_or(basis, |hold| hold.basis);
-        if retained_from.incarnation() != basis.incarnation()
-            || retained_from.position() < floor || retained_from.position() > basis.position()
+        if !admission::admits_retained_span(floor, retained_from.position(), basis.position(),
+            retained_from.incarnation() == basis.incarnation())
         {
             return Err(watch_gap());
         }
@@ -491,11 +498,12 @@ impl MultiDatabase {
         let owner = Arc::downgrade(&turn.owner);
         let index = self.durable_transactions().index();
         require_plain_store(index)?;
-        if basis != turn.basis || writer.epoch.0 != turn.epoch || self.state().generation != turn.generation
-            || index.store_writer_fence_position() != turn.writer_fence_position
-            || turn.watch.is_some_and(|(key, admission)| self.state().store_holds.in_flight(key)
-                .is_none_or(|hold| hold.watch_turn != Some(admission)))
-            || !self.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&owner))
+        let ordered = turn.watch.is_none_or(|(key, admission)| self.state().store_holds.in_flight(key)
+            .is_some_and(|hold| hold.watch_turn == Some(admission)));
+        let registered = self.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&owner));
+        if !admission::admits_delivery(basis == turn.basis, writer.epoch.0, turn.epoch,
+            self.state().generation, turn.generation, index.store_writer_fence_position(),
+            turn.writer_fence_position, ordered, registered)
         {
             return Err(stale_read_turn());
         }
