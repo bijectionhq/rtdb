@@ -330,3 +330,6 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod fuzz;

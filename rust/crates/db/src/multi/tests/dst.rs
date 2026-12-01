@@ -26,6 +26,7 @@ use crate::{
 };
 
 mod oracle;
+mod generated;
 mod prepared_history;
 mod snapshot_tail;
 
