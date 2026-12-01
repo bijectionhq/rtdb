@@ -161,6 +161,7 @@ pub struct NodeAgent {
     options: AgentOptions,
     application: Arc<CellApplication>,
     holdings: Mutex<BTreeMap<String, LocalHolding>>,
+    placement_pressure: Mutex<crate::load::PressureSamples>,
     /// The cell's secret, which the requests that read a deployment's data or publish for it must carry a grant under.
     secret: Arc<crate::capability::CellSecret>,
     /// One activation, subscription or park at a time per deployment name.
@@ -181,7 +182,7 @@ impl NodeAgent {
         let work_gate = lease.record().assigned_writer.is_some().then(|| Arc::new(rtdb_node::WriterWorkGate::default()));
         Arc::new(Self {
             directory, node, lease, address, flight_endpoint, options, application, storage_namespaces, secret,
-            holdings: Default::default(), turns: Default::default(), activations: Default::default(),
+            holdings: Default::default(), placement_pressure: Default::default(), turns: Default::default(), activations: Default::default(),
             resident_deadlines: Default::default(), memory_relief: Default::default(), work_gate,
             writer_census: Default::default(),
         })
@@ -1362,6 +1363,14 @@ impl Handler for NodeAgent {
             Request::Ping => Ok(Response::Done),
             Request::OpenPgwire => Err(Anomaly::unsupported("rtdb.multi/control-request", "This control endpoint does not provide Pgwire")),
             Request::HoldingLoads { measure_query_cpu } => Ok(Response::HoldingLoads { holdings: self.holding_loads(measure_query_cpu) }),
+            Request::PlacementPressure { measure } => {
+                let mut samples = self.placement_pressure.lock();
+                let holdings = self.holding_loads(measure.query_cpu);
+                Ok(Response::PlacementPressure { sample: samples.observe(holdings, Instant::now(), measure) })
+            }
+            Request::PlacementCandidates { generation, dimension, limit } => {
+                Ok(Response::PlacementCandidates { holdings: self.placement_pressure.lock().candidates(generation, dimension, limit) })
+            }
             Request::FlightEndpoint => self.flight_endpoint.clone().map(|address| Response::FlightEndpoint { address })
                 .ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-flight-endpoint", "The holder does not have a Flight SQL endpoint")),
             Request::MaintainApplication { name, parked } => self.maintain_application(&name, parked).await,

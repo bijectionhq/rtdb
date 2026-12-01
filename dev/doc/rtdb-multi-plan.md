@@ -1059,6 +1059,9 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
 3. Autoscaling signals per pool, published as metrics through `metrics` and `server/src/metric_export`: nodes by the binding `LoadVector` dimension, logkeepers by ingest, workers by queue depth, gateways by connections.
    `rtdb-multi status --placements-only` reports eligible and draining nodes, indexed holdings, and the holder-count target for each placement pool.
    This mode reads member holdings without scanning the parked deployment inventory.
+   The load-aware rebalancer reads a bounded pressure summary per member and requests candidates only from overloaded sources.
+   Candidates are scoped to the source sample, and the controller checks each selected placement against the directory before moving it.
+   Roll out nodes before enabling the new controller; nodes with an older control protocol supply no placement pressure sample.
    DynamoDB verifies each returned indexed holding against its current record, and a newly placed deployment appears once the holder index has caught up.
 
 **Tests.**

@@ -4,6 +4,7 @@ use futures::{StreamExt, stream};
 use rtdb_directory::{Directory, MemberId, MemberRecord, now_ms};
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::{admin::move_from_holding, control::{self, ControlKey, Request, Response}};
 
@@ -83,9 +84,45 @@ impl LoadLimits {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeasurePressure {
+    pub write_rate: bool,
+    pub query_cpu: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadDimension {
+    WriteRate,
+    QueryCpu,
+    TailBytes,
+    CacheBytes,
+}
+
+impl LoadDimension {
+    const ALL: [Self; 4] = [Self::WriteRate, Self::QueryCpu, Self::TailBytes, Self::CacheBytes];
+
+    fn key(self, holding: &HoldingLoad) -> (std::cmp::Reverse<u64>, &str) {
+        (std::cmp::Reverse(holding.load.dimensions()[self as usize]), &holding.deployment)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementPressure {
+    pub generation: Uuid,
+    pub total: LoadVector,
+}
+
+const MAX_CANDIDATES: usize = 64;
+
 #[derive(Default)]
-pub struct LoadSamples {
-    holdings: BTreeMap<(MemberId, String, u64), Sample>,
+pub(crate) struct PressureSamples {
+    previous: BTreeMap<(String, u64), Sample>,
+    generation: Uuid,
+    complete: bool,
+    holdings: Vec<HoldingLoad>,
 }
 
 struct Sample {
@@ -94,22 +131,42 @@ struct Sample {
     query_cpu_nanos: Option<u64>,
 }
 
-impl LoadSamples {
-    fn observe(&mut self, member: &MemberId, node: &mut NodeLoad, previous: &Self, limits: LoadLimits) -> bool {
-        let mut complete = true;
-        for holding in &mut node.holdings {
-            let id = (member.clone(), holding.deployment.clone(), holding.epoch);
-            let sample = Sample { observed_at: node.observed_at, submitted_bytes: holding.submitted_bytes, query_cpu_nanos: holding.query_cpu_nanos };
-            let last = previous.holdings.get(&id);
-            let write = last.and_then(|last| rate(sample.submitted_bytes, last.submitted_bytes, sample.observed_at, last.observed_at));
-            let cpu = last.and_then(|last| rate(sample.query_cpu_nanos, last.query_cpu_nanos, sample.observed_at, last.observed_at));
+impl PressureSamples {
+    pub(crate) fn observe(&mut self, mut holdings: Vec<HoldingLoad>, observed_at: Instant,
+                          measure: MeasurePressure) -> Option<PlacementPressure> {
+        self.generation = Uuid::new_v4();
+        self.complete = true;
+        let mut current = BTreeMap::new();
+        let mut total = LoadVector::default();
+        for holding in &mut holdings {
+            let id = (holding.deployment.clone(), holding.epoch);
+            let sample = Sample { observed_at, submitted_bytes: holding.submitted_bytes, query_cpu_nanos: holding.query_cpu_nanos };
+            let write = self.previous.get(&id).and_then(|last| {
+                rate(sample.submitted_bytes, last.submitted_bytes, observed_at, last.observed_at)
+            });
+            let cpu = self.previous.get(&id).and_then(|last| {
+                rate(sample.query_cpu_nanos, last.query_cpu_nanos, observed_at, last.observed_at)
+            });
             holding.load.write_bytes_per_second = write.unwrap_or(0);
             holding.load.query_cpu_millis_per_second = cpu.unwrap_or(0) / 1_000_000;
-            complete &= (limits.write_bytes_per_second.is_none() || write.is_some())
-                && (limits.query_cpu_millis_per_second.is_none() || cpu.is_some());
-            self.holdings.insert(id, sample);
+            self.complete &= (!measure.write_rate || write.is_some()) && (!measure.query_cpu || cpu.is_some());
+            total = total.plus(holding.load);
+            current.insert(id, sample);
         }
-        complete
+        self.previous = current;
+        self.holdings = holdings;
+        self.complete.then_some(PlacementPressure { generation: self.generation, total })
+    }
+
+    pub(crate) fn candidates(&self, generation: Uuid, dimension: LoadDimension, limit: u16) -> Vec<HoldingLoad> {
+        if generation != self.generation || !self.complete || limit == 0 { return Vec::new(); }
+        let limit = usize::from(limit).min(MAX_CANDIDATES);
+        let mut selected = std::collections::BTreeMap::new();
+        for holding in &self.holdings {
+            selected.insert(dimension.key(holding), holding);
+            if selected.len() > limit { selected.pop_last(); }
+        }
+        selected.into_values().cloned().collect()
     }
 }
 
@@ -119,44 +176,37 @@ fn rate(amount: Option<u64>, prior: Option<u64>, at: Instant, previous: Instant)
     (nanos > 0).then(|| (u128::from(delta) * 1_000_000_000 / nanos).min(u128::from(u64::MAX)) as u64)
 }
 
-struct NodeLoad {
-    observed_at: Instant,
-    total: LoadVector,
-    holdings: Vec<HoldingLoad>,
-}
-
-async fn probes(members: &BTreeMap<MemberId, MemberRecord>, key: &ControlKey, measure_query_cpu: bool) -> BTreeMap<MemberId, NodeLoad> {
+async fn probes(members: &BTreeMap<MemberId, MemberRecord>, key: &ControlKey,
+                measure: MeasurePressure) -> BTreeMap<MemberId, PlacementPressure> {
     let candidates = members.values().filter(|member| member.may_receive_placements(now_ms()))
         .filter_map(|member| member.control_address.as_ref().map(|address| (member.id.clone(), address.as_str())));
     stream::iter(candidates).map(|(member, address)| async move {
-        let Response::HoldingLoads { holdings } = control::call(address, &Request::HoldingLoads { measure_query_cpu }, Duration::from_secs(2), key).await.ok()? else { return None };
-        Some((member, NodeLoad { observed_at: Instant::now(), total: LoadVector::default(), holdings }))
+        let request = Request::PlacementPressure { measure };
+        let Response::PlacementPressure { sample: Some(sample) } =
+            control::call(address, &request, Duration::from_secs(2), key).await.ok()? else { return None; };
+        Some((member, sample))
     }).buffer_unordered(16).filter_map(std::future::ready).collect().await
 }
 
 /// Moves a bounded number of placements away from configured resource watermarks.
-pub async fn rebalance(directory: &dyn Directory, moves: usize, limits: LoadLimits, key: &ControlKey, samples: &mut LoadSamples) -> Result<usize> {
+pub async fn rebalance(directory: &dyn Directory, moves: usize, limits: LoadLimits, key: &ControlKey) -> Result<usize> {
     if !limits.enabled() || moves == 0 { return Ok(0); }
     let members: BTreeMap<_, _> = directory.members().await?.into_iter().map(|member| (member.id.clone(), member)).collect();
-    let measure_query_cpu = limits.query_cpu_millis_per_second.is_some();
-    let use_rates = limits.write_bytes_per_second.is_some() || measure_query_cpu;
-    let mut observed = probes(&members, key, measure_query_cpu).await;
-    let previous = std::mem::take(samples);
-    observed.retain(|member, node| {
-        if use_rates && !samples.observe(member, node, &previous, limits) { return false; }
-        node.total = node.holdings.iter().fold(LoadVector::default(), |total, holding| total.plus(holding.load));
-        true
-    });
+    let measure = MeasurePressure { write_rate: limits.write_bytes_per_second.is_some(),
+                                    query_cpu: limits.query_cpu_millis_per_second.is_some() };
+    let mut observed = probes(&members, key, measure).await;
     let mut sources: Vec<_> = observed.keys().cloned().collect();
     sources.sort_by(|a, b| limits.pressure(observed[b].total).total_cmp(&limits.pressure(observed[a].total)));
     let mut moved = 0;
     for source in sources {
         let pressure = limits.pressure(observed[&source].total);
         if moved == moves || pressure <= 1.0 { continue; }
-        let node = observed.get_mut(&source).expect("the source was sampled");
-        let mut holdings = std::mem::take(&mut node.holdings);
-        let dimension = limits.largest_dimension(node.total);
-        holdings.sort_by_key(|holding| std::cmp::Reverse(holding.load.dimensions()[dimension]));
+        let Some(address) = members[&source].control_address.as_deref() else { continue; };
+        let sample = observed[&source];
+        let dimension = LoadDimension::ALL[limits.largest_dimension(sample.total)];
+        let request = Request::PlacementCandidates { generation: sample.generation, dimension, limit: MAX_CANDIDATES as u16 };
+        let Ok(Response::PlacementCandidates { holdings }) =
+            control::call(address, &request, Duration::from_secs(2), key).await else { continue; };
 
         for holding in holdings {
             let previous = observed[&source].total;
@@ -191,44 +241,45 @@ pub async fn rebalance(directory: &dyn Directory, moves: usize, limits: LoadLimi
 mod tests {
     use super::*;
 
-    fn load_at(observed_at: Instant, epoch: u64, submitted_bytes: Option<u64>) -> NodeLoad {
-        NodeLoad {
-            observed_at,
-            total: LoadVector::default(),
-            holdings: vec![HoldingLoad {
-                name: "orders".into(),
-                deployment: "installation".into(),
-                epoch,
-                load: LoadVector::default(),
-                submitted_bytes,
-                query_cpu_nanos: submitted_bytes.map(|bytes| bytes * 1_000_000),
-            }],
+    fn holding(deployment: &str, epoch: u64, submitted_bytes: Option<u64>, tail_bytes: u64) -> HoldingLoad {
+        HoldingLoad {
+            name: deployment.into(),
+            deployment: deployment.into(),
+            epoch,
+            load: LoadVector { tail_bytes, ..Default::default() },
+            submitted_bytes,
+            query_cpu_nanos: submitted_bytes.map(|bytes| bytes * 1_000_000),
         }
     }
 
     #[test]
-    fn rates_use_only_two_samples_from_the_same_placement() {
-        let member = MemberId("node".into());
-        let limits = LoadLimits {
-            write_bytes_per_second: NonZeroU64::new(1000),
-            query_cpu_millis_per_second: NonZeroU64::new(1000),
-            ..Default::default()
-        };
+    fn rates_and_candidates_use_only_the_exact_sample_and_placement() {
+        let measure = MeasurePressure { write_rate: true, query_cpu: true };
         let start = Instant::now();
-        let mut first = LoadSamples::default();
-        let mut next = LoadSamples::default();
-        let mut load = load_at(start, 3, Some(1000));
-        assert!(!first.observe(&member, &mut load, &LoadSamples::default(), limits));
+        let mut samples = PressureSamples::default();
+        assert!(samples.observe(vec![holding("orders", 3, Some(1000), 0)], start, measure).is_none());
+        let next = samples.observe(vec![holding("orders", 3, Some(1500), 0)],
+            start + Duration::from_millis(250), measure).unwrap();
+        assert_eq!(next.total.write_bytes_per_second, 2000);
+        assert_eq!(next.total.query_cpu_millis_per_second, 2000);
+        assert_eq!(samples.candidates(next.generation, LoadDimension::WriteRate, 1).len(), 1);
+        let mut restarted = PressureSamples::default();
+        restarted.observe(vec![holding("orders", 3, Some(1500), 0)], start, MeasurePressure::default()).unwrap();
+        assert!(restarted.candidates(next.generation, LoadDimension::WriteRate, 1).is_empty());
 
-        load = load_at(start + Duration::from_millis(250), 3, Some(1500));
-        assert!(next.observe(&member, &mut load, &first, limits));
-        assert_eq!(load.holdings[0].load.write_bytes_per_second, 2000);
-        assert_eq!(load.holdings[0].load.query_cpu_millis_per_second, 2000);
+        assert!(samples.observe(vec![holding("orders", 4, Some(50), 0)], start + Duration::from_secs(1), measure).is_none());
+        assert!(samples.candidates(next.generation, LoadDimension::WriteRate, 1).is_empty());
+        assert!(samples.observe(vec![holding("orders", 4, None, 0)], start + Duration::from_secs(2), measure).is_none());
+    }
 
-        load = load_at(start + Duration::from_secs(1), 4, Some(50));
-        assert!(!first.observe(&member, &mut load, &next, limits));
-        assert_eq!(load.holdings[0].load.write_bytes_per_second, 0);
-        load = load_at(start + Duration::from_secs(2), 4, None);
-        assert!(!next.observe(&member, &mut load, &first, limits));
+    #[test]
+    fn pressure_reports_all_holdings_and_returns_only_bounded_ranked_candidates() {
+        let mut samples = PressureSamples::default();
+        let holdings = (1..=100).rev().map(|tail| holding(&tail.to_string(), 1, None, tail)).collect();
+        let sample = samples.observe(holdings, Instant::now(), MeasurePressure::default()).unwrap();
+        assert_eq!(sample.total.tail_bytes, 5050);
+        let candidates = samples.candidates(sample.generation, LoadDimension::TailBytes, 3);
+        assert_eq!(candidates.iter().map(|holding| holding.load.tail_bytes).collect::<Vec<_>>(), [100, 99, 98]);
+        assert_eq!(samples.candidates(sample.generation, LoadDimension::TailBytes, u16::MAX).len(), MAX_CANDIDATES);
     }
 }

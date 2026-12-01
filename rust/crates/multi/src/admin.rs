@@ -644,7 +644,6 @@ fn log_controller_error<T>(task: &str, result: Result<T>) {
 
 pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOptions, cancellation: CancellationToken) {
     let mut failures = BTreeMap::new();
-    let mut samples = crate::load::LoadSamples::default();
     loop {
         tokio::select! {
             _ = cancellation.cancelled() => return,
@@ -655,7 +654,7 @@ pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOp
                 }
                 if options.rebalance_moves > 0 {
                     if options.load_limits.enabled() {
-                        log_controller_error("load_rebalance", crate::load::rebalance(directory.as_ref(), options.rebalance_moves, options.load_limits, &options.control, &mut samples).await);
+                        log_controller_error("load_rebalance", crate::load::rebalance(directory.as_ref(), options.rebalance_moves, options.load_limits, &options.control).await);
                     } else {
                         log_controller_error("rebalance", rebalance(directory.as_ref(), options.rebalance_moves, &options.control).await);
                     }

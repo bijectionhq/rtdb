@@ -148,6 +148,12 @@ contract HostedMulti {
         -- The hosted gateway routes reads and writes to the current holder.
         -- Only a writer with the current sealed epoch and RTDB lease can commit to the stream.
 
+    @invariant BoundedPlacementAdvice
+        -- A compute member reports aggregate pressure for its current holdings.
+        -- Rate measurements compare observations of the same deployment at the same placement epoch.
+        -- A candidate request is fulfilled only for the current complete pressure sample and returns a bounded set of holdings.
+        -- The controller verifies the holder and placement epoch again when initiating a move.
+
     @invariant WriterClockAgreesWithKeepers
         -- A hosted application writer leads only while a majority of the stream's governing keepers attest its clock.
         -- Each keeper signs a bound on its true time for one fresh challenge, under the attestation key its chain names.
