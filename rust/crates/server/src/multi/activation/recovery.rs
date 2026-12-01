@@ -2005,6 +2005,8 @@ mod tests {
             generation: rtdb_crypt::Generation { database: candidate, number: 1 }, installation_sha256: [5; 32],
         };
         let mut installation = testing::installed(&authority, NAME, predecessor, candidate, through.0);
+        let logical_position = through.0 + 100;
+        installation.source_cut.position = logical_position;
         installation.hold = Some(hold);
         installation.key_hold = Some(key_hold);
         let anchor = SignedInstallationAnchor { journal: source.journal, stream: successor_stream, position: hold.checkpoint.at };
@@ -2020,6 +2022,12 @@ mod tests {
             Status::Published { installation, .. } if installation == recorded));
 
         let reopened = control.reader(identity).await;
+        let basis = rtdb_types::rtdb_v1::Basis::new(*predecessor.incarnation.as_bytes(), logical_position);
+        assert_eq!(reopened.translate_exact_basis(NAME, successor, basis).await.unwrap(),
+            rtdb_types::rtdb_v1::Basis::new(*successor.incarnation.as_bytes(), logical_position));
+        let future = rtdb_types::rtdb_v1::Basis::new(*predecessor.incarnation.as_bytes(), logical_position + 1);
+        assert_eq!(reopened.translate_exact_basis(NAME, successor, future).await.unwrap_err().code,
+            "rtdb/basis-unavailable");
         assert_eq!(
             reopened.serving_application(NAME, journal.anchor()).await.unwrap(),
             Some(ServingApplication {
