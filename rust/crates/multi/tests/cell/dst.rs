@@ -22,6 +22,8 @@ pub(super) struct Schedule {
     pub order: CompletionOrder,
     #[serde(default = "journal_advance")]
     journal_advance_micros: i64,
+    #[serde(default)]
+    lose_directory_reply: bool,
 }
 
 fn journal_advance() -> i64 {
@@ -33,7 +35,7 @@ impl Schedule {
     pub fn from_seed(seed: u64) -> Self {
         let keeper_slot = (seed % 3) as usize;
         let order = if seed / 3 % 2 == 0 { CompletionOrder::ObjectFirst } else { CompletionOrder::JournalFirst };
-        Self { schema_version: 1, seed, keeper_slot, order, journal_advance_micros: journal_advance() }
+        Self { schema_version: 1, seed, keeper_slot, order, journal_advance_micros: journal_advance(), lose_directory_reply: seed / 6 % 2 == 1 }
     }
 
     pub fn read(path: &Path) -> Self {
@@ -56,6 +58,11 @@ impl Gate {
     pub fn arm(&self, value: &str) { std::fs::write(&self.armed, value).unwrap(); }
 
     pub fn release(&self) { std::fs::remove_file(&self.armed).unwrap(); }
+
+    fn lose_reply(&self) {
+        std::fs::write(self.armed.with_extension("lost"), []).unwrap();
+        self.release();
+    }
 
     pub async fn reached(&self) -> String {
         until(|| std::fs::read_to_string(&self.reached).ok().filter(|value| !value.is_empty()), "completion gate").await
@@ -153,6 +160,10 @@ async fn proxy_connection(client: TcpStream, backend: SocketAddr, gate: Gate) ->
             let matched = response["id"].as_u64().is_some_and(|id| selected.lock().remove(&id));
             if matched && response.pointer("/result/Ok/deployment_replace/Applied").is_some() {
                 gate.pause("applied").await?;
+                if gate.armed.with_extension("lost").exists() {
+                    std::fs::write(gate.armed.with_extension("discarded"), [])?;
+                    return Err(io::Error::new(io::ErrorKind::ConnectionReset, "the scheduled directory reply was lost"));
+                }
             }
             output.write_all(line.as_bytes()).await?;
             output.write_all(b"\n").await?;
@@ -252,18 +263,19 @@ impl Observations<'_> {
 }
 
 impl HostedCell<'_> {
-    async fn recover(&self) -> v1::Receipt {
+    async fn recover_once(&self) -> Result<v1::Receipt, tonic::Status> {
         let channel = tonic::transport::Channel::from_shared(format!("http://{}", self.flight))
             .unwrap().connect().await.unwrap();
         let mut client = FlightServiceClient::new(channel);
+        let bearer = open_flight_session(&mut client, DATABASE, self.installation).await?;
         let request = v1::TxStatusRequest { key: self.checkpointed.key.clone() };
+        request_receipt(&mut client, &bearer, "rtdb.v1.TxStatus", request).await
+    }
+
+    async fn recover(&self) -> v1::Receipt {
         tokio::time::timeout(Duration::from_secs(20), async {
             loop {
-                if let Ok(bearer) = open_flight_session(&mut client, DATABASE, self.installation).await
-                    && let Ok(receipt) = request_receipt(&mut client, &bearer, "rtdb.v1.TxStatus", request.clone()).await
-                {
-                    return receipt;
-                }
+                if let Ok(receipt) = self.recover_once().await { return receipt; }
                 tokio::time::sleep(Duration::from_millis(25)).await;
             }
         }).await.expect("successor did not return the checkpointed receipt")
@@ -330,17 +342,32 @@ impl HostedCell<'_> {
         observations.record(json!("source_lease_reaped_with_keeper_down"));
 
         placement.arm(self.successor.id.as_str());
-        let mut recovery = Box::pin(self.recover());
+        let request = Request::Activate { name: DATABASE.into() };
+        let address = self.successor.control_address.as_ref().unwrap();
+        let mut activation = Box::pin(control::call(address, &request, Duration::from_secs(20), self.control));
         tokio::select! {
             _ = placement.reached() => {},
-            _ = &mut recovery => panic!("the successor bypassed the directory reply gate"),
+            result = &mut activation => panic!("the successor bypassed the directory reply gate: {result:?}"),
         }
         let placed = self.directory.deployment(&self.placed.id).await.unwrap().unwrap();
         assert_eq!(placed.holder.as_ref(), Some(&self.successor.id));
         assert!(placed.epoch > self.placed.epoch);
         observations.record(json!("directory_claim_applied_reply_held"));
-        placement.release();
-        let recovered = recovery.await;
+        if schedule.lose_directory_reply {
+            placement.lose_reply();
+            until(|| placement.armed.with_extension("discarded").exists().then_some(()), "directory reply discard").await;
+            let readback = activation.await;
+            assert!(matches!(readback, Ok(Response::Held { epoch, .. }) if epoch == placed.epoch), "{readback:?}");
+            let persisted = self.directory.deployment(&self.placed.id).await.unwrap().unwrap();
+            assert_eq!((persisted.holder, persisted.epoch), (placed.holder, placed.epoch));
+            observations.record(json!("directory_reply_lost_commit_reobserved"));
+            observations.record(json!("successor_gateway_retry_started"));
+        } else {
+            placement.release();
+            let reply = activation.await;
+            assert!(matches!(reply, Ok(Response::Held { .. })), "{reply:?}");
+        }
+        let recovered = self.recover().await;
         assert_eq!(recovered.basis, self.checkpointed.basis);
         assert_eq!(recovered.system_time_micros, self.checkpointed.system_time_micros);
         assert!(observer.verified_writer_epoch(stream).await.unwrap() > old_epoch);
