@@ -898,6 +898,22 @@ impl PreparedRestore {
     }
 }
 
+impl VerifiedBackup {
+    pub async fn prepared_object_versions(&self, prepared: &PreparedBackupFiles<'_>) -> Result<Vec<PhysicalObjectVersion>> {
+        let restore = self.prepared_restore.as_ref().ok_or_else(invalid_backup)?;
+        if self.custody_generation != prepared.generation { return Err(invalid_backup()); }
+        let base = restore.base.image.object(prepared.generation)?;
+        let mut versions = vec![restore.observe_version(base, prepared.store.as_ref(), None).await?];
+        for (source, attachment) in self.files.iter().flat_map(|files| files.entries()) {
+            let Attachment::Prepared(receipt) = attachment else { return Err(invalid_backup()); };
+            let (_, version) = prepared.destination(source, receipt).await?;
+            versions.push(version);
+        }
+        versions.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+        Ok(versions)
+    }
+}
+
 impl PreparedBackupFiles<'_> {
     async fn assemble(
         &self, bytes: &[u8], suffix: &HistorySuffix, mut transactions: TransactState, files: ArchivedFiles,

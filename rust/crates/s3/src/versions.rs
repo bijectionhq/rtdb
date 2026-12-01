@@ -158,6 +158,8 @@ impl VersionedInventory {
             Ok(reply) => reply.legal_hold().and_then(|hold| hold.status()).cloned()
                 .map(Some).ok_or_else(|| unavailable("S3 did not report the exact object's legal hold state")),
             Err(error) if error.as_service_error().and_then(|error| error.code()) == Some("NoSuchVersion") => Ok(None),
+            Err(error) if error.as_service_error().and_then(|error| error.code()) == Some("NoSuchObjectLockConfiguration") =>
+                Ok(Some(ObjectLockLegalHoldStatus::Off)),
             Err(error) => Err(unavailable(format!("Reading the S3 legal hold failed: {error}"))),
         }
     }

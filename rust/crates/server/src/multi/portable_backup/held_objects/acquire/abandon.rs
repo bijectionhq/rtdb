@@ -5,6 +5,7 @@ use crate::multi::activation::{
 };
 
 use super::*;
+use super::super::prepared_inputs;
 
 #[derive(Clone, Debug)]
 pub(in crate::multi::portable_backup) struct Abandon {
@@ -93,7 +94,8 @@ impl Abandon {
                 let uninstalled = uninstalled_hold(&intent, abandoned.control_sha256)?;
                 if select_uninstalled_closure(store.as_ref(), &key, uninstalled).await? {
                     destination.delete_candidate(&abandoned.target.stream).await?;
-                    keys.abandon_recovery_key(vault, uninstalled).await?;
+                    let hold = prepared_inputs::retire_abandoned(store.as_ref(), &inventory, uninstalled, false).await?;
+                    keys.abandon_recovery_key(vault, hold).await?;
                     uploads.purge_abandoned().await?;
                     return Ok(json!({
                         "incarnation": candidate, "operation_id": intent.operation_id,
@@ -147,20 +149,14 @@ impl Abandon {
             if abandoned.journal_sha256 != destination.connection_sha256 { return Err(invalid_plan()); }
             self.require_target(store.as_ref(), &keys, abandoned.target.durability).await?;
             destination.delete_candidate(&abandoned.target.stream).await?;
+            let uploads = inventory.staging_uploads(hold.authority, candidate)?;
+            uploads.require_closed().await?;
+            prepared_inputs::retire_abandoned(store.as_ref(), &inventory, hold, true).await?;
             for (key, version) in targets {
-                if inventory.exact_retirement_absent(&key, version).await? {
-                    continue;
-                }
-                inventory.release_legal_hold(&key, version).await?;
-                if inventory.exact_retirement_available(&key, version).await? {
-                    inventory.retire_observed_version(&key, version).await?;
-                } else {
-                    let target = inventory.versioned_retirement_target(&key, version).await?.ok_or_else(invalid_plan)?;
-                    inventory.retire_version_behind_tombstone(&key, version, &target, hold.operation).await?;
-                }
+                prepared_inputs::retire_held_version(&inventory, &key, version, hold.operation).await?;
             }
             keys.release_recovery_key(hold).await?;
-            inventory.staging_uploads(hold.authority, candidate)?.retire_source_archive().await?;
+            uploads.retire_source_archive().await?;
             Ok(json!({
                 "incarnation": candidate, "operation_id": hold.operation,
                 "retired_versions": retired_versions, "journal_deleted": true, "key_hold_released": true,
@@ -199,6 +195,7 @@ impl Abandon {
         }
         uploads.close().await?;
         destination.delete_candidate(&abandoned.target.stream).await?;
+        prepared_inputs::retire_abandoned(store, inventory, hold, true).await?;
         keys.abandon_recovery_key(order.vault_identity, hold).await?;
         uploads.purge_abandoned().await?;
         Ok(StagingSettlement::Retired)

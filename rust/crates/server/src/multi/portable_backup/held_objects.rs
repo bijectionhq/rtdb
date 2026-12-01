@@ -10,6 +10,7 @@ use rtdb_storage::ObjectVersionHold;
 use rtdb_types::PhysicalObjectVersion;
 
 mod acquire;
+pub(super) mod prepared_inputs;
 pub(super) use acquire::Acquirer;
 pub(super) use acquire::require_staging_open;
 pub(super) use acquire::read_published_lineage;

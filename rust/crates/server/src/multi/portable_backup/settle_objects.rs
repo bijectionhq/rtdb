@@ -8,7 +8,7 @@ use rtdb_types::PhysicalObjectVersion;
 
 use crate::multi::activation::operator::{attestation::Attestation, authorize_object_release};
 
-use super::{held_objects::{Readback, read_receipt}, *};
+use super::{held_objects::{Readback, prepared_inputs, read_receipt}, *};
 
 #[derive(Clone, Debug)]
 pub(super) struct Release {
@@ -73,6 +73,7 @@ impl Release {
                     return Err(invalid_release());
                 }
             }
+            prepared_inputs::release_temporary(store.as_ref(), &inventory, hold, manifest_sha256).await?;
             inventory.staging_uploads(hold.authority, readback.incarnation)?.retire_source_archive().await?;
             Ok::<(), Anomaly>(())
         }.await;

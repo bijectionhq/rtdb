@@ -2,7 +2,7 @@ use bytes::Bytes;
 use rtdb_s3::VersionedInventory;
 use rtdb_storage::{ObjectKey, remote::decode_provider_key};
 
-use super::*;
+use super::{prepared_inputs::PreparedInputPlan, *};
 use super::super::staged::phase;
 use crate::multi::activation::{ActivationAuthority, operator::attestation};
 use rtdb_db::HoldRef;
@@ -132,6 +132,18 @@ impl Acquirer {
             lineage: observed_lineage,
         };
         let targets = plan.targets(inventory)?;
+        let prepared = if order.prefix.is_some() {
+            let prepared = PreparedInputPlan::read(store.as_ref(), key_hold.authority, key_hold.generation.database)
+                .await?.ok_or_else(invalid_plan)?;
+            if prepared.key_hold != plan.key_hold || prepared.lineage != plan.lineage { return Err(invalid_plan()); }
+            let versions = plan.versions.iter().map(|version| (version.key.as_str(), version)).collect::<BTreeMap<_, _>>();
+            if prepared.files.iter().any(|version| versions.get(version.key.as_str()) != Some(&version)) {
+                return Err(invalid_plan());
+            }
+            Some(prepared)
+        } else {
+            None
+        };
         phase(operation, "retain_object_hold_plan", async {
             receipt.require_pending(authority, &observed.installation).await?;
             if let Some(saved) = saved {
@@ -154,7 +166,11 @@ impl Acquirer {
             Ok(())
         }).await?;
         phase(operation, "apply_object_holds", async {
+            let already_held = prepared.as_ref().into_iter()
+                .flat_map(|plan| plan.files.iter().chain(plan.lineage.versions()))
+                .map(|version| version.key.as_str()).collect::<BTreeSet<_>>();
             for (key, version) in targets {
+                if already_held.contains(version.key.as_str()) { continue; }
                 receipt.require_pending(authority, &observed.installation).await?;
                 inventory.acquire_legal_hold(&key, version).await?;
             }

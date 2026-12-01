@@ -312,6 +312,10 @@ Custody binds and holds the original prefix version and a small suffix proof.
 The held lineage command can prove positions on either side of that boundary after the predecessor journal is gone.
 A trim, generation change, dependency-changing record or transaction with a keeper-timed original uses normal authenticated source selection and the full signed source archive.
 The prepared path persists the certified tail and attachment receipts in a restore point addressed to the exact prepared image.
+A destination provider record selects the exact restore point, replay base, attachment and lineage versions before the installer acquires their legal holds.
+The installer confirms those holds before appending the restore and uses the selected archive and descriptor versions on retry.
+Abandonment closes upload admission and selects either an empty terminal record or the existing version plan.
+It retires the exact selected versions, so a delayed hold request can only delay settlement until retry or fail against a retired version.
 A retry reads that pair and verifies the tail using the source trust anchor and destination media.
 Final installation writes a compact restore root containing the replay records and a destination-wrapped key for the exact prepared checkpoint.
 The restore root and its prepared checkpoint are retained in independent destination custody and can be reopened after the source generation and preparation record are gone.
@@ -320,8 +324,7 @@ After the destination has committed the restore and its custody hold, a replacem
 It rechecks the certified suffix under the source journal anchor, the exact destination versions and the destination key hold.
 The unpublished candidate uses quorum seals for staging and commits its restore at position 2 without a serving lease.
 The installer closes and drains upload admission and confirms that the certified destination prefix still names the same commissioning and restore records before permitting object hold acquisition and attestation.
-Exact provider legal holds are verified after the restore append and before publication.
-Acquiring provider holds on the prepared inputs before the append still needs an exact version plan that abandonment can retire even if an acquisition is in flight.
+The installer confirms the remaining provider holds after the restore append and verifies the complete inventory before publication.
 The first cold writer verifies both records against the signed bootstrap and opens the restore directly.
 The serving writer advances the retained floor during normal maintenance.
 When pre-staging selects a replay base, it also queues warming for that exact recovery independently of the freeze queue.

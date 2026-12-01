@@ -5,8 +5,8 @@ use rtdb_stream_journal::{Lsn, StreamJournal};
 use rtdb_db::{PreparedBackupFiles, PreparedCheckpointCache, PreparedRecoveryBackup, PreparedReplaySource, SalvageEvidence};
 use rtdb_crypt::{Generation, RecoveryKeyHold};
 use rtdb_lineage::SignedApplicationCut;
-use rtdb_storage::ObjectKey;
-use rtdb_types::S3ObjectNamespace;
+use rtdb_storage::{ObjectKey, ObjectObservation};
+use rtdb_types::{PhysicalObjectVersion, S3ObjectNamespace};
 
 use crate::multi::activation::{
     ActivationAuthority, Binding,
@@ -15,7 +15,8 @@ use crate::multi::activation::{
 };
 
 use super::*;
-use super::lineage::{LineageObject, PreparedLineage};
+use super::held_objects::prepared_inputs::PreparedInputPlan;
+use super::lineage::{HeldLineage, LineageObject, PreparedLineage};
 
 mod prestage;
 
@@ -41,8 +42,13 @@ const DESTINATION_GENERATION: u64 = 1;
 struct SelectedBackup {
     backup: VerifiedBackup,
     proof: Bytes,
-    prefix: Option<PreparedLineage>,
+    prepared: Option<PreparedSelection>,
     source: InstallationSource,
+}
+
+struct PreparedSelection {
+    prefix: PreparedLineage,
+    replay_base: PhysicalObjectVersion,
 }
 
 struct StageTarget {
@@ -57,7 +63,7 @@ impl StageTarget {
             intent: candidate.intent.clone(), key_hold: candidate.intent.archive_key_hold(&selected.backup, self.evidence)?,
             destination_journal_sha256: self.journal_sha256, vault_identity: self.vault_identity,
             lineage: LineageObject::describe(&selected.proof),
-            prefix: selected.prefix.clone(),
+            prefix: selected.prepared.as_ref().map(|prepared| prepared.prefix.clone()),
             source: selected.source,
         })
     }
@@ -318,14 +324,16 @@ impl Stage {
                 generation: Generation { database: candidate.incarnation, number: evidence.generation },
                 checkpoints: checkpoints.as_deref(),
             };
-            let selected = phase(self.operation.operation_id, "select_source",
-                Box::pin(self.select_backup(authority, &candidate, &target, &uploads, &prepared)),
+            let retained = PreparedInputPlan::read(store.as_ref(), authority.identity(), candidate.incarnation).await?;
+            let pinned = retained.map(|plan| inventory.pinned_read_store(&[plan.source_archive, plan.replay_base])).transpose()?;
+            let (selected, archive_version) = phase(self.operation.operation_id, "select_source",
+                Box::pin(self.select_backup(authority, &candidate, &target, &uploads, &prepared, pinned.as_deref())),
             ).await?;
             let order = target.order(&candidate, &selected)?;
             if let Some(prefix) = &order.prefix {
                 prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
             }
-            let SelectedBackup { backup, proof, source, .. } = selected;
+            let SelectedBackup { backup, proof, source, prepared: selection } = selected;
             let manifest = backup.manifest_sha256();
             let signed_source = backup.signed_source_cut();
             if backup.source_basis().incarnation() != *self.operation.predecessor.incarnation.as_bytes() {
@@ -341,13 +349,31 @@ impl Stage {
                     Arc::get_mut(&mut writer_io).expect("the staging region is private").track_publications(writer);
                     (self.destination.objects.open_cell(&root, &remotes, Arc::clone(&writer_io)).await?, true)
                 }
-                None => (store, false),
+                None => (store.clone(), false),
             };
             if can_write {
                 store.put(&order.lineage.key(candidate.incarnation, manifest)?, proof).await?;
             }
-            order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
-            if order.prefix.is_some() {
+            let (lineage_version, _) = order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
+            if let Some(selection) = selection {
+                let plan = PreparedInputPlan {
+                    key_hold: hold, source_archive: archive_version, replay_base: selection.replay_base,
+                    files: backup.prepared_object_versions(&prepared).await?,
+                    lineage: HeldLineage {
+                        object: order.lineage, manifest, version: lineage_version, prefix: Some(selection.prefix),
+                    },
+                };
+                plan.targets(&inventory, &uploads)?;
+                let plan = plan.save(prepared.store.as_ref()).await?;
+                phase(self.operation.operation_id, "retain_prepared_inputs", async {
+                    for (key, version) in plan.targets(&inventory, &uploads)? {
+                        Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
+                        #[cfg(test)]
+                        tracing::debug!(target: "rtdb::recovery", "Admitted prepared hold request");
+                        inventory.acquire_legal_hold(&key, version).await?;
+                    }
+                    Ok(())
+                }).await?;
                 keys.retain_recovery_key(hold).await?;
                 keys.require_recovery_key(hold).await?;
                 Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
@@ -410,8 +436,10 @@ impl Stage {
     async fn select_backup(
         &self, authority: &ActivationAuthority, candidate: &Candidate, target: &StageTarget,
         uploads: &rtdb_s3::StagingUploads, prepared: &PreparedBackupFiles<'_>,
-    ) -> Result<SelectedBackup> {
+        pinned: Option<&dyn ObjectStore>,
+    ) -> Result<(SelectedBackup, PhysicalObjectVersion)> {
         let store = prepared.store.as_ref();
+        let archive_store = pinned.unwrap_or(store);
         let source = &self.source;
         let name = &self.destination.name;
         let incarnation = self.operation.predecessor.incarnation;
@@ -424,13 +452,15 @@ impl Stage {
         };
         let verify = SourceVerification {
             database: incarnation, application, key_vault: &self.source_key_vault,
-            candidate, target, boundary, prepared, uploads,
+            candidate, target, boundary, prepared, uploads, archive_store,
         };
         let archive_key = uploads.source_archive_key();
-        let saved = read_staged_source(store, archive_key).await?;
+        let saved = read_staged_source(archive_store, archive_key).await?;
         if let Some(bytes) = saved {
-            return verify.open(bytes, None).await;
+            let selected = verify.open(bytes.value, None).await?;
+            return Ok((selected, bytes.version.ok_or_else(stage_source)?));
         }
+        if pinned.is_some() { return Err(stage_source()); }
         let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
         let scope = ActivationScope::for_cell(authority.identity(), name, Some(source.cell))?;
         if candidate.loss_policy == LossPolicy::AcceptUnknownTail {
@@ -438,7 +468,7 @@ impl Stage {
         }
         let io = IoRegion::new();
         let mut evidence = SalvageEvidence::default();
-        let selected: Result<(Bytes, InstallationSource, Option<(PreparedLineage, PreparedRecoveryBackup)>)> = async {
+        let selected: Result<(Bytes, InstallationSource, Option<(PreparedSelection, PreparedRecoveryBackup)>)> = async {
             let journal = root_stream::connect_journal(&source.journal)?;
             let root = rtdb_storage::ObjectKey::new("multi")?;
             let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
@@ -446,13 +476,14 @@ impl Stage {
             if let Some(sealed) = candidate.sealed_source
                 && let Some(base) = read_cutover_replay_metadata(prepared.store.as_ref(), uploads.replay_base_key(), self.operation.operation_id).await?
             {
-                let (prefix, image) = prestage::open_prepared_base(&base, prepared, candidate.replay_binding()?).await?;
+                let (prefix, image) = prestage::open_prepared_base(&base.value, prepared, candidate.replay_binding()?).await?;
                 if prefix.floor == boundary.floor
                     && let Some((package, backup)) = phase(self.operation.operation_id, "replay_prepared_tail",
                         prepared.replay_sealed_tail(candidate.replay_binding()?, image, &source, sealed, &prefix.metadata()?),
                     ).await?
                 {
-                    return Ok((Bytes::from(package.into_bytes()), InstallationSource::Backup, Some((prefix, backup))));
+                    let selection = PreparedSelection { prefix, replay_base: base.version.ok_or_else(stage_source)? };
+                    return Ok((Bytes::from(package.into_bytes()), InstallationSource::Backup, Some((selection, backup))));
                 }
             }
             let supplied = self.archive.as_deref().map(read_archive).transpose()?;
@@ -485,8 +516,8 @@ impl Stage {
         let (bytes, attribution, replayed) = selected?;
         let (order, replayed) = phase(self.operation.operation_id, "verify_staged_source", async {
             match replayed {
-                Some((prefix, backup)) => {
-                    let selected = verify.prepared_backup(&bytes, prefix, backup)?;
+                Some((selection, backup)) => {
+                    let selected = verify.prepared_backup(&bytes, selection, backup)?;
                     Ok((target.order(candidate, &selected)?, Some(selected)))
                 }
                 None => {
@@ -500,42 +531,52 @@ impl Stage {
         let replayed = replayed.map(|backup| (backup, envelope.clone()));
         let write = uploads.choose_source_archive(envelope).await;
         match read_staged_source(store, archive_key).await? {
-            Some(bytes) => match replayed {
-                Some((backup, chosen)) if bytes == chosen => Ok(backup),
-                _ => verify.open(bytes, Some(&evidence)).await,
-            },
+            Some(bytes) => {
+                let version = bytes.version.ok_or_else(stage_source)?;
+                let backup = match replayed {
+                    Some((backup, chosen)) if bytes.value == chosen => backup,
+                    _ => verify.open(bytes.value, Some(&evidence)).await?,
+                };
+                Ok((backup, version))
+            }
             None => { write?; Err(stage_closed()) }
         }
     }
 }
 
-async fn read_staged_source(store: &dyn ObjectStore, key: &rtdb_storage::ObjectKey) -> Result<Option<Bytes>> {
+async fn read_staged_source(store: &dyn ObjectStore, key: &ObjectKey) -> Result<Option<ObjectObservation<Bytes>>> {
     match store.head_fresh(key).await {
         Ok(meta) if meta.size == 0 => Err(stage_closed()),
         Ok(meta) => {
             let size = usize::try_from(meta.size).ok()
                 .filter(|size| *size <= PortableBackup::MAX_BYTES + MAX_STAGING_ORDER + 4).ok_or_else(stage_source)?;
-            Ok(Some(store.get_fresh_exact(key, size).await?))
+            Ok(Some(store.observe_fresh_exact(key, size).await?))
         }
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }
 
-async fn read_cutover_replay_metadata(store: &dyn ObjectStore, key: &ObjectKey, operation_id: Uuid) -> Result<Option<Bytes>> {
-    let base = read_replay_base(store, key).await?;
+async fn read_cutover_replay_metadata(
+    store: &dyn ObjectStore, key: &ObjectKey, operation_id: Uuid,
+) -> Result<Option<ObjectObservation<Bytes>>> {
+    let base = observe_replay_base(store, key).await?;
     if let Some(base) = &base {
-        tracing::info!(target: "rtdb::recovery", %operation_id, bytes = base.len(), "Read prepared replay metadata");
+        tracing::info!(target: "rtdb::recovery", %operation_id, bytes = base.value.len(), "Read prepared replay metadata");
     }
     Ok(base)
 }
 
 async fn read_replay_base(store: &dyn ObjectStore, key: &ObjectKey) -> Result<Option<Bytes>> {
+    Ok(observe_replay_base(store, key).await?.map(|base| base.value))
+}
+
+async fn observe_replay_base(store: &dyn ObjectStore, key: &ObjectKey) -> Result<Option<ObjectObservation<Bytes>>> {
     match store.head_fresh(key).await {
         Ok(meta) if meta.size == 0 => Ok(None),
         Ok(meta) => {
             let size = usize::try_from(meta.size).ok().filter(|size| *size <= PortableBackup::MAX_BYTES + MAX_STAGING_ORDER + 4).ok_or_else(stage_source)?;
-            Ok(Some(store.get_fresh_exact(key, size).await?))
+            Ok(Some(store.observe_fresh_exact(key, size).await?))
         }
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
@@ -573,6 +614,7 @@ struct SourceVerification<'a> {
     boundary: SourceBoundary,
     prepared: &'a PreparedBackupFiles<'a>,
     uploads: &'a rtdb_s3::StagingUploads,
+    archive_store: &'a dyn ObjectStore,
 }
 
 impl SourceVerification<'_> {
@@ -584,12 +626,13 @@ impl SourceVerification<'_> {
         let selected = if let Some(prefix) = order.prefix.clone() {
             if order.source != InstallationSource::Backup { return Err(stage_source()); }
             let binding = self.candidate.replay_binding()?;
-            let base = read_cutover_replay_metadata(self.prepared.store.as_ref(), self.uploads.replay_base_key(), self.candidate.intent.operation_id).await?
+            let base = read_cutover_replay_metadata(self.archive_store, self.uploads.replay_base_key(), self.candidate.intent.operation_id).await?
                 .ok_or_else(stage_source)?;
-            let (saved_prefix, image) = prestage::open_prepared_base(&base, self.prepared, binding).await?;
+            let (saved_prefix, image) = prestage::open_prepared_base(&base.value, self.prepared, binding).await?;
             if saved_prefix != prefix { return Err(stage_source()); }
             let backup = self.prepared.open_sealed_tail(binding, image, self.application, package, &prefix.metadata()?).await?;
-            self.prepared_backup(package, prefix, backup)?
+            let selection = PreparedSelection { prefix, replay_base: base.version.ok_or_else(stage_source)? };
+            self.prepared_backup(package, selection, backup)?
         } else {
             self.full(package, order.source, evidence).await?
         };
@@ -601,13 +644,13 @@ impl SourceVerification<'_> {
         Ok(selected)
     }
 
-    fn prepared_backup(&self, bytes: &[u8], prefix: PreparedLineage, backup: PreparedRecoveryBackup) -> Result<SelectedBackup> {
-        verify_prepared_cut(&backup, &prefix, self.application, self.candidate, self.boundary)?;
+    fn prepared_backup(&self, bytes: &[u8], selection: PreparedSelection, backup: PreparedRecoveryBackup) -> Result<SelectedBackup> {
+        verify_prepared_cut(&backup, &selection.prefix, self.application, self.candidate, self.boundary)?;
         let backup = backup.into_backup();
         let proof = Bytes::copy_from_slice(backup.lineage_proof_bytes(bytes)?);
         tracing::info!(target: "rtdb::recovery", operation_id = %self.candidate.intent.operation_id,
             lineage_bytes = proof.len(), "Verified prepared recovery lineage");
-        Ok(SelectedBackup { backup, proof, prefix: Some(prefix), source: InstallationSource::Backup })
+        Ok(SelectedBackup { backup, proof, prepared: Some(selection), source: InstallationSource::Backup })
     }
 
     async fn full(
@@ -622,7 +665,7 @@ impl SourceVerification<'_> {
         verify_selected_cut(&chosen, self.application, self.candidate, self.boundary)?;
         let backup = chosen.into_backup();
         let proof = Bytes::copy_from_slice(backup.lineage_proof_bytes(bytes)?);
-        Ok(SelectedBackup { backup, proof, prefix: None, source })
+        Ok(SelectedBackup { backup, proof, prepared: None, source })
     }
 }
 

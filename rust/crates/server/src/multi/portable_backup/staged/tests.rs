@@ -152,7 +152,12 @@ fn signed_prepared_move_resumes_staged_custody_without_the_source() {
             let operator = ActivationAuthority::hosted_operator_fixture(&control, authority, cell).await.unwrap();
             let stage = Stage::parse(fields).unwrap();
             let io = RecoveryIo { interrupt: Some((boundary, path.clone())), ..Default::default() };
-            let installed = Box::pin(stage.install(&operator, None)).with_subscriber(io).await.unwrap();
+            let installed = Box::pin(stage.install(&operator, None)).with_subscriber(io).await;
+            if boundary == InterruptAt::HoldRequest {
+                assert!(installed.is_err(), "abandonment must defeat a delayed hold request");
+                return;
+            }
+            let installed = installed.unwrap();
             assert_eq!(boundary, InterruptAt::UploadClose);
             signal_installer_interruption(&path, Some(&installed.receipt));
         });
@@ -173,6 +178,12 @@ fn signed_prepared_move_installs_the_destination_restore_point_without_the_sourc
     run_hosted_stage(SourceState::PreparedBeforeAppend);
 }
 
+#[test]
+#[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
+fn abandoned_prepared_move_retires_versions_before_a_delayed_legal_hold() {
+    run_hosted_stage(SourceState::PreparedAbandoned);
+}
+
 fn signal_installer_interruption(path: &Path, receipt: Option<&StageReceipt>) -> ! {
     let pending = path.with_extension("tmp");
     write_json(&pending, &serde_json::to_value(receipt).unwrap());
@@ -186,17 +197,21 @@ enum InterruptAt {
     RestorePoint,
     RestoreCommit,
     UploadClose,
+    HoldRequest,
 }
 
-async fn interrupt_installer(
+fn start_installer(
     control: &Path, authority: Uuid, cell: Uuid, fields: BTreeMap<String, String>, path: &Path, boundary: InterruptAt,
-) -> Option<StageReceipt> {
+) -> std::process::Child {
     let child_test = format!("{}::signed_prepared_move_resumes_staged_custody_without_the_source", module_path!());
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+    std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--ignored", "--exact", child_test.trim_start_matches("rtdb_server::"), "--nocapture"])
         .env("RTDB_TEST_INTERRUPT_STAGE", serde_json::to_string(&(control, authority, cell, fields, path, boundary)).unwrap())
-        .spawn().unwrap();
-    let receipt = tokio::time::timeout(Duration::from_secs(25), async {
+        .spawn().unwrap()
+}
+
+async fn wait_for_installer(child: &mut std::process::Child, path: &Path) -> Option<StageReceipt> {
+    tokio::time::timeout(Duration::from_secs(25), async {
         loop {
             if let Ok(bytes) = fs::read(path) {
                 break serde_json::from_slice(&bytes).unwrap();
@@ -204,10 +219,7 @@ async fn interrupt_installer(
             assert!(child.try_wait().unwrap().is_none(), "installer exited before committing custody");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-    }).await;
-    child.kill().unwrap();
-    assert!(!child.wait().unwrap().success());
-    receipt.unwrap()
+    }).await.unwrap()
 }
 
 #[derive(Default)]
@@ -217,6 +229,7 @@ struct RecoveryIo {
     custody_checks: AtomicUsize,
     point_reads: AtomicUsize,
     restore_point_reads: AtomicUsize,
+    prepared_hold_requests: AtomicUsize,
     interrupt: Option<(InterruptAt, PathBuf)>,
     wrote_restore_root: AtomicBool,
 }
@@ -247,6 +260,22 @@ impl tracing::Subscriber for RecoveryIo {
         let mut fields = Fields::default();
         event.record(&mut fields);
         let counter = match fields.message.trim_matches('"') {
+            "Admitted prepared hold request" => {
+                if let Some((InterruptAt::HoldRequest, path)) = &self.interrupt
+                    && self.prepared_hold_requests.fetch_add(1, Ordering::Relaxed) == 1
+                {
+                    let pending = path.with_extension("tmp");
+                    write_json(&pending, &serde_json::Value::Null);
+                    fs::rename(pending, path).unwrap();
+                    let resume = path.with_extension("resume");
+                    let deadline = Instant::now() + Duration::from_secs(25);
+                    while !resume.exists() {
+                        assert!(Instant::now() < deadline, "hold request was never resumed");
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
+                return;
+            }
             "Read prepared checkpoint image" => &self.full_reads,
             "Folded full prepared checkpoint" => &self.full_folds,
             "Verified prepared restore custody from metadata" => &self.custody_checks,
@@ -300,6 +329,7 @@ enum SourceState {
     PreparedResume,
     PreparedAfterAppend,
     PreparedBeforeAppend,
+    PreparedAbandoned,
     Profile { bytes: usize, objects: usize },
 }
 
@@ -328,7 +358,7 @@ fn run_hosted_stage(source_state: SourceState) {
 async fn stage_round_trip(source_state: SourceState) {
     let parked = source_state == SourceState::ParkedReaper;
     let after_append = source_state == SourceState::PreparedAfterAppend;
-    let before_append = source_state == SourceState::PreparedBeforeAppend;
+    let before_append = matches!(source_state, SourceState::PreparedBeforeAppend | SourceState::PreparedAbandoned);
     let prepared_resume = before_append || after_append || source_state == SourceState::PreparedResume;
     let planned = prepared_resume || source_state == SourceState::Prestage;
     let supply_archive = matches!(source_state, SourceState::Offline | SourceState::OlderSurvivor | SourceState::Reaper | SourceState::ParkedReaper);
@@ -542,7 +572,7 @@ async fn stage_round_trip(source_state: SourceState) {
             ("--region".into(), "us-east-1".into()),
         ]);
         let retired = backup("abandon-object-acquisition", fields.clone()).await.unwrap();
-        assert_eq!(backup("abandon-object-acquisition", fields).await.unwrap(), retired);
+        assert_eq!(backup("abandon-object-acquisition", fields.clone()).await.unwrap(), retired);
         assert_eq!(retired["generation_destroyed"], true);
         assert_eq!(destination.head(StreamId(abandoned.incarnation.as_u128())).await, Err(JournalError::Deleted));
         assert!(inventory.is_empty(&ObjectKey::new(format!("db/{}", abandoned.incarnation)).unwrap()).await.unwrap());
@@ -634,10 +664,49 @@ async fn stage_round_trip(source_state: SourceState) {
             let boundary = match source_state {
                 SourceState::PreparedBeforeAppend => InterruptAt::RestorePoint,
                 SourceState::PreparedAfterAppend => InterruptAt::RestoreCommit,
+                SourceState::PreparedAbandoned => InterruptAt::HoldRequest,
                 _ => InterruptAt::UploadClose,
             };
-            interrupt_installer(&control_file, identity, destination_cell, fields,
-                &files.path().join("installer-custody.json"), boundary).await
+            let path = files.path().join("installer-custody.json");
+            let mut child = start_installer(&control_file, identity, destination_cell, fields, &path, boundary);
+            let receipt = wait_for_installer(&mut child, &path).await;
+            if boundary == InterruptAt::HoldRequest {
+                let plan = PreparedInputPlan::read(destination_store.as_ref(), identity, candidate.incarnation)
+                    .await.unwrap().unwrap();
+                let uploads = inventory.staging_uploads(identity, candidate.incarnation).unwrap();
+                assert_eq!(destination.head(target_stream).await.unwrap(), Lsn(1));
+                let next = Operation { operation_id: Uuid::new_v4(), ..operation };
+                reader.begin_recovery(DATABASE, Intent { operation: next, ..intent }, Some(operation.operation_id)).await.unwrap();
+                let abandon = BTreeMap::from([
+                    ("--authority-socket".into(), path_text(&socket)),
+                    ("--authority-id".into(), identity.to_string()),
+                    ("--incarnation".into(), candidate.incarnation.to_string()),
+                    ("--journal".into(), path_text(&destination_file)),
+                    ("--key-vault".into(), path_text(&hosted_destination.key_vault)),
+                    ("--bucket".into(), hosted_destination.objects.bucket.clone()),
+                    ("--s3-endpoint".into(), endpoint.clone()),
+                    ("--region".into(), "us-east-1".into()),
+                ]);
+                let retired = backup("abandon-object-acquisition", abandon.clone()).await.unwrap();
+                assert_eq!(destination.head(target_stream).await, Err(JournalError::Deleted));
+                fs::write(path.with_extension("resume"), []).unwrap();
+                assert!(child.wait().unwrap().success());
+                assert_eq!(backup("abandon-object-acquisition", abandon).await.unwrap(), retired);
+                for (key, version) in plan.targets(&inventory, &uploads).unwrap() {
+                    assert!(inventory.exact_retirement_absent(&key, version).await.unwrap());
+                }
+                assert!(destination_keys.generation_destroyed(plan.key_hold.generation).await.unwrap());
+                broker.abort();
+                source_io.close_and_wait().await;
+                destination_io.close_and_wait().await;
+                source_cluster.shutdown().await.unwrap();
+                control_cluster.shutdown().await.unwrap();
+                destination_cluster.shutdown().await.unwrap();
+                return;
+            }
+            child.kill().unwrap();
+            assert!(!child.wait().unwrap().success());
+            receipt
         } else {
             Some(Box::pin(staged.clone().stage(&reader)).await.unwrap())
         };
@@ -646,6 +715,11 @@ async fn stage_round_trip(source_state: SourceState) {
             assert_eq!(destination.head(target_stream).await.unwrap(), head_before_install);
             let order = read_staging_order(destination_store.as_ref(), identity, candidate.incarnation).await.unwrap().unwrap();
             destination_keys.require_recovery_key(order.key_hold).await.unwrap();
+            let plan = PreparedInputPlan::read(destination_store.as_ref(), identity, candidate.incarnation).await.unwrap().unwrap();
+            let uploads = inventory.staging_uploads(identity, candidate.incarnation).unwrap();
+            for (key, version) in plan.targets(&inventory, &uploads).unwrap() {
+                inventory.require_held(&key, version).await.unwrap();
+            }
         }
         let uploads = inventory.staging_uploads(identity, candidate.incarnation).unwrap();
         let recovery_io = Arc::new(RecoveryIo::default());
