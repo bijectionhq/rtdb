@@ -144,6 +144,8 @@ struct Current {
 pub(crate) struct Journal {
     segments: PathBuf,
     fsync: bool,
+    #[cfg(feature = "simulation")]
+    faults: Option<Arc<crate::simulation_driver::Faults>>,
     _lock: File,
     current: Mutex<Current>,
     /// Bytes in the segments from the last base on.
@@ -261,6 +263,25 @@ fn read_record(reader: &mut impl std::io::Read, remaining: u64) -> std::io::Resu
     Ok(Record::decode(Bytes::from(body)).ok().map(|record| (record, 8 + length)))
 }
 
+#[cfg(feature = "simulation")]
+pub fn check_journal_decoders(input: &[u8]) {
+    fn compare(input: &[u8]) {
+        let mut reader = input;
+        let streamed = read_record(&mut reader, input.len() as u64).expect("an in-memory slice cannot fail to read");
+        let mut position = 0;
+        let random_access = next_record(&Bytes::copy_from_slice(input), &mut position);
+        assert_eq!(streamed, random_access.map(|record| (record, position as u64)));
+    }
+
+    compare(input);
+    let Ok(length) = u32::try_from(input.len()) else { return };
+    let mut framed = BytesMut::with_capacity(input.len() + 8);
+    framed.put_u32(length);
+    framed.put_u32(crc32fast::hash(input));
+    framed.extend_from_slice(input);
+    compare(&framed);
+}
+
 fn remove_before(segments: &Path, sequence: u64) -> Result<()> {
     for (_, path) in list_segments(segments, true)?.range(..sequence) { fs::remove_file(path).map_err(|error| io_error(path, error))?; }
     Ok(())
@@ -291,7 +312,7 @@ fn write_identity(data_dir: &Path, path: &Path, identity: &str, fsync: bool) -> 
     sync_directory(data_dir, fsync)
 }
 
-pub(super) enum MemberIdentity {
+pub(crate) enum MemberIdentity {
     Open(String),
     Reopen(String),
 }
@@ -387,6 +408,8 @@ impl Journal {
         let journal = Self {
             segments,
             fsync,
+            #[cfg(feature = "simulation")]
+            faults: None,
             _lock: lock,
             current: Mutex::new(Current { file, path, sequence, bytes, declared }),
             bytes: AtomicU64::new(total),
@@ -398,6 +421,27 @@ impl Journal {
             cache: Mutex::new(Cache::new(cache_bytes)),
         };
         Ok((journal, recovered, identity))
+    }
+
+    #[cfg(feature = "simulation")]
+    pub fn use_simulation(&mut self, faults: Arc<crate::simulation_driver::Faults>) {
+        self.faults = Some(faults);
+    }
+
+    #[cfg(feature = "simulation")]
+    pub fn faults(&self) -> Option<&Arc<crate::simulation_driver::Faults>> {
+        self.faults.as_ref()
+    }
+
+    pub async fn io<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce() -> T + Send + 'static,
+    ) -> std::result::Result<T, tokio::task::JoinError> {
+        #[cfg(feature = "simulation")]
+        if self.faults.is_some() {
+            return Ok(operation());
+        }
+        tokio::task::spawn_blocking(operation).await
     }
 
     pub fn allocate_id(&self) -> u64 { self.next_id.fetch_add(1, Ordering::Relaxed) }
@@ -460,6 +504,15 @@ impl Journal {
     /// Appends a buffer, then points each entry it placed at its record.
     /// An entry already replaced by a later decision keeps that decision's payload, which a later record carries.
     fn flush(&self, current: &mut Current, buffer: &[u8], sync: bool, placed: &[Placed]) -> Result<()> {
+        #[cfg(feature = "simulation")]
+        if let Some(last) = placed.last()
+            && self.faults().is_some_and(|faults| faults.tear_append())
+        {
+            let prefix = last.start + last.length - 1;
+            current.file.write_all(&buffer[..prefix]).map_err(|error| io_error(&current.path, error))?;
+            self.sync(&current.file, &current.path)?;
+            return Err(io_error(&current.path, std::io::Error::other("simulated power loss during a journal write")));
+        }
         let (segment, base) = (current.sequence, current.bytes);
         self.append(current, buffer, sync)?;
         for placed in placed {
@@ -787,10 +840,10 @@ pub(crate) async fn run(journal: Arc<Journal>, store: Weak<Store>, mut queue: mp
         while works.len() < MAXIMUM_ROUND {
             match queue.try_recv() { Ok(work) => works.push(work), Err(_) => break }
         }
-        let journal = Arc::clone(&journal);
-        let (works, result) = tokio::task::spawn_blocking(move || {
-            let result = journal.write_round(&works);
-            if works.iter().any(|work| matches!(work.write, Write::Compact(_))) { journal.release_compaction(); }
+        let target = Arc::clone(&journal);
+        let (works, result) = journal.io(move || {
+            let result = target.write_round(&works);
+            if works.iter().any(|work| matches!(work.write, Write::Compact(_))) { target.release_compaction(); }
             (works, result)
         }).await.map_err(|error| Anomaly::fault("rtdb.logkeeper/journal-task", error.to_string()))?;
         match result {

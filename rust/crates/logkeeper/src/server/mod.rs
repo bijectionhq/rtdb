@@ -6,6 +6,8 @@ pub(crate) mod state;
 mod store;
 
 pub use journal::{JournalDigest, inspect_retained, inspect_retained_with_prefix};
+#[cfg(feature = "simulation")]
+pub use journal::check_journal_decoders;
 use crate::local::LocalListener;
 
 use crate::protocol::{JournalIdentity, Request, RequestBody, Response, ResponseBody, encode_frame, read_sized_frame};
@@ -42,6 +44,18 @@ pub struct PreparedJournal {
 }
 
 impl PreparedJournal {
+    #[cfg(feature = "simulation")]
+    pub(crate) fn simulated(
+        options: ServerOptions,
+        member: MemberIdentity,
+        faults: Arc<crate::simulation_driver::Faults>,
+    ) -> Result<Self> {
+        let (mut journal, recovered, identity) =
+            Journal::open(&options.data_dir, options.fsync, options.cache_bytes, Some(member))?;
+        journal.use_simulation(faults);
+        Ok(Self { journal, recovered, identity: identity.into() })
+    }
+
     pub async fn open(options: ServerOptions) -> Result<Self> {
         Self::open_with_identity(options, None).await
     }
@@ -161,6 +175,10 @@ async fn connection(
             let _ = replies.send(reply(failed("the operation addresses another journal")));
             continue;
         }
+        #[cfg(feature = "simulation")]
+        if request.body.as_ref().is_some_and(|body| store.drops_request(body)) {
+            continue;
+        }
         match request.body {
             None => { let _ = replies.send(reply(failed("a request without a body"))); }
             Some(RequestBody::Identify(_)) => {
@@ -200,28 +218,42 @@ async fn connection(
                     let _ = replies.send(Response { id, body: Some(body) });
                 });
             }
-            Some(mutation) => match tokio::select! {
-                _ = cancellation.cancelled() => break,
-                outcome = store.mutate(mutation, frame_bytes) => outcome,
-            } {
-                Outcome::Now(body) => { let _ = replies.send(reply(body)); }
-                Outcome::Durable(durable, body) => {
-                    let replies = replies.clone();
-                    tasks.spawn(async move {
-                        let body = match durable.await {
-                            Ok(Ok(())) => body,
-                            Ok(Err(error)) => failed(format!("journal write failed: {error}")),
-                            Err(_) => failed("the journal stopped"),
-                        };
-                        let _ = replies.send(Response { id, body: Some(body) });
-                    });
+            Some(mutation) => {
+                #[cfg(feature = "simulation")]
+                let dropped_reply = store.dropped_reply(&mutation);
+                match tokio::select! {
+                    _ = cancellation.cancelled() => break,
+                    outcome = store.mutate(mutation, frame_bytes) => outcome,
+                } {
+                    Outcome::Now(body) => { let _ = replies.send(reply(body)); }
+                    Outcome::Durable(durable, body) => {
+                        let replies = replies.clone();
+                        tasks.spawn(async move {
+                            let body = match durable.await {
+                                Ok(Ok(())) => {
+                                    #[cfg(feature = "simulation")]
+                                    if let Some(faults) = dropped_reply {
+                                        faults.reply_dropped();
+                                        return;
+                                    }
+                                    body
+                                }
+                                Ok(Err(error)) => failed(format!("journal write failed: {error}")),
+                                Err(_) => failed("the journal stopped"),
+                            };
+                            let _ = replies.send(Response { id, body: Some(body) });
+                        });
+                    }
                 }
-            },
+            }
         }
     }
     drop(replies);
     let _ = writing.await;
 }
+
+#[cfg(feature = "simulation")]
+pub(crate) use journal::MemberIdentity as SimulatedMember;
 
 async fn write_replies(mut writer: impl AsyncWrite + Unpin, mut outbox: mpsc::UnboundedReceiver<Response>) {
     let mut buffer = BytesMut::new();

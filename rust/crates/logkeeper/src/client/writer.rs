@@ -12,8 +12,9 @@ use rtdb_storage::{Error, Result};
 use rtdb_types::Timestamp;
 use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::sync::{oneshot, watch};
+use tokio::time::Instant;
 
 const REPAIR_BACKOFF: Duration = Duration::from_millis(200);
 const SEAL_GRACE: Duration = Duration::from_millis(100);
@@ -120,7 +121,7 @@ pub(crate) async fn seal_quorum(ensemble: &Ensemble, epoch: u64) -> Result<Vec<(
             Ok(sealed) => replies.push((server, sealed)),
             Err(error) => failures.push(error.to_string()),
         }
-        if replies.len() >= ensemble.config.write_quorum && grace.is_none() { grace = Some(tokio::time::Instant::now() + SEAL_GRACE); }
+        if replies.len() >= ensemble.config.write_quorum && grace.is_none() { grace = Some(Instant::now() + SEAL_GRACE); }
     }
     if replies.len() < ensemble.config.write_quorum {
         return Err(Error::Remote { key: ensemble.config.stream.clone(), message: format!("sealed {} of {} servers, a write quorum is {}: {}", replies.len(), ensemble.len(), ensemble.config.write_quorum, failures.join("; ")) });
@@ -191,7 +192,7 @@ async fn sync_quorum(ensemble: &Ensemble, epoch: u64, replies: &[(usize, Sealed)
     let mut grace = None;
     loop {
         if committed >= quorum {
-            grace.get_or_insert_with(|| tokio::time::Instant::now() + RECOVERY_GRACE);
+            grace.get_or_insert_with(|| Instant::now() + RECOVERY_GRACE);
         } else if synced.len() >= quorum {
             for server in uncommitted.drain(..) {
                 committing.push(ensemble.commit(server, epoch, commit));
@@ -341,21 +342,19 @@ impl Writer {
     /// Sends a pipeline request; its reply also answers the confirmation round in flight when it was sent.
     fn send(self: &Arc<Self>, pipeline: &Pipeline, server: usize, body: RequestBody) {
         let writer = Arc::downgrade(self);
-        let ensemble = Arc::clone(&self.ensemble);
         let round = pipeline.confirming.as_ref().map(|confirming| Arc::clone(&confirming.round));
         self.ensemble.links[server].send(body, Box::new(move |reply| {
-            if let Some(writer) = Weak::upgrade(&writer) { writer.acknowledged(server, ensemble.ack(server, reply), round); }
+            if let Some(writer) = Weak::upgrade(&writer) { writer.acknowledged(server, writer.ensemble.ack(server, reply), round); }
         }));
     }
 
     fn send_check(self: &Arc<Self>, server: usize, round: &Arc<Round>) {
         let writer = Arc::downgrade(self);
-        let ensemble = Arc::clone(&self.ensemble);
         let round = Arc::clone(round);
         self.ensemble.links[server].send(self.ensemble.check_synced_request(self.epoch), Box::new(move |reply| {
             let Some(writer) = Weak::upgrade(&writer) else { return };
             let mut state = writer.state.lock();
-            match ensemble.ack(server, reply) {
+            match writer.ensemble.ack(server, reply) {
                 Ok(Ack::Refused(refused)) if refused.promised > writer.epoch => writer.depose(&mut state, refused.promised),
                 ack => if let State::Open(pipeline) = &mut *state { writer.mark(pipeline, &round, server, matches!(ack, Ok(Ack::Accepted(_)))); },
             }

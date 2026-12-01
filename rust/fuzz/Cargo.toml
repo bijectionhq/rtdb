@@ -1,0 +1,41 @@
+[package]
+name = "rtdb-dst-fuzz"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[features]
+fuzzing = ["dep:libfuzzer-sys", "dep:rtdb-logkeeper", "dep:rtdb-temporal", "dep:rtdb-types"]
+
+[dependencies]
+libfuzzer-sys = { version = "0.4", optional = true }
+rtdb-logkeeper = { workspace = true, features = ["simulation"], optional = true }
+rtdb-temporal = { workspace = true, optional = true }
+rtdb-types = { workspace = true, optional = true }
+
+[lib]
+path = "lib.rs"
+
+[[bin]]
+name = "journal_decoders"
+path = "fuzz_targets/journal_decoders.rs"
+required-features = ["fuzzing"]
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bitemporal_visibility"
+path = "fuzz_targets/bitemporal_visibility.rs"
+required-features = ["fuzzing"]
+test = false
+doc = false
+bench = false
+
+[lints]
+workspace = true

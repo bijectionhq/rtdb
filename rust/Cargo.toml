@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/*"]
+members = ["crates/*", "fuzz"]
 exclude = ["vendor/apache-avro", "vendor/fancy-regex", "vendor/validation-json", "vendor/validation-referencing", "vendor/validation-jsonschema", "vendor/rdkafka", "vendor/rdkafka-sys", "vendor/rustls", "vendor/openssl-src", "vendor/sqlparser", "vendor/datafusion-common", "vendor/datafusion-doc", "vendor/datafusion-execution", "vendor/datafusion-expr", "vendor/datafusion-expr-common", "vendor/datafusion-functions", "vendor/datafusion-functions-aggregate-common", "vendor/datafusion-functions-window-common", "vendor/datafusion-macros", "vendor/datafusion-physical-expr", "vendor/datafusion-physical-expr-common"]
 
 [patch.crates-io]

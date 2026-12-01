@@ -104,3 +104,64 @@ async fn acknowledged_writes_survive_a_cell_under_faults() {
     assert!(report.violations.is_empty(), "the history is one chain: {:?}", report.violations);
     cell.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cold_recovery_preserves_the_checkpoint_and_tail_at_each_bitemporal_basis() {
+    let seed = std::env::var("RTDB_CHAOS_SEED").ok().and_then(|value| value.parse().ok()).unwrap_or(7);
+    let mut random = Faults(seed);
+    let initial_year = 2030 + random.next(10);
+    let base_total = 10 + random.next(90);
+    let changes = [
+        (initial_year, initial_year + 4, base_total),
+        (initial_year + 1, initial_year + 3, base_total + 100),
+        (initial_year + 2, initial_year + 4, base_total + 200),
+    ];
+
+    tokio::time::timeout(Duration::from_secs(60), async {
+        let mut cell = Cell::start_durable(2).await;
+        let deployment = admin::create_deployment(cell.directory.as_ref(), "shop", "acme", 3).await.unwrap();
+        let original = cell.connect("shop").await;
+        let mut systems = Vec::new();
+        let mut flushed = None;
+        for (index, (lower, upper, total)) in changes.into_iter().enumerate() {
+            let insert = format!("INSERT INTO orders RECORDS {{_id: 1, total: {total}, \
+                _valid_from: TIMESTAMP '{lower}-01-01Z', _valid_to: TIMESTAMP '{upper}-01-01Z'}}");
+            original.simple_query(&insert).await.unwrap();
+            let query = format!("SELECT DISTINCT _system_from FROM orders FOR ALL VALID_TIME WHERE total = {total}");
+            let result = values(&original, &query).await;
+            assert_eq!(result.len(), 1, "seed {seed}, write {index}");
+            systems.push(result.into_iter().next().unwrap());
+            if index == 1 {
+                let holder = cell.holder("shop").await.unwrap();
+                cell.node(holder).agent.flush("shop").await.unwrap();
+                flushed = cell.directory.deployment(&deployment.id).await.unwrap().unwrap().checkpoint;
+            }
+        }
+
+        let previous = cell.directory.deployment(&deployment.id).await.unwrap().unwrap();
+        let checkpoint = flushed.as_ref().expect("the first two changes have a checkpoint");
+        assert_eq!(previous.checkpoint.as_ref(), Some(checkpoint), "seed {seed}: the third write must still be in the tail");
+        let holder = cell.holder("shop").await.unwrap();
+        drop(original);
+        cell.nodes[holder].take().unwrap().kill().await.unwrap();
+        let recovery = connect_eventually(&cell, "shop").await;
+        let recovered = cell.directory.deployment(&deployment.id).await.unwrap().unwrap();
+        assert!(recovered.epoch > previous.epoch && recovered.holder != previous.holder, "seed {seed}");
+        assert!(recovered.checkpoint.is_some_and(|current| current.boundary >= checkpoint.boundary), "seed {seed}");
+
+        for (prefix, system) in systems.iter().enumerate() {
+            for valid in initial_year - 1..=initial_year + 4 {
+                let expected: Vec<_> = changes[..=prefix].iter().rev()
+                    .find(|(lower, upper, _)| *lower <= valid && valid < *upper)
+                    .map(|(_, _, total)| total.to_string()).into_iter().collect();
+                let query = format!("SELECT total FROM orders FOR VALID_TIME AS OF TIMESTAMP '{valid}-01-01Z' \
+                    FOR SYSTEM_TIME AS OF TIMESTAMP '{system}' WHERE _id = 1");
+                assert_eq!(values(&recovery, &query).await, expected, "seed {seed}, as of write {prefix} and year {valid}");
+            }
+        }
+        recovery.simple_query("INSERT INTO orders (_id, total) VALUES (2, 1)").await.unwrap();
+        assert_eq!(values(&recovery, "SELECT total FROM orders WHERE _id = 2").await, ["1"]);
+        drop(recovery);
+        cell.stop().await;
+    }).await.unwrap_or_else(|error| panic!("seed {seed} did not finish cold recovery: {error}"));
+}

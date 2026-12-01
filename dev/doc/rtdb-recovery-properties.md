@@ -99,6 +99,9 @@ The existing local benchmark verifies one killed holder with surviving nodes and
 
 ## Verification plan
 
+The production Logkeeper simulation covers durable recovery and activation quorum gates using the real writer, request handlers, journal encoding and reopen path.
+See [Running RTDB simulation and fuzzing](rtdb-dst.md) for the campaign commands and the fault model.
+
 1. **Model the protocol in TLA+.**
    Start with one deployment, three Logkeepers, two successive holders, one checkpoint, and a handful of writes with distinct payloads.
    Model pending messages and volatile state separately from synced journal state, published metadata, and durable objects.

@@ -1,0 +1,6 @@
+[
+  {"seed": 1, "fault": "commit_request", "available_replica": "first", "torn_journal": null, "lagging_replica": null},
+  {"seed": 2, "fault": "commit_reply", "available_replica": "second", "torn_journal": "first", "lagging_replica": "second"},
+  {"seed": 3, "fault": "activation_request", "available_replica": "third", "torn_journal": "third", "lagging_replica": null},
+  {"seed": 4, "fault": "activation_reply", "available_replica": "first", "torn_journal": "second", "lagging_replica": "second"}
+]

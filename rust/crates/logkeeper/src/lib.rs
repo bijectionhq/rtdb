@@ -9,6 +9,9 @@ mod history;
 mod protocol;
 mod local;
 mod server;
+#[cfg(feature = "simulation")]
+#[path = "simulation.rs"]
+mod simulation_driver;
 
 pub use client::{CopyFrom, Loglet, QuorumLog, RetainedAudit, StreamConfig, audit_retained, certify_committed_prefix, certify_committed_range, copy_certified_range, copy_retained, drop_stream, open_reader, open_reader_on, open_writer, open_writer_on, retire, seal, trim, verify_certified_range};
 pub use protocol::Entry as ArchivedReplicaEntry;
@@ -16,11 +19,12 @@ pub use local::LocalListener;
 pub use rtdb_types::JournalEndpoint;
 pub use server::{JournalDigest, PreparedJournal, ServerOptions, inspect_retained, inspect_retained_with_prefix, serve};
 
-/// The pure pieces `rtdb-simulation` drives directly: one stream's server state machine, the recovery planning rules, and the messages they exchange.
-/// Not API: they change with the protocol.
+/// Internal entry points used by the production recovery scenarios, journal fuzzer, and protocol model.
 #[cfg(feature = "simulation")]
 pub mod simulation {
     pub use crate::client::recovery::{Holding, RepairPlan, plan_repair, winner};
     pub use crate::protocol::{Accepted, Entries, Entry, EpochRun, Failed, Refused, ResponseBody, Sealed};
+    pub use crate::server::check_journal_decoders;
     pub use crate::server::state::{Decision, Event, Held, StreamState};
+    pub use crate::simulation_driver::{Fault, Observation, Replica, Scenario, SimulationFailure, simulate};
 }

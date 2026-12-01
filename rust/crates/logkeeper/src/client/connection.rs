@@ -94,6 +94,11 @@ pub(crate) fn connection(address: &str) -> Arc<Connection> {
     connection
 }
 
+#[cfg(all(test, feature = "simulation"))]
+pub(crate) fn has_live_connection(prefix: &str) -> bool {
+    POOL.lock().iter().any(|(address, connection)| address.starts_with(prefix) && connection.strong_count() > 0)
+}
+
 impl Connection {
     pub fn address(&self) -> &str { &self.address }
 

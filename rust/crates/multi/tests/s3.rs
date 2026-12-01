@@ -333,6 +333,7 @@ struct PackUpload {
     reply_status: std::sync::atomic::AtomicU16,
     drop_completion_reply: std::sync::atomic::AtomicBool,
     dropped_reply_status: std::sync::atomic::AtomicU16,
+    dropped_pack_path: std::sync::Mutex<Option<String>>,
     observe_writes: std::sync::atomic::AtomicBool,
     scoped_publications: std::sync::atomic::AtomicUsize,
     unscoped_writes: std::sync::atomic::AtomicUsize,
@@ -382,8 +383,10 @@ async fn pause_pack_upload(upstream: hyper::Uri) -> (std::net::SocketAddr, std::
                             }
                         }
                         if commits_object && block_pack && gate.drop_completion_reply.swap(false, Ordering::Relaxed) {
+                            let path = request.uri().path().to_owned();
                             let response = client.request(request).await.map_err(std::io::Error::other)?;
                             gate.dropped_reply_status.store(response.status().as_u16(), Ordering::Relaxed);
+                            *gate.dropped_pack_path.lock().unwrap() = Some(path);
                             drop(response.into_body().collect().await.map_err(std::io::Error::other)?);
                             return Err(std::io::Error::other("S3 completion reply was discarded by the fixture"));
                         }
@@ -484,7 +487,18 @@ async fn a_holder_paused_at_a_pack_upload_cannot_replace_its_successors_block() 
         let successor = cell.holder("shop").await.unwrap();
         assert_ne!(successor, original);
         client.simple_query("INSERT INTO orders (_id, total) VALUES (2, 20)").await.unwrap();
+        upload.drop_completion_reply.store(true, Ordering::Relaxed);
         cell.node(successor).agent.flush("shop").await.unwrap();
+        assert_eq!(upload.dropped_reply_status.load(Ordering::Relaxed), 200);
+        let published = cell.directory.deployment(&deployment.id).await.unwrap().unwrap();
+        let checkpoint = published.checkpoint.unwrap();
+        let dropped = upload.dropped_pack_path.lock().unwrap().take().unwrap();
+        let dropped_name = dropped.rsplit('/').next().unwrap();
+        assert!((0..=checkpoint.block).any(|block| {
+            let catalog = rtdb_format::keys::block_key(rtdb_types::BlockIndex(block)).unwrap();
+            let pack = rtdb_multi::packing::block_pack(&catalog).to_string();
+            pack.rsplit('/').next() == Some(dropped_name)
+        }), "published checkpoint {} did not cover {dropped}", checkpoint.block);
 
         let bucket = upstream.bucket(rtdb_storage::IoRegion::new()).await.unwrap();
         let catalog = rtdb_format::keys::block_key(rtdb_types::BlockIndex(0)).unwrap();

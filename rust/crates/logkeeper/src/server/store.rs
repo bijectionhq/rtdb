@@ -47,6 +47,16 @@ pub(crate) enum Outcome {
 type Compaction = oneshot::Receiver<Result<(), String>>;
 
 impl Store {
+    #[cfg(feature = "simulation")]
+    pub fn drops_request(&self, request: &RequestBody) -> bool {
+        self.journal.faults().is_some_and(|faults| faults.drops_request(request))
+    }
+
+    #[cfg(feature = "simulation")]
+    pub fn dropped_reply(&self, request: &RequestBody) -> Option<Arc<crate::simulation_driver::Faults>> {
+        self.journal.faults().filter(|faults| faults.drops_reply(request)).cloned()
+    }
+
     pub fn new(journal: Arc<Journal>, recovered: Vec<Recovered>, queue: mpsc::UnboundedSender<Work>) -> Self {
         let streams = recovered.into_iter().map(|stream| {
             let slot = Slot { id: stream.id, name: stream.name.clone(), state: Mutex::new(stream.state), progressed: Notify::new() };
@@ -205,7 +215,7 @@ impl Store {
     pub async fn entries(&self, selected: Selected) -> ResponseBody {
         let window = match selected.ready() { Ok(body) => return body, Err(Selected(window)) => window };
         let journal = Arc::clone(&self.journal);
-        match tokio::task::spawn_blocking(move || journal.resolve(window)).await {
+        match self.journal.io(move || journal.resolve(window)).await {
             Ok(Ok(entries)) => ResponseBody::Entries(entries),
             Ok(Err(error)) => failed(format!("reading the segments failed: {error}")),
             Err(error) => failed(format!("reading the segments failed: {error}")),
@@ -241,7 +251,7 @@ impl Store {
         };
         if !matches!(durable.await, Ok(Ok(()))) { return failed("the digest interval was not made durable"); }
         let journal = Arc::clone(&self.journal);
-        match tokio::task::spawn_blocking(move || {
+        match self.journal.io(move || {
             let entries = match journal.resolve(window) {
                 Ok(entries) => entries.entries,
                 Err(error) => return failed(error.to_string()),

@@ -1,0 +1,90 @@
+name: RTDB deterministic simulation
+
+on:
+  pull_request:
+    paths:
+      - 'rust/**'
+      - '.github/workflows/rtdb-dst.yml'
+  schedule:
+    - cron: '24 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_TARGET_DIR: target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - run: rustup toolchain install 1.94.1 --profile minimal
+      - run: cargo +1.94.1 build --manifest-path rust/Cargo.toml --locked -p rtdb-logkeeper --features simulation --example production_dst
+      - name: Replay the corpus and sweep generated cases
+        shell: bash
+        env:
+          SEED_COUNT: ${{ github.event_name == 'pull_request' && '64' || '10000' }}
+        run: |
+          mkdir -p build/dst
+          target/debug/examples/production_dst corpus rust/crates/logkeeper/tests/fixtures/production-dst.json | tee build/dst/corpus.log
+          first_seed=0
+          if [[ $GITHUB_EVENT_NAME != pull_request ]]; then
+            first_seed=$((GITHUB_RUN_ID * SEED_COUNT))
+          fi
+          target/debug/examples/production_dst campaign "$first_seed" "$SEED_COUNT" 4 build/dst
+      - name: Package replay artifacts
+        if: failure()
+        run: |
+          if [[ -x target/debug/examples/production_dst ]]; then
+            tar -czf build/dst-replay.tgz target/debug/examples/production_dst build/dst/
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rtdb-dst-${{ github.sha }}
+          path: build/dst-replay.tgz
+          if-no-files-found: ignore
+
+  cell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - run: rustup toolchain install 1.94.1 --profile minimal
+      - run: sudo apt-get update && sudo apt-get install -y cmake libsasl2-dev protobuf-compiler
+      - run: cargo +1.94.1 test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --test chaos
+
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: journal_decoders
+            max_length: 4096
+          - target: bitemporal_visibility
+            max_length: 72
+    env:
+      FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '15' || '300' }}
+      FUZZ_TARGET: ${{ matrix.target }}
+      MAX_FUZZ_LENGTH: ${{ matrix.max_length }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo +nightly install --locked --version 0.12.0 cargo-fuzz
+      - working-directory: rust
+        run: cargo +nightly fuzz run --features fuzzing "$FUZZ_TARGET" -- -max_total_time="$FUZZ_SECONDS" -max_len="$MAX_FUZZ_LENGTH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rtdb-fuzz-${{ matrix.target }}-${{ github.sha }}
+          path: rust/fuzz/artifacts/
+          if-no-files-found: ignore

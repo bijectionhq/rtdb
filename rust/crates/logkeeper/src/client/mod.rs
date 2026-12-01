@@ -2,6 +2,10 @@
 
 mod audit;
 mod connection;
+#[cfg(feature = "simulation")]
+pub(crate) use connection::CALL_TIMEOUT;
+#[cfg(all(test, feature = "simulation"))]
+pub(crate) use connection::has_live_connection;
 mod ensemble;
 pub(crate) mod recovery;
 mod writer;
