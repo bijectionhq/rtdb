@@ -264,6 +264,7 @@ impl ActivationAuthority {
             }
         };
         let read = selected_wake.map_or(TransitionRead::None, |wake| TransitionRead::Predecessor { cell: wake.cell, publication: None });
+        let close_started = tokio::time::Instant::now();
         let mut state = self.change_with_preparation(name, read, |state, retirement| {
             let state = state.ok_or_else(unavailable)?;
             if retirement.is_some() { return Err(conflict()); }
@@ -276,6 +277,8 @@ impl ActivationAuthority {
             next.placement = Some(Placement::Draining { park: order, seal_epoch: None, selected_wake });
             Ok(Some(next))
         }, |_| Ok(None)).await?;
+        tracing::info!(database = name, park_operation = %order.operation_id,
+            close_elapsed_ms = close_started.elapsed().as_millis() as u64, "Regional source grants closed");
 
         for _ in 0..super::ATTEMPTS {
             let Some(Placement::Draining { park, seal_epoch, selected_wake }) = state.placement else {
@@ -287,7 +290,10 @@ impl ActivationAuthority {
             let seal_epoch = match seal_epoch {
                 Some(epoch) => epoch,
                 None => {
+                    let drain_started = tokio::time::Instant::now();
                     clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
+                    tracing::info!(database = name, park_operation = %order.operation_id,
+                        drain_elapsed_ms = drain_started.elapsed().as_millis() as u64, "Regional source grants expired");
                     verify_cut(journal, application, floor).await?;
                     let current = journal.verified_writer_epoch(floor.stream).await.map_err(journal_error)?;
                     state = self.choose_placement_seal(name, order, None, current).await?;
@@ -295,6 +301,7 @@ impl ActivationAuthority {
                 }
             };
 
+            let seal_started = tokio::time::Instant::now();
             let head = match journal.seal(floor.stream, seal_epoch).await {
                 Ok(head) => head,
                 Err(JournalError::Fenced { current }) if current >= seal_epoch => {
@@ -318,7 +325,10 @@ impl ActivationAuthority {
                 next.placement = Some(Placement::Parked { park: order, cut, selected_wake });
                 Ok(Some(next))
             }).await?;
-            return completed.placement.and_then(Placement::cut).ok_or_else(corrupt);
+            let cut = completed.placement.and_then(Placement::cut).ok_or_else(corrupt)?;
+            tracing::info!(database = name, park_operation = %order.operation_id, through = cut.through.0,
+                seal_elapsed_ms = seal_started.elapsed().as_millis() as u64, "Regional source cut certified");
+            return Ok(cut);
         }
         Err(unavailable())
     }

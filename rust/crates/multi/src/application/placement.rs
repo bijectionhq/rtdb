@@ -1,4 +1,4 @@
-use std::{num::NonZeroU64, sync::Arc};
+use std::{num::NonZeroU64, sync::Arc, time::Instant};
 
 use rtdb_db::{ActivationScope, MultiDatabase};
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, RegionalPlacement, ReplaceOutcome, StorageNamespaces};
@@ -83,6 +83,7 @@ impl CellApplication {
         if active.is_none() {
             let status = self.authority.status(name).await?;
             if status.binding != order.park.binding { return Err(install_conflict()); }
+            let replay_started = Instant::now();
             let io = IoRegion::new();
             let verified = IoRegion::in_class(IoClass::Replay, async {
                 let mut database = self.open_regional_replay(name, order, cut.stream, status.destination_cell, io.clone()).await?;
@@ -91,7 +92,8 @@ impl CellApplication {
             io.close_and_wait().await;
             let journal_bytes = verified?;
             tracing::info!(database = name, operation = %order.operation_id,
-                through = cut.through.0, ?journal_bytes, "Regional wake replay verified");
+                through = cut.through.0, ?journal_bytes, replay_elapsed_ms = replay_started.elapsed().as_millis() as u64,
+                "Regional wake replay verified");
         }
         self.publish_wake(directory, &request, order, media).await
     }
@@ -117,6 +119,7 @@ impl CellApplication {
 
         let io = IoRegion::new();
         let staged = IoRegion::in_class(IoClass::Replay, async {
+            let stage_started = Instant::now();
             let head = self.journal.head(application.stream).await.map_err(journal_error)?;
             let proof = self.journal.cut(application.stream, head).await.map_err(journal_error)?;
             if proof.end() != head || proof.stream() != application.stream || head < application.minimum_head
@@ -126,11 +129,14 @@ impl CellApplication {
             }
             let mut database = self.open_regional_replay(name, order, application.stream, application.custody_cell, io.clone()).await?;
             let staged_journal_bytes = database.verify_replay_through(head).await?;
+            let stage_elapsed_ms = stage_started.elapsed().as_millis() as u64;
             let cut = self.authority.park_hosted_for_move(name, installation, org, order, &self.journal, media).await?;
             if cut.stream != application.stream || cut.through < head { return Err(placement_unavailable()); }
+            let replay_started = Instant::now();
             let final_journal_bytes = database.verify_replay_through(cut.through).await?;
             tracing::info!(database = name, operation = %order.operation_id, staged_through = head.0,
-                sealed_through = cut.through.0, ?staged_journal_bytes, ?final_journal_bytes, "Regional move replay verified");
+                sealed_through = cut.through.0, ?staged_journal_bytes, ?final_journal_bytes, stage_elapsed_ms,
+                replay_elapsed_ms = replay_started.elapsed().as_millis() as u64, "Regional move replay verified");
             Ok(())
         }).await;
         io.close_and_wait().await;
@@ -156,9 +162,14 @@ impl CellApplication {
         let installation = request.id.parse().map_err(|_| install_conflict())?;
         let org = &request.org;
         let epoch = request.regional_placement.ok_or_else(install_conflict)?.epoch;
+        let publish_started = Instant::now();
         match self.authority.wake_hosted(name, installation, org, order, &self.journal, media).await {
             Ok(published) if published == epoch.get() => {
+                let publish_elapsed_ms = publish_started.elapsed().as_millis() as u64;
+                let open_started = Instant::now();
                 activate(directory, request).await?;
+                tracing::info!(database = name, operation = %order.operation_id, serving_epoch = published,
+                    publish_elapsed_ms, open_elapsed_ms = open_started.elapsed().as_millis() as u64, "Regional destination opened");
                 Ok(published)
             }
             Ok(_) => Err(install_conflict()),

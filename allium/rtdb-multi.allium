@@ -64,6 +64,8 @@ contract HostedMulti {
         -- The parked state carries the certified exact committed cut and has no serving cell.
         -- Wake verifies the cut and uses the same commissioned journal anchor, object namespace and generation vault namespace.
         -- A planned regional move reserves the destination and verifies its replay base while source grants remain open.
+        -- Park operation logs time the verified closing, grant expiry and signed seal.
+        -- Wake operation logs time the staged and final replay, signed publication and destination opening.
         -- Activation records the wake before staging and compares it again at the source fence.
         -- A replacement selected during staging prevents the previous attempt from closing source grants.
         -- Parking for a planned move records the exact selected wake before sealing the source.
