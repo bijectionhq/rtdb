@@ -11,8 +11,8 @@
 
 use std::{collections::BTreeMap, ops::Bound};
 
-use ::store::derive;
-use rtdb_types::{Anomaly, EntityId, Result, TableRef, Value, rtdb_v1::Basis};
+use ::store::{derive, persistence::derive_work};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Result, TableRef, Value, rtdb_v1::Basis};
 
 use super::{BranchCut, BranchEvent, BranchView};
 
@@ -299,18 +299,93 @@ pub fn check_denial_derives(
     Ok(decoded)
 }
 
+/// Definitive refusal when an append's declared or physical ordered derivation
+/// work exhausts its per-append budget.
+pub const STORE_DERIVATION_WORK_BOUND: &str = "rtdb.store/derivation-work-bound";
+/// Default per-append ordered derivation work capacity, shared with Bijection's
+/// reference Store writer.
+pub const MAX_ORDERED_DERIVE_WORK: u64 = derive_work::MAX_ORDERED_DERIVE_WORK;
+
+pub fn derivation_work_bound() -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Busy,
+        STORE_DERIVATION_WORK_BOUND,
+        "The ordered Store derivation work exceeds its budget",
+    )
+    .with_kind(AnomalyKind::ProgramLimitExceeded)
+}
+
+/// One ordered append's single declining derivation work reservation, shared
+/// across declared work, primary derivation, claim judgement, and denial
+/// derivation.
+pub struct DeriveWorkBudget {
+    inner: derive_work::OrderedDeriveWork,
+}
+
+impl DeriveWorkBudget {
+    /// Admit the declared derivation work of an append (primary and any denial
+    /// derives) against the default per-append capacity.
+    pub fn admit<'a>(derives: impl IntoIterator<Item = &'a derive::Derive>) -> Result<Self> {
+        Self::admit_with_capacity(derives, MAX_ORDERED_DERIVE_WORK)
+    }
+
+    /// Admit the declared derivation work of an append against an explicit
+    /// capacity.
+    pub fn admit_with_capacity<'a>(
+        derives: impl IntoIterator<Item = &'a derive::Derive>,
+        capacity: u64,
+    ) -> Result<Self> {
+        let inner = derive_work::OrderedDeriveWork::admit_derives(derives, capacity)
+            .map_err(|_| derivation_work_bound())?;
+        Ok(Self { inner })
+    }
+
+    /// Charge a visited physical entry (live or tombstone), overlay entry, or
+    /// emitted write before retaining or emitting it.
+    pub fn record_entry(&mut self, key: &[u8], value_bytes: usize) -> Result<()> {
+        self.inner.record_entry(key, value_bytes).map_err(|_| derivation_work_bound())
+    }
+
+    pub fn remaining(&self) -> u64 {
+        self.inner.remaining()
+    }
+}
+
+fn retain_emitted(
+    out: &mut Vec<(Vec<u8>, Option<Vec<u8>>)>,
+    overlay: Option<&mut BTreeMap<Vec<u8>, usize>>,
+    emitted: Vec<derive::EmittedWrite>,
+    work: &mut DeriveWorkBudget,
+) -> Result<()> {
+    let mut overlay = overlay;
+    for write in emitted {
+        work.record_entry(&write.key, write.value.as_ref().map_or(0, Vec::len))?;
+        let index = out.len();
+        if let Some(overlay) = overlay.as_deref_mut() {
+            overlay.insert(write.key.clone(), index);
+        }
+        out.push((write.key, write.value));
+    }
+    Ok(())
+}
+
 /// Resolve every derived write against `view` at `stamp`, returning the
 /// concrete `(key, value)` mutations to apply before plain writes (T3).
 pub fn resolve_derives(
     view: &BranchView<'_>,
     derives: &[derive::Derive],
     stamp: StoreStamp,
+    work: &mut DeriveWorkBudget,
 ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
     if derives.is_empty() {
         return Ok(Vec::new());
     }
     let stamp_bytes = stamp.encode();
     let mut out: Vec<(Vec<u8>, Option<Vec<u8>>)> = Vec::new();
+    let has_removal = derives
+        .iter()
+        .any(|derive| matches!(derive.mode, derive::DeriveMode::Purge { .. } | derive::DeriveMode::Close { .. }));
+    let mut overlay = has_removal.then(BTreeMap::<Vec<u8>, usize>::new);
     let mut ordinal = derive::DERIVE_ORDINAL_BASE;
     let mut pending_manifests: BTreeMap<Vec<u8>, Vec<(Vec<u8>, derive::Manifest)>> = BTreeMap::new();
     let mut purged_prefixes = std::collections::BTreeSet::<Vec<u8>>::new();
@@ -322,8 +397,9 @@ pub fn resolve_derives(
                 for level in &derive.levels {
                     if level.through.is_none() {
                         if let Some(list) = pending_manifests.get(&level.prefix)
-                            && let Some((_, last)) = list.last()
+                            && let Some((key, last)) = list.last()
                         {
+                            work.record_entry(key, last.encoded_len())?;
                             previous = last.clone();
                             break;
                         }
@@ -338,16 +414,8 @@ pub fn resolve_derives(
                             end: Some([level.prefix.as_slice(), through.as_slice(), &[0xff; 8], &[0x00]].concat()),
                         },
                     };
-                    let page = view.store_page(&StoreRead {
-                        range,
-                        after: None,
-                        limit: 1,
-                        projection: Projection::Values,
-                        filter: None,
-                        reverse: true,
-                    })?;
-                    if let Some(raw) = page.entries.into_iter().next().and_then(|entry| entry.value) {
-                        previous = derive::Manifest::decode(&raw)
+                    if let Some(raw) = latest_in_range(view, &range, work)? {
+                        previous = derive::Manifest::decode(raw)
                             .map_err(|error| Anomaly::fault("rtdb.store/corrupt-derive-manifest", error.message))?;
                         break;
                     }
@@ -369,11 +437,13 @@ pub fn resolve_derives(
                     derive::DeriveMode::Purge { .. } | derive::DeriveMode::Close { .. } => unreachable!("matched above"),
                 };
                 ordinal = applied.next_ordinal;
-                for write in applied.writes {
-                    out.push((write.key, write.value));
-                }
+                retain_emitted(&mut out, overlay.as_mut(), applied.writes, work)?;
                 let manifest_key = derive::stamped_key(&derive.manifest_prefix, &stamp_bytes, ordinal);
                 ordinal = ordinal.wrapping_add(1);
+                work.record_entry(&manifest_key, applied.manifest.encoded_len())?;
+                if let Some(overlay) = overlay.as_mut() {
+                    overlay.insert(manifest_key.clone(), out.len());
+                }
                 out.push((manifest_key.clone(), Some(applied.manifest.encode())));
                 pending_manifests.entry(derive.manifest_prefix.clone()).or_default().push((manifest_key, applied.manifest));
             },
@@ -385,24 +455,37 @@ pub fn resolve_derives(
                 let mut stored = Vec::new();
                 if !purged_prefixes.contains(&derive.manifest_prefix) {
                     let range = KeyRange { start: derive.manifest_prefix.clone(), end: prefix_successor(&derive.manifest_prefix) };
-                    for (key, raw) in store_entries(view, range)? {
-                        let manifest = derive::Manifest::decode(&raw)
+                    visit_store_entries(view, &range, work, |key, raw| {
+                        let manifest = derive::Manifest::decode(raw)
                             .map_err(|error| Anomaly::fault("rtdb.store/corrupt-derive-manifest", error.message))?;
+                        stored.push((key.to_vec(), manifest));
+                        Ok(())
+                    })?;
+                }
+                if let Some(in_append) = pending_manifests.remove(&derive.manifest_prefix) {
+                    for (key, manifest) in in_append {
+                        work.record_entry(&key, manifest.encoded_len())?;
                         stored.push((key, manifest));
                     }
                 }
-                if let Some(in_append) = pending_manifests.remove(&derive.manifest_prefix) {
-                    stored.extend(in_append);
-                }
                 purged_prefixes.insert(derive.manifest_prefix.clone());
+                let overlay_ref = overlay.as_ref().expect("removal derives build an overlay index");
                 let mut lookup = |start: &[u8], end: &[u8]| -> std::result::Result<Vec<(Vec<u8>, Vec<u8>)>, Removal> {
                     if start >= end {
                         return Ok(Vec::new());
                     }
                     let range = KeyRange { start: start.to_vec(), end: Some(end.to_vec()) };
-                    let mut held: BTreeMap<Vec<u8>, Vec<u8>> = store_entries(view, range.clone()).map_err(Removal::Store)?.into_iter().collect();
+                    let mut held: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
+                    visit_store_entries(view, &range, work, |key, value| {
+                        held.insert(key.to_vec(), value.to_vec());
+                        Ok(())
+                    })
+                    .map_err(Removal::Store)?;
                     // This append's earlier derived writes, in order.
-                    for (key, value) in out.iter().filter(|(key, _)| range.contains(key)) {
+                    for (key, &index) in overlay_ref.range::<[u8], _>((Bound::Included(start), Bound::Excluded(end))) {
+                        let value = &out[index].1;
+                        work.record_entry(key, value.as_ref().map_or(0, Vec::len))
+                            .map_err(Removal::Store)?;
                         match value {
                             Some(value) => held.insert(key.clone(), value.clone()),
                             None => held.remove(key),
@@ -412,7 +495,7 @@ pub fn resolve_derives(
                 };
                 if matches!(derive.mode, derive::DeriveMode::Purge { .. }) {
                     let emitted = derive::purge::<Removal>(&derive.manifest_prefix, &stored, bases, &mut lookup).map_err(Removal::anomaly)?;
-                    out.extend(emitted.into_iter().map(|write| (write.key, write.value)));
+                    retain_emitted(&mut out, overlay.as_mut(), emitted, work)?;
                     continue;
                 }
                 // A successful close replaces the old manifests with
@@ -423,9 +506,13 @@ pub fn resolve_derives(
                     }
                     continue;
                 };
-                out.extend(emitted.into_iter().map(|write| (write.key, write.value)));
+                retain_emitted(&mut out, overlay.as_mut(), emitted, work)?;
                 let manifest_key = derive::stamped_key(&derive.manifest_prefix, &stamp_bytes, ordinal);
                 ordinal = ordinal.wrapping_add(1);
+                work.record_entry(&manifest_key, closed.encoded_len())?;
+                if let Some(overlay) = overlay.as_mut() {
+                    overlay.insert(manifest_key.clone(), out.len());
+                }
                 out.push((manifest_key.clone(), Some(closed.encode())));
                 pending_manifests.insert(derive.manifest_prefix.clone(), vec![(manifest_key, closed)]);
             },
@@ -457,26 +544,63 @@ impl Removal {
     }
 }
 
-/// Every live entry of `range` in `view`, ascending, across pages.
-fn store_entries(view: &BranchView<'_>, range: KeyRange) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
-    let mut entries = Vec::new();
-    let mut after = None;
-    loop {
-        let page = view.store_page(&StoreRead {
-            range: range.clone(),
-            after: after.take(),
-            limit: MAX_PAGE_ENTRIES,
-            projection: Projection::Values,
-            filter: None,
-            reverse: false,
-        })?;
-        entries.extend(page.entries.into_iter().filter_map(|entry| Some((entry.key, entry.value?))));
-        match page.resume {
-            Some(resume) => after = Some(resume),
-            None => break,
+/// Find the newest live entry in `range` descending, charging every visited
+/// tombstone and the matching live entry without page buffering or lookahead.
+fn latest_in_range<'a>(
+    view: &BranchView<'a>,
+    range: &KeyRange,
+    work: &mut DeriveWorkBudget,
+) -> Result<Option<&'a [u8]>> {
+    range.check()?;
+    let table = store_table();
+    let Some(rows) = view.data.tables.get(&table) else {
+        return Ok(None);
+    };
+    let at = view.cut.system_time;
+    for (id, _) in rows.events.range(range.ids(None, true)).rev() {
+        let EntityId::Binary(key) = id else { return Err(invalid_store_value()); };
+        match view.row(&table, id, at) {
+            Some(event) => {
+                let value = value_of(event)?;
+                work.record_entry(key, value.len())?;
+                return Ok(Some(value));
+            },
+            None => {
+                work.record_entry(key, 0)?;
+            },
         }
     }
-    Ok(entries)
+    Ok(None)
+}
+
+/// Visit every key in `range` ascending, charging tombstones and live entries
+/// before the caller decodes or retains any live entry.
+fn visit_store_entries<'a>(
+    view: &BranchView<'a>,
+    range: &KeyRange,
+    work: &mut DeriveWorkBudget,
+    mut on_live: impl FnMut(&'a [u8], &'a [u8]) -> Result<()>,
+) -> Result<()> {
+    range.check()?;
+    let table = store_table();
+    let Some(rows) = view.data.tables.get(&table) else {
+        return Ok(());
+    };
+    let at = view.cut.system_time;
+    for (id, _) in rows.events.range(range.ids(None, false)) {
+        let EntityId::Binary(key) = id else { return Err(invalid_store_value()); };
+        match view.row(&table, id, at) {
+            Some(event) => {
+                let value = value_of(event)?;
+                work.record_entry(key, value.len())?;
+                on_live(key, value)?;
+            },
+            None => {
+                work.record_entry(key, 0)?;
+            },
+        }
+    }
+    Ok(())
 }
 
 /// The first derive whose unique claim (`EntryKind::Claim`, Bijection T7-4)
@@ -491,44 +615,33 @@ pub fn claim_refused(
     derived: &[(Vec<u8>, Option<Vec<u8>>)],
     stamp: StoreStamp,
     selects: impl Fn(&[u8]) -> bool,
+    work: &mut DeriveWorkBudget,
 ) -> Result<Option<usize>> {
     let stamp_bytes = stamp.encode();
-    let overlay: BTreeMap<&[u8], Option<&[u8]>> = derived.iter().map(|(key, value)| (key.as_slice(), value.as_deref())).collect();
+    let mut overlay: Option<BTreeMap<&[u8], Option<&[u8]>>> = None;
     for (index, derive) in derives.iter().enumerate() {
         for (identity, coverage) in derive::claims(derive, &stamp_bytes) {
             if !selects(&identity) {
                 continue;
             }
+            let overlay = overlay.get_or_insert_with(|| {
+                derived.iter().map(|(key, value)| (key.as_slice(), value.as_deref())).collect()
+            });
             let mut records = Vec::new();
             for (level, through) in derive::claim_levels(derive, &identity) {
                 let range = KeyRange { start: level.clone(), end: prefix_successor(&level) };
                 let mut held: BTreeMap<Vec<u8>, Vec<u8>> = BTreeMap::new();
-                let mut after = None;
-                loop {
-                    let page = view.store_page(&StoreRead {
-                        range: range.clone(),
-                        after: after.take(),
-                        limit: MAX_PAGE_ENTRIES,
-                        projection: Projection::Values,
-                        filter: None,
-                        reverse: false,
-                    })?;
-                    for entry in page.entries {
-                        if let Some(value) = entry.value {
-                            held.insert(entry.key, value);
-                        }
-                    }
-                    match page.resume {
-                        Some(resume) => after = Some(resume),
-                        None => break,
-                    }
-                }
+                visit_store_entries(view, &range, work, |key, value| {
+                    held.insert(key.to_vec(), value.to_vec());
+                    Ok(())
+                })?;
                 // This append's own records lie at the target's place only (P10).
                 if through.is_none() {
                     for (key, value) in overlay.range::<[u8], _>((Bound::Included(level.as_slice()), Bound::Unbounded)) {
                         if !key.starts_with(&level) {
                             break;
                         }
+                        work.record_entry(key, value.map_or(0, <[u8]>::len))?;
                         match value {
                             Some(value) => held.insert(key.to_vec(), value.to_vec()),
                             None => held.remove(*key),
@@ -812,5 +925,208 @@ mod tests {
         assert!(!range.contains(b"c"));
         assert!(KeyRange { start: b"c".to_vec(), end: Some(b"c".to_vec()) }.check().is_err());
         assert!(KeyRange { start: b"c".to_vec(), end: None }.contains(b"\xff\xff"));
+    }
+
+    fn delete(index: &mut BranchIndex, at: BranchCut, key: &[u8]) -> Result<()> {
+        index.apply(BranchEffect::Write {
+            branch: MAIN_BRANCH.into(),
+            table: store_table(),
+            event: BranchEvent {
+                id: EntityId::Binary(key.to_vec()),
+                valid: Interval::new(at.system_time, Timestamp::MAX)?,
+                cut: at,
+                written: WrittenVersion::Branch,
+                image: None,
+            },
+        })
+    }
+
+    fn place_key(family: u8, inner: &[u8]) -> Vec<u8> {
+        let world: Vec<u8> = [0u8; 16].iter().flat_map(|_| [0u8, 0xff]).chain([0u8, 1]).collect();
+        [vec![0u8, 1, b'p', family], world, inner.to_vec()].concat()
+    }
+
+    #[test]
+    fn resolve_derives_charges_manifest_tombstones_emitted_writes_and_skips_lookahead() -> Result<()> {
+        use ::store::derive::{Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind, Manifest};
+        use ::store::persistence::derive_work::{declared_derives, entry_work};
+
+        let mut index = BranchIndex::new(INCARNATION);
+        let manifest_prefix = place_key(16, b"row1\x04");
+        let idx_a = place_key(17, b"idx/a");
+        let older_key = derive::stamped_key(&manifest_prefix, &StoreStamp { micros: 10, version: 1 }.encode(), 0);
+        let latest_key = derive::stamped_key(&manifest_prefix, &StoreStamp { micros: 20, version: 2 }.encode(), 0);
+        let tomb_key = derive::stamped_key(&manifest_prefix, &StoreStamp { micros: 30, version: 3 }.encode(), 0);
+        let empty_manifest = Manifest::empty().encode();
+
+        index.advance(cut(1))?;
+        put(&mut index, cut(1), &older_key, &empty_manifest)?;
+        index.advance(cut(2))?;
+        put(&mut index, cut(2), &latest_key, &empty_manifest)?;
+        index.advance(cut(3))?;
+        put(&mut index, cut(3), &tomb_key, &empty_manifest)?;
+        index.advance(cut(4))?;
+        delete(&mut index, cut(4), &tomb_key)?;
+
+        let derive_op = Derive {
+            manifest_prefix: manifest_prefix.clone(),
+            levels: vec![DeriveLevel { prefix: manifest_prefix.clone(), through: None }],
+            mode: DeriveMode::Replace {
+                interval: DeriveInterval::fixed(0, 100),
+                entries: vec![DeriveEntry {
+                    kind: EntryKind::Marker,
+                    identity: idx_a,
+                    key_stamp: None,
+                    key_instants: Vec::new(),
+                    value_instants: Vec::new(),
+                    enter_value: vec![1, 2, 3],
+                    leave_value: Vec::new(),
+                }],
+            },
+        };
+        let view = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, cut(4).system_time)?;
+        let stamp = StoreStamp { micros: 50, version: 5 };
+
+        let mut probe = DeriveWorkBudget::admit([&derive_op])?;
+        let before = probe.remaining();
+        let emitted = resolve_derives(&view, std::slice::from_ref(&derive_op), stamp, &mut probe)?;
+        let physical_spent = before - probe.remaining();
+        let emitted_cost: u64 = emitted
+            .iter()
+            .map(|(k, v)| entry_work(k.len(), v.as_ref().map_or(0, Vec::len)))
+            .sum();
+        // Exact charge: 1 tombstone visited + 1 live manifest read (no lookahead to older_key) + emitted writes.
+        let expected_physical = entry_work(tomb_key.len(), 0)
+            + entry_work(latest_key.len(), empty_manifest.len())
+            + emitted_cost;
+        assert_eq!(physical_spent, expected_physical);
+
+        let exact = declared_derives([&derive_op]) + expected_physical;
+        let mut exact_work = DeriveWorkBudget::admit_with_capacity([&derive_op], exact)?;
+        assert_eq!(resolve_derives(&view, std::slice::from_ref(&derive_op), stamp, &mut exact_work)?.len(), emitted.len());
+        assert_eq!(exact_work.remaining(), 0);
+
+        let mut short_work = DeriveWorkBudget::admit_with_capacity([&derive_op], exact - 1)?;
+        let err = resolve_derives(&view, &[derive_op], stamp, &mut short_work).unwrap_err();
+        assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
+        Ok(())
+    }
+
+    #[test]
+    fn purge_charges_stored_manifests_tombstones_and_overlay_before_retaining() -> Result<()> {
+        use ::store::derive::{Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
+        use ::store::persistence::derive_work::{declared_derives, entry_work};
+
+        let mut index = BranchIndex::new(INCARNATION);
+        let manifest_prefix = place_key(16, b"row2\x04");
+        let idx_a = place_key(17, b"idx/a");
+        let stamp1 = StoreStamp { micros: 10, version: 1 };
+        let replace = Derive {
+            manifest_prefix: manifest_prefix.clone(),
+            levels: vec![DeriveLevel { prefix: manifest_prefix.clone(), through: None }],
+            mode: DeriveMode::Replace {
+                interval: DeriveInterval::fixed(0, 100),
+                entries: vec![DeriveEntry {
+                    kind: EntryKind::Marker,
+                    identity: idx_a,
+                    key_stamp: None,
+                    key_instants: Vec::new(),
+                    value_instants: Vec::new(),
+                    enter_value: vec![9; 16],
+                    leave_value: Vec::new(),
+                }],
+            },
+        };
+        index.advance(cut(1))?;
+        let view1 = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, cut(1).system_time)?;
+        let mut budget = DeriveWorkBudget::admit([&replace])?;
+        let first_writes = resolve_derives(&view1, std::slice::from_ref(&replace), stamp1, &mut budget)?;
+        for (k, v) in first_writes {
+            if let Some(v) = v {
+                put(&mut index, cut(1), &k, &v)?;
+            }
+        }
+        // Add a tombstone under manifest_prefix that Purge must visit and charge.
+        let tomb = derive::stamped_key(&manifest_prefix, &StoreStamp { micros: 5, version: 0 }.encode(), 0);
+        index.advance(cut(2))?;
+        put(&mut index, cut(2), &tomb, b"old")?;
+        index.advance(cut(3))?;
+        delete(&mut index, cut(3), &tomb)?;
+
+        let purge = Derive {
+            manifest_prefix,
+            levels: Vec::new(),
+            mode: DeriveMode::Purge { bases: Vec::new() },
+        };
+        let view3 = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, cut(3).system_time)?;
+        let stamp4 = StoreStamp { micros: 40, version: 4 };
+        let mut probe = DeriveWorkBudget::admit([&purge])?;
+        let before = probe.remaining();
+        let emitted = resolve_derives(&view3, std::slice::from_ref(&purge), stamp4, &mut probe)?;
+        let spent = before - probe.remaining();
+        assert!(spent > entry_work(tomb.len(), 0));
+        assert!(!emitted.is_empty());
+
+        let exact = declared_derives([&purge]) + spent;
+        let mut exact_work = DeriveWorkBudget::admit_with_capacity([&purge], exact)?;
+        assert_eq!(resolve_derives(&view3, std::slice::from_ref(&purge), stamp4, &mut exact_work)?.len(), emitted.len());
+        assert_eq!(exact_work.remaining(), 0);
+
+        let mut short_work = DeriveWorkBudget::admit_with_capacity([&purge], exact - 1)?;
+        let err = resolve_derives(&view3, &[purge], stamp4, &mut short_work).unwrap_err();
+        assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
+        Ok(())
+    }
+
+    #[test]
+    fn claim_refused_charges_held_entries_tombstones_and_overlay() -> Result<()> {
+        use ::store::derive::{Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
+        use ::store::persistence::derive_work::{declared_derives, entry_work};
+
+        let mut index = BranchIndex::new(INCARNATION);
+        let manifest_prefix = place_key(16, b"row3\x04");
+        let claim_identity = place_key(32, b"claim/k/");
+        let live_key = [claim_identity.as_slice(), b"live"].concat();
+        let tomb_key = [claim_identity.as_slice(), b"tomb"].concat();
+        let overlay_key = [claim_identity.as_slice(), b"ov"].concat();
+
+        index.advance(cut(1))?;
+        put(&mut index, cut(1), &live_key, &[0; 16])?;
+        put(&mut index, cut(1), &tomb_key, &[0; 8])?;
+        index.advance(cut(2))?;
+        delete(&mut index, cut(2), &tomb_key)?;
+
+        let derive_op = Derive {
+            manifest_prefix: manifest_prefix.clone(),
+            levels: vec![DeriveLevel { prefix: manifest_prefix, through: None }],
+            mode: DeriveMode::Replace {
+                interval: DeriveInterval::fixed(0, 100),
+                entries: vec![DeriveEntry {
+                    kind: EntryKind::Claim,
+                    identity: claim_identity,
+                    key_stamp: None,
+                    key_instants: Vec::new(),
+                    value_instants: Vec::new(),
+                    enter_value: 1i64.to_be_bytes().to_vec(),
+                    leave_value: (-1i64).to_be_bytes().to_vec(),
+                }],
+            },
+        };
+        let derived = vec![(overlay_key.clone(), Some(vec![0; 8]))];
+        let view = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, cut(2).system_time)?;
+        let stamp = StoreStamp { micros: 30, version: 3 };
+
+        let exact = declared_derives([&derive_op])
+            + entry_work(live_key.len(), 16)
+            + entry_work(tomb_key.len(), 0)
+            + entry_work(overlay_key.len(), 8);
+        let mut exact_work = DeriveWorkBudget::admit_with_capacity([&derive_op], exact)?;
+        assert_eq!(claim_refused(&view, std::slice::from_ref(&derive_op), &derived, stamp, |_| true, &mut exact_work)?, None);
+        assert_eq!(exact_work.remaining(), 0);
+
+        let mut short_work = DeriveWorkBudget::admit_with_capacity([&derive_op], exact - 1)?;
+        let err = claim_refused(&view, &[derive_op], &derived, stamp, |_| true, &mut short_work).unwrap_err();
+        assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
+        Ok(())
     }
 }

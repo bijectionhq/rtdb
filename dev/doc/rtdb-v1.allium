@@ -248,6 +248,12 @@ surface StatelessDatabase {
         -- A removed or unknown Basis refuses the append before it publishes any effects.
         -- The Basis is part of the request's idempotency identity.
 
+    @guarantee StoreOrderedDerivationWork
+        -- Each ordered Store append shares one declining derivation work reservation across declared primary and denial derives, primary resolution, claim judgement and denial resolution.
+        -- The resolver charges held manifest and claim reads, visited tombstones, overlay visits and emitted writes and manifests before retaining pages or emitting output.
+        -- Timed Store preview and commit stages enforce the same per-append derivation work reservation.
+        -- Exhaustion refuses with rtdb.store/derivation-work-bound over ordinary and timed Store Flight routes and publishes no writes, receipt or partial claim.
+
     @guarantee StoreWriterFence
         -- A verified installation-wide writer or exact managed placement grant orders the authorized fence action at the same point as Store Append.
         -- Each change names the current physical incarnation and a positive epoch.

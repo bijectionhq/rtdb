@@ -118,6 +118,8 @@ A closed line takes no further write, and a `Close` of a closed line or of a row
 A `Purge` does the same on an open line and deletes every manifest version; on a closed line it deletes only the versions, so a destruction changes no derived read. Retained edged records are never inventoried and survive both.
 These are the store's only reads at ordering besides the manifests and the claims, each answered under the append's earlier derived writes; a stored record that does not match its path's lanes is a store fault (`rtdb.store/corrupt-derived-record`).
 Derives apply in write order, before plain writes, and each sees the manifest left by earlier derives of the same row in the same append.
+One declining ordered derivation work reservation (`store::persistence::derive_work::OrderedDeriveWork`, default 128 MiB per append) meters declared primary and denial derives, held manifest and claim reads, visited tombstones, overlay entries and emitted writes and manifests across primary resolution, claim judgement and denial resolution before retaining pages or publishing writes.
+Exhaustion refuses the append definitively with `rtdb.store/derivation-work-bound` (`RESOURCE_EXHAUSTED` with `rtdb-error-bin` over ordinary and timed Store Flight routes) and publishes no writes, receipt or partial claim.
 Emitted writes count toward no request size limit and are recorded in the transaction's effects.
 Recovery replays those recorded effects.
 A derive's entries and lookup levels share its manifest's partition prefix (entries also its world), no plain write may overlap a derive's manifest prefix, and nothing derived is returned.

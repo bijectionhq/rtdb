@@ -177,6 +177,16 @@ impl TransactPipeline {
         &self, companion: &Transact, effect: &Transact, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, cutoff: TimedJournalCutoff,
     ) -> Result<(Decision, Decision)> {
+        self.preview_timed_store_pair_with_derive_capacity(
+            companion, effect, now, features, claims, cutoff, MAX_ORDERED_DERIVE_WORK,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn preview_timed_store_pair_with_derive_capacity(
+        &self, companion: &Transact, effect: &Transact, now: Timestamp, features: &[&str],
+        claims: &dyn ClaimVerifier, cutoff: TimedJournalCutoff, derive_work_capacity: u64,
+    ) -> Result<(Decision, Decision)> {
         self.require_store_pair_prefix()?;
         if companion.key == effect.key || companion.store_append().is_none_or(|append| append.writes.is_empty()) {
             return Err(timed_store_shape());
@@ -195,8 +205,8 @@ impl TransactPipeline {
                 appointment_addresses: &self.durable.appointment_addresses,
                 pending: false,
             };
-            let (resolution, after) = TransactState::resolve_in(
-                view, request, position, now, features, claims, None, None, None, timing,
+            let (resolution, after) = TransactState::resolve_in_with_derive_capacity(
+                view, request, position, now, features, claims, None, None, None, timing, derive_work_capacity,
             )?;
             let (Resolution::Append(prepared), Some(after)) = (resolution, after) else {
                 return Err(timed_store_refused());
@@ -221,9 +231,18 @@ impl TransactPipeline {
         &mut self, request: &Transact, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
         cutoff: TimedJournalCutoff,
     ) -> Result<Decision> {
+        self.decide_timed_store_with_derive_capacity(
+            request, now, features, claims, cutoff, MAX_ORDERED_DERIVE_WORK,
+        )
+    }
+
+    fn decide_timed_store_with_derive_capacity(
+        &mut self, request: &Transact, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
+        cutoff: TimedJournalCutoff, derive_work_capacity: u64,
+    ) -> Result<Decision> {
         self.require_store_pair_prefix()?;
-        let decision = self.decide_with_admission(
-            request, now, features, claims, None, None, None, Some(cutoff.into()),
+        let decision = self.decide_with_admission_and_derive_capacity(
+            request, now, features, claims, None, None, None, Some(cutoff.into()), derive_work_capacity,
         )?;
         match decision {
             Decision::Answer(_) => Err(timed_store_refused()),
@@ -238,11 +257,25 @@ impl TransactPipeline {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn decide_with_admission(
         &mut self, request: &Transact, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
         authority: Option<ScopedTransact<'_>>, workload: Option<&workload::Admission>,
         funding: Option<(FundingInput, usize)>,
         timed_store: Option<TimedStoreEvidence>,
+    ) -> Result<Decision> {
+        self.decide_with_admission_and_derive_capacity(
+            request, now, features, claims, authority, workload, funding, timed_store, MAX_ORDERED_DERIVE_WORK,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn decide_with_admission_and_derive_capacity(
+        &mut self, request: &Transact, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
+        authority: Option<ScopedTransact<'_>>, workload: Option<&workload::Admission>,
+        funding: Option<(FundingInput, usize)>,
+        timed_store: Option<TimedStoreEvidence>,
+        derive_work_capacity: u64,
     ) -> Result<Decision> {
         let namespace = workload.map(|admission| admission.namespace).or(authority.map(|authority| authority.receipt_namespace))
             .or(funding.and_then(|(input, _)| input.managed_appointment_namespace()));
@@ -278,8 +311,10 @@ impl TransactPipeline {
             appointment_addresses: &self.durable.appointment_addresses,
             pending: false,
         };
-        let (resolution, after) = TransactState::resolve_in(view, request, position, now, features, claims, authority, workload,
-            funding.map(|(input, _)| input), timed_store)?;
+        let (resolution, after) = TransactState::resolve_in_with_derive_capacity(
+            view, request, position, now, features, claims, authority, workload,
+            funding.map(|(input, _)| input), timed_store, derive_work_capacity,
+        )?;
         let prepared = match resolution {
             Resolution::Answer(receipt) => return Ok(Decision::Answer(receipt)),
             Resolution::Append(prepared) => prepared,
@@ -986,5 +1021,85 @@ mod tests {
         follower.apply(1, record).unwrap();
         assert!(matches!(follower.resolve(&request, 2, Timestamp(99), FEATURES, &claims()).unwrap(),
             Resolution::Answer(receipt) if receipt.replayed));
+    }
+
+    #[test]
+    fn timed_store_stages_enforce_ordered_derivation_work_bound() {
+        use ::store::derive::{Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
+        use ::store::persistence::derive_work::declared_derives;
+        use rtdb_index::branches::store::StoreWrite;
+
+        let place = |family: u8, inner: &[u8]| {
+            let world: Vec<u8> = [0u8; 16].iter().flat_map(|_| [0u8, 0xff]).chain([0u8, 1]).collect();
+            [vec![0u8, 1, b'p', family], world, inner.to_vec()].concat()
+        };
+        let make_derive = |row: &[u8], idx: &[u8]| {
+            let manifest_prefix = place(16, row);
+            Derive {
+                levels: vec![DeriveLevel { prefix: manifest_prefix.clone(), through: None }],
+                manifest_prefix,
+                mode: DeriveMode::Replace {
+                    interval: DeriveInterval::from_stamp(i64::MAX),
+                    entries: vec![DeriveEntry {
+                        kind: EntryKind::Marker,
+                        identity: place(17, idx),
+                        key_stamp: None,
+                        key_instants: Vec::new(),
+                        value_instants: Vec::new(),
+                        enter_value: vec![1; 32],
+                        leave_value: Vec::new(),
+                    }],
+                },
+            }
+        };
+        let timed_req = |k: u8, write_suffix: &[u8], derive: Option<Derive>| Transact {
+            key: key(k),
+            require: Vec::new(),
+            window: Window::default(),
+            guards: Vec::new(),
+            ops: vec![Op::Store(StoreAppend {
+                writes: vec![StoreWrite { key: place(16, write_suffix), value: Some(vec![k]), key_stamp: None, value_stamp: None }],
+                bounds: Vec::new(),
+                derives: derive.into_iter().map(|d| d.encode()).collect(),
+                window: Window { not_before: Some(Timestamp(90)), before: Some(Timestamp(120)) },
+                alternative: None,
+            })],
+            otherwise: Vec::new(),
+            requires: Vec::new(),
+            custody_request_digest: None,
+            request_memory: None,
+        };
+        let cutoff = TimedJournalCutoff::new(Timestamp(115), [7; 32]).unwrap();
+        let d_comp = make_derive(b"comp\x04", b"idx/comp");
+        let d_eff = make_derive(b"eff\x04", b"idx/eff");
+        let companion = timed_req(1, b"w/comp", Some(d_comp.clone()));
+        let plain_companion = timed_req(2, b"w/comp2", None);
+        let effect = timed_req(3, b"w/eff", Some(d_eff.clone()));
+
+        let mut pipeline = pipeline();
+        // Exhausting on companion in preview_timed_store_pair returns definitive bound error.
+        let err = pipeline.preview_timed_store_pair_with_derive_capacity(
+            &companion, &effect, Timestamp(100), FEATURES, &claims(), cutoff, declared_derives([&d_comp]) - 1,
+        ).err().expect("companion over budget");
+        assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
+        assert_eq!(pipeline.next_position(), 1);
+        assert_eq!(pipeline.in_flight(), 0);
+
+        // Exhausting on effect in preview_timed_store_pair returns definitive bound error.
+        let err = pipeline.preview_timed_store_pair_with_derive_capacity(
+            &plain_companion, &effect, Timestamp(100), FEATURES, &claims(), cutoff, declared_derives([&d_eff]) - 1,
+        ).err().expect("effect over budget");
+        assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
+        assert_eq!(pipeline.next_position(), 1);
+        assert_eq!(pipeline.in_flight(), 0);
+
+        // Exhausting on decide_timed_store returns definitive bound error and leaves pipeline clean.
+        let err = pipeline.decide_timed_store_with_derive_capacity(
+            &effect, Timestamp(100), FEATURES, &claims(), cutoff, declared_derives([&d_eff]) - 1,
+        ).err().expect("decide_timed_store over budget");
+        assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
+        assert_eq!(pipeline.next_position(), 1);
+        assert_eq!(pipeline.in_flight(), 0);
+        assert!(pipeline.tx_status(&effect.key).is_err());
     }
 }

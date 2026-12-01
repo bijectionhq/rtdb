@@ -1208,7 +1208,7 @@ dependencies = [
 [[package]]
 name = "bijection-geo"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/bijection?rev=569c31227d169712840e9f80e7778777cb776e0d#569c31227d169712840e9f80e7778777cb776e0d"
+source = "git+https://github.com/bijectionhq/bijection?rev=bafb2eff67c05d3c6af455d36b41c97bc487821c#bafb2eff67c05d3c6af455d36b41c97bc487821c"
 dependencies = [
  "anyhow",
  "libm",
@@ -1232,15 +1232,17 @@ dependencies = [
 [[package]]
 name = "bijection-store"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/bijection?rev=569c31227d169712840e9f80e7778777cb776e0d#569c31227d169712840e9f80e7778777cb776e0d"
+source = "git+https://github.com/bijectionhq/bijection?rev=bafb2eff67c05d3c6af455d36b41c97bc487821c#bafb2eff67c05d3c6af455d36b41c97bc487821c"
 dependencies = [
  "anyhow",
  "async-trait",
  "bijection-geo",
  "bijection-text",
+ "bytes",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "uuid",
 ]
 
 [[package]]
@@ -1261,7 +1263,7 @@ version = "0.1.0"
 [[package]]
 name = "bijection-text"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/bijection?rev=569c31227d169712840e9f80e7778777cb776e0d#569c31227d169712840e9f80e7778777cb776e0d"
+source = "git+https://github.com/bijectionhq/bijection?rev=bafb2eff67c05d3c6af455d36b41c97bc487821c#bafb2eff67c05d3c6af455d36b41c97bc487821c"
 dependencies = [
  "anyhow",
  "icu_casemap",
@@ -7206,6 +7208,7 @@ checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
  "getrandom 0.4.3",
  "js-sys",
+ "rand 0.10.4",
  "serde_core",
  "wasm-bindgen",
 ]

@@ -149,6 +149,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         "rtdb/erased-under-view" | "rtdb/cursor-expired" | "rtdb/unknown-branch"
         | "rtdb.store/hold-deadline" | "rtdb.store/hold-quota" | "rtdb.store/hold-unavailable"
         | "rtdb.store/hold-unsupported"
+        | "rtdb.store/derivation-work-bound"
         | "rtdb.store/stale-writer"
         | "rtdb/no-writer" | "rtdb.store/writer-prefix-unsettled" | "rtdb/erasure-pending" | "rtdb/transaction-pending"
         | "rtdb.store/timed-append-ordered" | "rtdb.store/timed-append-protocol" | "rtdb.store/timed-append-disconnected"
@@ -258,6 +259,7 @@ mod tests {
         for (native, code, grpc) in [
             (Native::Unavailable, "rtdb/no-writer", Code::Unavailable),
             (Native::Busy, "rtdb.store/writer-prefix-unsettled", Code::ResourceExhausted),
+            (Native::Busy, "rtdb.store/derivation-work-bound", Code::ResourceExhausted),
             (Native::Busy, "rtdb/erasure-pending", Code::ResourceExhausted),
             (Native::Busy, "rtdb/transaction-pending", Code::ResourceExhausted),
         ] {
@@ -266,5 +268,14 @@ mod tests {
             assert_eq!(status.code(), grpc);
             assert_eq!(Error::decode(bytes).unwrap().code, code);
         }
+    }
+
+    #[cfg(feature = "multi")]
+    #[test]
+    fn timed_append_preserves_derivation_work_bound_code() {
+        let status = map_status(timed_append(rtdb_index::branches::store::derivation_work_bound()));
+        let bytes = status.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
+        assert_eq!(status.code(), Code::ResourceExhausted);
+        assert_eq!(Error::decode(bytes).unwrap().code, "rtdb.store/derivation-work-bound");
     }
 }

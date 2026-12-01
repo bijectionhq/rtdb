@@ -12,8 +12,10 @@ pub use rtdb_index::branches::{
     store::{KeyRange, StoreBound, StoreWrite},
 };
 use rtdb_index::branches::store::{
-    StoreStamp, StoreWriterClaim, StoreWriterFence, StoreWriterHandoff, VALUE_COLUMN, check_bounds, check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value, resolve_derives, stamp_writes,
-    store_table,
+    DeriveWorkBudget, MAX_ORDERED_DERIVE_WORK, STORE_DERIVATION_WORK_BOUND as INDEX_DERIVATION_WORK_BOUND,
+    StoreStamp, StoreWriterClaim, StoreWriterFence, StoreWriterHandoff, VALUE_COLUMN, check_bounds,
+    check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value,
+    resolve_derives, stamp_writes, store_table,
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Interval, LogicalType, ReplicaPosition, Result, SourcePosition, StructFields, TableRef,
@@ -380,6 +382,8 @@ pub const STORE_BOUND: &str = "rtdb.store/bound";
 /// A derive's unique claim, filled at the stamp, counted a second claimant
 /// (Bijection T7-4, `store::derive::claim_exceeded`); nothing was written.
 pub const STORE_CLAIM: &str = "rtdb.store/claim";
+/// Code of a store append whose ordered derivation work exhausted its budget.
+pub const STORE_DERIVATION_WORK_BOUND: &str = INDEX_DERIVATION_WORK_BOUND;
 /// A store-ordered denial selected and committed its alternative effects.
 pub const STORE_DENIAL_COMMITTED: &str = "rtdb.store/denial-committed";
 
@@ -1465,6 +1469,19 @@ impl TransactState {
         authority: Option<ScopedTransact<'_>>, workload: Option<&workload::Admission>, funding: Option<FundingInput>,
         timed_store: Option<TimedStoreEvidence>,
     ) -> Result<(Resolution, Option<BranchIndex>)> {
+        Self::resolve_in_with_derive_capacity(
+            view, request, position, now, features, claims, authority, workload, funding, timed_store,
+            MAX_ORDERED_DERIVE_WORK,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_in_with_derive_capacity(
+        view: View<'_>, request: &Transact, position: u64, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
+        authority: Option<ScopedTransact<'_>>, workload: Option<&workload::Admission>, funding: Option<FundingInput>,
+        timed_store: Option<TimedStoreEvidence>,
+        derive_work_capacity: u64,
+    ) -> Result<(Resolution, Option<BranchIndex>)> {
         view.index.require_local_custody()?;
         validate_key(&request.key)?;
         if request.contains_native_custody_transfer() && (authority.is_some() || workload.is_some()) {
@@ -1537,7 +1554,10 @@ impl TransactState {
             if authority.is_some() || workload.is_some() || funded_request || hold.is_some() || receipt_namespace.is_some() {
                 return Err(store_append_shape());
             }
-            return Self::resolve_store(view, request, append, position, now, claims, fingerprint, canonical_request, timed_store);
+            return Self::resolve_store(
+                view, request, append, position, now, claims, fingerprint, canonical_request, timed_store,
+                derive_work_capacity,
+            );
         }
         let funded = if let Some(input) = funding {
             if workload.is_some() { return Err(funding_invalid()); }
@@ -1706,6 +1726,7 @@ impl TransactState {
         view: View<'_>, request: &Transact, append: &StoreAppend, position: u64, now: Timestamp,
         claims: &dyn ClaimVerifier, fingerprint: [u8; 32], canonical_request: CanonicalRequest,
         timed_store: Option<TimedStoreEvidence>,
+        derive_work_capacity: u64,
     ) -> Result<(Resolution, Option<BranchIndex>)> {
         let (guards, writer) = match request.guards.split_last() {
             Some((Guard::StoreWriterGeneration { incarnation, fence, generation, claim }, guards)) =>
@@ -1834,23 +1855,52 @@ impl TransactState {
         let mut selected_denial = append.alternative.as_ref().is_some_and(|denial| {
             matches!(&denial.check, StoreDenialCheck::Bound(ordinal) if failed_bound == Some(*ordinal))
         });
+        let has_derives = !decoded_derives.is_empty()
+            || denial_derives.as_deref().is_some_and(|derives| !derives.is_empty());
+        let mut derive_work = if has_derives
+            && (selected_denial || (mutates && failed.is_empty() && failed_bound.is_none()))
+        {
+            Some(DeriveWorkBudget::admit_with_capacity(
+                decoded_derives.iter().chain(denial_derives.iter().flatten()),
+                derive_work_capacity,
+            )?)
+        } else {
+            None
+        };
         let mut derived = if mutates && failed.is_empty() && failed_bound.is_none() {
-            let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
-            let derived = resolve_derives(&prior_view, &decoded_derives, stamp)?;
-            let selected = |key: &[u8]| append.alternative.as_ref().is_some_and(|denial| {
-                matches!(&denial.check, StoreDenialCheck::Claims(claims) if claims.contains(key))
-            });
-            failed_claim = claim_refused(&prior_view, &decoded_derives, &derived, stamp, |key| !selected(key))?;
-            if failed_claim.is_none() {
-                selected_denial = claim_refused(&prior_view, &decoded_derives, &derived, stamp, selected)?.is_some();
+            if let Some(work) = derive_work.as_mut() {
+                let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
+                let derived = resolve_derives(&prior_view, &decoded_derives, stamp, work)?;
+                let has_selected_claims = matches!(
+                    append.alternative.as_ref().map(|denial| &denial.check),
+                    Some(StoreDenialCheck::Claims(_)),
+                );
+                let selected = |key: &[u8]| append.alternative.as_ref().is_some_and(|denial| {
+                    matches!(&denial.check, StoreDenialCheck::Claims(claims) if claims.contains(key))
+                });
+                failed_claim = claim_refused(&prior_view, &decoded_derives, &derived, stamp, |key| !selected(key), work)?;
+                if failed_claim.is_none() && has_selected_claims {
+                    selected_denial = claim_refused(&prior_view, &decoded_derives, &derived, stamp, selected, work)?.is_some();
+                }
+                derived
+            } else {
+                Vec::new()
             }
-            derived
         } else {
             Vec::new()
         };
         if selected_denial {
-            let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
-            derived = resolve_derives(&prior_view, denial_derives.as_deref().expect("A selected denial has a plan"), stamp)?;
+            if let Some(work) = derive_work.as_mut() {
+                let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
+                derived = resolve_derives(
+                    &prior_view,
+                    denial_derives.as_deref().expect("A selected denial has a plan"),
+                    stamp,
+                    work,
+                )?;
+            } else {
+                derived.clear();
+            }
             bound_updates.clear();
         }
         let commits = selected_denial || (mutates && failed.is_empty() && failed_bound.is_none() && failed_claim.is_none());

@@ -2148,3 +2148,155 @@ fn a_transaction_record_round_trips_with_its_refusal_context_and_encodes_determi
     let json = serde_json::to_vec(&(2u8, TransactionRecord::Settle { tx_lsn: 1 })).unwrap();
     assert_eq!(TransactionRecord::decode(&json).unwrap_err().code, "rtdb/transaction-version");
 }
+
+#[test]
+fn derivation_work_bound_shares_one_declining_budget_across_primary_and_denial_and_publishes_nothing() {
+    use ::store::derive::{Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
+    use ::store::persistence::derive_work::declared_derives;
+    use rtdb_index::branches::store::{DeriveWorkBudget, Projection, StoreRead, claim_refused, resolve_derives};
+
+    let mut state = TransactState::new(INCARNATION);
+    let place = |family: u8, inner: &[u8]| {
+        let world: Vec<u8> = [0u8; 16].iter().flat_map(|_| [0u8, 0xff]).chain([0u8, 1]).collect();
+        [vec![0u8, 1, b'p', family], world, inner.to_vec()].concat()
+    };
+    let claim_id = place(32, b"claim/shared");
+    let claim_derive = |row: &[u8]| {
+        let manifest_prefix = place(16, row);
+        Derive {
+            levels: vec![DeriveLevel { prefix: manifest_prefix.clone(), through: None }],
+            manifest_prefix,
+            mode: DeriveMode::Replace {
+                interval: DeriveInterval::from_stamp(i64::MAX),
+                entries: vec![DeriveEntry {
+                    kind: EntryKind::Claim,
+                    identity: claim_id.clone(),
+                    key_stamp: None,
+                    key_instants: Vec::new(),
+                    value_instants: Vec::new(),
+                    enter_value: 1i64.to_be_bytes().to_vec(),
+                    leave_value: (-1i64).to_be_bytes().to_vec(),
+                }],
+            },
+        }
+    };
+    let denial_marker = place(17, b"idx/denied");
+    let denial_manifest = place(16, b"denial\x04");
+    let denial_derive = Derive {
+        levels: vec![DeriveLevel { prefix: denial_manifest.clone(), through: None }],
+        manifest_prefix: denial_manifest,
+        mode: DeriveMode::Replace {
+            interval: DeriveInterval::from_stamp(i64::MAX),
+            entries: vec![DeriveEntry {
+                kind: EntryKind::Marker,
+                identity: denial_marker,
+                key_stamp: None,
+                key_instants: Vec::new(),
+                value_instants: Vec::new(),
+                enter_value: vec![7; 64],
+                leave_value: Vec::new(),
+            }],
+        },
+    };
+    let make = |key: u8, derive: Derive, alternative: Option<StoreDenial>| Transact {
+        key: vec![key; 16],
+        require: Vec::new(),
+        window: Window::default(),
+        guards: Vec::new(),
+        ops: vec![Op::Store(StoreAppend {
+            writes: Vec::new(),
+            bounds: Vec::new(),
+            derives: vec![derive.encode()],
+            window: Window::default(),
+            alternative,
+        })],
+        otherwise: Vec::new(),
+        requires: Vec::new(),
+        custody_request_digest: None,
+        request_memory: None,
+    };
+
+    // Establish an initial claimant at position 1.
+    let first = plan(&state, &make(1, claim_derive(b"row1\x04"), None), 1, 100, DEFAULT);
+    assert_eq!(apply(&mut state, 1, first.record()).unwrap().outcome, Outcome::Then);
+
+    let resolve_budget = |state: &TransactState, req: &Transact, pos: u64, now: i64, capacity: u64| {
+        let view = View {
+            index: state.index(),
+            durable_index: state.index(),
+            receipts: &state.receipts,
+            appointment_addresses: &state.appointment_addresses,
+            pending: false,
+        };
+        let verifier = claims();
+        TransactState::resolve_in_with_derive_capacity(
+            view, req, pos, Timestamp(now), DEFAULT, &verifier, None, None, None, None, capacity,
+        )
+    };
+
+    // 1. Primary + claim exhaustion returns definitive rtdb.store/derivation-work-bound,
+    // never a partial claim refusal, writes, or receipt.
+    let contender_derive = claim_derive(b"row2\x04");
+    let contender = make(2, contender_derive.clone(), None);
+    let declared = declared_derives([&contender_derive]);
+    let err = resolve_budget(&state, &contender, 2, 200, declared - 1).err().expect("declared over budget");
+    assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
+    assert_eq!(err.category, AnomalyCategory::Busy);
+    assert!(state.tx_status(&contender.key).is_err());
+    assert_eq!(state.index().head().basis.position(), 1);
+
+    // Exhaust during claim read (after primary resolve_derives finishes, before claim collision is settled).
+    let prior_view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(200)).unwrap();
+    let stamp2 = StoreStamp { micros: 200, version: 2 };
+    let mut probe = DeriveWorkBudget::admit([&contender_derive]).unwrap();
+    let before = probe.remaining();
+    let _primary_out = resolve_derives(&prior_view, std::slice::from_ref(&contender_derive), stamp2, &mut probe).unwrap();
+    let primary_only = declared + (before - probe.remaining());
+    let err = resolve_budget(&state, &contender, 2, 200, primary_only).err().expect("claim read over budget");
+    assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
+    assert!(state.tx_status(&contender.key).is_err());
+
+    // 2. Single declining reservation across primary + selected claim + denial derivation:
+    // budget fits primary + claim judgement, and fits denial alone, but not both combined.
+    let alt_write = StoreWrite { key: place(16, b"denial-write"), value: Some(b"denied".to_vec()), key_stamp: None, value_stamp: None };
+    let with_denial = make(
+        3,
+        contender_derive.clone(),
+        Some(StoreDenial {
+            check: StoreDenialCheck::Claims(BTreeSet::from([claim_id.clone()])),
+            writes: vec![alt_write.clone()],
+            derives: vec![denial_derive.encode()],
+        }),
+    );
+    let mut full_probe = DeriveWorkBudget::admit([&contender_derive, &denial_derive]).unwrap();
+    let start_rem = full_probe.remaining();
+    let primary_writes = resolve_derives(&prior_view, std::slice::from_ref(&contender_derive), stamp2, &mut full_probe).unwrap();
+    assert_eq!(claim_refused(&prior_view, std::slice::from_ref(&contender_derive), &primary_writes, stamp2, |k| k != claim_id.as_slice(), &mut full_probe).unwrap(), None);
+    assert_eq!(claim_refused(&prior_view, std::slice::from_ref(&contender_derive), &primary_writes, stamp2, |k| k == claim_id.as_slice(), &mut full_probe).unwrap(), Some(0));
+    let before_denial = full_probe.remaining();
+    resolve_derives(&prior_view, std::slice::from_ref(&denial_derive), stamp2, &mut full_probe).unwrap();
+    let combined_total = declared_derives([&contender_derive, &denial_derive]) + (start_rem - full_probe.remaining());
+    let denial_only = declared_derives([&contender_derive, &denial_derive]) + (before_denial - full_probe.remaining());
+    assert!(combined_total > denial_only);
+
+    // One byte short of combined total fails definitively and publishes no writes or receipt.
+    let err = resolve_budget(&state, &with_denial, 2, 200, combined_total - 1).err().expect("denial over shared budget");
+    assert_eq!(err.code, STORE_DERIVATION_WORK_BOUND);
+    assert!(state.tx_status(&with_denial.key).is_err());
+    assert_eq!(state.index().head().basis.position(), 1);
+    let denial_read = StoreRead {
+        range: KeyRange { start: alt_write.key.clone(), end: Some([alt_write.key.as_slice(), &[0]].concat()) },
+        after: None,
+        limit: 4,
+        projection: Projection::Keys,
+        filter: None,
+        reverse: false,
+    };
+    assert!(prior_view.store_page(&denial_read).unwrap().entries.is_empty());
+
+    // Exact combined total succeeds and commits StoreDenied.
+    let (Resolution::Append(prepared), _) = resolve_budget(&state, &with_denial, 2, 200, combined_total).unwrap() else {
+        panic!("expected append at exact combined budget");
+    };
+    assert_eq!(apply(&mut state, 2, prepared.record()).unwrap().outcome, Outcome::StoreDenied);
+}
