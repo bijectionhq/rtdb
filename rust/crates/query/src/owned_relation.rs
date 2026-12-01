@@ -465,7 +465,7 @@ async fn open_constraint_projection(
             value: valid.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
         })),
         system_time: TemporalFilter::Default, clamp_valid_time: false,
-        iids: None, predicates, matches: Vec::new(), top_k: None, ordered_top_k: None,
+        iids: None, predicates, matches: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(),
     })?);
     PreparedQuery::new_in(scan, &context.memory)?.execute(context, Vec::new()).await.map(Some)
 }
@@ -514,7 +514,7 @@ pub async fn open_owned_identity_page_all_valid(
         valid_time: TemporalFilter::All,
         system_time: TemporalFilter::Default,
         clamp_valid_time: false,
-        iids: None, predicates, matches: Vec::new(), top_k: None, ordered_top_k: None,
+        iids: None, predicates, matches: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(),
     })?);
     let sorted = Arc::new(scan.sort(vec![SortExpr {
         expr: order, descending: false, nulls_first: false,
@@ -614,7 +614,7 @@ async fn open_owned_identity_candidates(
         })),
         system_time: TemporalFilter::Default,
         clamp_valid_time: false,
-        iids: None, predicates, matches: Vec::new(), top_k: None, ordered_top_k: None,
+        iids: None, predicates, matches: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(),
     })?);
     let sorted = Arc::new(scan.sort(vec![SortExpr {
         expr: order, descending: false, nulls_first: false,
@@ -822,7 +822,7 @@ async fn open_unique_window(
         table, columns,
         valid_time: TemporalFilter::FromTo { from: timestamp(valid.lower()), to: timestamp(valid.upper()) },
         system_time: TemporalFilter::Default, clamp_valid_time: true,
-        iids: None, predicates: vec![predicate], matches: Vec::new(), top_k: None, ordered_top_k: None,
+        iids: None, predicates: vec![predicate], matches: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(),
     })?);
     let query = Arc::new(scan.limit(None, Some(Expr::Literal(Value::I64(fetch as i64))))?);
     PreparedQuery::new_in(query, &context.memory)?.execute(context, Vec::new()).await.map(Some)
@@ -1104,7 +1104,7 @@ async fn open_owned_table_selection(
     });
     let scan = Arc::new(Relation::scan(Scan {
         table, columns, valid_time, system_time: TemporalFilter::Default, clamp_valid_time: history,
-        iids: Some(locators), predicates: Vec::new(), matches: Vec::new(), top_k: None, ordered_top_k: None,
+        iids: Some(locators), predicates: Vec::new(), matches: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(),
     })?);
     let plan = if history {
         let expr = order.ok_or_else(|| Anomaly::fault("rtdb.owned/history-schema", "Owned history omitted its valid start"))?;
@@ -1367,7 +1367,7 @@ async fn open_spatial_scan(
             value: valid_at.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
         })),
         system_time: TemporalFilter::Default, clamp_valid_time: false, iids,
-        predicates: Vec::new(), matches: Vec::new(), top_k: None, ordered_top_k: None,
+        predicates: Vec::new(), matches: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(),
     })?);
     let cursor = PreparedQuery::new_in(scan, &context.memory)?.execute(context, Vec::new()).await?;
     Ok(Some(OwnedSpatialScan { cursor, document_columns }))
@@ -1419,7 +1419,7 @@ async fn open_private_catalog(
     let scan = Arc::new(Relation::scan(Scan {
         table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
         clamp_valid_time: false, iids: iid.map(|iid| [iid].into()),
-        predicates: Vec::new(), matches: Vec::new(), top_k: None, ordered_top_k: None,
+        predicates: Vec::new(), matches: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(),
     })?);
     let query = PreparedQuery::new_in(scan, &context.memory)?;
     if ordered {

@@ -4,7 +4,15 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{EncodedValue, Format};
 use rtdb_types::{Anomaly, PgType, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use crate::error::{network, protocol};
+use crate::error::{cancelled, network, protocol};
+
+pub(crate) async fn while_sending<T>(
+    token: &tokio_util::sync::CancellationToken, send: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    if token.is_cancelled() { return Err(cancelled()); }
+    // A cancelled write can leave a partial frame or bytes pending in the transport.
+    token.run_until_cancelled(send).await.ok_or_else(|| network("Result delivery was interrupted"))?
+}
 
 pub(crate) fn delivery_error(error: Anomaly) -> Anomaly {
     if error.is(rtdb_types::AnomalyKind::ReadExpired) {
@@ -195,6 +203,18 @@ impl<'a> Input<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancellation_during_result_delivery_closes_the_connection() {
+        let token = tokio_util::sync::CancellationToken::new();
+        let error = while_sending(&token, async {
+            token.cancel();
+            std::future::pending::<Result<()>>().await
+        }).await.unwrap_err();
+        assert_eq!(error.code, "xtdb.pgwire/connection-error");
+        let error = while_sending::<()>(&token, async { panic!("already cancelled") }).await.unwrap_err();
+        assert_eq!(error.code, "xtdb.pgwire/query-cancelled");
+    }
 
     #[tokio::test]
     async fn nullable_error_primary_text_and_structured_details_preserve_their_policies() {

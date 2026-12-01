@@ -24,6 +24,7 @@ mod java_stream;
 mod nulls;
 mod plain_layout;
 mod projection;
+pub use projection::ProjectedPage;
 mod record_spans;
 mod undefined;
 
@@ -541,6 +542,28 @@ impl PageDecoder {
             leg.name() == "put" && matches!(leg.data_type(), DataType::Struct(fields)
                 if fields.iter().any(|field| !columns.contains(field.name())))
         }).then_some(PageProjection::PutColumns(columns))
+    }
+
+    /// The caller must supply the exact metadata for this page and authenticate it before planning.
+    pub fn plan_projected_page(
+        &self, page: usize, metadata: &[u8], selection: PageProjection<'_>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<ProjectedPage>> {
+        if self.dictionary_count() != 0 || self.projection.is_some() {
+            return Ok(None);
+        }
+        let body_start = self.page_metadata_range(page)?.end;
+        let end = self.page_range(page)?.end;
+        let header_length = self.block(page)?.metaDataLength();
+        if metadata.len() != usize::try_from(header_length).map_err(invalid)? {
+            return Err(invalid("Arrow block differs from its footer length"));
+        }
+        let message = arrow_ipc::root_as_message(&metadata[block_header(metadata)?]).map_err(invalid)?;
+        check_block_message(&message, usize::try_from(end - body_start).map_err(invalid)?, false)?;
+        if message.version() != arrow_ipc::MetadataVersion::V5 || !self.native(message.version()) {
+            return Ok(None);
+        }
+        let batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
+        projection::plan_ranges(batch, &self.decoded_schema, message.version(), body_start..end, selection, memory)
     }
 
     /// Configures `decode_file_page` to select event headers, the document ID, and the named put fields.
@@ -1802,6 +1825,49 @@ pub struct ArrowFileEncoder<W: Write> {
     per_page: usize,
 }
 
+pub fn narrow_event_file(bytes: bytes::Bytes, memory: &Arc<MemoryBudget>) -> Result<Option<(Vec<String>, bytes::Bytes)>> {
+    if bytes.len() < 128 * 1024 { return Ok(None); }
+    let limit = bytes.len() / 2;
+    let mut file = ArrowFile::from_reader(std::io::Cursor::new(bytes), None)?;
+    let schema = file.schema();
+    let Ok(operation) = schema.field_with_name("op") else { return Ok(None); };
+    let DataType::Union(legs, arrow_schema::UnionMode::Dense) = operation.data_type() else { return Ok(None); };
+    let Some(fields) = legs.iter().find_map(|(_, field)| match field.data_type() {
+        DataType::Struct(fields) if field.name() == "put" => Some(fields),
+        _ => None,
+    }) else { return Ok(None); };
+    let mut columns = fields.iter()
+        .filter(|field| field.name() == "_id" || is_narrow_field(field.data_type()))
+        .map(|field| field.name().clone()).collect::<Vec<_>>();
+    if columns.len() == fields.len() { return Ok(None); }
+    columns.sort_unstable();
+    file.project_event_payload(&columns);
+    if file.schema() == schema { return Ok(None); }
+    let mut sink = ArrowFileBuffer::new(memory)?;
+    let result = {
+        let mut writer = ArrowFileEncoder::new(&mut sink, &file.schema(), memory)?;
+        (|| {
+            for page in 0..file.page_count() {
+                let _charge = memory.reserve(file.page_allocation_bound(page)?)?;
+                writer.write(&file.read_page(page)?)?;
+            }
+            writer.finish().map(|_| ())
+        })()
+    };
+    let (projection, ()) = sink.finish(result)?;
+    Ok((projection.len() <= limit).then_some((columns, projection)))
+}
+
+fn is_narrow_field(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::Null | DataType::Boolean => true,
+        DataType::FixedSizeBinary(width) => *width <= 32,
+        DataType::Union(fields, _) => fields.iter().all(|(_, field)| is_narrow_field(field.data_type())),
+        DataType::RunEndEncoded(_, field) => is_narrow_field(field.data_type()),
+        other => other.primitive_width().is_some_and(|width| width <= 16),
+    }
+}
+
 /// An IPC sink whose encoded bytes keep their memory admission when shared with storage.
 pub struct ArrowFileBuffer {
     bytes: Vec<u8>,
@@ -2746,6 +2812,72 @@ fn ipc_readers_preserve_repeated_projected_columns() {
         assert_eq!(reader.pages.page_bound(0, page).unwrap(), unique.pages.page_bound(0, page).unwrap() + extra);
         assert_eq!(reader.schema(), expected.schema());
         assert_page(reader.read_page(0).unwrap());
+    }
+}
+
+#[test]
+fn projected_ranges_omit_unselected_buffers() {
+    use arrow_array::{Int64Array, StringArray};
+    use arrow_ipc::writer::FileWriter;
+
+    let batch = RecordBatch::try_from_iter([
+        ("_iid", Arc::new(Int64Array::from(vec![4, 9])) as ArrayRef),
+        ("payload", Arc::new(StringArray::from(vec!["a".repeat(100_000), "b".repeat(100_000)])) as ArrayRef),
+    ]).unwrap();
+    let mut writer = FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
+    writer.write(&batch).unwrap();
+    let bytes: Arc<[u8]> = writer.into_inner().unwrap().into();
+    let file = ArrowFile::open(Arc::clone(&bytes), None).unwrap();
+    let range = file.pages.page_metadata_range(0).unwrap();
+    let memory = MemoryBudget::new(1 << 20);
+    let plan = file.pages.plan_projected_page(0, &bytes[range.start as usize..range.end as usize], PageProjection::Iid, &memory)
+        .unwrap().unwrap();
+    assert_eq!(plan.body_length(), 16);
+    let mut body = vec![0; plan.body_length()];
+    for (index, range) in plan.ranges().enumerate() {
+        plan.copy_range(index, &bytes[range.start as usize..range.end as usize], &mut body).unwrap();
+    }
+    let (projected, _memory) = plan.decode(Buffer::from_vec(body), &memory).unwrap().unwrap();
+    assert_eq!(projected, batch.project(&[0]).unwrap());
+}
+
+#[test]
+fn narrow_event_run_preserves_page_and_event_ordinals() {
+    use crate::data::{EventBatch, StoredEvent, StoredOperation, build_event_batch};
+    use rtdb_types::{Iid, Interval, LogicalType, ScalarType, StructFields, Timestamp, Value};
+
+    let fields = StructFields::from([
+        ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("n".into(), LogicalType::Scalar(ScalarType::I64)),
+        ("payload".into(), LogicalType::Scalar(ScalarType::Utf8)),
+    ]);
+    let pages = [0i64, 1].map(|id| {
+        let put = StoredEvent {
+            position: None, origin: None, entity_key: None, iid: Iid([id as u8; 16]),
+            system_from: Timestamp(10), commit_position: 0, valid_time: Interval::ALL, recency: None,
+            operation: StoredOperation::Put(StructFields::from([
+                ("_id".into(), Value::I64(id)),
+                ("n".into(), Value::I64(id + 10)),
+                ("payload".into(), Value::Utf8("payload".repeat(20_000).into())),
+            ])),
+        };
+        let delete = StoredEvent { operation: StoredOperation::Delete, system_from: Timestamp(12), ..put.clone() };
+        build_event_batch(&[delete, put], Some(fields.clone()), None).unwrap()
+    });
+    let bytes = write_file_pages(&pages[0].schema(), &pages).unwrap();
+    let memory = MemoryBudget::new(1 << 26);
+    let (columns, projection) = narrow_event_file(bytes.into(), &memory).unwrap().unwrap();
+    assert_eq!(columns, ["_id", "n"]);
+    let mut file = ArrowFile::from_reader(Cursor::new(projection), None).unwrap();
+    assert_eq!(file.page_count(), pages.len());
+    for (index, original) in pages.into_iter().enumerate() {
+        let original = EventBatch::new(original).unwrap();
+        let narrow = EventBatch::new(file.read_page(index).unwrap()).unwrap();
+        assert_eq!(narrow.len(), original.len());
+        for row in 0..narrow.len() { assert_eq!(narrow.header(row).unwrap(), original.header(row).unwrap()); }
+        let put = narrow.read_put_document(1).unwrap();
+        assert_eq!(put.get("n"), Some(&Value::I64(index as i64 + 10)));
+        assert_eq!(put.get("payload"), None);
     }
 }
 

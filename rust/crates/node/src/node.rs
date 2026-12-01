@@ -74,6 +74,9 @@ pub struct NodeServices {
 #[async_trait::async_trait]
 pub trait ReadFence: Send + Sync {
     async fn confirm(&self, database: &str) -> Result<()>;
+    async fn confirm_attachment(&self, database: &Database) -> Result<()> {
+        self.confirm(database.name()).await
+    }
     fn archive_history(&self, _database: &str) -> bool { false }
     fn hold_active_call(&self, _database: &Database) -> Option<Box<dyn Send + Sync>> { None }
     async fn hold_transaction_custody(&self, _database: &Database) -> Result<Option<Arc<dyn Send + Sync>>> { Ok(None) }
@@ -611,6 +614,17 @@ impl Node {
             Some(crate::QueryCapture::Replica(capture)) => Some(capture),
             _ => None,
         };
+        #[cfg(feature = "multi")]
+        let journal_capture = match &basis.capture {
+            Some(crate::QueryCapture::Journal(capture)) => Some(capture),
+            _ => None,
+        };
+        #[cfg(feature = "multi")]
+        if let Some(capture) = journal_capture
+            && !held.as_ref().is_some_and(|database| std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(database)))
+        {
+            return Err(lost_placement(database));
+        }
         if let Some(capture) = replica_capture {
             let same_attachment = held.as_ref().is_some_and(|database| {
                 std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(database))
@@ -626,6 +640,13 @@ impl Node {
             }
             CatalogReadCut::Current | CatalogReadCut::CurrentWriter | CatalogReadCut::Single | CatalogReadCut::Reserved(_) => {
                 if replica_capture.is_none() && let Some(fence) = &self.read_fence {
+                    #[cfg(feature = "multi")]
+                    if journal_capture.is_some() {
+                        fence.confirm_attachment(held.as_deref().ok_or_else(|| lost_placement(database))?).await?;
+                    } else {
+                        fence.confirm(database).await?;
+                    }
+                    #[cfg(not(feature = "multi"))]
                     fence.confirm(database).await?;
                     confirmed = true;
                 }
@@ -4669,7 +4690,13 @@ async fn open_journal_sql(
     let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a journal attachment"))?;
     let (view, storage) = driver.query_sql(crate::serving::QuerySource {
         branch: MAIN_BRANCH.into(), at, layer: Layer::Merged,
-    }, now, cancellation).await?;
+    }, now, cancellation).await.map_err(|error| {
+        if at == rtdb_types::rtdb_v1::At::Linearizable && error.is(rtdb_types::AnomalyKind::NoWriter) {
+            lost_placement(attachment.name())
+        } else {
+            error
+        }
+    })?;
     Ok(crate::JournalQueryCapture { attachment: Arc::downgrade(attachment), view, storage })
 }
 
@@ -4717,7 +4744,7 @@ impl SessionService for NativeSessionService {
         if database.journal_native_sql && let Some(clock) = _default_sql_clock {
             let admitted = self.node.admit_attached(&self.database, DatabaseAccess::Read, self.identity.as_ref(), cancellation).await?;
             let attachment = self.node.admitted_database(admitted, &self.database, Some(&Arc::downgrade(&database)))?;
-            let capture = open_journal_sql(&attachment, rtdb_types::rtdb_v1::At::Latest, clock.as_micros()?, cancellation).await?;
+            let capture = open_journal_sql(&attachment, rtdb_types::rtdb_v1::At::Linearizable, clock.as_micros()?, cancellation).await?;
             self.node.attached_database(&self.database, Some(&capture.attachment))?;
             return Ok((TimeBasis::default(), Some(crate::QueryCapture::Journal(Arc::new(capture)))));
         }

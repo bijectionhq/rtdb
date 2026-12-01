@@ -34,6 +34,8 @@ pub struct Scan {
     pub top_k: Option<ScanTopK>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ordered_top_k: Option<OrderedTopK>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub nullness: BTreeSet<ColumnId>,
     /// The MATCHes the scan evaluates itself, each projected as a boolean column of its own; see fts.allium.
     #[serde(default)]
     pub matches: Vec<ScanMatch>,

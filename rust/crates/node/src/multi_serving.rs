@@ -51,6 +51,14 @@ impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
         driver.check_read_delivery(self.generation, &self.groups, cancellation).await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
+
+    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
+        let attachment = self.attachment.upgrade().ok_or_else(interrupted)?;
+        self.catalog.with_current_attachment(&attachment, || Ok(()))?;
+        let driver = attachment.serving_driver().ok_or_else(interrupted)?;
+        let permit = driver.release_read(self.generation, &self.groups, cancellation).await?;
+        self.catalog.with_current_attachment(&attachment, || Ok(permit))
+    }
 }
 
 #[async_trait]
@@ -419,16 +427,20 @@ impl MultiServing {
         self.serve_authorized(operation).await
     }
 
-    async fn serve_authorized<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
-        let permit = match &self.access {
-            ServingAccess::Activated(authority) => Some(authority.acquire().await?),
-            ServingAccess::Unscoped => None,
-            ServingAccess::Offline => return Err(Anomaly::new(
+    async fn serving_permit(&self) -> Result<Option<rtdb_db::ServingPermit>> {
+        match &self.access {
+            ServingAccess::Activated(authority) => authority.acquire().await.map(Some),
+            ServingAccess::Unscoped => Ok(None),
+            ServingAccess::Offline => Err(Anomaly::new(
                 AnomalyCategory::Unavailable,
                 "rtdb/activation-fenced",
                 "The commissioned database is open for offline operations",
             )),
-        };
+        }
+    }
+
+    async fn serve_authorized<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
+        let permit = self.serving_permit().await?;
         let timing = permit.as_ref().map(|permit| (std::time::Instant::now(), permit.remaining().ok()));
         let result = operation.await?;
         if let Some(permit) = permit
@@ -731,8 +743,10 @@ impl MultiServing {
         }
         self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                if source.at == At::Linearizable { self.confirm_linearizable().await?; }
-                let (index, generation, checkpoint) = {
+                let (index, generation, checkpoint) = if sql && source.at == At::Linearizable {
+                    self.writes.confirmed_sql_view(&self.memory).await?
+                } else {
+                    if source.at == At::Linearizable { self.confirm_linearizable().await?; }
                     let mut database = self.recovered_database().await?;
                     let (index, generation) = database.fresh_view().await?;
                     let checkpoint = if sql { database.sql_checkpoint(&self.memory)? } else { None };
@@ -1368,12 +1382,21 @@ impl ServingDriver for MultiServing {
     }
 
     async fn check_read_delivery(&self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
+        self.release_read(generation, groups, cancellation).await.map(drop)
+    }
+
+    async fn release_read(
+        &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
+    ) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
         if !groups.is_empty() {
             self.require_unmanaged_effects()?;
         }
-        self.serve(async {
-            if generation.is_none() && groups.is_empty() { return Ok(()); }
-            cancellation.run_until_cancelled(async {
+        cancellation.run_until_cancelled(async {
+            let work = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
+            let residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
+            let serving = self.serving_permit().await?;
+            let started = std::time::Instant::now();
+            if generation.is_some() || !groups.is_empty() {
                 let mut database = self.database.lock().await;
                 if !groups.is_empty() {
                     let index = database.fresh_index().await?;
@@ -1381,9 +1404,17 @@ impl ServingDriver for MultiServing {
                     crate::serving::custody::check_delivery(index, &self.tokens.custody_vault(), groups).await?;
                 }
                 if let Some(generation) = generation { database.check_generation(generation).await?; }
-                Ok(())
-            }).await.ok_or_else(interrupted)?
-        }).await
+            }
+            if serving.is_none() && work.is_none() && residence.is_none() { return Ok(None); }
+            let window = rtdb_storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
+            let deadline = if let Some(permit) = serving {
+                let sampled = std::time::Instant::now();
+                (sampled + permit.remaining()?).min(started + window)
+            } else {
+                started + window
+            };
+            Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, residence))))
+        }).await.ok_or_else(interrupted)?
     }
 
     async fn current_custody(&self, cancellation: &CancellationToken) -> Result<BranchIndex> {

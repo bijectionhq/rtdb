@@ -5,9 +5,9 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_node::{CommitResult, ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, Node, PreparedSql, ReplaySubmissionPermit, TransactionStatus, control_schema};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
 use rtdb_plan::{ControlStatement, DiscardTarget};
-use rtdb_query::{BoundParameters, QueryCursor};
+use rtdb_query::{BoundParameters, QueryContext, QueryCursor};
 use rtdb_tx::SqlArguments;
-use rtdb_sql::{AdmittedControl, BatchExecution, ContextualStatementDiagnostic, ExecutableSyntax, ExtendedStatement, SqlPrepareChild, SqlPrepareSyntax};
+use rtdb_sql::{AdmittedControl, BatchExecution, ContextualStatementDiagnostic, ExecutableSyntax, ExtendedStatement, SqlPrepareChild, SqlPrepareSyntax, StatementKind};
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, PgType, Result, Value};
 #[cfg(feature = "checkpoint-bench")]
 use rtdb_types::write_path_trace;
@@ -446,7 +446,7 @@ impl ProtocolSession {
                 drop(charges);
                 let arguments = arguments.map(|batch| SqlArguments::from_canonical_arrow_row(batch, self.node.memory())).transpose()?;
                 let statement = Arc::downgrade(&prepared);
-                let mut portal = Box::pin(self.bind(prepared, arguments, Vec::new(), &result_formats)).await?;
+                let mut portal = Box::pin(self.bind(prepared, arguments, Vec::new(), &result_formats, None)).await?;
                 portal.binding = Some(PortalBinding { statement, _storage: storage });
                 portal.reuse_dml_plan = true;
                 self.portals.insert(name.to_owned(), portal); writer.empty(b'2').await?;
@@ -598,35 +598,63 @@ impl ProtocolSession {
         }).await
     }
 
-    async fn prepare_batch_command(&mut self, syntax: ExecutableSyntax<'_>, allocation: Arc<MemoryReservation>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
+    async fn prepare_batch_command(&mut self, syntax: ExecutableSyntax<'_>, allocation: Arc<MemoryReservation>,
+        settings: Option<PreparationSettings<'_>>, executing: bool,
+    ) -> Result<(Arc<Prepared>, Option<(Arc<QueryContext>, CancellationToken)>)> {
         let source = syntax.source();
         let mut options = self.options();
         if let Some(settings) = settings { options.search_path = search_path(settings.search_path); }
+        let mut read = None;
         let shape = match syntax {
             ExecutableSyntax::FrontendResponse(_) => keyword_shape(),
             ExecutableSyntax::Control(control) => match control.bind(&options)? {
+                ControlStatement::CopyOut { query, format } if executing => {
+                    if self.session.state().is_read_write() { return Err(protocol("COPY TO requires a read transaction")); }
+                    let token = self.token();
+                    let _active = self.cancellations.enter(&token);
+                    let context = self.session.query_context_with(&token, true).await?;
+                    let shape = Self::copy_out_shape(&query, format, options, &[], &context)?;
+                    read = Some((context, token));
+                    shape
+                }
                 ControlStatement::CopyOut { query, format } => self.prepare_copy_out(&query, format, options, &[], settings).await?,
                 control => control_shape(PreparedControl::Batch(control), 0)?,
             },
             ExecutableSyntax::Sql(syntax) => {
-                let context = self.session.prepare_context_with_timezone(settings.map(|settings| settings.timezone), &self.token()).await?;
-                sql_shape(PreparedSql::prepare_postgres_statement(syntax, &context, options.search_path, &[])?, 0)
+                let token = self.token();
+                let admitting = executing && syntax.kind() == StatementKind::Query && !self.session.state().is_read_write();
+                let _active = admitting.then(|| self.cancellations.enter(&token));
+                let context = if admitting {
+                    self.session.query_context_with(&token, true).await?
+                } else {
+                    self.session.prepare_context_with_timezone(settings.map(|settings| settings.timezone), &token).await?
+                };
+                let shape = sql_shape(PreparedSql::prepare_postgres_statement(syntax, &context, options.search_path, &[])?, 0);
+                if admitting { read = Some((context, token)); }
+                shape
             }
         };
         drop(allocation);
-        self.retain_prepared(source, Vec::new(), shape)
+        Ok((self.retain_prepared(source, Vec::new(), shape)?, read))
     }
 
     async fn prepare_copy_out(
-        &mut self, query: &str, format: rtdb_plan::CopyOutFormat, mut options: rtdb_sql::PrepareOptions, oids: &[i32], settings: Option<PreparationSettings<'_>>,
+        &mut self, query: &str, format: rtdb_plan::CopyOutFormat, options: rtdb_sql::PrepareOptions, oids: &[i32], settings: Option<PreparationSettings<'_>>,
     ) -> Result<PreparedShape> {
         let context = self.session.prepare_context_with_timezone(settings.map(|settings| settings.timezone), &self.token()).await?;
+        Self::copy_out_shape(query, format, options, oids, &context)
+    }
+
+    fn copy_out_shape(
+        query: &str, format: rtdb_plan::CopyOutFormat, mut options: rtdb_sql::PrepareOptions, oids: &[i32],
+        context: &Arc<QueryContext>,
+    ) -> Result<PreparedShape> {
         for (index, &oid) in oids.iter().enumerate() {
             if let Some(ty) = PgType::from_oid(oid).and_then(PgType::logical_type) {
                 options.parameter_types.insert(index, ty.maybe());
             }
         }
-        let query = PreparedSql::prepare(query, &context, options, rtdb_node::ResultSignaturePolicy::Dynamic)?;
+        let query = PreparedSql::prepare(query, context, options, rtdb_node::ResultSignaturePolicy::Dynamic)?;
         if query.is_dml() { return Err(protocol("COPY TO requires a read query")); }
         let parameter_count = query.parameter_count();
         if oids.len() > parameter_count { return Err(protocol("Too many COPY parameter types")); }
@@ -680,9 +708,14 @@ impl ProtocolSession {
         Ok(())
     }
 
-    async fn bind(&mut self, prepared: Arc<Prepared>, arguments: Option<SqlArguments>, mut charges: Vec<Arc<MemoryReservation>>, formats: &[Format]) -> Result<Portal> {
+    async fn bind(&mut self, prepared: Arc<Prepared>, arguments: Option<SqlArguments>, mut charges: Vec<Arc<MemoryReservation>>,
+        formats: &[Format], read: Option<(Arc<QueryContext>, CancellationToken)>,
+    ) -> Result<Portal> {
         Box::pin(async move {
-        let token = self.token();
+        let (read, token) = match read {
+            Some((context, token)) => (Some(context), token),
+            None => (None, self.token()),
+        };
         charges.push(self.node.memory().reserve(std::mem::size_of::<Portal>())?);
         let columns = match &prepared.columns {
             Some(columns) if matches!(prepared.ordinary_kind(), Some(PreparedKind::Keywords)) => Some(Arc::clone(columns)),
@@ -699,7 +732,10 @@ impl ProtocolSession {
             (Some(PreparedKind::CopyOut(query, _)), _) => {
                 if self.session.state().is_read_write() { return Err(protocol("COPY TO requires a read transaction")); }
                 let _active = self.cancellations.enter(&token);
-                let context = self.session.query_context_with(&token, true).await?;
+                let context = match read {
+                    Some(context) => context,
+                    None => self.session.query_context_with(&token, true).await?,
+                };
                 let arguments = portal.arguments.take();
                 Some(token.run_until_cancelled(Box::pin(async {
                     if let Some(args) = arguments {
@@ -715,7 +751,7 @@ impl ProtocolSession {
                 None
             }
             (Some(PreparedKind::Query(query)), _) => {
-                Some(self.open_query_cursor(&mut portal, query).await?)
+                Some(self.open_query_cursor(&mut portal, query, read).await?)
             },
             (_, Some(statement)) if statement.is_show() => {
                 let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
@@ -735,7 +771,7 @@ impl ProtocolSession {
                 let arguments = if arguments.batch().num_columns() == 0 { None } else {
                     Some(SqlArguments::from_canonical_arrow_row(arguments, self.node.memory())?)
                 };
-                let mut inner = Box::pin(self.bind(inner, arguments, Vec::new(), formats)).await?;
+                let mut inner = Box::pin(self.bind(inner, arguments, Vec::new(), formats, None)).await?;
                 inner.reuse_dml_plan = true;
                 return Ok(inner);
             }
@@ -751,11 +787,16 @@ impl ProtocolSession {
         Ok(portal)
         }).await
     }
-    async fn open_query_cursor(&mut self, portal: &mut Portal, query: &PreparedSql) -> Result<QueryCursor> {
+    async fn open_query_cursor(&mut self, portal: &mut Portal, query: &PreparedSql, read: Option<Arc<QueryContext>>) -> Result<QueryCursor> {
         let token = portal.cancellation.clone();
         let _active = self.cancellations.enter(&token);
-        let checked = !self.session.state().is_read_write();
-        let context = self.session.query_context_with(&token, checked).await?;
+        let context = match read {
+            Some(context) => context,
+            None => {
+                let checked = !self.session.state().is_read_write();
+                self.session.query_context_with(&token, checked).await?
+            }
+        };
         let arguments = portal.arguments.take();
         token.run_until_cancelled(Box::pin(async {
             if let Some(args) = arguments {
@@ -793,15 +834,15 @@ impl ProtocolSession {
                     }
                     self.begin_implicit(Some(true))?;
                     if matches!(portal.state, PortalState::DeferredQuery) {
-                        let cursor = self.open_query_cursor(portal, query).await?;
+                        let cursor = self.open_query_cursor(portal, query, None).await?;
                         portal.state = PortalState::Query(QueryPortal { cursor, batch: None, layout: None, row: 0, sent: 0 });
                     }
                 } else if control.is_some_and(ControlStatement::requires_read_transaction) {
                     self.begin_implicit(Some(true))?;
                 }
                 let token = portal.cancellation.clone(); let _active = self.cancellations.enter(&token);
-                token.run_until_cancelled(Box::pin(self.stream(portal, command, limit, writer))).await.ok_or_else(cancelled)?
-                    .map_err(|error| if token.is_cancelled() { cancelled() } else { error })
+                Box::pin(self.stream(portal, command, limit, writer)).await
+                    .map_err(|error| if token.is_cancelled() && error.code != "xtdb.pgwire/connection-error" { cancelled() } else { error })
             }
             (PreparedKind::CopyOut(_, format), _) => {
                 if limit != 0 { return Err(protocol("COPY TO cannot suspend a portal")); }
@@ -812,8 +853,8 @@ impl ProtocolSession {
                 let memory = self.node.query_memory();
                 let token = portal.cancellation.clone();
                 let _active = self.cancellations.enter(&token);
-                token.run_until_cancelled(Box::pin(crate::copy::write_arrow(query.cursor, *format, &memory, writer)))
-                    .await.ok_or_else(cancelled)?
+                Box::pin(crate::copy::write_arrow(query.cursor, *format, &memory, &token, writer)).await
+                    .map_err(|error| if token.is_cancelled() && error.code != "xtdb.pgwire/connection-error" { cancelled() } else { error })
             }
             (PreparedKind::Dml(statement), _) => {
                 if self.config.read_only { return Err(Anomaly::incorrect("xtdb/dml-in-read-only-server", "DML is not allowed on the READ ONLY server")); }
@@ -878,12 +919,13 @@ impl ProtocolSession {
     async fn prepare_sql_child(&mut self, child: SqlPrepareChild<'_>, settings: Option<PreparationSettings<'_>>) -> Result<Arc<Prepared>> {
         match child {
             SqlPrepareChild::Prepare(child) => self.retain_sql_prepare(child, Vec::new()),
-            SqlPrepareChild::Command { syntax, allocation } => self.prepare_batch_command(syntax, allocation, settings).await,
+            SqlPrepareChild::Command { syntax, allocation } => self.prepare_batch_command(syntax, allocation, settings, false).await.map(|(prepared, _)| prepared),
         }
     }
 
     async fn stream<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, command: &str, limit: usize, writer: &mut Writer<W>) -> Result<()> {
         let columns = portal.columns.as_deref().ok_or_else(|| protocol("Query portal has no column descriptors"))?;
+        let token = &portal.cancellation;
         let PortalState::Query(query) = &mut portal.state else { return Err(protocol("Query portal has no cursor")); };
         let environment = self.environment()?; let mut emitted = 0;
         let memory = self.node.query_memory();
@@ -894,35 +936,44 @@ impl ProtocolSession {
             let Some(batch) = &query.batch else { break; };
             let layout = query.layout.as_ref().expect("A result batch has an admitted layout");
             let schema = batch.batch().schema_ref();
-            let row = query.row;
-            let delivery = query.cursor.delivery_grant();
+            let rows = (batch.batch().num_rows() - query.row).min(128);
+            let rows = if limit == 0 { rows } else { rows.min(limit - emitted) };
+            let grant = query.cursor.delivery_grant().await?;
             let consumption: Result<()> = async {
                 let _scratch = memory.reserve(4096)?;
-                let mut body = DataRow::new(&memory)?;
                 let count = u16::try_from(columns.len()).map_err(|_| protocol("Too many columns"))?;
-                body.reserve(2)?;
-                body.bytes.extend_from_slice(&count.to_be_bytes());
-                for (index, column) in columns.iter().enumerate() {
-                    let array = batch.batch().column(index).as_ref();
-                    let cell = rtdb_columnar::ArrowCell { field: schema.field(index), array, row };
-                    if direct_cell(column.ty, column.format, cell, &environment, &memory, &mut body)? { continue; }
-                    match rtdb_pg_codec::encode_arrow(column.ty, column.format, &layout.types[index], cell, &environment, &memory)? {
-                        None => body.null_cell()?,
-                        Some(encoded) => body.cell(encoded.as_slice())?,
+                grant.deliver(crate::wire::while_sending(token, async {
+                    let result: Result<()> = async {
+                        for row in query.row..query.row + rows {
+                            let mut body = DataRow::new(&memory)?;
+                            body.reserve(2)?;
+                            body.bytes.extend_from_slice(&count.to_be_bytes());
+                            for (index, column) in columns.iter().enumerate() {
+                                let array = batch.batch().column(index).as_ref();
+                                let cell = rtdb_columnar::ArrowCell { field: schema.field(index), array, row };
+                                if direct_cell(column.ty, column.format, cell, &environment, &memory, &mut body)? { continue; }
+                                match rtdb_pg_codec::encode_arrow(column.ty, column.format, &layout.types[index], cell, &environment, &memory)? {
+                                    None => body.null_cell()?,
+                                    Some(encoded) => body.cell(encoded.as_slice())?,
+                                }
+                            }
+                            writer.row_body(&body.bytes).await?;
+                        }
+                        Ok(())
+                    }.await;
+                    if grant.is_bounded() && !result.as_ref().is_err_and(|error| error.code == "xtdb.pgwire/connection-error") {
+                        writer.flush().await?;
                     }
-                }
-                let grant = delivery.await?;
-                grant.deliver(async {
-                    writer.row_body(&body.bytes).await?;
-                    if grant.is_bounded() { writer.flush().await?; }
-                    Ok(())
-                }).await.map_err(crate::wire::delivery_error)
+                    result
+                })).await.map_err(crate::wire::delivery_error)
             }.await;
             if let Err(error) = consumption { query.cursor.record_consumer_error(); return Err(error); }
-            query.row += 1; query.sent = query.sent.checked_add(1).ok_or_else(|| protocol("Result row count overflow"))?; emitted += 1;
+            query.row += rows;
+            query.sent = query.sent.checked_add(rows as u64).ok_or_else(|| protocol("Result row count overflow"))?;
+            emitted += rows;
         }
         let grant = query.cursor.delivery_grant().await?;
-        grant.deliver(async {
+        grant.deliver(crate::wire::while_sending(token, async {
             if limit != 0 && emitted == limit {
                 writer.empty(b's').await?;
                 writer.flush().await
@@ -931,7 +982,7 @@ impl ProtocolSession {
                 if grant.is_bounded() { writer.flush().await?; }
                 Ok(())
             }
-        }).await.map_err(crate::wire::delivery_error)?;
+        })).await.map_err(crate::wire::delivery_error)?;
         grant.observe_answer();
         Ok(())
     }
@@ -1029,7 +1080,7 @@ impl ProtocolSession {
                 return self.install_sql_prepare(name.into(), source, prepared, writer).await;
             }
         };
-        let prepared = Box::pin(self.prepare_batch_command(syntax, allocation, None)).await?;
+        let (prepared, read) = Box::pin(self.prepare_batch_command(syntax, allocation, None, true)).await?;
         let permit = match prepared.ordinary_kind() {
             Some(PreparedKind::Dml(_)) => permit.map(|permit| ReplaySubmissionPermit {
                 key: format!("{}/0", permit.nonce.simple()), not_after: permit.not_after,
@@ -1040,13 +1091,14 @@ impl ProtocolSession {
         };
         Self::planning_warnings(&prepared, writer).await?;
         if !prepared.oids.is_empty() { return Err(protocol("Parameters not allowed in simple queries")); }
-        let mut portal = self.bind(prepared, None, Vec::new(), &[]).await?;
+        let mut portal = self.bind(prepared, None, Vec::new(), &[], read).await?;
         if portal.columns.is_some() { Self::description(portal.columns.as_deref(), self.fallback(), writer).await?; }
         self.execute(&mut portal, 0, commit_dml_before_reply, permit, writer).await
     }
 
     async fn simple_statement_result<W: AsyncWrite + Unpin>(&mut self, result: Result<()>, writer: &mut Writer<W>) -> Result<()> {
         if let Err(error) = result {
+            if error.code == "xtdb.pgwire/connection-error" { return Err(error); }
             if self.implicit {
                 self.rollback()?;
             } else {
@@ -2415,7 +2467,7 @@ mod tests {
         let old = frontend.prepare_client("SET TIME ZONE 'Europe/Paris'", Vec::new(), None).await.unwrap();
         let old_statement = Arc::downgrade(&old);
         frontend.register_statement(Cow::Borrowed("zone"), Arc::clone(&old)).unwrap();
-        let portal = frontend.bind(old, None, Vec::new(), &[]).await.unwrap();
+        let portal = frontend.bind(old, None, Vec::new(), &[], None).await.unwrap();
         let old_name_bytes = frontend.statements["zone"]._reservation.bytes();
         let retained = memory.used_bytes();
 
@@ -2481,7 +2533,7 @@ mod tests {
 
         let prepared = Arc::clone(&frontend.statements["wire"].prepared);
         let wrapper = Arc::downgrade(&prepared);
-        let mut portal = frontend.bind(prepared, None, Vec::new(), &[]).await.unwrap();
+        let mut portal = frontend.bind(prepared, None, Vec::new(), &[], None).await.unwrap();
         let retained = memory.used_bytes();
         let argument_scope = frontend.session.admit_frontend_prepare(&[], &portal.cancellation).await.unwrap();
         let arguments = memory.used_bytes() - retained;

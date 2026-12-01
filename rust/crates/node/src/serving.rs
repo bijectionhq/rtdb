@@ -339,6 +339,13 @@ pub trait ServingDriver: Send + Sync {
         self.check_custody_delivery(groups, cancellation).await
     }
 
+    async fn release_read(
+        &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
+    ) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
+        self.check_read_delivery(generation, groups, cancellation).await?;
+        Ok(None)
+    }
+
     async fn current_custody(&self, _cancellation: &CancellationToken) -> Result<BranchIndex> {
         Err(rtdb_types::Anomaly::unsupported("rtdb/custody-release", "The attachment has no ordered custody catalog"))
     }

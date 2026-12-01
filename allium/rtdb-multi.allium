@@ -258,6 +258,8 @@ contract HostedMulti {
         -- Each retained checkpoint protects its read and recovery objects.
         -- A holder can acquire its ordered writer lease and serve any covered clear main cut from the authenticated checkpoint and acknowledged journal suffix.
         -- Default hosted SQL captures the verified acknowledged head and floors its evaluation clock at that cut's system time.
+        -- A freshly admitted default SQL read obtains one writer-head confirmation for its exact cut.
+        -- Planning and execution of a simple SQL query use its admitted view.
         -- A read-only transaction retains the captured journal cut and evaluation clock and checks the attachment again at delivery.
         -- An explicit clock or snapshot selection supplies the requested temporal read basis.
         -- For a covered time ceiling the holder selects the last cut at or before that time and applies effects only through the selected cut.
@@ -276,9 +278,17 @@ contract HostedMulti {
         -- Hosted maintenance waits for the writer independently of the placement agent’s lease ticks.
         -- Losing the epoch makes the recovered state ineligible for installation.
         -- Cold scans can fetch adjacent authenticated page ranges together within a bounded provider and memory allocation.
+        -- Selected ranges authenticate independently when a scan reads part of a page.
+        -- A scan resolves all events that can affect visibility before applying a predicate to its winners.
+        -- An authenticated checkpoint can answer a column's nullness at the event ordinal without opening its values.
+        -- A checkpoint can publish a compact scan run with the same event ordinals and a covered set of put columns.
+        -- Scans can coalesce adjacent pages of that run.
+        -- A scan that defers output columns fetches them for pages with rows that survive visibility and predicates.
         -- A catalog or erasure change after the checkpoint makes the read use the selected branch history.
         -- Protected reads use their existing custody authority.
         -- Delivery checks the captured generation and the attachment that opened the view.
+        -- A bounded delivery holds its admitted residence through transport flush.
+        -- Pgwire closes the connection if cancellation interrupts a result write.
 
     @invariant RecoveryPublishesApplicationHistory
         -- Recovery can begin after any selected same-domain wake for the source placement has finished.

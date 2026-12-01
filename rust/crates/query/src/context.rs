@@ -470,6 +470,10 @@ pub struct QueryContext {
 #[async_trait::async_trait]
 pub trait QueryDeliveryGuard: Send + Sync {
     async fn check(&self, cancellation: &CancellationToken) -> Result<()>;
+    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
+        self.check(cancellation).await?;
+        Ok(None)
+    }
 }
 
 impl QueryContext {
@@ -646,12 +650,14 @@ impl QueryContext {
 
     async fn grant_delivery(&self, plaintext: &PlaintextView) -> Result<PlaintextDelivery> {
         self.check_cancelled()?;
-        let grant = self.owner_cancellation.run_until_cancelled(
+        let mut grant = self.owner_cancellation.run_until_cancelled(
             self.cancellation.run_until_cancelled(plaintext.grant()),
         ).await.flatten().ok_or_else(cancelled)??;
-        if let Some(guard) = &self.delivery_guard {
-            self.owner_cancellation.run_until_cancelled(guard.check(&self.cancellation))
-                .await.ok_or_else(cancelled)??;
+        if let Some(guard) = &self.delivery_guard
+            && let Some(permit) = self.owner_cancellation.run_until_cancelled(guard.release_permit(&self.cancellation))
+                .await.ok_or_else(cancelled)??
+        {
+            grant = grant.with_release_permit(permit);
         }
         self.catalog.check_view_lease()?;
         self.check_cancelled()?;

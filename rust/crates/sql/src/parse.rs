@@ -105,6 +105,8 @@ impl<'input> DeferredStatementSyntax<'input> {
     /// Returns the exact statement text from the batch.
     pub fn source(&self) -> &'input str { self.tree.source.text() }
 
+    pub fn kind(&self) -> StatementKind { self.tree.statement.kind() }
+
     pub(super) fn into_retained(self) -> RetainedStatementSyntax {
         let source = self.tree.source.span();
         RetainedStatementSyntax { span: self.span, tree: self.tree.with_source(source), parameters: self.parameters }
@@ -287,8 +289,12 @@ impl<'input> ParsedStatement<'input> {
     }
     pub fn is_explain(&self) -> bool { matches!(&self.tree.statement, Syntax::Standard(ast::Statement::Explain { .. })) }
 
-    pub fn kind(&self) -> StatementKind {
-        match &self.tree.statement {
+    pub fn kind(&self) -> StatementKind { self.tree.statement.kind() }
+}
+
+impl Syntax {
+    fn kind(&self) -> StatementKind {
+        match self {
             Syntax::Standard(ast::Statement::Query(_) | ast::Statement::Explain { .. }) => StatementKind::Query,
             Syntax::Records { .. } | Syntax::CreateTable { .. } | Syntax::GrantRole { .. }
             | Syntax::CreateSearchIndex { .. } | Syntax::DropSearchIndex { .. } | Syntax::CreateOrderedIndex { .. } | Syntax::DropOrderedIndex { .. } | Syntax::CreateVectorIndex { .. } | Syntax::DropVectorIndex { .. }

@@ -693,7 +693,7 @@ async fn repeated_document_keys_open_a_snapshot_scan_once_per_distinct_key() {
         iids: None,
         predicates: Vec::new(),
         top_k: None,
-        ordered_top_k: None,
+        ordered_top_k: None, nullness: Default::default(),
         matches: Vec::new(),
     };
     let selected = select(Arc::new(Relation::scan(scan).unwrap()), equals(key.expression(), parameter(0, &customer_id())));
@@ -1319,7 +1319,7 @@ fn relations_without_estimates_keep_the_written_order() {
         let table = TableBinding { name: QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", "docs") }, oid: None,
             columns: [(field.name.clone(), field.data_type.clone())].into_iter().collect() };
         Arc::new(Relation::scan(Scan { table, columns: vec![field.clone()], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-            clamp_valid_time: false, iids: None, predicates: Vec::new(), top_k: None, ordered_top_k: None, matches: Vec::new() }).unwrap())
+            clamp_valid_time: false, iids: None, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() }).unwrap())
     };
     let crossed = Arc::new(Relation::join(Arc::new(Relation::join(scan(&a), scan(&b), JoinKind::Cross, None).unwrap()), scan(&c), JoinKind::Cross, None).unwrap());
     let relation = select(crossed, Expr::binary(BinaryOp::And, equals(a.expression(), b.expression()), equals(b.expression(), c.expression())));

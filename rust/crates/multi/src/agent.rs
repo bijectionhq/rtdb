@@ -484,6 +484,16 @@ impl NodeAgent {
         Ok(id)
     }
 
+    pub(crate) async fn confirm_read_attachment(&self, database: &Database) -> Result<()> {
+        let _admitted = self.work_permit()?;
+        let residence = self.holdings.lock().get(database.name())
+            .filter(|holding| std::ptr::eq(holding.database.as_ptr(), database))
+            .map(|holding| holding.application.clone())
+            .ok_or_else(crate::application::not_held)?;
+        self.application_assignment(&residence).await?;
+        Ok(())
+    }
+
     async fn confirm_application(&self, residence: &ApplicationResidence) -> Result<()> {
         let _admitted = self.work_permit()?;
         self.application_assignment(residence).await?;

@@ -655,7 +655,7 @@ mod tests {
                 oid: None, columns: Default::default() },
             columns: Vec::new(), valid_time: TemporalFilter::All, system_time: TemporalFilter::All,
             clamp_valid_time: false, iids: None, predicates, top_k: None,
-            ordered_top_k: None, matches: Vec::new(),
+            ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
         };
         ScanFragment::of(
             &scan, TriePrefix::new(vec![]).unwrap(), TransactionKey { tx_id: rtdb_types::TxId(1), system_time: Timestamp(1) },

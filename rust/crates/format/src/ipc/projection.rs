@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    ops::Range,
     sync::{Arc, Mutex},
 };
 
@@ -8,6 +9,7 @@ use arrow_buffer::{Buffer, bit_util::round_upto_multiple_of_64};
 use arrow_ipc::{FieldNode, MetadataVersion};
 use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode};
 use flatbuffers::FlatBufferBuilder;
+use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, Result};
 
 use super::{
@@ -117,6 +119,120 @@ pub(super) enum Preparation {
     Measure,
     ReadPage,
     ReadPreparedFile,
+}
+
+pub struct ProjectedPage {
+    schema: SchemaRef,
+    version: MetadataVersion,
+    metadata: Vec<u8>,
+    ranges: Vec<(Range<u64>, usize)>,
+    body_length: usize,
+    _memory: Arc<MemoryReservation>,
+}
+
+impl ProjectedPage {
+    pub fn ranges(&self) -> impl Iterator<Item = &Range<u64>> {
+        self.ranges.iter().map(|(range, _)| range)
+    }
+
+    pub fn body_length(&self) -> usize { self.body_length }
+
+    pub fn copy_range(&self, index: usize, bytes: &[u8], body: &mut [u8]) -> Result<()> {
+        let (range, offset) = self.ranges.get(index).ok_or_else(|| invalid("Missing projected range"))?;
+        if bytes.len() as u64 != range.end - range.start {
+            return Err(invalid("Projected range differs from its Arrow descriptor"));
+        }
+        let end = allocation_add(*offset, bytes.len())?;
+        body.get_mut(*offset..end).ok_or_else(|| invalid("Projected buffer exceeds its body"))?.copy_from_slice(bytes);
+        Ok(())
+    }
+
+    pub fn decode(
+        &self, body: Buffer, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<(RecordBatch, Arc<MemoryReservation>)>> {
+        if body.len() != self.body_length {
+            return Err(invalid("Projected Arrow body has a different length"));
+        }
+        let batch = flatbuffers::root::<arrow_ipc::RecordBatch<'_>>(&self.metadata).map_err(invalid)?;
+        let Some(plan) = prepare(
+            &body, batch, &self.schema, self.version, |_, _| Selection::Keep,
+            Preparation::Measure, |bytes| memory.reserve(bytes),
+        )? else { return Ok(None); };
+        let charge = memory.reserve(plan.bound)?;
+        let _workspace = memory.reserve(plan.workspace)?;
+        let batch = plan.decode(true, &self.schema, None, |_| Ok(Arc::clone(&self.schema)), None)?;
+        Ok(Some((batch, charge)))
+    }
+}
+
+pub(super) fn plan_ranges(
+    batch: arrow_ipc::RecordBatch<'_>, schema: &SchemaRef, version: MetadataVersion,
+    body: Range<u64>, selection: PageProjection<'_>, memory: &Arc<MemoryBudget>,
+) -> Result<Option<ProjectedPage>> {
+    let body_length = usize::try_from(body.end - body.start).map_err(invalid)?;
+    let nodes = batch.nodes().ok_or_else(|| invalid("Arrow record has no field nodes"))?;
+    let buffers = batch.buffers().ok_or_else(|| invalid("Arrow record has no buffers"))?;
+    let counts = batch.variadicBufferCounts();
+    let descriptors = allocation_add(allocation_add(nodes.len(), buffers.len())?, counts.map_or(0, |counts| counts.len()))?;
+    let bound = allocation_add(8192, allocation_mul(descriptors, 256)?)?;
+    let Some(charge) = memory.try_reserve(bound) else { return Ok(None); };
+    let mut grow = || true;
+    let mut layout = Layout::new(&[], batch, version, false, false, &mut grow);
+    layout.range_length = Some(body_length);
+    for field in schema.fields() {
+        layout.field(field, selection.field(field))?;
+    }
+    let inventory = layout.inventory();
+    layout.check_buffers(inventory.buffer, false)?;
+    if let Some(error) = layout.wire_error { return Err(error); }
+    if layout.position != inventory || layout.retained.requires_full_decoder {
+        return Ok(None);
+    }
+    let schema = selection.output_schema(schema, layout.retained.nested)?;
+    let mut selected = Descriptors::with_capacity(layout.retained.selected);
+    let mut ranges = Vec::new();
+    let mut length = 0usize;
+    for span in layout.retained.spans.iter() {
+        let DescriptorSpan { start, end } = *span;
+        selected.nodes.extend((start.node..end.node).map(|index| *nodes.get(index)));
+        selected.counts.extend((start.variadic..end.variadic).map(|index| counts.unwrap().get(index)));
+        for index in start.buffer..end.buffer {
+            let wire = buffers.get(index);
+            let span = wire_span(wire, body_length)?;
+            length = allocation_add(length, 7)? & !7;
+            selected.buffers.push(arrow_ipc::Buffer::new(i64::try_from(length).map_err(invalid)?, wire.length()));
+            if !span.is_empty() {
+                ranges.push((body.start + span.start as u64..body.start + span.end as u64, length));
+            }
+            length = allocation_add(length, span.len())?;
+        }
+    }
+    if length >= body_length { return Ok(None); }
+    let metadata = rewrite_batch(batch, &selected);
+    Ok(Some(ProjectedPage { schema, version, metadata, ranges, body_length: length, _memory: charge }))
+}
+
+fn wire_span(buffer: &arrow_ipc::Buffer, body_length: usize) -> Result<Range<usize>> {
+    let offset = usize::try_from(buffer.offset()).map_err(invalid)?;
+    let length = usize::try_from(buffer.length()).map_err(invalid)?;
+    let end = allocation_add(offset, length)?;
+    if end > body_length { return Err(invalid("Arrow buffer exceeds its record body")); }
+    Ok(offset..end)
+}
+
+fn rewrite_batch(batch: arrow_ipc::RecordBatch<'_>, descriptors: &Descriptors) -> Vec<u8> {
+    let mut builder = FlatBufferBuilder::new();
+    let nodes = builder.create_vector(&descriptors.nodes);
+    let buffers = builder.create_vector(&descriptors.buffers);
+    let counts = (!descriptors.counts.is_empty()).then(|| builder.create_vector(&descriptors.counts));
+    let compression = batch.compression().map(|compression| arrow_ipc::BodyCompression::create(
+        &mut builder, &arrow_ipc::BodyCompressionArgs { codec: compression.codec(), method: compression.method() },
+    ));
+    let batch = arrow_ipc::RecordBatch::create(&mut builder, &arrow_ipc::RecordBatchArgs {
+        length: batch.length(), nodes: Some(nodes), buffers: Some(buffers), compression, variadicBufferCounts: counts,
+    });
+    builder.finish(batch, None);
+    builder.finished_data().to_vec()
 }
 
 pub(super) fn prepare<'a, 'selection, G>(
@@ -417,6 +533,7 @@ impl Descriptors {
 
 struct Layout<'a, 'b> {
     body: &'a [u8],
+    range_length: Option<usize>,
     batch: arrow_ipc::RecordBatch<'a>,
     version: MetadataVersion,
     measure: bool,
@@ -441,6 +558,7 @@ impl<'a, 'b> Layout<'a, 'b> {
     ) -> Self {
         Self {
             body,
+            range_length: None,
             batch,
             version,
             measure,
@@ -472,6 +590,10 @@ impl<'a, 'b> Layout<'a, 'b> {
         };
         for index in self.checked_buffers..end {
             self.checked_buffers = index + 1;
+            if let Some(length) = self.range_length {
+                wire_span(buffers.get(index), length)?;
+                continue;
+            }
             let checked = decoded_buffer_span(buffers.get(index), self.body.len(), self.compressed, |start| {
                 compressed_buffer_length(self.body, start)
             });
@@ -501,6 +623,7 @@ impl<'a, 'b> Layout<'a, 'b> {
     /// The reference marks a union cell its row lacks with type id -1, which fails Arrow validation until reinstated.
     /// Compressed type ids cannot be inspected before decode, so they may hold such cells.
     fn may_hold_undefined_cells(&self, type_ids: usize, rows: i64) -> Result<bool> {
+        if self.range_length.is_some() { return Ok(true); }
         let Some(buffers) = self.batch.buffers() else { return Ok(false) };
         let rows = usize::try_from(rows).map_err(invalid)?;
         let (span, _, decompresses) = decoded_buffer_span(buffers.get(type_ids), self.body.len(), self.compressed, |start| {

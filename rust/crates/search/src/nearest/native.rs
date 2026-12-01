@@ -171,7 +171,7 @@ impl NativeNearest<'_> {
             system_time: TemporalFilter::Default,
             clamp_valid_time: false,
             top_k: None,
-            ordered_top_k: None,
+            ordered_top_k: None, nullness: Default::default(),
         })?;
         let context = Arc::clone(context).for_ranked_candidates(name, iids)?;
         PreparedQuery::new_in(Arc::new(relation), &context.memory)?

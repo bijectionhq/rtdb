@@ -5,7 +5,7 @@ mod classic;
 mod delivery;
 mod publication;
 pub use publication::{PublicationSealing, PUBLICATION_ID_BYTES};
-pub use delivery::{DeliveryDeadline, DeliveryIo, InheritedRootRankCut, InheritedRootRankProof, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextReleaseCheck, PlaintextScopes, PlaintextView, RootRankAuthority, RootRankSelection, drain_unit_delivery, PLAINTEXT_DELIVERY_WINDOW};
+pub use delivery::{DeliveryDeadline, DeliveryIo, InheritedRootRankCut, InheritedRootRankProof, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextReleaseCheck, PlaintextScopes, PlaintextView, ReleasePermit, RootRankAuthority, RootRankSelection, drain_unit_delivery, PLAINTEXT_DELIVERY_WINDOW};
 pub(crate) use classic::LOG_SEAL_OVERHEAD;
 pub use classic::{ClassicKeyVault, ClassicObjectKeys, LocalErasureCustody, LocalErasureResidence, open_local_residence, KAFKA_LOG_SEAL_OVERHEAD, KafkaFrameKeys, KafkaPrefixRetirement};
 
@@ -836,6 +836,15 @@ impl ObjectStore for EncryptingStore {
     }
     fn supports_scan_ranges(&self, key: &ObjectKey) -> bool {
         object::framed(key) && self.inner.supports_observed_scan_ranges(key)
+    }
+    fn authenticated_scan_alignment(&self, key: &ObjectKey) -> Option<u64> {
+        self.supports_scan_ranges(key).then_some(object::FRAME_BYTES as u64)
+    }
+    fn scan_column_nullness(&self, key: &ObjectKey, page: usize, column: &str) -> Option<(usize, crate::ColumnNullness<'_>)> {
+        self.inner.scan_column_nullness(key, page, column)
+    }
+    fn scan_projection(&self, key: &ObjectKey, columns: &[String]) -> Option<crate::ScanProjection> {
+        self.inner.scan_projection(key, columns)
     }
     async fn get_reserved_range(
         &self,

@@ -208,6 +208,39 @@ async fn write_item(address: std::net::SocketAddr, installation: Uuid, id: i64, 
     flight_receipt(address, installation, "rtdb.v1.Transact", item_transaction(id, label)).await
 }
 
+async fn write_scan_rows(address: SocketAddr, installation: Uuid) {
+    let (mut client, bearer) = flight_session(address, installation).await;
+    for first in (0..4096i64).step_by(256) {
+        let rows = (first..first + 256).map(|id| {
+            let mut cells = std::collections::HashMap::from([
+                ("_id".into(), scalar(Arc::new(Int64Array::from(vec![id])))),
+                ("n".into(), scalar(Arc::new(Int64Array::from(vec![id])))),
+            ]);
+            if id % 4 != 0 {
+                let mut payload = String::new();
+                for block in 0..8u8 {
+                    use std::fmt::Write as _;
+                    let mut key = id.to_le_bytes().to_vec();
+                    key.push(block);
+                    for byte in ring::digest::digest(&ring::digest::SHA512, &key).as_ref() {
+                        write!(payload, "{byte:02x}").unwrap();
+                    }
+                }
+                cells.insert("payload".into(), scalar(Arc::new(StringArray::from(vec![payload]))));
+            }
+            v1::Row { cells, ..Default::default() }
+        }).collect();
+        let request = v1::TransactRequest {
+            key: Uuid::new_v4().as_bytes().to_vec(),
+            ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+                branch: "main".into(), table: "scan_rows".into(), rows, ..Default::default()
+            })) }],
+            ..Default::default()
+        };
+        request_receipt(&mut client, &bearer, "rtdb.v1.Transact", request).await.unwrap();
+    }
+}
+
 async fn query_labels(client: &Client, sql: &str) -> Vec<String> {
     client.simple_query(sql).await.unwrap_or_else(|error| panic!("{sql}: {error:?}")).into_iter()
         .filter_map(|message| match message {
@@ -403,6 +436,7 @@ async fn signed_regional_holding(handoff: Handoff) {
     let connection = tokio::spawn(connection);
     client.simple_query("SELECT 1").await.unwrap();
     let checkpointed = write_item(flight, authority, 1, "checkpoint").await;
+    if delayed_clock { write_scan_rows(flight, authority).await; }
 
     let placed = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
     assert_eq!(placed.id, authority.to_string());
@@ -612,6 +646,23 @@ async fn signed_regional_holding(handoff: Handoff) {
         assert_eq!(query_labels(&client, "SELECT label FROM items FOR ALL VALID_TIME WHERE _id = 3").await, ["successor"]);
         assert_eq!(clock_micros(&query_labels(&client, clock_sql).await[0]), 946_684_800_000_000);
         client.batch_execute("COMMIT").await.unwrap();
+        assert_eq!(query_labels(&client, "SELECT count(payload) * 10000 + sum(n) FROM scan_rows WHERE n < 16").await, ["120120"]);
+        assert_eq!(query_labels(&client, "SELECT count(DISTINCT payload) FROM scan_rows WHERE n < 16").await, ["12"]);
+        assert_eq!(query_labels(&client, "SELECT CAST(length(payload) AS VARCHAR) FROM scan_rows WHERE n = 1").await, ["1024"]);
+        let replacement = v1::Row { cells: [
+            ("_id".into(), scalar(Arc::new(Int64Array::from(vec![1])))),
+            ("n".into(), scalar(Arc::new(Int64Array::from(vec![4096])))),
+        ].into(), ..Default::default() };
+        let request = v1::TransactRequest {
+            key: Uuid::new_v4().as_bytes().to_vec(),
+            ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
+                branch: "main".into(), table: "scan_rows".into(), rows: vec![replacement], ..Default::default()
+            })) }],
+            ..Default::default()
+        };
+        flight_receipt(flight, authority, "rtdb.v1.Transact", request).await;
+        assert_eq!(query_labels(&client, "SELECT count(payload) * 10000 + sum(n) FROM scan_rows WHERE n < 16").await, ["110119"]);
+        assert!(query_labels(&client, "SELECT payload FROM scan_rows WHERE n = 1").await.is_empty());
     }
     let acknowledged_ids = overlapping_writes.iter().map(|(id, _, _)| id.to_string()).collect::<Vec<_>>();
     if !acknowledged_ids.is_empty() {

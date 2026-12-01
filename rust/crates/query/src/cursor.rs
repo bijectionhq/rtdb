@@ -1520,7 +1520,7 @@ mod tests {
             let table = TableBinding { name: QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", table) },
                 oid: None, columns: Default::default() };
             Ok(Arc::new(Relation::scan(Scan { table, columns: vec![id], valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-                clamp_valid_time: false, iids: None, predicates: vec![], top_k: None, ordered_top_k: None, matches: Vec::new() })?))
+                clamp_valid_time: false, iids: None, predicates: vec![], top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() })?))
         };
         let inner = Arc::new(Relation::join(scan("b", 1)?, scan("a", 2)?, JoinKind::Cross, None)?);
         let relation = Relation::join(scan("a", 0)?, inner, JoinKind::Cross, None)?;

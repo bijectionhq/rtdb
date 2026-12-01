@@ -1,5 +1,5 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_plan::{BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKind, JoinPlanEvidence, NamedExpr, QualifiedTable, Relation, RelationNode, Schema, WindowFunction};
+use rtdb_plan::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKind, JoinPlanEvidence, NamedExpr, QualifiedTable, Relation, RelationNode, Schema, WindowFunction};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
 use crate::CatalogSnapshot;
@@ -669,6 +669,7 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
             let evaluated = evaluate_matches(&mut scan, ids)?;
             let mut columns = required.clone(); for predicate in &scan.predicates { columns.extend(predicate.referenced_columns()); }
             scan.columns.retain(|field| columns.contains(&field.id));
+            scan.nullness.retain(|id| columns.contains(id));
             scan.matches.retain(|evaluated| columns.contains(&evaluated.id));
             let scan = Arc::new(Relation::scan(scan)?);
             if evaluated { without_matches(scan) } else { Ok(scan) }
@@ -708,12 +709,31 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
         }
         RelationNode::Aggregate { input, groups, aggregates } => {
             let mut columns: BTreeSet<ColumnId> = groups.iter().flat_map(|group| group.expr.referenced_columns()).collect();
+            let mut required_values = columns.clone();
+            let mut required_nullness = BTreeSet::new();
             for aggregate in aggregates {
                 columns.extend(aggregate.argument.iter().chain(&aggregate.filter).flat_map(Expr::referenced_columns));
                 columns.extend(aggregate.order_by.iter().flat_map(|order| order.expr.referenced_columns()));
+                if aggregate.function.canonical() == AggregateFunction::Count && !aggregate.distinct
+                    && let Some(Expr::Column { id, .. }) = &aggregate.argument
+                {
+                    required_nullness.insert(*id);
+                } else {
+                    required_values.extend(aggregate.argument.iter().flat_map(Expr::referenced_columns));
+                }
+                required_values.extend(aggregate.filter.iter().flat_map(Expr::referenced_columns));
+                required_values.extend(aggregate.order_by.iter().flat_map(|order| order.expr.referenced_columns()));
             }
             let input = annotate_top_k(prune(Arc::clone(input), &columns, ids)?, ids)?;
-            Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Aggregate { input, groups: groups.clone(), aggregates: aggregates.clone() })?))
+            required_nullness.retain(|id| !required_values.contains(id));
+            let (input, lowered) = scan_nullness(input, &required_nullness)?;
+            let mut aggregates = aggregates.clone();
+            for aggregate in &mut aggregates {
+                if let Some(Expr::Column { id, data_type }) = &mut aggregate.argument && lowered.contains(id) {
+                    *data_type = nullness_type();
+                }
+            }
+            Ok(Arc::new(Relation::new(relation.schema().clone(), RelationNode::Aggregate { input, groups: groups.clone(), aggregates })?))
         }
         RelationNode::Window { input, partition_by, order_by, expressions } => {
             let mut columns = required.clone();
@@ -743,6 +763,71 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
             Ok(Arc::new(Relation::new(schema, RelationNode::Unnest { input, expr: expr.clone(), element: element.clone(), ordinality: ordinality.clone(), outer: *outer })?))
         }
         RelationNode::PatchGaps { .. } | RelationNode::Reference { .. } | RelationNode::List { .. } | RelationNode::ColumnTable { .. } => Ok(relation),
+    }
+}
+
+fn nullness_type() -> LogicalType { LogicalType::Scalar(ScalarType::Bool).maybe() }
+
+fn scan_nullness(input: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<(Arc<Relation>, BTreeSet<ColumnId>)> {
+    if required.is_empty() { return Ok((input, BTreeSet::new())); }
+    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || scan_nullness_at(input, required))
+}
+
+fn scan_nullness_at(input: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Result<(Arc<Relation>, BTreeSet<ColumnId>)> {
+    match input.node() {
+        RelationNode::Scan(scan) if scan.matches.is_empty() && scan.top_k.is_none() && scan.ordered_top_k.is_none() => {
+            let mut scan = scan.clone();
+            let predicate_values: BTreeSet<_> = scan.predicates.iter().flat_map(Expr::referenced_columns).collect();
+            let mut lowered = BTreeSet::new();
+            for field in &mut scan.columns {
+                if required.contains(&field.id)
+                    && !predicate_values.contains(&field.id)
+                    && scan.table.columns.contains_key(&field.name)
+                    && !field.name.starts_with('_')
+                    && field.name != "user_metadata"
+                {
+                    field.data_type = nullness_type();
+                    lowered.insert(field.id);
+                    scan.nullness.insert(field.id);
+                }
+            }
+            Ok((Arc::new(Relation::scan(scan)?), lowered))
+        }
+        RelationNode::Filter { input, predicate } => {
+            let retained = required.difference(&predicate.referenced_columns()).copied().collect();
+            let (input, lowered) = scan_nullness(Arc::clone(input), &retained)?;
+            Ok((Arc::new(input.filter(predicate.clone())?), lowered))
+        }
+        RelationNode::Project { input: child, expressions } | RelationNode::Rename { input: child, expressions, .. } => {
+            let mut sources = BTreeSet::new();
+            let mut values = BTreeSet::new();
+            for expression in expressions {
+                if required.contains(&expression.field.id) && let Expr::Column { id, .. } = expression.expr {
+                    sources.insert(id);
+                } else {
+                    values.extend(expression.expr.referenced_columns());
+                }
+            }
+            sources.retain(|id| !values.contains(id));
+            let (child, lowered_sources) = scan_nullness(Arc::clone(child), &sources)?;
+            if lowered_sources.is_empty() { return Ok((input, BTreeSet::new())); }
+            let mut lowered = BTreeSet::new();
+            let mut expressions = expressions.clone();
+            for expression in &mut expressions {
+                if let Expr::Column { id, data_type } = &mut expression.expr && lowered_sources.contains(id) {
+                    expression.field.data_type = nullness_type();
+                    *data_type = expression.field.data_type.clone();
+                    lowered.insert(expression.field.id);
+                }
+            }
+            let schema = Schema::new(expressions.iter().map(|expression| expression.field.clone()).collect())?;
+            let node = match input.node() {
+                RelationNode::Rename { prefix, .. } => RelationNode::Rename { input: child, prefix: prefix.clone(), expressions },
+                _ => RelationNode::Project { input: child, expressions },
+            };
+            Ok((Arc::new(Relation::new(schema, node)?), lowered))
+        }
+        _ => Ok((input, BTreeSet::new())),
     }
 }
 
@@ -1114,7 +1199,7 @@ mod tests {
         };
         Arc::new(Relation::scan(Scan {
             table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
-            clamp_valid_time: false, iids: None, predicates: Vec::new(), top_k: None, ordered_top_k: None, matches: Vec::new(),
+            clamp_valid_time: false, iids: None, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
         }).unwrap())
     }
 

@@ -265,7 +265,7 @@ async fn load_definitions(
     let scan = Relation::scan(Scan {
         table, columns, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default,
         clamp_valid_time: false, iids: None, predicates: Vec::new(),
-        top_k: None, ordered_top_k: None, matches: Vec::new(),
+        top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
     })?;
     let cursor = PreparedQuery::new_in(Arc::new(scan), memory)?
         .execute_columns(context, Vec::new()).await?;

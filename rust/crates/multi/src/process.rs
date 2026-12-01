@@ -221,6 +221,11 @@ impl rtdb_node::ReadFence for FenceSlot {
         agent.confirm_read(database).await
     }
 
+    async fn confirm_attachment(&self, database: &rtdb_node::Database) -> Result<()> {
+        let agent = self.agent.get().and_then(std::sync::Weak::upgrade).ok_or_else(stopped_agent)?;
+        agent.confirm_read_attachment(database).await
+    }
+
     async fn confirm_hosted(&self, database: &rtdb_node::Database) -> Result<String> {
         let agent = self.agent.get().and_then(std::sync::Weak::upgrade).ok_or_else(stopped_agent)?;
         agent.confirm_hosted_read(database).await

@@ -101,7 +101,7 @@ impl PageDirectory {
             .ok_or_else(|| invalid("Page directory serialization exceeds addressable memory"))
     }
 
-    pub(crate) fn encode_into(&self, bytes: &mut Vec<u8>) -> Result<()> {
+    pub fn encode_into(&self, bytes: &mut Vec<u8>) -> Result<()> {
         let footer_length = u32::try_from(self.footer.len()).map_err(invalid)?;
         bytes.extend_from_slice(MAGIC);
         bytes.extend_from_slice(&self.footer_start.to_le_bytes());
@@ -117,6 +117,10 @@ impl PageDirectory {
         let charge = reserve(allocation_bound(encoded.len())?)?;
         let bytes = STANDARD.decode(encoded).map_err(invalid)?;
         Self::decode_bytes(&bytes, charge)
+    }
+
+    pub fn open(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(Self, PageDecoder)> {
+        Self::decode_bytes(bytes, memory.reserve(allocation_bound(bytes.len())?)?)
     }
 
     pub(crate) fn decode_bytes(bytes: &[u8], charge: Arc<MemoryReservation>) -> Result<(Self, PageDecoder)> {

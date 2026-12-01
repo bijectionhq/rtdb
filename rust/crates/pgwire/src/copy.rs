@@ -144,7 +144,8 @@ impl CopyArrowEncoder {
 /// Encodes each batch while its source buffers are in scope and releases
 /// them before waiting on the connection.
 pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
-    mut cursor: rtdb_query::QueryCursor, format: CopyOutFormat, memory: &Arc<MemoryBudget>, wire: &mut Writer<W>,
+    mut cursor: rtdb_query::QueryCursor, format: CopyOutFormat, memory: &Arc<MemoryBudget>,
+    token: &tokio_util::sync::CancellationToken, wire: &mut Writer<W>,
 ) -> Result<()> {
     let schema = cursor.runtime_schema();
     let bound = schema.fields().iter().try_fold(8192usize, |bytes, field| {
@@ -162,10 +163,14 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
     };
     let wire_schema = labels.as_ref().map_or(schema.schema(), |labels| &labels.schema);
     let (mut encoder, header) = CopyArrowEncoder::new(wire_schema)?;
-    wire.send(b'H', &[1, 0, 1, 0, 1]).await?;
-    send_copy_arrow(wire, std::slice::from_ref(&header), usize::MAX).await?;
-    drop(header);
-    wire.flush().await?;
+    let grant = cursor.delivery_grant().await?;
+    grant.deliver(crate::wire::while_sending(token, async {
+        wire.send(b'H', &[1, 0, 1, 0, 1]).await?;
+        send_copy_arrow(wire, std::slice::from_ref(&header), usize::MAX).await?;
+        drop(header);
+        wire.flush().await
+    })).await.map_err(crate::wire::delivery_error)?;
+    drop(grant);
     let mut count = 0u64;
     loop {
         let encoded = cursor.encode_next_batch(|batch| -> Result<_> {
@@ -187,20 +192,20 @@ pub(crate) async fn write_arrow<W: tokio::io::AsyncWrite + Unpin>(
         let (rows, page) = encoded.inspect_err(|_| cursor.record_consumer_error())?;
         count = count.checked_add(rows).ok_or_else(|| protocol("COPY TO row count overflow"))?;
         let grant = cursor.delivery_grant().await?;
-        grant.deliver(async {
+        grant.deliver(crate::wire::while_sending(token, async {
             send_copy_arrow(wire, &page.messages, COPY_CHUNK_BYTES).await?;
             drop(page);
             wire.flush().await
-        }).await.map_err(crate::wire::delivery_error)?;
+        })).await.map_err(crate::wire::delivery_error)?;
     }
     let grant = cursor.delivery_grant().await?;
-    grant.deliver(async {
+    grant.deliver(crate::wire::while_sending(token, async {
         wire.send(b'd', &COPY_ARROW_END).await?;
         wire.empty(b'c').await?;
         wire.string(b'C', &format!("COPY {count}")).await?;
         if grant.is_bounded() { wire.flush().await?; }
         Ok(())
-    }).await.map_err(crate::wire::delivery_error)?;
+    })).await.map_err(crate::wire::delivery_error)?;
     grant.observe_answer();
     Ok(())
 }

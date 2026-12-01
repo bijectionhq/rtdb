@@ -501,6 +501,8 @@ A cold holder can acquire and confirm its normal writer lease using the catalog 
 The eligible suffix carries ordinary clear writes within established main-branch tables and control records that preserve the selected table catalog and key generation.
 Pgwire uses the primary run index to choose data ranges and merges the resulting rows with the applied suffix.
 An ordinary hosted SQL read captures the verified acknowledged head and evaluates SQL at the later of the sampled receiver clock and the cut's system time.
+The fresh capture confirms the sealed writer epoch and the acknowledged prefix together.
+A simple Pgwire query uses that capture during both planning and execution.
 The first read in a read-only transaction pins both the cut and the evaluation clock for subsequent statements.
 This lets SQL observe an acknowledged write while the receiver's next clock sample is still pending.
 Explicit clock and historical snapshot settings retain their requested semantics.
@@ -537,12 +539,23 @@ An orderly handoff can release a settled cold writer using its verified prefix a
 Eligible SQL reads continue to use the cold catalog while recovery runs.
 Their read fence confirms the acknowledged cold prefix without entering the queued transaction work.
 The scan planner excludes empty live leaves before it selects pages.
+Read checkpoints also authenticate the presence of each put column at its event ordinal.
+The query planner can use presence for a plain count of a column whose values have no other consumer.
+The checkpoint can include a separate authenticated scan extent with the same event headers and page ordinals, document identity, and narrow put columns.
+It publishes that extent only when its encoded file is at most half the size of the original.
+The two layouts use the same ordinal to locate put nullness and load payload values after resolving visibility.
+Checkpoints containing a scan extent require readers that understand that extent.
+Before fetching a full Arrow page the reader can use its authenticated header to locate selected value buffers.
+It retains independently authenticated encrypted ranges when the projected read is cheaper than the full page.
+For eligible filters, scans read predicate inputs and event headers, resolve visibility, and then load output columns for pages with surviving rows.
 For scans over selected adjacent pages, the encrypted store opens one bounded contiguous range and returns authenticated page slices in scan order.
 If a combined read cannot supply the requested page, the reader can retry that page on its own.
 A point lookup uses its directly selected index and page ranges.
 A later erasure or catalog change selects the branch-history path until a compatible checkpoint installs.
 Protected views use the custody-aware branch-history reader.
 Delivery checks the selected key generation and current attachment.
+Each bounded result release holds the residence gate through its transport flush.
+Pgwire closes the connection if cancellation interrupts a result write because part of the frame may already be buffered or sent.
 
 **Records:** `Checkpoint` (section 4.1). No journal anchors, receipts or operation IDs.
 

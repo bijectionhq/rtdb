@@ -4,11 +4,11 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use prost::Message;
 use ring::rand::{SecureRandom, SystemRandom};
-use rtdb_format::{catalog::TableBlock, data::EventBatch, ipc::ArrowFile, journal::{Checkpoint, ObjectId, SqlCheckpointFiles}, log::proto::TrieDetails};
+use rtdb_format::{catalog::TableBlock, data::EventBatch, ipc::{ArrowFile, narrow_event_file}, journal::{Checkpoint, ObjectId, SqlCheckpointFiles}, log::proto::TrieDetails, page_directory::PageDirectory};
 use rtdb_index::{CatalogTrie, LiveIndex, Snapshot, TableCatalog, TableMeta, TrieCatalog, branches::{BranchCut, BranchIndex, RowImage}};
-use rtdb_storage::{Error, ObjectKey, ObjectReadAllocation, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, StoredObject, cache::{BufferPool, CacheBudget}, sealing::{EncryptingStore, cipher::{Cipher, object}}};
+use rtdb_storage::{ColumnNullness, Error, ObjectKey, ObjectReadAllocation, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, ScanProjection, StoredObject, cache::{BufferPool, CacheBudget}, sealing::{EncryptingStore, cipher::{Cipher, object}}};
 use rtdb_trie::TrieConfig;
-use rtdb_types::{Anomaly, BlockIndex, EventOp, MemoryBudget, MemoryReservation, PhysicalObjectVersion, Result, StructFields, TableRef, TransactionKey, TxId, Value, rtdb_v1::{At, Basis, Layer, MAIN_BRANCH, WRITTEN_BASIS_COLUMN}};
+use rtdb_types::{Anomaly, AnomalyKind, BlockIndex, EventOp, MemoryBudget, MemoryReservation, PhysicalObjectVersion, Result, StructFields, TableRef, TransactionKey, TxId, Value, rtdb_v1::{At, Basis, Layer, MAIN_BRANCH, WRITTEN_BASIS_COLUMN}};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
@@ -44,6 +44,36 @@ struct Table {
     data: Option<Extent>,
     #[prost(message, optional, tag = "6")]
     metadata: Option<Extent>,
+    #[prost(message, repeated, tag = "7")]
+    nullness: Vec<PageNullness>,
+    #[prost(message, optional, tag = "8")]
+    scan: Option<ScanRun>,
+}
+
+#[derive(Message)]
+struct ScanRun {
+    #[prost(message, required, tag = "1")]
+    extent: Extent,
+    #[prost(string, repeated, tag = "2")]
+    columns: Vec<String>,
+    #[prost(bytes, tag = "3")]
+    directory: Vec<u8>,
+}
+
+#[derive(Clone, Message)]
+struct PageNullness {
+    #[prost(uint32, tag = "1")]
+    rows: u32,
+    #[prost(message, repeated, tag = "2")]
+    present: Vec<PresentColumn>,
+}
+
+#[derive(Clone, Message)]
+struct PresentColumn {
+    #[prost(string, tag = "1")]
+    name: String,
+    #[prost(bytes, tag = "2")]
+    bitmap: Vec<u8>,
 }
 
 #[derive(Clone, Message)]
@@ -54,6 +84,38 @@ struct Extent {
     length: u64,
     #[prost(bytes, tag = "3")]
     header: Vec<u8>,
+}
+
+fn scan_key(data_key: &ObjectKey) -> rtdb_storage::Result<ObjectKey> {
+    ObjectKey::new(format!("{data_key}.scan.arrow"))
+}
+
+fn append_extent(
+    pack: &mut Vec<u8>, cipher: &Cipher, key: &ObjectKey, bytes: &[u8],
+    memory: &Arc<MemoryBudget>, charges: &mut Vec<Arc<MemoryReservation>>,
+) -> Result<Extent> {
+    let sealed = object::sealed_size(key, bytes.len())?;
+    let charge = memory.reserve(sealed.checked_mul(2).ok_or_else(|| invalid("Run pack is too large"))?)?;
+    let ciphertext = cipher.seal_object(key, bytes)?;
+    let header = ciphertext[..object::SEALED_HEADER_BYTES].to_vec();
+    let extent = Extent { offset: pack.len() as u64, length: sealed as u64, header };
+    pack.extend_from_slice(&ciphertext);
+    charges.push(charge);
+    Ok(extent)
+}
+
+fn append_scan_run(
+    pack: &mut Vec<u8>, cipher: &Cipher, data_key: &ObjectKey, bytes: Bytes,
+    memory: &Arc<MemoryBudget>, charges: &mut Vec<Arc<MemoryReservation>>,
+) -> Result<Option<ScanRun>> {
+    let Some((columns, bytes)) = narrow_event_file(bytes, memory)? else { return Ok(None); };
+    let pages = PageDirectory::capture_bytes(&bytes, memory)?;
+    let charge = memory.reserve(pages.serialization_bound()?)?;
+    let mut directory = Vec::new();
+    pages.encode_into(&mut directory)?;
+    let extent = append_extent(pack, cipher, &scan_key(data_key)?, &bytes, memory, charges)?;
+    charges.push(charge);
+    Ok(Some(ScanRun { extent, columns, directory }))
 }
 
 pub(super) struct RunPack {
@@ -96,7 +158,7 @@ impl RunPack {
                 let (trie, data, metadata) = rtdb_replication::stage_live_primary_bytes(segment, memory, &cancellation).await?;
                 let mut original = Vec::new();
                 let mut decoded = Vec::new();
-                visit_rows(&mut recovery_index, &entry.table, data.clone(), Some(memory), |image, cells| {
+                visit_rows(&mut recovery_index, &entry.table, data.clone(), memory, Some((&mut table.nullness, &mut charges)), |image, cells| {
                     if image.cells.is_empty() || image.cells != cells { return Ok(()); }
                     original.clear();
                     decoded.clear();
@@ -110,13 +172,12 @@ impl RunPack {
                 })?;
                 let data_key = ObjectKey::new(entry.slug.data_key(&trie.key))?;
                 let meta_key = ObjectKey::new(entry.slug.metadata_key(&trie.key))?;
-                for (bytes, key, extent) in [(data, data_key, &mut table.data), (metadata, meta_key, &mut table.metadata)] {
-                    let sealed = object::sealed_size(&key, bytes.len())?;
-                    charges.push(memory.reserve(sealed.checked_mul(2).ok_or_else(|| invalid("Run pack is too large"))?)?);
-                    let ciphertext = cipher.seal_object(&key, &bytes)?;
-                    let header = ciphertext[..object::SEALED_HEADER_BYTES].to_vec();
-                    *extent = Some(Extent { offset: pack.len() as u64, length: sealed as u64, header });
-                    pack.extend_from_slice(&ciphertext);
+                table.data = Some(append_extent(&mut pack, &cipher, &data_key, &data, memory, &mut charges)?);
+                table.metadata = Some(append_extent(&mut pack, &cipher, &meta_key, &metadata, memory, &mut charges)?);
+                match append_scan_run(&mut pack, &cipher, &data_key, data, memory, &mut charges) {
+                    Ok(scan) => table.scan = scan,
+                    Err(error) if error.is(AnomalyKind::ResourceExhausted) => (),
+                    Err(error) => return Err(error),
                 }
                 table.trie = Some(trie.to_proto(&entry.table));
             }
@@ -164,13 +225,43 @@ pub(crate) async fn read_writer_pages(
 }
 
 fn visit_rows(
-    index: &mut BranchIndex, table: &TableRef, bytes: Bytes, memory: Option<&Arc<MemoryBudget>>,
+    index: &mut BranchIndex, table: &TableRef, bytes: Bytes, memory: &Arc<MemoryBudget>,
+    mut nullness: Option<(&mut Vec<PageNullness>, &mut Vec<Arc<MemoryReservation>>)>,
     mut visit: impl FnMut(&mut RowImage, StructFields<Value>) -> Result<()>,
 ) -> Result<()> {
     let mut file = ArrowFile::from_reader(Cursor::new(bytes), None)?;
     for page in 0..file.page_count() {
-        let _charge = memory.map(|memory| memory.reserve(file.page_allocation_bound(page)?)).transpose()?;
+        let _charge = memory.reserve(file.page_allocation_bound(page)?)?;
         let batch = EventBatch::new(file.read_page(page)?)?;
+        if let Some((pages, charges)) = &mut nullness {
+            let rows = u32::try_from(batch.len()).map_err(invalid)?;
+            let mut present = Vec::new();
+            if let Some(put) = batch.put_document()? {
+                let bound = put.fields().iter().try_fold(256usize, |bound, field| {
+                    bound.checked_add(256 + field.name().len() + batch.len().div_ceil(8))
+                        .ok_or_else(|| invalid("Checkpoint nullness exceeds addressable memory"))
+                })?;
+                charges.push(memory.reserve(bound)?);
+                for field in put.fields() {
+                    let mut bitmap = vec![0u8; batch.len().div_ceil(8)];
+                    let mut count = 0;
+                    for row in 0..batch.len() {
+                        if batch.put_cell_is_present(row, field.name())? {
+                            bitmap[row / 8] |= 1 << (row % 8);
+                            count += 1;
+                        }
+                    }
+                    if count != 0 {
+                        if count == batch.len() { bitmap = Vec::new(); }
+                        present.push(PresentColumn { name: field.name().clone(), bitmap });
+                    }
+                }
+                present.sort_unstable_by(|left, right| left.name.cmp(&right.name));
+            } else {
+                charges.push(memory.reserve(256)?);
+            }
+            pages.push(PageNullness { rows, present });
+        }
         for row in 0..batch.len() {
             let header = batch.header(row)?;
             if header.op != EventOp::Put { continue; }
@@ -256,13 +347,13 @@ impl SqlRunView {
         {
             return Err(invalid("SQL checkpoint catalog differs from its retained cut"));
         }
-        let RunLayout { tables, tries, extents, length, .. } = image.layout(cut)?;
+        let RunLayout { tables, tries, extents, nullness, projections, length, .. } = image.layout(cut, memory)?;
         let budget = CacheBudget::with_memory(Arc::clone(memory));
         let writer = image.writer.take().map(|directory| {
             let storage = Arc::new(BufferPool::with_budget(Arc::clone(&store), Arc::clone(&budget)));
             Reader::new(directory, Cipher::new(&image.key)?, files.state, storage).map(Arc::new)
         }).transpose()?;
-        let backing = PackStore { store, key: ObjectKey::new(files.runs.to_string())?, length, extents, _charge: charge };
+        let backing = PackStore { store, key: ObjectKey::new(files.runs.to_string())?, length, extents, nullness, projections, _charge: charge };
         let encrypted = EncryptingStore::new(Arc::new(backing), &image.key)?;
         image.key.fill(0);
         let storage = Arc::new(BufferPool::with_budget(Arc::new(encrypted), budget));
@@ -279,11 +370,13 @@ struct RunLayout {
     tries: TrieCatalog,
     extents: BTreeMap<ObjectKey, PackExtent>,
     data_keys: BTreeMap<TableRef, ObjectKey>,
+    nullness: BTreeMap<ObjectKey, Vec<PageNullness>>,
+    projections: BTreeMap<ObjectKey, (Vec<String>, ScanProjection)>,
     length: u64,
 }
 
 impl ReadImage {
-    fn layout(&self, cut: BranchCut) -> Result<RunLayout> {
+    fn layout(&self, cut: BranchCut, memory: &Arc<MemoryBudget>) -> Result<RunLayout> {
         let mut schemas = BTreeMap::new();
         for table in &self.tables {
             let name = TableRef::new(&table.schema, &table.name);
@@ -297,10 +390,24 @@ impl ReadImage {
         let mut extents = BTreeMap::new();
         let mut ranges = BTreeSet::new();
         let mut data_keys = BTreeMap::new();
+        let mut nullness = BTreeMap::new();
+        let mut projections = BTreeMap::new();
+        let mut bind = |key: ObjectKey, extent: &Extent, length: u64| -> Result<()> {
+            let plain = usize::try_from(length).map_err(invalid)?;
+            let end = extent.offset.checked_add(extent.length).ok_or_else(|| invalid("SQL checkpoint extent overflow"))?;
+            if object::sealed_size(&key, plain)? as u64 != extent.length
+                || extent.header.len() != object::SEALED_HEADER_BYTES
+                || extents.insert(key, PackExtent { range: extent.offset..end, header: Bytes::copy_from_slice(&extent.header) }).is_some()
+                || !ranges.insert((extent.offset, end))
+            {
+                return Err(invalid("Invalid SQL checkpoint extent"));
+            }
+            Ok(())
+        };
         for table in &self.tables {
             let table_ref = TableRef::new(&table.schema, &table.name);
             match (&table.trie, &table.data, &table.metadata) {
-                (None, None, None) => (),
+                (None, None, None) if table.scan.is_none() && table.nullness.is_empty() => (),
                 (Some(trie), Some(data), Some(metadata)) => {
                     let entry = tables.entry(&table_ref).ok_or_else(|| invalid("Missing SQL checkpoint table"))?;
                     if trie.table_name.as_deref() != Some(table_ref.schema_and_table().as_str()) {
@@ -310,21 +417,31 @@ impl ReadImage {
                     if trie.run_index.is_none() {
                         return Err(invalid("SQL checkpoint trie is missing its point index"));
                     }
-                    let bindings = [(entry.slug.data_key(&trie.key), data, u64::try_from(trie.data_file_size).ok()),
-                        (entry.slug.metadata_key(&trie.key), metadata, trie.metadata_file_size)];
-                    for (name, extent, length) in bindings {
-                        let key = ObjectKey::new(name)?;
-                        let plain = length.and_then(|length| usize::try_from(length).ok()).ok_or_else(|| invalid("SQL checkpoint has no file size"))?;
-                        let end = extent.offset.checked_add(extent.length).ok_or_else(|| invalid("SQL checkpoint extent overflow"))?;
-                        if object::sealed_size(&key, plain)? as u64 != extent.length
-                            || extent.header.len() != object::SEALED_HEADER_BYTES
-                            || extents.insert(key, PackExtent { range: extent.offset..end, header: Bytes::copy_from_slice(&extent.header) }).is_some()
-                            || !ranges.insert((extent.offset, end))
+                    let key = ObjectKey::new(entry.slug.data_key(&trie.key))?;
+                    let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie.key))?;
+                    bind(key.clone(), data, u64::try_from(trie.data_file_size).map_err(invalid)?)?;
+                    bind(metadata_key, metadata, trie.metadata_file_size.ok_or_else(|| invalid("SQL checkpoint has no metadata file size"))?)?;
+                    if let Some(scan) = &table.scan {
+                        let scan_key = scan_key(&key)?;
+                        let (directory, decoder) = PageDirectory::open(&scan.directory, memory)?;
+                        if decoder.page_count() == 0 || decoder.page_count() != table.nullness.len()
+                            || !scan.columns.windows(2).all(|pair| pair[0] < pair[1])
                         {
-                            return Err(invalid("Invalid SQL checkpoint extent"));
+                            return Err(invalid("Invalid checkpoint scan projection"));
                         }
+                        bind(scan_key.clone(), &scan.extent, directory.file_size())?;
+                        let projection = ScanProjection { key: scan_key, directory: Arc::new(directory), decoder: Arc::new(decoder) };
+                        projections.insert(key.clone(), (scan.columns.clone(), projection));
                     }
-                    data_keys.insert(table_ref.clone(), ObjectKey::new(entry.slug.data_key(&trie.key))?);
+                    if table.nullness.iter().any(|page| {
+                        !page.present.windows(2).all(|pair| pair[0].name < pair[1].name)
+                            || page.present.iter().any(|column| !column.bitmap.is_empty()
+                                && column.bitmap.len() != (page.rows as usize).div_ceil(8))
+                    }) {
+                        return Err(invalid("Invalid checkpoint column nullness"));
+                    }
+                    nullness.insert(key.clone(), table.nullness.clone());
+                    data_keys.insert(table_ref.clone(), key);
                     tries = tries.with_tries(table_ref, [trie], cut.system_time)?;
                 }
                 _ => return Err(invalid("Incomplete SQL checkpoint trie")),
@@ -335,7 +452,7 @@ impl ReadImage {
             if start != end || next <= start { return Err(invalid("SQL checkpoint pack extents are not contiguous")); }
             end = next;
         }
-        Ok(RunLayout { tables, tries, extents, data_keys, length: end })
+        Ok(RunLayout { tables, tries, extents, data_keys, nullness, projections, length: end })
     }
 }
 
@@ -354,7 +471,7 @@ impl RecoveryRuns {
         let mut image = ReadImage::decode(catalog).map_err(invalid)?;
         let index: BranchIndex = ciborium::from_reader(image.catalog.as_slice()).map_err(invalid)?;
         if index.head() != cut { return Err(invalid("SQL checkpoint runs have a different recovery cut")); }
-        let RunLayout { extents, data_keys, length, .. } = image.layout(cut)?;
+        let RunLayout { extents, data_keys, length, .. } = image.layout(cut, memory)?;
         let length = usize::try_from(length).map_err(invalid)?;
         let charge = memory.reserve(length.checked_mul(3).ok_or_else(|| invalid("Run pack is too large"))?)?;
         let key = ObjectKey::new(runs.to_string())?;
@@ -375,7 +492,7 @@ impl RecoveryRuns {
                 return Err(invalid("SQL checkpoint run header differs from its manifest"));
             }
             let bytes = self.cipher.open_object(&key, sealed)?;
-            visit_rows(&mut index, &table, bytes, Some(self._charge.budget()), |image, cells| {
+            visit_rows(&mut index, &table, bytes, self._charge.budget(), None, |image, cells| {
                 if image.cells.is_empty() { image.cells = cells; }
                 Ok(())
             })?;
@@ -392,6 +509,8 @@ struct PackStore {
     key: ObjectKey,
     length: u64,
     extents: BTreeMap<ObjectKey, PackExtent>,
+    nullness: BTreeMap<ObjectKey, Vec<PageNullness>>,
+    projections: BTreeMap<ObjectKey, (Vec<String>, ScanProjection)>,
     _charge: Arc<MemoryReservation>,
 }
 
@@ -417,6 +536,20 @@ impl PackStore {
 
 #[async_trait]
 impl ObjectStore for PackStore {
+    fn scan_projection(&self, key: &ObjectKey, columns: &[String]) -> Option<ScanProjection> {
+        let (stored, projection) = self.projections.get(key)?;
+        columns.iter().all(|column| stored.binary_search(column).is_ok()).then(|| projection.clone())
+    }
+
+    fn scan_column_nullness(&self, key: &ObjectKey, page: usize, column: &str) -> Option<(usize, ColumnNullness<'_>)> {
+        let page = self.nullness.get(key)?.get(page)?;
+        let nullness = match page.present.binary_search_by(|entry| entry.name.as_str().cmp(column)) {
+            Ok(index) if page.present[index].bitmap.is_empty() => ColumnNullness::All,
+            Ok(index) => ColumnNullness::Bitmap(&page.present[index].bitmap),
+            Err(_) => ColumnNullness::None,
+        };
+        Some((page.rows as usize, nullness))
+    }
     async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> {
         let extent = &self.extent(key)?.range;
         Ok(StoredObject { key: key.clone(), size: extent.end - extent.start })

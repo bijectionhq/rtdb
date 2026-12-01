@@ -1915,6 +1915,10 @@ invariant ReadBasisPinnedAtFirstQuery {
     true
 }
 
+@invariant PgwireReadAdmission
+    -- Planning and execution of a simple Pgwire read use the same admitted basis.
+    -- Extended Pgwire parsing describes the result shape, and binding admits the execution basis and checks that shape.
+
 @invariant ExactSnapshotReAdmission
     -- Re-admission selects the original authenticated cuts and their original winners, subject to live custody.
     -- Later positions cannot enter the cut even when their system time matches or precedes its cap.

@@ -597,6 +597,20 @@ impl EventBatch {
         }).transpose()
     }
 
+    pub fn put_cell_is_present(&self, row: usize, name: &str) -> Result<bool> {
+        let union = self.operations()?;
+        if row >= union.len() { return Err(invalid("Event row is out of bounds")); }
+        let DataType::Union(legs, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
+        let leg = union.type_id(row);
+        if !legs.iter().any(|(id, field)| id == leg && field.name() == "put") { return Ok(false); }
+        let put = union.child(leg).as_any().downcast_ref::<StructArray>()
+            .ok_or_else(|| invalid("Put operations must contain document structs"))?;
+        let Some(index) = put.fields().iter().position(|field| field.name() == name) else { return Ok(false); };
+        let offset = union.value_offset(row);
+        let cell = rtdb_columnar::ArrowCell { field: &put.fields()[index], array: put.column(index).as_ref(), row: offset };
+        cell.is_null().map(|null| !null)
+    }
+
     /// Validates the page headers and visits erasure rows with one operation and IID view.
     pub fn visit_erasures(&self, mut check: impl FnMut() -> Result<()>, mut visit: impl FnMut(usize, Option<(Iid, Timestamp)>) -> Result<()>) -> Result<()> {
         let union = self.operations()?;

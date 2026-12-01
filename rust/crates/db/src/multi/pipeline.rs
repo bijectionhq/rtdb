@@ -13,7 +13,7 @@ use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, Decision, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
     TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
 };
-use rtdb_index::branches::{BranchCut, store::{KeyRange, StoreWriterClaim}};
+use rtdb_index::branches::{BranchCut, BranchIndex, store::{KeyRange, StoreWriterClaim}};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
@@ -358,6 +358,22 @@ impl WritePipeline {
             return Ok(());
         }
         self.request(Command::ConfirmRead).await
+    }
+
+    /// Captures the applied SQL view under the same settled append boundary that the journal confirms.
+    pub async fn confirmed_sql_view(&self, memory: &Arc<rtdb_types::MemoryBudget>)
+        -> Result<(BranchIndex, u64, Option<super::SqlCheckpoint>)>
+    {
+        let _settlement = self.append_settlement.lock().await;
+        let mut database = self.database.lock().await;
+        if database.needs_cold_recovery() || !matches!(database.role(), Role::Writer(_)) {
+            return Err(no_writer());
+        }
+        database.confirm_linearizable().await?;
+        let index = database.durable_transactions().index().clone();
+        let generation = database.state().generation;
+        let checkpoint = database.sql_checkpoint(memory)?;
+        Ok((index, generation, checkpoint))
     }
 
     pub async fn check_local_store_basis(&self, basis: Basis, turn: Option<&StoreReadTurn>) -> Result<()> {

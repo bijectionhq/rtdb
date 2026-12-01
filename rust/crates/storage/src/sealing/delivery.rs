@@ -539,6 +539,17 @@ pub struct PlaintextDelivery {
     _allocation: Arc<MemoryReservation>,
 }
 
+pub struct ReleasePermit {
+    lease: Arc<ReadLease>,
+    hold: Arc<dyn Send + Sync>,
+}
+
+impl ReleasePermit {
+    pub fn new(deadline: Instant, hold: impl Send + Sync + 'static) -> Self {
+        Self { lease: Arc::new(ReadLease::until(deadline)), hold: Arc::new(hold) }
+    }
+}
+
 impl PlaintextDelivery {
     pub fn observe_answer(&self) {
         for read in &self.certified_reads {
@@ -547,16 +558,24 @@ impl PlaintextDelivery {
     }
 
     pub fn holding(mut self, view: Arc<HeldView>, lease: Option<Arc<ReadLease>>) -> Self {
-        if let Some(lease) = lease {
-            let sampled = Instant::now();
-            let wall = SystemTime::now();
-            let cutoff = sampled.checked_add(lease.remaining()).unwrap_or(sampled);
-            let cutoff = DeliveryDeadline::sampled(sampled, wall, cutoff);
-            self.deadline = Some(self.deadline.map_or(cutoff, |prior| prior.earlier(cutoff)));
-            self.lease = Some(self.lease.take().map_or_else(|| lease.clone(), |prior| prior.earlier(lease.clone())));
-        }
+        if let Some(lease) = lease { self.limit(lease); }
         self.views.push(view);
         self
+    }
+
+    pub fn with_release_permit(mut self, permit: ReleasePermit) -> Self {
+        self.limit(permit.lease);
+        self._custody.push(permit.hold);
+        self
+    }
+
+    fn limit(&mut self, lease: Arc<ReadLease>) {
+        let sampled = Instant::now();
+        let wall = SystemTime::now();
+        let cutoff = sampled.checked_add(lease.remaining()).unwrap_or(sampled);
+        let cutoff = DeliveryDeadline::sampled(sampled, wall, cutoff);
+        self.deadline = Some(self.deadline.map_or(cutoff, |prior| prior.earlier(cutoff)));
+        self.lease = Some(self.lease.take().map_or_else(|| lease.clone(), |prior| prior.earlier(lease.clone())));
     }
 
     pub fn is_bounded(&self) -> bool { self.deadline.is_some() }

@@ -778,7 +778,7 @@ mod tests {
             iids: None,
             clamp_valid_time: false,
             top_k: None,
-            ordered_top_k: None,
+            ordered_top_k: None, nullness: Default::default(),
             matches: vec![],
         }
     }
