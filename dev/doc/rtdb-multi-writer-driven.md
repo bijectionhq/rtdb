@@ -588,6 +588,8 @@ The scan planner excludes empty live leaves before it selects pages.
 Read checkpoints also authenticate the presence of each put column at its event ordinal.
 The query planner can use presence for a plain count of a column whose values have no other consumer.
 The checkpoint can place selected event buffers in an authenticated scan extent with the same page ordinals as the full run.
+The writer includes the entity ID and written basis in a new compact extent when both fit its size budget alongside other small fields.
+When including the written basis would exceed the budget, the writer can still publish the smaller projection.
 It publishes that extent only when its encoded file is at most half the size of the full run.
 The complementary authenticated extent holds the remaining bytes from the full run.
 The manifest maps the shared buffers back into the full run so point reads and recovery can reconstruct the indexed pages.

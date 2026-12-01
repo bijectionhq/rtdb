@@ -1842,7 +1842,7 @@ pub struct SplitEventFile {
 
 /// Returns a narrow Arrow view and the bytes needed to reconstruct the source exactly.
 /// Returns `None` if the file cannot share buffers with a substantially smaller view.
-pub fn split_event_file(source: Bytes, memory: &Arc<MemoryBudget>) -> Result<Option<SplitEventFile>> {
+pub fn split_event_file(source: Bytes, required_columns: &[&str], memory: &Arc<MemoryBudget>) -> Result<Option<SplitEventFile>> {
     if source.len() < 128 * 1024 { return Ok(None); }
     let limit = source.len() / 2;
     let file = ArrowFile::from_reader(Cursor::new(source.clone()), None)?;
@@ -1854,7 +1854,7 @@ pub fn split_event_file(source: Bytes, memory: &Arc<MemoryBudget>) -> Result<Opt
         _ => None,
     }) else { return Ok(None); };
     let mut columns = fields.iter()
-        .filter(|field| field.name() == "_id" || is_narrow_field(field.data_type()))
+        .filter(|field| required_columns.contains(&field.name().as_str()) || is_narrow_field(field.data_type()))
         .map(|field| field.name().clone()).collect::<Vec<_>>();
     if columns.len() == fields.len() { return Ok(None); }
     columns.sort_unstable();
@@ -2907,10 +2907,11 @@ fn projected_ranges_omit_unselected_buffers() {
 #[test]
 fn narrow_event_run_preserves_page_and_event_ordinals() {
     use crate::data::{EventBatch, StoredEvent, StoredOperation, build_event_batch};
-    use rtdb_types::{Iid, Interval, LogicalType, ScalarType, StructFields, Timestamp, Value};
+    use rtdb_types::{Iid, Interval, LogicalType, ScalarType, StructFields, Timestamp, Value, rtdb_v1::{Basis, WRITTEN_BASIS_COLUMN}};
 
     let fields = StructFields::from([
         ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+        (WRITTEN_BASIS_COLUMN.into(), LogicalType::Scalar(ScalarType::Binary)),
         ("n".into(), LogicalType::Scalar(ScalarType::I64)),
         ("payload".into(), LogicalType::Scalar(ScalarType::Utf8)),
     ]);
@@ -2920,6 +2921,7 @@ fn narrow_event_run_preserves_page_and_event_ordinals() {
             system_from: Timestamp(10), commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([
                 ("_id".into(), Value::I64(id)),
+                (WRITTEN_BASIS_COLUMN.into(), Value::Binary(Basis::new([7; 16], id as u64).to_bytes().to_vec())),
                 ("n".into(), Value::I64(id + 10)),
                 ("payload".into(), Value::Utf8("payload".repeat(20_000).into())),
             ])),
@@ -2930,8 +2932,8 @@ fn narrow_event_run_preserves_page_and_event_ordinals() {
     let bytes = write_file_pages(&pages[0].schema(), &pages).unwrap();
     let memory = MemoryBudget::new(1 << 26);
     let bytes = Bytes::from(bytes);
-    let split = split_event_file(bytes.clone(), &memory).unwrap().unwrap();
-    assert_eq!(split.columns, ["_id", "n"]);
+    let split = split_event_file(bytes.clone(), &["_id", WRITTEN_BASIS_COLUMN], &memory).unwrap().unwrap();
+    assert_eq!(split.columns, ["_id", WRITTEN_BASIS_COLUMN, "n"]);
     let (mut original_offset, mut remainder_offset) = (0, 0);
     for buffer in &split.buffers {
         let (source, scan, length) = (buffer.source_offset as usize, buffer.scan_offset as usize, buffer.length as usize);
@@ -2951,6 +2953,7 @@ fn narrow_event_run_preserves_page_and_event_ordinals() {
         for row in 0..narrow.len() { assert_eq!(narrow.header(row).unwrap(), original.header(row).unwrap()); }
         let put = narrow.read_put_document(1).unwrap();
         assert_eq!(put.get("n"), Some(&Value::I64(index as i64 + 10)));
+        assert_eq!(put.get(WRITTEN_BASIS_COLUMN), original.read_put_document(1).unwrap().get(WRITTEN_BASIS_COLUMN));
         assert_eq!(put.get("payload"), None);
     }
 }

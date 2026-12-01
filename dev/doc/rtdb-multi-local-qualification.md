@@ -438,6 +438,7 @@ The successor reads a prepared point and scans the exact prepared historical cut
 It checks the point's rebased written basis, the certified tail, the archived receipt identity and the new write through SQL.
 It then requests an older cut to force a full recovery and compares the resulting SQL readback.
 The report gives first-query latency and tracked run reads independently of handoff time.
+The SQL readback lists the selected point page ordinals, their requested columns, and the sealed ranges returned by the prepared object's backing store.
 The drill requires zero full writer checkpoint reads and folds until full recovery is requested.
 The report includes the catalog and selected writer-page bytes for the reaper and serving node.
 Both prepared reports record freeze to queue pickup and seal, final staging, signed publication and directory rearming, and placement readiness to the first Flight acknowledgement.
@@ -475,6 +476,18 @@ The profile measures freeze to first successor acknowledgement, source tail reco
 Every size requires zero full checkpoint image reads and zero full prepared folds between freeze and first write.
 The preload reconnects and retries the original transaction key if its Flight session closes during a large history load.
 Omit `--cold-restart` to use the destination processes that verified preparation before freeze.
+
+Run the same cold-restart profile with wide rows to check the compact extent independently of the payload.
+
+```sh
+python3 rust/bench/local_planned_moves.py --target-dir rust/target/release \
+  --object-store-scratch /path/to/local/scratch --output /tmp/rtdb-cutover-wide \
+  --cold-restart --history-writes 512 --wide-row-bytes 4096
+```
+
+The fixture writes deterministic binary payloads, probes a missing key, and compares a narrow point query with one requesting the payload.
+The 512-row case with 4,096-byte payloads requires the narrow point to use one compact data range.
+It checks the exact payload before and after full recovery.
 
 The local `unknown-tail-fence` case stops source quorum after writing past a deliberately stale survivor.
 It checks retained rows, status by original idempotency key and read floors, then restores the old keepers.

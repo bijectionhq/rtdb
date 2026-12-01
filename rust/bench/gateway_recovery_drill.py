@@ -137,10 +137,11 @@ def assess_recovery(acknowledgements, source, cut, rows):
 
 
 class Gateway:
-    def __init__(self, plan, timeout, run_id):
+    def __init__(self, plan, timeout, run_id, *, payload_bytes=0):
         self.plan = plan
         self.timeout = timeout
         self.run_id = run_id
+        self.payload_bytes = payload_bytes
         self.table = "recovery_drill_" + run_id.hex
         self.password = Path(plan["password_file"]).read_bytes().strip()
         self.ca = Path(plan["ca_file"]).read_bytes() if "ca_file" in plan else None
@@ -162,11 +163,16 @@ class Gateway:
             raise RuntimeError("Expected a new successful transaction receipt")
         return {field: acknowledged[field] for field in ("row", "incarnation", "position", "key", "system_time")}
 
+    def row_payload(self, row):
+        if self.payload_bytes:
+            return hashlib.shake_256(row.to_bytes(8, "big")).digest(self.payload_bytes)
+        return None
+
     def transact(self, connection, worker, sequence, *, requires_written=None):
         client, options = connection
         row = worker << 40 | sequence
         key = key_for(self.run_id, worker, sequence)
-        request = transact_request(key, self.table, row)
+        request = transact_request(key, self.table, row, payload=self.row_payload(row))
         if requires_written is not None:
             entity = arrow_cell(pa.array([requires_written["row"]], type=pa.int64()))
             version = string(1, "main") + string(2, self.table) + length_delimited(3, entity)

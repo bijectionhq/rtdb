@@ -143,10 +143,10 @@ fn append_extent(
 }
 
 fn append_split_run(
-    pack: &mut Vec<u8>, cipher: &Cipher, data_key: &ObjectKey, bytes: Bytes,
+    pack: &mut Vec<u8>, cipher: &Cipher, data_key: &ObjectKey, bytes: Bytes, required_columns: &[&str],
     memory: &Arc<MemoryBudget>, charges: &mut Vec<Arc<MemoryReservation>>,
 ) -> Result<Option<(Extent, ScanRun)>> {
-    let Some(split) = split_event_file(bytes, memory)? else { return Ok(None); };
+    let Some(split) = split_event_file(bytes, required_columns, memory)? else { return Ok(None); };
     let pages = PageDirectory::capture_bytes(&split.scan, memory)?;
     let charge = memory.reserve(pages.serialization_bound()?)?;
     let map_bound = split.buffers.len().checked_mul(96).ok_or_else(|| invalid("Checkpoint buffer map is too large"))?;
@@ -232,10 +232,15 @@ impl RunPack {
                 })?;
                 let data_key = ObjectKey::new(entry.slug.data_key(&trie.key))?;
                 let meta_key = ObjectKey::new(entry.slug.metadata_key(&trie.key))?;
-                let split = match append_split_run(&mut pack, &cipher, &data_key, data.clone(), memory, &mut charges) {
-                    Ok(split) => split,
-                    Err(error) if error.is(AnomalyKind::ResourceExhausted) => None,
-                    Err(error) => return Err(error),
+                let mut split_with = |required_columns: &[&str]| {
+                    match append_split_run(&mut pack, &cipher, &data_key, data.clone(), required_columns, memory, &mut charges) {
+                        Err(error) if error.is(AnomalyKind::ResourceExhausted) => Ok(None),
+                        result => result,
+                    }
+                };
+                let split = match split_with(&["_id", WRITTEN_BASIS_COLUMN])? {
+                    Some(split) => Some(split),
+                    None => split_with(&["_id"])?,
                 };
                 match split {
                     Some((data, scan)) => {
@@ -710,9 +715,9 @@ impl PackStore {
         self.offset + range.start..self.offset + range.end
     }
 
-    fn report_read(&self, bytes: usize) {
+    fn report_read(&self, extent: &ObjectKey, physical: &Range<u64>, bytes: usize) {
         if self.offset != 0 {
-            tracing::info!(target: "rtdb::recovery", bytes, "Read prepared SQL run bytes");
+            tracing::info!(target: "rtdb::recovery", %extent, start = physical.start, end = physical.end, bytes, "Read prepared SQL run bytes");
         }
     }
 
@@ -755,13 +760,13 @@ impl ObjectStore for PackStore {
         if physical.is_empty() { return Ok(prefix); }
         let physical = self.object_range(physical);
         let tail = if let Some(version) = &self.version {
-            let observed = self.store.observe_range(&self.key, physical).await?;
+            let observed = self.store.observe_range(&self.key, physical.clone()).await?;
             if observed.version.as_ref() != Some(version) { return Err(Error::ConflictingObject(self.key.to_string())); }
             observed.value
         } else {
-            self.store.get_range(&self.key, physical).await?
+            self.store.get_range(&self.key, physical.clone()).await?
         };
-        self.report_read(tail.len());
+        self.report_read(key, &physical, tail.len());
         if prefix.is_empty() { return Ok(tail); }
         Ok(join_extent(prefix, &tail))
     }
@@ -801,17 +806,17 @@ impl ObjectStore for PackStore {
         let physical = self.object_range(physical);
         if prefix.is_empty() {
             let bytes = self.store.get_reserved_exact_scan_range(
-                &self.key, self.length, self.version.as_ref(), physical, reservation, priority,
+                &self.key, self.length, self.version.as_ref(), physical.clone(), reservation, priority,
             ).await?;
-            self.report_read(bytes.as_slice().len());
+            self.report_read(key, &physical, bytes.as_slice().len());
             return Ok(bytes);
         }
         let length = usize::try_from(physical.end - physical.start).map_err(|_| Error::Task("Checkpoint extent is too large".into()))?;
         let nested = reservation.scratch_read(length, self.store.scan_range_allocation(&self.key, length)?)?;
         let tail = reservation.retaining_io(self.store.get_reserved_exact_scan_range(
-            &self.key, self.length, self.version.as_ref(), physical, nested, priority,
+            &self.key, self.length, self.version.as_ref(), physical.clone(), nested, priority,
         )).await?;
-        self.report_read(tail.as_slice().len());
+        self.report_read(key, &physical, tail.as_slice().len());
         reservation.finish(join_extent(prefix, tail.as_slice()))
     }
     fn keeps_scan_ranges(&self, _key: &ObjectKey) -> bool { self.store.keeps_scan_ranges(&self.key) }

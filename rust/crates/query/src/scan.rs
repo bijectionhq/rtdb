@@ -390,6 +390,7 @@ impl DataFileReader {
         let read_started = point_trace::enabled().then(point_trace::now_ns);
         let wire = self.read_page(page, priority, memory).await?;
         point_trace::finish_query(QueryStage::ReadPage, read_started);
+        tracing::debug!(target: "rtdb::query::point", extent = %self.key, page, columns = ?put_columns, "Read point event page");
         let decode_started = read_started.map(|_| point_trace::now_ns());
         let started = rtdb_types::residence_trace::enabled().then(std::time::Instant::now);
         let bound = opened.layout.page_decode_bound(page, &wire, true)?;

@@ -51,6 +51,9 @@ JSON_LOGS = {
     "XTDB_LOG_FORMAT": "json", "XTDB_LOGGING_LEVEL": "info", "XTDB_LOGGING_LEVEL_RECOVERY": "info",
     "XTDB_LOG_JSON_TEMPLATE": "classpath:xtdb/logging/AwsCloudWatchLayout.json",
 }
+FULL_RECOVERY_EVENTS = ("Read prepared checkpoint image", "Folded full prepared checkpoint")
+RUN_READ_EVENT = "Read prepared SQL run bytes"
+POINT_PAGE_EVENT = "Read point event page"
 
 
 def open_gateway(gateway):
@@ -127,9 +130,9 @@ def prepare_cells(fixture, shared, install_capacity=1):
     return source_node, source_gateway, destination_gateway, destination_node
 
 
-def flight_pair(fixture):
+def flight_pair(fixture, *, payload_bytes=0):
     run = uuid.uuid4()
-    return tuple(Gateway(fixture.gateway_plan(fixture.cells[name]["flight"]), 10, run)
+    return tuple(Gateway(fixture.gateway_plan(fixture.cells[name]["flight"]), 10, run, payload_bytes=payload_bytes)
                  for name in ("source", "destination"))
 
 
@@ -535,44 +538,64 @@ def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
     }
 
 
+def readback_log_sizes(output):
+    return {path: path.stat().st_size for path in output.glob("destination-node*.log")}
+
+
 def prepared_sql_readback(output, freeze_at, queries):
     events = []
     for path in output.glob("destination-node*.log"):
-        for line in path.read_text().splitlines():
-            if not line.startswith("{"):
+        offset = 0
+        for line in path.read_bytes().splitlines(keepends=True):
+            offset += len(line)
+            if not line.startswith(b"{"):
                 continue
             try:
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
             message = event.get("message")
-            if message in ("Read prepared checkpoint image", "Read prepared SQL run bytes", "Folded full prepared checkpoint"):
-                events.append((reaper_event_time(event), message, int(event.get("context", {}).get("bytes", 0))))
-    events.sort()
+            if message in (*FULL_RECOVERY_EVENTS, RUN_READ_EVENT, POINT_PAGE_EVENT):
+                events.append((reaper_event_time(event), path, offset, message, event.get("context", {})))
+    events.sort(key=lambda event: event[0])
+
+    def in_query(label, path, offset):
+        start, end = queries[label][1].get(path, (0, 0))
+        return start < offset <= end
+
     cold_end = queries["read_after_write"][1]
-    early_recovery = [(timestamp, message) for timestamp, message, _ in events
-                      if freeze_at <= timestamp <= cold_end and message != "Read prepared SQL run bytes"]
-    if early_recovery:
-        phase = next((label for label, (start, end, _) in queries.items()
-                      if start - 0.001 <= early_recovery[0][0] <= end), "between queries")
-        raise RuntimeError(f"The prepared successor rebuilt its writer state {phase}: {early_recovery}")
-    full_replays = {kind: sum(cold_end < timestamp <= queries["full_recovery"][1] and message == kind
-                             for timestamp, message, _ in events)
-                    for kind in ("Read prepared checkpoint image", "Folded full prepared checkpoint")}
+    for timestamp, path, offset, message, _ in events:
+        if freeze_at <= timestamp and offset <= cold_end.get(path, (0, 0))[1] and message in FULL_RECOVERY_EVENTS:
+            phase = next((label for label in queries if in_query(label, path, offset)), "between queries")
+            raise RuntimeError(f"The prepared successor rebuilt its writer state {phase}: {message}")
+    recovered = [(message, fields) for _, path, offset, message, fields in events
+                 if in_query("full_recovery", path, offset) and message in FULL_RECOVERY_EVENTS]
+    full_replays = {kind: sum(message == kind for message, _ in recovered) for kind in FULL_RECOVERY_EVENTS}
     if any(count != 1 for count in full_replays.values()):
         raise RuntimeError(f"Expected one full recovery from destination custody, observed {full_replays}")
     report = {}
-    for label, (start, end, seconds) in queries.items():
-        ranges = [size for timestamp, message, size in events
-                  if start <= timestamp <= end and message == "Read prepared SQL run bytes"]
-        report[label] = {"latency_ms": seconds * 1000, "run_ranges": len(ranges), "run_bytes": sum(ranges)}
-    if report["first_point"]["run_bytes"] == 0:
+    for label, (seconds, _) in queries.items():
+        ranges = []
+        pages = []
+        for _, path, offset, message, fields in events:
+            if not in_query(label, path, offset):
+                continue
+            if message == RUN_READ_EVENT:
+                ranges.append({name: int(fields[name]) if name != "extent" else fields[name]
+                               for name in ("extent", "start", "end", "bytes") if name in fields})
+            elif message == POINT_PAGE_EVENT:
+                pages.append({"extent": fields["extent"], "page": int(fields["page"]), "requested_columns": fields["columns"]})
+        report[label] = {"latency_ms": seconds * 1000, "run_ranges": len(ranges),
+                         "run_bytes": sum(span["bytes"] for span in ranges), "ranges": ranges, "point_pages": pages}
+    point = report["first_point"]
+    if point["run_bytes"] == 0:
         raise RuntimeError("The cold SQL point must read the prepared run")
+    if "extent" in point["ranges"][0] and len(point["point_pages"]) != 1:
+        raise RuntimeError(f"The cold SQL point must visit one prepared page: {point}")
     report["full_checkpoint_reads_before_recovery"] = 0
     report["full_checkpoint_folds_before_recovery"] = 0
-    report["full_checkpoint_bytes"] = sum(size for timestamp, message, size in events
-                                          if cold_end < timestamp <= queries["full_recovery"][1]
-                                          and message == "Read prepared checkpoint image")
+    report["full_checkpoint_bytes"] = sum(int(fields["bytes"]) for message, fields in recovered
+                                          if message == "Read prepared checkpoint image")
     return report
 
 
@@ -838,14 +861,14 @@ def concurrent_custody(fixture, helper):
     }
 
 
-def independent_move(fixture, helper, case, history_writes=None):
+def independent_move(fixture, helper, case, history_writes=None, *, payload_bytes=0):
     broker_restart = case == "independent-custody-broker-restart"
     expiry = case.endswith("-expiry") or broker_restart
     unattended = case in UNATTENDED_CASES
     loaded = case in LOAD_CASES
     base_writes = history_writes or PREPARED_REPLAY_CASES.get(case)
     if base_writes:
-        fixture.environment = {**fixture.environment, **JSON_LOGS}
+        fixture.environment = {**fixture.environment, **JSON_LOGS, "XTDB_LOGGING_LEVEL_QUERY_POINT": "debug"}
     source_node, _, _, destination_node = prepare_cells(fixture, shared=False)
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
     broker = json.loads(fixture.broker_config.read_bytes())
@@ -858,7 +881,7 @@ def independent_move(fixture, helper, case, history_writes=None):
     write_document(fixture.broker_config, broker)
     fixture.start_broker("broker-with-source")
 
-    source_gateway, target_gateway = flight_pair(fixture)
+    source_gateway, target_gateway = flight_pair(fixture, payload_bytes=payload_bytes)
     first = seed_attachment(fixture, helper, "early-attachment")
     writes = load_history(source_gateway, base_writes or 1)
     operation = str(uuid.uuid4())
@@ -974,7 +997,7 @@ def independent_move(fixture, helper, case, history_writes=None):
                 writes.append(source_gateway.put(connection, 0, len(writes) + 1))
         finally:
             connection[0].close()
-        scale_workload = {"history_writes": history_writes, "post_stage_writes": SCALE_TAIL_WRITES,
+        scale_workload = {"history_writes": history_writes, "payload_bytes_per_row": payload_bytes, "post_stage_writes": SCALE_TAIL_WRITES,
                           "target_writes_per_second": SCALE_TAIL_WRITES_PER_SECOND, "write_offsets_seconds": sent_at}
     else:
         writes.append(put(source_gateway, len(writes) + 1))
@@ -990,10 +1013,12 @@ def independent_move(fixture, helper, case, history_writes=None):
         queries = {}
 
         def query(label, sql, **scope):
-            wall = time.time()
+            before = readback_log_sizes(fixture.output)
             started = time.monotonic()
             rows = target_gateway.query(connection, sql, **scope)
-            queries[label] = (wall, time.time(), time.monotonic() - started)
+            seconds = time.monotonic() - started
+            after = readback_log_sizes(fixture.output)
+            queries[label] = (seconds, {path: (before.get(path, 0), end) for path, end in after.items()})
             return rows
 
         try:
@@ -1002,8 +1027,9 @@ def independent_move(fixture, helper, case, history_writes=None):
             original_restored = {**original, "incarnation": candidate}
             prepared_cut = {**writes[base_writes - 1], "incarnation": candidate}
 
-            def point(acknowledgement):
-                return (f"SELECT _id, v, _rtdb_written_basis FROM {table} "
+            def point(acknowledgement, *, wide=False):
+                payload = ", payload" if wide else ""
+                return (f"SELECT _id, v, _rtdb_written_basis{payload} FROM {table} "
                         f"WHERE _id = {acknowledgement['row']}")
 
             def row(acknowledgement):
@@ -1014,6 +1040,13 @@ def independent_move(fixture, helper, case, history_writes=None):
             historical_expected = [{"n": base_writes, "checksum": sum(write["row"] ^ 0x5A5A for write in writes[:base_writes])}]
             if query("first_point", point(original), after=original) != row(original_restored):
                 raise RuntimeError("Cold SQL returned the wrong pre-staged row or written basis")
+            if query("missing_point", point({"row": 0}), exactly=prepared_cut):
+                raise RuntimeError("Cold SQL found a row outside the prepared history")
+            if payload_bytes:
+                full_point = point(original, wide=True)
+                full_row = [{**row(original_restored)[0], "payload": target_gateway.row_payload(original["row"])}]
+                if query("wide_point", full_point, exactly=prepared_cut) != full_row:
+                    raise RuntimeError("Cold SQL returned the wrong wide payload")
             if query("historical_scan", historical_sql, exactly=prepared_cut) != historical_expected:
                 raise RuntimeError("Cold SQL returned the wrong prepared historical cut")
             sealed_tail = {**writes[-1], "incarnation": candidate}
@@ -1028,6 +1061,8 @@ def independent_move(fixture, helper, case, history_writes=None):
             if (query("point_after_recovery", point(successor), after=successor) != row(successor)
                     or query("scan_after_recovery", historical_sql, exactly=prepared_cut) != historical_expected):
                 raise RuntimeError("SQL readback changed after full writer recovery")
+            if payload_bytes and query("wide_point_after_recovery", full_point, exactly=prepared_cut) != full_row:
+                raise RuntimeError("The prepared payload changed after full writer recovery")
             return successor, acknowledged_at, acknowledged_monotonic, queries
         finally:
             connection[0].close()
@@ -1036,6 +1071,11 @@ def independent_move(fixture, helper, case, history_writes=None):
         published, successor, cutover_seconds, timings, report = unattended_cutover(
             fixture, operation, source_node, destination_node, control, case, write_successor,
         )
+        if (base_writes, payload_bytes) == (512, 4096):
+            point = report["prepared_sql_readback"]["first_point"]
+            data_extents = [span["extent"] for span in point["ranges"] if "/data/" in span.get("extent", "")]
+            if not (len(data_extents) == 1 and data_extents[0].endswith(".scan.arrow")):
+                raise RuntimeError(f"The wide fixture's narrow point must use one compact data range: {point}")
         staged = None
         final_versions = versions(fixture, candidate, "sealed-versions")
         installation = published["installation"]
@@ -1290,14 +1330,17 @@ def main():
     parser.add_argument("--case", choices=(*CASES, UPGRADE_CASE), action="append", dest="cases")
     parser.add_argument("--legacy-rtdb", type=Path, help="Pre-expiry Multi binary for the reader-first upgrade case")
     parser.add_argument("--history-writes", type=int, action="append", help="Run the cutover scaling profile at this prepared history size")
+    parser.add_argument("--wide-row-bytes", type=int, default=0, help="Add a deterministic binary payload of this size to each scaling-profile row")
     parser.add_argument("--cold-restart", action="store_true", help="Restart the destination and withdraw source custody in the scaling profile")
     args = parser.parse_args()
     cases = args.cases or CASES
     sizes = args.history_writes
-    if sizes and (args.cases or len(set(sizes)) != len(sizes) or len(sizes) < 2 or min(sizes) < 1):
-        parser.error("Provide at least two distinct positive history sizes without --case")
+    if sizes and (args.cases or len(set(sizes)) != len(sizes) or min(sizes) < 1):
+        parser.error("Provide distinct positive history sizes without --case")
     if args.cold_restart and not sizes:
         parser.error("Use --cold-restart with --history-writes")
+    if args.wide_row_bytes < 0 or args.wide_row_bytes and not sizes:
+        parser.error("Use a positive --wide-row-bytes with --history-writes")
     if (args.legacy_rtdb is not None) != (UPGRADE_CASE in cases and not sizes):
         parser.error("Use --legacy-rtdb with --case activation-reader-upgrade")
     jobs = [(case, case, None) for case in cases]
@@ -1335,7 +1378,7 @@ def main():
                 elif case == CONCURRENT_CASE:
                     result = concurrent_custody(fixture, helper)
                 elif case in INDEPENDENT_CASES:
-                    result = independent_move(fixture, helper, case, size)
+                    result = independent_move(fixture, helper, case, size, payload_bytes=args.wide_row_bytes)
                 else:
                     result = source_drain(fixture, case == "grant-expiry")
                 write_document(path / "result.json", result)
