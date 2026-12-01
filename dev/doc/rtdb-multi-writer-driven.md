@@ -501,6 +501,8 @@ The writer checkpoint is a single immutable pack containing control state and so
 Entity histories retain the event's original interval, expiry and position, and include images outside the primary-run sharing rule.
 The encrypted manifest carries the pack's root descriptors, and each directory page authenticates the offset, length, digest, and upper key bound of its children.
 A cold lookup follows these bounds and authenticates each fetched range before interpreting a value or treating a key as absent.
+The writer compresses each tree page independently when it saves bytes.
+The authenticated page descriptor bounds expansion before any decompression, and the manifest bounds the decoded length of the pack.
 Receipt status and retries consult the applied suffix and the authenticated receipt tree, preserving the original request binding.
 An immediate unscoped main-branch put or delete against an existing table can use the same transaction resolver with selected entity histories and cut times.
 Conditional puts and version guards load their dependencies for both possible outcomes.

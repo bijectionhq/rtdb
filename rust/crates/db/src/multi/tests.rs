@@ -4134,6 +4134,7 @@ struct PausedRecoveryRead {
     resume: Notify,
     whole_reads: AtomicUsize,
     range_bytes: AtomicU64,
+    range_requests: AtomicUsize,
     pause_range: AtomicBool,
     pause_whole: AtomicBool,
     corrupt_range: AtomicBool,
@@ -4142,7 +4143,8 @@ struct PausedRecoveryRead {
 impl PausedRecoveryRead {
     fn new(store: Arc<MemoryStore>, key: ObjectKey) -> Self {
         Self { store, key, started: Notify::new(), resume: Notify::new(),
-            whole_reads: AtomicUsize::new(0), range_bytes: AtomicU64::new(0), pause_range: AtomicBool::new(false),
+            whole_reads: AtomicUsize::new(0), range_bytes: AtomicU64::new(0),
+            range_requests: AtomicUsize::new(0), pause_range: AtomicBool::new(false),
             pause_whole: AtomicBool::new(true), corrupt_range: AtomicBool::new(false) }
     }
 }
@@ -4171,6 +4173,7 @@ impl ObjectStore for PausedRecoveryRead {
     async fn get_range(&self, key: &ObjectKey, range: std::ops::Range<u64>) -> rtdb_storage::Result<Bytes> {
         if *key == self.key {
             self.range_bytes.fetch_add(range.end - range.start, Ordering::Relaxed);
+            self.range_requests.fetch_add(1, Ordering::Relaxed);
             if self.pause_range.swap(false, Ordering::Relaxed) {
                 self.started.notify_one();
                 self.resume.notified().await;
@@ -4899,23 +4902,26 @@ async fn paged_checkpoint_point_reads_stay_bounded_and_fail_closed_on_corruption
         assert!(pipeline.transact(request.clone()).await.is_err());
         assert_eq!(*database.lock().await.applied.borrow(), applied);
         probe.range_bytes.store(0, Ordering::Relaxed);
+        probe.range_requests.store(0, Ordering::Relaxed);
         assert_eq!(pipeline.tx_status(&original.key).await.unwrap().basis, original.basis);
         let status_bytes = probe.range_bytes.swap(0, Ordering::Relaxed);
+        let status_requests = probe.range_requests.swap(0, Ordering::Relaxed);
         let receipt = pipeline.transact(request).await.unwrap();
         assert_eq!(receipt.outcome, Outcome::Then);
         let write_bytes = probe.range_bytes.load(Ordering::Relaxed);
+        let write_requests = probe.range_requests.load(Ordering::Relaxed);
         assert_eq!(probe.whole_reads.load(Ordering::Relaxed), 0);
         assert!(database.lock().await.needs_cold_recovery());
-        assert!(status_bytes > 0 && write_bytes > 0);
-        measurements.push((size, status_bytes, write_bytes));
+        measurements.push((size, [status_requests, write_requests], [status_bytes, write_bytes]));
         pipeline.shutdown().await.unwrap();
     }
 
-    let [(small, small_status, small_write), (large, large_status, large_write)] = measurements.as_slice() else {
+    let [(small, small_requests, small_bytes), (large, large_requests, large_bytes)] = measurements.as_slice() else {
         panic!("expected two scale measurements");
     };
     assert!(*large > small * 8, "{measurements:?}");
-    assert!(*large_status <= small_status * 3 && *large_write <= small_write * 3, "{measurements:?}");
+    assert!(large_requests.iter().zip(small_requests).all(|(large, small)| *large <= small + 1), "{measurements:?}");
+    assert!(small_bytes.iter().chain(large_bytes).all(|bytes| (1..=16 * 1024).contains(bytes)), "{measurements:?}");
 }
 
 #[tokio::test]

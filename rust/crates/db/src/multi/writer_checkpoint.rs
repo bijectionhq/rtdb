@@ -21,6 +21,8 @@ pub(super) struct Directory {
     control: Option<PageRef>,
     #[prost(message, optional, tag = "3")]
     root: Option<PageRef>,
+    #[prost(uint64, tag = "4")]
+    expanded_length: u64,
 }
 
 #[derive(Clone, Message, Serialize, Deserialize)]
@@ -31,7 +33,12 @@ struct PageRef {
     length: u32,
     #[prost(bytes, tag = "3")]
     digest: Vec<u8>,
+    #[prost(uint32, tag = "4")]
+    #[serde(default, rename = "plain", skip_serializing_if = "is_zero")]
+    expanded_length: u32,
 }
+
+fn is_zero(number: &u32) -> bool { *number == 0 }
 
 impl PageRef {
     fn range(&self, length: u64) -> Result<Range<u64>> {
@@ -48,7 +55,22 @@ impl PageRef {
         if bytes.len() != self.length as usize || Sha256::digest(bytes)[..] != self.digest {
             return Err(invalid("Checkpoint page differs from its authenticated reference"));
         }
-        Ok(cipher.open(&associated(self.offset), bytes)?)
+        let plain = cipher.open(&associated(self.offset), bytes)?;
+        if self.expanded_length == 0 { return Ok(plain); }
+        let length = self.expanded_length as usize;
+        let decoded = zstd::bulk::decompress(&plain, length).map_err(invalid)?;
+        if decoded.len() != length {
+            return Err(invalid("Writer checkpoint page differs from its declared decoded length"));
+        }
+        Ok(Bytes::from(decoded))
+    }
+
+    fn plain_length(&self) -> u64 {
+        if self.expanded_length == 0 {
+            u64::from(self.length).saturating_sub(SEALED_OVERHEAD as u64)
+        } else {
+            u64::from(self.expanded_length)
+        }
     }
 }
 
@@ -101,6 +123,8 @@ impl Page {
 pub(super) struct Builder<'a> {
     cipher: &'a Cipher,
     bytes: Vec<u8>,
+    expanded_length: u64,
+    compressor: zstd::bulk::Compressor<'static>,
     leaf: Vec<(CheckpointKey, CheckpointValue)>,
     leaf_bytes: usize,
     leaves: Vec<(CheckpointKey, PageRef)>,
@@ -111,7 +135,9 @@ pub(super) struct Builder<'a> {
 impl<'a> Builder<'a> {
     pub(super) fn new(cipher: &'a Cipher, memory: &Arc<MemoryBudget>) -> Result<Self> {
         Ok(Self {
-            cipher, bytes: Vec::new(), leaf: Vec::new(), leaf_bytes: 0, leaves: Vec::new(),
+            cipher, bytes: Vec::new(), expanded_length: 0,
+            compressor: zstd::bulk::Compressor::new(1).map_err(invalid)?,
+            leaf: Vec::new(), leaf_bytes: 0, leaves: Vec::new(),
             memory: Arc::clone(memory), charge: memory.reserve(0)?,
         })
     }
@@ -158,9 +184,9 @@ impl<'a> Builder<'a> {
             level = parents;
         }
         let root = level.pop().map(|(_, root)| root);
-        let control = self.append(control)?;
+        let control = self.append(control, 0)?;
         let length = self.bytes.len() as u64;
-        Ok((Directory { length, control: Some(control), root },
+        Ok((Directory { length, control: Some(control), root, expanded_length: self.expanded_length },
             Bytes::from_owner(ChargedPack { bytes: self.bytes, _charge: self.charge })))
     }
 
@@ -171,15 +197,18 @@ impl<'a> Builder<'a> {
         let mut bytes = Vec::with_capacity(size.0);
         bytes.push(tag);
         ciborium::into_writer(value, &mut bytes).map_err(invalid)?;
-        self.append(&bytes)
+        let _output = self.memory.reserve(zstd::zstd_safe::compress_bound(bytes.len()))?;
+        let compressed = self.compressor.compress(&bytes).map_err(invalid)?;
+        if compressed.len() >= bytes.len() { return self.append(&bytes, 0); }
+        self.append(&compressed, u32::try_from(bytes.len()).map_err(invalid)?)
     }
 
-    fn append(&mut self, plain: &[u8]) -> Result<PageRef> {
+    fn append(&mut self, encoded: &[u8], expanded_length: u32) -> Result<PageRef> {
         let offset = self.bytes.len();
-        let size = plain.len().checked_add(SEALED_OVERHEAD).ok_or_else(|| invalid("Checkpoint page is too large"))?;
+        let size = encoded.len().checked_add(SEALED_OVERHEAD).ok_or_else(|| invalid("Checkpoint page is too large"))?;
         let length = u32::try_from(size).map_err(invalid)?;
         let scratch = self.memory.reserve(size)?;
-        let sealed = self.cipher.seal(&associated(offset as u64), plain)?;
+        let sealed = self.cipher.seal(&associated(offset as u64), encoded)?;
         let end = offset.checked_add(size).ok_or_else(|| invalid("Checkpoint pack is too large"))?;
         if end > self.bytes.capacity() {
             let capacity = end.max(self.bytes.capacity().saturating_mul(2));
@@ -188,7 +217,10 @@ impl<'a> Builder<'a> {
         }
         self.bytes.extend_from_slice(&sealed);
         drop(scratch);
-        Ok(PageRef { offset: offset as u64, length, digest: Sha256::digest(&sealed).to_vec() })
+        let reference = PageRef { offset: offset as u64, length, digest: Sha256::digest(&sealed).to_vec(), expanded_length };
+        self.expanded_length = self.expanded_length.checked_add(reference.plain_length())
+            .ok_or_else(|| invalid("Checkpoint pack decoded size overflow"))?;
+        Ok(reference)
     }
 }
 
@@ -239,7 +271,8 @@ impl Reader {
             if depth > MAX_DEPTH { return Err(invalid("Writer checkpoint index exceeds its maximum depth")); }
             let range = reference.range(self.directory.length)?;
             let digest = reference.digest.as_slice().try_into().map_err(invalid)?;
-            let charge = memory.reserve((reference.length as usize).saturating_mul(8).saturating_add(4096))?;
+            let decoded = usize::try_from(self.directory.page_plain_length(&reference)?).map_err(invalid)?;
+            let charge = memory.reserve(decoded.max(reference.length as usize).saturating_mul(8).saturating_add(4096))?;
             let body = self.store.scan_frame(&self.key, self.directory.length, None,
                 FrameRange { range, digest }, ReadPriority::Interactive, memory).await?;
             let opened = Page::read(&reference.open(&self.cipher, body.as_slice())?)?;
@@ -287,7 +320,8 @@ impl Complete {
     ) -> Result<Self> {
         directory.check()?;
         let size = usize::try_from(directory.length).map_err(invalid)?;
-        let charge = memory.reserve(size.checked_mul(3).ok_or_else(|| invalid("Checkpoint pack is too large"))?)?;
+        let decoded = usize::try_from(directory.decode_limit()).map_err(invalid)?;
+        let charge = memory.reserve(size.max(decoded).checked_mul(3).ok_or_else(|| invalid("Checkpoint pack is too large"))?)?;
         let bytes = store.get(&ObjectKey::new(id.to_string())?).await?;
         if bytes.len() != size || Sha256::digest(&bytes)[..] != id.digest {
             return Err(invalid("Writer checkpoint pack differs from its manifest"));
@@ -303,6 +337,7 @@ impl Complete {
         let mut pages = self.directory.root.iter().cloned().map(|page| (page, None, 1)).collect::<Vec<_>>();
         let mut entries = Vec::<(CheckpointKey, CheckpointValue)>::new().into_iter();
         let mut previous = None;
+        let mut remaining = self.directory.decode_limit() - self.directory.control.as_ref().expect("verified directory").plain_length();
         std::iter::from_fn(move || loop {
             if let Some((key, value)) = entries.next() {
                 if previous.as_ref().is_some_and(|previous| previous >= &key) {
@@ -314,8 +349,12 @@ impl Complete {
                 return Some(Ok((key, value)));
             }
             let (page, upper, depth) = pages.pop()?;
-            let result = if depth > MAX_DEPTH { Err(invalid("Writer checkpoint index exceeds its maximum depth")) }
-                else { self.open(&page).and_then(|bytes| Page::read(&bytes)) };
+            let result = (|| {
+                if depth > MAX_DEPTH { return Err(invalid("Writer checkpoint index exceeds its maximum depth")); }
+                remaining = remaining.checked_sub(self.directory.page_plain_length(&page)?)
+                    .ok_or_else(|| invalid("Writer checkpoint pages exceed the pack's decoded length"))?;
+                Page::read(&self.open(&page)?)
+            })();
             match result.and_then(|opened| { opened.require_bounds(None, upper.as_ref())?; Ok(opened) }) {
                 Ok(Page::Leaf(rows)) => entries = rows.into_iter(),
                 Ok(Page::Branch(children)) => {
@@ -333,12 +372,30 @@ impl Complete {
 }
 
 impl Directory {
+    fn decode_limit(&self) -> u64 {
+        if self.expanded_length == 0 { self.length } else { self.expanded_length }
+    }
+
+    fn page_plain_length(&self, page: &PageRef) -> Result<u64> {
+        let length = page.plain_length();
+        if length > self.decode_limit()
+            || page.expanded_length != 0 && (self.expanded_length == 0 || length <= u64::from(page.length).saturating_sub(SEALED_OVERHEAD as u64))
+        {
+            return Err(invalid("Invalid writer checkpoint page decoded length"));
+        }
+        Ok(length)
+    }
+
     fn check(&self) -> Result<()> {
         let control = self.control.as_ref().ok_or_else(|| invalid("Writer checkpoint has no control page"))?;
         if control.range(self.length)?.end != self.length {
             return Err(invalid("Writer checkpoint control must end the pack"));
         }
-        if let Some(root) = &self.root { root.range(control.offset)?; }
+        self.page_plain_length(control)?;
+        if let Some(root) = &self.root {
+            root.range(control.offset)?;
+            self.page_plain_length(root)?;
+        }
         Ok(())
     }
 }
@@ -351,4 +408,33 @@ fn associated(offset: u64) -> String { format!("rtdb.writer-checkpoint/page/{off
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb/writer-checkpoint", error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_types::Timestamp;
+
+    #[test]
+    fn writer_checkpoint_leaf_compression_preserves_the_authenticated_facts() {
+        let cipher = Cipher::new(&[5; 32]).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let mut builder = Builder::new(&cipher, &memory).unwrap();
+        for position in 1..=FANOUT as u64 {
+            builder.push(CheckpointKey::Time(position), CheckpointValue::Time(Timestamp(42))).unwrap();
+        }
+        let (directory, ciphertext) = builder.finish(b"control").unwrap();
+        let mut root = directory.root.unwrap();
+        let range = root.range(directory.length).unwrap();
+        let encoded = &ciphertext[range.start as usize..range.end as usize];
+        assert!(root.plain_length() > 2 * u64::from(root.length));
+        let Page::Leaf(entries) = Page::read(&root.open(&cipher, encoded).unwrap()).unwrap() else { panic!("expected a leaf") };
+        assert_eq!(entries.len(), FANOUT);
+        for (index, (key, value)) in entries.into_iter().enumerate() {
+            assert_eq!(key, CheckpointKey::Time(index as u64 + 1));
+            assert!(matches!(value, CheckpointValue::Time(Timestamp(42))));
+        }
+        root.expanded_length -= 1;
+        assert!(root.open(&cipher, encoded).is_err());
+    }
 }
