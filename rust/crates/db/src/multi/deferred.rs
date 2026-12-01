@@ -209,6 +209,8 @@ impl MultiDatabase {
         timing.mark("capture");
         timing.report_phase("deferred_capture", self.options.database, 0, through);
         #[cfg(feature = "dst")]
+        self.checkpoint_boundary("checkpoint.captured").await?;
+        #[cfg(feature = "dst")]
         if let Some(hook) = rtdb_types::dst_trace::checkpoint_capture_hook() { hook(through.0).await; }
         Ok(Some(CheckpointCapture {
             lease,

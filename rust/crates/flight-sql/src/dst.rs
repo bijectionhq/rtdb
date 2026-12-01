@@ -245,8 +245,17 @@ impl Fixture {
     }
 
     pub async fn checkpoint_state(&self) -> Result<(u64, bool)> {
+        let (floor, checkpoint, _) = self.retained_prefix().await?;
+        Ok((floor, checkpoint.is_some()))
+    }
+
+    pub async fn retained_prefix(&self) -> Result<(u64, Option<u64>, u64)> {
         let retained = self.observer.retained_prefix(self.stream).await?;
-        Ok((retained.floor.0, retained.checkpoint.is_some()))
+        Ok((
+            retained.floor.0,
+            retained.checkpoint.map(|at| at.0),
+            retained.head.0,
+        ))
     }
 
     pub async fn journal_head(&self) -> Result<u64> {
@@ -262,6 +271,21 @@ impl Fixture {
             .complete(Effect::new(Owner::Rtdb, "multi", "checkpoint.request"))
             .await?;
         Ok(residence.multi.checkpoint_journal(1).await?.is_some())
+    }
+
+    pub async fn request_stale_checkpoint(&self) -> Result<bool> {
+        let stale = self
+            .stale_residence
+            .as_ref()
+            .context("No expired RTDB residence is mounted")?;
+        self.io
+            .complete(Effect::new(
+                Owner::Rtdb,
+                "multi/stale",
+                "checkpoint.stale_request",
+            ))
+            .await?;
+        Ok(stale.multi.checkpoint_journal(1).await?.is_some())
     }
 
     fn keeper(&self, slot: usize) -> Result<KeeperId> {
@@ -845,5 +869,268 @@ mod tests {
                 result.unwrap();
                 assert_eq!(invoked.load(Ordering::Relaxed), 2);
             });
+    }
+
+    async fn connect_store(
+        fixture: &Fixture,
+    ) -> Result<(
+        arrow_flight::flight_service_client::FlightServiceClient<Channel>,
+        tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+    )> {
+        use arrow_flight::{HandshakeRequest, flight_service_client::FlightServiceClient};
+        let mut client = FlightServiceClient::new(fixture.channel().await?);
+        let mut handshake = tonic::Request::new(futures::stream::iter([HandshakeRequest::default()]));
+        handshake.metadata_mut().insert(
+            "authorization",
+            tonic::metadata::MetadataValue::from_static("Basic eHRkYjpzZWNyZXQ="),
+        );
+        handshake.metadata_mut().insert(
+            "x-xtdb-database",
+            tonic::metadata::MetadataValue::from_static(DATABASE),
+        );
+        handshake.metadata_mut().insert(
+            crate::STORE_RELEASE_HEADER,
+            tonic::metadata::MetadataValue::from_static(crate::LINKED_STORE_RELEASE),
+        );
+        let accepted = client.handshake(handshake).await?;
+        let bearer = accepted.metadata().get("authorization").unwrap().clone();
+        let mut greeting = accepted.into_inner();
+        while greeting.message().await?.is_some() {}
+        Ok((client, bearer))
+    }
+
+    async fn store_append(
+        client: &mut arrow_flight::flight_service_client::FlightServiceClient<Channel>,
+        bearer: &tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+        incarnation: [u8; 16],
+        key_id: u8,
+        key: &[u8],
+        value: &[u8],
+    ) -> Result<u64> {
+        use arrow_flight::Action;
+        use prost::Message as _;
+        use crate::rtdb::store::v1 as store;
+
+        let body = store::AppendRequest {
+            incarnation: incarnation.to_vec(),
+            key: vec![key_id; 32],
+            writes: vec![store::Write {
+                key: key.to_vec(),
+                value: Some(value.to_vec()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut request = tonic::Request::new(Action {
+            r#type: "rtdb.store.v1.Append".into(),
+            body: body.encode_to_vec().into(),
+        });
+        request.metadata_mut().insert("authorization", bearer.clone());
+        let mut response = client.do_action(request).await?.into_inner();
+        let reply = store::AppendReply::decode(response.message().await?.unwrap().body)?;
+        ensure!(response.message().await?.is_none());
+        match reply.outcome {
+            Some(store::append_reply::Outcome::Committed(stamp)) => Ok(stamp.version),
+            other => anyhow::bail!("expected committed Store append, got {other:?}"),
+        }
+    }
+
+    fn run_checkpoint_fault_cut(
+        seed: u64,
+        cut: &'static str,
+        replay: Option<Vec<rtdb_journal_logkeeper::testing::dst::Decision>>,
+    ) -> (
+        Vec<rtdb_journal_logkeeper::testing::dst::Decision>,
+        JournalWitness,
+        JournalWitness,
+        (u64, Option<u64>, u64),
+    ) {
+        std::thread::Builder::new()
+            .name(format!("flight-dst-{cut}"))
+            .stack_size(16 * 1024 * 1024)
+            .spawn(move || {
+                let is_replay = replay.is_some();
+                let quiescence = Quiescence::default();
+                let mut runtime = tokio::runtime::Builder::new_current_thread();
+                quiescence.install(&mut runtime);
+                runtime
+                    .enable_time()
+                    .start_paused(true)
+                    .build()
+                    .unwrap()
+                    .block_on(async {
+                        let (mut scheduler, io) = Scheduler::new(seed, quiescence);
+                        let arm_cut = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                        let fired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                        let arm_in_task = arm_cut.clone();
+                        let fired_in_task = fired.clone();
+                        let result = scheduler
+                            .drive(
+                                async move {
+                                    let mut fixture = Fixture::start(seed, io).await?;
+                                    let incarnation = fixture.incarnation();
+                                    let (mut holder, holder_bearer) = connect_store(&fixture).await?;
+                                    store_append(
+                                        &mut holder,
+                                        &holder_bearer,
+                                        incarnation,
+                                        1,
+                                        b"dst/marker",
+                                        b"base",
+                                    )
+                                    .await?;
+                                    fixture.checkpoint().await?;
+
+                                    let before_cut = store_append(
+                                        &mut holder,
+                                        &holder_bearer,
+                                        incarnation,
+                                        2,
+                                        b"dst/before-cut",
+                                        b"suffix-1",
+                                    )
+                                    .await?;
+                                    let before_witness = fixture.witness(before_cut).await?;
+                                    let (floor_before, _, head_before) = fixture.retained_prefix().await?;
+
+                                    arm_in_task.store(true, Ordering::SeqCst);
+                                    let interrupted = fixture.request_checkpoint().await;
+                                    arm_in_task.store(false, Ordering::SeqCst);
+                                    ensure!(
+                                        is_replay || fired_in_task.load(Ordering::SeqCst),
+                                        "checkpoint fault cut {cut} was not reached"
+                                    );
+                                    ensure!(
+                                        interrupted.is_err(),
+                                        "checkpoint succeeded across fault cut {cut}"
+                                    );
+                                    let (floor_after_cut, _, head_after_cut) =
+                                        fixture.retained_prefix().await?;
+                                    let committed = matches!(cut, "checkpoint.committed" | "checkpoint.trim");
+                                    ensure!(
+                                        (head_after_cut > head_before) == committed,
+                                        "unexpected checkpoint record visibility at {cut}"
+                                    );
+                                    ensure!(
+                                        floor_after_cut == floor_before,
+                                        "floor advanced before trim completed at {cut}"
+                                    );
+
+                                    drop(holder);
+                                    fixture.takeover_with_expired_holder().await?;
+                                    let (mut successor, successor_bearer) = connect_store(&fixture).await?;
+                                    let after_takeover = store_append(
+                                        &mut successor,
+                                        &successor_bearer,
+                                        incarnation,
+                                        3,
+                                        b"dst/after-takeover",
+                                        b"suffix-2",
+                                    )
+                                    .await?;
+                                    let after_witness = fixture.witness(after_takeover).await?;
+                                    let prefix_before_stale = fixture.retained_prefix().await?;
+
+                                    let stale = fixture.request_stale_checkpoint().await;
+                                    ensure!(
+                                        !matches!(stale, Ok(true)),
+                                        "expired holder published a checkpoint after takeover: {stale:?}"
+                                    );
+                                    let prefix_after_stale = fixture.retained_prefix().await?;
+                                    ensure!(
+                                        (prefix_after_stale.0, prefix_after_stale.1)
+                                            == (prefix_before_stale.0, prefix_before_stale.1),
+                                        "expired holder altered the signed checkpoint prefix"
+                                    );
+
+                                    fixture.checkpoint().await?;
+                                    let final_prefix = fixture.retained_prefix().await?;
+                                    ensure!(
+                                        final_prefix.0 > floor_before && final_prefix.2 >= after_takeover,
+                                        "successor checkpoint did not advance floor safely"
+                                    );
+                                    ensure!(
+                                        fixture.witness(before_cut).await? == before_witness
+                                            && fixture.witness(after_takeover).await? == after_witness,
+                                        "signed witnesses changed across checkpoint recovery"
+                                    );
+                                    ensure!(
+                                        store_append(
+                                            &mut successor,
+                                            &successor_bearer,
+                                            incarnation,
+                                            2,
+                                            b"dst/before-cut",
+                                            b"suffix-1",
+                                        )
+                                        .await?
+                                            == before_cut
+                                            && store_append(
+                                                &mut successor,
+                                                &successor_bearer,
+                                                incarnation,
+                                                3,
+                                                b"dst/after-takeover",
+                                                b"suffix-2",
+                                            )
+                                            .await?
+                                                == after_takeover,
+                                        "idempotent retries changed committed versions"
+                                    );
+                                    drop(successor);
+                                    fixture.shutdown().await?;
+                                    Ok::<_, anyhow::Error>((before_witness, after_witness, final_prefix))
+                                },
+                                replay.as_deref(),
+                                move |effect| {
+                                    if arm_cut.load(Ordering::SeqCst)
+                                        && !fired.load(Ordering::SeqCst)
+                                        && effect.owner == Owner::Rtdb
+                                        && effect.operation == cut
+                                    {
+                                        fired.store(true, Ordering::SeqCst);
+                                        Outcome::Lose
+                                    } else {
+                                        Outcome::Complete
+                                    }
+                                },
+                            )
+                            .await;
+                        let (before_witness, after_witness, final_prefix) = result.unwrap().unwrap();
+                        (
+                            scheduler.trace().to_vec(),
+                            before_witness,
+                            after_witness,
+                            final_prefix,
+                        )
+                    })
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn checkpoint_fault_cuts_preserve_committed_suffix_and_fence_stale_holder() {
+        for (seed, cut) in [
+            (1, "checkpoint.captured"),
+            (2, "checkpoint.committed"),
+            (3, "checkpoint.trim"),
+        ] {
+            let (tape, before, after, prefix) = run_checkpoint_fault_cut(seed, cut, None);
+            if cut == "checkpoint.trim" {
+                let (_, replayed_before, replayed_after, replayed_prefix) =
+                    run_checkpoint_fault_cut(seed, cut, Some(tape));
+                assert_eq!(
+                    (replayed_before.position, replayed_before.writer_epoch),
+                    (before.position, before.writer_epoch)
+                );
+                assert_eq!(
+                    (replayed_after.position, replayed_after.writer_epoch),
+                    (after.position, after.writer_epoch)
+                );
+                assert_eq!(replayed_prefix, prefix);
+            }
+        }
     }
 }
