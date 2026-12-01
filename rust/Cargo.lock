@@ -1208,7 +1208,7 @@ dependencies = [
 [[package]]
 name = "bijection-geo"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/bijection?rev=79f5dbf83df34a6353c5f6162bd7f7a871277fe4#79f5dbf83df34a6353c5f6162bd7f7a871277fe4"
+source = "git+https://github.com/bijectionhq/bijection?rev=1173703919c8eba044c9021f041a80fb5ced3f49#1173703919c8eba044c9021f041a80fb5ced3f49"
 dependencies = [
  "anyhow",
  "libm",
@@ -1232,7 +1232,7 @@ dependencies = [
 [[package]]
 name = "bijection-store"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/bijection?rev=79f5dbf83df34a6353c5f6162bd7f7a871277fe4#79f5dbf83df34a6353c5f6162bd7f7a871277fe4"
+source = "git+https://github.com/bijectionhq/bijection?rev=1173703919c8eba044c9021f041a80fb5ced3f49#1173703919c8eba044c9021f041a80fb5ced3f49"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1263,7 +1263,7 @@ version = "0.1.0"
 [[package]]
 name = "bijection-text"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/bijection?rev=79f5dbf83df34a6353c5f6162bd7f7a871277fe4#79f5dbf83df34a6353c5f6162bd7f7a871277fe4"
+source = "git+https://github.com/bijectionhq/bijection?rev=1173703919c8eba044c9021f041a80fb5ced3f49#1173703919c8eba044c9021f041a80fb5ced3f49"
 dependencies = [
  "anyhow",
  "icu_casemap",
