@@ -12,6 +12,10 @@ use rtdb_types::{Anomaly, BlockIndex, EventOp, MemoryBudget, MemoryReservation, 
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
+use super::writer_checkpoint::{Builder, Complete, Directory, Reader};
+use crate::replay::{Committed, JournalCoordinates};
+use rtdb_tx::transact::TransactState;
+
 #[derive(Message)]
 struct ReadImage {
     #[prost(bytes, tag = "1")]
@@ -22,6 +26,8 @@ struct ReadImage {
     tables: Vec<Table>,
     #[prost(int64, tag = "4")]
     lease_until: i64,
+    #[prost(message, optional, tag = "5")]
+    writer: Option<Directory>,
 }
 
 #[derive(Message)]
@@ -70,7 +76,7 @@ impl RunPack {
         let cipher = Cipher::new(key.as_ref())?;
         let mut encoded_catalog = Vec::new();
         ciborium::into_writer(&index.sql_checkpoint_catalog(), &mut encoded_catalog).map_err(invalid)?;
-        let mut image = ReadImage { catalog: encoded_catalog, key: key.to_vec(), tables: Vec::new(), lease_until };
+        let mut image = ReadImage { catalog: encoded_catalog, key: key.to_vec(), tables: Vec::new(), lease_until, writer: None };
         let mut pack = Vec::new();
         let mut charges = Vec::new();
         let mut recovery_index = index.clone();
@@ -124,6 +130,39 @@ impl RunPack {
     }
 }
 
+impl RunPack {
+    pub(super) fn with_writer_pages(
+        mut self, transactions: &TransactState, until: i64, coordinates: JournalCoordinates,
+        store_purge_floor: u64, memory: &Arc<MemoryBudget>,
+    ) -> Result<(Self, Bytes)> {
+        let mut image = ReadImage::decode(self.metadata.as_slice()).map_err(invalid)?;
+        let cipher = Cipher::new(&image.key)?;
+        let shared = self.recovery_index.is_some();
+        let index = self.recovery_index.as_ref().unwrap_or_else(|| transactions.index());
+        let mut writer = Builder::new(&cipher, memory)?;
+        let state = transactions.split_checkpoint(index, |key, value| writer.push(key, value))?;
+        let control = Committed::paged_checkpoint_payload(index.head(), &state, until, shared, coordinates, store_purge_floor)?;
+        let (directory, ciphertext) = writer.finish(&control)?;
+        image.writer = Some(directory);
+        self.metadata = image.encode_to_vec();
+        self.recovery_index = None;
+        Ok((self, ciphertext))
+    }
+}
+
+impl Drop for ReadImage {
+    fn drop(&mut self) { self.key.fill(0); }
+}
+
+pub(crate) async fn read_writer_pages(
+    bytes: &[u8], id: ObjectId, store: &dyn ObjectStore, memory: &Arc<MemoryBudget>,
+) -> Result<Option<Complete>> {
+    let mut image = ReadImage::decode(bytes).map_err(invalid)?;
+    let Some(directory) = image.writer.take() else { return Ok(None); };
+    let cipher = Cipher::new(&image.key)?;
+    Complete::read(directory, cipher, id, store, memory).await.map(Some)
+}
+
 fn visit_rows(
     index: &mut BranchIndex, table: &TableRef, bytes: Bytes, memory: Option<&Arc<MemoryBudget>>,
     mut visit: impl FnMut(&mut RowImage, StructFields<Value>) -> Result<()>,
@@ -152,6 +191,7 @@ fn visit_rows(
 
 pub struct SqlRunView {
     pub(super) journal_holds: super::hold::Holds,
+    pub(super) writer: Option<Arc<Reader>>,
     pub base: Snapshot,
     pub storage: Arc<BufferPool>,
     pub(super) catalog: BranchIndex,
@@ -188,7 +228,7 @@ impl SqlRunSource {
         require_checkpoint_files(manifest.id(), files)?;
         let holds = super::hold::Holds::from_checkpoint(&manifest.contents().journal_holds,
             rtdb_stream_journal::Lsn(self.checkpoint.through))?;
-        SqlRunView::open(&manifest.contents().payload, &self.checkpoint, files.runs,
+        SqlRunView::open(&manifest.contents().payload, &self.checkpoint, files,
             Arc::clone(&self.store), memory, holds).map(Some)
     }
 }
@@ -204,7 +244,7 @@ pub(crate) fn require_checkpoint_files(manifest: ObjectId, files: SqlCheckpointF
 
 impl SqlRunView {
     pub(super) fn open(
-        bytes: &[u8], checkpoint: &Checkpoint, runs: ObjectId, store: Arc<dyn ObjectStore>, memory: &Arc<MemoryBudget>,
+        bytes: &[u8], checkpoint: &Checkpoint, files: SqlCheckpointFiles, store: Arc<dyn ObjectStore>, memory: &Arc<MemoryBudget>,
         journal_holds: super::hold::Holds,
     ) -> Result<Self> {
         let charge = memory.reserve(bytes.len().saturating_mul(8).saturating_add(4096))?;
@@ -217,15 +257,20 @@ impl SqlRunView {
             return Err(invalid("SQL checkpoint catalog differs from its retained cut"));
         }
         let RunLayout { tables, tries, extents, length, .. } = image.layout(cut)?;
-        let backing = PackStore { store, key: ObjectKey::new(runs.to_string())?, length, extents, _charge: charge };
+        let budget = CacheBudget::with_memory(Arc::clone(memory));
+        let writer = image.writer.take().map(|directory| {
+            let storage = Arc::new(BufferPool::with_budget(Arc::clone(&store), Arc::clone(&budget)));
+            Reader::new(directory, Cipher::new(&image.key)?, files.state, storage).map(Arc::new)
+        }).transpose()?;
+        let backing = PackStore { store, key: ObjectKey::new(files.runs.to_string())?, length, extents, _charge: charge };
         let encrypted = EncryptingStore::new(Arc::new(backing), &image.key)?;
         image.key.fill(0);
-        let storage = Arc::new(BufferPool::with_budget(Arc::new(encrypted), CacheBudget::with_memory(Arc::clone(memory))));
+        let storage = Arc::new(BufferPool::with_budget(Arc::new(encrypted), budget));
         let tx_id = TxId(i64::try_from(cut.basis.position()).map_err(invalid)?);
         let basis = TransactionKey { tx_id, system_time: cut.system_time };
         let live = LiveIndex::new(BlockIndex(1), Some(basis), TrieConfig::default());
         let base = Snapshot::new(Arc::new(tries), Arc::new(tables), Arc::new(live));
-        Ok(Self { base, storage, catalog, lease_until: image.lease_until, journal_holds })
+        Ok(Self { base, storage, catalog, lease_until: image.lease_until, journal_holds, writer })
     }
 }
 

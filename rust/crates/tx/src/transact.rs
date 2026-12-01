@@ -24,6 +24,7 @@ pub use rtdb_types::rtdb_v1::{ValidTime, ValidTimeBound};
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
+pub mod checkpoint_pages;
 mod custody_prepare;
 mod custody_release;
 pub mod encoding;
@@ -782,6 +783,8 @@ impl ResolvedTransact {
     pub fn canonical_request(&self) -> Option<&CanonicalRequest> { self.request.as_ref() }
 
     pub fn effects(&self) -> &[BranchEffect] { &self.effects }
+
+    pub fn receipt(&self) -> &Receipt { &self.receipt }
 
     pub fn immediate_clear_cut(&self) -> Option<BranchCut> {
         (self.before.is_none() && self.timed_store.is_none() && self.receipt.erasure.is_none()

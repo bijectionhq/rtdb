@@ -1514,10 +1514,14 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
             backup_options(DATABASE, source_stream, 1), &source_journal, Arc::new(MemoryStore::default()),
             source_keys.clone(), Arc::new(|| Timestamp(10)),
         );
+        writer = writer.with_sql_checkpoints(MemoryBudget::new(64 << 20));
         writer.create().await.unwrap();
         writer.tick(&live(1)).await.unwrap();
         let receipt = writer.transact(&request).await.unwrap();
         writer.transact(&store_write(5, STORE_KEY, Some(AT_BACKUP))).await.unwrap();
+        let checkpoint = writer.checkpoint_retained_suffix(1).await.unwrap().unwrap();
+        let image = read_manifest(writer.store.as_ref(), source_keys.as_ref(), checkpoint).await.unwrap();
+        assert!(image.contents().sql.is_some());
         let branch_cut = writer.transact(&self::request(2, Op::Fork {
             child: "backup-report".into(), from: (MAIN_BRANCH.into(), receipt.basis), writable: true, expires_at: None,
         })).await.unwrap();
@@ -4128,11 +4132,18 @@ struct PausedRecoveryRead {
     key: ObjectKey,
     started: Notify,
     resume: Notify,
+    whole_reads: AtomicUsize,
+    range_bytes: AtomicU64,
+    pause_range: AtomicBool,
+    pause_whole: AtomicBool,
+    corrupt_range: AtomicBool,
 }
 
 impl PausedRecoveryRead {
     fn new(store: Arc<MemoryStore>, key: ObjectKey) -> Self {
-        Self { store, key, started: Notify::new(), resume: Notify::new() }
+        Self { store, key, started: Notify::new(), resume: Notify::new(),
+            whole_reads: AtomicUsize::new(0), range_bytes: AtomicU64::new(0), pause_range: AtomicBool::new(false),
+            pause_whole: AtomicBool::new(true), corrupt_range: AtomicBool::new(false) }
     }
 }
 
@@ -4148,14 +4159,30 @@ impl ObjectStore for PausedRecoveryRead {
 
     async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
         if *key == self.key {
-            self.started.notify_one();
-            self.resume.notified().await;
+            self.whole_reads.fetch_add(1, Ordering::Relaxed);
+            if self.pause_whole.load(Ordering::Relaxed) {
+                self.started.notify_one();
+                self.resume.notified().await;
+            }
         }
         self.store.get(key).await
     }
 
     async fn get_range(&self, key: &ObjectKey, range: std::ops::Range<u64>) -> rtdb_storage::Result<Bytes> {
-        self.store.get_range(key, range).await
+        if *key == self.key {
+            self.range_bytes.fetch_add(range.end - range.start, Ordering::Relaxed);
+            if self.pause_range.swap(false, Ordering::Relaxed) {
+                self.started.notify_one();
+                self.resume.notified().await;
+            }
+        }
+        let bytes = self.store.get_range(key, range).await?;
+        if *key == self.key && self.corrupt_range.swap(false, Ordering::Relaxed) {
+            let mut corrupted = bytes.to_vec();
+            corrupted[0] ^= 0x80;
+            return Ok(Bytes::from(corrupted));
+        }
+        Ok(bytes)
     }
 
     async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_storage::Result<()> {
@@ -4198,7 +4225,11 @@ async fn cold_recovery_renews_a_full_queue_and_discards_a_fenced_result() {
             let pipeline = Arc::clone(&pipeline);
             tokio::spawn(async move { pipeline.transact(put(key, id, "after checkpoint")).await })
         };
-        let first = submit(2, 2);
+        let recover = || {
+            let pipeline = Arc::clone(&pipeline);
+            tokio::spawn(async move { pipeline.prepare_state().await })
+        };
+        let first = recover();
         tokio::time::timeout(Duration::from_secs(5), store.started.notified()).await.unwrap();
         assert!(database.lock().await.cold_sql_snapshot(At::Latest, Timestamp(20), &memory).await.unwrap().is_some());
         let queued: Vec<_> = if matches!(finish, Finish::Install) {
@@ -4236,10 +4267,10 @@ async fn cold_recovery_renews_a_full_queue_and_discards_a_fenced_result() {
             assert!(error.is(rtdb_types::AnomalyKind::MissingObject));
             assert_eq!(stream.head().await.unwrap(), head);
             cluster.store.put(&store.key, ciphertext).await.unwrap();
-            let retry = submit(2, 2);
+            let retry = recover();
             tokio::time::timeout(Duration::from_secs(5), store.started.notified()).await.unwrap();
             store.resume.notify_one();
-            assert_eq!(retry.await.unwrap().unwrap().outcome, Outcome::Then);
+            retry.await.unwrap().unwrap();
             pipeline.shutdown().await.unwrap();
             continue;
         }
@@ -4253,12 +4284,14 @@ async fn cold_recovery_renews_a_full_queue_and_discards_a_fenced_result() {
             assert_eq!(stream.head().await.unwrap(), head);
             assert_eq!(database.lock().await.role(), Role::Follower);
         } else {
-            let receipt = result.unwrap();
+            result.unwrap();
+            let receipt = pipeline.transact(put(2, 2, "after checkpoint")).await.unwrap();
             assert_eq!(receipt.outcome, Outcome::Then);
             for write in queued { assert_eq!(write.await.unwrap().unwrap().outcome, Outcome::Then); }
             let retried = pipeline.transact(put(2, 2, "after checkpoint")).await.unwrap();
             assert_eq!(retried.basis, receipt.basis);
             assert!(retried.replayed);
+            cluster.at(retried.system_time.0);
             assert_texts(&mut *database.lock().await, &[(1, "before checkpoint"), (2, "after checkpoint")]).await;
         }
         pipeline.shutdown().await.unwrap();
@@ -4749,6 +4782,172 @@ fn checkpoint_record_budget_bounds_tiny_writes_and_reserves_progress() {
 
     let full = JournalBudget { retained_records: JOURNAL_MAX_RECORDS, ..budget };
     assert!(full.admit(1, 1, JournalAppend::EstablishLease).is_err());
+}
+
+#[tokio::test]
+async fn paged_checkpoint_resolves_point_writes_and_receipts_after_signed_handoff() {
+    let cluster = Cluster::new();
+    let (keepers, stream) = signed_keepers().await;
+    let memory = MemoryBudget::new(64 << 20);
+    let mut source = cluster.signed_node(&keepers, stream, 1).with_sql_checkpoints(Arc::clone(&memory));
+    source.create().await.unwrap();
+    assert!(matches!(source.tick(&live(1)).await.unwrap(), Role::Writer(_)));
+    let original = put(1, 1, "original");
+    let before = source.transact(&original).await.unwrap();
+    let manifest = source.checkpoint_retained_suffix(1).await.unwrap().unwrap();
+    let manifest = read_manifest(cluster.store.as_ref(), cluster.kms.as_ref(), manifest).await.unwrap();
+    let files = manifest.contents().sql.unwrap();
+    let run = ObjectKey::new(files.runs.to_string()).unwrap();
+    let run_bytes = cluster.store.get(&run).await.unwrap();
+    source.shutdown_writer().await.unwrap();
+    cluster.store.delete(&run).await.unwrap();
+
+    let probe = Arc::new(PausedRecoveryRead::new(cluster.store.clone(), ObjectKey::new(files.state.to_string()).unwrap()));
+    let mut cold = cluster.signed_node(&keepers, stream, 2).with_sql_checkpoints(Arc::clone(&memory));
+    cold.store = probe.clone();
+    let Role::Writer(epoch) = cold.tick(&live(2)).await.unwrap() else { panic!("expected a cold writer"); };
+    let database = Arc::new(Mutex::new(cold));
+    let pipeline = Arc::new(WritePipeline::start(Arc::clone(&database)));
+    let replayed = pipeline.transact(original).await.unwrap();
+    assert_eq!(replayed.basis, before.basis);
+    assert!(replayed.replayed);
+
+    let mut request = put(2, 1, "point write");
+    request.requires.push(Guard::Version {
+        branch: MAIN_BRANCH.into(), table: table(), id: EntityId::Integer(1),
+        valid_at: None, expect: Version::Written(before.basis),
+    });
+    probe.pause_range.store(true, Ordering::Relaxed);
+    let sent = {
+        let pipeline = Arc::clone(&pipeline);
+        let request = request.clone();
+        tokio::spawn(async move { pipeline.transact(request).await })
+    };
+    tokio::time::timeout(Duration::from_secs(5), probe.started.notified()).await.unwrap();
+    cluster.at(70);
+    assert_eq!(pipeline.tick(crate::Assigned::resolve(&live(2), DATABASE)).await.unwrap(), Role::Writer(epoch));
+    pipeline.confirm_read().await.unwrap();
+    probe.resume.notify_one();
+    let applied = tokio::time::timeout(Duration::from_secs(5), sent).await.unwrap().unwrap().unwrap();
+    assert_eq!(applied.outcome, Outcome::Then);
+    assert_eq!(pipeline.tx_status(&request.key).await.unwrap().basis, applied.basis);
+    let duplicate = pipeline.transact(request).await.unwrap();
+    assert_eq!(duplicate.basis, applied.basis);
+    assert!(duplicate.replayed);
+    assert!(database.lock().await.needs_cold_recovery());
+    assert_eq!(probe.whole_reads.load(Ordering::Relaxed), 0);
+    assert!(probe.range_bytes.load(Ordering::Relaxed) > 0);
+    assert_eq!(pipeline.transact(put(2, 1, "different request")).await.unwrap_err().code, "rtdb/idempotency-key");
+
+    probe.pause_range.store(true, Ordering::Relaxed);
+    let interrupted = {
+        let pipeline = Arc::clone(&pipeline);
+        tokio::spawn(async move { pipeline.transact(put(3, 1, "after release")).await })
+    };
+    tokio::time::timeout(Duration::from_secs(5), probe.started.notified()).await.unwrap();
+    assert_eq!(pipeline.tick(crate::Assigned::resolve(&live(3), DATABASE)).await.unwrap(), Role::Follower);
+    assert!(tokio::time::timeout(Duration::from_secs(5), interrupted).await.unwrap().unwrap().is_err());
+    pipeline.shutdown().await.unwrap();
+
+    cluster.store.put(&run, run_bytes).await.unwrap();
+    let mut successor = cluster.signed_node(&keepers, stream, 3);
+    successor.tick(&live(3)).await.unwrap();
+    assert_texts(&mut successor, &[(1, "point write")]).await;
+    assert_eq!(successor.tx_status(&applied.key).await.unwrap().basis, applied.basis);
+    assert_eq!(successor.tx_status(&[3; 16]).await.unwrap_err().code, "rtdb/unknown-transaction");
+}
+
+#[tokio::test]
+async fn paged_checkpoint_point_reads_stay_bounded_and_fail_closed_on_corruption() {
+    let mut measurements = Vec::new();
+    for receipts in [70, 700] {
+        let cluster = Cluster::new();
+        let journal = MemoryJournal::default();
+        let memory = MemoryBudget::new(96 << 20);
+        let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await
+            .with_sql_checkpoints(Arc::clone(&memory));
+        let original = writer.transact(&put(1, 1, "original point")).await.unwrap();
+        for group in 0..receipts {
+            let mut seed = put(3, 0, "unrelated");
+            seed.key[..8].copy_from_slice(&(group as u64).to_be_bytes());
+            let Op::Put { rows, .. } = &mut seed.ops[0] else { panic!("expected a put"); };
+            let row = rows.pop().unwrap();
+            rows.extend((0..10).map(|offset| Row {
+                id: EntityId::Integer(100 + group * 10 + offset),
+                ..row.clone()
+            }));
+            writer.transact(&seed).await.unwrap();
+        }
+        let manifest_id = writer.checkpoint_retained_suffix(1).await.unwrap().unwrap();
+        let manifest = read_manifest(cluster.store.as_ref(), cluster.kms.as_ref(), manifest_id).await.unwrap();
+        let files = manifest.contents().sql.unwrap();
+        let key = ObjectKey::new(files.state.to_string()).unwrap();
+        let size = cluster.store.head(&key).await.unwrap().size;
+        writer.shutdown_writer().await.unwrap();
+        cluster.store.delete(&ObjectKey::new(files.runs.to_string()).unwrap()).await.unwrap();
+
+        let probe = Arc::new(PausedRecoveryRead::new(cluster.store.clone(), key));
+        probe.pause_whole.store(false, Ordering::Relaxed);
+        let mut cold = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY))).with_sql_checkpoints(memory);
+        cold.store = probe.clone();
+        assert!(matches!(cold.tick(&live(2)).await.unwrap(), Role::Writer(_)));
+        let database = Arc::new(Mutex::new(cold));
+        let pipeline = WritePipeline::start(Arc::clone(&database));
+        probe.corrupt_range.store(true, Ordering::Relaxed);
+        let request = put(2, 1, "next point");
+        let applied = *database.lock().await.applied.borrow();
+        assert!(pipeline.transact(request.clone()).await.is_err());
+        assert_eq!(*database.lock().await.applied.borrow(), applied);
+        probe.range_bytes.store(0, Ordering::Relaxed);
+        assert_eq!(pipeline.tx_status(&original.key).await.unwrap().basis, original.basis);
+        let status_bytes = probe.range_bytes.swap(0, Ordering::Relaxed);
+        let receipt = pipeline.transact(request).await.unwrap();
+        assert_eq!(receipt.outcome, Outcome::Then);
+        let write_bytes = probe.range_bytes.load(Ordering::Relaxed);
+        assert_eq!(probe.whole_reads.load(Ordering::Relaxed), 0);
+        assert!(database.lock().await.needs_cold_recovery());
+        assert!(status_bytes > 0 && write_bytes > 0);
+        measurements.push((size, status_bytes, write_bytes));
+        pipeline.shutdown().await.unwrap();
+    }
+
+    let [(small, small_status, small_write), (large, large_status, large_write)] = measurements.as_slice() else {
+        panic!("expected two scale measurements");
+    };
+    assert!(*large > small * 8, "{measurements:?}");
+    assert!(*large_status <= small_status * 3 && *large_write <= small_write * 3, "{measurements:?}");
+}
+
+#[tokio::test]
+async fn paged_checkpoint_keeps_the_writer_available_under_journal_pressure() {
+    const RECORD_LIMIT: u64 = 131_072;
+    let cluster = Cluster::new();
+    let journal = MemoryJournal::default();
+    let memory = MemoryBudget::new(64 << 20);
+    let mut source = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await
+        .with_sql_checkpoints(Arc::clone(&memory));
+    source.transact(&put(1, 1, "before checkpoint")).await.unwrap();
+    source.checkpoint_retained_suffix(1).await.unwrap().unwrap();
+    source.shutdown_writer().await.unwrap();
+
+    let mut cold = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY))).with_sql_checkpoints(memory);
+    cold.stream.stream_quota_bytes = Some(64 << 10);
+    let Role::Writer(epoch) = cold.tick(&live(2)).await.unwrap() else { panic!("expected a cold writer"); };
+    let head = cold.stream.head().await.unwrap();
+    assert!(cold.needs_cold_recovery());
+    assert_ne!(cold.next_checkpoint_lsn(RECORD_LIMIT), Some(head.0));
+    let database = Arc::new(Mutex::new(cold));
+    let pipeline = WritePipeline::start(Arc::clone(&database));
+    let error = pipeline.transact(put(2, 1, &"x".repeat(26 << 10))).await.unwrap_err();
+    assert_eq!(error.code, "rtdb/journal-checkpoint-pressure");
+    {
+        let writer = database.lock().await;
+        assert_eq!(writer.stream.head().await.unwrap(), head);
+        assert_eq!(writer.role(), Role::Writer(epoch));
+        assert_eq!(writer.next_checkpoint_lsn(RECORD_LIMIT), Some(head.0));
+    }
+    assert_eq!(pipeline.transact(put(3, 1, "another write")).await.unwrap().outcome, Outcome::Then);
+    pipeline.shutdown().await.unwrap();
 }
 
 #[tokio::test]

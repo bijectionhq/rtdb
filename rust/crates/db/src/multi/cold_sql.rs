@@ -4,10 +4,11 @@ use rtdb_format::journal::Record;
 use rtdb_index::{Snapshot, branches::{BranchCut, BranchEffect, BranchIndex}};
 use rtdb_storage::{IoClass, IoRegion, ObjectStore, cache::BufferPool};
 use rtdb_stream_journal::{Epoch, JournalError, Lsn};
-use rtdb_tx::transact::TransactionRecord;
-use rtdb_types::{Anomaly, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, rtdb_v1::{At, Layer, MAIN_BRANCH}};
+use rtdb_tx::transact::{Receipt, Resolution, ResolvedTransact, Transact, TransactState, TransactionRecord,
+    checkpoint_pages::{CheckpointKey, CheckpointReceipt, CheckpointValue}};
+use rtdb_types::{Anomaly, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, ClaimVerifier, Layer, MAIN_BRANCH}};
 
-use super::{Lease, MultiDatabase, hold::Holds, journal_error, next, no_writer, pipeline::{Append, AttemptError, Authority}, sql_checkpoint::{SqlRunSource, SqlRunView}};
+use super::{Lease, MultiDatabase, hold::Holds, journal_error, next, no_writer, pipeline::{Append, AttemptError, Authority}, sql_checkpoint::{SqlRunSource, SqlRunView}, writer_checkpoint::Reader};
 use crate::{journal::{Entry, Stream, retained_charge}, replay::{Committed, ReplayBase, ReplayError, sql_checkpoint_base}};
 
 pub(super) struct ColdWriter {
@@ -27,7 +28,7 @@ struct SqlPrefix {
     retained_bytes: u64,
     holds: Holds,
     runs: SqlRunView,
-    suffix: BranchIndex,
+    suffix: TransactState,
     changed: BTreeMap<TableRef, BTreeSet<EntityId>>,
     _charges: Vec<Arc<MemoryReservation>>,
 }
@@ -37,6 +38,68 @@ struct ColdAppend {
     entry: Entry,
     charge: u64,
     digest: [u8; 32],
+}
+
+struct AppliedSql {
+    suffix: TransactState,
+    changed: Vec<(TableRef, EntityId)>,
+    charge: Arc<MemoryReservation>,
+}
+
+pub(super) struct PointRead {
+    pub(super) epoch: Epoch,
+    generation: u64,
+    checkpoint: rtdb_format::journal::ObjectId,
+    index: BranchIndex,
+    reader: Arc<Reader>,
+    memory: Arc<MemoryBudget>,
+    keys: BTreeSet<CheckpointKey>,
+    namespace: Option<[u8; 32]>,
+    key: Vec<u8>,
+    receipt: Option<CheckpointReceipt>,
+}
+
+pub(super) struct PointFacts {
+    epoch: Epoch,
+    generation: u64,
+    checkpoint: rtdb_format::journal::ObjectId,
+    state: TransactState,
+    _charges: Vec<Arc<MemoryReservation>>,
+}
+
+impl PointRead {
+    pub(super) async fn read(self) -> Result<PointFacts> {
+        let started = std::time::Instant::now();
+        let Self { epoch, generation, checkpoint, mut index, reader, memory, keys, namespace, key, mut receipt } = self;
+        let mut charges = Vec::new();
+        if receipt.is_none()
+            && let Some((_, value, charge)) = reader.lookup(&[CheckpointKey::Receipt(namespace, key.clone())], &memory).await?.pop()
+        {
+            let CheckpointValue::Receipt(found) = value else { return Err(invalid("Invalid writer receipt page")); };
+            if !found.matches_key(namespace, &key) { return Err(invalid("Writer receipt identifies a different key")); }
+            receipt = Some(found);
+            charges.push(charge);
+        }
+        if receipt.is_none() {
+            let keys = keys.into_iter().filter(|key| {
+                !matches!(key, CheckpointKey::Time(position)
+                    if index.exact(Basis::new(index.head().basis.incarnation(), *position)).is_ok())
+            }).collect::<Vec<_>>();
+            for (key, value, charge) in reader.lookup(&keys, &memory).await? {
+                match (key, value) {
+                    (CheckpointKey::Entity(branch, table, id), CheckpointValue::Entity(history)) =>
+                        index.prepend_checkpoint_history(&branch, table, id, history)?,
+                    (CheckpointKey::Time(position), CheckpointValue::Time(time)) =>
+                        index.restore_checkpoint_time(position, time)?,
+                    _ => return Err(invalid("Invalid writer decision page")),
+                }
+                charges.push(charge);
+            }
+        }
+        tracing::debug!(target: "rtdb_db::recovery", epoch = epoch.0, facts = charges.len(),
+            load_micros = started.elapsed().as_micros(), "Prepared checkpoint point facts");
+        Ok(PointFacts { epoch, generation, checkpoint, state: TransactState::for_point_decision(index, receipt), _charges: charges })
+    }
 }
 
 #[derive(Clone)]
@@ -79,7 +142,7 @@ impl MultiDatabase {
             lease: Some(Lease { epoch: Epoch(base.checkpoint.manifest.epoch), until: runs.lease_until }),
             generation: base.checkpoint.key_generation, released: None, retained_bytes: 0,
             holds: std::mem::take(&mut runs.journal_holds),
-            suffix: runs.catalog.clone(), runs, changed: BTreeMap::new(), _charges: Vec::new(),
+            suffix: TransactState::for_point_decision(runs.catalog.clone(), None), runs, changed: BTreeMap::new(), _charges: Vec::new(),
         };
         let mut announced = false;
         let mut page = first;
@@ -237,6 +300,96 @@ impl MultiDatabase {
         Ok(release)
     }
 
+    pub fn accepts_checkpoint_status(&self) -> bool {
+        self.cold_sql.as_ref().is_some_and(|cold| cold.prefix.runs.writer.is_some())
+    }
+
+    pub fn accepts_checkpoint_point(&self, request: &Transact) -> bool {
+        self.cold_sql.as_ref().is_some_and(|cold| cold.prefix.runs.writer.is_some()
+            && request.checkpoint_point_keys(cold.prefix.suffix.index()).is_some())
+    }
+
+    pub(super) fn capture_point_read(&self, request: &Transact) -> Result<Option<PointRead>> {
+        let Some(cold) = &self.cold_sql else { return Ok(None); };
+        let Some(keys) = request.checkpoint_point_keys(cold.prefix.suffix.index()) else { return Ok(None); };
+        self.capture_point_facts(cold, request.receipt_namespace(None), &request.key, keys)
+    }
+
+    pub(super) fn capture_point_status(&self, key: &[u8]) -> Result<Option<PointRead>> {
+        let Some(cold) = &self.cold_sql else { return Ok(None); };
+        self.capture_point_facts(cold, None, key, BTreeSet::new())
+    }
+
+    fn capture_point_facts(
+        &self, cold: &ColdWriter, namespace: Option<[u8; 32]>, key: &[u8], keys: BTreeSet<CheckpointKey>,
+    ) -> Result<Option<PointRead>> {
+        let Some(reader) = &cold.prefix.runs.writer else { return Ok(None); };
+        let memory = self.sql_checkpoint_memory.as_ref().expect("cold writer owns checkpoint funding");
+        Ok(Some(PointRead {
+            epoch: cold.lease.epoch, generation: cold.prefix.generation, checkpoint: cold.prefix.base.checkpoint.manifest,
+            index: cold.prefix.suffix.index().clone(), reader: Arc::clone(reader), memory: Arc::clone(memory),
+            keys, namespace, key: key.to_vec(), receipt: cold.prefix.suffix.checkpoint_receipt(namespace, key)?,
+        }))
+    }
+
+    async fn confirm_point_facts(&mut self, facts: &PointFacts) -> Result<Lsn> {
+        if self.cold_sql.as_ref().is_none_or(|cold| cold.lease.epoch != facts.epoch
+            || cold.prefix.generation != facts.generation || cold.prefix.base.checkpoint.manifest != facts.checkpoint
+            || cold.prefix.suffix.index().head() != facts.state.index().head())
+        {
+            return Err(no_writer());
+        }
+        self.confirm_cold_sql().await?.ok_or_else(no_writer)
+    }
+
+    pub(super) async fn finish_point_status(&mut self, key: &[u8], facts: PointFacts) -> Result<Receipt> {
+        self.confirm_point_facts(&facts).await?;
+        let receipt = facts.state.tx_status(key)?;
+        if receipt.erasure == Some(rtdb_tx::transact::Erasure::Pending) { return Err(super::erasure_pending()); }
+        Ok(receipt)
+    }
+
+    pub(super) async fn finish_point_write(
+        &mut self, request: &Transact, facts: PointFacts, claims: &dyn ClaimVerifier, features: &[&str],
+    ) -> Result<Option<Receipt>> {
+        let confirmed = std::time::Instant::now();
+        let position = next(self.confirm_point_facts(&facts).await?)?;
+        let confirm_micros = confirmed.elapsed().as_micros();
+        let resolved = std::time::Instant::now();
+        let cold = self.cold_sql.as_ref().expect("confirmed cold writer");
+        let lease = cold.lease;
+        let transaction = match facts.state.resolve(request, position.0, (self.clock)(), features, claims)? {
+            Resolution::Answer(receipt) => return Ok(Some(receipt)),
+            Resolution::Append(append) => append.into_record(),
+        };
+        let payload = transaction.encode()?;
+        let TransactionRecord::Tx(transaction) = transaction else {
+            return Err(invalid("A cold point decision must produce an immediate transaction"));
+        };
+        let receipt = transaction.receipt().clone();
+        let memory = self.sql_checkpoint_memory.as_ref().expect("cold writer owns checkpoint funding");
+        let Some(applied) = cold.prefix.stage_sql(transaction, position, payload.len(), memory)? else { return Ok(None); };
+        let resolve_micros = resolved.elapsed().as_micros();
+        let appended = std::time::Instant::now();
+        let write = self.append_cold_record(&cold.prefix, lease, Record::Tx { payload: payload.to_vec(), objects: Vec::new() }, true).await;
+        let write = match write {
+            Ok(write) => write,
+            Err(error) if error.code == "rtdb/journal-checkpoint-pressure" => return Ok(None),
+            Err(error) => {
+                self.withdraw_writer();
+                return Err(error);
+            }
+        };
+        let cold = self.cold_sql.as_mut().expect("acknowledged cold writer");
+        cold.prefix.install_sql(applied);
+        cold.prefix.head = write.at;
+        cold.prefix.retained_bytes = cold.prefix.retained_bytes.saturating_add(write.charge);
+        self.applied.send_replace(write.at.0);
+        tracing::debug!(target: "rtdb_db::recovery", epoch = lease.epoch.0, confirm_micros, resolve_micros,
+            append_micros = appended.elapsed().as_micros(), "Committed a checkpoint point decision");
+        Ok(Some(receipt))
+    }
+
     pub(super) fn capture_cold_recovery(&mut self, checkpoint_limit: Option<u64>) -> Option<ColdRecovery> {
         let cold = self.cold_sql.as_mut()?;
         if checkpoint_limit.is_some_and(|limit| !cold.checkpoint_due(limit, self.stream.stream_quota_bytes)) {
@@ -339,7 +492,7 @@ impl MultiDatabase {
         if self.confirm_cold_sql().await?.is_none() { return Ok(None); }
         let cold = self.cold_sql.as_ref().expect("confirmed cold writer");
         let prefix = &cold.prefix;
-        let head = prefix.suffix.head();
+        let head = prefix.suffix.index().head();
         let at = match at {
             At::Latest | At::Linearizable => At::Latest,
             At::AsOf(time) if time >= head.system_time => At::Latest,
@@ -347,7 +500,7 @@ impl MultiDatabase {
             At::Exactly(basis) if basis == head.basis => At::Latest,
             _ => return Ok(None),
         };
-        let view = prefix.suffix.view(MAIN_BRANCH, at, Layer::Merged, now)?;
+        let view = prefix.suffix.index().view(MAIN_BRANCH, at, Layer::Merged, now)?;
         let suffix = rtdb_query::branch_sql_suffix(&view, memory, prefix.runs.catalog.head().basis, &prefix.changed)?;
         Ok(Some((suffix.with_primary_base(&prefix.runs.base), Arc::clone(&prefix.runs.storage), head, prefix.generation)))
     }
@@ -395,28 +548,42 @@ impl SqlPrefix {
             Record::Unhold { id } => self.holds.unhold(*id)?,
             Record::Tx { payload, objects } if objects.is_empty() => {
                 if self.lease.is_none_or(|lease| lease.epoch != entry.epoch) { return Ok(false); }
-                let Some(charge) = memory.try_reserve(bytes.saturating_mul(8).saturating_add(4096)) else { return Ok(false); };
                 let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload)? else { return Ok(false); };
-                let Some(cut) = tx.immediate_clear_cut() else { return Ok(false); };
-                if cut.basis.position() != at.0 { return Err(invalid("The SQL suffix transaction cut differs from the journal")); }
-                self.suffix.advance(cut)?;
-                for effect in tx.effects() {
-                    let BranchEffect::Write { branch, table, event } = effect else { return Ok(false); };
-                    if branch != MAIN_BRANCH || self.suffix.definition(table, cut.basis).is_none_or(|definition| definition.dropped)
-                        || event.image.as_ref().is_some_and(|image| image.custody_group.is_some() || image.custody_payload.is_some())
-                    {
-                        return Ok(false);
-                    }
-                    self.changed.entry(table.clone()).or_default().insert(event.id.clone());
-                    self.suffix.apply(effect.clone())?;
-                }
-                if !self.suffix.can_overlay_sql_checkpoint(self.runs.catalog.head().basis) { return Ok(false); }
-                self._charges.push(charge);
+                let Some(applied) = self.stage_sql(tx, at, bytes, memory)? else { return Ok(false); };
+                self.install_sql(applied);
             }
             _ => return Ok(false),
         }
         Ok(true)
     }
+    fn stage_sql(&self, tx: ResolvedTransact, at: Lsn, bytes: usize, memory: &Arc<MemoryBudget>) -> Result<Option<AppliedSql>> {
+        let Some(cut) = tx.immediate_clear_cut() else { return Ok(None); };
+        if cut.basis.position() != at.0 { return Err(invalid("The SQL suffix transaction cut differs from the journal")); }
+        let Some(charge) = memory.try_reserve(bytes.saturating_mul(8).saturating_add(4096)) else { return Ok(None); };
+        let mut changed = Vec::new();
+        for effect in tx.effects() {
+            let BranchEffect::Write { branch, table, event } = effect else { return Ok(None); };
+            if branch != MAIN_BRANCH || self.suffix.index().definition(table, cut.basis).is_none_or(|definition| definition.dropped)
+                || event.image.as_ref().is_some_and(|image| image.custody_group.is_some() || image.custody_payload.is_some())
+            {
+                return Ok(None);
+            }
+            changed.push((table.clone(), event.id.clone()));
+        }
+        let mut suffix = self.suffix.clone();
+        suffix.apply(at.0, TransactionRecord::Tx(tx))?;
+        if !suffix.index().can_overlay_sql_checkpoint(self.runs.catalog.head().basis) { return Ok(None); }
+        Ok(Some(AppliedSql { suffix, changed, charge }))
+    }
+
+    fn install_sql(&mut self, applied: AppliedSql) {
+        self.suffix = applied.suffix;
+        for (table, id) in applied.changed {
+            self.changed.entry(table).or_default().insert(id);
+        }
+        self._charges.push(applied.charge);
+    }
+
 }
 
 fn invalid(message: &str) -> Anomaly { Anomaly::fault("rtdb/sql-checkpoint-prefix", message.to_owned()) }

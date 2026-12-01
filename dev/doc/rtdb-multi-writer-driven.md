@@ -492,14 +492,24 @@ The eligible suffix carries ordinary clear writes within established main-branch
 Pgwire uses the primary run index to choose data ranges and merges the resulting rows with the applied suffix.
 The catalog authenticates the extent and frame header of each run, so a point read can open selected frames without fetching their header separately.
 A clear main-branch image is stored in the primary run alone when its cells round-trip exactly through Arrow and its event is uniquely identified by the table, row ID, cut and visible valid interval.
-The writer recovery object retains the event's original interval, expiry and position, together with the transaction receipts and any images outside that rule.
-The first operation needing the transaction fold captures the exact checkpoint, generation, writer epoch and acknowledged cut.
-The write pipeline runs replay outside the database lock and continues to admit lease ticks while ordered work waits in its bounded queue.
+The writer checkpoint is a single immutable pack containing control state and sorted pages for transaction receipts, entity histories, and historical cut times.
+Entity histories retain the event's original interval, expiry and position, and include images outside the primary-run sharing rule.
+The encrypted manifest carries the pack's root descriptors, and each directory page authenticates the offset, length, digest, and upper key bound of its children.
+A cold lookup follows these bounds and authenticates each fetched range before interpreting a value or treating a key as absent.
+Receipt status and retries consult the applied suffix and the authenticated receipt tree, preserving the original request binding.
+An immediate unscoped main-branch put or delete against an existing table can use the same transaction resolver with selected entity histories and cut times.
+Conditional puts and version guards load their dependencies for both possible outcomes.
+Visibility rules, global constraints, timed writes, and other operations that require additional state use full recovery.
+The writer rechecks its epoch, generation, checkpoint, and logical cut after the reads, then publishes the effects and receipt only after the normal ordered append is acknowledged.
+An operation needing the full transaction fold captures the exact checkpoint, generation, writer epoch and acknowledged cut.
+The write pipeline runs page reads and replay outside the database lock and continues to admit lease ticks while ordered work waits in its bounded queue.
 Each hosted holding runs at most one maintenance operation at a time, independently of the placement agent’s lease ticks.
-Replay authenticates the recovery object and any referenced run pack, restores the row images, and applies the retained suffix through the captured cut.
+Replay authenticates the complete writer pack and referenced run pack, restores the row images, and applies the retained suffix through the captured cut.
+Backup, restore, and retirement follow the manifest's object closure, with one writer pack identity covering its entire tree.
 Before installing the fold, the writer confirms its current epoch and head and applies each renewal acknowledged during the rebuild, with its original retained byte charge.
 Release, expiry and fencing invalidate an in-flight recovery.
-Hosted writes pass recovery before acquiring the serving grant used for decision and receipt delivery.
+Hosted writes verify serving admission, and long point lookups obtain a fresh serving grant for receipt delivery.
+Hosted writes that need full recovery acquire the serving grant for the decision after the rebuild.
 An orderly handoff can release a settled cold writer using its verified prefix and retain the same signed release proof as a fully recovered writer.
 Eligible SQL reads continue to use the cold catalog while recovery runs.
 Their read fence confirms the acknowledged cold prefix without entering the queued transaction work.

@@ -252,8 +252,12 @@ contract HostedMulti {
         -- Each retained checkpoint protects its read and recovery objects.
         -- A holder can acquire its ordered writer lease and serve the current clear main cut from the authenticated read catalog at the retained floor, selected ranges and eligible journal effects.
         -- A clear row image that the primary run represents exactly can be stored in that run alone.
-        -- Recovery authenticates every referenced run and restores each shared image to its original event before applying the suffix.
-        -- The first operation that requires the writer fold starts one recovery at the writer's acknowledged checkpoint and cut.
+        -- The writer checkpoint proves the presence or absence of receipts, entity histories, and historical cut times at its cut.
+        -- A receipt lookup combines that proof with the acknowledged suffix and preserves the original receipt and request binding.
+        -- A point decision uses the ordinary resolver when its complete dependencies are covered by the verified catalog, selected checkpoint facts, and acknowledged suffix.
+        -- The writer revalidates the checkpoint, generation, epoch, and logical cut before using selected facts, then applies point effects and receipts only after the ordered append is acknowledged.
+        -- Full recovery authenticates the writer checkpoint and every referenced run, restores each shared image to its original event, and applies the same retained suffix.
+        -- An operation that requires the full writer fold starts one recovery at the writer's acknowledged checkpoint and cut.
         -- During recovery the same writer can renew its lease and confirm eligible SQL reads at its acknowledged prefix.
         -- The writer verifies that it still holds the captured epoch and that recovery covers its current acknowledged head before resolving new effects.
         -- The write queue remains bounded while recovery runs, and lease renewal has independent admission.

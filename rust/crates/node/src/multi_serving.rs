@@ -416,6 +416,10 @@ impl MultiServing {
 
     async fn serve_owned<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
         let _residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
+        self.serve_authorized(operation).await
+    }
+
+    async fn serve_authorized<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
         let permit = match &self.access {
             ServingAccess::Activated(authority) => Some(authority.acquire().await?),
             ServingAccess::Unscoped => None,
@@ -766,12 +770,28 @@ impl MultiServing {
         }).await
     }
 
+    async fn serve_transaction<T>(
+        &self, point: bool, cancellation: Option<&CancellationToken>,
+        operation: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        if point {
+            let _admitted = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
+            let _residence = self.residence_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
+            self.serve_authorized(async { Ok(()) }).await?;
+            let receipt = operation.await?;
+            self.serve_authorized(async { Ok(receipt) }).await
+        } else {
+            self.serve_after_recovery(cancellation, operation).await
+        }
+    }
+
     /// Applies the authorized request only under this node's active writer lease.
     /// Peer ingress calls this entry point and cannot submit a second forwarding attempt.
     pub async fn transact_local(
         &self, mut request: Transact, scope: Option<ServingScope>,
     ) -> Result<Receipt> {
-        self.serve_after_recovery(None, async {
+        let point = scope.is_none() && self.database.lock().await.accepts_checkpoint_point(&request);
+        self.serve_transaction(point, None, async {
             require_ordinary_request(&request)?;
             if request.uses_custody() || request.uses_erasure() {
                 self.require_unmanaged_effects()?;
@@ -789,7 +809,11 @@ impl MultiServing {
     async fn transact_routed(
         &self, request: Transact, scope: Option<ServingScope>, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
-        self.serve_after_recovery(Some(cancellation), async {
+        if self.route.is_none() {
+            return cancellation.run_until_cancelled(self.transact_local(request, scope)).await.ok_or_else(interrupted)?;
+        }
+        let point = scope.is_none() && self.database.lock().await.accepts_checkpoint_point(&request);
+        self.serve_transaction(point, Some(cancellation), async {
             require_ordinary_request(&request)?;
             if request.uses_custody() || request.uses_erasure() {
                 self.require_unmanaged_effects()?;
@@ -1397,11 +1421,12 @@ impl ServingDriver for MultiServing {
     }
 
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve_after_recovery(Some(cancellation), async {
-            cancellation
-                .run_until_cancelled(async { self.recovered_database().await?.tx_status(key).await })
-                .await
-                .ok_or_else(interrupted)?
+        let point = self.database.lock().await.accepts_checkpoint_status();
+        self.serve_transaction(point, Some(cancellation), async {
+            cancellation.run_until_cancelled(async {
+                if point { self.writes.tx_status(key).await }
+                else { self.recovered_database().await?.tx_status(key).await }
+            }).await.ok_or_else(interrupted)?
         }).await
     }
 
@@ -2271,8 +2296,6 @@ mod tests {
         driver.shutdown_writer().await.unwrap();
         let manifest = rtdb_store::read_manifest(store.as_ref(), kms.as_ref(), manifest_id).await.unwrap();
         let files = manifest.contents().sql.unwrap();
-        let recovery = rtdb_store::read_file(store.as_ref(), kms.as_ref(), files.state).await.unwrap();
-        assert!(!recovery.bytes.windows(b"recover from run".len()).any(|bytes| bytes == b"recover from run"));
         let seed = ObjectKey::new(files.state.to_string()).unwrap();
         let ciphertext = store.get(&seed).await.unwrap();
         store.delete(&seed).await.unwrap();

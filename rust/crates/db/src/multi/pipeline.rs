@@ -14,7 +14,7 @@ use rtdb_tx::transact::{
     TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
 };
 use rtdb_index::branches::{BranchCut, store::{KeyRange, StoreWriterClaim}};
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
     task::{JoinHandle, JoinSet},
@@ -57,6 +57,7 @@ enum Command {
     },
     Workload(workload::Request, Reply<workload::Reply>),
     PrepareState(Reply<()>),
+    Status(Vec<u8>, Reply<Receipt>),
     ConfirmRead(Reply<()>),
     Shutdown { hold: Option<[u8; 16]>, reply: Reply<Option<super::ReleasedHolding>> },
     SettleHolding(super::ReleasedHolding, Reply<()>),
@@ -121,6 +122,7 @@ impl Command {
         }
         match self {
             Self::Transact(work) => { reject!(work.reply); }
+            Self::Status(_, reply) => { reject!(reply); }
             Self::TimedStore(_, reply) => { reject!(reply); }
             Self::Workload(_, reply) => { reject!(reply); }
             Self::Funded { reply, .. } => { reject!(reply); }
@@ -308,6 +310,10 @@ impl WritePipeline {
             .await
             .map_err(|_| pipeline_closed())?;
         result.await.map_err(|_| pipeline_closed())?
+    }
+
+    pub async fn tx_status(&self, key: &[u8]) -> Result<Receipt> {
+        self.request(|reply| Command::Status(key.to_vec(), reply)).await
     }
 
     pub async fn workload(&self, request: workload::Request) -> Result<workload::Reply> {
@@ -599,6 +605,32 @@ pub(super) enum AttemptError {
     Journal(JournalError),
 }
 
+async fn while_cold<T>(
+    database: &Mutex<MultiDatabase>, epoch: Epoch, operation: impl Future<Output = Result<T>>,
+    controls: &mut mpsc::Receiver<LeaseControl>, pending: &mut Option<LeaseControl>,
+) -> Result<T> {
+    tokio::pin!(operation);
+    loop {
+        tokio::select! {
+            result = &mut operation => return result,
+            control = controls.recv() => match control {
+                Some(LeaseControl::Tick { assignment, reply }) => {
+                    let mut database = database.lock().await;
+                    let result = database.tick_during_cold_recovery(epoch, &assignment).await;
+                    let active = database.role() == Role::Writer(epoch);
+                    let _ = reply.send(result);
+                    if !active { return Err(no_writer()); }
+                }
+                Some(control @ LeaseControl::Shutdown { .. }) => {
+                    *pending = Some(control);
+                    return Err(no_writer());
+                }
+                None => return Err(pipeline_closed()),
+            }
+        }
+    }
+}
+
 async fn recover_cold_writer(
     database: &Mutex<MultiDatabase>, recovery: super::cold_sql::ColdRecovery,
     controls: &mut mpsc::Receiver<LeaseControl>, pending: &mut Option<LeaseControl>,
@@ -607,31 +639,16 @@ async fn recover_cold_writer(
     let mut tasks = JoinSet::new();
     let captured = recovery.clone();
     tasks.spawn(async move { captured.replay().await });
-    let result = loop {
-        tokio::select! {
-            result = tasks.join_next() => {
-                match result.expect("one cold recovery task") {
-                    Ok(result) => break database.lock().await.install_cold_recovery(&recovery, result).await,
-                    Err(error) => break Err(Anomaly::fault("rtdb/checkpoint-recovery", error.to_string())),
-                }
-            }
-            control = controls.recv() => match control {
-                Some(LeaseControl::Tick { assignment, reply }) => {
-                    let mut database = database.lock().await;
-                    let result = database.tick_during_cold_recovery(epoch, &assignment).await;
-                    let active = database.role() == Role::Writer(epoch);
-                    let _ = reply.send(result);
-                    if !active { break Err(no_writer()); }
-                }
-                Some(control @ LeaseControl::Shutdown { .. }) => {
-                    *pending = Some(control);
-                    break Err(no_writer());
-                }
-                None => break Err(pipeline_closed()),
-            }
-        }
+    let result = while_cold(database, epoch, async {
+        tasks.join_next().await.expect("one cold recovery task")
+            .map_err(|error| Anomaly::fault("rtdb/checkpoint-recovery", error.to_string()))
+    }, controls, pending).await;
+    let mut database = database.lock().await;
+    let result = match result {
+        Ok(replayed) => database.install_cold_recovery(&recovery, replayed).await,
+        Err(error) => Err(error),
     };
-    if result.is_err() { database.lock().await.cancel_cold_recovery(epoch); }
+    if result.is_err() { database.cancel_cold_recovery(epoch); }
     result
 }
 
@@ -670,6 +687,46 @@ async fn run(
                 }
             }
         };
+        let point = match &command {
+            Command::Transact(work) if work.scope.is_none() =>
+                database.lock().await.capture_point_read(&work.request),
+            Command::Status(key, _) => database.lock().await.capture_point_status(key),
+            _ => Ok(None),
+        };
+        let point = match point {
+            Ok(Some(read)) => while_cold(&database, read.epoch, read.read(), &mut controls, &mut pending).await.map(Some),
+            point => point.map(|_| None),
+        };
+        let decided = match point {
+            Ok(Some(facts)) => {
+                let mut database = database.lock().await;
+                match &command {
+                    Command::Transact(work) => {
+                        let features = database.write_features();
+                        Box::pin(database.finish_point_write(&work.request, facts, &work.claims, features)).await
+                    }
+                    Command::Status(key, _) => database.finish_point_status(key, facts).await.map(Some),
+                    _ => unreachable!("only transactions and status can capture a point"),
+                }
+            }
+            Err(error) if !error.is(AnomalyKind::ResourceExhausted) => Err(error),
+            _ => Ok(None),
+        };
+        match decided {
+            Ok(Some(receipt)) => {
+                match command {
+                    Command::Transact(work) => { let _ = work.reply.send(Ok(receipt)); }
+                    Command::Status(_, reply) => { let _ = reply.send(Ok(receipt)); }
+                    _ => unreachable!("only transactions and status can produce a receipt here"),
+                }
+                continue;
+            }
+            Err(error) => {
+                command.reject(error);
+                continue;
+            }
+            Ok(None) => {}
+        }
         if !matches!(command, Command::ConfirmRead(_) | Command::Shutdown { .. }) {
             let limit = match &command {
                 Command::BoundJournal { limit, .. } => Some(*limit),
@@ -712,6 +769,10 @@ async fn run(
                         &transaction, scope.as_ref().map(Scope::authority), owner, command, clock.as_ref(), managed.as_deref(),
                     ).await
                 }).await;
+                let _ = reply.send(result);
+            }
+            Command::Status(key, reply) => {
+                let result = database.lock().await.tx_status(&key).await;
                 let _ = reply.send(result);
             }
             Command::PrepareState(reply) => {

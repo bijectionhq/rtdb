@@ -1107,15 +1107,27 @@ impl Committed {
             ));
         }
         stream.manifests.insert(image.summary());
-        let state = if let Some(files) = image.contents().sql {
+        let memory = stream.manifests.0.lock().expect("manifest cache").budget.clone()
+            .unwrap_or_else(|| MemoryBudget::new(usize::MAX));
+        let load_started = std::time::Instant::now();
+        let (state, paged) = if let Some(files) = image.contents().sql {
             crate::multi::sql_checkpoint::require_checkpoint_files(image.id(), files)?;
-            let state = rtdb_store::read_file(store, stream.kms.as_ref(), files.state).await?;
-            if state.generation != image.generation { return Err(invalid("SQL checkpoint state uses a different generation")); }
-            Some(state)
+            if let Some(paged) = crate::multi::sql_checkpoint::read_writer_pages(
+                &image.contents().payload, files.state, store, &memory,
+            ).await? {
+                (None, Some(paged))
+            } else {
+                let state = rtdb_store::read_file(store, stream.kms.as_ref(), files.state).await?;
+                if state.generation != image.generation { return Err(invalid("SQL checkpoint state uses a different generation")); }
+                (Some(state), None)
+            }
         } else {
-            None
+            (None, None)
         };
-        let payload = state.as_ref().map_or_else(|| image.contents().payload.as_slice(), |state| state.bytes.as_slice());
+        let paged_control = paged.as_ref().map(|paged| paged.control()).transpose()?;
+        let payload = paged_control.as_deref().or_else(|| state.as_ref().map(|state| state.bytes.as_slice()))
+            .unwrap_or(&image.contents().payload);
+        let state_load_micros = load_started.elapsed().as_micros();
         let (header, mut bytes) = payload
             .split_first_chunk::<25>()
             .ok_or_else(|| invalid("The checkpoint image has no basis"))?;
@@ -1245,16 +1257,29 @@ impl Committed {
             basis: Basis::new(*stream.database.as_bytes(), position),
             system_time,
         };
+        let runs_started = std::time::Instant::now();
         let runs = if flags & SHARED_SQL_ROWS != 0 {
             let files = image.contents().sql.ok_or_else(|| invalid("The checkpoint has no recovery runs"))?;
-            let memory = stream.manifests.0.lock().expect("manifest cache").budget.clone()
-                .unwrap_or_else(|| MemoryBudget::new(usize::MAX));
             Some(RecoveryRuns::read(&image.contents().payload, files.runs, expected, store, &memory).await?)
         } else {
             None
         };
+        let runs_load_micros = runs_started.elapsed().as_micros();
         let offset = payload.len() - bytes.len();
-        self.transactions = if let Some(state) = state {
+        let decode_started = std::time::Instant::now();
+        self.transactions = if let Some(paged) = paged {
+            let control = paged_control.expect("a paged checkpoint has control bytes");
+            let permit = checkpoint_decoder().acquire().await.expect("checkpoint decoder stays open");
+            tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                TransactState::restore_paged_checkpoint(&control[offset..], paged.entries(), expected, |index| {
+                    match runs {
+                        Some(runs) => runs.assemble(index),
+                        None => Ok(index),
+                    }
+                })
+            }).await.map_err(|error| invalid(&error.to_string()))??
+        } else if let Some(state) = state {
             let permit = checkpoint_decoder().acquire().await.expect("checkpoint decoder stays open");
             tokio::task::spawn_blocking(move || {
                 let _permit = permit;
@@ -1267,6 +1292,8 @@ impl Committed {
         } else {
             TransactState::decode_binary_checkpoint(bytes, expected)?
         };
+        tracing::debug!(target: "rtdb_db::recovery", through = checkpoint.through, state_load_micros, runs_load_micros,
+            decode_micros = decode_started.elapsed().as_micros(), "Opened the writer checkpoint");
         let index = self.transactions.index();
         let holds = &image.contents().store_holds;
         if checkpoint.restore && !holds.is_empty() {
@@ -1320,13 +1347,13 @@ impl Committed {
         )
     }
 
-    pub(crate) fn checkpoint_payload_with_shared_rows(
-        transactions: &TransactState, index: &BranchIndex, until: i64,
+    pub(crate) fn paged_checkpoint_payload(
+        cut: BranchCut, state: &[u8], until: i64, shared_rows: bool,
         coordinates: JournalCoordinates, store_purge_floor: u64,
     ) -> Result<Vec<u8>> {
         Self::encode_checkpoint_payload(
-            index.head(), &transactions.encode_binary_checkpoint_with_index(index)?, until,
-            SHARED_SQL_ROWS, coordinates, store_purge_floor,
+            cut, state, until, if shared_rows { SHARED_SQL_ROWS } else { 0 },
+            coordinates, store_purge_floor,
         )
     }
 

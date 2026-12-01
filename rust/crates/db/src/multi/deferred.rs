@@ -93,35 +93,41 @@ impl CheckpointBuilder {
         let files = portable_attachment_files(&self.stream, self.store.as_ref(), capture.coordinates.origin).await?;
         closure.validate_publication(files.iter().copied())?;
         timing.mark("reachability");
-        // Serializing the whole state is the longest step; keep it off the
-        // runtime's worker threads.
         let (transactions, until, coordinates, store_purge_floor) =
             (capture.transactions, capture.lease.until, capture.coordinates, capture.store_purge_floor);
         let store_history_floor = transactions.index().store_history_floor();
-        let mut run_pack = match &capture.sql {
-            Some(sql) => match RunPack::build(transactions.index(), until, &sql.memory).await {
+        let mut sql = capture.sql;
+        let pack = if let Some(sql) = &sql {
+            match RunPack::build(transactions.index(), until, &sql.memory).await {
                 Err(error) if error.is(AnomalyKind::ResourceExhausted) => None,
                 result => result?,
-            },
-            None => None,
-        };
-        let recovery_index = run_pack.as_mut().and_then(|pack| pack.recovery_index.take());
-        let payload = tokio::task::spawn_blocking(move || {
-            if let Some(index) = recovery_index {
-                Committed::checkpoint_payload_with_shared_rows(&transactions, &index, until, coordinates, store_purge_floor)
-            } else {
-                Committed::checkpoint_payload_in(&transactions, until, false, coordinates, store_purge_floor)
             }
-        })
-        .await
-        .map_err(|error| Anomaly::fault("rtdb/checkpoint-build", error.to_string()))??;
-        let (sql, payload) = if let (Some(pack), Some(sql)) = (run_pack, capture.sql) {
-            let RunPack { metadata, ciphertext, charges: _charges, .. } = pack;
-            let runs = sql.runs.seal_run_pack(ciphertext);
-            let state = sql.state.seal(self.stream.kms.as_ref(), capture.generation, &payload).await?;
+        } else {
+            None
+        };
+        let pages = if let Some(pack) = pack {
+            let memory = Arc::clone(&sql.as_ref().expect("SQL build has a budget").memory);
+            let transactions = transactions.clone();
+            match tokio::task::spawn_blocking(move || {
+                pack.with_writer_pages(&transactions, until, coordinates, store_purge_floor, &memory)
+            }).await.map_err(|error| Anomaly::fault("rtdb/checkpoint-build", error.to_string()))? {
+                Err(error) if error.is(AnomalyKind::ResourceExhausted) => None,
+                result => Some(result?),
+            }
+        } else {
+            None
+        };
+        let (sql, payload) = if let Some((pack, ciphertext)) = pages {
+            let sql = sql.take().expect("SQL checkpoint owns its file slots");
+            let RunPack { metadata, ciphertext: runs, charges: _charges, .. } = pack;
+            let runs = sql.runs.seal_run_pack(runs);
+            let state = sql.state.seal_run_pack(ciphertext);
             tokio::try_join!(runs.put(self.store.as_ref()), state.put(self.store.as_ref()))?;
             (Some(SqlCheckpointFiles { runs: runs.id(), state: state.id() }), metadata)
         } else {
+            let payload = tokio::task::spawn_blocking(move || {
+                Committed::checkpoint_payload_in(&transactions, until, false, coordinates, store_purge_floor)
+            }).await.map_err(|error| Anomaly::fault("rtdb/checkpoint-build", error.to_string()))??;
             (None, payload)
         };
         let manifest = Manifest { sql, files, pins: closure.pins().cloned().collect(), store_holds: capture.store_holds, journal_holds: capture.journal_holds, payload };

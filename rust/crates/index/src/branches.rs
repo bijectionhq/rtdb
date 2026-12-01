@@ -232,6 +232,14 @@ struct BranchRows {
     visibility_erasures: Map<EntityId, Arc<Vec<visibility::VisibilityErasure>>>,
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct CheckpointHistory {
+    events: Option<Arc<Vec<(u64, BranchEvent)>>>,
+    erased: Option<Basis>,
+    retired_labels: Option<Arc<BTreeMap<usize, custody::RetiredLabel>>>,
+    visibility_erasures: Option<Arc<Vec<visibility::VisibilityErasure>>>,
+}
+
 impl BranchData {
     fn expires_at(&self, basis: Basis) -> Option<Timestamp> {
         self.expiries.iter().rev().find(|(at, _)| *at <= basis).and_then(|(_, expiry)| *expiry)
@@ -537,6 +545,84 @@ impl BranchIndex {
             store_sizes: Default::default(),
             ..self.clone()
         }
+    }
+
+    pub fn split_checkpoint(
+        &self,
+        mut history: impl FnMut(&Branch, &TableRef, &EntityId, CheckpointHistory) -> Result<()>,
+        mut time: impl FnMut(u64, Timestamp) -> Result<()>,
+    ) -> Result<Self> {
+        let mut shell = self.checkpoint_clone();
+        for (name, data) in &self.branches {
+            let branch = Arc::make_mut(shell.branches.get_mut(name).expect("checkpoint branch"));
+            for (table, rows) in &data.tables {
+                let ids: BTreeSet<_> = rows.events.keys().chain(rows.erased.keys())
+                    .chain(rows.retired_labels.keys()).chain(rows.visibility_erasures.keys()).collect();
+                for id in ids {
+                    history(name, table, id, CheckpointHistory {
+                        events: rows.events.get(id).cloned(),
+                        erased: rows.erased.get(id).copied(),
+                        retired_labels: rows.retired_labels.get(id).cloned(),
+                        visibility_erasures: rows.visibility_erasures.get(id).cloned(),
+                    })?;
+                }
+                branch.tables.insert(table.clone(), Arc::new(BranchRows::default()));
+            }
+        }
+        for (&position, &reading) in &self.times {
+            if position != self.head.basis.position() { time(position, reading)?; }
+        }
+        shell.times = Map::unit(self.head.basis.position(), self.head.system_time);
+        Ok(shell)
+    }
+
+    pub fn restore_checkpoint_history(
+        &mut self, branch: &str, table: TableRef, id: EntityId, history: CheckpointHistory,
+    ) -> Result<()> {
+        let branch = self.branches.get_mut(branch).ok_or_else(|| unknown_branch(branch))?;
+        let rows = Arc::make_mut(Arc::make_mut(branch).tables.entry(table).or_default());
+        if let Some(events) = history.events {
+            if events.is_empty() || events.iter().any(|(_, event)| event.id != id || event.cut.basis > self.head.basis)
+                || rows.events.contains_key(&id)
+            {
+                return Err(Anomaly::fault("rtdb/transaction-checkpoint", "Invalid checkpoint entity history"));
+            }
+            rows.events.insert(id.clone(), events);
+        }
+        if let Some(erased) = history.erased { rows.erased.insert(id.clone(), erased); }
+        if let Some(labels) = history.retired_labels { rows.retired_labels.insert(id.clone(), labels); }
+        if let Some(erasures) = history.visibility_erasures { rows.visibility_erasures.insert(id, erasures); }
+        Ok(())
+    }
+
+    pub fn prepend_checkpoint_history(
+        &mut self, branch: &str, table: TableRef, id: EntityId, mut history: CheckpointHistory,
+    ) -> Result<()> {
+        if let Some(data) = self.branches.get_mut(branch)
+            && let Some(rows) = Arc::make_mut(data).tables.get_mut(&table)
+            && let Some(suffix) = Arc::make_mut(rows).events.remove(&id)
+        {
+            if let Some(events) = &mut history.events {
+                let events = Arc::make_mut(events);
+                if events.last().is_some_and(|(_, event)| event.cut.basis >= suffix[0].1.cut.basis) {
+                    return Err(Anomaly::fault("rtdb/transaction-checkpoint", "Checkpoint history overlaps the suffix"));
+                }
+                events.extend(suffix.iter().cloned());
+            } else {
+                history.events = Some(suffix);
+            }
+        }
+        self.restore_checkpoint_history(branch, table, id, history)
+    }
+
+    pub fn restore_checkpoint_time(&mut self, position: u64, time: Timestamp) -> Result<()> {
+        if position > self.head.basis.position() || time > self.head.system_time
+            || self.times.get(&position).is_some_and(|existing| *existing != time)
+        {
+            return Err(Anomaly::fault("rtdb/transaction-checkpoint", "Invalid checkpoint transaction time"));
+        }
+        self.times.insert(position, time);
+        Ok(())
     }
 
     pub fn sql_checkpoint_catalog(&self) -> Self {
