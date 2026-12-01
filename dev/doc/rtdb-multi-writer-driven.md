@@ -1439,7 +1439,10 @@ Reduced-core schedules also attempt the old writer's append after the new epoch 
 It advances past the old lease, applies a replacement claim in the native directory and holds the claim reply while a separate observer reads back the new assignment.
 The successor seals with one keeper offline, then the fixture resolves the directory, journal and object replies in the seed's order.
 The successor refuses the stale checkpoint, publishes its own checkpoint, preserves the contiguous suffix and serves a cold read checked against the ordered-map model.
-The test starts two fresh test processes with the same `RTDB_DST_SEED` and compares their JSON Lines observations byte for byte.
+The test starts two fresh test processes and compares their JSON Lines observations byte for byte.
+Use `RTDB_DST_SEED` to generate a schedule, or `RTDB_DST_SCHEDULE` and `RTDB_DST_EXPECT_TRACE` to replay archived observations against an exact schedule.
+With `RTDB_DST_REDUCE=1` and `RTDB_DST_ARTIFACTS` set, the runner tries deleting mutations from a failing schedule and retains a smaller case when the same named safety check still fails.
+A reduction uses at most 32 fresh process runs.
 Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db --lib multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact`.
 
 `signed_cell_crash_replay_is_stable` runs the hosted cell with two native node processes, independent activation, a TCP directory, a shared object directory, and application Logkeeper over loopback TLS.

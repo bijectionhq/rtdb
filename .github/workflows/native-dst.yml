@@ -90,7 +90,7 @@ jobs:
                   "multi::tests::dst::$test" -- --exact --nocapture
               done
               for seed in "$((first + 3))" "$((first + 19))"; do
-                RTDB_DST_SEED="$seed" cargo_test -p rtdb-db --lib \
+                RTDB_DST_SEED="$seed" RTDB_DST_REDUCE=1 cargo_test -p rtdb-db --lib \
                   multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact --nocapture
               done
               ;;

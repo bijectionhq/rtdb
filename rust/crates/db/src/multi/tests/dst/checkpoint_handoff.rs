@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, process::Command};
+use std::{collections::BTreeMap, path::Path, process::{Command, Output}};
 
 use super::*;
 use crate::{Assigned, multi::tests::{PausedCheckpointUpload, ip}};
@@ -11,12 +11,72 @@ use tokio::sync::oneshot;
 
 const TEST: &str = "multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes";
 const CHILD_TRACE: &str = "RTDB_DST_CHECKPOINT_HANDOFF_CHILD_TRACE";
+const VIOLATION: &str = "DST_CHECKPOINT_HANDOFF_VIOLATION ";
+
+fn require(law: &str, holds: bool) {
+    if !holds {
+        eprintln!("{VIOLATION}{law}");
+        panic!("checkpoint handoff violated {law}");
+    }
+}
+
+fn recorded_law(output: &Output) -> Option<String> {
+    if output.status.success() { return None; }
+    String::from_utf8_lossy(&output.stderr).lines()
+        .find_map(|line| line.strip_prefix(VIOLATION).map(str::to_owned))
+}
+
+fn run_child(schedule: &Schedule, trace: &Path, archive: bool) -> Output {
+    let input = trace.with_extension("schedule.json");
+    fs::write(&input, serde_json::to_vec_pretty(schedule).unwrap()).unwrap();
+    let mut child = Command::new(env::current_exe().unwrap());
+    child.args([TEST, "--exact", "--nocapture"])
+        .env("RTDB_DST_SCHEDULE", input)
+        .env(CHILD_TRACE, trace);
+    if !archive { child.env_remove("RTDB_DST_ARTIFACTS"); }
+    child.output().unwrap()
+}
+
+fn reduce_mutations(mut schedule: Schedule, law: &str, mut replay: impl FnMut(&Schedule) -> Option<String>) -> Schedule {
+    let workloads: [fn(&mut Workload) -> &mut Vec<Mutation>; 3] = [
+        |work| &mut work.boot,
+        |work| &mut work.chosen,
+        |work| &mut work.probe,
+    ];
+    let mut remaining = 32;
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for workload in workloads {
+            for index in (0..workload(&mut schedule.workload).len()).rev() {
+                if workload(&mut schedule.workload).len() == 1 { break; }
+                if remaining == 0 { return schedule; }
+                remaining -= 1;
+                let mut candidate = schedule.clone();
+                workload(&mut candidate.workload).remove(index);
+                if replay(&candidate).as_deref() == Some(law) {
+                    schedule = candidate;
+                    changed = true;
+                }
+            }
+        }
+    }
+    schedule
+}
 
 #[tokio::test]
 async fn late_checkpoint_and_commit_replay_across_processes() {
-    let seed = env_integer("RTDB_DST_SEED").unwrap_or(3);
+    let schedule = match env::var_os("RTDB_DST_SCHEDULE") {
+        Some(path) => serde_json::from_slice::<Schedule>(&fs::read(path).unwrap()).unwrap(),
+        None => Schedule::from_seed(env_integer("RTDB_DST_SEED").unwrap_or(3)),
+    };
+    assert_eq!(schedule.schema_version, SCHEDULE_VERSION);
+    assert!(schedule.keeper_slot < 3 && (200..=900).contains(&schedule.takeover_tick));
+    assert!([&schedule.workload.boot, &schedule.workload.chosen, &schedule.workload.probe]
+        .into_iter().all(|workload| (1..=16).contains(&workload.len())));
+    let seed = schedule.seed;
     if let Some(path) = env::var_os(CHILD_TRACE) {
-        let mut recorder = Recorder::new(Schedule::from_seed(seed));
+        let mut recorder = Recorder::new(schedule);
         tokio::time::timeout(TIMEOUT, Box::pin(checkpoint_handoff(&mut recorder)))
             .await.expect("checkpoint handoff stalled");
         recorder.report("checkpoint-handoff").unwrap();
@@ -27,16 +87,42 @@ async fn late_checkpoint_and_commit_replay_across_processes() {
     let files = tempfile::tempdir().unwrap();
     let traces = ["original", "replay"].map(|name| {
         let path = files.path().join(name);
-        let child = Command::new(env::current_exe().unwrap())
-            .args([TEST, "--exact", "--nocapture"])
-            .env("RTDB_DST_SEED", seed.to_string())
-            .env(CHILD_TRACE, &path)
-            .output().unwrap();
+        let child = run_child(&schedule, &path, true);
+        if matches!(env::var("RTDB_DST_REDUCE").as_deref(), Ok("1"))
+            && let Some(law) = recorded_law(&child)
+            && let Some(artifacts) = env::var_os("RTDB_DST_ARTIFACTS")
+        {
+            let trace = files.path().join("reduction");
+            let reduced = reduce_mutations(schedule.clone(), &law, |candidate| recorded_law(&run_child(candidate, &trace, false)));
+            let artifacts = PathBuf::from(artifacts);
+            fs::create_dir_all(&artifacts).unwrap();
+            fs::write(artifacts.join(format!("rtdb-checkpoint-handoff-{seed}.reduced.schedule.json")),
+                serde_json::to_vec_pretty(&reduced).unwrap()).unwrap();
+        }
         assert!(child.status.success(), "{name} on seed {seed}:\n{}\n{}",
             String::from_utf8_lossy(&child.stdout), String::from_utf8_lossy(&child.stderr));
         fs::read_to_string(path).unwrap()
     });
     check_replay(seed, &traces[0], &traces[1]);
+    if let Some(expected) = env::var_os("RTDB_DST_EXPECT_TRACE") {
+        check_replay(seed, &fs::read_to_string(expected).unwrap(), &traces[0]);
+    }
+}
+
+#[test]
+fn checkpoint_handoff_reducer_keeps_the_same_law() {
+    let mut schedule = Schedule::from_seed(19);
+    let necessary = schedule.workload.chosen.pop().unwrap();
+    schedule.workload.chosen.insert(0, necessary.clone());
+    let reduced = reduce_mutations(schedule.clone(), "suffix_read", |candidate| {
+        let law = if candidate.workload.chosen.contains(&necessary) { "suffix_read" } else { "other_failure" };
+        Some(law.to_owned())
+    });
+    assert_eq!(reduced.workload.chosen, [necessary]);
+    assert_eq!(reduced.workload.boot.len(), 1);
+    assert_eq!(reduced.workload.probe.len(), 1);
+    assert_eq!(reduced.keeper_slot, schedule.keeper_slot);
+    assert_eq!(reduced.seed, schedule.seed);
 }
 
 async fn register_holder(directory: &dyn Directory, number: u8, until: i64) -> MemberRecord {
@@ -202,7 +288,7 @@ async fn checkpoint_handoff(recorder: &mut Recorder) {
         Err(error) if matches!(error.code.as_str(), "rtdb/no-writer" | "rtdb/writer-fenced") => {},
         outcome => panic!("old holder modified the checkpoint after takeover: {outcome:?}"),
     }
-    assert_eq!(observer.retained_prefix(stream).await.unwrap(), taken);
+    require("stale_checkpoint_does_not_change_prefix", observer.retained_prefix(stream).await.unwrap() == taken);
     recorder.record("stale_checkpoint_refused", "holder", None, Some(epoch), taken.head);
 
     let capture = successor.capture_checkpoint(1).await.unwrap().unwrap();
@@ -217,19 +303,19 @@ async fn checkpoint_handoff(recorder: &mut Recorder) {
     let probe_at = Lsn(probe_receipt.cut.basis.position());
     assert!(matches!(successor.announce_checkpoint(prepared).await.unwrap(), Announcement::Announced(_)));
     let trimmed = observer.retained_prefix(stream).await.unwrap();
-    assert_eq!(trimmed.floor, next(cut).unwrap());
-    assert!(probe_at >= trimmed.floor && probe_at <= trimmed.head);
+    require("trim_matches_checkpoint_cut", trimmed.floor == next(cut).unwrap());
+    require("trim_preserves_successor_write", probe_at >= trimmed.floor && probe_at <= trimmed.head);
     let retained = observer.read(stream, trimmed.floor, 128, Duration::ZERO).await.unwrap();
-    assert_eq!(retained.records.iter().map(|(position, _)| position.0).collect::<Vec<_>>(),
-        (trimmed.floor.0..=trimmed.head.0).collect::<Vec<_>>());
+    require("retained_suffix_contiguous", retained.records.iter().map(|(position, _)| position.0)
+        .eq(trimmed.floor.0..=trimmed.head.0));
     recorder.record("successor_trim_preserves_suffix", "successor", None, Some(epoch), trimmed.floor);
     let mut reopened = cluster.signed_node(&keepers, stream, 3);
     check_receipt(boot_receipt, &reopened.tx_status(&boot.key).await.unwrap(), true);
     check_receipt(expected, &reopened.tx_status(&suffix.key).await.unwrap(), true);
     check_receipt(probe_receipt, &reopened.tx_status(&probe.key).await.unwrap(), true);
     let layout = schedule.reopened_layout;
-    assert_eq!(store_pages(&mut reopened, At::Exactly(probe_receipt.cut.basis), layout).await,
-        model.pages(probe_receipt.cut, layout));
+    require("cold_read_matches_model", store_pages(&mut reopened, At::Exactly(probe_receipt.cut.basis), layout).await
+        == model.pages(probe_receipt.cut, layout));
     recorder.record("cold_read_matches_model", "reader", None, Some(epoch), probe_at);
     keepers.shutdown().await.unwrap();
 }
