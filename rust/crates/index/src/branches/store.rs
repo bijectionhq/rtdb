@@ -12,13 +12,14 @@
 use std::{collections::BTreeMap, ops::Bound};
 
 use ::store::{derive, persistence::derive_work};
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Result, TableRef, Value, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Result, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, Layer, MAIN_BRANCH}};
 
-use super::{BranchCut, BranchEvent, BranchView};
+use super::{BranchCut, BranchEffect, BranchEvent, BranchIndex, BranchView, WrittenVersion};
 
 mod effect_key;
 mod page;
 mod range;
+mod replayed_row;
 pub mod sizes;
 pub mod watch;
 mod writer;
@@ -724,6 +725,33 @@ fn value_of(event: &BranchEvent) -> Result<&[u8]> {
         Some(Value::Binary(value)) => Ok(value),
         _ => Err(invalid_store_value()),
     }
+}
+
+pub(super) fn committed_put(effect: &BranchEffect, at: Timestamp) -> Option<BranchEvent> {
+    let BranchEffect::Write { branch, table, event } = effect else { return None; };
+    watch::store_key(watch::StoreEffectScope::Write(branch), table, &event.id)?;
+    let image = event.image.as_ref()?;
+    (event.written == WrittenVersion::Branch && event.valid.contains(at)
+        && image.expires_at.is_none() && image.custody_group.is_none()
+        && image.custody_payload.is_none()).then(|| event.clone())
+}
+
+pub(super) fn require_committed_put(index: &BranchIndex, expected: &BranchEvent) -> Result<()> {
+    fn row(event: &BranchEvent) -> Result<replayed_row::Row<'_>> {
+        let EntityId::Binary(key) = &event.id else { return Err(invalid_store_value()); };
+        let written = event.written_basis().ok_or_else(invalid_store_value)?;
+        Ok(replayed_row::Row {
+            key, value: value_of(event)?, incarnation: written.incarnation(), written: written.position(),
+        })
+    }
+
+    let cut = expected.cut;
+    let view = index.view(MAIN_BRANCH, At::Exactly(cut.basis), Layer::Merged, cut.system_time)?;
+    let observed = view.row(&store_table(), &expected.id, cut.system_time).map(row).transpose()?;
+    if !replayed_row::same_row(row(expected)?, observed) {
+        return Err(Anomaly::fault("rtdb.store/replayed-entry", "The committed store row differs from its ordered effect"));
+    }
+    Ok(())
 }
 
 impl BranchView<'_> {

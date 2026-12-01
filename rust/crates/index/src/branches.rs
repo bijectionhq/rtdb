@@ -966,6 +966,17 @@ impl BranchIndex {
         }
     }
 
+    /// Applies a journal effect to the private publication candidate. A live
+    /// Store put must be visible at its exact ordered cut before it can settle.
+    pub fn apply_committed(mut self, effect: BranchEffect) -> Result<Self> {
+        let expected = store::committed_put(&effect, self.head.system_time);
+        self.apply(effect)?;
+        if let Some(expected) = expected {
+            store::require_committed_put(&self, &expected)?;
+        }
+        Ok(self)
+    }
+
     pub fn apply(&mut self, effect: BranchEffect) -> Result<()> {
         let size_change = self.prepare_store_size_change(&effect);
         self.apply_effect(effect)?;

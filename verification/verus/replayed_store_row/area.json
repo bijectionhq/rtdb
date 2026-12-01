@@ -1,0 +1,94 @@
+{
+  "summary": "A committed Store row must be visible at its original cut with exactly the original key, value, incarnation and written version.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "min_verified_functions": 4,
+  "controls": {
+    "missing_row": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "find": "    let Some(row) = observed else { return false; };",
+          "replace": "    let Some(row) = observed else { return true; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "function": "same_row",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "substitute_key": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "find": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
+          "replace": "    row.value == expected.value\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "function": "same_row",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "substitute_value": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "find": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
+          "replace": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "function": "same_row",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "substitute_incarnation": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "find": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
+          "replace": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && row.written == expected.written"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "function": "same_row",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "substitute_written_version": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "find": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
+          "replace": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "function": "same_row",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    }
+  }
+}

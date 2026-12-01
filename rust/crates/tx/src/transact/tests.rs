@@ -266,6 +266,39 @@ fn a_successor_claim_records_its_sample_after_the_inherited_reading() {
 }
 
 #[test]
+fn a_replayed_store_put_preserves_its_bytes_at_the_original_written_cut() {
+    use rtdb_index::branches::store::{Projection, StoreEntry, StoreRead};
+
+    let mut state = TransactState::new(INCARNATION);
+    let key = b"\0\x01r/once".to_vec();
+    let write = StoreWrite { key: key.clone(), value: Some(vec![0; 16]), key_stamp: None, value_stamp: Some(0) };
+    let request = store_append(1, 0, Vec::new(), vec![write.clone()], Window::default());
+    let record = plan(&state, &request, 1, 100, DEFAULT);
+    let first = apply(&mut state, 1, record.record()).unwrap();
+    let cut = state.index().head();
+    let checkpoint = state.encode_binary_checkpoint().unwrap();
+    let mut reopened = TransactState::decode_binary_checkpoint(&checkpoint, cut).unwrap();
+    let request = store_append(2, 1, Vec::new(), vec![write], Window::default());
+    let record = plan(&reopened, &request, 2, 100, DEFAULT);
+    let later = apply(&mut reopened, 2, record.record()).unwrap();
+    assert_eq!(first.store_reading, later.store_reading);
+    assert_ne!(first.basis, later.basis);
+
+    let read = StoreRead {
+        range: KeyRange { start: key.clone(), end: Some([key.as_slice(), &[0u8]].concat()) },
+        after: None, limit: 1, projection: Projection::Values, filter: None, reverse: false,
+    };
+    for receipt in [first, later] {
+        let at = At::Exactly(receipt.basis);
+        let page = reopened.index().view(MAIN_BRANCH, at, Layer::Merged, Timestamp(101)).unwrap().store_page(&read).unwrap();
+        let stamp = StoreStamp { micros: 100, version: receipt.basis.position() }.encode();
+        assert_eq!(page.entries, vec![StoreEntry {
+            key: key.clone(), value: Some(stamp.to_vec()), written: receipt.basis,
+        }]);
+    }
+}
+
+#[test]
 fn a_store_append_judges_the_sample_independently_of_system_time() {
     use rtdb_index::branches::store::{Projection, StoreRead};
     let mut state = TransactState::new(INCARNATION);

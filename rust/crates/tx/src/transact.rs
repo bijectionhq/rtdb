@@ -2258,7 +2258,7 @@ impl TransactState {
             candidate.record_store_reading(reading)?;
         }
         let (applied, candidate) = publication::publish(receipt, effects, capture, |receipt, effects| {
-            publication::apply_effects(candidate, effects, |mut candidate, effect| {
+            publication::apply_effects(candidate, effects, |candidate, effect| {
                 if let BranchEffect::StoreWriterFence { incarnation, fence } = &effect
                     && (receipt_namespace != Some(store_writer::receipt_namespace())
                         || receipt.key != Transact::set_store_writer(*incarnation, *fence).key
@@ -2311,8 +2311,7 @@ impl TransactState {
                 {
                     return Err(invalid_record());
                 }
-                candidate.apply(effect)?;
-                Ok(candidate)
+                candidate.apply_committed(effect)
             })
         })?;
         self.index = candidate;
