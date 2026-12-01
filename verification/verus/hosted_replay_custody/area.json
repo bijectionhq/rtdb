@@ -1,0 +1,145 @@
+{
+  "summary": "Replicated published-prefix recovery requires matching retained custody. A journal hold forbids crossing trim, and a live exact-key provider registration defers disposal.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "min_verified_functions": 8,
+  "controls": {
+    "publish_without_admission": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "find": "let Some(cut) = admitted else { return false; };",
+          "replace": "let Some(cut) = admitted else { return true; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "function": "admits_publication",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "substitute_the_replay_head": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "find": "cut.head == observed.head && cut.floor == observed.floor && cut.checkpoint == observed.checkpoint\n}",
+          "replace": "cut.floor == observed.floor && cut.checkpoint == observed.checkpoint\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "function": "admits_publication",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "substitute_the_retained_floor": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "find": "cut.head == observed.head && cut.floor == observed.floor && cut.checkpoint == observed.checkpoint\n}",
+          "replace": "cut.head == observed.head && cut.checkpoint == observed.checkpoint\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "function": "admits_publication",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "substitute_the_retained_checkpoint": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "find": "cut.head == observed.head && cut.floor == observed.floor && cut.checkpoint == observed.checkpoint\n}",
+          "replace": "cut.head == observed.head && cut.floor == observed.floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "function": "admits_publication",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "lose_the_retained_checkpoint": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "find": "        None => cut.floor == 1,\n    };",
+          "replace": "        None => true,\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "function": "admits_publication",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "trim_through_a_live_hold": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "find": "    from <= through && match until",
+          "replace": "    from < through && match until"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/multi/replay_protection/decision.rs",
+          "function": "blocks_trim",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "close_while_a_registration_is_live": {
+      "mutate": [
+        {
+          "file": "rust/crates/storage/src/read_drain_decision.rs",
+          "find": "    admission_closed && !live_reads_seen\n}",
+          "replace": "    admission_closed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage/src/read_drain_decision.rs",
+          "function": "provider_drain_completed",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "erase_an_ambiguous_io_registration": {
+      "mutate": [
+        {
+          "file": "rust/crates/storage/src/read_drain_decision.rs",
+          "find": "    read_completed || found_missing\n}",
+          "replace": "    read_completed || found_missing || (!read_completed && !found_missing)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage/src/read_drain_decision.rs",
+          "function": "release_read_registration",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    }
+  }
+}

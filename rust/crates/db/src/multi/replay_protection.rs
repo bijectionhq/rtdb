@@ -5,6 +5,8 @@ use rtdb_format::journal::{Checkpoint, ObjectId, ObjectKind, Record};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 
+pub(super) mod decision;
+
 pub(super) async fn record(store: &dyn ObjectStore, keys: &dyn Kms, record: &Record) -> Result<()> {
     if !store.protects_replay() { return Ok(()); }
     match record {

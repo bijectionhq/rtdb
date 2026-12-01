@@ -21,6 +21,7 @@ use rtdb_format::journal::{Hold, Record};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 
 use super::{next, store_watch_checkpoint_busy, Lsn, MultiDatabase};
+use super::replay_protection::decision::blocks_trim;
 
 /// The holds that replay has seen and no `Unhold` has released.
 #[derive(Default)]
@@ -58,7 +59,7 @@ impl Holds {
     pub(crate) fn blocks(&self, through: u64, lower: i64) -> bool {
         self.0
             .values()
-            .any(|hold| hold.from <= through && hold.until.is_none_or(|until| lower < until))
+            .any(|hold| blocks_trim(hold.from, hold.until, through, lower))
     }
 
     pub(crate) fn get(&self, id: [u8; 16]) -> Option<Hold> { self.0.get(&id).cloned() }

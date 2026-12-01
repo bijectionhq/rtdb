@@ -56,7 +56,7 @@ impl<'a> ReadDrain<'a> {
 
         let result = work.await;
         // An interrupted body or ambiguous transport failure leaves the entry protected.
-        if matches!(&result, Ok(_) | Err(Error::MissingObject(_))) {
+        if decision::release_read_registration(result.is_ok(), matches!(&result, Err(Error::MissingObject(_)))) {
             self.forget(&reader).await;
         }
         result

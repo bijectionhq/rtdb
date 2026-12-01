@@ -467,11 +467,44 @@ impl MultiDatabase {
 
     async fn recover_from_published(&mut self, unavailable: Anomaly) -> Result<Role> {
         let Some(history) = &self.stream.history else { return Err(unavailable); };
+        let protected = self.store.protects_replay();
+        if protected { self.stream.require_protected_journal().await?; }
         let published = history.published_prefix(self.stream.id).await.map_err(journal_error)?;
+        let admission = protected.then(|| replay_protection::decision::RetainedCut {
+            head: published.head.0,
+            floor: published.floor.0,
+            checkpoint: published.checkpoint.map(|at| at.0),
+        });
         let previous = self.committed.take();
+        if let Some(state) = previous.as_ref().filter(|state| state.head > published.head) {
+            return Err(self.fail_regressed(journal_head_regressed(published.head, state.head)));
+        }
+        let previous = previous.filter(|state| !protected || !state.projected);
         let replayed = IoRegion::in_class(IoClass::Replay,
             Committed::read_published(&self.stream, self.store.as_ref(), published, previous)).await
-            .map_err(|error| self.keep_replayed(error))?;
+            .map_err(|error| match error {
+                ReplayError::Failed { error, .. } if protected => error,
+                error => self.keep_replayed(error),
+            })?;
+        if protected {
+            if replayed.floor != replayed.journal_floor {
+                return Err(journal_error(JournalError::Unavailable));
+            }
+            let base = replayed.base.as_ref().filter(|base| {
+                base.checkpoint.through.checked_add(1) == Some(replayed.journal_floor.0)
+            });
+            let observed = replay_protection::decision::RetainedCut {
+                head: replayed.head.0,
+                floor: replayed.journal_floor.0,
+                checkpoint: base.map(|base| base.announced.0),
+            };
+            if !replay_protection::decision::admits_publication(admission, observed) {
+                return Err(journal_error(JournalError::Unavailable));
+            }
+            if let Some(base) = base {
+                replay_protection::checkpoint(self.store.as_ref(), self.stream.kms.as_ref(), &base.checkpoint).await?;
+            }
+        }
         self.install_committed(replayed);
         if self.state().retired.is_none() {
             // Promotion checks the published lease and keeper clock before sealing,
@@ -1786,7 +1819,8 @@ impl MultiDatabase {
 
     async fn replay(&mut self, end: Option<Lsn>, project: bool) -> Result<()> {
         Box::pin(async move {
-        if self.store.protects_replay() { self.stream.require_protected_journal().await?; }
+        let protected = self.store.protects_replay();
+        if protected { self.stream.require_protected_journal().await?; }
         if let Some(regressed) = &self.regressed {
             return Err(regressed.clone());
         }
@@ -1826,6 +1860,10 @@ impl MultiDatabase {
             Ok(replayed) => replayed,
             Err(ReplayError::Failed { error, .. }) if projection.is_some() => {
                 self.committed = projection;
+                return Err(error);
+            }
+            Err(ReplayError::Failed { error, .. }) if protected => {
+                self.withdraw_writer();
                 return Err(error);
             }
             Err(error) => return Err(self.keep_replayed(error)),
