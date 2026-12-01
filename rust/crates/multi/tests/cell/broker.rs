@@ -106,7 +106,14 @@ impl Broker {
         let mut line = String::new();
         if stream.read_line(&mut line).await? == 0 { return Ok(()); }
         let Observation { point, payload } = serde_json::from_str(&line)?;
-        let (decision, ack) = self.decision(point, payload).await;
+        let (decision, ack) = tokio::select! {
+            biased;
+            early = stream.read_u8() => return match early {
+                Ok(_) => Err(io::Error::other("provider acknowledged before receiving a decision")),
+                Err(error) => Err(error),
+            },
+            decision = self.decision(point, payload) => decision,
+        };
         stream.write_all(&[decision as u8]).await?;
         if stream.read_u8().await? != 1 { return Err(io::Error::other("invalid completion acknowledgement")); }
         if let Some(ack) = ack { let _ = ack.send(()); }
@@ -148,6 +155,27 @@ async fn hosted_broker_waits_for_the_selected_reply_and_its_consumption() {
     assert_eq!(unselected, Decision::Deliver);
     assert!(paused.complete(Decision::Drop).await);
     assert_eq!(reporting.await.unwrap().unwrap(), Decision::Drop);
+    stop.cancel();
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn hosted_broker_abandons_a_disconnected_provider_before_releasing_it() {
+    let broker = Arc::new(Broker::default());
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let stop = CancellationToken::new();
+    let server = tokio::spawn(broker.clone().serve(listener, stop.clone()));
+    let point = Point::StoreReply("holder".into());
+    let ticket = broker.arm(point.clone());
+    let mut socket = TcpStream::connect(addr).await.unwrap();
+    let mut observation = serde_json::to_vec(&Observation { point, payload: Value::Null }).unwrap();
+    observation.push(b'\n');
+    socket.write_all(&observation).await.unwrap();
+    let paused = ticket.reached().await;
+    drop(socket);
+    assert!(tokio::time::timeout(Duration::from_secs(2), paused.consumed).await.unwrap().is_err());
+    assert!(paused.decide.is_closed());
     stop.cancel();
     server.await.unwrap();
 }

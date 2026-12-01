@@ -1501,6 +1501,7 @@ A separate read verifies the actual placement, and an independent signed Logkeep
 The hosted scheduler receives explicit notifications from the manifest store, signed append and directory, with the exact node, deployment or renewed expiry needed to identify each operation.
 It wakes the surviving member's normal renewal loop after advancing placement time and verifies the renewed lease in the directory before reaping the source.
 It releases the old replies in the saved schedule's order after the successor seals and waits for each provider to acknowledge its decision.
+If a provider disconnects while waiting, the scheduler abandons its pending decision without recording delivery.
 The test verifies that the old checkpoint leaves the floor and bookmark unchanged, the exact chosen Store write can be retried, and a new durable write is visible through Pgwire after healing.
 Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --features dst --test cell dst::scheduled_hosted_handoff_replays_across_processes -- --exact`.
 Set `RTDB_DST_SCHEDULE` to replay its saved schedule and `RTDB_DST_EXPECT_TRACE` to compare with a saved observation file.
