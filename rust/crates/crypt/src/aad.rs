@@ -1,0 +1,55 @@
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const HEADER: &'static [u8; 6] = b"RTDBE\x01";
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub open spec fn big_endian(word: u64) -> Seq<u8> {
+        seq![
+            (word >> 56u64) as u8, (word >> 48u64) as u8, (word >> 40u64) as u8, (word >> 32u64) as u8,
+            (word >> 24u64) as u8, (word >> 16u64) as u8, (word >> 8u64) as u8, word as u8,
+        ]
+    }
+
+    pub open spec fn associated_prefix(database: Seq<u8>, generation: u64) -> Seq<u8> {
+        HEADER@ + database + big_endian(generation)
+    }
+
+    pub open spec fn journal_binding(database: Seq<u8>, generation: u64, lsn: u64) -> Seq<u8> {
+        associated_prefix(database, generation) + seq![3u8] + big_endian(lsn)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == big_endian(word)))]
+fn encode(word: u64) -> [u8; 8] {
+    let bytes = [
+        (word >> 56u64) as u8, (word >> 48u64) as u8, (word >> 40u64) as u8, (word >> 32u64) as u8,
+        (word >> 24u64) as u8, (word >> 16u64) as u8, (word >> 8u64) as u8, word as u8,
+    ];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@ =~= big_endian(word)); };
+    bytes
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == associated_prefix(database@, generation),
+))]
+pub(super) fn prefix(database: &[u8; 16], generation: u64) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(47);
+    bytes.extend_from_slice(HEADER);
+    bytes.extend_from_slice(database);
+    bytes.extend_from_slice(&encode(generation));
+    bytes
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(bytes)@ == old(bytes)@.push(3u8) + big_endian(lsn),
+))]
+pub(super) fn bind_journal(bytes: &mut Vec<u8>, lsn: u64) {
+    bytes.push(3);
+    bytes.extend_from_slice(&encode(lsn));
+}

@@ -1,0 +1,106 @@
+{
+  "summary": "The journal AEAD data binds the database, generation and position, and the production envelope parsers preserve the complete record in the exact commissioned scope.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode", "silent",
+    "--crate-type=lib",
+    "--verify-module", "aad",
+    "--verify-module", "entry",
+    "--verify-module", "record_frame",
+    "--verify-root"
+  ],
+  "min_verified_functions": 16,
+  "controls": {
+    "substitute_the_database": {
+      "mutate": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "find": "    bytes.extend_from_slice(database);",
+        "replace": "    bytes.extend_from_slice(&[0u8; 16]);"
+      }],
+      "expect": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "function": "prefix",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 15
+    },
+    "substitute_the_key_generation": {
+      "mutate": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "find": "    bytes.extend_from_slice(&encode(generation));",
+        "replace": "    bytes.extend_from_slice(&encode(0));"
+      }],
+      "expect": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "function": "prefix",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 15
+    },
+    "substitute_the_journal_position": {
+      "mutate": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "find": "    bytes.extend_from_slice(&encode(lsn));",
+        "replace": "    bytes.extend_from_slice(&encode(0));"
+      }],
+      "expect": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "function": "bind_journal",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 15
+    },
+    "ignore_a_foreign_scope": {
+      "mutate": [{
+        "file": "rust/crates/db/src/commissioning/entry.rs",
+        "find": "            if recorded_scope != expected_scope {",
+        "replace": "            if false {"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/commissioning/entry.rs",
+        "function": "split",
+        "category": "assertion failed"
+      }],
+      "min_verified_functions": 15
+    },
+    "include_scope_bytes_in_the_record": {
+      "mutate": [{
+        "file": "rust/crates/db/src/commissioning/entry.rs",
+        "find": "            let record = &bytes[41..];",
+        "replace": "            let record = &bytes[40..];"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/commissioning/entry.rs",
+        "function": "split",
+        "category": "assertion failed"
+      }],
+      "min_verified_functions": 15
+    },
+    "ignore_the_expanded_length_limit": {
+      "mutate": [{
+        "file": "rust/crates/db/src/journal/record_frame.rs",
+        "find": "    if length == 0 || length > MAX_DECODED_RECORD_BYTES {",
+        "replace": "    if length == 0 {"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/journal/record_frame.rs",
+        "function": "split",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 15
+    },
+    "change_the_compressed_payload_start": {
+      "mutate": [{
+        "file": "rust/crates/db/src/journal/record_frame.rs",
+        "find": "    Frame::Compressed { bytes: &bytes[10..], length }",
+        "replace": "    Frame::Compressed { bytes: &bytes[9..], length }"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/journal/record_frame.rs",
+        "function": "split",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 15
+    }
+  }
+}

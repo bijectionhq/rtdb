@@ -131,6 +131,8 @@
 -- A timed original retains its source position for recovery, and read-back of Settle or Refuse installs that source position and the final receipt.
 -- Multi obtains the applied receipt and effect group from the same transaction application.
 -- Settlement publishes the pending transaction's effects at its receipt position, and refusal contributes no effects.
+-- Multi journal entries authenticate the database, key generation and assigned journal position.
+-- The commissioned scope is checked before the entire framed record is decoded.
 -- A writer recovering a timed original orders Refuse before it resumes the source after that position.
 -- A funded DecisionClock source request carries the canonical request and the authenticated booking command in one admission.
 -- The confirmed writer resolves funded acceptance against installed receiver evidence and orders the accepting record through the timed original quorum.

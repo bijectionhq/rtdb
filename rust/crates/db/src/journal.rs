@@ -15,8 +15,8 @@ const PAGE_SIZE: usize = 128;
 /// The most records and bytes one `append` carries.
 const APPEND_RECORDS: usize = 4096;
 const APPEND_BYTES: usize = 4 * 1024 * 1024;
-const MAX_DECODED_RECORD_BYTES: usize = 64 * 1024 * 1024;
-const COMPRESSED_RECORD_HEADER: &[u8] = b"RTDBZ\x01";
+mod record_frame;
+use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
 /// How long a commissioner waits for the winner of a commissioning race.
 const COMMISSIONING_WAIT: Duration = Duration::from_millis(25);
 /// Bounds Logkeeper's 280-byte timed evidence envelope, which ordinary reads strip.
@@ -648,20 +648,18 @@ fn pack_record(record: &Record) -> Result<Vec<u8>> {
 }
 
 fn unpack_record(bytes: &[u8]) -> Result<Record> {
-    let Some(frame) = bytes.strip_prefix(COMPRESSED_RECORD_HEADER) else {
-        return Record::decode(bytes);
-    };
     let invalid = || Anomaly::fault("rtdb/journal-record-compression", "Invalid compressed journal record");
-    let (length, compressed) = frame.split_first_chunk::<4>().ok_or_else(invalid)?;
-    let length = u32::from_be_bytes(*length) as usize;
-    if length == 0 || length > MAX_DECODED_RECORD_BYTES {
-        return Err(invalid());
+    match record_frame::split(bytes) {
+        Frame::Plain(bytes) => Record::decode(bytes),
+        Frame::Invalid => Err(invalid()),
+        Frame::Compressed { bytes, length } => {
+            let decoded = zstd::bulk::decompress(bytes, length).map_err(|_| invalid())?;
+            if decoded.len() != length {
+                return Err(invalid());
+            }
+            Record::decode(&decoded)
+        }
     }
-    let decoded = zstd::bulk::decompress(compressed, length).map_err(|_| invalid())?;
-    if decoded.len() != length {
-        return Err(invalid());
-    }
-    Record::decode(&decoded)
 }
 
 pub(crate) fn next(lsn: Lsn) -> Result<Lsn> {
@@ -796,6 +794,7 @@ mod tests {
             assert_eq!(*position, at);
             let replayed = stream.decode_unproven(*position, encoded).await.unwrap();
             assert_eq!(replayed.record, record);
+            assert!(stream.decode_unproven(Lsn(2), encoded).await.is_err());
         }
 
         #[tokio::test]

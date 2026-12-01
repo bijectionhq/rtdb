@@ -2,8 +2,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-const LEGACY_ENVELOPE: u8 = 1;
-const COMMISSIONED_ENVELOPE: u8 = 2;
+mod entry;
+use entry::{COMMISSIONED_ENVELOPE, EntryError, LEGACY_ENVELOPE};
 
 /// The authority and database name bound to an incarnation's encrypted journal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -52,24 +52,10 @@ pub(crate) fn encode_entry(scope: Option<ActivationScope>, epoch: u64, record: &
 }
 
 pub(crate) fn decode_entry(scope: Option<ActivationScope>, bytes: &[u8]) -> Result<(u64, &[u8])> {
-    let (header, record) = bytes.split_first_chunk::<9>().ok_or_else(invalid_entry)?;
-    let epoch = u64::from_be_bytes(header[1..].try_into().unwrap());
-    if epoch == 0 {
-        return Err(invalid_entry());
-    }
-    match (header[0], scope) {
-        (LEGACY_ENVELOPE, None) => Ok((epoch, record)),
-        (COMMISSIONED_ENVELOPE, Some(scope)) => {
-            let (record_scope, record) =
-                record.split_first_chunk::<32>().ok_or_else(invalid_entry)?;
-            if *record_scope != scope.0 {
-                return Err(scope_mismatch());
-            }
-            Ok((epoch, record))
-        }
-        (LEGACY_ENVELOPE, Some(_)) | (COMMISSIONED_ENVELOPE, None) => Err(scope_mismatch()),
-        _ => Err(invalid_entry()),
-    }
+    entry::split(scope.map(|scope| scope.0), bytes).map_err(|error| match error {
+        EntryError::Invalid => invalid_entry(),
+        EntryError::Scope => scope_mismatch(),
+    })
 }
 
 pub(crate) fn scope_mismatch() -> Anomaly {

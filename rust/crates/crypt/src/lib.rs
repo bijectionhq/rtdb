@@ -89,14 +89,12 @@ pub enum Context {
     PortableBackup { header_digest: [u8; 32] },
 }
 
-const HEADER: &[u8; 6] = b"RTDBE\x01";
+mod aad;
+use aad::HEADER;
 
 impl Context {
     fn aad(self, generation: Generation) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(47);
-        bytes.extend_from_slice(HEADER);
-        bytes.extend_from_slice(generation.database.as_bytes());
-        bytes.extend_from_slice(&generation.number.to_be_bytes());
+        let mut bytes = aad::prefix(generation.database.as_bytes(), generation.number);
         match self {
             Self::File { epoch, seq } | Self::Manifest { epoch, seq } => {
                 bytes.push(if matches!(self, Self::File { .. }) {
@@ -108,8 +106,7 @@ impl Context {
                 bytes.extend_from_slice(&seq.to_be_bytes());
             }
             Self::Journal { lsn } => {
-                bytes.push(3);
-                bytes.extend_from_slice(&lsn.to_be_bytes());
+                aad::bind_journal(&mut bytes, lsn);
             }
             Self::CustodyValue { binding } => {
                 bytes.push(4);
