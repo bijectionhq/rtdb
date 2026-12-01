@@ -366,8 +366,9 @@ class LocalCase:
             for name in ("source", "destination")
         }
 
-    def command(self, name, *command, timeout=120):
-        return run_command(command, self.environment, self.output / f"{name}.log", timeout=timeout)
+    def command(self, name, *command, timeout=120, environment=None):
+        return run_command(command, self.environment if environment is None else environment,
+                           self.output / f"{name}.log", timeout=timeout)
 
     def process(self, name, *command, environment=None, **streams):
         return run_process(self.stack, command, environment or self.environment,
@@ -614,20 +615,33 @@ class LocalCase:
     def storage(self, cell):
         return f"s3://{cell['bucket']}?region={REGION}&endpoint={self.object_endpoint}&path_style=true"
 
-    def start_cell(self, name, binding, *, node_options=()):
+    def initialize_directory(self, name):
         cell = self.cells[name]
-        cell["vault"].mkdir(mode=0o700)
-        cache = self.root / f"{name}-cache"
-        cache.mkdir(mode=0o700)
-        self.command(f"{name}-bucket", "aws", "--no-cli-pager", "--endpoint-url", self.object_endpoint,
-                     "--region", REGION, "s3api", "create-bucket", "--bucket", cell["bucket"],
-                     "--object-lock-enabled-for-bucket")
         state = self.root / f"{name}-directory"
         state.mkdir(mode=0o700)
         self.command(f"{name}-directory-init", self.multi, "initialize-directory", "--state", state)
         self.process(f"{name}-directory", self.multi, "directory", "--state", state, "--listen", cell["directory"])
         wait_until(lambda: exchange(cell["directory"]), f"{name} directory")
-        config = write_private(self.root / f"{name}-node.yaml", f"""journal: {binding}
+
+    def provision_cell(self, name):
+        cell = self.cells[name]
+        cell["vault"].mkdir(mode=0o700)
+        self.command(f"{name}-bucket", "aws", "--no-cli-pager", "--endpoint-url", self.object_endpoint,
+                     "--region", REGION, "s3api", "create-bucket", "--bucket", cell["bucket"],
+                     "--object-lock-enabled-for-bucket")
+        self.initialize_directory(name)
+
+    def start_cell(self, name, binding, *, node_options=()):
+        self.provision_cell(name)
+        _, member = self.start_node(name, binding, node_options=node_options)
+        return member
+
+    def start_node(self, name, binding, *, node_options=(), label=None):
+        cell = self.cells[name]
+        label = label or f"{name}-node"
+        cache = self.root / f"{label}-cache"
+        cache.mkdir(mode=0o700)
+        config = write_private(self.root / f"{label}.yaml", f"""journal: {binding}
 authn: !SingleRootUser
   password: "{self.password.read_text()}"
 server:
@@ -637,17 +651,18 @@ flightSql:
   host: 127.0.0.1
   port: {address(endpoint())[1]}
 """.encode())
-        node = self.process(f"{name}-node", self.multi, "node", "--directory", cell["directory"],
+        node = self.process(label, self.multi, "node", "--directory", cell["directory"],
                             "--storage-root", self.storage(cell), "--cache", cache,
                             "--config", config, "--control", cell["control"], "--cell-secret", self.secret,
                             "--zone", f"local-{name}", *node_options, environment=self.cell_environment(cell))
 
         def member():
             if node.poll() is not None:
-                raise RuntimeError(f"{name} node exited. See {self.output / (name + '-node.log')}")
-            return next(iter(directory(cell["directory"], "members")["members"]), None)
+                raise RuntimeError(f"{name} node exited. See {self.output / (label + '.log')}")
+            return next((member for member in directory(cell["directory"], "members")["members"]
+                         if member.get("control_address") == cell["control"]), None)
 
-        return wait_until(member, f"{name} node registration")
+        return node, wait_until(member, f"{name} node registration")
 
     def start_gateway(self, name, binding, *, install_capacity=None):
         cell = self.cells[name]
@@ -662,7 +677,7 @@ server:
         command = [self.multi, "gateway", "--directory", cell["directory"], "--listen", pgwire,
                    "--flight-listen", flight_endpoint, "--cell-secret", self.secret, "--config", config]
         installer = cell.get("installer", self.installer)
-        if name == "source" or self.case in REGIONAL_CASES:
+        if name == "source" or self.case in REGIONAL_CASES or install_capacity is not None:
             command.extend(["--install-listen", installer, "--install-token-file", self.token,
                             "--install-org", INSTALL_ORG, "--storage-root", self.storage(cell)])
         if self.case in REGIONAL_CASES and install_capacity is None:

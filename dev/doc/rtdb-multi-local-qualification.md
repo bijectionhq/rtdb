@@ -385,6 +385,27 @@ Scheduled-start latency includes load-generator backlog that a closed-loop servi
 File sizes include the journal history accumulated by the earlier phases.
 The numbers describe the local RTDB storage path and its build profile.
 
+## Planned cell moves
+
+Build the two gateways and both fixtures from the same locked revision.
+
+```sh
+cargo build --locked --release --manifest-path rust/Cargo.toml \
+  -p rtdb-server -p rtdb-multi -p rtdb-journal-logkeeper \
+  --features rtdb-server/backup-object-holds,rtdb-journal-logkeeper/testing \
+  --bin rtdb --bin rtdb-multi \
+  --example recovery-keeper-fixture --example recovery-attachment-fixture
+python3 rust/bench/local_planned_moves.py --target-dir rust/target/release \
+  --object-store-scratch /path/to/local/scratch --output /tmp/rtdb-planned-moves
+```
+
+The independent-custody case uses separate journal, object storage and key vaults for the two cells.
+It checks the capacity gate through the installer, repeats pre-staging in a fresh process, and verifies the physical provider versions held at the exact sealed cut.
+It reads every acknowledged source row from the successor through Flight.
+The same-domain cases race the source park with the destination move and record the signed census and drain timings.
+One case keeps the source holder reachable and the other stops it before the move.
+Select an individual case with `--case independent-custody`, `--case source-release` or `--case grant-expiry`.
+
 ## Gateway recovery under write load
 
 Run the complete loopback exercise on macOS or Linux with Cargo, PyArrow, MinIO, the AWS CLI, and OpenSSL 3 on the local machine.

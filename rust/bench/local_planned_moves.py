@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+"""Verify planned RTDB cell moves using disposable loopback services."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+import uuid
+
+from gateway_recovery_drill import (
+    Commands, Gateway, assess_recovery, node_arguments, published_result, recovery_phases, retryable_gateway_error,
+)
+from local_gateway_recovery import (
+    REGION, LocalCase, directory, endpoint, start_minio, stop, wait_until, write_document,
+)
+
+
+CASES = ("independent-custody", "source-release", "grant-expiry")
+JSON_LOGS = {
+    "XTDB_LOG_FORMAT": "json", "XTDB_LOGGING_LEVEL": "info", "XTDB_LOGGING_LEVEL_RECOVERY": "info",
+    "XTDB_LOG_JSON_TEMPLATE": "classpath:xtdb/logging/AwsCloudWatchLayout.json",
+}
+
+
+def open_gateway(gateway):
+    def connect():
+        try:
+            return gateway.connect()
+        except Exception as error:
+            if not retryable_gateway_error(error, gateway.plan["database"], handshaking=True):
+                raise
+            return None
+
+    return wait_until(connect, "Flight gateway session")
+
+
+def put(gateway, sequence):
+    connection = open_gateway(gateway)
+    try:
+        return gateway.put(connection, 0, sequence)
+    finally:
+        connection[0].close()
+
+
+def prepare_cells(fixture, shared):
+    fixture.case = "planned-move"
+    fixture.configure_journals()
+    fixture.tls_and_broker()
+    source, destination = (fixture.cells[name] for name in ("source", "destination"))
+    fixture.provision_cell("source")
+    destination_binding = fixture.bindings["destination"]
+    if shared:
+        destination.update(bucket=source["bucket"], vault=source["vault"])
+        fixture.initialize_directory("destination")
+        destination_binding = fixture.writer_binding
+    else:
+        fixture.provision_cell("destination")
+    for cell in (source, destination):
+        cell.update(pgwire=endpoint(), flight=endpoint(), installer=endpoint())
+    source_node, _ = fixture.start_node("source", fixture.writer_binding)
+    fixture.start_node("destination", destination_binding)
+    source_gateway = fixture.start_gateway("source", fixture.writer_binding, install_capacity=1)
+    destination_gateway = fixture.start_gateway("destination", destination_binding, install_capacity=1)
+    fixture.admit_source()
+    return source_node, source_gateway, destination_gateway
+
+
+def flight_pair(fixture):
+    run = uuid.uuid4()
+    return tuple(Gateway(fixture.gateway_plan(fixture.cells[name]["flight"]), 10, run)
+                 for name in ("source", "destination"))
+
+
+def seed_attachment(fixture, helper, label, retained=()):
+    source = fixture.cells["source"]
+    return fixture.command(
+        label, helper, fixture.bindings["source"], source["vault"], fixture.name,
+        source["bucket"], fixture.object_endpoint, label, *retained,
+        environment=fixture.cell_environment(source),
+    ).decode().strip()
+
+
+def versions(fixture, candidate, label):
+    listing = json.loads(fixture.command(
+        label, "aws", "--no-cli-pager", "--endpoint-url", fixture.object_endpoint,
+        "--region", REGION, "s3api", "list-object-versions", "--bucket", fixture.cells["destination"]["bucket"],
+        "--prefix", f"multi/db/{candidate}/file/",
+    ))
+    return {(entry["Key"], entry["VersionId"]) for entry in listing.get("Versions", [])}
+
+
+def independent_move(fixture, helper):
+    source_node, _, _ = prepare_cells(fixture, shared=False)
+    source, destination = (fixture.cells[name] for name in ("source", "destination"))
+    broker = json.loads(fixture.broker_config.read_bytes())
+    broker["source"] = {
+        "incarnation": fixture.incarnation, "cell": source["id"], "journal_binding": str(fixture.bindings["source"]),
+    }
+    stop(fixture.broker_process)
+    fixture.broker.unlink(missing_ok=True)
+    fixture.broker_config = fixture.root / "broker-with-source.json"
+    write_document(fixture.broker_config, broker)
+    fixture.start_broker("broker-with-source")
+
+    source_gateway, target_gateway = flight_pair(fixture)
+    first = seed_attachment(fixture, helper, "early-attachment")
+    writes = [put(source_gateway, 1)]
+    plan = {"rtdb": str(fixture.rtdb)}
+    for name, cell in fixture.cells.items():
+        plan[name] = {
+            "journal": str(fixture.bindings[name]), "key_vault": str(cell["vault"]),
+            "bucket": cell["bucket"], "region": REGION, "s3_endpoint": fixture.object_endpoint,
+        }
+    plan["source"].update(incarnation=fixture.incarnation, revision=1)
+    environment = {
+        **fixture.environment, **JSON_LOGS, "RTDB_ACTIVATION_AUTHORITY_ID": fixture.authority,
+        "RTDB_ACTIVATION_JOURNAL": str(fixture.activation_profile),
+    }
+    output = fixture.output / "operator"
+    output.mkdir()
+    commands = Commands(plan, output, 120, environment)
+    operation = str(uuid.uuid4())
+    exact = ["--operation-id", operation, "--expected-incarnation", fixture.incarnation, "--expected-revision", "1"]
+    target = ["--database", fixture.name, *node_arguments(plan["destination"])]
+    stage_args = [*target, *exact, "--source-cell-id", source["id"], *node_arguments(plan["source"], "source-")]
+
+    def control(label, command, *args, **kwargs):
+        return commands.operator(label, "multi-activation", command, fixture.name,
+                                 "--authority-socket", fixture.broker, *exact, *args, **kwargs)
+
+    control("begin", "begin-recovery", "--loss-policy", "lossless", "--cell-id", destination["id"])
+    archive = fixture.root / "early.backup"
+    commands.operator("export", "multi-backup", "export-hosted", "--database", fixture.name,
+                      "--archive", archive, "--incarnation", fixture.incarnation, "--authority-id", fixture.authority,
+                      "--authority-journal", fixture.activation_profile, *node_arguments(plan["source"]), "--cell-id", source["id"])
+    acknowledgements = []
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        staging = pool.submit(commands.operator, "prestage", "multi-backup", "prestage",
+                              *stage_args, "--archive", archive, cell=destination["id"])
+        for sequence in range(2, 18):
+            if staging.done():
+                break
+            writes.append(put(source_gateway, sequence))
+            acknowledgements.append(commands.now())
+        early = staging.result()
+    selected = control("prestage-status", "recovery-status")
+    candidate = selected["candidate"]
+    start, end = commands.timings["prestage"]
+    concurrent = sum(start <= at <= end for at in acknowledgements)
+    if selected["grants_closed"] or early["staged_files"] != 1 or concurrent == 0:
+        raise RuntimeError(f"Expected a pre-staged file and continued source writes, got {early}")
+    staged_versions = versions(fixture, candidate, "prestage-versions")
+    resumed = commands.operator("prestage-retry", "multi-backup", "prestage",
+                               *stage_args, "--archive", archive, cell=destination["id"])
+    if early != resumed or len(staged_versions) != 1 or versions(fixture, candidate, "retry-versions") != staged_versions:
+        raise RuntimeError("Pre-stage retry changed the durable provider version")
+
+    busy_name, busy_id = "occupied-slot", str(uuid.uuid4())
+    busy = fixture.regional_request("destination", "admit_install", name=busy_name, authority=busy_id,
+                                    cell=destination["id"], attempt=1)
+    if busy["outcome"] != "admitted":
+        raise RuntimeError(f"Expected the last destination capacity slot to be charged, got {busy}")
+    deferred = fixture.regional_request("destination", "prepare_recovery", cell=destination["id"],
+                                        recovery=fixture.recovery_order(operation))
+    if deferred["outcome"] != "deferred" or fixture.destination_record() is not None:
+        raise RuntimeError(f"A full destination unexpectedly admitted the standby, got {deferred}")
+    control("freeze-refused", "freeze-recovery", expected_error="rtdb/recovery-standby-required")
+    writes.append(put(source_gateway, len(writes) + 1))
+    stop(source_node)
+    seed_attachment(fixture, helper, "late-attachment", [first])
+    source["control"] = endpoint()
+    fixture.start_node("source", fixture.writer_binding, label="source-restarted")
+    writes.append(put(source_gateway, len(writes) + 1))
+
+    busy_binding = fixture.regional_request("destination", "active_binding", name=busy_name, authority=busy_id)
+    parked = fixture.regional_request("destination", "park_regional", name=busy_name, authority=busy_id,
+                                      cell=destination["id"], park={
+        "operation_id": str(uuid.uuid4()), "binding": {"incarnation": busy_binding["active_incarnation"], "revision": 1},
+        "cell": destination["id"], "serving_epoch": 0,
+    })
+    if parked["outcome"] != "regional_parked":
+        raise RuntimeError(f"The capacity holder was not parked, got {parked}")
+    prepared = fixture.prepare_destination(operation)
+    standby = fixture.require_regional_placement("restoring")
+    if (standby.get("recovery_standby", {}).get("operation") != operation
+            or fixture.prepare_destination(operation) != prepared or fixture.destination_record() != standby
+            or directory(destination["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
+        raise RuntimeError("The exact holderless standby was not charged once")
+
+    cutover_started = time.monotonic()
+    control("freeze", "freeze-recovery")
+    sealed = control("seal", "seal-source")["sealed_source"]
+    if sealed["through"] <= early["source_cut"]["through"]:
+        raise RuntimeError("The final seal did not advance beyond the pre-stage cut")
+    staged = commands.operator("stage", "multi-backup", "stage", *stage_args, cell=destination["id"])
+    if staged["source_lsn"] != sealed["through"] or staged["destination_incarnation"] != candidate:
+        raise RuntimeError("Final staging changed the certified source cut or candidate")
+    custody = [*target, "--authority-id", fixture.authority, "--cell-id", destination["id"],
+               "--incarnation", candidate, "--stage-receipt", output / "stage.stdout"]
+    acquired = commands.operator("acquire", "multi-backup", "acquire-object-holds", *custody)
+    held_files = {(entry["key"], entry["version"]) for entry in acquired["held_versions"]
+                  if entry["key"].startswith(f"multi/db/{candidate}/file/")}
+    if (not acquired["object_holds_verified"] or not staged_versions < held_files
+            or len(held_files - staged_versions) != 2 or versions(fixture, candidate, "sealed-versions") != held_files):
+        raise RuntimeError("Final custody must retain the pre-staged version and hold one late file and its relocation index")
+    commands.operator("attest", "multi-backup", "attest", *custody, "--readback", output / "acquire.stdout",
+                      "--attestation-signing-key", fixture.signing_key)
+    control("record", "record-install", "--cell-id", destination["id"], "--manifest-sha256", staged["manifest_sha256"],
+            "--installation-proof", output / "attest.stdout")
+    published = control("publish", "publish-recovery")
+    result = published_result(published, operation, plan["source"], candidate, staged)
+    fixture.prepare_destination(operation)
+    fixture.regional_binding("source", published["binding"], operation)
+    successor = put(target_gateway, len(writes) + 1)
+    if any(ack["incarnation"] != fixture.incarnation for ack in writes):
+        raise RuntimeError("The live writes did not name the original source incarnation")
+    recovered = assess_recovery([*writes, successor], fixture.incarnation, result["restored_source_position"],
+                                target_gateway.read_rows(successor))
+    if recovered["source_acknowledged_writes_lost"] or successor["incarnation"] != candidate:
+        raise RuntimeError("The signed lossless move did not retain every acknowledged write")
+    timings = recovery_phases(fixture.output / "broker-with-source.log", operation)
+    phases = {phase["phase"] for phase in timings if phase["succeeded"]}
+    if not {"wait_out_recovery_grants", "fence_application_prefix", "record_source_seal"} <= phases:
+        raise RuntimeError(f"The lossless source seal did not report all phases, got {timings}")
+    return {
+        **result, **recovered, "standby_occupancy": 1, "staged_file_versions": sorted(staged_versions),
+        "final_file_versions": sorted(held_files), "freeze_to_successor_write_seconds": time.monotonic() - cutover_started,
+        "writes_during_prestage": concurrent, "seal_phases": timings,
+    }
+
+
+def source_drain(fixture, expiry):
+    source_node, _, _ = prepare_cells(fixture, shared=True)
+    source, destination = (fixture.cells[name] for name in ("source", "destination"))
+    source_gateway, target_gateway = flight_pair(fixture)
+    early = [put(source_gateway, seq) for seq in (1, 2)]
+    holder = directory(source["directory"], {"deployment_by_name": {"name": fixture.name}})["optional_deployment"]
+    if holder["epoch"] != 1 or holder["holder"] is None:
+        raise RuntimeError("The release fixture requires the exact first source holder")
+    park = {"operation_id": str(uuid.uuid4()), "cell": source["id"], "serving_epoch": 0,
+            "binding": {"incarnation": fixture.incarnation, "revision": 1}}
+    wake = {"operation_id": str(uuid.uuid4()), "attempt": 1, "park": park, "cell": destination["id"]}
+    if expiry:
+        source_node.kill()
+        source_node.wait()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        move = pool.submit(fixture.regional_request, "destination", "move_regional", cell=destination["id"], wake=wake)
+
+        def closing():
+            state = fixture.regional_request("source", "park_state")
+            return state.get("closing") is True and state.get("selected_wake") == wake and "through" not in state
+
+        wait_until(closing, "the exact planned source fence", timeout=10)
+        parked = fixture.regional_request("source", "park_regional", cell=source["id"], park=park)
+        result = move.result()
+    if result != {"outcome": "regional_awake", "order": wake, "serving_epoch": 1}:
+        raise RuntimeError(f"The destination did not open the selected wake, got {result}")
+    if parked["outcome"] != "regional_parked":
+        raise RuntimeError(f"The source park could not be reconciled, got {parked}")
+    active = fixture.regional_request("source", "active_binding")
+    if (active.get("active_incarnation") != fixture.incarnation or active.get("cell") != destination["id"]
+            or active.get("serving_epoch") != 1 or active.get("serving_operation") != wake["operation_id"]
+            or directory(source["directory"], "deployment_occupancy")["deployment_occupancy"] != 0):
+        raise RuntimeError(f"Expected the exact signed wake and a vacant source slot, got {active}")
+    new = put(target_gateway, 3)
+    rows = target_gateway.read_rows(new)
+    if (any(ack["incarnation"] != fixture.incarnation for ack in [*early, new])
+            or rows != {ack["row"]: ack["row"] ^ 0x5A5A for ack in [*early, new]}):
+        raise RuntimeError(f"The same-domain move lost acknowledged writes, got {rows}")
+    reason = "expiry" if expiry else "source_release"
+    drain, census = [], []
+    for cell in ("source", "destination"):
+        for line in (fixture.output / f"{cell}-gateway.log").read_text().splitlines():
+            if not line.startswith("{"):
+                continue
+            row = json.loads(line)
+            fields = row.get("context", {})
+            if fields.get("park_operation") != park["operation_id"]:
+                continue
+            if row.get("message") == "Regional source grants drained":
+                drain.append({"cell": cell, "reason": fields["reason"], "elapsed_ms": float(fields["drain_elapsed_ms"])})
+            if row.get("message") == "Regional source cohort recorded":
+                census.append({"enrolled": int(fields["enrolled"]), "remaining": int(fields["remaining"])})
+    if {event["reason"] for event in drain} != {reason} or not census or census[0] != {"enrolled": 1, "remaining": 1}:
+        raise RuntimeError(f"Expected {reason} after an exact one-residence census, got {drain} and {census}")
+    if census[-1]["remaining"] != int(expiry):
+        raise RuntimeError(f"The census did not account for the original source residence, got {census}")
+    if expiry and min(event["elapsed_ms"] for event in drain) < 5000:
+        raise RuntimeError(f"The source was sealed before its five-second grant window expired, got {drain}")
+    return {"park": parked, "wake": result, "source_acknowledged_writes": len(early),
+            "source_acknowledged_writes_lost": 0, "drain": drain, "census": census}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target-dir", type=Path, required=True, help="Directory holding the compiled binaries")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--object-store-scratch", type=Path, required=True)
+    parser.add_argument("--case", choices=CASES, action="append", dest="cases")
+    args = parser.parse_args()
+    cases = args.cases or CASES
+    target = args.target_dir.resolve()
+    binaries = tuple(target / name for name in ("rtdb", "rtdb-multi", "examples/recovery-keeper-fixture"))
+    helper = target / "examples/recovery-attachment-fixture"
+    for binary in (*binaries, *((helper,) if "independent-custody" in cases else ())):
+        if not os.access(binary, os.X_OK):
+            parser.error(f"Missing executable {binary}")
+    output = args.output.resolve()
+    output.mkdir(mode=0o700)
+    report = {}
+    with ExitStack() as services:
+        objects = Path(services.enter_context(tempfile.TemporaryDirectory(prefix="planned-moves-", dir=args.object_store_scratch)))
+        storage, environment = start_minio(services, objects, output, os.environ)
+        for case in cases:
+            path = output / case
+            path.mkdir(mode=0o700)
+            with tempfile.TemporaryDirectory(prefix="rtdb-pm-", dir="/tmp") as work, ExitStack() as processes:
+                fixture = LocalCase(Path(work).resolve(), path, binaries, storage, {**environment, **JSON_LOGS}, processes)
+                result = independent_move(fixture, helper) if case == "independent-custody" else source_drain(fixture, case == "grant-expiry")
+                write_document(path / "result.json", result)
+                report[case] = result
+    write_document(output / "comparison.json", report)
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
