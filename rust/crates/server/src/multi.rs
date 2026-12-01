@@ -1534,7 +1534,9 @@ async fn open_database_for_name(
         database = database.with_row_custody()?;
     }
     match &backends.streams {
-        Streams::Bound { history, .. } => database = database.with_history_journal(Arc::clone(history)),
+        Streams::Bound { history, .. } => {
+            database = database.with_history_journal(Arc::clone(history)).with_keeper_clock(history.clone());
+        },
         #[cfg(test)]
         Streams::Named => database = database.with_stream_genesis(reference_genesis(id))?,
     }

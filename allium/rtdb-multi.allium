@@ -130,7 +130,7 @@ contract HostedMulti {
         -- Only a writer with the current sealed epoch and RTDB lease can commit to the stream.
 
     @invariant WriterClockAgreesWithKeepers
-        -- A residence configured with keeper clocks leads only while a majority of the stream's governing keepers attest its clock.
+        -- A hosted application writer leads only while a majority of the stream's governing keepers attest its clock.
         -- Each keeper signs a bound on its true time for one fresh challenge, under the attestation key its chain names.
         -- A keeper attests the clock when the whole offset its bound allows, between the residence's readings before and after the sample, lies within the drift bound.
         -- A candidate obtains that attestation before it seals, so a clock that passes a live lease early cannot take the stream.

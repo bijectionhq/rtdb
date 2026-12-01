@@ -412,7 +412,7 @@ The recorded `h` is compared on retry, and a mismatch fails closed (`rtdb/activa
 
 **Clock agreement.**
 The lease rule needs each writer's clock within the drift allowance of true time.
-A residence built `with_keeper_clock` checks that against the keepers instead of assuming it (spec invariant `WriterClockAgreesWithKeepers`, Logkeeper `target-journal.md` section 6.4).
+A hosted application or a server bound to Logkeeper checks its clock against the keepers (spec invariant `WriterClockAgreesWithKeepers`, Logkeeper `target-journal.md` section 6.4).
 It reads its clock, calls `StreamJournal::sample_clock`, which returns signed bounds `[lower, upper]` on true time from a majority of the governing ensemble, and reads its clock again.
 A bound attests the clock when `[before - upper, after - lower]`, the offsets it allows, lies within `[-drift, drift]`, and refutes it when that interval lies wholly outside.
 - A candidate needs a majority to attest before it picks an epoch and seals, so a fast clock cannot end a live lease early.
@@ -420,8 +420,8 @@ A bound attests the clock when `[before - upper, after - lower]`, the offsets it
 - System time across a takeover does not depend on this check: the successor stamps `max(now, head + 1µs)` after sealing and catching up, so stamps increase in journal order whatever the clocks.
   The check keeps those stamps within the drift allowance of true time, so one skewed clock cannot push them ahead or hold them back.
 
-The check is opt-in because it needs every keeper of the stream to have a `clock` mount whose clock service serves the quorum-clock domain.
-Without it the drift allowance remains an assumption.
+Commission the stream's keepers with attestation keys and a `clock` mount whose service serves the quorum-clock domain.
+Set `XTDB_LOGGING_LEVEL_DB=debug` to measure keeper sampling, activation permit acquisition, and journal quorum append separately.
 
 **Invariants.**
 - W1. Only an epoch sealed by this process's `Writer` appends or trims, and Logkeeper enforces it.
@@ -440,7 +440,9 @@ Without it the drift allowance remains an assumption.
 | G7 | `Fenced` or `Unavailable` withdraws the writer (`mutation_failed`). Nothing is acknowledged without the journal's acknowledgement. |
 
 **Failures.**
-- After a writer crash, its two-second Directory membership lease lapses and another node can claim the placement. The successor confirms the independent three-second application writer grant before it serves. The clock drift allowance is 250 ms, checked against a keeper majority when the residence has keeper clocks.
+- After a writer crash, its two-second Directory membership lease lapses and another node can claim the placement.
+  The successor confirms the independent three-second application writer grant before it serves.
+  A keeper majority attests the writer's clock within the 250 ms drift allowance.
 - A keeper is lost under a live writer: the writer reconfigures the stream after 5 s. There is no fence and no RTDB action, and admission waits about one round trip at the barrier.
 - The repairer seals a quiet stream (idle 60 s) that still has a live RTDB writer (D10): the writer's next append gets `Fenced`, it withdraws, and the lease rule decides the next writer. It is usually the same node at a higher epoch.
 - Restarted process at the same epoch: `Fenced`, so it picks a higher epoch (A7).

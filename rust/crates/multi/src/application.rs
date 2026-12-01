@@ -282,6 +282,7 @@ impl CellApplication {
             },
             journal, store, self.kms.clone(), Arc::new(|| SystemClock.now()),
         )?.with_history_journal(self.journal.clone())
+            .with_keeper_clock(self.journal.clone())
             .with_row_custody()?
             .with_activation_scope(scope)?)
     }

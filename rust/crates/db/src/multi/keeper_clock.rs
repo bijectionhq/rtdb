@@ -102,10 +102,15 @@ impl MultiDatabase {
     /// A residence without a keeper clock keeps the deployment's drift assumption.
     async fn judge_clock(&self) -> Result<Judgement> {
         let Some(keepers) = &self.keeper_clock else { return Ok(Judgement::Agrees) };
+        let started = std::time::Instant::now();
         let before = (self.clock)().0;
-        let time = keepers.sample(self.options.stream).await?;
+        let sample = keepers.sample(self.options.stream).await;
         let after = (self.clock)().0;
-        Ok(judge(&time, before, after, self.options.drift_micros))
+        let judgement = sample.map(|time| judge(&time, before, after, self.options.drift_micros));
+        tracing::debug!(database = %self.options.database, stream = ?self.options.stream,
+            elapsed_micros = started.elapsed().as_micros(), judgement = ?judgement.as_ref().ok(),
+            refusal = judgement.as_ref().err().map(|error| error.code.as_str()), "Sampled journal keeper clocks");
+        judgement
     }
 }
 

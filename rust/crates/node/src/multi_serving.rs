@@ -429,9 +429,7 @@ impl MultiServing {
                 "The commissioned database is open for offline operations",
             )),
         };
-        let timing = tracing::enabled!(tracing::Level::DEBUG).then(|| {
-            (std::time::Instant::now(), permit.as_ref().and_then(|permit| permit.remaining().ok()))
-        });
+        let timing = permit.as_ref().map(|permit| (std::time::Instant::now(), permit.remaining().ok()));
         let result = operation.await?;
         if let Some(permit) = permit
             && let Err(error) = permit.check()

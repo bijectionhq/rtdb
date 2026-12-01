@@ -321,7 +321,14 @@ impl Stream {
     }
 
     async fn mutation_permit(&self) -> JournalResult<Option<ServingPermit>> {
-        self.serving_permit().await.map_err(|_| JournalError::Unavailable)
+        let started = self.serving_authority.as_ref().map(|_| std::time::Instant::now());
+        let acquired = self.serving_permit().await;
+        if let Some(started) = started {
+            tracing::debug!(database = %self.database, stream = ?self.id,
+                elapsed_micros = started.elapsed().as_micros(),
+                refusal = acquired.as_ref().err().map(|error| error.code.as_str()), "Acquired journal mutation serving permit");
+        }
+        acquired.map_err(|_| JournalError::Unavailable)
     }
 
     async fn authorize_mutation(&self) -> JournalResult<()> {
@@ -574,7 +581,12 @@ impl Stream {
             if !dispatch_is_open() {
                 return Err(JournalError::Unavailable);
             }
-            head = self.journal.append(self.id, epoch, at, group).await?;
+            let started = std::time::Instant::now();
+            let appended = self.journal.append(self.id, epoch, at, group).await;
+            tracing::debug!(database = %self.database, stream = ?self.id, ?epoch, ?at, ?expected,
+                elapsed_micros = started.elapsed().as_micros(), refusal = ?appended.as_ref().err(),
+                "Appended a journal quorum group");
+            head = appended?;
             if head != expected {
                 return Err(JournalError::Unavailable);
             }

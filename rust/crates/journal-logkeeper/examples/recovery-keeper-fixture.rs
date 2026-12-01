@@ -10,7 +10,7 @@ use uuid::Uuid;
 const PRINCIPAL: &str = "urn:logkeeper:client:rtdb-local-recovery";
 
 async fn start_cluster(path: &Path) -> io::Result<(Cluster, Value)> {
-    let cluster = Cluster::start(Options::new([PRINCIPAL]).directory(path)).await?;
+    let cluster = Cluster::start(Options::new([PRINCIPAL]).timed().directory(path)).await?;
     cluster.credentials(PRINCIPAL)?;
     let journal = json!({
         "url": cluster.url(),
