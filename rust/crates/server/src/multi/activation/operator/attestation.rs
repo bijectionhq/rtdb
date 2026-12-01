@@ -492,25 +492,20 @@ mod tests {
     async fn recovery_key_custody_releases_only_after_exact_authority_settlement() {
         use bytes::Bytes;
         use crate::multi::{
-            activation::{ActivationAuthority, recovery::{Intent as RecoveryIntent, LossPolicy, Operation, Status}},
+            activation::{recovery::{Intent as RecoveryIntent, LossPolicy, Operation, Status}, testing as control},
             root_stream::{BindingKey, RootStream},
         };
         use rtdb_crypt::{FileKms, Kms};
         use rtdb_stream_journal::{Epoch, Journal as _, Lsn, StreamJournal, text::{genesis_to_text, stream_to_text}};
-        use std::{sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
+        use std::sync::Arc;
         use rtdb_stream_journal::testing::{self, Cluster, Options};
 
         let directory = tempfile::tempdir().unwrap();
-        let authority_path = directory.path().join("authority");
+        let control = control::Control::start().await;
         let identity = Uuid::new_v4();
         let fingerprint = [4; 32];
         let open_authority = async || {
-            let mut authority = ActivationAuthority::open_local(&authority_path, identity).await.unwrap();
-            let state = Arc::get_mut(&mut authority).unwrap();
-            let ticks = AtomicU64::new(0);
-            state.clock = Arc::new(move || Some(Duration::from_secs(ticks.fetch_add(6, Ordering::SeqCst))));
-            state.connection_sha256 = Some(fingerprint);
-            authority
+            control::connected(control::fast(control.authority(identity).await), fingerprint)
         };
         let authority = open_authority().await;
         let predecessor = authority.bootstrap("xtdb", Uuid::new_v4()).await.unwrap();
@@ -521,7 +516,7 @@ mod tests {
         let signer = key(7);
         let trusted = Attestors::from([(cell, public_key(&signer))]);
         const PRINCIPAL: &str = "urn:logkeeper:client:recovery-key-custody";
-        let mut destination = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+        let mut destination = Cluster::start(Options::new([PRINCIPAL]).independent()).await.unwrap();
         let journal = Arc::new(StreamJournal::for_cluster(&destination, PRINCIPAL).unwrap());
         let genesis = testing::genesis(&destination, 42);
         let root = RootStream::connect(journal.clone(), genesis.stream_id(), genesis.clone()).await.unwrap();
