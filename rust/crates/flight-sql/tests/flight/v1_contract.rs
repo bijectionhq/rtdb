@@ -358,6 +358,47 @@ async fn a_forwarded_reader_checks_the_release_before_issuing_a_session() {
 }
 
 #[tokio::test]
+async fn forwarded_handshake_and_tx_status_report_detached_placements_unavailable() {
+    #[derive(Debug)]
+    struct WriterPeer;
+
+    impl rtdb_flight_sql::FlightPeerVerifier for WriterPeer {
+        fn verify(&self, proof: &str, _: &rtdb_node::Database) -> Result<(std::net::IpAddr, bool)> {
+            assert_eq!(proof, "writer-fixture");
+            Ok((std::net::Ipv4Addr::LOCALHOST.into(), false))
+        }
+    }
+
+    let config = FlightConfig { forwarded_peer: Some(Arc::new(WriterPeer)), ..Default::default() };
+    let running = Running::start_with_placements(Some("secret"), config, &["application"]).await;
+    let channel = Channel::from_shared(format!("http://{}", running.server.address())).unwrap()
+        .connect().await.unwrap();
+    let mut raw = FlightServiceClient::new(channel);
+    let handshake = |database: &'static str| {
+        let mut request = Request::new(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
+        let headers = request.metadata_mut();
+        headers.insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
+        headers.insert("x-xtdb-database", database.parse().unwrap());
+        headers.insert(rtdb_flight_sql::FORWARDED_PEER_HEADER, "writer-fixture".parse().unwrap());
+        request
+    };
+
+    let missing = raw.handshake(handshake("unattached")).await.err().expect("missing placement must be unavailable");
+    assert_eq!(missing.code(), tonic::Code::Unavailable);
+
+    let mut session = Client::connect_with_peer(
+        &running.server, Some("xtdb:secret"), Some("application"), Some("writer-fixture"),
+    ).await;
+    running.node.detach_local("application".into()).await.unwrap();
+    let retry = v1::TxStatusRequest { key: vec![7; 16] }.encode_to_vec();
+    let detached = session.action("rtdb.v1.TxStatus", retry.into()).await.unwrap_err();
+    assert_eq!(detached.code(), tonic::Code::Unavailable);
+    let reopened = raw.handshake(handshake("application")).await.err().expect("detached placement must be unavailable");
+    assert_eq!(reopened.code(), tonic::Code::Unavailable);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn a_store_access_probe_binds_a_verified_denial_to_the_placed_store() {
     use rtdb_auth::{GrantedAccess, Method, MethodRule, PasswordHash};
     use rtdb_flight_sql::rtdb::store::v1::StoreAccessDenial;

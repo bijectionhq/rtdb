@@ -204,7 +204,7 @@ impl Session {
     }
 }
 
-fn placement_changed() -> Status { Status::unavailable("This node no longer holds the Flight SQL session's deployment") }
+pub(crate) fn placement_changed() -> Status { Status::unavailable("This node no longer holds the Flight SQL session's deployment") }
 
 impl Leased for Session {
     fn close(&self) {

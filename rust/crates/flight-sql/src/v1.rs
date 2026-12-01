@@ -513,7 +513,15 @@ impl Service {
         self.admit_database(&call.database)
             .await
             .map_err(error::map_status)?;
-        let database = self.0.node.catalog().database(&call.database).map_err(error::anomaly)?;
+        let database = if call.session.placed_database().is_some() {
+            call.session
+                .resolve_database(Some(&call.database), &self.0.node)
+                .map_err(error::map_status)?
+                .1
+                .expect("placed session resolves its attachment")
+        } else {
+            self.0.node.catalog().database(&call.database).map_err(error::anomaly)?
+        };
         if scoped {
             let driver = database.serving_driver().ok_or_else(|| error::unsupported(ROW_VISIBILITY))?;
             self.serving_scope(call, driver)?;

@@ -461,7 +461,7 @@ impl Service {
                 let verifier = self.0.config.forwarded_peer.as_ref()
                     .ok_or_else(|| auth::unauthenticated("This listener does not accept forwarded peers"))?;
                 let proof = proof.to_str().map_err(|_| auth::unauthenticated("Invalid forwarded peer proof"))?;
-                let attachment = catalog.database(placed_name()?).map_err(status)?;
+                let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
                 let (peer, fresh_replica) = verifier.verify(proof, &attachment).map_err(auth::auth_error)?;
                 if fresh_replica && !is_handshake {
                     return Err(Status::permission_denied("A replica route requires its fresh Flight handshake"));
