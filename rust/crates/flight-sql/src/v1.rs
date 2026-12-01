@@ -220,6 +220,18 @@ impl Service {
                     }
                 } else if call.session.exact_read_only() {
                     features.push("query".into());
+                    let supports_page = if call.session.exact_replica().is_some() {
+                        let replica = self.exact_replica(&call)?;
+                        replica.driver.supports_query_tokens() && replica.driver.token_authority().is_some()
+                    } else {
+                        self.0.node.catalog().database(&call.database).ok().is_some_and(|database| {
+                            database.wire_tokens_supported()
+                                && database.serving_driver().is_none_or(|driver| driver.supports_query_tokens())
+                        })
+                    };
+                    if supports_page {
+                        features.push("query.page".into());
+                    }
                 } else if !call.session.fresh_replica {
                     features.extend(
                         [

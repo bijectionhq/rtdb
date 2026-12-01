@@ -1924,18 +1924,20 @@ async fn independently_routed_exact_reads_use_warm_replicas_and_survive_writer_l
         Ok((client, bearer, source))
     }
 
-    async fn exact_query(
+    async fn run_exact_query(
         client: &mut FlightServiceClient<tonic::transport::Channel>,
         bearer: &tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
-        basis: v1::Basis,
-    ) -> Result<(Vec<(i64, String)>, v1::Basis), tonic::Status> {
+        selection: v1::at::Selection,
+        page: Option<v1::Page>,
+    ) -> Result<(Vec<(i64, String)>, v1::QueryTrailer), tonic::Status> {
         let request = v1::QueryRequest {
             source: Some(v1::Source {
                 branch: "main".into(),
-                at: Some(v1::At { selection: Some(v1::at::Selection::Exactly(basis)) }),
+                at: Some(v1::At { selection: Some(selection) }),
                 layer: v1::Layer::Merged as i32,
             }),
             sql: "SELECT _id, label FROM items ORDER BY _id".into(),
+            page,
             ..Default::default()
         };
         let command = Any { type_url: v1::QueryRequest::type_url(), value: request.encode_to_vec().into() };
@@ -1955,23 +1957,52 @@ async fn independently_routed_exact_reads_use_warm_replicas_and_survive_writer_l
                 out.push((ids.value(row), labels.value(row).to_owned()));
             }
         }
-        Ok((out, trailer.basis.unwrap()))
+        Ok((out, trailer))
+    }
+
+    async fn exact_query(
+        client: &mut FlightServiceClient<tonic::transport::Channel>,
+        bearer: &tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+        basis: v1::Basis,
+    ) -> Result<(Vec<(i64, String)>, v1::Basis), tonic::Status> {
+        let (rows, trailer) = run_exact_query(client, bearer, v1::at::Selection::Exactly(basis), None).await?;
+        Ok((rows, trailer.basis.unwrap()))
     }
 
     let (mut exact, exact_bearer, source) = open_exact_session(flight_address, name, installation).await.unwrap();
     assert_eq!(source, "replica");
+    let mut capabilities_request = tonic::Request::new(Action {
+        r#type: "rtdb.v1.Capabilities".into(),
+        body: v1::CapabilitiesRequest {}.encode_to_vec().into(),
+    });
+    capabilities_request.metadata_mut().insert("authorization", exact_bearer.clone());
+    let capabilities_frames: Vec<arrow_flight::Result> = exact.do_action(capabilities_request).await.unwrap().into_inner().try_collect().await.unwrap();
+    let capabilities = v1::CapabilitiesResponse::decode(capabilities_frames[0].body.as_ref()).unwrap();
+    assert_eq!(capabilities.features, vec!["query", "query.page"]);
+
     let (rows, basis) = exact_query(&mut exact, &exact_bearer, first_basis.clone()).await.unwrap();
     assert_eq!(rows, vec![(1, "first".into())]);
     assert_eq!(basis.value, first_basis.value);
 
     let second = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(2, "second")).await.unwrap();
     let second_basis = second.basis.clone().unwrap();
+    let (rows, trailer) = run_exact_query(&mut exact, &exact_bearer, v1::at::Selection::AtLeast(first_basis.clone()), None).await.unwrap();
+    assert_eq!(rows, vec![(1, "first".into()), (2, "second".into())]);
+    assert_eq!(trailer.basis.unwrap().value, second_basis.value);
     let (rows, basis) = exact_query(&mut exact, &exact_bearer, second_basis.clone()).await.unwrap();
     assert_eq!(rows, vec![(1, "first".into()), (2, "second".into())]);
     assert_eq!(basis.value, second_basis.value);
     let (rows, basis) = exact_query(&mut exact, &exact_bearer, first_basis.clone()).await.unwrap();
     assert_eq!(rows, vec![(1, "first".into())]);
     assert_eq!(basis.value, first_basis.value);
+
+    let (rows, page_one) = run_exact_query(
+        &mut exact, &exact_bearer, v1::at::Selection::AtLeast(first_basis.clone()),
+        Some(v1::Page { limit: 1, after: Vec::new() }),
+    ).await.unwrap();
+    assert_eq!(rows, vec![(1, "first".into())]);
+    assert_eq!(page_one.basis.as_ref().unwrap().value, second_basis.value);
+    let survivor_next = page_one.next.clone().expect("warm replica continuation token");
 
     assert_eq!(
         request_receipt(&mut exact, &exact_bearer, "rtdb.v1.Transact", item_transaction(99, "refused")).await.unwrap_err().code(),
@@ -1998,13 +2029,23 @@ async fn independently_routed_exact_reads_use_warm_replicas_and_survive_writer_l
     let primary_index = (0..3).find(|index| members[&addresses[*index]] == route.primary).unwrap();
     nodes[primary_index].start_kill().unwrap();
     assert!(!nodes[primary_index].wait().await.unwrap().success());
-    let (rows, basis) = exact_query(&mut exact, &exact_bearer, second_basis.clone()).await.unwrap();
-    assert_eq!(rows, vec![(1, "first".into()), (2, "second".into())]);
-    assert_eq!(basis.value, second_basis.value);
+    let (rows, page_two) = run_exact_query(
+        &mut exact, &exact_bearer, v1::at::Selection::AtLeast(first_basis.clone()),
+        Some(v1::Page { limit: 1, after: survivor_next }),
+    ).await.unwrap();
+    assert_eq!(rows, vec![(2, "second".into())]);
+    assert_eq!(page_two.basis.as_ref().unwrap().value, second_basis.value);
+    assert!(page_two.next.is_none());
+
     let (mut fresh_exact, fresh_bearer, fresh_source) = open_exact_session(flight_address, name, installation).await.unwrap();
     assert_eq!(fresh_source, "replica");
-    let (rows, _) = exact_query(&mut fresh_exact, &fresh_bearer, second_basis.clone()).await.unwrap();
-    assert_eq!(rows, vec![(1, "first".into()), (2, "second".into())]);
+    let (rows, handoff_page_one) = run_exact_query(
+        &mut fresh_exact, &fresh_bearer, v1::at::Selection::AtLeast(first_basis.clone()),
+        Some(v1::Page { limit: 1, after: Vec::new() }),
+    ).await.unwrap();
+    assert_eq!(rows, vec![(1, "first".into())]);
+    assert_eq!(handoff_page_one.basis.as_ref().unwrap().value, second_basis.value);
+    let handoff_next = handoff_page_one.next.expect("handoff continuation token");
 
     let third = tokio::time::timeout(Duration::from_secs(25), async {
         let mut bearer = None;
@@ -2026,13 +2067,28 @@ async fn independently_routed_exact_reads_use_warm_replicas_and_survive_writer_l
     }).await.expect("writer failover did not complete");
     let third_basis = third.basis.clone().unwrap();
     assert_eq!(directory.deployment_by_name(name).await.unwrap().unwrap().holder.as_ref(), Some(&route.backup));
-    assert_eq!(exact_query(&mut exact, &exact_bearer, third_basis.clone()).await.unwrap_err().code(), tonic::Code::Unavailable);
+    assert_eq!(
+        run_exact_query(
+            &mut fresh_exact, &fresh_bearer, v1::at::Selection::AtLeast(first_basis.clone()),
+            Some(v1::Page { limit: 1, after: handoff_next.clone() }),
+        ).await.unwrap_err().code(),
+        tonic::Code::Unavailable,
+    );
 
     let (mut reconnected, reconnected_bearer, reconnected_source) = open_exact_session(flight_address, name, installation).await.unwrap();
     assert!(matches!(reconnected_source.as_str(), "replica" | "holder"), "{reconnected_source}");
-    let (rows, basis) = exact_query(&mut reconnected, &reconnected_bearer, third_basis.clone()).await.unwrap();
+    let (rows, resumed_page_two) = run_exact_query(
+        &mut reconnected, &reconnected_bearer, v1::at::Selection::AtLeast(first_basis.clone()),
+        Some(v1::Page { limit: 1, after: handoff_next }),
+    ).await.unwrap();
+    assert_eq!(rows, vec![(2, "second".into())]);
+    assert_eq!(resumed_page_two.basis.as_ref().unwrap().value, second_basis.value);
+    assert!(resumed_page_two.next.is_none());
+    let (rows, trailer) = run_exact_query(
+        &mut reconnected, &reconnected_bearer, v1::at::Selection::AtLeast(third_basis.clone()), None,
+    ).await.unwrap();
     assert_eq!(rows, vec![(1, "first".into()), (2, "second".into()), (3, "after-kill".into())]);
-    assert_eq!(basis.value, third_basis.value);
+    assert_eq!(trailer.basis.unwrap().value, third_basis.value);
 
     for (index, node) in nodes.iter_mut().enumerate() {
         if index != primary_index { node.kill().await.unwrap(); }

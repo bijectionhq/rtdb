@@ -397,11 +397,9 @@ impl Service {
         if source.at.is_some() && selection.is_none() {
             return Err(error::incorrect("Empty At selector"));
         }
-        let Some(Selection::Exactly(basis)) = selection else {
-            return Err(error::unsupported("query.exact-read"));
-        };
-        if source.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || layer != proto::Layer::Merged
-            || request.track || request.page.is_some() || request.scoped_hold.is_some()
+        if !matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
+            || source.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || layer != proto::Layer::Merged
+            || request.track || request.scoped_hold.is_some()
             || request.observe_receiver_clock || request.observe_applied_position
             || request.custody_release_evidence || request.custody_review.is_some()
             || request.require_clear_rank_input || request.verify_ranked_artefacts
@@ -413,14 +411,47 @@ impl Service {
             .authorize_database(&call.database, rtdb_node::DatabaseAccess::Read)
             .map_err(error::anomaly)?;
         let replica = self.exact_replica(call)?;
-        let basis = Basis::from_bytes(&basis.value).map_err(error::anomaly)?;
+        let authority = if request.page.is_some() {
+            if !replica.driver.supports_query_tokens() {
+                return Err(error::unsupported("query.page"));
+            }
+            Some(replica.driver.token_authority().ok_or_else(|| error::unsupported("query.page"))?)
+        } else {
+            None
+        };
+        let request_hash = fingerprint(&request);
+        let (limit, after) = match &request.page {
+            Some(page) if (1..=MAX_PAGE_ROWS).contains(&page.limit) => {
+                (u64::from(page.limit), page.after.as_slice())
+            }
+            Some(_) => {
+                return Err(error::incorrect(
+                    "Query page limit is outside Capabilities limits",
+                ));
+            }
+            None => (u64::MAX, &[][..]),
+        };
+        let (continuation, issuer) = match authority {
+            Some(authority) if !after.is_empty() => {
+                let (page, issuer) = authority.resume_page_in(after, None).await.map_err(error::anomaly)?;
+                if page.request != request_hash {
+                    return Err(error::incorrect("Continuation belongs to a different query"));
+                }
+                (Some(page), Some(issuer))
+            }
+            Some(authority) => (None, Some(authority.issuer().await.map_err(error::anomaly)?)),
+            None => (None, None),
+        };
         let now = self.0.node.now();
+        let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
+        let (query_source, clock, offset) = applied_source(source, Layer::Merged, selection, continuation, now)?;
         let (view, storage) = replica.driver.query_sql(
-            QuerySource { branch: rtdb_types::rtdb_v1::MAIN_BRANCH.into(), at: At::Exactly(basis), layer: Layer::Merged },
+            query_source,
             now,
             &call.cancellation,
         ).await.map_err(error::anomaly)?;
         let cut = view.cut.system_time;
+        let clock = if exact { cut } else { clock };
         let snapshot = rtdb_query::DatabaseSnapshot {
             partitions: vec![view.snapshot],
             storage: storage.unwrap_or_else(|| Arc::clone(&replica.storage)),
@@ -434,14 +465,13 @@ impl Service {
         let context = QueryContext::new(
             catalog,
             Arc::clone(&replica.memory),
-            cut,
+            clock,
             "UTC",
             rtdb_query::QueryOptions::default(),
             &call.cancellation,
         ).map_err(error::anomaly)?
-            .with_wire_cut(cut, cut.into()).map_err(error::anomaly)?
+            .with_wire_cut(cut, clock.into()).map_err(error::anomaly)?
             .with_query_cpu(replica.cpu.clone());
-        let request_hash = fingerprint(&request);
         let parameters = request.params_ipc.map(|bytes| {
             Parameters::read(Buffer::from(call.retain_request_bytes(bytes)), &context.memory)
         }).transpose()?;
@@ -449,7 +479,7 @@ impl Service {
         let scope = uuid::Uuid::from_bytes(replica.driver.incarnation());
         let prepared = self.0.v1.plans.prepare(scope, &request.sql, &context, types)?;
         let (cursor, _) = open_query(prepared, context, parameters.as_ref(), false).await?;
-        let page = PageToken { basis: view.cut.basis, clock: cut, offset: 0, request: request_hash };
+        let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
         let trailer = proto::QueryTrailer {
             basis: Some(page.basis.into()),
             system_time_micros: cut.0,
@@ -458,10 +488,10 @@ impl Service {
         Ok(OpenedQuery {
             cursor,
             target: QueryTarget::ExactReplica(replica),
-            issuer: None,
+            issuer,
             labels: None,
             page,
-            limit: u64::MAX,
+            limit,
             trailer,
             custody_groups: view.custody_groups,
             key_generation: view.key_generation,
@@ -491,8 +521,8 @@ impl Service {
         }
         if call.session.exact_read_only() && (
             source.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || layer != proto::Layer::Merged
-                || !matches!(selection, Some(Selection::Exactly(_)))
-                || request.track || request.page.is_some() || request.scoped_hold.is_some()
+                || !matches!(selection, Some(Selection::Exactly(_) | Selection::AtLeast(_)))
+                || request.track || request.scoped_hold.is_some()
                 || request.observe_receiver_clock || request.observe_applied_position
                 || request.custody_release_evidence || request.custody_review.is_some()
                 || request.require_clear_rank_input || request.verify_ranked_artefacts

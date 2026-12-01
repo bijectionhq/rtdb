@@ -1114,11 +1114,11 @@ With a missing or expired warm residence, the worker takes the same writer path 
 Under memory pressure, the worker can discard warm replicas before parking a writer.
 A regional source release drains the exact warm residence and its provider I/O before releasing its grant.
 
-A Flight SQL handshake carrying `x-rtdb-exact-read: 1` routes exact-basis queries independently of the writer when an enrolled, non-draining warm replica is ready on a protected backup or staged move target.
+A Flight SQL handshake carrying `x-rtdb-exact-read: 1` routes exact-basis and causal (`AtLeast`) queries independently of the writer when an enrolled, non-draining warm replica is ready on a protected backup or staged move target.
 The gateway acknowledges the route with `x-rtdb-exact-read: 1` and `x-rtdb-exact-read-source: replica` (or `holder` when no warm replica is ready and it falls back to the current holder).
 The forwarded peer proof binds the deployment UUID and exact enrolled warm residence instance so the worker resolves the warm replica directly outside its writer catalog.
-An exact-read session admits only `Capabilities` and `Selection::Exactly` v1 queries on merged `main`, catches up from the signed journal on demand, charges the warm replica's memory and CPU budgets, and survives writer loss while its warm residence remains enrolled.
-Promoting, evicting, or releasing the warm residence returns `Unavailable` on subsequent calls so clients reconnect.
+An exact-read session admits only `Capabilities` and `Selection::Exactly` or `Selection::AtLeast` v1 queries on merged `main` (including paginated continuations via `query.page`), catches up from the signed journal on demand, charges the warm replica's memory and CPU budgets, and survives writer loss while its warm residence remains enrolled.
+Promoting, evicting, or releasing the warm residence returns `Unavailable` on subsequent calls so clients reconnect and can resume sealed pagination tokens against another warm replica or the holder at the pinned snapshot basis.
 
 Memory admission uses a per-residence limit nested under the worker's execution budget.
 Query CPU is measured at execution-poll boundaries and excess work is refused until the next one-second window.

@@ -504,7 +504,7 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     let capabilities = v1::CapabilitiesResponse::decode(
         replica.action("rtdb.v1.Capabilities", v1::CapabilitiesRequest {}.encode_to_vec().into()).await.unwrap()[0].body.as_ref(),
     ).unwrap();
-    assert_eq!(capabilities.features, vec!["query"]);
+    assert_eq!(capabilities.features, vec!["query", "query.page"]);
 
     let exact_request = |basis: v1::Basis| v1::QueryRequest {
         source: Some(v1::Source {
@@ -515,12 +515,49 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
         sql: "SELECT _id, n FROM items ORDER BY _id".into(),
         ..Default::default()
     };
+    let at_least_request = |basis: v1::Basis, page: Option<v1::Page>| v1::QueryRequest {
+        source: Some(v1::Source {
+            branch: "main".into(),
+            at: Some(v1::At { selection: Some(v1::at::Selection::AtLeast(basis)) }),
+            layer: v1::Layer::Merged as i32,
+        }),
+        sql: "SELECT _id, n FROM items ORDER BY _id".into(),
+        page,
+        ..Default::default()
+    };
     let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, exact_request(first.clone())).await.unwrap();
     assert_eq!(ints(&batches), vec![1]);
     assert_eq!(trailer.basis.unwrap().value, first.value);
     let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, exact_request(second.clone())).await.unwrap();
     assert_eq!(ints(&batches), vec![1, 2]);
     assert_eq!(trailer.basis.unwrap().value, second.value);
+    let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut replica, at_least_request(first.clone(), None)).await.unwrap();
+    assert_eq!(ints(&batches), vec![1, 2]);
+    assert_eq!(trailer.basis.unwrap().value, second.value);
+
+    let (batches, page_one): (Vec<RecordBatch>, v1::QueryTrailer) = get(
+        &mut replica,
+        at_least_request(first.clone(), Some(v1::Page { limit: 1, after: Vec::new() })),
+    ).await.unwrap();
+    assert_eq!(ints(&batches), vec![1]);
+    assert_eq!(page_one.basis.as_ref().unwrap().value, second.value);
+    let next = page_one.next.clone().expect("continuation token");
+    let _third = commit(&mut writer, 3, 3).await;
+    let (batches, page_two): (Vec<RecordBatch>, v1::QueryTrailer) = get(
+        &mut replica,
+        at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() })),
+    ).await.unwrap();
+    assert_eq!(ints(&batches), vec![2]);
+    assert_eq!(page_two.basis.as_ref().unwrap().value, second.value);
+    assert!(page_two.next.is_none());
+
+    let mut wrong_sql = at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() }));
+    wrong_sql.sql = "SELECT _id FROM items ORDER BY _id".into();
+    assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, wrong_sql).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    assert_eq!(
+        get::<_, v1::QueryTrailer>(&mut replica, at_least_request(first.clone(), Some(v1::Page { limit: 0, after: Vec::new() }))).await.unwrap_err().code(),
+        tonic::Code::InvalidArgument,
+    );
 
     let latest = v1::QueryRequest {
         source: Some(v1::Source { branch: "main".into(), at: None, layer: v1::Layer::Merged as i32 }),
@@ -535,11 +572,25 @@ async fn exact_replica_sessions_serve_only_exact_queries_outside_the_writer_cata
     assert_eq!(replica.action("rtdb.v1.Transact", v1::TransactRequest { key: vec![9; 16], ..Default::default() }.encode_to_vec().into()).await.unwrap_err().code(), tonic::Code::PermissionDenied);
 
     *resolver.0.lock().unwrap() = None;
-    assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, exact_request(first.clone())).await.unwrap_err().code(), tonic::Code::Unavailable);
+    assert_eq!(
+        get::<_, v1::QueryTrailer>(&mut replica, at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next.clone() }))).await.unwrap_err().code(),
+        tonic::Code::Unavailable,
+    );
 
     let mut holder = Client::connect_with_peer(
         &running.server, Some("xtdb:secret"), Some("writer-db"), Some("exact-holder"),
     ).await;
+    let holder_capabilities = v1::CapabilitiesResponse::decode(
+        holder.action("rtdb.v1.Capabilities", v1::CapabilitiesRequest {}.encode_to_vec().into()).await.unwrap()[0].body.as_ref(),
+    ).unwrap();
+    assert_eq!(holder_capabilities.features, vec!["query", "query.page"]);
+    let (batches, resumed): (Vec<RecordBatch>, v1::QueryTrailer) = get(
+        &mut holder,
+        at_least_request(first.clone(), Some(v1::Page { limit: 1, after: next })),
+    ).await.unwrap();
+    assert_eq!(ints(&batches), vec![2]);
+    assert_eq!(resumed.basis.as_ref().unwrap().value, second.value);
+    assert!(resumed.next.is_none());
     let (batches, trailer): (Vec<RecordBatch>, v1::QueryTrailer) = get(&mut holder, exact_request(first.clone())).await.unwrap();
     assert_eq!(ints(&batches), vec![1]);
     assert_eq!(trailer.basis.unwrap().value, first.value);
