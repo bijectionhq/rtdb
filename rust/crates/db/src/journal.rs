@@ -15,6 +15,8 @@ const PAGE_SIZE: usize = 128;
 /// The most records and bytes one `append` carries.
 const APPEND_RECORDS: usize = 4096;
 const APPEND_BYTES: usize = 4 * 1024 * 1024;
+const MAX_DECODED_RECORD_BYTES: usize = 64 * 1024 * 1024;
+const COMPRESSED_RECORD_HEADER: &[u8] = b"RTDBZ\x01";
 /// How long a commissioner waits for the winner of a commissioning race.
 const COMMISSIONING_WAIT: Duration = Duration::from_millis(25);
 /// Bounds Logkeeper's 280-byte timed evidence envelope, which ordinary reads strip.
@@ -488,7 +490,7 @@ impl Stream {
     }
 
     pub(crate) async fn encode(&self, lsn: Lsn, entry: &Entry) -> Result<Bytes> {
-        let record = entry.record.encode()?;
+        let record = pack_record(&entry.record)?;
         let plaintext = commissioning::encode_entry(self.activation_scope, entry.epoch.0, &record);
         let generation = Generation {
             database: self.database,
@@ -544,7 +546,7 @@ impl Stream {
         let context = Context::Journal { lsn: lsn.0 };
         let plaintext = rtdb_crypt::open(kms, database, context, bytes).await?;
         let (epoch, record) = commissioning::decode_entry(scope, &plaintext.bytes)?;
-        let record = Record::decode(record)?;
+        let record = unpack_record(record)?;
         if matches!(record, Record::Commissioned | Record::HoldingRelease { .. }) && scope.is_none() {
             return Err(commissioning::scope_mismatch());
         }
@@ -618,6 +620,44 @@ impl Stream {
         let proof = TimedOriginalProof::from_history(history, &inclusion, original)?;
         Ok(JournalAck { value: proof, permit })
     }
+}
+
+fn pack_record(record: &Record) -> Result<Vec<u8>> {
+    let bytes = record.encode()?;
+    if bytes.len() < APPEND_BYTES / 2 {
+        return Ok(bytes);
+    }
+    if bytes.len() > MAX_DECODED_RECORD_BYTES {
+        return Err(journal_error(JournalError::TooLarge { max: MAX_DECODED_RECORD_BYTES }));
+    }
+    let compressed = zstd::bulk::compress(&bytes, 1)
+        .map_err(|error| Anomaly::fault("rtdb/journal-record-compression", error.to_string()))?;
+    let frame_length = COMPRESSED_RECORD_HEADER.len() + size_of::<u32>() + compressed.len();
+    if frame_length >= bytes.len() {
+        return Ok(bytes);
+    }
+    let mut frame = Vec::with_capacity(frame_length);
+    frame.extend_from_slice(COMPRESSED_RECORD_HEADER);
+    frame.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+    frame.extend_from_slice(&compressed);
+    Ok(frame)
+}
+
+fn unpack_record(bytes: &[u8]) -> Result<Record> {
+    let Some(frame) = bytes.strip_prefix(COMPRESSED_RECORD_HEADER) else {
+        return Record::decode(bytes);
+    };
+    let invalid = || Anomaly::fault("rtdb/journal-record-compression", "Invalid compressed journal record");
+    let (length, compressed) = frame.split_first_chunk::<4>().ok_or_else(invalid)?;
+    let length = u32::from_be_bytes(*length) as usize;
+    if length == 0 || length > MAX_DECODED_RECORD_BYTES {
+        return Err(invalid());
+    }
+    let decoded = zstd::bulk::decompress(compressed, length).map_err(|_| invalid())?;
+    if decoded.len() != length {
+        return Err(invalid());
+    }
+    Record::decode(&decoded)
 }
 
 pub(crate) fn next(lsn: Lsn) -> Result<Lsn> {
@@ -695,6 +735,17 @@ mod tests {
         assert!(TimedOriginalProof { quorum_sync_at: Timestamp(20), ..proof }.verify_exact(original).is_err());
     }
 
+    #[test]
+    fn compressed_journal_record_requires_a_bounded_exact_expanded_length() {
+        let record = Record::Tx { payload: vec![42; APPEND_BYTES], objects: vec![] };
+        let mut frame = pack_record(&record).unwrap();
+        let start = COMPRESSED_RECORD_HEADER.len();
+        frame[start..start + 4].copy_from_slice(&((MAX_DECODED_RECORD_BYTES + 1) as u32).to_be_bytes());
+        assert_eq!(unpack_record(&frame).unwrap_err().code, "rtdb/journal-record-compression");
+        frame[start..start + 4].copy_from_slice(&((record.encode().unwrap().len() + 1) as u32).to_be_bytes());
+        assert_eq!(unpack_record(&frame).unwrap_err().code, "rtdb/journal-record-compression");
+    }
+
     mod append {
         use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -721,6 +772,26 @@ mod tests {
         async fn record(stream: &Stream, at: u64) -> (Lsn, Bytes) {
             let entry = Entry { epoch: EPOCH, generation: 1, record: Record::Lease { until: at as i64 } };
             (Lsn(at), stream.encode(Lsn(at), &entry).await.unwrap())
+        }
+
+        #[tokio::test]
+        async fn compressed_journal_record_commits_and_replays_at_one_position() {
+            let journal = MemoryJournal::default();
+            let stream = stream(&journal, "urn:rtdb:test:1");
+            stream.create().await.unwrap();
+            assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
+            let record = Record::Tx { payload: vec![42; APPEND_BYTES + 1], objects: vec![] };
+            let entry = Entry { epoch: EPOCH, generation: 1, record: record.clone() };
+            let at = Lsn(1);
+            let encoded = stream.encode(at, &entry).await.unwrap();
+            assert!(encoded.len() < APPEND_BYTES);
+            assert_eq!(stream.append(EPOCH, vec![(at, encoded)], || true).await.unwrap().value, at);
+            let page = stream.read(at).await.unwrap();
+            assert_eq!(page.records.len(), 1);
+            let (position, encoded) = &page.records[0];
+            assert_eq!(*position, at);
+            let replayed = stream.decode_unproven(*position, encoded).await.unwrap();
+            assert_eq!(replayed.record, record);
         }
 
         #[tokio::test]

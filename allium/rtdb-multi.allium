@@ -53,6 +53,11 @@ value Checkpoint {
 }
 
 contract HostedMulti {
+    @invariant AtomicJournalPayload
+        -- An atomic application record occupies one application journal position.
+        -- Its encrypted representation fits the append limit and its decoded length fits the record limit.
+        -- Replay verifies the exact journal bytes and restores the original record at that position.
+
     @invariant ExactServingScope
         -- A request names the installation and incarnation selected by activation.
         -- The node checks the selected stream, storage namespace and a live serving grant.
