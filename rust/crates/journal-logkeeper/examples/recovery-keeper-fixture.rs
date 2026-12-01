@@ -9,6 +9,23 @@ use uuid::Uuid;
 
 const PRINCIPAL: &str = "urn:logkeeper:client:rtdb-local-recovery";
 
+async fn serve_journal(path: PathBuf, principal: String) -> io::Result<()> {
+    let mut cluster = Cluster::start(Options::new([principal.as_str()]).timed().directory(path)).await?;
+    cluster.credentials(&principal)?;
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    println!("{}", cluster.url());
+    io::stdout().flush()?;
+    #[cfg(unix)]
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result?,
+        _ = terminate.recv() => (),
+    }
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c().await?;
+    cluster.shutdown().await
+}
+
 async fn start_cluster(path: &Path) -> io::Result<(Cluster, Value)> {
     let cluster = Cluster::start(Options::new([PRINCIPAL]).timed().directory(path)).await?;
     cluster.credentials(PRINCIPAL)?;
@@ -23,8 +40,16 @@ async fn start_cluster(path: &Path) -> io::Result<(Cluster, Value)> {
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 4)]
 async fn main() -> io::Result<()> {
-    let root = PathBuf::from(std::env::args_os().nth(1)
+    let mut args = std::env::args_os().skip(1);
+    let root = PathBuf::from(args.next()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Expected a new data directory"))?);
+    if root == Path::new("--journal") {
+        let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "Expected --journal DIRECTORY PRINCIPAL");
+        let directory = PathBuf::from(args.next().ok_or_else(invalid)?);
+        let principal = args.next().and_then(|value| value.into_string().ok()).ok_or_else(invalid)?;
+        if args.next().is_some() { return Err(invalid()); }
+        return serve_journal(directory, principal).await;
+    }
     std::fs::create_dir(&root)?;
     let root = root.canonicalize()?;
     let (mut source, source_journal) = start_cluster(&root.join("source")).await?;
