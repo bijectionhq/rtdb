@@ -299,9 +299,13 @@ mod tests {
         let member = ServingResidence { instance: Uuid::new_v4(), control_address: "127.0.0.1:8001".into() };
         record.serving_residences = Some(vec![member.clone()]);
         let original = directory.admit_deployment(record, 1).await.unwrap();
+        let order = HostedRecoveryOrder {
+            predecessor: rtdb_server::multi::activation::Binding { incarnation: Uuid::new_v4(), revision: 1 },
+            operation_id: Uuid::new_v4(),
+        };
         let scope = |record: &DeploymentRecord| record.id == original.id && record.regional_placement == original.regional_placement;
-        let fenced = fence_source_enrollment(&directory, "source", scope).await.unwrap().unwrap();
-        assert_eq!(fence_source_enrollment(&directory, "source", scope).await.unwrap(), Some(fenced.clone()));
+        let fenced = fence_source_enrollment(&directory, "source", order, scope).await.unwrap().unwrap();
+        assert_eq!(fence_source_enrollment(&directory, "source", order, scope).await.unwrap(), Some(fenced.clone()));
         assert_eq!(fenced.epoch, original.epoch + 1);
         assert_eq!(fenced.lifecycle, original.lifecycle);
         assert_eq!(fenced.holder, None);
@@ -322,7 +326,7 @@ mod tests {
         let mut unknown = DeploymentRecord::new("unknown", "org", 0);
         unknown.install_attempt = Some(NonZeroU64::MIN);
         let unknown = directory.admit_deployment(unknown, 2).await.unwrap();
-        assert_eq!(fence_source_enrollment(&directory, "unknown", |_| true).await.unwrap(), None);
+        assert_eq!(fence_source_enrollment(&directory, "unknown", order, |_| true).await.unwrap(), None);
         assert_eq!(directory.deployment_by_name("unknown").await.unwrap(), Some(unknown));
     }
 
