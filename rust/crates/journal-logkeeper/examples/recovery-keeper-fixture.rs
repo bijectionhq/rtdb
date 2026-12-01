@@ -1,13 +1,32 @@
 use std::{
+    collections::BTreeSet,
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
 };
 
 use serde_json::{Value, json};
-use signed_logkeeper::stream::testing::{Cluster, Options};
+use signed_logkeeper::stream::{
+    testing::{Cluster, Options},
+    wire::KeeperId,
+};
 use uuid::Uuid;
 
 const PRINCIPAL: &str = "urn:logkeeper:client:rtdb-local-recovery";
+
+fn select_single_keeper(voters: &[KeeperId], lost: &BTreeSet<KeeperId>, requested: &str) -> io::Result<KeeperId> {
+    let parsed = Uuid::parse_str(requested)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Expected a canonical source keeper UUID"))?;
+    let target = voters.iter().copied().find(|id| Uuid::from_u128(id.0) == parsed)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "The requested keeper is not a disposable source voter"))?;
+    if lost.contains(&target) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "The requested source keeper was already lost"));
+    }
+    let remaining = voters.len().saturating_sub(lost.len() + 1);
+    if remaining * 2 <= voters.len() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Losing this keeper would break the surviving source quorum"));
+    }
+    Ok(target)
+}
 
 async fn serve_journal(path: PathBuf, principal: String) -> io::Result<()> {
     let mut cluster = Cluster::start(Options::new([principal.as_str()]).timed().directory(path)).await?;
@@ -56,13 +75,15 @@ async fn main() -> io::Result<()> {
     let (mut destination, destination_journal) = start_cluster(&root.join("destination")).await?;
     let (mut authority, authority_journal) = start_cluster(&root.join("authority")).await?;
     let voters = source.keepers();
+    let mut lost_voters = BTreeSet::new();
     let mut output = io::stdout().lock();
     writeln!(output, "{}", json!({
         "source": source_journal, "destination": destination_journal, "authority": authority_journal,
     }))?;
     output.flush()?;
     for line in io::stdin().lock().lines() {
-        match line?.as_str() {
+        let command = line?;
+        match command.as_str() {
             "stop-quorum" => {
                 for &keeper in &voters[1..] {
                     source.stop(keeper).await?;
@@ -79,14 +100,43 @@ async fn main() -> io::Result<()> {
             }
             "lose-quorum" => {
                 source.lose(&voters[1..]).await?;
+                lost_voters.extend(voters[1..].iter().copied());
                 writeln!(output, "ok")?;
                 output.flush()?;
             }
             "shutdown" => break,
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidInput, "Unknown recovery fixture command")),
+            other => {
+                let Some(requested) = other.strip_prefix("lose-keeper ") else {
+                    return Err(io::Error::new(io::ErrorKind::InvalidInput, "Unknown recovery fixture command"));
+                };
+                let target = select_single_keeper(&voters, &lost_voters, requested)?;
+                source.lose(&[target]).await?;
+                lost_voters.insert(target);
+                writeln!(output, "ok")?;
+                output.flush()?;
+            }
         }
     }
     source.shutdown().await?;
     destination.shutdown().await?;
     authority.shutdown().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_keeper_loss_stays_within_the_disposable_source_quorum() {
+        let voters = [KeeperId(1), KeeperId(2), KeeperId(3)];
+        let mut lost = BTreeSet::new();
+        let target = select_single_keeper(&voters, &lost, &Uuid::from_u128(2).to_string()).unwrap();
+        assert_eq!(target, KeeperId(2));
+        lost.insert(target);
+
+        assert!(select_single_keeper(&voters, &lost, &Uuid::from_u128(2).to_string()).is_err());
+        assert!(select_single_keeper(&voters, &lost, &Uuid::from_u128(3).to_string()).is_err());
+        assert!(select_single_keeper(&voters, &BTreeSet::new(), &Uuid::from_u128(99).to_string()).is_err());
+        assert!(select_single_keeper(&voters, &BTreeSet::new(), "not-a-uuid").is_err());
+    }
 }

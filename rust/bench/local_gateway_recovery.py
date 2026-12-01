@@ -678,9 +678,10 @@ class LocalCase:
         _, member = self.start_node(name, binding, node_options=node_options)
         return member
 
-    def start_node(self, name, binding, *, node_options=(), label=None):
+    def start_node(self, name, binding, *, node_options=(), label=None, control=None):
         cell = self.cells[name]
         label = label or f"{name}-node"
+        control = control or cell["control"]
         cache = self.root / f"{label}-cache"
         cache.mkdir(mode=0o700)
         config = write_private(self.root / f"{label}.yaml", f"""journal: {binding}
@@ -695,14 +696,14 @@ flightSql:
 """.encode())
         node = self.process(label, self.multi, "node", "--directory", cell["directory"],
                             "--storage-root", self.storage(cell), "--cache", cache,
-                            "--config", config, "--control", cell["control"], "--cell-secret", self.secret,
+                            "--config", config, "--control", control, "--cell-secret", self.secret,
                             "--zone", f"local-{name}", *node_options, environment=self.cell_environment(cell))
 
         def member():
             if node.poll() is not None:
                 raise RuntimeError(f"{name} node exited. See {self.output / (label + '.log')}")
             return next((member for member in directory(cell["directory"], "members")["members"]
-                         if member.get("control_address") == cell["control"]), None)
+                         if member.get("control_address") == control), None)
 
         return node, wait_until(member, f"{name} node registration")
 
