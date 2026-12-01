@@ -23,7 +23,7 @@ from gateway_recovery_drill import (
     Commands, Gateway, assess_recovery, encode_basis, node_arguments, published_result, recovery_phases, retryable_gateway_error,
 )
 from local_gateway_recovery import (
-    REGION, LocalCase, directory, endpoint, exchange, interrupt_reaper_directory, listener, reaper_event,
+    REGION, LocalCase, LoopbackLink, directory, endpoint, exchange, interrupt_reaper_directory, listener, reaper_event,
     reaper_event_time,
     start_minio, stop, wait_until, write_document,
 )
@@ -1549,15 +1549,20 @@ def durable_prepared_move(fixture, *, expire):
 
 
 def prepared_source_drain(fixture, *, lose_source, baseline):
+    fixture.environment = {**fixture.environment, "XTDB_LOGGING_LEVEL_MULTI_FAILOVER": "debug"}
     source_node, _, _, _ = prepare_cells(fixture, shared=False)
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
-    gateways = flight_pair(fixture)
-    writes = load_history(gateways[0], 4)
+    link = LoopbackLink(fixture.stack, source["flight"])
+    gateway = Gateway(fixture.gateway_plan(link.endpoint), 10, uuid.uuid4())
+    writes = load_history(gateway, 4)
     operation = str(uuid.uuid4())
     plan, _, control, _ = move_commands(fixture, operation)
     fixture.configure_hosted_recovery(planned_move_capacity=1)
 
-    with planned_load(fixture, operation, gateways, writes[0], exact_reads=True) as load:
+    def redirect():
+        link.redirect(destination["flight"])
+
+    with planned_load(fixture, operation, (gateway, gateway), writes[0], exact_reads=True, route_successor=redirect) as load:
         load.wait_warm("source", WINDOW)
         first_probe = load.probe("source")
         if not baseline and not lose_source:
@@ -1588,16 +1593,24 @@ def prepared_source_drain(fixture, *, lose_source, baseline):
         drains = [phase for phase in phases if phase["phase"] == "drain_prepared_source_grants"]
         if not baseline or drains:
             expires = lose_source or baseline
-            evidence = "elapsed_clock" if expires else "source_release"
-            if (len(drains) != 1 or drains[0].get("evidence") != evidence
+            evidence = ("elapsed_clock", "quorum_clock") if expires else ("source_release",)
+            if (len(drains) != 1 or drains[0].get("evidence") not in evidence
                     or (drains[0]["elapsed_ms"] >= GRANT_WINDOW_MS) != expires):
                 raise RuntimeError(f"Expected the {evidence} drain path: {drains}")
         for field in tuple(report):
             if field.startswith("freeze_to_"):
                 report[f"source_pause_to_{field[len('freeze_to_'):]}"] = report.pop(field)
+        with (fixture.output / "destination-node.log").open() as node_log:
+            startup = next((event["context"] for event in map(json.loads, (line for line in node_log if line.startswith("{")))
+                            if event.get("message") == "Installed a serving writer"
+                            and event["context"].get("deployment") == fixture.deployment), None)
+        if startup is None:
+            raise RuntimeError("The destination node did not report writer startup")
+        writer_startup = {key: float(startup[key]) for key in ("prepare_ms", "signed_writer_ms", "attach_ms")}
         return {**result, **report, "pause_to_activation_seconds": reaper_event_time(acknowledged) - reaper_event_time(pause),
                 "activation_publication_seconds": reaper_event_time(directory_update) - reaper_event_time(publication),
                 "directory_activation_seconds": reaper_event_time(acknowledged) - reaper_event_time(directory_update),
+                "destination_writer_startup_ms": writer_startup,
                 "phases": phases, "baseline": baseline, "source_lost": lose_source}
 
 

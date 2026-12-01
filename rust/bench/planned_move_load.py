@@ -63,7 +63,7 @@ def verify_history(history, acknowledgements, attempted_rows, source, successor,
 
 
 class PlannedMoveLoad:
-    def __init__(self, fixture, operation, gateways, exact_basis=None):
+    def __init__(self, fixture, operation, gateways, exact_basis=None, route_successor=None):
         self.fixture = fixture
         self.operation = operation
         self.gateways = dict(zip(("source", "destination"), gateways, strict=True))
@@ -73,6 +73,8 @@ class PlannedMoveLoad:
         self.incoming = Queue()
         self.events = []
         self.exact_basis = exact_basis
+        self.route_successor = route_successor
+        self.route_lock = threading.Lock()
 
     def follow_binding(self):
         while not self.stop.is_set():
@@ -83,7 +85,10 @@ class PlannedMoveLoad:
                         or active["active_incarnation"] == self.fixture.incarnation):
                     raise RuntimeError(f"The client discovered an unexpected published binding: {active}")
                 self.incoming.put({"kind": "binding", "at": time.monotonic(), "signed_binding": active})
-                self.successor.set_result(active["active_incarnation"])
+                with self.route_lock:
+                    if self.route_successor is not None:
+                        self.route_successor()
+                    self.successor.set_result(active["active_incarnation"])
                 return
             if (active["outcome"] != "inactive" and
                     (active["outcome"] != "active_binding" or active["cell"] != self.fixture.cells["source"]["id"]
@@ -113,6 +118,11 @@ class PlannedMoveLoad:
                 try:
                     if connection is None:
                         connection = gateway.connect(exact_read=True) if exact_read else gateway.connect()
+                        with self.route_lock:
+                            if cell == "source" and self.successor.done():
+                                connection[0].close()
+                                connection = None
+                                continue
                     if kind == "write":
                         receipt = gateway.transact(connection, 1, sequence)
                         expected = self.fixture.incarnation if cell == "source" else self.successor.result()
@@ -217,12 +227,14 @@ class PlannedMoveLoad:
         source_acks = [ack for ack in acknowledgements if ack is not original_probe
                        and ack["incarnation"] == self.fixture.incarnation]
         last_source_ack = max(ack["position"] for ack in source_acks)
+        last_source_ack_at = max(event["end"] for event in written if event["cell"] == "source")
         reads = self.successes("read", "destination")
         return {
             "source_acknowledged_writes": len(source_acks),
             "source_acknowledged_writes_lost": 0,
             "last_acknowledged_source_position": last_source_ack,
             "last_recovered_acknowledged_position": last_source_ack,
+            "source_to_successor_write_gap_seconds": destination[0]["end"] - last_source_ack_at,
             "distinct_write_effects": effects,
             "cross_cell_key_replayed": True,
             "source_read_floor_verified": True,
@@ -237,8 +249,8 @@ class PlannedMoveLoad:
 
 
 @contextmanager
-def planned_load(fixture, operation, gateways, seed, *, exact_reads=False):
-    load = PlannedMoveLoad(fixture, operation, gateways, seed if exact_reads else None)
+def planned_load(fixture, operation, gateways, seed, *, exact_reads=False, route_successor=None):
+    load = PlannedMoveLoad(fixture, operation, gateways, seed if exact_reads else None, route_successor)
     seed_key = key_for(gateways[0].run_id, 0, 1).hex()
     load.events.append({"kind": "seed", "cell": "source", "receipt": {**seed, "key": seed_key}})
     with ThreadPoolExecutor(max_workers=3) as pool:
