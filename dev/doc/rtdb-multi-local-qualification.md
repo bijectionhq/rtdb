@@ -141,6 +141,7 @@ The backend binds HTTP after it authenticates the native Original, validates the
 An `rtdb/no-writer` result means the residence could not establish writer authority for the operation.
 `rtdb.store/writer-prefix-unsettled` reports the specific journal settlement check that failed after the writer acquired a lease.
 An ordered hold also reports `rtdb/erasure-pending` when an erase is awaiting durable key retirement.
+Native Flight preserves these codes in the typed error metadata.
 Stop the backend with Ctrl-C, then use `kill -TERM "$rtdb_pid"` and `wait "$rtdb_pid"` in the launch shell. Stop the keepers with `kill -TERM "$keepers_pid"` when the journal is no longer needed.
 
 ## Qualification cases

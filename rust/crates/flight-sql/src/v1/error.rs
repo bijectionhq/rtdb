@@ -150,6 +150,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         | "rtdb.store/hold-deadline" | "rtdb.store/hold-quota" | "rtdb.store/hold-unavailable"
         | "rtdb.store/hold-unsupported"
         | "rtdb.store/stale-writer"
+        | "rtdb/no-writer" | "rtdb.store/writer-prefix-unsettled" | "rtdb/erasure-pending"
         | "rtdb.store/timed-append-ordered" | "rtdb.store/timed-append-protocol" | "rtdb.store/timed-append-disconnected"
         | "rtdb.store/timed-append-shape" | "rtdb.store/timed-append-refused"
         | "rtdb/timed-store-unavailable" | "rtdb/timed-store-authorization"
@@ -246,4 +247,23 @@ pub fn map_status(status: Status) -> Status {
         }
     }
     mapped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writer_refusal_codes_survive_native_flight() {
+        for (native, code, grpc) in [
+            (Native::Unavailable, "rtdb/no-writer", Code::Unavailable),
+            (Native::Busy, "rtdb.store/writer-prefix-unsettled", Code::ResourceExhausted),
+            (Native::Busy, "rtdb/erasure-pending", Code::ResourceExhausted),
+        ] {
+            let status = map_status(anomaly(Anomaly::new(native, code, "Writer unavailable")));
+            let bytes = status.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
+            assert_eq!(status.code(), grpc);
+            assert_eq!(Error::decode(bytes).unwrap().code, code);
+        }
+    }
 }
