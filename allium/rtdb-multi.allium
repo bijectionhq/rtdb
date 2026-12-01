@@ -278,6 +278,7 @@ contract HostedMulti {
         -- A residence withdraws its local writer authority when replay cannot preserve a validated prefix.
         -- The writer certifies Store reply delivery between append groups after applying every acknowledged position.
         -- Every staged entry belongs to the active writer epoch and the next contiguous append group.
+        -- Ordinary journal success covers the exact submitted entries at every assigned position, including any retained retry prefix.
         -- The acknowledgement carries the original staged entries, their retained charges and tail digest for the same stream and writer epoch.
         -- A timed append carries its staged entry together with the sealed bytes that receive the exact timing proof.
         -- Previously committed positions remain immutable through keeper repair.
