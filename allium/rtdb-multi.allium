@@ -486,12 +486,13 @@ contract HostedMulti {
         -- The epoch fence settles admitted appends before the final budget check.
         -- A later reservation attempt requires its own drain evidence.
         -- The certified tail must fit the record and byte budgets and preserve the base's reachable object identities.
+        -- A fitting reservation pins the read-back version of the destination-encrypted restore package before freeze.
         -- A failed final check releases the pause before the worker refreshes the watermark for a later reservation request.
         -- A successful reservation lets the worker freeze and run the existing installation workflow.
         -- Writer replacement leaves the pause and reservation in force.
         -- Cancellation before freeze releases the pause.
         -- Freeze requires the signed reservation, and the permanent close is conditional on the exact reserved head and retained floor.
-        -- Installation uses the reserved base version and the same certified tail.
+        -- Installation opens the reserved destination package against the reserved base version and the permanent source seal.
 
     @invariant LosslessRecoveryStagesImmutableFiles
         -- A pending lossless operation may select and stage its own successor while source grants remain open.

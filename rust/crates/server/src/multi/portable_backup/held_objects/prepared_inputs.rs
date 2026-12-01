@@ -57,7 +57,7 @@ impl PreparedInputPlan {
         &'a self, inventory: &VersionedInventory, uploads: &StagingUploads,
     ) -> Result<Vec<(ObjectKey, &'a PhysicalObjectVersion)>> {
         let candidate = self.key_hold.generation.database;
-        let mut targets = self.temporary_targets(uploads).into_iter().map(|(key, version)| (key.clone(), version)).collect::<Vec<_>>();
+        let mut targets = self.temporary_targets(uploads)?.into_iter().map(|(key, version)| (key.clone(), version)).collect::<Vec<_>>();
         let mut seen = BTreeSet::new();
         if self.files.is_empty() { return Err(invalid()); }
         for version in &self.files {
@@ -78,8 +78,9 @@ impl PreparedInputPlan {
         Ok(targets)
     }
 
-    fn temporary_targets<'a, 'b>(&'a self, uploads: &'b StagingUploads) -> [(&'b ObjectKey, &'a PhysicalObjectVersion); 2] {
-        [(uploads.source_archive_key(), &self.source_archive), (uploads.replay_base_key(), &self.replay_base)]
+    fn temporary_targets<'a, 'b>(&'a self, uploads: &'b StagingUploads) -> Result<[(&'b ObjectKey, &'a PhysicalObjectVersion); 2]> {
+        Ok([(uploads.selected_archive_key(&self.source_archive)?, &self.source_archive),
+            (uploads.replay_base_key(), &self.replay_base)])
     }
 }
 
@@ -137,7 +138,7 @@ pub(in crate::multi::portable_backup) async fn release_temporary(
     if let Some(Selection::Prepared(plan)) = read_selection(store, &key).await? {
         if plan.key_hold != hold || plan.lineage.manifest != manifest { return Err(invalid()); }
         let uploads = inventory.staging_uploads(hold.authority, candidate)?;
-        for (key, version) in plan.temporary_targets(&uploads) {
+        for (key, version) in plan.temporary_targets(&uploads)? {
             inventory.release_legal_hold(key, version).await?;
         }
     }

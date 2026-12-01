@@ -29,22 +29,32 @@ pub(crate) struct PreparedMove {
     pub(in crate::multi) admission: Option<SourceAdmission>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub(in crate::multi) enum SourceAdmission {
     Checking { attempt: Uuid, grant_expiry: Option<GrantExpiry>, is_drained: bool },
     Refreshing,
-    Reserved { cut: SignedApplicationCut, floor: Lsn, usage: PreparedDelta },
+    Reserved(ReservedDelta),
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::multi) struct ReservedDelta {
+    pub(in crate::multi) cut: SignedApplicationCut,
+    pub(in crate::multi) floor: Lsn,
+    pub(in crate::multi) usage: PreparedDelta,
+    pub(in crate::multi) archive: PhysicalObjectVersion,
+    pub(in crate::multi) archive_bytes: usize,
 }
 
 impl PreparedMove {
     pub(in crate::multi) fn admission_paused(&self) -> bool {
-        matches!(self.admission, Some(SourceAdmission::Checking { .. } | SourceAdmission::Reserved { .. }))
+        matches!(self.admission, Some(SourceAdmission::Checking { .. } | SourceAdmission::Reserved(_)))
     }
 
     pub(super) fn reserved(&self) -> Option<(SignedApplicationCut, Lsn)> {
-        match self.admission {
-            Some(SourceAdmission::Reserved { cut, floor, .. }) => Some((cut, floor)),
+        match &self.admission {
+            Some(SourceAdmission::Reserved(reserved)) => Some((reserved.cut, reserved.floor)),
             _ => None,
         }
     }
@@ -53,9 +63,9 @@ impl PreparedMove {
 impl State {
     fn checking_delta(&self, operation: Operation, attempt: Uuid) -> Result<(Option<GrantExpiry>, bool)> {
         self.pending(operation)?;
-        match self.prepared_move.as_ref().and_then(|prepared| prepared.admission) {
-            Some(SourceAdmission::Checking { attempt: current, grant_expiry, is_drained }) if current == attempt =>
-                Ok((grant_expiry, is_drained)),
+        match self.prepared_move.as_ref().and_then(|prepared| prepared.admission.as_ref()) {
+            Some(SourceAdmission::Checking { attempt: current, grant_expiry, is_drained }) if *current == attempt =>
+                Ok((*grant_expiry, *is_drained)),
             _ => Err(conflict()),
         }
     }
@@ -78,17 +88,19 @@ impl State {
         {
             return false;
         }
-        match prepared.admission {
+        match &prepared.admission {
             None | Some(SourceAdmission::Refreshing) => !self.grants_closed,
             Some(SourceAdmission::Checking { attempt, grant_expiry, is_drained }) =>
                 !self.grants_closed && !attempt.is_nil() && grant_expiry.is_none_or(GrantExpiry::valid)
-                    && (!is_drained || pending.planned.is_some()),
-            Some(SourceAdmission::Reserved { cut, floor, usage }) => cut.valid()
-                && floor != Lsn(0) && floor <= base.through
+                    && (!*is_drained || pending.planned.is_some()),
+            Some(SourceAdmission::Reserved(ReservedDelta { cut, floor, usage, archive, archive_bytes })) => cut.valid()
+                && *floor != Lsn(0) && *floor <= base.through
                 && cut.journal == base.journal && cut.stream == base.stream
                 && cut.through.0.checked_sub(base.through.0) == Some(usage.records)
-                && prepared.budget.covers(usage) && usage.objects == 0
-                && pending.target.seal().is_none_or(|seal| seal == cut),
+                && prepared.budget.covers(*usage) && usage.objects == 0
+                && *archive_bytes > 0 && archive.namespace == prepared.watermark.version.namespace
+                && !archive.key.is_empty() && !archive.version.is_empty()
+                && pending.target.seal().is_none_or(|seal| seal == *cut),
         }
     }
 }
@@ -187,7 +199,7 @@ impl ActivationAuthority {
             Ok(Some(next))
         }).await?;
         let admission = state.prepared_move.and_then(|prepared| prepared.admission).ok_or_else(conflict)?;
-        if matches!(admission, SourceAdmission::Checking { attempt: current, .. } if current == attempt) {
+        if matches!(&admission, SourceAdmission::Checking { attempt: current, .. } if *current == attempt) {
             tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id, "Prepared recovery paused source grants");
         }
         Ok(admission)
@@ -253,20 +265,20 @@ impl ActivationAuthority {
 
     pub(in crate::multi) async fn finish_delta_reservation(
         &self, name: &str, operation: Operation, watermark: &PreparedWatermark, attempt: Uuid,
-        reservation: Option<(SignedApplicationCut, Lsn, PreparedDelta)>,
+        reservation: Option<ReservedDelta>,
     ) -> Result<SourceAdmission> {
         let state = self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.pending(operation)?;
             let prepared = state.prepared_move.as_ref().ok_or_else(delta_required)?;
             if &prepared.watermark != watermark { return Err(conflict()); }
-            match prepared.admission {
-                Some(SourceAdmission::Reserved { .. } | SourceAdmission::Refreshing) => return Ok(None),
-                Some(SourceAdmission::Checking { attempt: current, .. }) if current == attempt && !state.grants_closed => (),
+            match &prepared.admission {
+                Some(SourceAdmission::Reserved(_) | SourceAdmission::Refreshing) => return Ok(None),
+                Some(SourceAdmission::Checking { attempt: current, .. }) if *current == attempt && !state.grants_closed => (),
                 _ => return Err(conflict()),
             }
             let admission = match reservation {
-                Some((cut, floor, usage)) => SourceAdmission::Reserved { cut, floor, usage },
+                Some(ref reserved) => SourceAdmission::Reserved(reserved.clone()),
                 None => SourceAdmission::Refreshing,
             };
             let mut next = state.clone();

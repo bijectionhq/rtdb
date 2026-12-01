@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod delta;
-pub(in crate::multi) use delta::{PreparedMove, PreparedWatermark, SourceAdmission, valid_budget};
+pub(in crate::multi) use delta::{PreparedMove, PreparedWatermark, ReservedDelta, SourceAdmission, valid_budget};
 
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

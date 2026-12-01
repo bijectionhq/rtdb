@@ -5,10 +5,10 @@ use rtdb_storage::{IoRegion, ObjectKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde_json::Value;
 
-use crate::multi::activation::recovery::{PreparedMove, SourceAdmission};
+use crate::multi::activation::recovery::{PreparedMove, ReservedDelta, SourceAdmission};
 
 use super::{
-    ActivationAuthority, ActivationScope, ApplicationStream, Candidate, DESTINATION_GENERATION, FileKms,
+    ActivationAuthority, ActivationScope, ApplicationStream, Bytes, Candidate, DESTINATION_GENERATION, FileKms,
     Generation, PreparedBackupFiles, SalvageSource, Stage, SystemClock, Clock, phase,
     read_pinned_replay_base, root_stream, stage_journal_error, stage_source,
 };
@@ -41,7 +41,7 @@ impl Stage {
         let prepared = candidate.prepared_move.as_ref().ok_or_else(delta_unavailable)?;
         if prepared.watermark.cut != watermark || candidate.grants_closed { return Ok(()); }
         match self.resolve_delta(authority, &candidate, prepared, true).await? {
-            SourceAdmission::Reserved { .. } => {
+            SourceAdmission::Reserved(_) => {
                 tracing::info!(target: "rtdb::recovery", operation_id = %self.operation.operation_id,
                     "Prepared delta reservation ready to freeze");
                 authority.freeze_recovery(name, self.operation).await.map(drop)
@@ -56,11 +56,11 @@ impl Stage {
     ) -> Result<SourceAdmission> {
         let name = &self.destination.name;
         let watermark = &prepared.watermark;
-        let mut admission = prepared.admission.filter(|admission| queued || *admission != SourceAdmission::Refreshing);
+        let mut admission = prepared.admission.as_ref().filter(|admission| queued || **admission != SourceAdmission::Refreshing).cloned();
         if queued && admission.is_none() {
             admission = Some(authority.begin_delta_reservation(name, self.operation, watermark, false).await?);
         }
-        if let Some(resolved @ (SourceAdmission::Reserved { .. } | SourceAdmission::Refreshing)) = admission {
+        if let Some(resolved @ (SourceAdmission::Reserved(_) | SourceAdmission::Refreshing)) = admission {
             return Ok(resolved);
         }
         let io = IoRegion::new();
@@ -92,9 +92,9 @@ impl Stage {
             if prefix.cut != watermark.cut || prefix.floor != floor { return Err(stage_source()); }
             prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
             let metadata = prefix.metadata()?;
-            let measure = async |cut| {
+            let replay = async |cut| {
                 Ok::<_, Anomaly>(files.replay_bounded_tail(binding, image, &source, cut, &metadata, Some(prepared.budget))
-                    .await?.map(|(_, _, usage)| usage))
+                    .await?.map(|(package, _, usage)| (package, usage)))
             };
 
             let observed = if admission.is_none() {
@@ -104,10 +104,10 @@ impl Stage {
                 }
                 let cut = journal.cut(application.stream, view.head).await.map_err(stage_journal_error)?;
                 let cut = SignedApplicationCut::verify(&cut, application)?;
-                let usage = measure(cut).await?.ok_or_else(delta_unavailable)?;
+                let replayed = replay(cut).await?.ok_or_else(delta_unavailable)?;
                 authority.queue_delta_reservation(name, self.operation, watermark.cut).await?;
                 admission = Some(authority.begin_delta_reservation(name, self.operation, watermark, true).await?);
-                Some((cut, view.floor, usage))
+                Some((cut, view.floor, replayed))
             } else {
                 None
             };
@@ -116,19 +116,29 @@ impl Stage {
             let cut = authority.fence_delta_admission(name, self.operation, attempt, &journal).await?;
             let view = journal.retained_prefix(application.stream).await.map_err(stage_journal_error)?;
             if view.head != cut.through { return Err(delta_unavailable()); }
-            let usage = match observed {
-                Some((checked, floor, usage)) if checked == cut && floor == view.floor => usage,
-                _ => measure(cut).await?.ok_or_else(delta_unavailable)?,
+            let (package, usage) = match observed {
+                Some((checked, floor, replayed)) if checked == cut && floor == view.floor => replayed,
+                _ => replay(cut).await?.ok_or_else(delta_unavailable)?,
             };
-            Ok(Some((cut, view.floor, usage)))
+            let package = Bytes::from(package.into_bytes());
+            let archive_bytes = package.len();
+            let archive = phase(self.operation.operation_id, "persist_reserved_tail", async {
+                let archive = uploads.reserve_source_archive(package.clone()).await?;
+                if uploads.read_reserved_archive(&archive, archive_bytes).await? != package { return Err(stage_source()); }
+                Ok(archive)
+            }).await?;
+            Ok(Some(ReservedDelta { cut, floor: view.floor, usage, archive, archive_bytes }))
         };
         let measured = tokio::time::timeout(Duration::from_secs(30), attempted).await.unwrap_or_else(|_| {
             Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/recovery-delta-timeout", "The prepared delta check timed out"))
         });
         let result = if let Some(SourceAdmission::Checking { attempt, .. }) = admission {
-            let reservation = measured.as_ref().ok().copied().flatten();
+            let (reservation, error) = match measured {
+                Ok(reservation) => (reservation, None),
+                Err(error) => (None, Some(error)),
+            };
             match authority.finish_delta_reservation(name, self.operation, watermark, attempt, reservation).await {
-                Ok(SourceAdmission::Refreshing) if !queued => Err(measured.err().unwrap_or_else(delta_unavailable)),
+                Ok(SourceAdmission::Refreshing) if !queued => Err(error.unwrap_or_else(delta_unavailable)),
                 result => result,
             }
         } else {

@@ -12,7 +12,7 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 use crate::multi::activation::{
     ActivationAuthority, Binding,
     operator::attestation::{Intent, KeyEvidence},
-    recovery::{InstallationSource, LossPolicy, Operation, PreparedMove, Status},
+    recovery::{InstallationSource, LossPolicy, Operation, PreparedMove, SourceAdmission, Status},
 };
 
 use super::*;
@@ -480,6 +480,18 @@ impl Stage {
             database: incarnation, application, key_vault: &self.source_key_vault,
             candidate, target, boundary, prepared, uploads, archive_store,
         };
+        if let Some(prepared_move) = &candidate.prepared_move {
+            let Some(SourceAdmission::Reserved(reserved)) = &prepared_move.admission else { return Err(stage_source()); };
+            candidate.check_cut(reserved.cut)?;
+            if reserved.archive_bytes > PortableBackup::MAX_BYTES { return Err(stage_source()); }
+            let selected = phase(self.operation.operation_id, "open_reserved_tail", async {
+                let package = uploads.read_reserved_archive(&reserved.archive, reserved.archive_bytes).await?;
+                verify.open_prepared(&package, None).await
+            }).await?;
+            tracing::info!(target: "rtdb::recovery", operation_id = %self.operation.operation_id,
+                "Opened reserved destination restore point");
+            return Ok((selected, reserved.archive.clone()));
+        }
         let archive_key = uploads.source_archive_key();
         let saved = read_staged_source(archive_store, archive_key).await?;
         if let Some(bytes) = saved {
@@ -504,21 +516,14 @@ impl Stage {
             {
                 let (prefix, image) = prestage::open_prepared_base(&base.value, prepared, candidate.replay_binding()?).await?;
                 if prefix.floor == boundary.floor
-                    && let Some((package, backup, usage)) = phase(self.operation.operation_id, "replay_prepared_tail",
-                        prepared.replay_bounded_tail(candidate.replay_binding()?, image, &source, sealed, &prefix.metadata()?,
-                            candidate.prepared_move.as_ref().map(|prepared| prepared.budget)),
+                    && let Some((package, backup, _)) = phase(self.operation.operation_id, "replay_prepared_tail",
+                        prepared.replay_bounded_tail(candidate.replay_binding()?, image, &source, sealed, &prefix.metadata()?, None),
                     ).await?
                 {
-                    if candidate.prepared_move.as_ref().is_some_and(|prepared| {
-                        !matches!(prepared.admission, Some(activation::recovery::SourceAdmission::Reserved {
-                            cut, usage: reserved, ..
-                        }) if cut == sealed && reserved == usage) || prefix.cut != prepared.watermark.cut
-                    }) { return Err(stage_source()); }
                     let selection = PreparedSelection { prefix, replay_base: base.version.ok_or_else(stage_source)? };
                     return Ok((Bytes::from(package.into_bytes()), InstallationSource::Backup, Some((selection, backup))));
                 }
             }
-            if candidate.prepared_move.is_some() { return Err(reserve::delta_unavailable()); }
             let supplied = self.archive.as_deref().map(read_archive).transpose()?;
             let portable = match &supplied {
                 Some(bytes) => vec![phase(self.operation.operation_id, "verify_portable_backup", PortableBackup::verify_history(bytes, &source)).await?],
@@ -653,18 +658,10 @@ impl SourceVerification<'_> {
         let order: StagingOrder = serde_json::from_slice(bytes.get(4..(4 + size)).ok_or_else(stage_source)?)
             .map_err(|_| stage_source())?;
         let package = bytes.get((4 + size)..).ok_or_else(stage_source)?;
-        let selected = if let Some(prefix) = order.prefix.clone() {
+        let selected = if let Some(prefix) = &order.prefix {
             if order.source != InstallationSource::Backup { return Err(stage_source()); }
-            let binding = self.candidate.replay_binding()?;
-            let base = self.candidate.read_cutover_replay_metadata(self.archive_store, self.uploads).await?
-                .ok_or_else(stage_source)?;
-            let (saved_prefix, image) = prestage::open_prepared_base(&base.value, self.prepared, binding).await?;
-            if saved_prefix != prefix { return Err(stage_source()); }
-            let backup = self.prepared.open_sealed_tail(binding, image, self.application, package, &prefix.metadata()?).await?;
-            let selection = PreparedSelection { prefix, replay_base: base.version.ok_or_else(stage_source)? };
-            self.prepared_backup(package, selection, backup)?
+            self.open_prepared(package, Some(prefix)).await?
         } else {
-            if self.candidate.prepared_move.is_some() { return Err(stage_source()); }
             self.full(package, order.source, evidence).await?
         };
         if order != self.target.order(self.candidate, &selected)? { return Err(stage_source()); }
@@ -673,6 +670,17 @@ impl SourceVerification<'_> {
                 "Opened destination restore point");
         }
         Ok(selected)
+    }
+
+    async fn open_prepared(&self, package: &[u8], expected_prefix: Option<&PreparedLineage>) -> Result<SelectedBackup> {
+        let binding = self.candidate.replay_binding()?;
+        let base = self.candidate.read_cutover_replay_metadata(self.archive_store, self.uploads).await?
+            .ok_or_else(stage_source)?;
+        let (prefix, image) = prestage::open_prepared_base(&base.value, self.prepared, binding).await?;
+        if expected_prefix.is_some_and(|expected| expected != &prefix) { return Err(stage_source()); }
+        let backup = self.prepared.open_sealed_tail(binding, image, self.application, package, &prefix.metadata()?).await?;
+        let selection = PreparedSelection { prefix, replay_base: base.version.ok_or_else(stage_source)? };
+        self.prepared_backup(package, selection, backup)
     }
 
     fn prepared_backup(&self, bytes: &[u8], selection: PreparedSelection, backup: PreparedRecoveryBackup) -> Result<SelectedBackup> {

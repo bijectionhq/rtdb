@@ -335,7 +335,9 @@ The worker freezes a successful reservation and the existing recovery queue cont
 Cancellation before freeze releases the pause.
 A replacement source writer cannot renew grants while the reservation is in force.
 The keeper closes only at the reserved head and retained floor.
-The installer replays that certified cut from the selected destination version under the same budget.
+The reservation writes the verified final restore package into destination storage and binds its read-back version to the exact cut, floor and budget.
+The installer authenticates that package against the pinned replay base and the permanent source seal.
+Installation can start from the reserved destination version after the source journal and source generation keys become unavailable.
 A tail that needs a new object, an unsupported record, or more bytes requires refreshing the verified prefix before retrying.
 The prepared path saves the verified history prefix at an exact destination object version before freeze.
 Final staging authenticates the exact sealed history and its reachable files.

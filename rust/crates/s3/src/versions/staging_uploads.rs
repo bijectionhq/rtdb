@@ -20,6 +20,7 @@ pub struct StagingUploads {
     provider: VersionedInventory,
     control: String,
     source_archive: ObjectKey,
+    reserved_archive: ObjectKey,
     replay_base: ObjectKey,
     order: ObjectKey,
     candidate: Uuid,
@@ -55,6 +56,7 @@ impl VersionedInventory {
             provider: self.clone(),
             control: self.object_path(&key)?.to_string(),
             source_archive: StagingUploads::archive_key(authority, candidate)?,
+            reserved_archive: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/source-archive/reserved-tail"))?,
             replay_base: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/source-archive/replay-base"))?,
             order: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/staging"))?,
             candidate,
@@ -80,6 +82,41 @@ impl StagingUploads {
     pub async fn choose_source_archive(&self, bytes: bytes::Bytes) -> Result<bool> {
         let path = self.provider.object_path(&self.source_archive)?;
         self.put_control(path.as_ref(), ByteStream::from(bytes), None).await
+    }
+
+    pub fn selected_archive_key(&self, version: &PhysicalObjectVersion) -> Result<&ObjectKey> {
+        if self.provider.observed_path(&self.reserved_archive, version).is_ok() {
+            return Ok(&self.reserved_archive);
+        }
+        self.provider.observed_path(&self.source_archive, version)?;
+        Ok(&self.source_archive)
+    }
+
+    pub async fn reserve_source_archive(&self, bytes: bytes::Bytes) -> Result<PhysicalObjectVersion> {
+        if bytes.is_empty() { return Err(invalid()); }
+        let path = self.provider.object_path(&self.reserved_archive)?;
+        for _ in 0..ATTEMPTS {
+            let head = self.archive_head(path.as_ref()).await?;
+            let tag = match &head {
+                Some(head) if head.content_length() == Some(0) => return Err(invalid()),
+                Some(head) => Some(head.e_tag().filter(|tag| strong_entity_tag(tag)).ok_or_else(invalid)?),
+                None => None,
+            };
+            if let Some(written) = self.put_control_record(path.as_ref(), ByteStream::from(bytes.clone()), tag).await? {
+                let version = written.version_id().filter(|version| valid_object_version(version.as_bytes()))
+                    .ok_or_else(invalid)?;
+                return Ok(PhysicalObjectVersion {
+                    namespace: self.provider.namespace.clone(), key: path.to_string(), version: version.to_owned(),
+                });
+            }
+        }
+        Err(contention())
+    }
+
+    pub async fn read_reserved_archive(&self, version: &PhysicalObjectVersion, bytes: usize) -> Result<bytes::Bytes> {
+        self.provider.observed_path(&self.reserved_archive, version)?;
+        let store = self.provider.pinned_read_store(std::slice::from_ref(version))?;
+        Ok(store.get_fresh_exact(&self.reserved_archive, bytes).await?)
     }
 
     pub fn replay_base_key(&self) -> &ObjectKey {
@@ -126,6 +163,7 @@ impl StagingUploads {
     }
 
     pub async fn retire_source_archive(&self) -> Result<()> {
+        self.retire_archive(&self.reserved_archive).await?;
         self.retire_archive(&self.replay_base).await?;
         self.retire_archive(&self.source_archive).await
     }
@@ -133,11 +171,9 @@ impl StagingUploads {
     async fn retire_archive(&self, key: &ObjectKey) -> Result<()> {
         let path = self.provider.object_path(key)?;
         for _ in 0..ATTEMPTS {
-            let head = self.provider.client.head_object()
-                .bucket(&self.provider.namespace.bucket).key(path.as_ref())
-                .set_request_payer(self.provider.request_payer.clone()).send().await;
-            let tag = match head {
-                Ok(head) if head.content_length() == Some(0) => {
+            let head = self.archive_head(path.as_ref()).await?;
+            let tag = match &head {
+                Some(head) if head.content_length() == Some(0) => {
                     let retired = head.version_id().ok_or_else(invalid)?;
                     for version in self.provider.data_versions(key).await? {
                         if version.version != retired {
@@ -146,13 +182,22 @@ impl StagingUploads {
                     }
                     return Ok(());
                 }
-                Ok(head) => Some(head.e_tag().filter(|tag| strong_entity_tag(tag)).ok_or_else(invalid)?.to_owned()),
-                Err(error) if error.as_service_error().is_some_and(|error| error.is_not_found()) => None,
-                Err(error) => return Err(unavailable(format!("Reading the staged archive for retirement failed: {error}"))),
+                Some(head) => Some(head.e_tag().filter(|tag| strong_entity_tag(tag)).ok_or_else(invalid)?),
+                None => None,
             };
-            self.put_control(path.as_ref(), ByteStream::from_static(b""), tag.as_deref()).await?;
+            self.put_control(path.as_ref(), ByteStream::from_static(b""), tag).await?;
         }
         Err(contention())
+    }
+
+    async fn archive_head(&self, key: &str) -> Result<Option<aws_sdk_s3::operation::head_object::HeadObjectOutput>> {
+        let result = self.provider.client.head_object().bucket(&self.provider.namespace.bucket).key(key)
+            .set_request_payer(self.provider.request_payer.clone()).send().await;
+        match result {
+            Ok(head) => Ok(Some(head)),
+            Err(error) if error.as_service_error().is_some_and(|error| error.is_not_found()) => Ok(None),
+            Err(error) => Err(unavailable(format!("Reading a staged archive failed: {error}"))),
+        }
     }
 
     pub async fn begin(&self) -> Result<Option<std::sync::Arc<dyn PublicationJournal>>> {
@@ -298,6 +343,12 @@ impl StagingUploads {
     }
 
     async fn put_control(&self, key: &str, body: ByteStream, tag: Option<&str>) -> Result<bool> {
+        self.put_control_record(key, body, tag).await.map(|written| written.is_some())
+    }
+
+    async fn put_control_record(
+        &self, key: &str, body: ByteStream, tag: Option<&str>,
+    ) -> Result<Option<aws_sdk_s3::operation::put_object::PutObjectOutput>> {
         let put = self.provider.client.put_object()
             .bucket(&self.provider.namespace.bucket).key(key)
             .set_request_payer(self.provider.request_payer.clone()).body(body);
@@ -306,9 +357,9 @@ impl StagingUploads {
             None => put.if_none_match("*"),
         }.send().await;
         match reply {
-            Ok(_) => Ok(true),
+            Ok(written) => Ok(Some(written)),
             Err(error) if error.as_service_error().and_then(|error| error.code()).is_some_and(|code|
-                matches!(code, "PreconditionFailed" | "ConditionalRequestConflict")) => Ok(false),
+                matches!(code, "PreconditionFailed" | "ConditionalRequestConflict")) => Ok(None),
             Err(error) => Err(unavailable(format!("Updating the staging upload ledger failed: {error}"))),
         }
     }

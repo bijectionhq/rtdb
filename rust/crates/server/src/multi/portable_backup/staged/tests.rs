@@ -185,7 +185,9 @@ fn signed_prepared_move_resumes_the_fixed_restore_after_installer_seals() {
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn signed_bounded_move_refreshes_and_installs_the_held_restore_without_source() {
-    run_hosted_stage(SourceState::PreparedBeforeAppend);
+    for (history_writes, files) in [(1, 1), (64, 1), (64, 16)] {
+        run_hosted_stage(SourceState::PreparedBeforeAppend { history_writes, files });
+    }
 }
 
 #[test]
@@ -336,7 +338,7 @@ impl tracing::Subscriber for RecoveryIo {
             "Folded full prepared checkpoint" => &self.full_folds,
             "Verified prepared restore custody from metadata" => &self.custody_checks,
             "Prepared checkpoint point facts" => &self.point_reads,
-            "Opened destination restore point" => &self.restore_point_reads,
+            "Opened destination restore point" | "Opened reserved destination restore point" => &self.restore_point_reads,
             "Retained destination restore point" => {
                 if let Some((InterruptAt::RestorePoint, path)) = &self.interrupt {
                     signal_installer_interruption(path, None);
@@ -391,7 +393,7 @@ enum SourceState {
     Prestage,
     PreparedResume,
     PreparedAfterAppend,
-    PreparedBeforeAppend,
+    PreparedBeforeAppend { history_writes: u8, files: usize },
     PreparedAbandoned,
     ReservationCoordinator(ReservationCrash),
     Profile { bytes: usize, objects: usize },
@@ -401,7 +403,7 @@ fn run_hosted_stage(source_state: SourceState) {
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(move || {
-            let mut runtime = if matches!(source_state, SourceState::PreparedAfterAppend | SourceState::PreparedBeforeAppend) {
+            let mut runtime = if matches!(source_state, SourceState::PreparedAfterAppend | SourceState::PreparedBeforeAppend { .. }) {
                 tokio::runtime::Builder::new_current_thread()
             } else {
                 let mut runtime = tokio::runtime::Builder::new_multi_thread();
@@ -422,10 +424,14 @@ fn run_hosted_stage(source_state: SourceState) {
 async fn stage_round_trip(source_state: SourceState) {
     let parked = source_state == SourceState::ParkedReaper;
     let after_append = source_state == SourceState::PreparedAfterAppend;
-    let before_append = matches!(source_state, SourceState::PreparedBeforeAppend | SourceState::PreparedAbandoned);
+    let before_append = matches!(source_state, SourceState::PreparedBeforeAppend { .. } | SourceState::PreparedAbandoned);
+    let (history_writes, file_count) = match source_state {
+        SourceState::PreparedBeforeAppend { history_writes, files } => (history_writes, files),
+        _ => (1, 1),
+    };
     let budget = match source_state {
         SourceState::ReservationCoordinator(ReservationCrash::CheckingOverruns) => Some(0),
-        SourceState::PreparedBeforeAppend | SourceState::ReservationCoordinator(_) => Some(1),
+        SourceState::PreparedBeforeAppend { .. } | SourceState::ReservationCoordinator(_) => Some(1),
         _ => None,
     }.map(|records| rtdb_db::PreparedDelta { records, bytes: 8 << 20, objects: 0 });
     let prepared_resume = before_append || after_append || source_state == SourceState::PreparedResume
@@ -560,7 +566,7 @@ async fn stage_round_trip(source_state: SourceState) {
             node: Ipv4Addr::LOCALHOST.into(),
             lease_micros: match source_state {
                 SourceState::ReservationCoordinator(_) => 10_000_000,
-                SourceState::PreparedBeforeAppend => 60_000_000,
+                SourceState::PreparedBeforeAppend { .. } => 60_000_000,
                 _ => WRITER_LEASE_MICROS,
             },
             drift_micros: CLOCK_DRIFT_MICROS,
@@ -593,7 +599,11 @@ async fn stage_round_trip(source_state: SourceState) {
         }
         attachments
     } else {
-        vec![database.write_file(b"portable object").await.unwrap()]
+        let mut files = vec![database.write_file(b"portable object").await.unwrap()];
+        for index in 1..file_count {
+            files.push(database.write_file(format!("portable object {index}").as_bytes()).await.unwrap());
+        }
+        files
     };
     database.checkpoint(attachments.clone()).await.unwrap();
     if planned {
@@ -616,6 +626,12 @@ async fn stage_round_trip(source_state: SourceState) {
         };
         let early_write = database.transact(&write(1)).await.unwrap();
         assert_eq!(early_write.outcome, Outcome::Then);
+        let mut history = Vec::new();
+        for key in 8..(7 + history_writes) {
+            let written = database.transact(&write(key)).await.unwrap();
+            assert_eq!(written.outcome, Outcome::Then);
+            history.push(written);
+        }
         let reader = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, destination_cell).await.unwrap();
         let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
         let intent = Intent { operation, destination_cell: Some(destination_cell), loss_policy: LossPolicy::Lossless };
@@ -633,8 +649,15 @@ async fn stage_round_trip(source_state: SourceState) {
             },
         };
         let prepared = Box::pin(stager.clone().prestage_bounded(&reader, budget)).await.unwrap();
-        assert_eq!(prepared["staged_files"], 1);
+        assert_eq!(prepared["staged_files"], file_count);
         let abandoned = Candidate::load(&reader, DATABASE, operation).await.unwrap();
+        let provisional = if budget.is_some() {
+            let uploads = inventory.staging_uploads(identity, abandoned.incarnation).unwrap();
+            let version = uploads.reserve_source_archive(Bytes::from_static(b"uncommitted")).await.unwrap();
+            Some((uploads, version))
+        } else {
+            None
+        };
         let replacement = Operation { operation_id: Uuid::new_v4(), ..operation };
         reader.begin_recovery(DATABASE, Intent { operation: replacement, ..intent }, Some(operation.operation_id)).await.unwrap();
         let fields = BTreeMap::from([
@@ -658,11 +681,15 @@ async fn stage_round_trip(source_state: SourceState) {
         assert_eq!(destination.head(StreamId(abandoned.incarnation.as_u128())).await, Err(JournalError::Deleted));
         assert!(inventory.is_empty(&ObjectKey::new(format!("db/{}", abandoned.incarnation)).unwrap()).await.unwrap());
         assert!(Box::pin(stager.clone().prestage(&reader)).await.is_err());
+        if let Some((uploads, version)) = provisional {
+            assert!(uploads.read_reserved_archive(&version, b"uncommitted".len()).await.is_err());
+            assert!(uploads.reserve_source_archive(Bytes::from_static(b"late upload")).await.is_err());
+        }
 
         let operation = replacement;
         let stager = Stage { operation, ..stager };
         let prepared = Box::pin(stager.clone().prestage_bounded(&reader, budget)).await.unwrap();
-        assert_eq!(prepared["staged_files"], 1);
+        assert_eq!(prepared["staged_files"], file_count);
         assert_eq!(Box::pin(stager.clone().prestage_bounded(&reader, budget)).await.unwrap(), prepared);
         if prepared_resume {
             assert_eq!(prepared["replay_base"], prepared["source_cut"]);
@@ -672,10 +699,12 @@ async fn stage_round_trip(source_state: SourceState) {
         let first = attachments[0];
         let prepared_prefix = ObjectKey::new(format!("db/{}/file", candidate.incarnation)).unwrap();
         let prepared_checkpoint = prepared["prepared_checkpoint"].as_str().map(ObjectKey::new).transpose().unwrap();
-        let (mut checkpoint_versions, attachments): (Vec<_>, Vec<_>) = inventory.data_versions_under(&prepared_prefix).await.unwrap()
+        let (mut checkpoint_versions, staged_files): (Vec<_>, Vec<_>) = inventory.data_versions_under(&prepared_prefix).await.unwrap()
             .into_iter().partition(|(key, _, _)| Some(key) == prepared_checkpoint.as_ref());
-        let [(prepared_key, prepared_version, _)] = <[_; 1]>::try_from(attachments).unwrap();
-        let early_destination: rtdb_format::journal::ObjectId = prepared_key.to_string().parse().unwrap();
+        assert_eq!(staged_files.len(), file_count);
+        let early_destinations: std::collections::BTreeSet<rtdb_format::journal::ObjectId> = staged_files.iter()
+            .map(|(key, _, _)| key.to_string().parse().unwrap()).collect();
+        let (prepared_key, prepared_version, _) = staged_files[0].clone();
         let destination_media = HostedDurability::new(
             destination.anchor(),
             activation::read_storage_namespace(destination_store.as_ref()).await.unwrap().unwrap(),
@@ -753,13 +782,13 @@ async fn stage_round_trip(source_state: SourceState) {
                 assert!(!coordinator.wait().unwrap().success());
                 let pending = Candidate::load(&reader, DATABASE, operation).await.unwrap();
                 assert!(!pending.grants_closed);
-                let Some(SourceAdmission::Reserved { cut, floor, usage }) = pending.prepared_move.unwrap().admission else {
+                let Some(SourceAdmission::Reserved(reserved)) = pending.prepared_move.unwrap().admission else {
                     panic!("expected a durable reservation");
                 };
-                assert_eq!(cut, source_cut);
-                assert_eq!(floor, view.floor);
-                assert_eq!(usage.records, 1);
-                assert_eq!(usage.objects, 0);
+                assert_eq!(reserved.cut, source_cut);
+                assert_eq!(reserved.floor, view.floor);
+                assert_eq!(reserved.usage.records, 1);
+                assert_eq!(reserved.usage.objects, 0);
                 let source_grants = commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap();
                 assert!(source_grants.acquire().await.is_err());
             }
@@ -874,17 +903,19 @@ async fn stage_round_trip(source_state: SourceState) {
             Some(late)
         };
         let mut extra_writes = Vec::new();
+        let mut reserved_archive = None;
+        let mut last_source_ack = None;
         if let Some(budget) = budget {
             assert_eq!(reader.freeze_recovery(DATABASE, operation).await.unwrap_err().code, "rtdb/recovery-delta-required");
             extra_writes.push(database.transact(&write(5)).await.unwrap());
             let refusal = Box::pin(stager.reserve_delta(&reader)).await.unwrap_err();
             assert_eq!(refusal.code, "rtdb/recovery-delta-unavailable");
             let new_file = database.write_file(b"new reachable attachment").await.unwrap();
-            database.checkpoint(vec![first, new_file]).await.unwrap();
+            database.checkpoint([attachments.as_slice(), &[new_file]].concat()).await.unwrap();
             assert_eq!(Box::pin(stager.reserve_delta(&reader)).await.unwrap_err().code, "rtdb/recovery-delta-unavailable");
             assert!(!reader.status(DATABASE).await.unwrap().grants_closed);
             extra_writes.push(database.transact(&write(6)).await.unwrap());
-            database.checkpoint(vec![first]).await.unwrap();
+            database.checkpoint(attachments.clone()).await.unwrap();
             fs::write(&archive_file, database.portable_backup().await.unwrap().into_bytes()).unwrap();
             let refreshed = Box::pin(stager.clone().prestage_bounded(&reader, Some(budget))).await.unwrap();
             let old = prepared["replay_base"]["through"].as_u64().unwrap();
@@ -895,12 +926,20 @@ async fn stage_round_trip(source_state: SourceState) {
             checkpoint_versions = inventory.data_versions_under(&prepared_prefix).await.unwrap()
                 .into_iter().filter(|(key, _, _)| *key == checkpoint).collect();
             extra_writes.push(database.transact(&write(7)).await.unwrap());
+            last_source_ack = Some(Instant::now());
             let reserved = Box::pin(stager.reserve_delta(&reader)).await.unwrap();
             let admission = serde_json::from_value::<SourceAdmission>(reserved["admission"].clone()).unwrap();
-            let SourceAdmission::Reserved { cut, usage, .. } = admission else { panic!("expected a durable source reservation"); };
-            assert_eq!(cut.through, Lsn(watermark.0 + budget.records));
-            assert_eq!(usage.records, budget.records);
-            assert_eq!(usage.objects, 0);
+            let SourceAdmission::Reserved(delta) = admission else { panic!("expected a durable source reservation"); };
+            assert_eq!(delta.cut.through, Lsn(watermark.0 + budget.records));
+            assert_eq!(delta.usage.records, budget.records);
+            assert_eq!(delta.usage.objects, 0);
+            let replacement = files.path().join("unselected-restore-point");
+            fs::write(&replacement, b"unselected restore point").unwrap();
+            let uploaded = aws(&stager.destination.objects, "put-object", &[
+                "--key", &delta.archive.key, "--body", replacement.to_str().unwrap(),
+            ]);
+            assert_ne!(uploaded["VersionId"], delta.archive.version);
+            reserved_archive = Some(delta.archive);
             let replacement = commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap();
             assert!(replacement.acquire().await.is_err());
             assert_eq!(Box::pin(stager.reserve_delta(&reader)).await.unwrap(), reserved);
@@ -918,13 +957,18 @@ async fn stage_round_trip(source_state: SourceState) {
             let certified = source.cut(source_stream, final_cut.through).await.unwrap();
             assert_eq!(certified.root(), final_cut.root);
         }
+        if reserved_archive.is_some() {
+            fs::rename(&source_vault, source_vault.with_extension("withdrawn")).unwrap();
+            let keepers = source_cluster.keepers();
+            source_cluster.lose(&keepers[1..]).await.unwrap();
+        }
         let hosted_destination = stager.destination.clone();
         let staged = Stage { archive: None, ..stager };
         let head_before_install = destination.head(target_stream).await.unwrap();
         let receipt = if prepared_resume {
             let fields = stage_fields(&staged);
             let boundary = match source_state {
-                SourceState::PreparedBeforeAppend => InterruptAt::RestorePoint,
+                SourceState::PreparedBeforeAppend { .. } => InterruptAt::RestorePoint,
                 SourceState::PreparedAfterAppend => InterruptAt::RestoreCommit,
                 SourceState::PreparedAbandoned => InterruptAt::HoldRequest,
                 _ => InterruptAt::UploadClose,
@@ -978,6 +1022,9 @@ async fn stage_round_trip(source_state: SourceState) {
             let order = read_staging_order(destination_store.as_ref(), identity, candidate.incarnation).await.unwrap().unwrap();
             destination_keys.require_recovery_key(order.key_hold).await.unwrap();
             let plan = PreparedInputPlan::read(destination_store.as_ref(), identity, candidate.incarnation).await.unwrap().unwrap();
+            if let Some(expected) = &reserved_archive {
+                assert_eq!(&plan.source_archive, expected);
+            }
             let uploads = inventory.staging_uploads(identity, candidate.incarnation).unwrap();
             for (key, version) in plan.targets(&inventory, &uploads).unwrap() {
                 inventory.require_held(&key, version).await.unwrap();
@@ -1004,9 +1051,11 @@ async fn stage_round_trip(source_state: SourceState) {
         if prepared_resume {
             assert_eq!(checkpoint_versions.len(), 1);
             assert!(!uploads.is_closed().await.unwrap());
-            fs::rename(&source_vault, source_vault.with_extension("withdrawn")).unwrap();
-            let keepers = source_cluster.keepers();
-            source_cluster.lose(&keepers[1..]).await.unwrap();
+            if reserved_archive.is_none() {
+                fs::rename(&source_vault, source_vault.with_extension("withdrawn")).unwrap();
+                let keepers = source_cluster.keepers();
+                source_cluster.lose(&keepers[1..]).await.unwrap();
+            }
         }
         let resumed = Box::pin(staged.clone().stage(&reader)).with_subscriber(recovery_io.clone()).await.unwrap();
         if let Some(receipt) = receipt {
@@ -1082,6 +1131,10 @@ async fn stage_round_trip(source_state: SourceState) {
             let _trace = (after_append || before_append).then(|| tracing::subscriber::set_default(recovery_io.clone()));
             writes.transact(write(3)).await.unwrap()
         };
+        if let Some(last_source_ack) = last_source_ack {
+            eprintln!("loopback reserved cutover with {history_writes} seeded writes, {file_count} files and one final record: {:?} from last source ack to first successor ack",
+                last_source_ack.elapsed());
+        }
         if prepared_resume {
             assert!(current.lock().await.accepts_checkpoint_point(&write(4)));
             assert!(recovery_io.custody_checks.load(Ordering::Relaxed) >= 4);
@@ -1094,9 +1147,10 @@ async fn stage_round_trip(source_state: SourceState) {
         assert_eq!(written.outcome, Outcome::Then);
         assert!(!written.replayed);
         let relocations = current.lock().await.installed_backup_file_relocations().await.unwrap();
-        assert_eq!(relocations.len(), if prepared_resume { 1 } else { 2 });
+        assert_eq!(relocations.len(), if prepared_resume { file_count } else { 2 });
         let reused = relocations.iter().find(|file| file.source_file == first).unwrap().destination_file;
-        assert_eq!(reused, early_destination);
+        assert_eq!(relocations.iter().filter(|file| attachments.contains(&file.source_file))
+            .map(|file| file.destination_file).collect::<std::collections::BTreeSet<_>>(), early_destinations);
         if let Some(late) = late {
             let new = relocations.iter().find(|file| file.source_file == late).unwrap().destination_file;
             assert!(new.epoch > reused.epoch);
@@ -1105,7 +1159,7 @@ async fn stage_round_trip(source_state: SourceState) {
         let result = serde_json::to_value(reader.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
         assert_eq!(result["installation"]["source_cut"]["lsn"], final_cut.through.0);
         assert_eq!(result["installation"]["objects_sha256"], json!(report.digest().unwrap()));
-        for original in [early_write, late_write].into_iter().chain(extra_writes) {
+        for original in [early_write, late_write].into_iter().chain(history).chain(extra_writes) {
             let recovered = writes.tx_status(&original.key).await.unwrap();
             assert_eq!(recovered.outcome, original.outcome);
             assert_eq!(recovered.system_time, original.system_time);
