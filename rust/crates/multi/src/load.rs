@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, num::NonZeroU64, time::{Duration, Instant}};
 
 use futures::{StreamExt, stream};
-use rtdb_directory::{Directory, MemberId, MemberRecord, now_ms};
-use rtdb_types::Result;
+use rtdb_directory::{Directory, MemberId, MemberPool, MemberRecord, now_ms};
+use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -176,10 +176,9 @@ fn rate(amount: Option<u64>, prior: Option<u64>, at: Instant, previous: Instant)
     (nanos > 0).then(|| (u128::from(delta) * 1_000_000_000 / nanos).min(u128::from(u64::MAX)) as u64)
 }
 
-async fn probes(members: &BTreeMap<MemberId, MemberRecord>, key: &ControlKey,
+async fn probes<'a>(members: impl Iterator<Item = &'a MemberRecord>, key: &ControlKey,
                 measure: MeasurePressure) -> BTreeMap<MemberId, PlacementPressure> {
-    let candidates = members.values().filter(|member| member.may_receive_placements(now_ms()))
-        .filter_map(|member| member.control_address.as_ref().map(|address| (member.id.clone(), address.as_str())));
+    let candidates = members.filter_map(|member| member.control_address.as_ref().map(|address| (member.id.clone(), address.as_str())));
     stream::iter(candidates).map(|(member, address)| async move {
         let request = Request::PlacementPressure { measure };
         let Response::PlacementPressure { sample: Some(sample) } =
@@ -194,7 +193,8 @@ pub async fn rebalance(directory: &dyn Directory, moves: usize, limits: LoadLimi
     let members: BTreeMap<_, _> = directory.members().await?.into_iter().map(|member| (member.id.clone(), member)).collect();
     let measure = MeasurePressure { write_rate: limits.write_bytes_per_second.is_some(),
                                     query_cpu: limits.query_cpu_millis_per_second.is_some() };
-    let mut observed = probes(&members, key, measure).await;
+    let now = now_ms();
+    let mut observed = probes(members.values().filter(|member| member.may_receive_placements(now)), key, measure).await;
     let mut sources: Vec<_> = observed.keys().cloned().collect();
     sources.sort_by(|a, b| limits.pressure(observed[b].total).total_cmp(&limits.pressure(observed[a].total)));
     let mut moved = 0;
@@ -235,6 +235,75 @@ pub async fn rebalance(directory: &dyn Directory, moves: usize, limits: LoadLimi
         }
     }
     Ok(moved)
+}
+
+#[derive(Debug, Serialize)]
+pub struct PoolCapacity {
+    pub measured_load: LoadVector,
+    pub eligible_workers_by_zone: BTreeMap<String, usize>,
+    pub unmeasured_workers: Vec<MemberId>,
+    pub minimum_workers: Option<u64>,
+    pub minimum_workers_with_zone_reserve: Option<u64>,
+    pub surviving_workers_after_largest_zone_loss: usize,
+    pub aggregate_fits_after_one_zone_loss: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CellCapacity {
+    pub planned_zones: u16,
+    pub general: PoolCapacity,
+    pub isolation: PoolCapacity,
+}
+
+fn pool_capacity<'a>(
+    members: impl Iterator<Item = &'a MemberRecord>, observed: &BTreeMap<MemberId, PlacementPressure>,
+    limits: LoadLimits, planned_zones: u16, now: i64,
+) -> PoolCapacity {
+    let mut measured_load = LoadVector::default();
+    let mut eligible_workers_by_zone = BTreeMap::<String, usize>::new();
+    let mut unmeasured_workers = Vec::new();
+    for member in members {
+        if member.may_receive_placements(now) {
+            *eligible_workers_by_zone.entry(member.availability_zone.clone()).or_default() += 1;
+        }
+        match observed.get(&member.id) {
+            Some(sample) => measured_load = measured_load.plus(sample.total),
+            None => unmeasured_workers.push(member.id.clone()),
+        }
+    }
+    let minimum_workers = unmeasured_workers.is_empty().then(|| {
+        limits.dimensions().into_iter().zip(measured_load.dimensions())
+            .filter_map(|(limit, amount)| limit.map(|limit| amount.div_ceil(limit.get())))
+            .max().unwrap_or_default()
+    });
+    let minimum_workers_with_zone_reserve = minimum_workers.map(|workers| {
+        workers.saturating_add(workers.div_ceil(u64::from(planned_zones - 1)))
+    });
+    let eligible = eligible_workers_by_zone.values().sum::<usize>();
+    let surviving_workers_after_largest_zone_loss = eligible - eligible_workers_by_zone.values().copied().max().unwrap_or_default();
+    PoolCapacity {
+        measured_load, eligible_workers_by_zone, unmeasured_workers, minimum_workers, minimum_workers_with_zone_reserve,
+        surviving_workers_after_largest_zone_loss,
+        aggregate_fits_after_one_zone_loss: minimum_workers.map(|needed| needed <= surviving_workers_after_largest_zone_loss as u64),
+    }
+}
+
+pub async fn capacity_status(directory: &dyn Directory, limits: LoadLimits, planned_zones: u16, key: &ControlKey) -> Result<CellCapacity> {
+    if planned_zones < 2 || !limits.enabled() {
+        return Err(Anomaly::incorrect("rtdb.multi/capacity-model", "Capacity status requires at least two planned zones and a positive per-worker resource limit"));
+    }
+    let now = now_ms();
+    let members: Vec<_> = directory.members().await?.into_iter()
+        .filter(|member| member.may_hold(now) && member.assigned_writer.is_none()).collect();
+    let measure = MeasurePressure { write_rate: limits.write_bytes_per_second.is_some(),
+                                    query_cpu: limits.query_cpu_millis_per_second.is_some() };
+    if measure.write_rate || measure.query_cpu {
+        probes(members.iter(), key, measure).await;
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    let observed = probes(members.iter(), key, measure).await;
+    let status = |pool| pool_capacity(members.iter().filter(|member| member.pool == pool), &observed, limits, planned_zones, now);
+    Ok(CellCapacity { planned_zones, general: status(MemberPool::General), isolation: status(MemberPool::Isolation) })
 }
 
 #[cfg(test)]
@@ -281,5 +350,30 @@ mod tests {
         let candidates = samples.candidates(sample.generation, LoadDimension::TailBytes, 3);
         assert_eq!(candidates.iter().map(|holding| holding.load.tail_bytes).collect::<Vec<_>>(), [100, 99, 98]);
         assert_eq!(samples.candidates(sample.generation, LoadDimension::TailBytes, u16::MAX).len(), MAX_CANDIDATES);
+    }
+
+    #[test]
+    fn capacity_accounts_for_the_largest_zone_and_requires_complete_measurement() {
+        use rtdb_directory::{MemberRole, MemberState};
+        let ids = (0..5).map(|id| MemberId(id.to_string())).collect::<Vec<_>>();
+        let members = ids.iter().enumerate().map(|(index, id)| MemberRecord {
+            id: id.clone(), role: MemberRole::Node, state: MemberState::Eligible, availability_zone: ["a", "a", "a", "b", "c"][index].into(),
+            address: String::new(), control_address: None, lease_expires_at_ms: 10, pool: MemberPool::General, assigned_writer: None,
+            drain_target_engine: None, engine_version: String::new(), storage_namespaces: None, version: 1,
+        }).collect::<Vec<_>>();
+        let mut observed = ids.into_iter().map(|id| (id, PlacementPressure {
+            generation: Uuid::new_v4(), total: LoadVector { tail_bytes: 50, ..Default::default() },
+        })).collect::<BTreeMap<_, _>>();
+        let limits = LoadLimits { tail_bytes: NonZeroU64::new(100), ..Default::default() };
+        let status = pool_capacity(members.iter(), &observed, limits, 3, 0);
+        assert_eq!(status.minimum_workers, Some(3));
+        assert_eq!(status.minimum_workers_with_zone_reserve, Some(5));
+        assert_eq!(status.surviving_workers_after_largest_zone_loss, 2);
+        assert_eq!(status.aggregate_fits_after_one_zone_loss, Some(false));
+        observed.remove(&members[0].id);
+        let incomplete = pool_capacity(members.iter(), &observed, limits, 3, 0);
+        assert_eq!(incomplete.unmeasured_workers, [members[0].id.clone()]);
+        assert_eq!(incomplete.minimum_workers_with_zone_reserve, None);
+        assert_eq!(incomplete.aggregate_fits_after_one_zone_loss, None);
     }
 }

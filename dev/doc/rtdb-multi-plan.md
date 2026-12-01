@@ -1060,6 +1060,10 @@ Placement must follow load and the fleet must scale both ways (spec surface `Con
    `rtdb-multi status --placements-only` reports eligible and draining nodes, indexed holdings, and the holder-count target for each placement pool.
    This mode reads member holdings without scanning the parked deployment inventory.
    The load-aware rebalancer reads a bounded pressure summary per member and requests candidates only from overloaded sources.
+   The `capacity-status` command reports minimum shared worker counts from the measured load and the supplied per-worker resource limits.
+   It computes a count with enough aggregate capacity for one zone loss under even placement across the planned zones, and compares measured load with the eligible workers that remain after the largest current zone is lost.
+   It reports missing measurements and withholds its capacity verdict for an incompletely measured pool.
+   Its estimates assume interchangeable workers and apply to the currently attached demand recorded by the shared worker pools.
    Candidates are scoped to the source sample, and the controller checks each selected placement against the directory before moving it.
    Roll out nodes before enabling the new controller; nodes with an older control protocol supply no placement pressure sample.
    DynamoDB verifies each returned indexed holding against its current record, and a newly placed deployment appears once the holder index has caught up.

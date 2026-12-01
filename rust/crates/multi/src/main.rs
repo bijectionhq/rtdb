@@ -37,6 +37,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi roll-engine --directory DIR --version VERSION\n\
        rtdb-multi status --directory DIR [--target-per-node N] [--placements-only]\n\
        rtdb-multi enable-admission-slots --directory dynamodb:TABLE_PREFIX --capacity N\n\
+       rtdb-multi capacity-status --directory DIR --cell-secret FILE --zones N [--write-bytes-per-second N] [--query-cpu-ms-per-second N] [--tail-bytes N] [--cache-bytes N]\n\
        rtdb-multi observe-holder --directory DIR --id UUID --incarnation N\n\
        rtdb-multi move-observed-holder --directory DIR --observation FILE --to MEMBER --cell-secret FILE\n\
        rtdb-multi move-owned-holding --directory DIR --request FILE --cell-secret FILE\n\
@@ -117,6 +118,7 @@ impl Arguments {
             ],
             "roll-engine" => &["directory", "version"],
             "status" => &["directory", "target-per-node", "placements-only"],
+            "capacity-status" => &["directory", "cell-secret", "zones", "write-bytes-per-second", "query-cpu-ms-per-second", "tail-bytes", "cache-bytes"],
             "observe-holder" => &["directory", "id", "incarnation"],
             "move-observed-holder" => &["directory", "observation", "to", "cell-secret"],
             "move-owned-holding" | "quiesce-owned-writer" => &["directory", "request", "cell-secret"],
@@ -387,17 +389,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
         "controller" => {
             let control = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
             let directory = directory(arguments.required("directory")?).await?;
-            let limit = |flag| -> Result<Option<std::num::NonZeroU64>> {
-                if !arguments.present(flag) { return Ok(None); }
-                arguments.required(flag)?.parse().map(Some)
-                    .map_err(|_| usage(format!("--{flag} must be a positive integer")))
-            };
-            let load_limits = rtdb_multi::load::LoadLimits {
-                write_bytes_per_second: limit("rebalance-write-bytes-per-second")?,
-                query_cpu_millis_per_second: limit("rebalance-query-cpu-ms-per-second")?,
-                tail_bytes: limit("rebalance-tail-bytes")?,
-                cache_bytes: limit("rebalance-cache-bytes")?,
-            };
+            let load_limits = load_limits(&arguments, "rebalance-")?;
             let default_moves = if load_limits.enabled() { 8 } else { 0 };
             let options = admin::ControllerOptions { rebalance_moves: arguments.number("rebalance", default_moves)?,
                 load_limits, ..admin::ControllerOptions::new(control) };
@@ -460,6 +452,14 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let id = installation_id(&arguments)?;
             let receipt = directory.deployment(&id.to_string()).await?.and_then(|record| record.disposal);
             println!("{}", serde_json::to_string_pretty(&receipt).expect("a receipt serializes"));
+            Ok(())
+        }
+        "capacity-status" => {
+            let key = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
+            let directory = directory(arguments.required("directory")?).await?;
+            let zones = arguments.required("zones")?.parse().map_err(|_| usage("--zones requires a count of availability zones".into()))?;
+            let status = rtdb_multi::load::capacity_status(directory.as_ref(), load_limits(&arguments, "")?, zones, &key).await?;
+            println!("{}", serde_json::to_string_pretty(&status).expect("capacity status serializes"));
             Ok(())
         }
         "status" => {
@@ -644,3 +644,18 @@ async fn enable_admission_slots(_: &str, _: u64) -> Result<()> {
 
 fn usage(message: String) -> Anomaly { Anomaly::incorrect("rtdb.multi/usage", format!("{message}\n\n{HELP}")) }
 fn io(error: std::io::Error) -> Anomaly { Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/io", error.to_string()) }
+
+fn load_limits(arguments: &Arguments, prefix: &str) -> Result<rtdb_multi::load::LoadLimits> {
+    let limit = |name| -> Result<Option<std::num::NonZeroU64>> {
+        let flag = format!("{prefix}{name}");
+        if !arguments.present(&flag) { return Ok(None); }
+        arguments.required(&flag)?.parse().map(Some)
+            .map_err(|_| usage(format!("--{flag} must be a positive integer")))
+    };
+    Ok(rtdb_multi::load::LoadLimits {
+        write_bytes_per_second: limit("write-bytes-per-second")?,
+        query_cpu_millis_per_second: limit("query-cpu-ms-per-second")?,
+        tail_bytes: limit("tail-bytes")?,
+        cache_bytes: limit("cache-bytes")?,
+    })
+}
