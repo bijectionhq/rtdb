@@ -453,11 +453,23 @@ contract HostedMulti {
         -- The broker keeps each abandoned operation's selected destination available through certified control history.
         -- Abandonment closes upload admission and tombstones the selected stream and any uninstalled key generation, including before their first creation.
 
+    @invariant BoundedPreparedCutover
+        -- A bounded cutover binds its budget to the exact predecessor, recovery operation and verified destination replay base version.
+        -- Before source admission is paused, a fresher verified replay base for that operation can advance its watermark.
+        -- A tail that exceeds the budget at the observed live cut leaves source grants open.
+        -- Reservation pauses issuance of source serving grants, waits for outstanding grants to expire, and fences the source epoch to settle admitted appends.
+        -- The certified tail must fit the record and byte budgets and preserve the base's reachable object identities.
+        -- A failed final check releases the pause before the operation can freeze.
+        -- Writer replacement leaves the pause and reservation in force.
+        -- Cancellation before freeze releases the pause.
+        -- Freeze requires the signed reservation, and the permanent close is conditional on the exact reserved head and retained floor.
+        -- Installation uses the reserved base version and the same certified tail.
+
     @invariant LosslessRecoveryStagesImmutableFiles
         -- A pending lossless operation may select and stage its own successor while source grants remain open.
         -- Pre-staging verifies the source archive on the current application's authenticated history and re-encrypts its immutable files under the successor's key.
         -- A receipt binds the exact source file identity to a verified destination ciphertext and provider version.
-        -- Pre-staging may choose one replay base that recovers transaction state and file reachability from the verified source prefix.
+        -- Pre-staging may select a replay base that recovers transaction state and file reachability from the verified source prefix.
         -- The base is an immutable destination object bound to the exact recovery intent.
         -- The durable preparation protects its data key in the source generation until the installer verifies the eligible certified tail.
         -- Pre-staging saves the verified history prefix at an exact destination object version and binds that version and its frontier to the replay base.

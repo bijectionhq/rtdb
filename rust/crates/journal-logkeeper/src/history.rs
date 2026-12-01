@@ -372,6 +372,12 @@ impl StreamJournal {
         self.cut(stream, head).await
     }
 
+    /// Reconcile the writer epoch and close only at the selected head and retained floor.
+    pub async fn close_at(&self, stream: StreamId, head: Lsn, floor: Lsn) -> Result<AuthenticatedCut> {
+        let closed = self.writer.close_at(stream, head, floor).await?;
+        self.cut(stream, closed).await
+    }
+
     /// A verified cut of `stream` at exactly `size`, once some certified head
     /// covers it.
     pub async fn cut(&self, stream: StreamId, size: Lsn) -> Result<AuthenticatedCut> {

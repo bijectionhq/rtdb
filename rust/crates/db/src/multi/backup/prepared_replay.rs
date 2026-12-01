@@ -67,6 +67,21 @@ const MAX_PREPARED_SQL_DESCRIPTOR_BYTES: usize = 1 << 20;
 const PREPARED_SQL_DESCRIPTOR_DOMAIN: &str = "rtdb.prepared-recovery/sql-runs";
 const MAX_PREPARED_TAIL_BYTES: usize = 8 << 20;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreparedDelta {
+    pub records: u64,
+    pub bytes: u64,
+    pub objects: u64,
+}
+
+impl PreparedDelta {
+    pub fn covers(self, usage: Self) -> bool {
+        usage.records <= self.records && usage.bytes <= self.bytes && usage.objects <= self.objects
+    }
+}
+
+
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct PreparedPages {
@@ -445,6 +460,14 @@ impl PreparedBackupFiles<'_> {
         &self, binding: [u8; 32], image: &[u8], source: &SalvageSource<'_>, sealed: SignedApplicationCut,
         prefix_metadata: &[u8],
     ) -> Result<Option<(PortableBackup, PreparedRecoveryBackup)>> {
+        Ok(self.replay_bounded_tail(binding, image, source, sealed, prefix_metadata, None).await?
+            .map(|(package, backup, _)| (package, backup)))
+    }
+
+    pub async fn replay_bounded_tail(
+        &self, binding: [u8; 32], image: &[u8], source: &SalvageSource<'_>, sealed: SignedApplicationCut,
+        prefix_metadata: &[u8], budget: Option<PreparedDelta>,
+    ) -> Result<Option<(PortableBackup, PreparedRecoveryBackup, PreparedDelta)>> {
         let base = self.open_replay_base(binding, image).await?;
         let (prefix, capsule) = ReplayPrefix::decode(&base.bytes)?;
         let replay = PreparedReplaySource {
@@ -454,8 +477,11 @@ impl PreparedBackupFiles<'_> {
             keys: source.kms.clone(),
         };
         prefix.require_source(replay.database, replay.application, sealed)?;
+        let record_count = sealed.through.0.checked_sub(prefix.cut.through.0).ok_or_else(source_conflict)?;
+        if budget.is_some_and(|budget| record_count > budget.records) { return Ok(None); }
         match source.journal.retained_prefix(source.stream).await {
-            Ok(view) if view.head == sealed.through && view.floor == prefix.retained_floor => (),
+            Ok(view) if view.floor == prefix.retained_floor
+                && (view.head == sealed.through || budget.is_some() && view.head > sealed.through) => (),
             Ok(_) | Err(JournalError::Unavailable | JournalError::NotFound) => return Ok(None),
             Err(error) => return Err(journal_error(error)),
         }
@@ -466,11 +492,11 @@ impl PreparedBackupFiles<'_> {
         };
         if signed_cut(&cut) != sealed { return Err(source_conflict()); }
         let from = next(prefix.cut.through)?;
-        let Some(tail) = read_range(source, prefix.retained_floor, from, sealed.through).await? else {
+        let Some(tail) = read_range(source, prefix.retained_floor, from, sealed.through, budget.map(|budget| budget.bytes)).await? else {
             return Ok(None);
         };
         let records = tail.records.iter().map(|(at, bytes)| (*at, bytes.as_ref())).collect::<Vec<_>>();
-        let (restore, state, pages, suffix) = match self.replay(&prefix, &replay, binding, capsule, cut, &records).await {
+        let (restore, state, pages, suffix) = match self.replay(&prefix, &replay, binding, capsule, cut, &records, budget.map(|budget| budget.bytes)).await {
             Ok(Some(replayed)) => replayed,
             Ok(None) => return Ok(None),
             Err(error) if generation_unavailable(&error) => return Ok(None),
@@ -479,6 +505,8 @@ impl PreparedBackupFiles<'_> {
         let mut payload = Sha256::digest(image).to_vec();
         restore.append_tail(&mut payload)?;
         let source_tail_bytes = records.iter().map(|(_, bytes)| bytes.len()).sum::<usize>();
+        let usage = PreparedDelta { records: record_count, bytes: source_tail_bytes.max(restore.tail.len()) as u64, objects: 0 };
+        if budget.is_some_and(|budget| !budget.covers(usage)) { return Ok(None); }
         let mut body = files::archive_prefix(&payload, prefix.files.len())?;
         for key in &prefix.files {
             let id: ObjectId = key.parse()?;
@@ -505,7 +533,7 @@ impl PreparedBackupFiles<'_> {
             sealed_lsn = sealed.through.0, replayed_records = records.len(), certificate_bytes = suffix.certificate_bytes(),
             replay_base_bytes = prefix.image.bytes, source_tail_bytes, tail_package_bytes = package.0.len(),
             "Replayed prepared recovery tail");
-        Ok(Some((package, PreparedRecoveryBackup { suffix, backup })))
+        Ok(Some((package, PreparedRecoveryBackup { suffix, backup }, usage)))
     }
 
     pub async fn open_sealed_tail(
@@ -549,7 +577,7 @@ impl PreparedBackupFiles<'_> {
 
     async fn replay(
         &self, prefix: &ReplayPrefix, source: &PreparedReplaySource<'_>, binding: [u8; 32],
-        capsule: &[u8], cut: AuthenticatedCut, records: &[(Lsn, &[u8])],
+        capsule: &[u8], cut: AuthenticatedCut, records: &[(Lsn, &[u8])], byte_limit: Option<u64>,
     ) -> Result<Option<(PreparedRestore, TransactState, Option<PreparedSourcePages>, HistorySuffix)>> {
         let from = next(prefix.cut.through)?;
         let mut digests = Vec::with_capacity(records.len());
@@ -558,7 +586,11 @@ impl PreparedBackupFiles<'_> {
         for (index, &(at, bytes)) in records.iter().enumerate() {
             if at.0.checked_sub(from.0) != Some(index as u64) { return Err(invalid_backup()); }
             let entry = Stream::decode_record(source.keys.as_ref(), source.database, source.scope, at, bytes).await?;
-            if !replays_over_prepared_base(&entry.record)? { return Ok(None); }
+            if !replays_over_prepared_base(&entry.record)?
+                || byte_limit.is_some() && !matches!(&entry.record, Record::Tx { .. } | Record::Lease { .. } | Record::WriterRelease { .. })
+            {
+                return Ok(None);
+            }
             if prefix.image.pages.is_some() {
                 if !replays_over_prepared_pages(&entry.record, prefix.state.cut.basis.position())? { return Ok(None); }
                 if let Record::Tx { payload, .. } = &entry.record {
@@ -571,7 +603,7 @@ impl PreparedBackupFiles<'_> {
             tail.extend_from_slice(&entry.epoch.0.to_be_bytes());
             write_frame(&mut tail, &entry.record.encode()?)?;
             let limit = if prefix.image.pages.is_some() { MAX_PREPARED_TAIL_BYTES } else { PortableBackup::MAX_BYTES };
-            if tail.len() > limit { return Ok(None); }
+            if tail.len() > limit || byte_limit.is_some_and(|limit| tail.len() as u64 > limit) { return Ok(None); }
         }
         let suffix = HistorySuffix::new(cut, prefix.frontier.clone(), digests);
         suffix.verify(source.application.anchor).map_err(|_| source_conflict())?;
@@ -1022,14 +1054,17 @@ fn is_clear_main_write(tx: &ResolvedTransact) -> bool {
 async fn read_certified_range(
     source: &SalvageSource<'_>, archive: &HistoryArchive, floor: Lsn, start: Lsn, end: Lsn,
 ) -> Result<Option<Retained>> {
-    let Some(retained) = read_range(source, floor, start, end).await? else { return Ok(None); };
+    let Some(retained) = read_range(source, floor, start, end, None).await? else { return Ok(None); };
     retained.check_leaves(archive)?;
     Ok(Some(retained))
 }
 
-async fn read_range(source: &SalvageSource<'_>, floor: Lsn, start: Lsn, end: Lsn) -> Result<Option<Retained>> {
+async fn read_range(
+    source: &SalvageSource<'_>, floor: Lsn, start: Lsn, end: Lsn, byte_limit: Option<u64>,
+) -> Result<Option<Retained>> {
     let mut retained = Retained { floor: start, records: Vec::new() };
     let mut from = start;
+    let mut bytes = 0u64;
     while from <= end {
         let mut page = match source.journal.read(source.stream, from, 128, Duration::ZERO).await {
             Ok(page) if page.floor == floor && page.head >= end => page,
@@ -1037,6 +1072,10 @@ async fn read_range(source: &SalvageSource<'_>, floor: Lsn, start: Lsn, end: Lsn
             Err(error) => return Err(journal_error(error)),
         };
         page.records.retain(|(at, _)| *at <= end);
+        if let Some(limit) = byte_limit {
+            bytes = page.records.iter().fold(bytes, |total, record| total.saturating_add(record.1.len() as u64));
+            if bytes > limit { return Ok(None); }
+        }
         retained.extend(start, end, page.records, end)?;
         from = Lsn(start.0.checked_add(retained.records.len() as u64).ok_or_else(invalid_backup)?);
     }

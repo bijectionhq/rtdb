@@ -3,7 +3,14 @@ use uuid::Uuid;
 
 use rtdb_storage::{Error, ObjectKey, remote::PublicationJournal};
 
-use super::{ByteStream, ProvideErrorMetadata, Result, VersionedInventory, strong_entity_tag, unavailable};
+use super::{ByteStream, ProvideErrorMetadata, Result, VersionedInventory, strong_entity_tag, unavailable, valid_object_version};
+use rtdb_types::PhysicalObjectVersion;
+
+pub struct StagedReplayBase {
+    pub version: PhysicalObjectVersion,
+    pub bytes: usize,
+    tag: String,
+}
 
 const ATTEMPTS: usize = 12;
 const MAX_RECORD_BYTES: usize = 8192;
@@ -82,6 +89,40 @@ impl StagingUploads {
     pub async fn choose_replay_base(&self, bytes: bytes::Bytes) -> Result<bool> {
         let path = self.provider.object_path(&self.replay_base)?;
         self.put_control(path.as_ref(), ByteStream::from(bytes), None).await
+    }
+
+    pub async fn observe_replay_base(&self) -> Result<Option<StagedReplayBase>> {
+        let path = self.provider.object_path(&self.replay_base)?;
+        let head = self.provider.client.head_object()
+            .bucket(&self.provider.namespace.bucket).key(path.as_ref())
+            .set_request_payer(self.provider.request_payer.clone()).send().await;
+        let head = match head {
+            Ok(head) => head,
+            Err(error) if error.as_service_error().is_some_and(|error| error.is_not_found()) => return Ok(None),
+            Err(error) => return Err(unavailable(format!("Reading the prepared replay base failed: {error}"))),
+        };
+        let bytes = head.content_length().and_then(|bytes| usize::try_from(bytes).ok()).ok_or_else(invalid)?;
+        if bytes == 0 { return Err(invalid()); }
+        let version = head.version_id().filter(|version| valid_object_version(version.as_bytes())).ok_or_else(invalid)?;
+        let tag = head.e_tag().filter(|tag| strong_entity_tag(tag)).ok_or_else(invalid)?;
+        Ok(Some(StagedReplayBase {
+            version: PhysicalObjectVersion {
+                namespace: self.provider.namespace.clone(), key: path.to_string(), version: version.to_owned(),
+            },
+            bytes,
+            tag: tag.to_owned(),
+        }))
+    }
+
+    pub async fn refresh_replay_base(&self, previous: &StagedReplayBase, bytes: bytes::Bytes) -> Result<bool> {
+        let path = self.provider.observed_path(&self.replay_base, &previous.version)?;
+        self.put_control(path.as_ref(), ByteStream::from(bytes), Some(&previous.tag)).await
+    }
+
+    pub async fn read_replay_base(&self, version: &PhysicalObjectVersion, bytes: usize) -> Result<bytes::Bytes> {
+        self.provider.observed_path(&self.replay_base, version)?;
+        let store = self.provider.pinned_read_store(std::slice::from_ref(version))?;
+        Ok(store.get_fresh_exact(&self.replay_base, bytes).await?)
     }
 
     pub async fn retire_source_archive(&self) -> Result<()> {

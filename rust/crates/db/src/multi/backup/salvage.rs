@@ -953,7 +953,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn prepared_replay_honors_the_sealed_tail_and_retained_floor() {
-        use super::super::PreparedBackupFiles;
+        use super::super::{PreparedBackupFiles, PreparedDelta};
         use crate::multi::{Role, WritePipeline};
         use rtdb_tx::transact::{Guard, Outcome, Version};
         use rtdb_types::{MemoryBudget, rtdb_v1::{At, Basis}};
@@ -1018,7 +1018,17 @@ mod tests {
                 continue;
             }
             assert!(prepared.replay_sealed_tail(binding, &staged, &source, unrelated, metadata).await.is_err());
-            let (package, installed) = prepared.replay_sealed_tail(binding, &staged, &source, final_cut, metadata).await.unwrap().unwrap();
+            let budget = PreparedDelta { records: final_cut.through.0 - base_cut.through.0, bytes: 8 << 20, objects: 0 };
+            let (package, installed, usage) = prepared.replay_bounded_tail(binding, &staged, &source, final_cut, metadata, Some(budget))
+                .await.unwrap().unwrap();
+            assert_eq!(usage.records, budget.records);
+            assert_eq!(usage.objects, 0);
+            let low_records = PreparedDelta { records: usage.records - 1, ..usage };
+            let low_bytes = PreparedDelta { bytes: usage.bytes - 1, ..usage };
+            for insufficient in [low_records, low_bytes] {
+                assert!(prepared.replay_bounded_tail(binding, &staged, &source, final_cut, metadata, Some(insufficient))
+                    .await.unwrap().is_none());
+            }
             assert!(installed.cut().same_prefix(&cut));
             let package = package.into_bytes();
             let application = rtdb_lineage::ApplicationStream { stream, anchor: journal.anchor() };

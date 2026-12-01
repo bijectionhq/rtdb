@@ -1,0 +1,161 @@
+use rtdb_db::PreparedDelta;
+use rtdb_lineage::SignedApplicationCut;
+use rtdb_stream_journal::{Lsn, StreamJournal};
+use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use super::{ActivationAuthority, LossPolicy, Operation, SourceFence, State, clock, conflict, unavailable};
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::multi) struct PreparedWatermark {
+    pub(in crate::multi) cut: SignedApplicationCut,
+    pub(in crate::multi) version: PhysicalObjectVersion,
+    pub(in crate::multi) bytes: usize,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PreparedMove {
+    pub(in crate::multi) watermark: PreparedWatermark,
+    pub(in crate::multi) budget: PreparedDelta,
+    pub(in crate::multi) admission: Option<SourceAdmission>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub(in crate::multi) enum SourceAdmission {
+    Checking(Uuid),
+    Reserved { cut: SignedApplicationCut, floor: Lsn, usage: PreparedDelta },
+}
+
+impl PreparedMove {
+    pub(super) fn reserved(&self) -> Option<(SignedApplicationCut, Lsn)> {
+        match self.admission {
+            Some(SourceAdmission::Reserved { cut, floor, .. }) => Some((cut, floor)),
+            _ => None,
+        }
+    }
+}
+
+impl State {
+    pub(in crate::multi) fn valid_prepared_move(&self) -> bool {
+        let Some(prepared) = &self.prepared_move else { return true; };
+        let Some(pending) = self.recovery else { return false; };
+        let base = prepared.watermark.cut;
+        if pending.intent.loss_policy != LossPolicy::Lossless || !base.valid()
+            || !valid_budget(prepared.budget) || prepared.watermark.bytes == 0
+            || self.custody_cell().zip(pending.intent.destination_cell).is_none_or(|(source, target)| source == target)
+            || prepared.admission.is_some() && !pending.standby_reserved
+        {
+            return false;
+        }
+        match prepared.admission {
+            None => !self.grants_closed,
+            Some(SourceAdmission::Checking(attempt)) => !self.grants_closed && !attempt.is_nil(),
+            Some(SourceAdmission::Reserved { cut, floor, usage }) => cut.valid()
+                && floor != Lsn(0) && floor <= base.through
+                && cut.journal == base.journal && cut.stream == base.stream
+                && cut.through.0.checked_sub(base.through.0) == Some(usage.records)
+                && prepared.budget.covers(usage) && usage.objects == 0
+                && pending.target.seal().is_none_or(|seal| seal == cut),
+        }
+    }
+}
+
+pub(in crate::multi) fn valid_budget(budget: PreparedDelta) -> bool {
+    budget.records <= 256 && budget.bytes <= 8 << 20 && budget.objects == 0
+}
+
+pub(in crate::multi) fn delta_required() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb/recovery-delta-required",
+        "Reserve the final prepared delta before freezing the source")
+}
+
+impl ActivationAuthority {
+    pub(in crate::multi) async fn record_prepared_watermark(
+        &self, name: &str, operation: Operation, budget: PreparedDelta, watermark: PreparedWatermark,
+    ) -> Result<()> {
+        self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            let pending = state.pending(operation)?;
+            if state.grants_closed || state.ranked.is_some() || !valid_budget(budget)
+                || pending.intent.loss_policy != LossPolicy::Lossless
+                || !state.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some())
+                || state.recovery_target.is_none()
+            {
+                return Err(conflict());
+            }
+            if let Some(prepared) = &state.prepared_move {
+                if prepared.budget != budget { return Err(conflict()); }
+                let base = prepared.watermark.cut;
+                let cut = watermark.cut;
+                if prepared.watermark == watermark { return Ok(None); }
+                if prepared.admission.is_some() || cut.journal != base.journal || cut.stream != base.stream
+                    || cut.through <= base.through
+                {
+                    return Err(conflict());
+                }
+            }
+            let mut next = state.clone();
+            next.prepared_move = Some(PreparedMove { watermark: watermark.clone(), budget, admission: None });
+            if !next.valid_prepared_move() { return Err(conflict()); }
+            Ok(Some(next))
+        }).await.map(drop)
+    }
+
+    pub(in crate::multi) async fn begin_delta_reservation(
+        &self, name: &str, operation: Operation, watermark: &PreparedWatermark,
+    ) -> Result<SourceAdmission> {
+        let attempt = Uuid::new_v4();
+        let state = self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            let pending = state.pending(operation)?;
+            let prepared = state.prepared_move.as_ref().ok_or_else(delta_required)?;
+            if &prepared.watermark != watermark || !pending.standby_reserved { return Err(conflict()); }
+            if prepared.admission.is_some() { return Ok(None); }
+            if state.grants_closed || state.retirement.is_some() { return Err(conflict()); }
+            let mut next = state.clone();
+            next.prepared_move.as_mut().ok_or_else(conflict)?.admission = Some(SourceAdmission::Checking(attempt));
+            Ok(Some(next))
+        }).await?;
+        state.prepared_move.and_then(|prepared| prepared.admission).ok_or_else(conflict)
+    }
+
+    pub(in crate::multi) async fn fence_delta_admission(
+        &self, name: &str, operation: Operation, attempt: Uuid, source: &StreamJournal,
+    ) -> Result<SignedApplicationCut> {
+        // A permit issued before the pause may still dispatch an append. The
+        // epoch fence adopts those appends after their last permit expires.
+        clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
+        let (_, state) = self.read(name).await?;
+        let state = state.ok_or_else(unavailable)?;
+        state.pending(operation)?;
+        let prepared = state.prepared_move.ok_or_else(delta_required)?;
+        if prepared.admission != Some(SourceAdmission::Checking(attempt)) { return Err(conflict()); }
+        let base = prepared.watermark.cut;
+        if source.anchor().journal().0 != base.journal { return Err(conflict()); }
+        let floor = state.floor.map(|floor| floor.source);
+        self.fence_application_prefix(source, base.stream, floor, SourceFence::WriterEpoch).await
+    }
+
+    pub(in crate::multi) async fn finish_delta_reservation(
+        &self, name: &str, operation: Operation, attempt: Uuid, reservation: Option<(SignedApplicationCut, Lsn, PreparedDelta)>,
+    ) -> Result<()> {
+        self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            state.pending(operation)?;
+            let prepared = state.prepared_move.as_ref().ok_or_else(delta_required)?;
+            let admission = reservation.map(|(cut, floor, usage)| SourceAdmission::Reserved { cut, floor, usage });
+            if prepared.admission == admission && admission.is_some() { return Ok(None); }
+            if state.grants_closed || prepared.admission != Some(SourceAdmission::Checking(attempt)) {
+                return Err(conflict());
+            }
+            let mut next = state.clone();
+            next.prepared_move.as_mut().ok_or_else(conflict)?.admission = admission;
+            if !next.valid_prepared_move() { return Err(conflict()); }
+            Ok(Some(next))
+        }).await.map(drop)
+    }
+}

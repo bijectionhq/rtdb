@@ -196,6 +196,7 @@ struct State {
     ranked: Option<ranked::RankedState>,
     publication: Option<Publication>,
     recovery: Option<recovery::Pending>,
+    prepared_move: Option<recovery::PreparedMove>,
     recovery_target: Option<HostedApplication>,
     superseded_recovery: Option<recovery::Operation>,
     history: index::Index,
@@ -238,6 +239,8 @@ struct StateRecord {
     publication: Option<Publication>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     recovery: Option<recovery::Pending>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prepared_move: Option<recovery::PreparedMove>,
     #[serde(skip_serializing_if = "Option::is_none")]
     recovery_target: Option<HostedApplication>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -280,6 +283,7 @@ impl TryFrom<StateRecord> for State {
             ranked: record.ranked,
             publication: record.publication,
             recovery: record.recovery,
+            prepared_move: record.prepared_move,
             recovery_target: record.recovery_target,
             superseded_recovery: record.superseded_recovery,
             history: record.history,
@@ -309,6 +313,7 @@ impl From<State> for StateRecord {
             ranked: state.ranked,
             publication: state.publication,
             recovery: state.recovery,
+            prepared_move: state.prepared_move,
             recovery_target: state.recovery_target,
             superseded_recovery: state.superseded_recovery,
             history: state.history,
@@ -338,6 +343,7 @@ impl State {
             ranked: None,
             publication: None,
             recovery: None,
+            prepared_move: None,
             recovery_target: None,
             superseded_recovery: None,
             history: index::Index::default(),
@@ -696,6 +702,7 @@ impl ActivationAuthority {
         next.regional_seal_epoch = None;
         next.publication = Some(publication.clone());
         next.recovery = None;
+        next.prepared_move = None;
         next.recovery_target = None;
         next.superseded_recovery = None;
         next.floor = None;
@@ -832,6 +839,7 @@ impl ActivationAuthority {
             || !state.valid_hosted_installation()
             || !state.valid_placement()
             || !state.valid_recovery()
+            || !state.valid_prepared_move()
         {
             return Err(corrupt());
         }
@@ -975,6 +983,7 @@ struct VerifiedGrantState {
     head: Lsn,
     status: ActivationStatus,
     hosted_reservation: bool,
+    admission_paused: bool,
     starting: Option<HostedWakeOrder>,
     serving_operation: Option<Uuid>,
 }
@@ -1026,6 +1035,7 @@ impl BoundAuthority {
             head,
             status: state.status(),
             hosted_reservation: state.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()),
+            admission_paused: state.prepared_move.as_ref().is_some_and(|prepared| prepared.admission.is_some()),
             starting: state.starting_wake(),
             serving_operation: state.serving_operation(),
         };
@@ -1036,7 +1046,7 @@ impl BoundAuthority {
     async fn renew(&self, verified: &mut Option<VerifiedGrantState>) -> Result<ServingPermit> {
         let clock = &self.authority.clock;
         let requested_at = clock().ok_or_else(clock::unavailable)?;
-        let VerifiedGrantState { status, hosted_reservation, starting, serving_operation, .. } = self.grant_state(verified).await?;
+        let VerifiedGrantState { status, hosted_reservation, admission_paused, starting, serving_operation, .. } = self.grant_state(verified).await?;
         let serving = !status.grants_closed && status.serving_cell == self.cell && status.serving_epoch == self.serving_epoch &&
             match self.mode {
                 GrantMode::WriterStartup(wake) | GrantMode::Wake(wake) => serving_operation == Some(wake),
@@ -1046,7 +1056,7 @@ impl BoundAuthority {
             self.mode == GrantMode::WriterStartup(wake.operation_id) && Some(wake.cell) == self.cell
                 && wake.park.serving_epoch.checked_add(1) == Some(self.serving_epoch)
         });
-        if status.binding != self.binding || (!serving && !preparing) || self.mode == GrantMode::Unplaced && hosted_reservation {
+        if admission_paused || status.binding != self.binding || (!serving && !preparing) || self.mode == GrantMode::Unplaced && hosted_reservation {
             return Err(not_active());
         }
         let permit = ServingPermit::bounded(requested_at, HOLDER_WINDOW, clock.clone())?;

@@ -300,17 +300,30 @@ The recovery broker logs the grant-drain wait, journal fencing and proof verific
 A full destination leaves the source grants open.
 Retry the same prepare after capacity becomes available, or cancel the open operation and release the abandoned standby before selecting another destination.
 
-The freeze gate currently verifies the standby reservation, and final staging checks the exact delta against the sealed cut.
-A hard final-delta budget still needs source admission to reserve records, bytes, and newly reachable objects against the destination's verified watermark, including work already admitted.
-The reservation has to survive writer replacement and stay bound to the exact source incarnation and recovery operation until freeze or cancellation.
-If the source cannot make that reservation, the source remains writable while the destination refreshes the verified watermark and retries freeze.
+Run the bounded move with activation readers and writers that support the signed reservation.
+Pass `--delta-records N --delta-bytes N` to `multi-backup prestage` to select a bounded cross-cell move.
+Activation records the verified source watermark and exact version of its destination replay descriptor under the pending operation.
+The budget permits up to 256 journal records and 8 MiB and requires zero new reachable objects.
+The byte count covers both the encoded journal range and the expanded replay frames, and the reported charge is the larger count.
+Repeat pre-staging with a fresh export to advance the watermark for the same operation before reserving the delta.
 
+After the destination reserves capacity, run `multi-backup reserve-delta` with the same source, destination and operation arguments.
+It checks the observed tail while the source serves, then pauses new serving grants, waits out existing grants and fences the old writer epoch.
+The fence adopts any admitted appends before the final budget check.
+A refusal against the live prefix leaves serving grants open.
+A refusal after the fence releases the pause and allows the source writer to resume.
+The authority durably records the reservation against the exact predecessor and operation before `freeze-recovery` can proceed.
+A restarted operator can retry the same reservation, and cancellation before freeze releases the pause.
+A replacement source writer cannot renew grants while the reservation is in force.
+The keeper closes only at the reserved head and retained floor.
+The installer replays that certified cut from the selected destination version under the same budget.
+A tail that needs a new object, an unsupported record, or more bytes requires refreshing the verified prefix before retrying.
 The prepared path saves the verified history prefix at an exact destination object version before freeze.
 Final staging authenticates the exact sealed history and its reachable files.
 For a stable retained floor and ordinary write tail, it verifies the source seal certificate by extending the prepared Merkle frontier with the exact record digests, then applies the certified tail.
 Custody binds and holds the original prefix version and a small suffix proof.
 The held lineage command can prove positions on either side of that boundary after the predecessor journal is gone.
-A trim, generation change, dependency-changing record or transaction with a keeper-timed original uses normal authenticated source selection and the full signed source archive.
+A move without a delta budget uses normal authenticated source selection and a full signed source archive after a trim, generation change, dependency change or transaction with a keeper-timed original.
 The prepared path persists the certified tail and attachment receipts in a restore point addressed to the exact prepared image.
 A destination provider record selects the exact restore point, replay base, attachment and lineage versions before the installer acquires their legal holds.
 The installer confirms those holds before appending the restore and uses the selected archive and descriptor versions on retry.

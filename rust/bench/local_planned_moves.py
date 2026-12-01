@@ -35,6 +35,7 @@ RETIREMENT_CASE = "unattended-load-predecessor-retirement"
 UPGRADE_CASE = "activation-reader-upgrade"
 CONCURRENT_CASE = "unattended-concurrent-custody"
 SATURATED_CASE = "unattended-saturated-custody"
+BOUNDED_DELTA_CASE = "bounded-prepared-delta"
 LOAD_CASES = ("unattended-load", "unattended-load-broker-restart", RETIREMENT_CASE)
 PREPARED_REPLAY_CASES = {"unattended-prepared-replay": 1, "unattended-prepared-replay-restart": 65}
 UNATTENDED_CASES = (
@@ -44,7 +45,7 @@ UNATTENDED_CASES = (
 INDEPENDENT_CASES = (
     "independent-custody", "independent-custody-source-expiry", "independent-custody-broker-restart", *UNATTENDED_CASES,
 )
-CASES = (*INDEPENDENT_CASES, CONCURRENT_CASE, SATURATED_CASE, "source-release", "grant-expiry")
+CASES = (*INDEPENDENT_CASES, CONCURRENT_CASE, SATURATED_CASE, BOUNDED_DELTA_CASE, "source-release", "grant-expiry")
 WRITE_GRANT_EXPIRY = "RTDB_ACTIVATION_WRITE_GRANT_EXPIRY"
 SCALE_TAIL_WRITES = 8
 SCALE_TAIL_WRITES_PER_SECOND = 10
@@ -773,8 +774,8 @@ def move_commands(fixture, operation):
     return plan, commands, control, stage_args
 
 
-def export_move(fixture, commands, source, plan, archive):
-    commands.operator("export", "multi-backup", "export-hosted", "--database", fixture.name,
+def export_move(fixture, commands, source, plan, archive, *, label="export"):
+    commands.operator(label, "multi-backup", "export-hosted", "--database", fixture.name,
                       "--archive", archive, "--incarnation", fixture.incarnation, "--authority-id", fixture.authority,
                       "--authority-journal", fixture.activation_profile, *node_arguments(plan["source"]), "--cell-id", source["id"])
 
@@ -1334,6 +1335,91 @@ def independent_move(fixture, helper, case, history_writes=None, *, payload_byte
     }
 
 
+def bounded_delta_move(fixture):
+    source_node, _, _, _ = prepare_cells(fixture, shared=False)
+    source, destination = (fixture.cells[name] for name in ("source", "destination"))
+    source_gateway, target_gateway = flight_pair(fixture)
+    writes = load_history(source_gateway, 4)
+    operation = str(uuid.uuid4())
+    plan, commands, control, stage_args = move_commands(fixture, operation)
+    control("begin", "begin-recovery", "--loss-policy", "lossless", "--cell-id", destination["id"])
+    record_budget = 4
+    byte_budget = 64 << 10
+
+    def prepare(label):
+        archive = fixture.root / f"{label}.backup"
+        export_move(fixture, commands, source, plan, archive, label=f"{label}-export")
+        return commands.operator(label, "multi-backup", "prestage", *stage_args, "--archive", archive,
+                                 "--delta-records", str(record_budget), "--delta-bytes", str(byte_budget),
+                                 cell=destination["id"])
+
+    def reserve(label, **expectation):
+        return commands.operator(label, "multi-backup", "reserve-delta", *stage_args,
+                                 cell=destination["id"], **expectation)
+
+    initial = prepare("prestage")
+    fixture.prepare_destination(operation)
+    control("freeze-without-reservation", "freeze-recovery", expected_error="rtdb/recovery-delta-required")
+    for _ in range(record_budget + 1):
+        writes.append(put(source_gateway, len(writes) + 1))
+    reserve("reserve-too-many-records", expected_error="rtdb/recovery-delta-unavailable")
+    refused = control("refused-status", "recovery-status")
+    if refused["grants_closed"] or refused["prepared_move"]["admission"] is not None:
+        raise RuntimeError(f"Budget refusal must leave the exact source writable: {refused}")
+    writes.append(put(source_gateway, len(writes) + 1))
+
+    refreshed = prepare("refresh")
+    selected = control("refreshed-status", "recovery-status")["prepared_move"]["watermark"]
+    if (refreshed["replay_base"]["through"] <= initial["replay_base"]["through"]
+            or selected["cut"] != refreshed["replay_base"]
+            or selected["version"] == refused["prepared_move"]["watermark"]["version"]):
+        raise RuntimeError("The destination did not pin the newer prepared cut and provider version")
+    writes.append(put(source_gateway, len(writes) + 1))
+    reserved = reserve("reserve")
+    reservation = reserved["admission"]["reserved"]
+    usage = reservation["usage"]
+    if reserved["watermark"] != refreshed["replay_base"] or reserved["budget"] != {
+        "records": record_budget, "bytes": byte_budget, "objects": 0,
+    } or not (1 <= usage["records"] <= record_budget and 0 < usage["bytes"] <= byte_budget and usage["objects"] == 0):
+        raise RuntimeError(f"The reservation must cover the exact refreshed tail: {reserved}")
+
+    source_node.kill()
+    if source_node.wait(timeout=10) != -signal.SIGKILL:
+        raise RuntimeError("The original source writer exited before replacement")
+    source["control"] = endpoint()
+    replacement, _ = fixture.start_node("source", fixture.writer_binding, label="bounded-source-replacement")
+    if reserve("reserve-after-replacement") != reserved or replacement.poll() is not None:
+        raise RuntimeError("Replacing the source writer changed the durable reservation")
+    status = control("reserved-status", "recovery-status")
+    if status["grants_closed"] or status["prepared_move"]["admission"] != reserved["admission"]:
+        raise RuntimeError("Freeze must consume the exact signed reservation")
+
+    fixture.configure_hosted_recovery()
+    fixture.start_reaper("source-reaper", source["directory"], "source")
+    destination_reaper, log = fixture.start_reaper("destination-reaper", destination["directory"])
+    control("freeze", "freeze-recovery")
+    wait_until(lambda: reaper_event(destination_reaper, log, "Hosted recovery work acknowledged", operation),
+               "publication of the bounded move")
+    published = control("published", "recovery-status")
+    if published["stage"] != "published" or published["installation"]["signed_authentication"]["source"] != reservation["cut"]:
+        raise RuntimeError(f"The final close must use the reserved source cut: {published}")
+
+    candidate = status["candidate"]
+    fixture.regional_binding("source", published["binding"], operation)
+    successor = put(target_gateway, len(writes) + 1)
+    result = published_result(published, operation, plan["source"], candidate, None)
+    recovered = assess_recovery([*writes, successor], fixture.incarnation, result["restored_source_position"],
+                                target_gateway.read_rows(successor))
+    if (recovered["source_acknowledged_writes"] != len(writes)
+            or recovered["source_acknowledged_writes_lost"]
+            or successor["incarnation"] != candidate):
+        raise RuntimeError(f"The successor did not preserve the complete acknowledgement set: {recovered}")
+    if usage["records"] != result["restored_source_lsn"] - refreshed["replay_base"]["through"]:
+        raise RuntimeError(f"The installation replayed more than the reserved tail: {result}")
+    return {**result, **recovered, "initial_watermark": initial["replay_base"],
+            "refreshed_watermark": refreshed["replay_base"], "reservation": reserved, "source_writer_replaced": True}
+
+
 def source_drain(fixture, expiry):
     source_node, _, _, _ = prepare_cells(fixture, shared=True)
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
@@ -1456,6 +1542,8 @@ def main():
                     result = concurrent_custody(fixture, helper)
                 elif case == SATURATED_CASE:
                     result = concurrent_custody(fixture, helper, blocked_count=9)
+                elif case == BOUNDED_DELTA_CASE:
+                    result = bounded_delta_move(fixture)
                 elif case in INDEPENDENT_CASES:
                     result = independent_move(fixture, helper, case, size, payload_bytes=args.wide_row_bytes)
                 else:

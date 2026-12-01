@@ -24,7 +24,7 @@ mod custody;
 mod files;
 mod prestage;
 mod prepared_replay;
-pub use prepared_replay::{PreparedCheckpointCache, PreparedCheckpointOffer, PreparedRecoveryBackup, PreparedReplaySource};
+pub use prepared_replay::{PreparedCheckpointCache, PreparedCheckpointOffer, PreparedDelta, PreparedRecoveryBackup, PreparedReplaySource};
 pub(crate) use prepared_replay::PreparedRestore;
 use prepared_replay::PreparedSourcePages;
 pub use prestage::PreparedBackupFiles;

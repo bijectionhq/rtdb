@@ -15,6 +15,10 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod delta;
+pub(in crate::multi) use delta::{PreparedMove, PreparedWatermark, SourceAdmission, valid_budget};
+
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum LossPolicy {
@@ -31,7 +35,7 @@ pub(in crate::multi) enum PredecessorStream {
 #[derive(Clone, Copy)]
 enum SourceFence {
     WriterEpoch,
-    PermanentClose,
+    PermanentClose { expected: Option<(SignedApplicationCut, Lsn)> },
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -261,13 +265,15 @@ pub(super) struct Completed {
     source: InstallationSource,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 #[serde(tag = "stage", rename_all = "kebab-case")]
 pub(crate) enum Status {
     Pending {
         intent: Intent,
         candidate: Option<Uuid>,
         grants_closed: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        prepared_move: Option<PreparedMove>,
         installation: Option<Installation>,
         sealed_segment_end: Option<Lsn>,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -900,6 +906,7 @@ impl ActivationAuthority {
                 Some(self.candidate(name, pending.intent)?)
             },
             grants_closed: state.grants_closed,
+            prepared_move: state.prepared_move.clone(),
             installation: pending.target.installation(),
             sealed_segment_end: pending.target.seal().map(|cut| cut.through),
             sealed_source: pending.target.seal(),
@@ -928,13 +935,21 @@ impl ActivationAuthority {
                         return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/recovery-standby-required",
                             "The exact destination standby must reserve capacity before closing source grants"));
                     }
+                    let reserved = match &state.prepared_move {
+                        Some(prepared) => Some(prepared.reserved().ok_or_else(delta::delta_required)?),
+                        None => None,
+                    };
                     let mut next = state.clone();
                     next.grants_closed = true;
                     let source_close_required = pending.intent.loss_policy == LossPolicy::Lossless
                         && pending.standby_reserved
                         && state.custody_cell().zip(pending.intent.destination_cell)
                             .is_some_and(|(source, destination)| source != destination);
-                    next.recovery = Some(Pending { source_close_required, ..pending });
+                    next.recovery = Some(Pending {
+                        source_close_required,
+                        source_exclusion: reserved.map(|_| SourceExclusion).or(pending.source_exclusion),
+                        ..pending
+                    });
                     Ok(Some(next))
                 },
                 |next| Ok(Some((next.pending(operation)?.intent, RecoveryPreparation::Freeze))),
@@ -959,6 +974,7 @@ impl ActivationAuthority {
             }
             let mut next = state.clone();
             next.recovery = None;
+            next.prepared_move = None;
             next.recovery_target = None;
             if next.publication.is_none() { next.custody = Custody::Unused; }
             Ok(Some(next))
@@ -1121,7 +1137,11 @@ impl ActivationAuthority {
         }
         let floor = state.floor.as_ref().map(|floor| floor.source);
         let started = Instant::now();
-        let fence = if pending.source_close_required { SourceFence::PermanentClose } else { SourceFence::WriterEpoch };
+        let fence = if pending.source_close_required {
+            SourceFence::PermanentClose { expected: state.prepared_move.as_ref().and_then(PreparedMove::reserved) }
+        } else {
+            SourceFence::WriterEpoch
+        };
         let cut = self.fence_application_prefix(source, stream, floor, fence).await;
         tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
             phase = "fence_application_prefix", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
@@ -1149,7 +1169,7 @@ impl ActivationAuthority {
     pub(super) async fn close_application_stream(
         &self, source: &StreamJournal, floor: SignedApplicationCut,
     ) -> Result<SignedApplicationCut> {
-        self.fence_application_prefix(source, floor.stream, Some(floor), SourceFence::PermanentClose).await
+        self.fence_application_prefix(source, floor.stream, Some(floor), SourceFence::PermanentClose { expected: None }).await
     }
 
     async fn fence_application_prefix(
@@ -1168,7 +1188,7 @@ impl ActivationAuthority {
                 return Err(below_lineage_floor());
             }
             let prefix = if floor.through == observed {
-                current
+                current.clone()
             } else {
                 source.cut(stream, floor.through).await.map_err(super::journal_error)?
             };
@@ -1176,10 +1196,16 @@ impl ActivationAuthority {
                 return Err(conflict());
             }
         }
-        if matches!(fence, SourceFence::PermanentClose) {
-            let closed = source.close(stream).await.map_err(super::journal_error)?;
+        if let SourceFence::PermanentClose { expected } = fence {
+            let closed = match expected {
+                Some((cut, floor)) => {
+                    if SignedApplicationCut::verify(&current, application)? != cut { return Err(conflict()); }
+                    source.close_at(stream, cut.through, floor).await
+                }
+                None => source.close(stream).await,
+            }.map_err(super::journal_error)?;
             let cut = SignedApplicationCut::verify(&closed, application)?;
-            if cut.through < observed {
+            if cut.through < observed || expected.is_some_and(|(expected, _)| expected != cut) {
                 return Err(conflict());
             }
             return Ok(cut);
@@ -1214,6 +1240,9 @@ impl ActivationAuthority {
             if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
                 || state.custody_cell() != source_cell
             {
+                return Err(conflict());
+            }
+            if state.prepared_move.as_ref().is_some_and(|prepared| prepared.reserved().map(|(cut, _)| cut) != Some(sealed)) {
                 return Err(conflict());
             }
             if pending.target.seal().is_some() {
@@ -1396,7 +1425,8 @@ pub(super) fn recovery_intent_update(
         if pending.intent == intent {
             return Ok(None);
         }
-        if supersedes != Some(pending.intent.operation.operation_id)
+        if !state.grants_closed && state.prepared_move.as_ref().is_some_and(|prepared| prepared.admission.is_some())
+            || supersedes != Some(pending.intent.operation.operation_id)
             || operation.operation_id == pending.intent.operation.operation_id
             || ((pending.target.seal().is_some() || pending.source_close_required) && intent.loss_policy != LossPolicy::Lossless)
         {
@@ -1422,6 +1452,7 @@ pub(super) fn recovery_intent_update(
         source_close_required, standby_reserved: false });
     next.recovery_grant_drain = None;
     next.recovery_target = None;
+    next.prepared_move = None;
     Ok(Some(next))
 }
 

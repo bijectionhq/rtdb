@@ -12,7 +12,7 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 use crate::multi::activation::{
     ActivationAuthority, Binding,
     operator::attestation::{Intent, KeyEvidence},
-    recovery::{InstallationSource, LossPolicy, Operation, Status},
+    recovery::{InstallationSource, LossPolicy, Operation, PreparedMove, Status},
 };
 
 use super::*;
@@ -20,6 +20,7 @@ use super::held_objects::prepared_inputs::PreparedInputPlan;
 use super::lineage::{HeldLineage, LineageObject, PreparedLineage};
 
 mod prestage;
+mod reserve;
 
 #[derive(Clone, Debug)]
 pub(super) struct Stage {
@@ -95,6 +96,7 @@ struct Candidate {
     loss_policy: LossPolicy,
     sealed_end: Option<Lsn>,
     sealed_source: Option<SignedApplicationCut>,
+    prepared_move: Option<PreparedMove>,
 }
 
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
@@ -498,18 +500,25 @@ impl Stage {
             let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
             let source = SalvageSource { journal: &journal, stream: application.stream, database: incarnation, activation_scope: Some(scope), kms: keys.clone(), store: store.as_ref() };
             if let Some(sealed) = candidate.sealed_source
-                && let Some(base) = read_cutover_replay_metadata(prepared.store.as_ref(), uploads.replay_base_key(), self.operation.operation_id).await?
+                && let Some(base) = candidate.read_cutover_replay_metadata(prepared.store.as_ref(), uploads).await?
             {
                 let (prefix, image) = prestage::open_prepared_base(&base.value, prepared, candidate.replay_binding()?).await?;
                 if prefix.floor == boundary.floor
-                    && let Some((package, backup)) = phase(self.operation.operation_id, "replay_prepared_tail",
-                        prepared.replay_sealed_tail(candidate.replay_binding()?, image, &source, sealed, &prefix.metadata()?),
+                    && let Some((package, backup, usage)) = phase(self.operation.operation_id, "replay_prepared_tail",
+                        prepared.replay_bounded_tail(candidate.replay_binding()?, image, &source, sealed, &prefix.metadata()?,
+                            candidate.prepared_move.as_ref().map(|prepared| prepared.budget)),
                     ).await?
                 {
+                    if candidate.prepared_move.as_ref().is_some_and(|prepared| {
+                        !matches!(prepared.admission, Some(activation::recovery::SourceAdmission::Reserved {
+                            cut, usage: reserved, ..
+                        }) if cut == sealed && reserved == usage) || prefix.cut != prepared.watermark.cut
+                    }) { return Err(stage_source()); }
                     let selection = PreparedSelection { prefix, replay_base: base.version.ok_or_else(stage_source)? };
                     return Ok((Bytes::from(package.into_bytes()), InstallationSource::Backup, Some((selection, backup))));
                 }
             }
+            if candidate.prepared_move.is_some() { return Err(reserve::delta_unavailable()); }
             let supplied = self.archive.as_deref().map(read_archive).transpose()?;
             let portable = match &supplied {
                 Some(bytes) => vec![phase(self.operation.operation_id, "verify_portable_backup", PortableBackup::verify_history(bytes, &source)).await?],
@@ -581,14 +590,11 @@ async fn read_staged_source(store: &dyn ObjectStore, key: &ObjectKey) -> Result<
     }
 }
 
-async fn read_cutover_replay_metadata(
-    store: &dyn ObjectStore, key: &ObjectKey, operation_id: Uuid,
-) -> Result<Option<ObjectObservation<Bytes>>> {
-    let base = observe_replay_base(store, key).await?;
-    if let Some(base) = &base {
-        tracing::info!(target: "rtdb::recovery", %operation_id, bytes = base.value.len(), "Read prepared replay metadata");
-    }
-    Ok(base)
+async fn read_pinned_replay_base(
+    uploads: &rtdb_s3::StagingUploads, version: &PhysicalObjectVersion, size: usize,
+) -> Result<Bytes> {
+    if size > PortableBackup::MAX_BYTES + MAX_STAGING_ORDER + 4 { return Err(stage_source()); }
+    uploads.read_replay_base(version, size).await
 }
 
 async fn read_replay_base(store: &dyn ObjectStore, key: &ObjectKey) -> Result<Option<Bytes>> {
@@ -650,7 +656,7 @@ impl SourceVerification<'_> {
         let selected = if let Some(prefix) = order.prefix.clone() {
             if order.source != InstallationSource::Backup { return Err(stage_source()); }
             let binding = self.candidate.replay_binding()?;
-            let base = read_cutover_replay_metadata(self.archive_store, self.uploads.replay_base_key(), self.candidate.intent.operation_id).await?
+            let base = self.candidate.read_cutover_replay_metadata(self.archive_store, self.uploads).await?
                 .ok_or_else(stage_source)?;
             let (saved_prefix, image) = prestage::open_prepared_base(&base.value, self.prepared, binding).await?;
             if saved_prefix != prefix { return Err(stage_source()); }
@@ -658,6 +664,7 @@ impl SourceVerification<'_> {
             let selection = PreparedSelection { prefix, replay_base: base.version.ok_or_else(stage_source)? };
             self.prepared_backup(package, selection, backup)?
         } else {
+            if self.candidate.prepared_move.is_some() { return Err(stage_source()); }
             self.full(package, order.source, evidence).await?
         };
         if order != self.target.order(self.candidate, &selected)? { return Err(stage_source()); }
@@ -669,6 +676,9 @@ impl SourceVerification<'_> {
     }
 
     fn prepared_backup(&self, bytes: &[u8], selection: PreparedSelection, backup: PreparedRecoveryBackup) -> Result<SelectedBackup> {
+        if self.candidate.prepared_move.as_ref().is_some_and(|prepared| {
+            selection.prefix.cut != prepared.watermark.cut || selection.replay_base != prepared.watermark.version
+        }) { return Err(stage_source()); }
         verify_prepared_cut(&backup, &selection.prefix, self.application, self.candidate, self.boundary)?;
         let backup = backup.into_backup();
         let proof = Bytes::copy_from_slice(backup.lineage_proof_bytes(bytes)?);
@@ -733,7 +743,7 @@ impl Candidate {
     }
 
     async fn load(authority: &ActivationAuthority, name: &str, operation: Operation) -> Result<Self> {
-        let Status::Pending { intent, candidate: Some(incarnation), grants_closed, sealed_segment_end, sealed_source, installation: None, .. } =
+        let Status::Pending { intent, candidate: Some(incarnation), grants_closed, sealed_segment_end, sealed_source, prepared_move, installation: None, .. } =
             authority.recovery_status(name, operation).await?
         else {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-stage-intent", "Staging requires a pending recovery before installation is recorded"));
@@ -751,7 +761,28 @@ impl Candidate {
             incarnation,
         };
         let scope = intent.scope()?;
-        Ok(Candidate { incarnation, cell, scope, intent, grants_closed, loss_policy, sealed_end: sealed_segment_end, sealed_source })
+        Ok(Candidate { incarnation, cell, scope, intent, grants_closed, loss_policy, sealed_end: sealed_segment_end, sealed_source, prepared_move })
+    }
+
+    async fn observe_replay_base(
+        &self, store: &dyn ObjectStore, uploads: &rtdb_s3::StagingUploads,
+    ) -> Result<Option<ObjectObservation<Bytes>>> {
+        let Some(prepared) = &self.prepared_move else {
+            return observe_replay_base(store, uploads.replay_base_key()).await;
+        };
+        let version = &prepared.watermark.version;
+        let value = read_pinned_replay_base(uploads, version, prepared.watermark.bytes).await?;
+        Ok(Some(ObjectObservation { value, version: Some(version.clone()) }))
+    }
+
+    async fn read_cutover_replay_metadata(
+        &self, store: &dyn ObjectStore, uploads: &rtdb_s3::StagingUploads,
+    ) -> Result<Option<ObjectObservation<Bytes>>> {
+        let base = self.observe_replay_base(store, uploads).await?;
+        if let Some(base) = &base {
+            tracing::info!(target: "rtdb::recovery", operation_id = %self.intent.operation_id, bytes = base.value.len(), "Read prepared replay metadata");
+        }
+        Ok(base)
     }
 
     fn replay_binding(&self) -> Result<[u8; 32]> {

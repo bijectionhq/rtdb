@@ -36,7 +36,7 @@ Usage: rtdb multi-backup export --data DIR --archive FILE --journal FILE [--auth
        rtdb multi-backup export-hosted --archive FILE --incarnation UUID --authority-journal FILE
                     --authority-id UUID --cell-id UUID [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
-       rtdb multi-backup {prestage|stage} --source-journal FILE --source-cell-id UUID --source-bucket BUCKET
+       rtdb multi-backup {prestage|reserve-delta|stage} --source-journal FILE --source-cell-id UUID --source-bucket BUCKET
                     --source-key-vault DIR [--archive FILE] --operation-id UUID
                     --expected-incarnation UUID --expected-revision REVISION [--database NAME]
                     --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]
@@ -65,6 +65,8 @@ Writer-driven restore selects the greatest restorable cut from certified survivo
 Restore with an --operation-id writes that recovery's custody hold beside the restored checkpoint, which attest then reads.
 Export-hosted reads one commissioned immutable source and its original S3 allocation.
 Prestage requires --archive and verifies destination copies while a lossless move still permits source serving.
+Pass --delta-records N and --delta-bytes N to prestage for a bounded regional move.
+Reserve-delta pauses source admission and certifies the remaining prepared replay after the destination reserves capacity.
 Stage installs the greatest restorable cut for a pending activation and holds its destination key.
 Verify-object-holds reads a staged immutable journal and an S3 allocation.
 Pass a saved readback to reopen and verify its exact S3 versions.
@@ -132,7 +134,9 @@ enum BackupCommand {
     #[cfg(feature = "backup-object-holds")]
     Stage(staged::Stage),
     #[cfg(feature = "backup-object-holds")]
-    Prestage(staged::Stage),
+    Prestage(staged::Stage, Option<rtdb_db::PreparedDelta>),
+    #[cfg(feature = "backup-object-holds")]
+    ReserveDelta(staged::Stage),
     #[cfg(feature = "backup-object-holds")]
     VerifyObjects(held_objects::Verifier),
     #[cfg(feature = "backup-object-holds")]
@@ -184,14 +188,29 @@ impl MultiBackupOptions {
                 position: rtdb_stream_journal::Lsn(position),
             }));
         }
-        if matches!(operation.as_str(), "export-hosted" | "stage" | "prestage" | "verify-object-holds" | "lineage-inclusion-held"
+        if matches!(operation.as_str(), "export-hosted" | "stage" | "prestage" | "reserve-delta" | "verify-object-holds" | "lineage-inclusion-held"
             | "acquire-object-holds" | "attest" | "release-object-holds" | "abandon-object-acquisition")
         {
             #[cfg(feature = "backup-object-holds")]
             return Ok(Self(match operation.as_str() {
                 "export-hosted" => BackupCommand::HostedExport(hosted_export::Export::parse(fields)?),
                 "stage" => BackupCommand::Stage(staged::Stage::parse(fields)?),
-                "prestage" => BackupCommand::Prestage(staged::Stage::parse(fields)?),
+                "prestage" => {
+                    let budget = match (fields.remove("--delta-records"), fields.remove("--delta-bytes")) {
+                        (None, None) => None,
+                        (Some(records), Some(bytes)) => Some(rtdb_db::PreparedDelta {
+                            records: records.parse().map_err(|_| arguments_error())?,
+                            bytes: bytes.parse().map_err(|_| arguments_error())?,
+                            objects: 0,
+                        }),
+                        _ => return Err(arguments_error()),
+                    };
+                    if budget.is_some_and(|budget| !activation::recovery::valid_budget(budget)) {
+                        return Err(arguments_error());
+                    }
+                    BackupCommand::Prestage(staged::Stage::parse(fields)?, budget)
+                }
+                "reserve-delta" => BackupCommand::ReserveDelta(staged::Stage::parse(fields)?),
                 "lineage-inclusion-held" => BackupCommand::HeldLineageInclusion(lineage::HeldInclusion::parse(fields)?),
                 "verify-object-holds" => BackupCommand::VerifyObjects(held_objects::Verifier::parse(fields)?),
                 "acquire-object-holds" => BackupCommand::AcquireObjects(held_objects::Acquirer::parse(fields)?),
@@ -264,7 +283,9 @@ impl MultiBackupOptions {
             #[cfg(feature = "backup-object-holds")]
             BackupCommand::Stage(stage) => stage.run().await,
             #[cfg(feature = "backup-object-holds")]
-            BackupCommand::Prestage(stage) => stage.run_prestage().await,
+            BackupCommand::Prestage(stage, budget) => stage.run_prestage(budget).await,
+            #[cfg(feature = "backup-object-holds")]
+            BackupCommand::ReserveDelta(stage) => stage.run_reserve_delta().await,
             #[cfg(feature = "backup-object-holds")]
             BackupCommand::VerifyObjects(verifier) => verifier.run().await,
             #[cfg(feature = "backup-object-holds")]

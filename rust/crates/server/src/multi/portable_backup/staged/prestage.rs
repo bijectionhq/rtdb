@@ -3,6 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use rtdb_crypt::Context;
 
+use rtdb_db::PreparedDelta;
 use rtdb_lineage::SignedApplicationCut;
 use rtdb_node::Clock;
 use rtdb_storage::{IoRegion, ObjectKey};
@@ -15,7 +16,7 @@ use super::{
     PortableBackup, PreparedBackupFiles, PreparedLineage, Stage,
     SystemClock, order_size, phase, read_replay_base, root_stream, stage_closed, stage_source,
 };
-use crate::multi::activation::{self, HostedDurability};
+use crate::multi::activation::{self, HostedDurability, recovery::PreparedWatermark};
 
 impl Stage {
     pub(in crate::multi::portable_backup) async fn prewarm(
@@ -33,7 +34,7 @@ impl Stage {
         let io = IoRegion::new();
         let warm = async {
             let store = self.destination.objects.open(&root, &remotes, io.clone()).await?;
-            let Some(bundle) = read_replay_base(store.as_ref(), uploads.replay_base_key()).await?
+            let Some(bundle) = candidate.observe_replay_base(store.as_ref(), &uploads).await?
             else { return Ok(None); };
             let binding = candidate.replay_binding()?;
             let prepared = PreparedBackupFiles {
@@ -41,7 +42,7 @@ impl Stage {
                 generation: super::Generation { database: candidate.incarnation, number: super::DESTINATION_GENERATION },
                 checkpoints: Some(checkpoints),
             };
-            let (prefix, image) = open_prepared_base(&bundle, &prepared, binding).await?;
+            let (prefix, image) = open_prepared_base(&bundle.value, &prepared, binding).await?;
             if prefix.floor != floor || prefix.cut.through < source.minimum_head { return Ok(None); }
             prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
             let source = super::PreparedReplaySource {
@@ -58,16 +59,21 @@ impl Stage {
         warm
     }
 
-    pub(in crate::multi::portable_backup) async fn run_prestage(self) -> Result<Value> {
+    pub(in crate::multi::portable_backup) async fn run_prestage(self, budget: Option<PreparedDelta>) -> Result<Value> {
         let authority = ActivationAuthority::for_bound_cell_operator(&self.destination.journal).await?;
-        self.prestage(&authority).await
+        self.prestage_bounded(&authority, budget).await
     }
 
+    #[cfg(test)]
     pub(super) async fn prestage(self, authority: &ActivationAuthority) -> Result<Value> {
-        phase(self.operation.operation_id, "prestage_immutable", self.prestage_files(authority)).await
+        self.prestage_bounded(authority, None).await
     }
 
-    async fn prestage_files(self, authority: &ActivationAuthority) -> Result<Value> {
+    async fn prestage_bounded(self, authority: &ActivationAuthority, budget: Option<PreparedDelta>) -> Result<Value> {
+        phase(self.operation.operation_id, "prestage_immutable", self.prestage_files(authority, budget)).await
+    }
+
+    async fn prestage_files(self, authority: &ActivationAuthority, budget: Option<PreparedDelta>) -> Result<Value> {
         let path = self.archive.as_deref().ok_or_else(super::arguments_error)?;
         if !self.source.journal.anchor.independent_of(&self.destination.journal.anchor) { return Err(stage_source()); }
         let name = &self.destination.name;
@@ -98,6 +104,12 @@ impl Stage {
             let target = authority.prepare_hosted_destination(name, self.operation, &journal, media).await?;
             let candidate = Candidate::load(authority, name, self.operation).await?;
             if candidate.grants_closed || candidate.loss_policy != LossPolicy::Lossless { return Err(stage_source()); }
+            let budget = match &candidate.prepared_move {
+                Some(selected) if selected.admission.is_none() && budget.is_none_or(|budget| budget == selected.budget) =>
+                    Some(selected.budget),
+                Some(_) => return Err(stage_source()),
+                None => budget,
+            };
             let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
             let writer = uploads.begin().await?.ok_or_else(stage_closed)?;
             Arc::get_mut(&mut writer_io).expect("the staging region is private").track_publications(writer);
@@ -117,8 +129,7 @@ impl Stage {
                     checkpoints: None,
                 };
                 let binding = current.replay_binding()?;
-                let mut selected = read_replay_base(prepared.store.as_ref(), uploads.replay_base_key()).await?;
-                if selected.is_none() {
+                let mut prepare_bundle = async || -> Result<Option<Bytes>> {
                     let source_journal = root_stream::connect_journal(&self.source.journal)?;
                     let objects = self.source.objects.open(&root, &remotes, io.clone()).await?;
                     let source = super::SalvageSource {
@@ -126,26 +137,63 @@ impl Stage {
                         activation_scope: Some(super::ActivationScope::for_cell(authority.identity(), name, Some(self.source.cell))?),
                         kms: source_keys.clone(), store: objects.as_ref(),
                     };
-                    if let Some(base) = database.prepare_replay_base(&backup, &source, binding).await? {
-                        if Candidate::load(authority, name, self.operation).await?.grants_closed { return Err(stage_source()); }
-                        let prefix = PreparedLineage::stage(
-                            candidate.incarnation, backup.archive(), cut, floor, writes.as_ref(), store.as_ref(),
-                        ).await?;
-                        let bundle = seal_prepared_base(&prepared, binding, &prefix, base).await?;
+                    let Some(base) = database.prepare_replay_base(&backup, &source, binding).await? else { return Ok(None); };
+                    let current = Candidate::load(authority, name, self.operation).await?;
+                    if current.grants_closed || current.prepared_move.is_some_and(|prepared| prepared.admission.is_some()) {
+                        return Err(stage_source());
+                    }
+                    let prefix = PreparedLineage::stage(
+                        candidate.incarnation, backup.archive(), cut, floor, writes.as_ref(), store.as_ref(),
+                    ).await?;
+                    Ok(Some(seal_prepared_base(&prepared, binding, &prefix, base).await?))
+                };
+                let (selected, provider) = if budget.is_some() {
+                    let previous = uploads.observe_replay_base().await?;
+                    let bundle = match &previous {
+                        Some(previous) => Some(super::read_pinned_replay_base(&uploads, &previous.version, previous.bytes).await?),
+                        None => None,
+                    };
+                    let needs_refresh = match &bundle {
+                        Some(bundle) => open_prepared_base(bundle, &prepared, binding).await?.0.cut.through < cut.through,
+                        None => true,
+                    };
+                    if needs_refresh {
+                        let bundle = prepare_bundle().await?.ok_or_else(stage_source)?;
+                        let written = match &previous {
+                            Some(previous) => uploads.refresh_replay_base(previous, bundle).await,
+                            None => uploads.choose_replay_base(bundle).await,
+                        };
+                        let observed = uploads.observe_replay_base().await?;
+                        if observed.is_none() { written?; }
+                        let provider = observed.ok_or_else(stage_source)?;
+                        let bundle = super::read_pinned_replay_base(&uploads, &provider.version, provider.bytes).await?;
+                        (Some(bundle), Some(provider))
+                    } else {
+                        (bundle, previous)
+                    }
+                } else {
+                    let mut selected = read_replay_base(prepared.store.as_ref(), uploads.replay_base_key()).await?;
+                    if selected.is_none() && let Some(bundle) = prepare_bundle().await? {
                         let written = uploads.choose_replay_base(bundle).await;
                         selected = read_replay_base(prepared.store.as_ref(), uploads.replay_base_key()).await?;
-                        if selected.is_none() {
-                            written?;
-                            return Err(stage_source());
-                        }
+                        if selected.is_none() { written?; return Err(stage_source()); }
                     }
-                }
+                    (selected, None)
+                };
                 let (replay_base, prepared_checkpoint) = match selected {
                     Some(bundle) => {
                         let (prefix, image) = open_prepared_base(&bundle, &prepared, binding).await?;
                         let (base, checkpoint, _) = prepared.replay_base_details(binding, image).await?;
                         if prefix.cut != base { return Err(stage_source()); }
                         prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
+                        if let (Some(budget), Some(provider)) = (budget, provider) {
+                            if prefix.floor != floor || base.through < cut.through || base.stream != cut.stream || base.journal != cut.journal {
+                                return Err(stage_source());
+                            }
+                            authority.record_prepared_watermark(name, self.operation, budget, PreparedWatermark {
+                                cut: base, version: provider.version, bytes: provider.bytes,
+                            }).await?;
+                        }
                         (Some(base), Some(checkpoint.to_string()))
                     }
                     None => (None, None),
