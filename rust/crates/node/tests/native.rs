@@ -256,6 +256,40 @@ async fn database_metric_provider_uses_current_catalog_without_retaining_node_li
     assert!(!snapshot.rows().is_empty());
 }
 
+#[cfg(feature = "checkpoint-bench")]
+#[tokio::test]
+async fn checkpoint_bench_reports_distinct_database_execution_reservations() {
+    let (node, driver) = running(options(), services()).await;
+    node.database_or_attach("other".into(), DatabaseConfig::default()).await.unwrap().unwrap();
+    for (name, id) in [("xtdb", 1), ("other", 2)] {
+        let mut session = node.session(name, Arc::new(Authority)).unwrap();
+        let transaction = session.state_mut().execute_tx(vec![put(&node, id, 42)], AutonomousTxOptions::default()).await.unwrap();
+        assert!(transaction.committed());
+    }
+
+    let provider = node.metrics_provider().unwrap();
+    let execution = || -> BTreeMap<_, _> {
+        let snapshot = provider.metrics().unwrap();
+        snapshot.rows().iter().filter_map(|metric| match metric {
+            CatalogMetric::Gauge { name, tags, value, .. }
+                if name == "xtdb.allocator.memory.allocated" && tags.get("allocator").is_some_and(|allocator| allocator == "database-execution") =>
+                Some((tags.get("database").unwrap().clone(), *value)),
+            _ => None,
+        }).collect()
+    };
+    let before = execution();
+    assert_eq!(before.keys().map(String::as_str).collect::<Vec<_>>(), ["other", "xtdb"]);
+    assert!(before.values().all(|bytes| *bytes > 0.0));
+
+    let mut session = node.session("other", Arc::new(Authority)).unwrap();
+    let transaction = session.state_mut().execute_tx(vec![put(&node, 3, 43)], AutonomousTxOptions::default()).await.unwrap();
+    assert!(transaction.committed());
+    let after = execution();
+    assert_eq!(after["xtdb"], before["xtdb"]);
+    assert_ne!(after["other"], before["other"]);
+    stop(&node, driver).await;
+}
+
 #[tokio::test]
 async fn prepared_read_cache_metrics_count_repeat_preparations_and_charge_bytes() {
     let (node, driver) = running(options(), services()).await;

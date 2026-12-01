@@ -23,9 +23,10 @@ impl CatalogMetrics for NodeMetrics {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
         let (Some(catalog), Some(factory)) = (self.catalog.upgrade(), self.factory.upgrade()) else { return Ok(CatalogRows::new(Vec::new(), self.memory.reserve(0)?)); };
         let databases = catalog.open_database_snapshot(&self.memory)?;
-        let bound = databases.rows().iter().try_fold(8192usize, |bytes, database| database.name().len().checked_add(1024).and_then(|size| size.checked_mul(11)).and_then(|size| bytes.checked_add(size)).ok_or_else(overflow))?;
+        let metrics_per_database = if cfg!(feature = "checkpoint-bench") { 13 } else { 11 };
+        let bound = databases.rows().iter().try_fold(8192usize, |bytes, database| database.name().len().checked_add(1024).and_then(|size| size.checked_mul(metrics_per_database)).and_then(|size| bytes.checked_add(size)).ok_or_else(overflow))?;
         let reservation = self.memory.reserve(bound)?;
-        let mut rows = Vec::with_capacity(15 + databases.rows().len() * 11);
+        let mut rows = Vec::with_capacity(15 + databases.rows().len() * metrics_per_database);
         let push_allocator = |rows: &mut Vec<CatalogMetric>, allocator: &str, database: &str, allocated: usize, limit: usize| {
             let tags = BTreeMap::from([("allocator".into(), allocator.into()), ("database".into(), database.into())]);
             rows.push(CatalogMetric::Gauge { name: "xtdb.allocator.memory.allocated".into(), tags: tags.clone(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value: allocated as f64 });
@@ -58,6 +59,8 @@ impl CatalogMetrics for NodeMetrics {
             let available = rtdb_maintenance::available_jobs(&database.trie_catalog()).map_or(f64::NAN, |jobs| jobs.len() as f64);
             rows.push(CatalogMetric::Gauge { name: "compactor.jobs.available".into(), tags: BTreeMap::from([("db".into(), database.name().into())]), unit: None, value: available });
             push_allocator(&mut rows, "buffer-pool", database.name(), database.storage.pool_retained_bytes(), database.storage.scan_byte_limit());
+            #[cfg(feature = "checkpoint-bench")]
+            push_allocator(&mut rows, "database-execution", database.name(), database.resolve.memory.used_bytes(), database.resolve.memory.limit_bytes());
         }
         let (retained, limit) = (factory.cache.retained_bytes(), factory.cache.limit_bytes());
         push_allocator(&mut rows, "memory-cache", "", retained, limit);

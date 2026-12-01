@@ -117,6 +117,8 @@ An invalid value fails the segment publication.
 `RTDB_BENCH_L0_POOL_SIZE` enables reusable workers for deferred segment staging on Apple full-sync storage when set to an integer from 1 to 8.
 The value caps concurrent table groups per local block store, and an absent or invalid value uses a fresh set of scoped threads at each cut.
 The benchmark build reports per-block IPC hits and worker timings for deferred segment production, along with segment sync and replica append timings.
+The `database-execution` allocator metric reports reservations charged to each database's execution scope under the shared node ceiling.
+After preparing replay for a database, the benchmark build logs that scope's reserved bytes and the node's execution total.
 Segment publication reports packing, existing-member checks, directory setup, namespace installation, index installation, ordering barriers, and final sync separately.
 Publication start and lock acquisition use a process-wide monotonic clock so overlapping publication work across databases can be measured.
 It also reports catalog assembly, staging, table encoding, and SHA-256 wall times, with thread CPU time for the synchronous work on Linux and macOS.

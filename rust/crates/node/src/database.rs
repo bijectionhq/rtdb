@@ -466,8 +466,12 @@ impl DatabaseFactory {
         let recovery_storage = Arc::clone(&resources.store);
         let local_recovery = recovery_storage.local_maintenance_store().filter(|store| store.defers_trie_releases());
         let assembly = Box::pin(async {
-            let storage = Arc::new(BufferPool::with_metadata_budget(Arc::clone(&resources.store), Arc::clone(&self.cache), Arc::clone(&self.memory)));
-            let blocks = BlockStore::new(Arc::clone(&resources.store), Arc::clone(&storage), Arc::clone(&self.memory), self.options.file_size_target)?;
+            #[cfg(feature = "checkpoint-bench")]
+            let memory = self.memory.scope();
+            #[cfg(not(feature = "checkpoint-bench"))]
+            let memory = Arc::clone(&self.memory);
+            let storage = Arc::new(BufferPool::with_metadata_budget(Arc::clone(&resources.store), Arc::clone(&self.cache), Arc::clone(&memory)));
+            let blocks = BlockStore::new(Arc::clone(&resources.store), Arc::clone(&storage), Arc::clone(&memory), self.options.file_size_target)?;
             let recovered = blocks.recover(self.options.trie, SourcePosition(-1), self.clock.now(), resources.blocks).await?;
             let opened_logs = if native_history || sealed_local_erasure {
                 self.resources.open_logs_with_replica_lineage(&name, &configuration, access, log_cancellation.clone(), &resources).await?
@@ -494,7 +498,7 @@ impl DatabaseFactory {
                 return Err(Anomaly::fault("rtdb.node/checkpoint-await-cut", "The opened checkpoint does not establish its await-token cut"));
             }
             let logs = PartitionLogs::new(opened_logs.source, opened_logs.replica, opened_logs.source_epoch, opened_logs.replica_epoch,
-                resources.storage_version, resources.storage_epoch, Arc::clone(&resources.store), Arc::clone(&storage), Arc::clone(&self.memory))?
+                resources.storage_version, resources.storage_epoch, Arc::clone(&resources.store), Arc::clone(&storage), Arc::clone(&memory))?
                 .with_placed_transfer(opened_logs.placed_transfer)?;
             // Replica replay reads the logs, so an out-of-sync source log has to be reported before it fails there instead.
             if let Some(boundary) = recovered.block.as_ref().and_then(|block| block.latest_source_position()) {
@@ -522,6 +526,13 @@ impl DatabaseFactory {
                 install.seed.validate_journal_heads(block, logs.latest_source_position()?, logs.latest_replica_position()?)?;
             }
             logs.install_replica_reference_source(recovered.block.clone(), self.options.file_size_target)?;
+            #[cfg(feature = "checkpoint-bench")]
+            eprintln!("RTDB_CHECKPOINT_RECOVERY_MEMORY {}", serde_json::json!({
+                "database": &name,
+                "database_allocated_bytes": memory.used_bytes(),
+                "node_allocated_bytes": self.memory.used_bytes(),
+                "node_limit_bytes": self.memory.limit_bytes(),
+            }));
             let secondaries = recovered.block.as_ref().map(|block| block.secondary_databases().clone()).unwrap_or_default();
             let partition = Arc::clone(&recovered.partition);
             let progress = ProgressMonitor::new(recovered.progress.clone());
@@ -534,7 +545,7 @@ impl DatabaseFactory {
                     _ => None,
                 },
                 world_constraints: self.world_constraints.clone(),
-                database: name.clone(), storage: Arc::clone(&storage), memory: Arc::clone(&self.memory),
+                database: name.clone(), storage: Arc::clone(&storage), memory: Arc::clone(&memory),
                 query_options: self.options.query.clone(),
                 scan_accelerators: Arc::clone(&self.accelerators),
                 cancellation: cancellation.clone(), default_tz: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),
