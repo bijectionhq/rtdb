@@ -1127,7 +1127,7 @@ impl ServingDriver for MultiServing {
     async fn check_local_store_basis(&self, basis: Basis, cancellation: &CancellationToken, turn: Option<&StoreReadTurn>) -> Result<()> {
         self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                self.recovered_database().await?.check_local_store_basis(basis, turn).await
+                self.writes.check_local_store_basis(basis, turn).await
             }).await.ok_or_else(interrupted)?
         }).await
     }

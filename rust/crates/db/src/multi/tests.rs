@@ -661,6 +661,44 @@ async fn store_writer_prefix_distinguishes_unsettled_append_from_absent_lease() 
 }
 
 #[tokio::test]
+async fn store_reply_waits_for_a_durable_append_to_apply() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
+    let mut writer = cluster.node(1, gate.clone());
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let basis = writer.transact(&store_write(1, b"a", Some(b"first"))).await.unwrap().basis;
+    let turn = writer.enter_local_store_read(At::Exactly(basis)).await.unwrap();
+    let before = writer.state().head;
+    let stream = writer.journal_stream();
+    let database = Arc::new(Mutex::new(writer));
+    let writes = WritePipeline::start(database.clone());
+
+    gate.block_after_append.store(true, Ordering::SeqCst);
+    let mut write = Box::pin(writes.transact(store_write(2, b"b", Some(b"second"))));
+    tokio::select! {
+        result = &mut write => panic!("write returned before applying: {result:?}"),
+        reached = tokio::time::timeout(Duration::from_secs(2), gate.entered.notified()) => reached.unwrap(),
+    }
+    let committed = journal.handle(NODE_2_IDENTITY).head(stream).await.unwrap();
+    assert_eq!(committed, next(before).unwrap());
+    assert_eq!(database.lock().await.state().head, before);
+    let mut confirmation = Box::pin(writes.check_local_store_basis(basis, Some(&turn)));
+    tokio::select! {
+        biased;
+        result = &mut confirmation => panic!("read was certified before applying: {result:?}"),
+        () = std::future::ready(()) => {},
+    }
+
+    gate.release.notify_one();
+    write.await.unwrap();
+    confirmation.await.unwrap();
+    assert_eq!(database.lock().await.state().head, committed);
+    writes.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn store_version_holds_and_purge_share_the_writer_queue() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
@@ -2450,6 +2488,7 @@ struct GateJournal {
     inner: Arc<dyn Journal>,
     arm: AtomicBool,
     block_read: AtomicBool,
+    block_after_append: AtomicBool,
     block_seal: AtomicBool,
     block_trim: AtomicBool,
     entered: Notify,
@@ -2462,6 +2501,7 @@ impl GateJournal {
             inner,
             arm: AtomicBool::new(false),
             block_read: AtomicBool::new(false),
+            block_after_append: AtomicBool::new(false),
             block_seal: AtomicBool::new(false),
             block_trim: AtomicBool::new(false),
             entered: Notify::new(),
@@ -2495,7 +2535,12 @@ impl Journal for GateJournal {
                 self.entered.notify_one();
                 self.release.notified().await;
             }
-            self.inner.append(stream, epoch, at, records).await
+            let head = self.inner.append(stream, epoch, at, records).await?;
+            if self.block_after_append.swap(false, Ordering::SeqCst) {
+                self.entered.notify_one();
+                self.release.notified().await;
+            }
+            Ok(head)
         })
     }
 

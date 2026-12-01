@@ -722,7 +722,12 @@ impl MultiDatabase {
     }
 
     /// The final byte reply must still admit its oldest consulted basis.
+    #[cfg(test)]
     pub async fn check_local_store_basis(&mut self, basis: Basis, turn: Option<&StoreReadTurn>) -> Result<()> {
+        self.check_store_read_delivery(basis, turn.map(|turn| &turn.check)).await
+    }
+
+    async fn check_store_read_delivery(&mut self, basis: Basis, turn: Option<&store_hold::StoreReadCheck>) -> Result<()> {
         self.refresh().await?;
         self.require_active()?;
         if basis.incarnation() != self.incarnation() {

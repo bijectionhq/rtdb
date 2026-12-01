@@ -27,7 +27,7 @@ use crate::ServingPermit;
 use super::{
     Entry, JournalAppend, JournalBudget, Lease, MultiDatabase, PinnedExport, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
     StoreVersionHoldRequest, Stream, Uuid, missing_receipt, next, no_writer,
-    store_hold::{StoreReadPoint, StoreWatchDrain},
+    store_hold::{StoreReadCheck, StoreReadPoint, StoreWatchDrain},
 };
 use super::timed_store::{TimedStoreAppend, TimedStoreReceipt};
 
@@ -58,6 +58,7 @@ enum Command {
     Workload(workload::Request, Reply<workload::Reply>),
     PrepareState(Reply<()>),
     ConfirmRead(Reply<()>),
+    ConfirmStoreRead { basis: Basis, turn: Box<StoreReadCheck>, reply: Reply<()> },
     Shutdown { hold: Option<[u8; 16]>, reply: Reply<Option<super::ReleasedHolding>> },
     SettleHolding(super::ReleasedHolding, Reply<()>),
     PublishRanked {
@@ -125,6 +126,7 @@ impl Command {
             Self::Workload(_, reply) => { reject!(reply); }
             Self::Funded { reply, .. } => { reject!(reply); }
             Self::PrepareState(reply) | Self::ConfirmRead(reply) | Self::SettleHolding(_, reply)
+            | Self::ConfirmStoreRead { reply, .. }
             | Self::PublishRanked { reply, .. } | Self::PublishStorePurgeFloor { reply, .. } => { reject!(reply); }
             Self::Shutdown { reply, .. } => { reject!(reply); }
             Self::StoreVersionHold { reply, .. } => { reject!(reply); }
@@ -350,6 +352,13 @@ impl WritePipeline {
             return Ok(());
         }
         self.request(Command::ConfirmRead).await
+    }
+
+    /// Certifies delivery between commit groups, after the writer applies its acknowledged append.
+    pub async fn check_local_store_basis(&self, basis: Basis, turn: Option<&StoreReadTurn>) -> Result<()> {
+        let turn = turn.ok_or_else(super::store_hold::stale_read_turn)?;
+        let turn = Box::new(turn.check.clone());
+        self.request(|reply| Command::ConfirmStoreRead { basis, turn, reply }).await
     }
 
     pub async fn shutdown(&self) -> Result<()> {
@@ -694,6 +703,12 @@ async fn run(
             Command::ConfirmRead(reply) => {
                 let result = Box::pin(async { database.lock().await.confirm_linearizable().await.map(|_| ()) }).await;
                 let _ = reply.send(result);
+            }
+            Command::ConfirmStoreRead { basis, turn, reply } => {
+                if !reply.is_closed() {
+                    let result = Box::pin(async { database.lock().await.check_store_read_delivery(basis, Some(&turn)).await }).await;
+                    let _ = reply.send(result);
+                }
             }
             Command::SettleHolding(release, reply) => {
                 let result = Box::pin(async { database.lock().await.settle_released_holding(release).await }).await;

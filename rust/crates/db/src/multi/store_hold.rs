@@ -22,21 +22,23 @@ pub(super) fn stale_read_turn() -> Anomaly {
 /// A local writer read keeps its basis through materialization and encoding.
 /// The original attachment still needs its final delivery check.
 pub struct StoreReadTurn {
-    basis: Basis,
-    retained_from: Basis,
+    pub(super) check: StoreReadCheck,
     change_history: bool,
-    deadline: Option<StoreWatchDeadline>,
-    epoch: u64,
-    generation: u64,
-    writer_fence_position: Option<u64>,
-    owner: Arc<()>,
-    watch: Option<(StoreVersionHoldKey, OrderedStoreWatchTurn)>,
+    delivery_deadline: Option<DeliveryDeadline>,
+    _owner: Arc<()>,
     drain: Option<StoreWatchDrain>,
 }
 
-struct StoreWatchDeadline {
-    expires_at: Timestamp,
-    transport: DeliveryDeadline,
+#[derive(Clone)]
+pub(super) struct StoreReadCheck {
+    basis: Basis,
+    retained_from: Basis,
+    expires_at: Option<Timestamp>,
+    epoch: u64,
+    generation: u64,
+    writer_fence_position: Option<u64>,
+    owner: Weak<()>,
+    watch: Option<(StoreVersionHoldKey, OrderedStoreWatchTurn)>,
 }
 
 pub(super) struct StoreWatchDrain(Option<Box<dyn FnOnce() + Send + Sync>>);
@@ -56,27 +58,29 @@ impl Drop for StoreWatchDrain {
 }
 
 impl StoreReadTurn {
-    pub fn basis(&self) -> Basis { self.basis }
+    pub fn basis(&self) -> Basis { self.check.basis }
 
     pub(super) fn settle_watch_on_drop(&mut self, drain: StoreWatchDrain) {
         self.drain = Some(drain);
     }
 
     pub fn delivery_deadline(&self) -> Option<DeliveryDeadline> {
-        self.deadline.as_ref().map(|deadline| deadline.transport)
-    }
-
-    pub(super) fn require_unexpired(&self, upper: i64) -> Result<()> {
-        if self.deadline.as_ref().is_some_and(|deadline| upper >= deadline.expires_at.0) {
-            return Err(watch_gap());
-        }
-        Ok(())
+        self.delivery_deadline
     }
 
     pub fn same_writer(&self, other: &Self) -> bool {
-        self.basis.incarnation() == other.basis.incarnation()
-            && self.epoch == other.epoch && self.generation == other.generation
-            && self.writer_fence_position == other.writer_fence_position
+        self.check.basis.incarnation() == other.check.basis.incarnation()
+            && self.check.epoch == other.check.epoch && self.check.generation == other.check.generation
+            && self.check.writer_fence_position == other.check.writer_fence_position
+    }
+}
+
+impl StoreReadCheck {
+    pub(super) fn require_unexpired(&self, upper: i64) -> Result<()> {
+        if self.expires_at.is_some_and(|deadline| upper >= deadline.0) {
+            return Err(watch_gap());
+        }
+        Ok(())
     }
 }
 
@@ -93,8 +97,8 @@ impl StoreReads {
     fn add(&mut self, turn: &StoreReadTurn) {
         self.reap();
         self.0.push(InFlightStoreRead {
-            retained_from: turn.retained_from,
-            owner: Arc::downgrade(&turn.owner),
+            retained_from: turn.check.retained_from,
+            owner: turn.check.owner.clone(),
             change_history: turn.change_history,
         });
     }
@@ -391,8 +395,8 @@ impl MultiDatabase {
         self.append_control(lease, Record::StoreHold {
             change: StoreHoldChange::Retain(use_record), lower_bound_micros: lower,
         }).await?;
-        turn.require_unexpired(self.upper())?;
-        turn.watch = Some((StoreVersionHoldKey { basis: hold.basis, id }, admission));
+        turn.check.require_unexpired(self.upper())?;
+        turn.check.watch = Some((StoreVersionHoldKey { basis: hold.basis, id }, admission));
         Ok(turn)
     }
 
@@ -456,46 +460,49 @@ impl MultiDatabase {
         {
             return Err(watch_gap());
         }
-        let deadline = retained.map(|hold| -> Result<StoreWatchDeadline> {
+        let expires_at = retained.map(|hold| Timestamp(hold.expires_at_micros));
+        let delivery_deadline = expires_at.map(|expires_at| -> Result<DeliveryDeadline> {
             // Time spent admitting and materializing the reply consumes
             // this original writer-clock allowance.
             let instant = Instant::now();
             let wall = SystemTime::now();
-            let expires_at = Timestamp(hold.expires_at_micros);
             let remaining = u64::try_from(expires_at.0.saturating_sub(self.upper())).map_err(|_| watch_gap())?;
             if remaining == 0 {
                 return Err(watch_gap());
             }
-            let transport = DeliveryDeadline::from_clock_sample(instant, wall, Duration::from_micros(remaining))
-                .ok_or_else(watch_gap)?;
-            Ok(StoreWatchDeadline { expires_at, transport })
+            DeliveryDeadline::from_clock_sample(instant, wall, Duration::from_micros(remaining)).ok_or_else(watch_gap)
         }).transpose()?;
+        let owner = Arc::new(());
         let turn = StoreReadTurn {
-            basis,
-            retained_from,
+            check: StoreReadCheck {
+                basis,
+                retained_from,
+                expires_at,
+                epoch: writer.epoch.0,
+                generation: state.generation,
+                writer_fence_position: index.store_writer_fence_position(),
+                owner: Arc::downgrade(&owner),
+                watch: None,
+            },
             change_history: matches!(point, StoreReadPoint::Watch(_)) && retained.is_some(),
-            deadline,
-            epoch: writer.epoch.0,
-            generation: state.generation,
-            writer_fence_position: index.store_writer_fence_position(),
-            owner: Arc::new(()),
-            watch: None,
+            delivery_deadline,
+            _owner: owner,
             drain: None,
         };
         self.store_reads.add(&turn);
         Ok(turn)
     }
 
-    pub(super) async fn require_local_store_turn(&mut self, basis: Basis, turn: &StoreReadTurn) -> Result<()> {
+    pub(super) async fn require_local_store_turn(&mut self, basis: Basis, turn: &StoreReadCheck) -> Result<()> {
         let writer = self.authority()?;
-        let owner = Arc::downgrade(&turn.owner);
         let index = self.durable_transactions().index();
         require_plain_store(index)?;
         if basis != turn.basis || writer.epoch.0 != turn.epoch || self.state().generation != turn.generation
             || index.store_writer_fence_position() != turn.writer_fence_position
             || turn.watch.is_some_and(|(key, admission)| self.state().store_holds.in_flight(key)
                 .is_none_or(|hold| hold.watch_turn != Some(admission)))
-            || !self.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&owner))
+            || turn.owner.strong_count() == 0
+            || !self.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&turn.owner))
         {
             return Err(stale_read_turn());
         }
