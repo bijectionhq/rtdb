@@ -175,7 +175,7 @@ impl Abandon {
             let retired_versions = targets.len();
             let abandoned = authorization.authorize(intent, Some(hold), &inventory).await?;
             if abandoned.journal_sha256 != destination.connection_sha256 { return Err(invalid_plan()); }
-            self.require_target(store.as_ref(), &keys, abandoned.target.durability).await?;
+            let vault = self.require_target(store.as_ref(), &keys, abandoned.target.durability).await?;
             destination.delete_candidate(&abandoned.target.stream).await?;
             let uploads = inventory.staging_uploads(hold.authority, candidate)?;
             uploads.require_closed().await?;
@@ -183,11 +183,11 @@ impl Abandon {
             for (key, version) in targets {
                 prepared_inputs::retire_held_version(&inventory, &key, version, hold.operation).await?;
             }
-            keys.release_recovery_key(hold).await?;
+            keys.abandon_recovery_key(vault, hold).await?;
             uploads.retire_source_archive().await?;
             Ok(json!({
                 "incarnation": candidate, "operation_id": hold.operation,
-                "retired_versions": retired_versions, "journal_deleted": true, "key_hold_released": true,
+                "retired_versions": retired_versions, "journal_retired": true, "generation_destroyed": true,
             }))
         }.await;
         io.close_and_wait().await;

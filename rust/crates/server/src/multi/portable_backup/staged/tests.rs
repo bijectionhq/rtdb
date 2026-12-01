@@ -1410,7 +1410,11 @@ async fn stage_round_trip(source_state: SourceState) {
         assert_eq!(abandon(candidate, &destination_vault).await.unwrap(), retired);
         assert_eq!(retired["incarnation"], candidate.to_string());
         assert_eq!(destination.head(target).await, Err(rtdb_stream_journal::JournalError::Deleted));
+        assert_eq!(retired["journal_retired"], true);
+        assert_eq!(retired["generation_destroyed"], true);
         assert!(destination_keys.require_recovery_key(key_hold).await.is_err());
+        assert!(destination_keys.generation_destroyed(key_hold.generation).await.unwrap());
+        assert!(destination_keys.create(key_hold.generation).await.is_err());
 
         if let Some(report) = report {
             let held = report
@@ -1427,10 +1431,7 @@ async fn stage_round_trip(source_state: SourceState) {
             let (checkpoint, unrelated) = unrelated.unwrap();
             inventory.require_held(&checkpoint, &unrelated).await.unwrap();
         } else {
-            assert_eq!(retired["journal_retired"], true);
-            assert_eq!(retired["generation_destroyed"], true);
             assert_eq!(retired["objects_purged"], true);
-            assert!(destination_keys.generation_destroyed(key_hold.generation).await.unwrap());
             assert!(
                 inventory
                     .is_empty(&ObjectKey::new(format!("db/{candidate}")).unwrap())
