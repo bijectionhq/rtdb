@@ -68,6 +68,37 @@ def put(gateway, sequence):
         connection[0].close()
 
 
+def load_history(gateway, count):
+    connection = None
+    writes = []
+    try:
+        for sequence in range(1, count + 1):
+            interrupted = False
+
+            def acknowledge():
+                nonlocal connection, interrupted
+                if connection is None:
+                    connection = open_gateway(gateway)
+                try:
+                    result = gateway.transact(connection, 0, sequence)
+                except Exception as error:
+                    if not retryable_gateway_error(error, gateway.plan["database"], handshaking=False):
+                        raise
+                    connection[0].close()
+                    connection = None
+                    interrupted = True
+                    return None
+                if result.pop("replayed") and not interrupted:
+                    raise RuntimeError(f"Initial history write {sequence} reused a receipt")
+                return result
+
+            writes.append(wait_until(acknowledge, f"prepared history write {sequence}"))
+    finally:
+        if connection is not None:
+            connection[0].close()
+    return writes
+
+
 def prepare_cells(fixture, shared):
     fixture.case = "planned-move"
     fixture.configure_journals()
@@ -256,9 +287,9 @@ def unattended_cutover(fixture, operation, source_node, destination_node, contro
             source_reaper, resumed_log = fixture.start_reaper("source-reaper-restarted", source["directory"], "source")
         if restart_destination:
             wait_until(observed.exists, "sealed recovery waiting for destination placement")
-            wait_until(lambda: reaper_event(destination_reaper, destination_log, "recovery phase", operation,
-                                            phase="record_source_seal", succeeded="true"),
-                       "the durable source seal before killing the destination")
+            seal = wait_until(lambda: reaper_event(destination_reaper, destination_log, "recovery phase", operation,
+                                                   phase="record_source_seal", succeeded="true"),
+                              "the durable source seal before killing the destination")
             pending = control("before-destination-restart", "recovery-status")
             if pending["stage"] != "pending" or pending["sealed_source"] is None or pending["installation"] is not None:
                 raise RuntimeError(f"The destination restart missed the sealed replay boundary: {pending}")
@@ -293,8 +324,8 @@ def unattended_cutover(fixture, operation, source_node, destination_node, contro
         if broker_restart:
             can_install.set()
 
-    wait_until(lambda: reaper_event(destination_reaper, destination_log, "Hosted recovery work acknowledged", operation),
-               "unattended publication and destination installation")
+    ready = wait_until(lambda: reaper_event(destination_reaper, destination_log, "Hosted recovery work acknowledged", operation),
+                       "unattended publication and destination installation")
     published = control("published", "recovery-status")
     if restart_destination:
         if published["stage"] != "published":
@@ -306,6 +337,7 @@ def unattended_cutover(fixture, operation, source_node, destination_node, contro
         if destination_node.wait(timeout=10) != -signal.SIGKILL:
             raise RuntimeError("The destination node exited before the publication interruption")
         destination["control"] = endpoint()
+        cold_start_at = time.time()
         fixture.start_node("destination", fixture.bindings["destination"], label="destination-node-after-publication")
     successor = write_successor()
     successor_ack_at = time.time()
@@ -327,12 +359,21 @@ def unattended_cutover(fixture, operation, source_node, destination_node, contro
         report["destination_reaper_restarted"] = restart_destination
         report["destination_warmed_before_freeze"] = True
         if restart_destination:
+            if successor["position"] <= published["installation"]["source_cut"]["position"]:
+                raise RuntimeError(f"The cold write did not advance the restored logical position: {successor}")
             report["destination_node_restarted_after_seal"] = True
             report["destination_node_reopened_after_publication"] = True
             report["source_vault_unavailable_on_reopen"] = True
+            report["freeze_to_seal_seconds"] = reaper_event_time(seal) - freeze_at
+            report["seal_to_placement_ready_seconds"] = reaper_event_time(ready) - reaper_event_time(seal)
+            report["cold_start_to_first_ack_seconds"] = successor_ack_at - cold_start_at
+            publication = reaper_event(destination_reaper, destination_log, "Hosted recovery publication started", operation)
+            if publication is None:
+                raise RuntimeError("The reaper did not report the start of signed publication")
+            report["publication_and_rearm_seconds"] = reaper_event_time(ready) - reaper_event_time(publication)
         report.update(checkpoint_cutover_io(fixture.output, freeze_at, successor_ack_at))
-        if report["cutover_checkpoint_reads"] != 0:
-            raise RuntimeError(f"The prepared cutover opened a full checkpoint before first write: {report}")
+        if report["cutover_checkpoint_reads"] or report["cutover_full_checkpoint_folds"]:
+            raise RuntimeError(f"The prepared cutover opened or folded a full checkpoint before first write: {report}")
         if report["cutover_writer_page_bytes_by_process_role"]["node"] <= 0:
             raise RuntimeError(f"The successor must decide its first write using authenticated writer pages: {report}")
     if case in LOAD_CASES:
@@ -346,9 +387,11 @@ def unattended_cutover(fixture, operation, source_node, destination_node, contro
             resumed_log = source_log
         with resumed_log.open() as log:
             census = [json.loads(line) for line in log if line.startswith("{") and '"record_recovery_source_grants"' in line]
-        if not fenced or not any(event["context"].get("operation_id") == operation
-                                 and event["context"].get("drained") == "true" for event in census):
+        drained = next((event for event in census if event["context"].get("operation_id") == operation
+                        and event["context"].get("drained") == "true"), None)
+        if not fenced or not drained:
             raise RuntimeError("The source worker did not certify the drained census")
+        report["freeze_to_source_drain_observed_seconds"] = reaper_event_time(drained) - freeze_at
         report["notification_to_enrollment_fence_seconds"] = reaper_event_time(fenced) - reaper_event_time(queued)
     with destination_log.open() as log:
         events = [json.loads(line) for line in log if line.startswith("{")]
@@ -376,6 +419,7 @@ def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
     reads = {"reaper": 0, "node": 0}
     page_bytes = {"reaper": 0, "node": 0}
     catalog_bytes = {"reaper": 0, "node": 0}
+    full_folds = 0
     logs = [*output.glob("destination-reaper*.log"), *output.glob("destination-node*.log")]
     for path in logs:
         role = "reaper" if path.name.startswith("destination-reaper") else "node"
@@ -388,7 +432,7 @@ def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
                 continue
             message = event.get("message")
             if message not in (*phases, "Verified prepared restore custody from metadata",
-                               "Read prepared writer pages", "Opened prepared writer catalog"):
+                               "Read prepared writer pages", "Opened prepared writer catalog", "Folded full prepared checkpoint"):
                 continue
             if not freeze_at <= reaper_event_time(event) <= successor_ack_at:
                 continue
@@ -403,12 +447,15 @@ def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
                 page_bytes[role] += int(event["context"]["bytes"])
             elif message == "Opened prepared writer catalog":
                 catalog_bytes[role] += int(event["context"]["bytes"])
+            elif message == "Folded full prepared checkpoint":
+                full_folds += 1
             else:
                 custody_checks += 1
     return {
         "cutover_writer_page_bytes_by_process_role": page_bytes,
         "cutover_writer_catalog_bytes_by_process_role": catalog_bytes,
         "cutover_checkpoint_reads": sum(reads.values()),
+        "cutover_full_checkpoint_folds": full_folds,
         "cutover_checkpoint_reads_by_process_role": reads,
         "cutover_checkpoint_read_bytes": phases["Read prepared checkpoint image"],
         "cutover_serving_checkpoint_read_bytes": serving_reads,
@@ -561,11 +608,7 @@ def independent_move(fixture, helper, case, history_writes=None):
 
     source_gateway, target_gateway = flight_pair(fixture)
     first = seed_attachment(fixture, helper, "early-attachment")
-    connection = open_gateway(source_gateway)
-    try:
-        writes = [source_gateway.put(connection, 0, sequence) for sequence in range(1, (base_writes or 1) + 1)]
-    finally:
-        connection[0].close()
+    writes = load_history(source_gateway, base_writes or 1)
     plan = {"rtdb": str(fixture.rtdb)}
     for name, cell in fixture.cells.items():
         plan[name] = {

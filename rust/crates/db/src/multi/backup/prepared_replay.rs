@@ -728,7 +728,9 @@ impl PreparedRestore {
     ) -> Result<TransactState> {
         let offer = self.offer(generation, source)?;
         let base = offer.transactions(store, kms, checkpoints).await?;
-        self.restore_transactions(base, generation, source)
+        let restored = self.restore_transactions(base, generation, source)?;
+        tracing::info!(target: "rtdb::recovery", checkpoint = %offer.image.object, "Folded full prepared checkpoint");
+        Ok(restored)
     }
 
     fn restore_transactions(&self, base: TransactState, generation: Generation, source: BackupSource) -> Result<TransactState> {

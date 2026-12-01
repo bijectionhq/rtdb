@@ -424,11 +424,12 @@ They verify that publication holds the exact prepared checkpoint object version 
 They count successful metadata-only custody checks and identify checkpoint reads by the serving node separately.
 Both verify historical inclusions on either side of the prepared cut using the two held versions after the original journal loses quorum.
 The prepared cases wait for the reaper and serving member to verify the exact prepared base while source grants remain open.
-Both cases require zero full checkpoint reads between freeze and the first successor write.
+Both cases require zero full checkpoint reads and zero full prepared folds between freeze and the first successor write.
 The restart case kills the warmed reaper and node after the source seal and before final staging.
 It kills the replacement node again after publication, withdraws source quorum and the source vault, and opens a fresh writer from destination custody.
 The successor retries a pre-staged source receipt before writing and verifies its original key, logical position and system time in the new incarnation.
 The report includes the catalog and selected writer-page bytes for the reaper and serving node.
+The restart report records the observed source drain, freeze to seal, publication and directory rearming, and cold writer startup to the first acknowledgement.
 The source release case adds a late attachment and trims the source journal, exercising recovery from the newer retained checkpoint.
 
 Run the reader-first upgrade case with a Multi binary whose activation schema predates the grant expiry field.
@@ -448,12 +449,13 @@ Run the scaling profile with at least two prepared history sizes.
 ```sh
 python3 rust/bench/local_planned_moves.py --target-dir rust/target/release \
   --object-store-scratch /path/to/local/scratch --output /tmp/rtdb-cutover-scaling \
-  --cold-restart --history-writes 32 --history-writes 512 --history-writes 2048
+  --cold-restart --history-writes 32 --history-writes 512 --history-writes 8192
 ```
 
 Each run schedules eight writes at ten per second after pre-staging and records the actual send offsets.
 The profile measures freeze to first successor acknowledgement, source tail records and ciphertext bytes, destination replay metadata and checkpoint bytes read after freeze, and the compact restore root and tail package sizes.
-Every size requires zero full checkpoint image reads between freeze and first write.
+Every size requires zero full checkpoint image reads and zero full prepared folds between freeze and first write.
+The preload reconnects and retries the original transaction key if its Flight session closes during a large history load.
 Omit `--cold-restart` to use the destination processes that verified preparation before freeze.
 
 The local `unknown-tail-fence` case stops source quorum after writing past a deliberately stale survivor.
