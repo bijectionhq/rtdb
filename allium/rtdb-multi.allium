@@ -182,6 +182,8 @@ contract HostedMulti {
         -- A planned change funds the next pair across the normal and failure scenarios while the previous pair remains funded.
         -- The directory releases the previous route after confirmation of the destination's exact placement epoch.
         -- An intentional drain takes effect after the directory no longer assigns any primary, backup or held residence to the worker.
+        -- The directory can remove a terminal worker's capacity enrollment once no current or pending protected route references it.
+        -- Removing an unused enrollment preserves the placement revision of existing routes.
         -- A limited residence charges memory to a child of the worker budget.
         -- Measured query CPU can refuse further execution in the current window.
         -- A limited writer checks its signed retained journal charge against its replay allocation before opening and admits later appends within that limit.

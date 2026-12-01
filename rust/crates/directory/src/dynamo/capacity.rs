@@ -234,7 +234,8 @@ impl DynamoDirectory {
     }
 
     pub(super) async fn apply_capacity_change(&self, change: CapacityChange) -> Result<bool> {
-        let retry_cas = matches!(change, CapacityChange::Initialize { .. } | CapacityChange::Enroll { .. } | CapacityChange::Drain { .. });
+        let retry_cas = matches!(change, CapacityChange::Initialize { .. } | CapacityChange::Enroll { .. }
+            | CapacityChange::Drain { .. } | CapacityChange::ForgetWorker { .. });
         for attempt in 0u64..16 {
             match self.try_apply_capacity_change(change.clone()).await {
                 Ok(applied) => return Ok(applied),
@@ -266,7 +267,7 @@ impl DynamoDirectory {
                 for record in all_deployments { records.insert(record.id.clone(), Box::new(record)); }
                 for member in all_members { members.insert(member.id.clone(), member); }
             }
-            CapacityChange::Enroll { member, .. } => {
+            CapacityChange::Enroll { member, .. } | CapacityChange::ForgetWorker { member } => {
                 if let Some(found) = self.member(member).await.map_err(CapacityAttemptError::Other)? {
                     let check = ConditionCheck::builder()
                         .table_name(&self.tables.members)
