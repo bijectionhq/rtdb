@@ -2,9 +2,11 @@ use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::{Duration, 
 
 use parking_lot::Mutex;
 use rtdb_directory::{DeploymentRecord, PlacementResources, WarmPlacement};
-use rtdb_storage::{IoClass, IoRegion};
+use rtdb_flight_sql::ExactReplicaAttachment;
+use rtdb_storage::{IoClass, IoRegion, MemoryStore, cache::BufferPool};
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use super::NodeAgent;
 use crate::{
@@ -17,7 +19,9 @@ const REPLAY_TIMEOUT: Duration = Duration::from_secs(2);
 const KEEP_FOR: Duration = Duration::from_secs(30);
 
 struct WarmReplica {
+    installation: Uuid,
     residence: ApplicationResidence,
+    storage: Arc<BufferPool>,
     demand: PlacementResources,
     through: Option<u64>,
     expires: Instant,
@@ -41,10 +45,32 @@ impl WarmReplicas {
         self.replicas.lock().get(name).is_some_and(|replica| predicate(&replica.residence))
     }
 
-    pub(super) fn status(&self, name: &str) -> Option<crate::control::WarmReplicaStatus> {
+    pub(super) fn status(&self, name: &str, flight_endpoint: Option<String>) -> Option<crate::control::WarmReplicaStatus> {
         let replicas = self.replicas.lock();
         let replica = replicas.get(name).filter(|replica| replica.expires > Instant::now())?;
-        Some(crate::control::WarmReplicaStatus { instance: replica.residence.registration.as_ref()?.instance(), through: replica.through? })
+        Some(crate::control::WarmReplicaStatus {
+            instance: replica.residence.registration.as_ref()?.instance(),
+            through: replica.through?,
+            flight_endpoint,
+        })
+    }
+
+    pub(super) fn exact_attachment(&self, name: &str, installation: Uuid, instance: Uuid) -> Option<ExactReplicaAttachment> {
+        let replicas = self.replicas.lock();
+        let replica = replicas.get(name).filter(|replica| replica.expires > Instant::now() && replica.through.is_some())?;
+        if replica.installation != installation || replica.residence.registration.as_ref()?.instance() != instance {
+            return None;
+        }
+        let (memory, cpu) = replica.residence.driver.query_budget();
+        Some(ExactReplicaAttachment {
+            database: name.to_owned(),
+            installation,
+            instance,
+            driver: replica.residence.driver.clone(),
+            storage: Arc::clone(&replica.storage),
+            memory,
+            cpu,
+        })
     }
 
     // The deployment turn keeps close, refresh and promotion from using the same residence concurrently.
@@ -64,6 +90,11 @@ impl WarmReplicas {
 
 impl NodeAgent {
     pub(crate) fn has_warm_replicas(&self) -> bool { self.warm.is_some() }
+
+    pub(crate) fn exact_replica(&self, name: &str, installation: Uuid, instance: Uuid) -> Option<ExactReplicaAttachment> {
+        if self.lease.lost().is_cancelled() { return None; }
+        self.warm.as_ref()?.exact_attachment(name, installation, instance)
+    }
 
     pub(super) async fn take_warm_residence(
         &self, record: &DeploymentRecord, demand: Option<PlacementResources>,
@@ -87,6 +118,7 @@ impl NodeAgent {
     }
 
     async fn warm_open(&self, warm: &WarmReplicas, record: &DeploymentRecord, demand: PlacementResources) -> Result<WarmReplica> {
+        let installation = Uuid::parse_str(&record.id).map_err(|_| not_held())?;
         let reservation = warm.memory.reserve(PlacementResources { memory_bytes: demand.memory_bytes, ..PlacementResources::default() })?;
         let address = self.lease.record().control_address.ok_or_else(not_held)?;
         let registration = ResidenceRegistration::enroll_warm(self.directory.clone(), record, address).await?.ok_or_else(not_held)?;
@@ -94,7 +126,8 @@ impl NodeAgent {
         match self.application.open_warm(record, memory, demand).await {
             Ok(mut residence) => {
                 residence.registration = Some(registration);
-                Ok(WarmReplica { residence, demand, through: None, expires: Instant::now() + KEEP_FOR, _reservation: reservation })
+                let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 0));
+                Ok(WarmReplica { installation, residence, storage, demand, through: None, expires: Instant::now() + KEEP_FOR, _reservation: reservation })
             }
             Err(error) => {
                 registration.release().await?;
@@ -108,33 +141,44 @@ impl NodeAgent {
         let turn = self.turn(&record.name);
         let Some(_turn) = turn.try_lock() else { return Ok(()); };
         if self.holdings.lock().contains_key(&record.name) { return warm.close(&record.name).await; }
-        let existing = warm.replicas.lock().remove(&record.name);
-        let mut replica = match existing {
-            Some(replica) if replica.demand == demand && replica.expires > Instant::now() => {
-                let ready = self.application.confirm_warm(&record, &replica.residence).await;
-                if let Err(error) = ready {
-                    warm.replicas.lock().insert(record.name.clone(), replica);
+        let existing = {
+            let replicas = warm.replicas.lock();
+            replicas.get(&record.name).map(|replica| (
+                replica.demand == demand && replica.expires > Instant::now(),
+                replica.residence.driver.clone(),
+                replica.residence.registration.as_ref().map(ResidenceRegistration::instance),
+                replica.residence.warm_binding,
+            ))
+        };
+        let driver = match existing {
+            Some((true, driver, Some(instance), Some(opened))) => {
+                if let Err(error) = self.application.confirm_warm_binding(&record, instance, opened).await {
                     warm.close(&record.name).await?;
                     return Err(error);
                 }
-                replica
+                driver
             }
-            Some(replica) => {
-                warm.replicas.lock().insert(record.name.clone(), replica);
+            Some(_) => {
                 warm.close(&record.name).await?;
                 return Ok(());
             }
-            None => self.warm_open(warm, &record, demand).await?,
+            None => {
+                let replica = self.warm_open(warm, &record, demand).await?;
+                let driver = replica.residence.driver.clone();
+                warm.replicas.lock().insert(record.name.clone(), replica);
+                driver
+            }
         };
         let replayed = IoRegion::in_class(IoClass::Replay, tokio::time::timeout(REPLAY_TIMEOUT, async {
-            replica.residence.driver.replay_follower().await?;
-            Ok::<_, rtdb_types::Anomaly>(replica.residence.driver.watch_applied().await.position())
+            driver.replay_follower().await?;
+            Ok::<_, rtdb_types::Anomaly>(driver.watch_applied().await.position())
         })).await;
-        if let Ok(Ok(through)) = replayed {
+        if let Ok(Ok(through)) = replayed
+            && let Some(replica) = warm.replicas.lock().get_mut(&record.name)
+        {
             replica.through = Some(through);
             replica.expires = Instant::now() + KEEP_FOR;
         }
-        warm.replicas.lock().insert(record.name.clone(), replica);
         Ok(())
     }
 

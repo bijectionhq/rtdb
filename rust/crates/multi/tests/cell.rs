@@ -1766,3 +1766,282 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
     activation.shutdown().await.unwrap();
     application.shutdown().await.unwrap();
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn independently_routed_exact_reads_use_warm_replicas_and_survive_writer_loss() {
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt;
+    use arrow_flight::{FlightData, Ticket, decode::FlightRecordBatchStream, sql::Any};
+    use futures::TryStreamExt as _;
+    use prost::Name as _;
+
+    let root = tempfile::tempdir().unwrap();
+    let stop = CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    let directory = MemoryDirectory::new();
+    let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let directory_address = directory_listener.local_addr().unwrap();
+    let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
+
+    let mut application = Cluster::start(Options::new([PRINCIPAL]).timed()).await.unwrap();
+    let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+    let application_binding = root.path().join("application.json");
+    binding(&application, &application_binding, genesis(&application, 31)).await;
+    let control_binding = root.path().join("control.json");
+    let namespace = StreamJournal::for_cluster(&activation, PRINCIPAL).unwrap().namespace_genesis().await.unwrap();
+    binding(&activation, &control_binding, namespace).await;
+    let profile = root.path().join("activation-profile.json");
+    std::fs::write(&profile, json!({ "shards": [control_binding] }).to_string()).unwrap();
+    let (activation_authority, digest) = ActivationAuthority::profile_identity(&profile).unwrap();
+    let control_connection: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let vault = root.path().join("vault");
+    rtdb_crypt::FileKms::create_directory(&vault).unwrap();
+    let cell_secret = root.path().join("cell-secret");
+    std::fs::write(&cell_secret, [13u8; 32]).unwrap();
+    let capabilities = Arc::new(CellSecret::from_file(&cell_secret).unwrap());
+    let control_key = ControlKey(capabilities.clone());
+    let environment = Environment {
+        directory: directory_address.to_string(),
+        objects: root.path().join("objects"),
+        vault,
+        control_binding: profile,
+        cell_secret,
+        authority: activation_authority.to_string(),
+        cell: Uuid::new_v4().to_string(),
+    };
+
+    let app_config = format!("journal: {:?}\nauthn: !SingleRootUser\n  password: cell-test\n", application_binding);
+    let node_config = root.path().join("node.yaml");
+    std::fs::write(&node_config, format!("{app_config}server:\n  port: 0\n")).unwrap();
+    let sockets: Vec<_> = (0..3).map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+    let addresses: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap().to_string()).collect();
+    let zones = ["fixture-a", "fixture-b", "fixture-c"];
+    let budgets = root.path().join("worker-budget.json");
+    let demand = root.path().join("default-demand.json");
+    for (path, data) in [
+        (&budgets, json!({ "memory_bytes": 4 * (32 << 20), "cpu_millis_per_second": 400, "replay_bytes": 4 * (8 << 20) })),
+        (&demand, json!({ "memory_bytes": 32 << 20, "cpu_millis_per_second": 100, "replay_bytes": 8 << 20 })),
+    ] {
+        std::fs::write(path, data.to_string()).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let mut controller = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"));
+    controller.kill_on_drop(true).stdout(Stdio::null()).arg("controller")
+        .arg("--directory").arg(&environment.directory).arg("--cell-secret").arg(&environment.cell_secret)
+        .arg("--protected-placement").arg(&demand);
+    let mut controller = controller.spawn().unwrap();
+    drop(sockets);
+
+    let mut nodes: Vec<_> = (0..3).map(|index| {
+        let mut command = environment.process("node", &node_config);
+        command.arg("--cache").arg(root.path().join(format!("cache-{index}")))
+            .args(["--control", &addresses[index], "--zone", zones[index]])
+            .arg("--placement-capacity").arg(&budgets).args(["--warm-replica-bytes", "134217728"]);
+        command.spawn().unwrap()
+    }).collect();
+    let members = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let members: BTreeMap<_, _> = directory.members().await.unwrap().into_iter()
+                .filter(|member| member.may_receive_placements(rtdb_directory::now_ms()))
+                .map(|member| (member.control_address.unwrap(), member.id)).collect();
+            if members.len() == 3 { break members; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+
+    let keystore = root.path().join("tls.p12");
+    let certificate = tls_identity(&keystore);
+    let gateway_config = root.path().join("gateway.yaml");
+    std::fs::write(&gateway_config, format!(
+        "{app_config}server:\n  port: 0\n  ssl:\n    keyStore: {:?}\n    keyStorePassword: {KEYSTORE_PASSWORD}\n", keystore,
+    )).unwrap();
+    let install_address = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let token = "ab".repeat(32);
+    let token_file = root.path().join("install-token");
+    std::fs::write(&token_file, &token).unwrap();
+    let mut installer = environment.process("gateway", &gateway_config)
+        .args(["--listen", "127.0.0.1:0", "--install-listen", &install_address.to_string()])
+        .arg("--install-token-file").arg(&token_file)
+        .args(["--install-org", "acme", "--install-capacity", "4"])
+        .spawn().unwrap();
+    let name = "shop-0";
+    let installation = Uuid::new_v4();
+    let response = installer_request(install_address, certificate, json!({
+        "operation": "admit_install", "token": token, "name": name, "authority": installation,
+        "incarnation": 1, "org": "acme", "activation_authority": environment.authority,
+        "control_connection_sha256": control_connection, "cell": environment.cell, "attempt": 1,
+    })).await;
+    assert_eq!(response["outcome"], "admitted", "{response}");
+
+    let route = tokio::time::timeout(Duration::from_secs(30), async {
+        loop {
+            let state = directory.capacity_state().await.unwrap();
+            if let Some(pair) = state.routes.get(&installation.to_string()) { break pair.clone(); }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let flight_address = listener.local_addr().unwrap();
+    let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), gateway::GatewayOptions::new(capabilities), stop.clone()));
+
+    let (mut writer, writer_bearer) = flight_session_for(flight_address, name, installation).await;
+    let first = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(1, "first")).await.unwrap();
+    let first_basis = first.basis.clone().unwrap();
+    let first_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&first_basis.value).unwrap().position();
+
+    let backup_control = directory.member(&route.backup).await.unwrap().unwrap().control_address.unwrap();
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Ok(Response::WarmReplicaStatus { replica: Some(replica) }) =
+                control::call(&backup_control, &Request::WarmReplicaStatus { name: name.into() }, Duration::from_secs(2), &control_key).await
+                && replica.through >= first_pos && replica.flight_endpoint.is_some()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("warm backup replica did not become ready");
+
+    async fn open_exact_session(
+        address: SocketAddr, name: &str, installation: Uuid,
+    ) -> Result<(FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>, String), tonic::Status> {
+        let channel = tonic::transport::Channel::from_shared(format!("http://{address}")).unwrap().connect().await.unwrap();
+        let mut client = FlightServiceClient::new(channel);
+        let mut handshake = tonic::Request::new(futures::stream::iter([HandshakeRequest::default()]));
+        let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:cell-test");
+        handshake.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
+        handshake.metadata_mut().insert("x-xtdb-database", format!("{name}@{}", installation.simple()).parse().unwrap());
+        handshake.metadata_mut().insert("x-rtdb-exact-read", "1".parse().unwrap());
+        handshake.set_timeout(Duration::from_secs(10));
+        let accepted = client.handshake(handshake).await?;
+        assert_eq!(accepted.metadata().get("x-rtdb-exact-read").and_then(|v| v.to_str().ok()), Some("1"));
+        let source = accepted.metadata().get("x-rtdb-exact-read-source").unwrap().to_str().unwrap().to_owned();
+        let bearer = accepted.metadata().get("authorization").unwrap().clone();
+        let mut greeting = accepted.into_inner();
+        while greeting.message().await?.is_some() {}
+        Ok((client, bearer, source))
+    }
+
+    async fn exact_query(
+        client: &mut FlightServiceClient<tonic::transport::Channel>,
+        bearer: &tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+        basis: v1::Basis,
+    ) -> Result<(Vec<(i64, String)>, v1::Basis), tonic::Status> {
+        let request = v1::QueryRequest {
+            source: Some(v1::Source {
+                branch: "main".into(),
+                at: Some(v1::At { selection: Some(v1::at::Selection::Exactly(basis)) }),
+                layer: v1::Layer::Merged as i32,
+            }),
+            sql: "SELECT _id, label FROM items ORDER BY _id".into(),
+            ..Default::default()
+        };
+        let command = Any { type_url: v1::QueryRequest::type_url(), value: request.encode_to_vec().into() };
+        let mut get = tonic::Request::new(Ticket { ticket: command.encode_to_vec().into() });
+        get.metadata_mut().insert("authorization", bearer.clone());
+        get.set_timeout(Duration::from_secs(10));
+        let mut frames: Vec<FlightData> = client.do_get(get).await?.into_inner().try_collect().await?;
+        let last = frames.pop().expect("query trailer");
+        let trailer = v1::QueryTrailer::decode(last.app_metadata).unwrap();
+        let stream = futures::stream::iter(frames.into_iter().map(Ok));
+        let batches: Vec<RecordBatch> = FlightRecordBatchStream::new_from_flight_data(stream).try_collect().await.unwrap();
+        let mut out = Vec::new();
+        for batch in batches {
+            let ids = batch.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+            let labels = batch.column(1).as_any().downcast_ref::<StringArray>().unwrap();
+            for row in 0..batch.num_rows() {
+                out.push((ids.value(row), labels.value(row).to_owned()));
+            }
+        }
+        Ok((out, trailer.basis.unwrap()))
+    }
+
+    let (mut exact, exact_bearer, source) = open_exact_session(flight_address, name, installation).await.unwrap();
+    assert_eq!(source, "replica");
+    let (rows, basis) = exact_query(&mut exact, &exact_bearer, first_basis.clone()).await.unwrap();
+    assert_eq!(rows, vec![(1, "first".into())]);
+    assert_eq!(basis.value, first_basis.value);
+
+    let second = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(2, "second")).await.unwrap();
+    let second_basis = second.basis.clone().unwrap();
+    let (rows, basis) = exact_query(&mut exact, &exact_bearer, second_basis.clone()).await.unwrap();
+    assert_eq!(rows, vec![(1, "first".into()), (2, "second".into())]);
+    assert_eq!(basis.value, second_basis.value);
+    let (rows, basis) = exact_query(&mut exact, &exact_bearer, first_basis.clone()).await.unwrap();
+    assert_eq!(rows, vec![(1, "first".into())]);
+    assert_eq!(basis.value, first_basis.value);
+
+    assert_eq!(
+        request_receipt(&mut exact, &exact_bearer, "rtdb.v1.Transact", item_transaction(99, "refused")).await.unwrap_err().code(),
+        tonic::Code::PermissionDenied,
+    );
+    assert_eq!(
+        request_receipt(&mut exact, &exact_bearer, "rtdb.v1.TxStatus", v1::TxStatusRequest { key: first.key.clone() }).await.unwrap_err().code(),
+        tonic::Code::PermissionDenied,
+    );
+    let linearizable = v1::QueryRequest {
+        source: Some(v1::Source {
+            branch: "main".into(),
+            at: Some(v1::At { selection: Some(v1::at::Selection::Linearizable(())) }),
+            layer: v1::Layer::Merged as i32,
+        }),
+        sql: "SELECT _id FROM items".into(),
+        ..Default::default()
+    };
+    let command = Any { type_url: v1::QueryRequest::type_url(), value: linearizable.encode_to_vec().into() };
+    let mut bad_get = tonic::Request::new(Ticket { ticket: command.encode_to_vec().into() });
+    bad_get.metadata_mut().insert("authorization", exact_bearer.clone());
+    assert_eq!(exact.do_get(bad_get).await.unwrap_err().code(), tonic::Code::Unimplemented);
+
+    let primary_index = (0..3).find(|index| members[&addresses[*index]] == route.primary).unwrap();
+    nodes[primary_index].start_kill().unwrap();
+    assert!(!nodes[primary_index].wait().await.unwrap().success());
+    let (rows, basis) = exact_query(&mut exact, &exact_bearer, second_basis.clone()).await.unwrap();
+    assert_eq!(rows, vec![(1, "first".into()), (2, "second".into())]);
+    assert_eq!(basis.value, second_basis.value);
+    let (mut fresh_exact, fresh_bearer, fresh_source) = open_exact_session(flight_address, name, installation).await.unwrap();
+    assert_eq!(fresh_source, "replica");
+    let (rows, _) = exact_query(&mut fresh_exact, &fresh_bearer, second_basis.clone()).await.unwrap();
+    assert_eq!(rows, vec![(1, "first".into()), (2, "second".into())]);
+
+    let third = tokio::time::timeout(Duration::from_secs(25), async {
+        let mut bearer = None;
+        loop {
+            let attempt = async {
+                if bearer.is_none() {
+                    bearer = Some(open_flight_session(&mut writer, name, installation).await?);
+                }
+                request_receipt(&mut writer, bearer.as_ref().unwrap(), "rtdb.v1.Transact", item_transaction(3, "after-kill")).await
+            }.await;
+            match attempt {
+                Ok(receipt) => break receipt,
+                Err(_) => {
+                    bearer = None;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
+        }
+    }).await.expect("writer failover did not complete");
+    let third_basis = third.basis.clone().unwrap();
+    assert_eq!(directory.deployment_by_name(name).await.unwrap().unwrap().holder.as_ref(), Some(&route.backup));
+    assert_eq!(exact_query(&mut exact, &exact_bearer, third_basis.clone()).await.unwrap_err().code(), tonic::Code::Unavailable);
+
+    let (mut reconnected, reconnected_bearer, reconnected_source) = open_exact_session(flight_address, name, installation).await.unwrap();
+    assert!(matches!(reconnected_source.as_str(), "replica" | "holder"), "{reconnected_source}");
+    let (rows, basis) = exact_query(&mut reconnected, &reconnected_bearer, third_basis.clone()).await.unwrap();
+    assert_eq!(rows, vec![(1, "first".into()), (2, "second".into()), (3, "after-kill".into())]);
+    assert_eq!(basis.value, third_basis.value);
+
+    for (index, node) in nodes.iter_mut().enumerate() {
+        if index != primary_index { node.kill().await.unwrap(); }
+    }
+    installer.kill().await.unwrap();
+    stop.cancel();
+    controller.kill().await.unwrap();
+    flight_task.await.unwrap().unwrap();
+    directory_task.await.unwrap().unwrap();
+    activation.shutdown().await.unwrap();
+    application.shutdown().await.unwrap();
+}

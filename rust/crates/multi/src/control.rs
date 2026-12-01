@@ -182,6 +182,8 @@ pub enum Response {
 pub struct WarmReplicaStatus {
     pub instance: uuid::Uuid,
     pub through: u64,
+    #[serde(default)]
+    pub flight_endpoint: Option<String>,
 }
 
 /// The secret a cell's members use to sign and verify their control requests.

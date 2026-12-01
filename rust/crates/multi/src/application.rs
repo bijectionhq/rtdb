@@ -49,7 +49,7 @@ pub(crate) struct ApplicationResidence {
     pub(crate) activation_revision: u64,
     pub(crate) serving_epoch: u64,
     starting: bool,
-    warm_binding: Option<ServingApplication>,
+    pub(crate) warm_binding: Option<ServingApplication>,
     io: Arc<IoRegion>,
     pub(crate) placement: HoldingPlacement,
     pub(crate) registration: Option<ResidenceRegistration>,
@@ -342,8 +342,14 @@ impl CellApplication {
     }
 
     pub(crate) async fn confirm_warm(&self, record: &DeploymentRecord, residence: &ApplicationResidence) -> Result<()> {
+        let instance = residence.registration.as_ref().ok_or_else(not_held)?.instance();
+        let opened = residence.warm_binding.ok_or_else(not_held)?;
+        self.confirm_warm_binding(record, instance, opened).await
+    }
+
+    pub(crate) async fn confirm_warm_binding(&self, record: &DeploymentRecord, instance: Uuid, opened: ServingApplication) -> Result<()> {
         if record.recovery_enrollment_closed || record.serving_residences.as_ref().is_none_or(|census| {
-            residence.registration.as_ref().is_none_or(|registration| !census.iter().any(|entry| entry.instance == registration.instance()))
+            !census.iter().any(|entry| entry.instance == instance)
         }) {
             return Err(not_held());
         }
@@ -352,7 +358,6 @@ impl CellApplication {
             .ok_or_else(not_held)?;
         let namespaces = record.storage_namespaces.ok_or_else(not_held)?;
         selected.require_commissioned_namespaces(namespaces.objects, namespaces.keys)?;
-        let opened = residence.warm_binding.ok_or_else(not_held)?;
         if selected != opened { return Err(not_held()); }
         Ok(())
     }

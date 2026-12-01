@@ -116,7 +116,7 @@ async fn start_placed_node(
         decision_clock: Some(decision_clock),
         capabilities: Some(settings.capabilities.clone()),
         flight_peer: Some(settings.capabilities.clone()),
-        exact_replicas: None,
+        exact_replicas: Some(fence.clone() as Arc<dyn rtdb_flight_sql::ExactReplicaResolver>),
         read_fence: Some(fence.clone() as Arc<dyn rtdb_node::ReadFence>),
     };
     let relay_limit = settings.configuration.server.as_ref()
@@ -286,9 +286,19 @@ impl RunningNode {
     }
 }
 
-/// The read fence, filled once the agent that answers it exists.
+/// The read fence and warm-replica resolver, filled once the agent that answers them exists.
 struct FenceSlot {
     agent: std::sync::OnceLock<std::sync::Weak<NodeAgent>>,
+}
+
+impl std::fmt::Debug for FenceSlot {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("FenceSlot") }
+}
+
+impl rtdb_flight_sql::ExactReplicaResolver for FenceSlot {
+    fn resolve(&self, database: &str, installation: uuid::Uuid, instance: uuid::Uuid) -> Option<rtdb_flight_sql::ExactReplicaAttachment> {
+        self.agent.get()?.upgrade()?.exact_replica(database, installation, instance)
+    }
 }
 
 #[async_trait::async_trait]

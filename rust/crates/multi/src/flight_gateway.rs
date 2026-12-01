@@ -22,15 +22,27 @@ use crate::{admin, capability::CellSecret, cipher::Cipher, control, gateway::{De
 const DATABASE_HEADER: &str = "x-xtdb-database";
 const REGIONAL_CLIENT_IP: &str = "x-rtdb-regional-client-ip";
 const COOKIE: &str = "arrow_flight_session_id";
-const ROUTE_CONTEXT: &str = "rtdb.multi/flight-session/v7";
+const ROUTE_CONTEXT: &str = "rtdb.multi/flight-session/v8";
 const DRAIN_CONTEXT: &str = "rtdb.multi/flight-store-drain/v3";
 const DRAIN_HEADER: &str = "x-rtdb-store-drain-ticket";
 const CLOSE_SESSION_FRAME: &[u8] = b"\x00\x00\x00\x00\x0e\x0a\x0cCloseSession";
 const FRESH_HEADER: &str = "x-rtdb-fresh-read";
+const EXACT_READ_HEADER: &str = "x-rtdb-exact-read";
+const EXACT_READ_SOURCE_HEADER: &str = "x-rtdb-exact-read-source";
 const HANDSHAKE: &str = "/arrow.flight.protocol.FlightService/Handshake";
 const DO_ACTION: &str = "/arrow.flight.protocol.FlightService/DoAction";
+const DO_GET: &str = "/arrow.flight.protocol.FlightService/DoGet";
 const MAXIMUM_HEADER_BYTES: u32 = 8 * 1024;
 const MAXIMUM_ROUTE_BYTES: usize = 4096;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TargetRoute {
+    Holder,
+    FreshHolder,
+    ExactReplica { instance: Uuid },
+    ExactHolder,
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,13 +52,24 @@ struct Target {
     holder: MemberId,
     epoch: u64,
     address: String,
-    fresh: bool,
+    route: TargetRoute,
 }
 
 impl Target {
-    fn acknowledge_fresh(&self, headers: &mut HeaderMap) {
-        if self.fresh {
-            headers.insert(FRESH_HEADER, HeaderValue::from_static("1"));
+    fn acknowledge_route(&self, headers: &mut HeaderMap) {
+        match self.route {
+            TargetRoute::Holder => {}
+            TargetRoute::FreshHolder => {
+                headers.insert(FRESH_HEADER, HeaderValue::from_static("1"));
+            }
+            TargetRoute::ExactReplica { .. } => {
+                headers.insert(EXACT_READ_HEADER, HeaderValue::from_static("1"));
+                headers.insert(EXACT_READ_SOURCE_HEADER, HeaderValue::from_static("replica"));
+            }
+            TargetRoute::ExactHolder => {
+                headers.insert(EXACT_READ_HEADER, HeaderValue::from_static("1"));
+                headers.insert(EXACT_READ_SOURCE_HEADER, HeaderValue::from_static("holder"));
+            }
         }
     }
 
@@ -246,11 +269,18 @@ impl Router {
         Ok(token)
     }
 
-    async fn first_target(&self, selector: &str, fresh: bool) -> std::result::Result<Target, Status> {
+    async fn first_target(&self, selector: &str, fresh: bool, exact_read: bool) -> std::result::Result<Target, Status> {
         let (name, installation) = database_selector(selector).map_err(|_| Status::invalid_argument("Invalid Flight SQL deployment selector"))?;
         if fresh {
             return self.fresh_target(name, installation).await;
         }
+        if exact_read {
+            return self.exact_target(name, installation).await;
+        }
+        self.holder_target(name, installation, TargetRoute::Holder).await
+    }
+
+    async fn holder_target(&self, name: &str, installation: Option<Uuid>, route: TargetRoute) -> std::result::Result<Target, Status> {
         let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
             .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
             .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
@@ -265,8 +295,53 @@ impl Router {
             .map_err(|_| Status::unavailable("The holder did not report a Flight SQL endpoint"))?;
         let control::Response::FlightEndpoint { address } = reply else { return Err(Status::unavailable("The holder has no Flight SQL endpoint")); };
         let target = Target { name: current.name.clone(), deployment: current.id.clone(), holder, epoch: current.epoch,
-            address, fresh: false };
+            address, route };
         Ok(target)
+    }
+
+    /// Route exact-basis reads to an enrolled warm replica independently of the writer when available.
+    async fn exact_target(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<Target, Status> {
+        let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
+            .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
+            .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
+        if record.lifecycle != Lifecycle::Live {
+            return Err(moved());
+        }
+        let now = self.placement_clock.now_ms();
+        if let Some(residences) = &record.serving_residences
+            && let Ok(state) = self.directory.capacity_state().await
+        {
+            let mut candidates = Vec::new();
+            if let Some(pair) = state.routes.get(&record.id).filter(|pair| pair.incarnation == record.slot_generation) {
+                candidates.push(pair.backup.clone());
+            }
+            if let Some(pending) = state.pending.as_ref().filter(|pending| {
+                pending.deployment == record.id && pending.next.incarnation == record.slot_generation
+            }) && !candidates.contains(&pending.next.primary) {
+                candidates.push(pending.next.primary.clone());
+            }
+            for candidate in candidates {
+                if record.holder.as_ref() == Some(&candidate) || state.draining.contains(&candidate) { continue; }
+                let Ok(Some(member)) = self.directory.member(&candidate).await else { continue; };
+                if !record.may_place_on(&member, now) || member.storage_namespaces != record.storage_namespaces { continue; }
+                let Some(control) = member.control_address.as_deref() else { continue; };
+                if !residences.iter().any(|entry| entry.control_address == control) { continue; }
+                let request = control::Request::WarmReplicaStatus { name: record.name.clone() };
+                if let Ok(control::Response::WarmReplicaStatus { replica: Some(status) }) =
+                    control::call(control, &request, self.timeout, &self.control).await
+                    && let Some(address) = status.flight_endpoint
+                    && residences.iter().any(|entry| entry.control_address == control && entry.instance == status.instance)
+                {
+                    let target = Target {
+                        name: record.name, deployment: record.id, holder: member.id, epoch: record.epoch,
+                        address, route: TargetRoute::ExactReplica { instance: status.instance },
+                    };
+                    self.validate(&target).await?;
+                    return Ok(target);
+                }
+            }
+        }
+        self.holder_target(name, installation, TargetRoute::ExactHolder).await
     }
 
     /// Bind fresh reads to the current writer and let it establish the read cut.
@@ -283,7 +358,7 @@ impl Router {
         let control = holder.control_address.as_deref().ok_or_else(moved)?;
         let target = Target {
             name: record.name, deployment: record.id, holder: holder.id.clone(), epoch: record.epoch,
-            address: self.reported_flight_endpoint(control).await?, fresh: true,
+            address: self.reported_flight_endpoint(control).await?, route: TargetRoute::FreshHolder,
         };
         self.validate(&target).await?;
         Ok(target)
@@ -300,8 +375,21 @@ impl Router {
         let (record, member) = tokio::try_join!(
             self.directory.deployment(&target.deployment), self.directory.member(&target.holder),
         ).map_err(directory_error)?;
-        record.zip(member).filter(|(record, member)| {
-            record.name == target.name && record.epoch == target.epoch && holder_is_current(record, member, self.placement_clock.now_ms())
+        let now = self.placement_clock.now_ms();
+        record.zip(member).filter(|(record, member)| match target.route {
+            TargetRoute::ExactReplica { instance } => {
+                record.name == target.name && record.lifecycle == Lifecycle::Live
+                    && record.may_place_on(member, now)
+                    && member.storage_namespaces == record.storage_namespaces
+                    && member.control_address.as_deref().is_some_and(|control| {
+                        record.serving_residences.as_ref().is_some_and(|residences| {
+                            residences.iter().any(|entry| entry.control_address == control && entry.instance == instance)
+                        })
+                    })
+            }
+            TargetRoute::Holder | TargetRoute::FreshHolder | TargetRoute::ExactHolder => {
+                record.name == target.name && record.epoch == target.epoch && holder_is_current(record, member, now)
+            }
         }).ok_or_else(moved)?;
         Ok(())
     }
@@ -353,8 +441,26 @@ impl Router {
             Some(_) => return Err(Status::permission_denied("A fresh Flight route is fixed at its handshake")),
             None => false,
         };
-        if route.as_ref().is_some_and(|route| route.target.fresh) && request.uri().path() != DO_ACTION {
+        let exact_read = match single_header(request.headers(), EXACT_READ_HEADER)? {
+            Some("1") if route.is_none() && request.uri().path() == HANDSHAKE => true,
+            Some(_) => return Err(Status::permission_denied("An exact-read Flight route is fixed at its handshake")),
+            None => false,
+        };
+        if fresh && exact_read {
+            return Err(Status::invalid_argument("A Flight route cannot request both fresh and exact-read modes"));
+        }
+        if exact_read && issue_drain {
+            return Err(Status::permission_denied("An exact-read Flight route does not serve store drains"));
+        }
+        if route.as_ref().is_some_and(|route| route.target.route == TargetRoute::FreshHolder)
+            && request.uri().path() != DO_ACTION
+        {
             return Err(Status::permission_denied("The fresh Flight route carries read actions"));
+        }
+        if route.as_ref().is_some_and(|route| matches!(route.target.route, TargetRoute::ExactReplica { .. } | TargetRoute::ExactHolder))
+            && !matches!(request.uri().path(), DO_ACTION | DO_GET)
+        {
+            return Err(Status::permission_denied("The exact-read Flight route carries only exact queries and session actions"));
         }
         let call = Arc::clone(&self.calls).try_acquire_owned().map_err(|_| Status::resource_exhausted("Flight SQL gateway call limit reached"))?;
         let name = match (&route, selector) {
@@ -380,7 +486,7 @@ impl Router {
                     }
                     Ok((route.target, Some(route.session)))
                 }
-                None => self.first_target(selector.expect("a new session has a selector"), fresh).await
+                None => self.first_target(selector.expect("a new session has a selector"), fresh, exact_read).await
                     .map(|target| (target, None)),
             }
         };
@@ -393,6 +499,8 @@ impl Router {
         headers.remove(header::COOKIE);
         headers.remove(FORWARDED_PEER_HEADER);
         headers.remove(FRESH_HEADER);
+        headers.remove(EXACT_READ_HEADER);
+        headers.remove(EXACT_READ_SOURCE_HEADER);
         headers.remove(REQUEST_STORE_DRAIN_HEADER);
         headers.remove(DRAIN_HEADER);
         headers.remove(STORE_DRAIN_PROOF_HEADER);
@@ -412,7 +520,12 @@ impl Router {
             headers.insert(header::COOKIE, header_value(&format!("{COOKIE}={session}"))?);
             if has_bearer { headers.insert(header::AUTHORIZATION, header_value(&format!("Bearer {session}"))?); }
         } else {
-            let peer = self.secret.flight_peer(&target.deployment, target.epoch, target.fresh, remote);
+            let peer = match target.route {
+                TargetRoute::Holder => self.secret.flight_peer(&target.deployment, target.epoch, false, remote),
+                TargetRoute::FreshHolder => self.secret.flight_peer(&target.deployment, target.epoch, true, remote),
+                TargetRoute::ExactReplica { instance } => self.secret.flight_exact_replica_peer(&target.deployment, instance, remote),
+                TargetRoute::ExactHolder => self.secret.flight_exact_holder_peer(&target.deployment, target.epoch, remote),
+            };
             headers.insert(FORWARDED_PEER_HEADER, header_value(&peer)?);
         }
         let path = request.uri().path_and_query().ok_or_else(|| Status::invalid_argument("Invalid Flight SQL request path"))?.clone();
@@ -461,7 +574,7 @@ impl Router {
         }
         let session = cookie.strip_prefix("arrow_flight_session_id=").and_then(|id| Uuid::parse_str(id).ok())
             .ok_or_else(|| Status::internal("Invalid private Flight SQL session"))?;
-        target.acknowledge_fresh(headers);
+        target.acknowledge_route(headers);
         let drain_enrolled = issue_drain && headers.contains_key(header::AUTHORIZATION)
             && single_header(headers, STORE_RELEASE_HEADER)? == Some(LINKED_STORE_RELEASE) && drain_proof.is_some();
         let session = SessionRoute { target, session, drain_enrolled };
@@ -544,14 +657,21 @@ fn flight_accepts_client_ip_only_from_an_authenticated_regional_proxy() {
 #[cfg(test)]
 #[test]
 fn a_fresh_writer_fallback_acknowledges_the_requested_read_route() {
-    for fresh in [false, true] {
+    for (route, fresh, exact, source) in [
+        (TargetRoute::Holder, None, None, None),
+        (TargetRoute::FreshHolder, Some("1"), None, None),
+        (TargetRoute::ExactReplica { instance: Uuid::new_v4() }, None, Some("1"), Some("replica")),
+        (TargetRoute::ExactHolder, None, Some("1"), Some("holder")),
+    ] {
         let target = Target {
             name: "db".into(), deployment: "deployment".into(), holder: MemberId("writer".into()),
-            epoch: 1, address: "127.0.0.1:5432".into(), fresh,
+            epoch: 1, address: "127.0.0.1:5432".into(), route,
         };
         let mut headers = HeaderMap::new();
-        target.acknowledge_fresh(&mut headers);
-        assert_eq!(headers.get(FRESH_HEADER).and_then(|value| value.to_str().ok()), fresh.then_some("1"));
+        target.acknowledge_route(&mut headers);
+        assert_eq!(headers.get(FRESH_HEADER).and_then(|value| value.to_str().ok()), fresh);
+        assert_eq!(headers.get(EXACT_READ_HEADER).and_then(|value| value.to_str().ok()), exact);
+        assert_eq!(headers.get(EXACT_READ_SOURCE_HEADER).and_then(|value| value.to_str().ok()), source);
     }
 }
 
@@ -574,7 +694,7 @@ async fn drain_tickets_admit_only_one_canonical_close_action() {
 fn a_close_only_route_keeps_its_original_endpoint() {
     let ticket = Target {
         name: "db".into(), deployment: "deployment".into(), holder: MemberId("original".into()),
-        epoch: 3, address: "127.0.0.1:3000".into(), fresh: false,
+        epoch: 3, address: "127.0.0.1:3000".into(), route: TargetRoute::Holder,
     };
     assert!(ticket.confirm_drain_endpoint("127.0.0.1:3000").is_ok());
     assert!(ticket.confirm_drain_endpoint("127.0.0.1:3001").is_err());

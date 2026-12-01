@@ -693,12 +693,12 @@ async fn a_restoring_application_refuses_flight_handshakes() {
     let driver = tokio::spawn(flight_gateway::serve(listener, directory, options, cancellation.clone()));
     let mut flight = FlightServiceClient::new(channel(address).await);
     let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:cell-test");
-    for fresh in [false, true] {
+    for header in [None, Some("x-rtdb-fresh-read"), Some("x-rtdb-exact-read")] {
         let mut request = Request::new(futures::stream::iter([HandshakeRequest::default()]));
         request.metadata_mut().insert("x-xtdb-database", "shop".parse().unwrap());
         request.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
-        if fresh {
-            request.metadata_mut().insert("x-rtdb-fresh-read", "1".parse().unwrap());
+        if let Some(header) = header {
+            request.metadata_mut().insert(header, "1".parse().unwrap());
         }
         assert_eq!(flight.handshake(request).await.unwrap_err().code(), Code::Unavailable);
     }

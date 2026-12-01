@@ -1585,9 +1585,7 @@ impl Handler for NodeAgent {
             Request::OpenPgwire => Err(Anomaly::unsupported("rtdb.multi/control-request", "This control endpoint does not provide Pgwire")),
             Request::HoldingLoads { measure_query_cpu } => Ok(Response::HoldingLoads { holdings: self.holding_loads(measure_query_cpu) }),
             Request::WarmReplicaStatus { name } => {
-                let turn = self.turn(&name);
-                let _turn = turn.lock().await;
-                let replica = self.warm.as_ref().and_then(|warm| warm.status(&name));
+                let replica = self.warm.as_ref().and_then(|warm| warm.status(&name, self.flight_endpoint.clone()));
                 Ok(Response::WarmReplicaStatus { replica })
             }
             Request::CapacityDemand { name, epoch } => {

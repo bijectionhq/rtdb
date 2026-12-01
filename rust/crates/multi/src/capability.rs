@@ -58,6 +58,14 @@ impl CellSecret {
         self.mint(&flight_peer_scope(deployment, epoch, fresh), &peer.to_string(), true, Duration::from_secs(60))
     }
 
+    pub(crate) fn flight_exact_replica_peer(&self, deployment: &str, instance: uuid::Uuid, peer: IpAddr) -> String {
+        self.mint(&flight_exact_replica_scope(deployment, instance), &peer.to_string(), true, Duration::from_secs(60))
+    }
+
+    pub(crate) fn flight_exact_holder_peer(&self, deployment: &str, epoch: u64, peer: IpAddr) -> String {
+        self.mint(&flight_exact_holder_scope(deployment, epoch), &peer.to_string(), true, Duration::from_secs(60))
+    }
+
     /// A capability for `principal` on `deployment`, valid for `ttl`.
     pub fn mint(&self, deployment: &str, principal: &str, read_only: bool, ttl: Duration) -> String {
         let claims = Claims { deployment: deployment.into(), principal: principal.into(), read_only, expires_at_ms: rtdb_directory::now_ms() + ttl.as_millis() as i64 };
@@ -65,16 +73,21 @@ impl CellSecret {
         let tag = URL_SAFE_NO_PAD.encode(hmac::sign(&self.key, payload.as_bytes()));
         format!("{payload}.{tag}")
     }
-}
 
-impl CapabilityVerifier for CellSecret {
-    fn verify(&self, token: &str, database: &str) -> Result<VerifiedCapability> {
+    fn open_claims(&self, token: &str) -> Result<Claims> {
         let (payload, tag) = token.split_once('.').ok_or_else(|| refused("The capability is malformed"))?;
         let tag = URL_SAFE_NO_PAD.decode(tag).map_err(|_| refused("The capability is malformed"))?;
         hmac::verify(&self.key, payload.as_bytes(), &tag).map_err(|_| refused("The capability's signature is not the cell's"))?;
         let claims: Claims = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).map_err(|_| refused("The capability is malformed"))?)
             .map_err(|_| refused("The capability is malformed"))?;
         if claims.expires_at_ms <= rtdb_directory::now_ms() { return Err(refused("The capability has expired")); }
+        Ok(claims)
+    }
+}
+
+impl CapabilityVerifier for CellSecret {
+    fn verify(&self, token: &str, database: &str) -> Result<VerifiedCapability> {
+        let claims = self.open_claims(token)?;
         if claims.deployment != database { return Err(refused("The capability names another deployment")); }
         Ok(VerifiedCapability { principal: claims.principal, read_only: claims.read_only })
     }
@@ -100,6 +113,24 @@ impl rtdb_flight_sql::FlightPeerVerifier for CellSecret {
         let address = peer.principal.parse().map_err(|_| refused("The Flight SQL peer address is invalid"))?;
         Ok((address, fresh))
     }
+
+    fn verify_exact_replica(&self, proof: &str) -> Result<Option<(IpAddr, uuid::Uuid, uuid::Uuid)>> {
+        let claims = self.open_claims(proof)?;
+        let Some(rest) = claims.deployment.strip_prefix("~flight/exact-replica/") else { return Ok(None); };
+        let (deployment, instance) = rest.split_once('/').ok_or_else(|| refused("The exact-replica scope is malformed"))?;
+        let installation = uuid::Uuid::parse_str(deployment).map_err(|_| refused("The exact-replica installation is invalid"))?;
+        let instance = uuid::Uuid::parse_str(instance).map_err(|_| refused("The exact-replica instance is invalid"))?;
+        let address = claims.principal.parse().map_err(|_| refused("The Flight SQL peer address is invalid"))?;
+        Ok(Some((address, installation, instance)))
+    }
+
+    fn verify_exact_holder(&self, proof: &str, attachment: &rtdb_node::Database) -> Result<Option<IpAddr>> {
+        let (deployment, epoch) = attachment_identity(attachment)?;
+        let claims = self.open_claims(proof)?;
+        if claims.deployment != flight_exact_holder_scope(&deployment, epoch) { return Ok(None); }
+        let address = claims.principal.parse().map_err(|_| refused("The Flight SQL peer address is invalid"))?;
+        Ok(Some(address))
+    }
 }
 
 fn attachment_identity(attachment: &rtdb_node::Database) -> Result<(String, u64)> {
@@ -111,6 +142,14 @@ fn attachment_identity(attachment: &rtdb_node::Database) -> Result<(String, u64)
 fn flight_peer_scope(deployment: &str, epoch: u64, fresh: bool) -> String {
     let role = if fresh { "fresh-holder" } else { "holder" };
     format!("~flight/{role}/{deployment}/{epoch}")
+}
+
+fn flight_exact_replica_scope(deployment: &str, instance: uuid::Uuid) -> String {
+    format!("~flight/exact-replica/{deployment}/{instance}")
+}
+
+fn flight_exact_holder_scope(deployment: &str, epoch: u64) -> String {
+    format!("~flight/exact-holder/{deployment}/{epoch}")
 }
 
 const NODE_PRINCIPAL: &str = "~cell-node";
@@ -132,5 +171,20 @@ mod tests {
         let forged = URL_SAFE_NO_PAD.encode(String::from_utf8(URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap().replace("alice", "admin"));
         assert!(secret.verify(&format!("{forged}.{tag}"), "shop").is_err(), "an altered grant refuses");
         assert!(secret.verify(&secret.mint("shop", "alice", false, Duration::ZERO), "shop").is_err(), "an expired grant refuses");
+    }
+
+    #[test]
+    fn exact_replica_peer_proofs_bind_deployment_and_instance() {
+        use rtdb_flight_sql::FlightPeerVerifier as _;
+
+        let secret = CellSecret::generate().unwrap();
+        let installation = uuid::Uuid::new_v4();
+        let instance = uuid::Uuid::new_v4();
+        let peer: IpAddr = "127.0.0.1".parse().unwrap();
+        let proof = secret.flight_exact_replica_peer(&installation.to_string(), instance, peer);
+        assert_eq!(secret.verify_exact_replica(&proof).unwrap(), Some((peer, installation, instance)));
+        let holder_proof = secret.flight_peer(&installation.to_string(), 1, false, peer);
+        assert_eq!(secret.verify_exact_replica(&holder_proof).unwrap(), None);
+        assert!(CellSecret::generate().unwrap().verify_exact_replica(&proof).is_err());
     }
 }
