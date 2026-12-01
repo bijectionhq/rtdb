@@ -8,7 +8,7 @@ use crate::replay::{CheckpointControl, Committed, JournalCoordinates};
 
 use super::{
     BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, MultiDatabase, ObjectVersionHold,
-    Record, backup_dependencies, invalid_backup, journal_error, next,
+    Record, backup_dependencies, invalid_backup, journal_error, recovery_hold, recovery_lease_record,
 };
 
 impl MultiDatabase {
@@ -37,31 +37,14 @@ impl MultiDatabase {
                 None => Ok(None),
             };
         }
-        let [(at, bytes), (hold_at, hold_bytes), rest @ ..] = page.records.as_slice() else {
-            return Err(invalid_backup());
-        };
+        let [(at, bytes), rest @ ..] = page.records.as_slice() else { return Err(invalid_backup()); };
         let announced = stream.decode_unproven(*at, bytes).await?;
         let Record::Checkpoint(checkpoint) = &announced.record else { return Err(invalid_backup()); };
-        if *at != observed.floor || *hold_at != next(*at)? || !checkpoint.restore
+        if *at != observed.floor || !checkpoint.restore
             || checkpoint.through.checked_add(1) != Some(at.0) || checkpoint.manifest.database != stream.database
             || checkpoint.manifest.epoch != announced.epoch.0 || checkpoint.key_generation != announced.generation
         {
             return Err(invalid_backup());
-        }
-        let held = stream.decode_unproven(*hold_at, hold_bytes).await?;
-        let Record::Hold(hold) = &held.record else { return Err(invalid_backup()); };
-        if hold.from != at.0 || hold.until.is_some() || held.epoch != announced.epoch {
-            return Err(invalid_backup());
-        }
-        let journal = stream.history.as_ref().ok_or_else(invalid_backup)?;
-        for (at, bytes) in [(*at, bytes), (*hold_at, hold_bytes)] {
-            let proof = journal.inclusion(stream.id, at, observed.head).await.map_err(journal_error)?;
-            let leaf = proof.verify(journal.anchor()).map_err(|_| invalid_backup())?;
-            if leaf.stream != stream.id || leaf.at != at || leaf.writer_epoch != announced.epoch
-                || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(bytes))
-            {
-                return Err(invalid_backup());
-            }
         }
         let id = checkpoint.manifest;
         let store = self.store.as_ref();
@@ -85,21 +68,34 @@ impl MultiDatabase {
         {
             return Err(invalid_backup());
         }
-        let hold = HoldRef {
-            id: Uuid::from_bytes(hold.id), at: *hold_at,
-            checkpoint: CheckpointRef { at: *at, through: Lsn(checkpoint.through), record_sha256: Sha256::digest(bytes).into() },
-        };
+        let checkpoint = CheckpointRef { at: *at, through: Lsn(checkpoint.through), record_sha256: Sha256::digest(bytes).into() };
+        let checkpoint_epoch = announced.epoch;
         let mut staged = Committed::empty(stream, observed.floor);
         staged.generation = announced.generation;
-        staged.lease = Some((announced.epoch, control.until));
+        staged.lease = Some((checkpoint_epoch, control.until));
         staged.apply(*at, announced, 0)?;
-        staged.apply(*hold_at, held, 0)?;
-        for (at, record) in rest {
-            let entry = stream.decode_unproven(*at, record).await?;
-            if !matches!(entry.record, Record::Lease { .. } | Record::WriterRelease { .. }) {
-                return Err(backup_dependencies());
+        let mut held = None;
+        for (position, bytes) in rest {
+            let entry = stream.decode_unproven(*position, bytes).await?;
+            if !recovery_lease_record(&entry.record) {
+                if held.is_some() || staged.lease.is_none_or(|(epoch, _)| epoch != entry.epoch) {
+                    return Err(backup_dependencies());
+                }
+                let hold = recovery_hold(*at, &entry.record).ok_or_else(backup_dependencies)?;
+                held = Some((HoldRef { id: Uuid::from_bytes(hold.id), at: *position, checkpoint }, entry.epoch, bytes));
             }
-            staged.apply(*at, entry, 0)?;
+            staged.apply(*position, entry, 0)?;
+        }
+        let Some((hold, hold_epoch, hold_bytes)) = held else { return Ok(None); };
+        let journal = stream.history.as_ref().ok_or_else(invalid_backup)?;
+        for (at, epoch, bytes) in [(*at, checkpoint_epoch, bytes), (hold.at, hold_epoch, hold_bytes)] {
+            let proof = journal.inclusion(stream.id, at, observed.head).await.map_err(journal_error)?;
+            let leaf = proof.verify(journal.anchor()).map_err(|_| invalid_backup())?;
+            if leaf.stream != stream.id || leaf.at != at || leaf.writer_epoch != epoch
+                || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(bytes))
+            {
+                return Err(invalid_backup());
+            }
         }
         let installation = InstalledBackup {
             source, destination_basis: control.cut.basis, manifest_sha256: origin.digest,

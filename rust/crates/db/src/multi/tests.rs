@@ -1676,18 +1676,57 @@ async fn a_restore_holds_its_checkpoint_until_the_hold_is_released_and_a_newer_b
     assert_eq!(successor.installed_hold().await.unwrap(), None);
     assert!(reader.hold_released(&hold).await.unwrap());
 
-    // An installer that wrote no hold leaves nothing to attest, until a retry finishes the install.
-    let bare = Uuid::from_u128(1002);
-    let bare_stream = backup_stream(&cluster, &source_journal, 3).await;
-    let mut crashed = open(bare, bare_stream, 2);
-    crashed.create().await.unwrap();
-    crashed.tick(&live(2)).await.unwrap();
-    crashed.install_portable_backup(verify().await.unwrap()).await.unwrap();
-    assert_eq!(crashed.installed_hold().await.unwrap(), None);
-    crashed.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap();
-    let finished = crashed.installed_hold().await.unwrap().unwrap();
-    assert_eq!((finished.id, finished.checkpoint.through), (operation, hold.checkpoint.through));
-    assert_eq!(crashed.journal_holds(), vec![hold_id]);
+    for (nonce, before_trim) in [(3, true), (4, false)] {
+        let destination = Uuid::from_u128(1000 + nonce);
+        let stream = backup_stream(&cluster, &source_journal, nonce).await;
+        let clock = Arc::new(AtomicI64::new(10));
+        let time = {
+            let clock = clock.clone();
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        };
+        let gate = Arc::new(GateJournal::new(source_journal.clone()));
+        let mut installer = backup_database(backup_options(destination, stream, 2), &source_journal,
+            store.clone(), destination_keys.clone(), time.clone());
+        installer.stream.set_test_journal(gate.clone());
+        installer.create().await.unwrap();
+        assert_eq!(installer.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(1)));
+        let backup = verify().await.unwrap();
+        if before_trim {
+            gate.block_after_append.store(true, Ordering::SeqCst);
+            tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::select! {
+                    result = installer.install_portable_backup_holding_journal(backup, operation) => {
+                        panic!("expected an interrupted restore, got {result:?}");
+                    }
+                    () = gate.entered.notified() => {}
+                }
+            }).await.unwrap();
+        } else {
+            installer.install_portable_backup(backup).await.unwrap();
+        }
+        drop(installer);
+        let retained = source_journal.retained_prefix(stream).await.unwrap();
+        let checkpoint = retained.head;
+        assert_eq!(retained.floor, if before_trim { Lsn(1) } else { checkpoint });
+
+        clock.store(10 + LEASE + 2 * DRIFT + 1, Ordering::SeqCst);
+        let mut replacement = backup_database(backup_options(destination, stream, 3), &source_journal,
+            store.clone(), destination_keys.clone(), time);
+        assert_eq!(replacement.tick(&live(3)).await.unwrap(), Role::Writer(Epoch(2)));
+        assert_eq!(replacement.installed_hold().await.unwrap(), None);
+        let restored = replacement.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap();
+        let finished = replacement.installed_hold().await.unwrap().unwrap();
+        assert_eq!(restored.signed_installation_anchor().unwrap().position, checkpoint);
+        assert_eq!(finished.checkpoint.at, checkpoint);
+        assert_eq!(finished.at, Lsn(checkpoint.0 + 2));
+        assert_eq!(finished.id, operation);
+        assert_eq!(replacement.retained_floor(), Some(checkpoint));
+        assert_eq!(replacement.journal_holds(), vec![hold_id]);
+
+        assert_eq!(replacement.install_portable_backup_holding_journal(verify().await.unwrap(), operation).await.unwrap(), restored);
+        assert!(replacement.install_portable_backup_holding_journal(verify().await.unwrap(), Uuid::from_u128(78)).await.is_err());
+        assert_eq!(source_journal.head(stream).await.unwrap(), finished.at);
+    }
 }
 
 #[tokio::test]

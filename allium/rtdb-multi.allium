@@ -374,7 +374,9 @@ contract HostedMulti {
         -- A failed destination update leaves recovery work queued so a later pass can apply the signed publication.
 
     @invariant RecoveryCustodyUsesSelectedStream
-        -- The destination reader checks the authenticated restore checkpoint and its adjacent custody hold in the selected stream under the registered journal anchor.
+        -- The destination reader verifies inclusion of the restored checkpoint and its custody hold in the selected stream under the registered journal anchor.
+        -- A replacement installer reuses a committed restore, completes any outstanding trim and retains its exact checkpoint under the same recovery operation.
+        -- Only writer lease and release records may intervene between the restored checkpoint and its custody hold.
         -- The broker keeps each abandoned operation's selected destination available through certified control history.
         -- Abandonment closes upload admission and tombstones the selected stream and any uninstalled key generation, including before their first creation.
 
@@ -403,7 +405,7 @@ contract HostedMulti {
         -- The successor verifies the bound provider version and authenticates each page before it uses a fact.
         -- A full-state operation can read the entire paged checkpoint and apply the same certified tail.
         -- The restore hold retains the root and its exact base while that checkpoint is retained.
-        -- For a staged prepared root, custody verifies the signed adjacent records, the restore manifest and the exact pre-verified provider versions.
+        -- For a staged prepared root, custody verifies the signed checkpoint and hold, the restore manifest and the exact pre-verified provider versions.
         -- After upload admission closes, an installer retry can recover a completed prepared installation from the signed destination journal, the saved staging order, and the exact destination versions and key custody.
         -- The installed custody receipt binds the prepared prefix version and its certified suffix, and publication requires both versions held.
         -- The destination uses those versions to prove any position at or below the published cut after the source journal is retired.

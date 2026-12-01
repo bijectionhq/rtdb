@@ -219,7 +219,7 @@ impl Evidence {
         }
         if let Some(hold) = self.hold {
             if hold.id != self.intent.operation_id || hold.checkpoint.at.0 == 0
-                || hold.checkpoint.at.0.checked_add(1) != Some(hold.at.0) || hold.checkpoint.through >= hold.checkpoint.at
+                || hold.at <= hold.checkpoint.at || hold.checkpoint.through >= hold.checkpoint.at
                 || hold.checkpoint.record_sha256 == [0; 32]
             {
                 return Err(invalid());

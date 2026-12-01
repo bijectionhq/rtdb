@@ -51,17 +51,26 @@ impl DestinationJournal {
         &self, anchor: rtdb_lineage::SignedInstallationAnchor, hold: HoldRef,
     ) -> Result<()> {
         let journal = &self.journal;
-        if hold.checkpoint.at != anchor.position || anchor.position.0.checked_add(1) != Some(hold.at.0) {
+        if hold.checkpoint.at != anchor.position || hold.at <= anchor.position {
             return Err(conflict());
         }
         self.require_signed_binding(anchor)?;
         let page = journal.read(anchor.stream, anchor.position, 2, Duration::ZERO).await.map_err(journal_error)?;
-        let [(checkpoint_at, checkpoint), (hold_at, held)] = page.records.as_slice() else { return Err(conflict()); };
+        let Some((checkpoint_at, checkpoint)) = page.records.first() else { return Err(conflict()); };
         let checkpoint_digest: [u8; 32] = Sha256::digest(checkpoint).into();
-        if *checkpoint_at != anchor.position || *hold_at != hold.at || checkpoint_digest != hold.checkpoint.record_sha256 {
+        if *checkpoint_at != anchor.position || checkpoint_digest != hold.checkpoint.record_sha256 {
             return Err(conflict());
         }
-        for (at, record) in [(*checkpoint_at, checkpoint), (*hold_at, held)] {
+        let held = match page.records.get(1) {
+            Some((at, bytes)) if *at == hold.at => bytes.clone(),
+            _ => {
+                let page = journal.read(anchor.stream, hold.at, 1, Duration::ZERO).await.map_err(journal_error)?;
+                let [(at, bytes)] = page.records.as_slice() else { return Err(conflict()); };
+                if *at != hold.at || page.floor > anchor.position { return Err(conflict()); }
+                bytes.clone()
+            }
+        };
+        for (at, record) in [(*checkpoint_at, checkpoint), (hold.at, &held)] {
             let proof = journal.inclusion(anchor.stream, at, hold.at).await.map_err(journal_error)?;
             let leaf = proof.verify(journal.anchor()).map_err(|_| conflict())?;
             if leaf.stream != anchor.stream || leaf.at != at || leaf.payload_sha256 != <[u8; 32]>::from(Sha256::digest(record)) {
@@ -129,6 +138,39 @@ impl DestinationJournal {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn verifies_custody_hold_after_a_replacement_lease() {
+        use bytes::Bytes;
+        use rtdb_db::CheckpointRef;
+        use rtdb_lineage::SignedInstallationAnchor;
+        use rtdb_stream_journal::{Epoch, Lsn, testing::{Cluster, Options, genesis}};
+        use uuid::Uuid;
+
+        const PRINCIPAL: &str = "urn:logkeeper:client:recovery-custody";
+        let cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
+        let journal = Arc::new(StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap());
+        let stream = journal.create(genesis(&cluster, 1)).await.unwrap();
+        let destination = DestinationJournal { journal: journal.clone(), connection_sha256: [0; 32] };
+
+        let checkpoint = Bytes::from_static(b"checkpoint");
+        journal.seal(stream, Epoch(1)).await.unwrap();
+        journal.append(stream, Epoch(1), Lsn(1), vec![checkpoint.clone()]).await.unwrap();
+        assert_eq!(journal.seal(stream, Epoch(2)).await.unwrap(), Lsn(1));
+        journal.append(stream, Epoch(2), Lsn(2),
+            vec![Bytes::from_static(b"lease"), Bytes::from_static(b"hold")]).await.unwrap();
+
+        let anchor = SignedInstallationAnchor { journal: journal.anchor().journal().0, stream, position: Lsn(1) };
+        let hold = HoldRef {
+            id: Uuid::from_u128(1), at: Lsn(3),
+            checkpoint: CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: Sha256::digest(&checkpoint).into() },
+        };
+        destination.require_signed_installation(anchor, hold).await.unwrap();
+        assert!(destination.require_signed_installation(anchor, HoldRef { at: Lsn(4), ..hold }).await.is_err());
+        assert!(destination.require_signed_installation(anchor, HoldRef {
+            checkpoint: CheckpointRef { record_sha256: [1; 32], ..hold.checkpoint }, ..hold
+        }).await.is_err());
+    }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn abandoning_the_selected_genesis_tombstones_an_uncreated_stream() {

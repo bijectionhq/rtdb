@@ -636,23 +636,32 @@ T2 also keeps every active `Hold` record itself: its position is at or above its
 
 | Use | `id` | `from` | `until` | Written by | Released by |
 | --- | --- | --- | --- | --- | --- |
-| Recovery custody | recovery `operation_id` | the restored checkpoint's position | none | the installer, right after the restored `Checkpoint` | the serving writer, after the activation authority shows the candidate published (section 4.6) |
+| Recovery custody | recovery `operation_id` | the restored checkpoint's position | none | the installer, after the restored `Checkpoint` | the serving writer, after the activation authority shows the candidate published (section 4.6) |
 | Journal export or long read | export ID | first position to keep | deadline | the serving writer, at the holder's request | the holder's `Unhold` request, or expiry |
 
 **Recovery custody, end to end** (this replaces `journal_custody.rs`):
-1. **Install.** The installer is the candidate stream's only writer and holds the candidate's KMS generation. It appends `Commissioned` (1), the restored `Checkpoint { restore: true }` at `a`, then `Hold { id: operation, from: a, until: None }` at `a + 1`.
-2. **Attest.** The attester holds only reader credentials. It reads the candidate through `head()`. It checks:
-   - the record at `a` is the restored checkpoint, with `record_sha256` matching the readback anchor;
-   - the record at `a + 1` is the `Hold` for this operation, with `from <= a`;
-   - the floor is at or below `a`.
+1. **Install.** The installer is the candidate stream's only writer and holds the candidate's KMS generation.
+   It appends `Commissioned` (1), the restored `Checkpoint { restore: true }` at `a`, then `Hold { id: operation, from: a, until: None }`.
+   After an interruption, the replacement installer can complete the trim and append the hold under its own lease.
+2. **Attest.** The attester holds only reader credentials.
+   It reads the candidate through `head()` and checks the exact records.
 
-   It obtains a `HistoryInclusion` for `a` and `a + 1` under a cut at the observed head and verifies both against the destination anchor. It signs `Evidence { …, hold: HoldRef }`. It **writes nothing**.
+   - The record at `a` is the restored checkpoint, with `record_sha256` matching the readback anchor.
+   - A record at `b > a` is the `Hold` for this operation, with `from == a`.
+   - Any intervening records establish, renew or release writer leases.
+   - The floor is at or below `a`.
+
+   It obtains a `HistoryInclusion` for `a` and `b` under a cut at the observed head and verifies both against the destination anchor.
+   It signs `Evidence { …, hold: HoldRef }`.
 3. **Publish.** The activation authority records `Installation.hold`.
 4. **Release.** The serving writer of the published successor appends `Unhold { id }` once its activation state shows the publication: its maintenance turn reads the authority, and when the current binding is this incarnation, published by the operation `id`, it releases the hold as one writer turn. Normal checkpoints and trims follow.
 5. **Abandon.** An unpublished candidate is deleted (`delete`), exactly as `retire_unacquired` does today, without the immutable-mode probe.
 6. **Released?** A custody release is complete when the candidate stream has released the hold (`Unhold { id }`) **and** its floor is above `hold.from`, which means a newer base replaced the restored one. Anyone verifies it by reading. It replaces `require_replacement` and keyed-custody release checks. A reader with the stream's keys checks both (`MultiDatabase::hold_released`). A reader without keys, such as the activation broker, checks the floor alone (`HoldRef::released(floor)`), and that is enough: the trim rule T2 refuses any trim that reaches a held position, so a floor above `hold.from` exists only after the `Unhold`. The `Unhold` record itself may already be trimmed by then, so the floor is the one thing that stays readable.
 
-**Attester and key custody.** The attester refuses a destination with no hold for its operation, and a key custody never attests without one: the custody ladder `key < journal < hosted` is kept, and every key custody that reaches the journal level carries the `HoldRef`. The `HoldRef` is signed inside the installation evidence, but it is not part of the key hold's digest, because the key is held before the installation exists. A development restore writes the same hold with `rtdb multi-backup restore --operation-id UUID`. An installer that crashed before the `Hold` finishes it on retry, as long as the checkpoint is still the journal's last record.
+**Attester and key custody.** The attester requires a hold for the exact operation, and every key custody that reaches the journal level carries its `HoldRef`.
+The installer holds the key before the installation exists.
+The installation evidence then signs the `HoldRef`.
+A development restore writes the same hold with `rtdb multi-backup restore --operation-id UUID`.
 
 **Abandon.** `abandon-object-acquisition` takes `--journal-tls-dir`, a writer identity of the destination journal. The broker authorizes an abandoned candidate against the activation authority (`CustodySettlement::Abandoned`), and the candidate's stream is deleted. A candidate that was never created is created and deleted, so its ID stays taken (I1) and a straggling installer cannot revive it.
 
