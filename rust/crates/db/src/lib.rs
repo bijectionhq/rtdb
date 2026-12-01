@@ -1,3 +1,4 @@
+mod acknowledged;
 mod commissioning;
 mod journal;
 pub use commissioning::ActivationScope;

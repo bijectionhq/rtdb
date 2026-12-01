@@ -1,0 +1,117 @@
+{
+  "summary": "The staged append acknowledgement owns the exact batch and retained charges at its stream, writer epoch and acknowledged position.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode", "silent",
+    "--crate-type=lib",
+    "--verify-module", "acknowledged",
+    "--verify-root"
+  ],
+  "min_verified_functions": 7,
+  "controls": {
+    "accept_a_different_group_head": {
+      "mutate": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "find": "    if observed != cut.through || writes.is_empty() || writes.len() != charges.len() {",
+        "replace": "    if writes.is_empty() || writes.len() != charges.len() {"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "function": "bind",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    },
+    "allow_unpaired_charges": {
+      "mutate": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "find": "    if observed != cut.through || writes.is_empty() || writes.len() != charges.len() {",
+        "replace": "    if observed != cut.through || writes.is_empty() {"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "function": "bind",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    },
+    "accept_an_empty_ack": {
+      "mutate": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "find": "    if observed != cut.through || writes.is_empty() || writes.len() != charges.len() {",
+        "replace": "    if observed != cut.through || writes.len() != charges.len() {"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "function": "bind",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    },
+    "substitute_tail_digest": {
+      "mutate": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "find": "    Some(Acknowledged { cut, writes, charges, tail })",
+        "replace": "    Some(Acknowledged { cut, writes, charges, tail: [0; 32] })"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "function": "bind",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    },
+    "apply_an_ack_from_another_stream": {
+      "mutate": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "find": "    cut.stream == stream && cut.epoch == epoch\n}",
+        "replace": "    cut.epoch == epoch\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "function": "belongs_to",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    },
+    "apply_an_ack_from_another_epoch": {
+      "mutate": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "find": "    cut.stream == stream && cut.epoch == epoch\n}",
+        "replace": "    cut.stream == stream\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "function": "belongs_to",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    },
+    "reuse_the_first_append_position": {
+      "mutate": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "find": "next.checked_add(offset as u64)",
+        "replace": "next.checked_add(0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "function": "admits_entry",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    },
+    "admit_a_mixed_epoch_group": {
+      "mutate": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "find": "    next.checked_add(offset as u64) == Some(at) && writer_epoch == entry_epoch",
+        "replace": "    next.checked_add(offset as u64) == Some(at)"
+      }],
+      "expect": [{
+        "file": "rust/crates/db/src/acknowledged.rs",
+        "function": "admits_entry",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 6
+    }
+  }
+}

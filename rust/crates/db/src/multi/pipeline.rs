@@ -21,7 +21,8 @@ use tokio::{
 };
 
 use crate::replay::JournalCoordinates;
-use crate::journal::{JournalAck, PreparedTimedAppend, TimedOriginalProof, retained_charge};
+use crate::acknowledged::{self, Acknowledged};
+use crate::journal::{JournalAck, PreparedTimedAppend, TimedOriginal, TimedOriginalProof, retained_charge};
 use crate::ServingPermit;
 
 use super::{
@@ -460,8 +461,19 @@ pub(super) struct Authority {
 
 pub(super) struct Appended {
     upper: Timestamp,
-    pub(super) tail: [u8; 32],
-    charges: Vec<u64>,
+    accepted: Acknowledged<Append>,
+}
+
+pub(super) struct PreparedWrite {
+    write: Append,
+    sealed: PreparedTimedAppend,
+}
+
+impl PreparedWrite {
+    pub(super) fn write(&self) -> &Append { &self.write }
+    pub(super) fn commitment(&self) -> TimedOriginal { self.sealed.commitment() }
+    pub(super) fn len(&self) -> usize { self.sealed.len() }
+    pub(super) fn retained_charge(&self) -> u64 { self.sealed.retained_charge() }
 }
 
 impl Authority {
@@ -477,20 +489,21 @@ impl Authority {
     }
 
     async fn append_funded(
-        &self, write: &Append, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff,
+        &self, write: Append, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff,
         managed: Option<(&workload::ManagedAppointment, &TransactState)>,
-    ) -> std::result::Result<JournalAck<(TimedOriginalProof, u64)>, AttemptError> {
+    ) -> std::result::Result<JournalAck<(TimedOriginalProof, Acknowledged<Append>)>, AttemptError> {
         self.stream.timed_original_capacity().await.map_err(AttemptError::Local)?
             .ok_or_else(|| AttemptError::Local(rtdb_tx::transact::funding_unsupported()))?;
         if self.next != write.at || self.lease.epoch != write.entry.epoch {
             return Err(AttemptError::Local(order_error("The funded append must follow the acknowledged prefix under the active writer epoch")));
         }
-        let prepared = self.stream.prepare_timed_append(write.at, &write.entry, cutoff).await.map_err(AttemptError::Local)?;
+        let admit_before = write.admit_before;
+        let prepared = self.prepare_timed(write, cutoff).await.map_err(AttemptError::Local)?;
         let upper = self.upper();
         if let Some((appointment, state)) = managed {
             appointment.check_current(state, upper).map_err(AttemptError::Local)?;
         }
-        if write.admit_before.is_some_and(|expiry| upper >= expiry || cutoff.before() > expiry) {
+        if admit_before.is_some_and(|expiry| upper >= expiry || cutoff.before() > expiry) {
             return Err(AttemptError::Local(workload::denied()));
         }
         if upper >= decision_before || cutoff.before().0 > self.lease.until {
@@ -500,22 +513,32 @@ impl Authority {
         self.dispatch_timed(prepared, decision_before).await
     }
 
+    pub(super) async fn prepare_timed(&self, write: Append, cutoff: rtdb_types::TimedJournalCutoff) -> Result<PreparedWrite> {
+        let sealed = self.stream.prepare_timed_append(write.at, &write.entry, cutoff).await?;
+        Ok(PreparedWrite { write, sealed })
+    }
+
     pub(super) async fn dispatch_timed(
         &self,
-        prepared: PreparedTimedAppend,
+        prepared: PreparedWrite,
         decision_before: Timestamp,
-    ) -> std::result::Result<JournalAck<(TimedOriginalProof, u64)>, AttemptError> {
-        let original = prepared.commitment();
+    ) -> std::result::Result<JournalAck<(TimedOriginalProof, Acknowledged<Append>)>, AttemptError> {
+        let PreparedWrite { write, sealed } = prepared;
+        let original = sealed.commitment();
         if self.next != original.at || self.lease.epoch != original.epoch {
             return Err(AttemptError::Local(order_error("The timed append no longer follows its writer's acknowledged prefix")));
         }
         self.check_timed_window(decision_before, original.cutoff).map_err(AttemptError::Local)?;
-        let charge = prepared.retained_charge();
+        let charge = sealed.retained_charge();
         self.budget.admit(1, charge, JournalAppend::Transaction).map_err(AttemptError::Local)?;
-        let proof = self.stream.append_timed_original(prepared, || self.upper() < decision_before)
+        let proof = self.stream.append_timed_original(sealed, || self.upper() < decision_before)
             .await.map_err(AttemptError::Journal)?;
         proof.value.verify_exact(original).map_err(AttemptError::Local)?;
-        Ok(JournalAck { value: (proof.value, charge), permit: proof.permit })
+        let cut = acknowledged::Cut { stream: original.stream.0, epoch: original.epoch.0, through: original.at.0 };
+        let accepted = acknowledged::bind(
+            cut, proof.value.original.at.0, vec![write], vec![charge], proof.value.original.payload_sha256,
+        ).ok_or_else(|| AttemptError::Local(order_error("The journal acknowledged a different timed position")))?;
+        Ok(JournalAck { value: (proof.value, accepted), permit: proof.permit })
     }
 
     pub(super) fn check_timed_window(&self, decision_before: Timestamp, cutoff: rtdb_types::TimedJournalCutoff) -> Result<()> {
@@ -534,11 +557,12 @@ impl Authority {
     /// record's bytes.
     pub(super) async fn append(
         &self,
-        writes: &[Append],
+        writes: Vec<Append>,
         reserve: u64,
     ) -> std::result::Result<JournalAck<Appended>, AttemptError> {
+        let expected = writes.last().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?.at;
         if let Some(operation) = self.restore_operation {
-            if !matches!(writes, [Append { at: Lsn(2), entry, .. }]
+            if !matches!(writes.as_slice(), [Append { at: Lsn(2), entry, .. }]
                 if matches!(&entry.record, Record::Checkpoint(checkpoint)
                     if checkpoint.restore && checkpoint.recovery_operation == Some(operation)))
             {
@@ -550,9 +574,9 @@ impl Authority {
             if matches!(&write.entry.record, Record::Tx { payload, .. } if TransactionRecord::is_timed_store_record(payload)) {
                 return Err(AttemptError::Local(order_error("A timed Store record requires original quorum timing")));
             }
-            if self.next.0.checked_add(offset as u64) != Some(write.at.0) {
+            if !acknowledged::admits_entry(self.next.0, offset, write.at.0, self.lease.epoch.0, write.entry.epoch.0) {
                 return Err(AttemptError::Local(order_error(
-                    "The append group must follow the acknowledged prefix",
+                    "The append group must follow the acknowledged prefix under the active writer epoch",
                 )));
             }
             let bytes = self
@@ -588,7 +612,6 @@ impl Authority {
         let record_count = writes.len() as u64 + u64::from(reserve != 0);
         let bytes = charges.iter().sum::<u64>().saturating_add(reserve);
         self.budget.admit(record_count, bytes, append).map_err(AttemptError::Local)?;
-        let expected = writes.last().expect("nonempty append group").at;
         let tail = Sha256::digest(&records.last().expect("nonempty append group").1).into();
         let trace = dst_trace::enabled().then(|| {
             writes.iter().zip(&records).filter_map(|(write, (at, bytes))| {
@@ -636,11 +659,9 @@ impl Authority {
             .await
             .map_err(AttemptError::Journal)?;
         let upper = self.upper();
-        if appended.value != expected {
-            return Err(AttemptError::Local(order_error(
-                "The journal acknowledged a different group head",
-            )));
-        }
+        let cut = acknowledged::Cut { stream: self.stream.id.0, epoch: self.lease.epoch.0, through: expected.0 };
+        let accepted = acknowledged::bind(cut, appended.value.0, writes, charges, tail)
+            .ok_or_else(|| AttemptError::Local(order_error("The journal acknowledged a different group head")))?;
         if let Some(trace) = trace {
             for (at, payload_sha256, (event, mut fields)) in trace {
                 dst_trace::record(event, || {
@@ -659,7 +680,7 @@ impl Authority {
         {
             return Err(AttemptError::Journal(JournalError::Unavailable));
         }
-        Ok(JournalAck { value: Appended { upper, tail, charges }, permit: appended.permit })
+        Ok(JournalAck { value: Appended { upper, accepted }, permit: appended.permit })
     }
 }
 
@@ -1044,11 +1065,12 @@ async fn burst(
                 break;
             }
         }
+        let append_count = writes.len();
         let result = {
-            let append = authority.append(&writes, 0);
+            let append = authority.append(writes, 0);
             tokio::pin!(append);
             loop {
-                let occupied = staged.len() + writes.len();
+                let occupied = staged.len() + append_count;
                 tokio::select! {
                     result = &mut append => break result,
                     control = controls.recv(), if controls_open && pending.is_none() => {
@@ -1069,16 +1091,16 @@ async fn burst(
                 }
             }
         };
-        let JournalAck { value: Appended { upper, tail, charges }, permit } = match result {
+        let JournalAck { value: Appended { upper, accepted }, permit } = match result {
             Ok(appended) => appended,
             Err(error) => {
                 fail(database, &mut staged, waiters, error).await;
                 return;
             }
         };
-        let positions: Vec<_> = writes.iter().map(|write| write.at).collect();
+        let positions: Vec<_> = accepted.writes().iter().map(|write| write.at).collect();
         let mut database_guard = database.lock().await;
-        let mut receipts = match database_guard.publish_staged(authority.lease, writes, charges, tail, permit.as_ref()).await {
+        let mut receipts = match database_guard.publish_staged(authority.lease, accepted, permit.as_ref()).await {
             Ok(receipts) => receipts.into_iter(),
             Err(error) => {
                 drop(database_guard);
@@ -1365,7 +1387,7 @@ impl MultiDatabase {
         let receipts = if let Some((_, decision_before, cutoff)) = funded {
             let authority = self.append_authority(lease.epoch)?;
             let admission = managed.map(|appointment| (appointment, self.durable_transactions()));
-            let ack = match authority.append_funded(&write, decision_before, cutoff, admission).await {
+            let ack = match authority.append_funded(write, decision_before, cutoff, admission).await {
                 Ok(ack) => ack,
                 Err(error) => {
                     let error = self.begin_write_recovery(error);
@@ -1373,8 +1395,8 @@ impl MultiDatabase {
                     return Err(error);
                 }
             };
-            let (proof, charge) = ack.value;
-            self.publish_staged(lease, vec![write], vec![charge], proof.original.payload_sha256, ack.permit.as_ref()).await
+            let (_, accepted) = ack.value;
+            self.publish_staged(lease, accepted, ack.permit.as_ref()).await
                 .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?
         } else {
             self.commit_one(lease, write).await?.1
@@ -1597,16 +1619,17 @@ impl MultiDatabase {
         })
     }
 
-    /// `tail` is the digest of the last write's journal bytes.
     pub(super) async fn publish_staged(
         &mut self,
         lease: Lease,
-        writes: Vec<Append>,
-        charges: Vec<u64>,
-        tail: [u8; 32],
+        accepted: Acknowledged<Append>,
         permit: Option<&ServingPermit>,
     ) -> Result<Vec<Receipt>> {
-        let through = writes.last().expect("nonempty append group").at;
+        let (cut, writes, charges, tail) = accepted.into_parts();
+        if !acknowledged::belongs_to(&cut, self.stream.id.0, lease.epoch.0) {
+            return Err(order_error("The acknowledged group belongs to a different stream or writer epoch"));
+        }
+        let through = Lsn(cut.through);
         let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.record));
         let store_purge_floor = writes.iter().find_map(|write| match &write.entry.record {
             Record::StorePurgeReclaim { keep_from, .. } => Some(*keep_from),
@@ -1616,7 +1639,6 @@ impl MultiDatabase {
             self.catch_up(through).await?;
         }
         let mut state = self.committed.take().ok_or_else(no_writer)?;
-        assert_eq!(writes.len(), charges.len());
         for (Append { at, entry, .. }, charge) in writes.into_iter().zip(charges) {
             if at > state.head {
                 state.apply_entry(&self.stream, self.store.as_ref(), at, entry, charge).await?;
@@ -1793,13 +1815,12 @@ impl MultiDatabase {
     ) -> Result<(Timestamp, Vec<Receipt>)> {
         Box::pin(async move {
         let authority = self.append_authority(lease.epoch)?;
-        let writes = vec![write];
-        let JournalAck { value: Appended { upper, tail, charges }, permit } = authority
-            .append(&writes, reserve)
+        let JournalAck { value: Appended { upper, accepted }, permit } = authority
+            .append(vec![write], reserve)
             .await
             .map_err(|error| self.begin_write_recovery(error))?;
         let receipts = self
-            .publish_staged(lease, writes, charges, tail, permit.as_ref())
+            .publish_staged(lease, accepted, permit.as_ref())
             .await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         Ok((upper, receipts))
@@ -1815,7 +1836,12 @@ impl MultiDatabase {
 }
 
 impl Appended {
-    pub(super) fn retained_charge(&self) -> u64 { self.charges.iter().sum() }
+    pub(super) fn into_single(self) -> Result<(Append, u64, [u8; 32])> {
+        let (_, writes, charges, tail) = self.accepted.into_parts();
+        let [write]: [Append; 1] = writes.try_into().map_err(|_| order_error("Expected one acknowledged append"))?;
+        let [charge]: [u64; 1] = charges.try_into().map_err(|_| order_error("Expected one acknowledged charge"))?;
+        Ok((write, charge, tail))
+    }
 }
 
 pub(super) fn plan(decision: Decision, lease: Lease, generation: u64, coordinates: JournalCoordinates) -> Result<Planned> {

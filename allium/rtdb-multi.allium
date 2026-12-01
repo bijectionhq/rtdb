@@ -277,6 +277,9 @@ contract HostedMulti {
         -- An ambiguous append may leave a committed prefix, which the writer reconciles before resuming.
         -- A residence withdraws its local writer authority when replay cannot preserve a validated prefix.
         -- The writer certifies Store reply delivery between append groups after applying every acknowledged position.
+        -- Every staged entry belongs to the active writer epoch and the next contiguous append group.
+        -- The acknowledgement carries the original staged entries, their retained charges and tail digest for the same stream and writer epoch.
+        -- A timed append carries its staged entry together with the sealed bytes that receive the exact timing proof.
         -- Previously committed positions remain immutable through keeper repair.
         -- Ordered writer release lets a residence discard its local proposer after the exact epoch and tail have settled.
         -- The durable keeper promise and signed release remain available to the successor.

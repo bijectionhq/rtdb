@@ -326,14 +326,15 @@ impl MultiDatabase {
         let authority = Authority::cold(self, lease, at, at.0 - prefix.floor.0, prefix.retained_bytes, established);
         let entry = Entry { epoch: lease.epoch, generation: prefix.generation, record };
         let write = Append { at, entry, admit_before: None };
-        let append = authority.append(std::slice::from_ref(&write), 0).await;
+        let append = authority.append(vec![write], 0).await;
         let result = append.map_err(|error| match error {
             AttemptError::Local(error) => error,
             AttemptError::Journal(error) => journal_error(error),
         })?;
         if let Some(permit) = result.permit { permit.check()?; }
         if !self.before(lease.until) { return Err(no_writer()); }
-        Ok(ColdAppend { at, entry: write.entry, charge: result.value.retained_charge(), digest: result.value.tail })
+        let (write, charge, digest) = result.value.into_single()?;
+        Ok(ColdAppend { at: write.at, entry: write.entry, charge, digest })
     }
 
     pub(super) async fn release_cold_writer(&mut self, lease: Lease) -> Result<()> {

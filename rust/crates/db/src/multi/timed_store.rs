@@ -94,7 +94,8 @@ impl MultiDatabase {
         if candidate.at != next(companion.at)? {
             return Err(invalid("The timed effect must immediately follow its authorization"));
         }
-        let prepared = self.stream.prepare_timed_append(candidate.at, &candidate.entry, journal_cutoff).await?;
+        let candidate_at = candidate.at;
+        let prepared = authority.prepare_timed(candidate, journal_cutoff).await?;
         if prepared.len() > limit {
             return Err(Anomaly::incorrect("rtdb/timed-store-size", "The sealed timed Store record exceeds the journal limit")
                 .with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded));
@@ -112,7 +113,7 @@ impl MultiDatabase {
             .preview_timed_store_pair(&confirmed, &effect, now, features, &claims, journal_cutoff)?;
         let confirmed_companion = append(plan(confirmed_companion, lease, generation, coordinates)?)?;
         let confirmed_effect = append(plan(confirmed_effect, lease, generation, coordinates)?)?;
-        require_same_append(&candidate, &confirmed_effect)?;
+        require_same_append(prepared.write(), &confirmed_effect)?;
         require_separate_writes(&confirmed_companion, &confirmed_effect)?;
         authority.check_timed_window(decision_before, journal_cutoff)?;
 
@@ -136,15 +137,15 @@ impl MultiDatabase {
             .decide_timed_store(&effect, now, features, &claims, journal_cutoff)?;
         let write = plan(decision, lease, generation, coordinates).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
-        require_same_append(&candidate, &write)
+        require_same_append(prepared.write(), &write)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         let evidence = authority.dispatch_timed(prepared, decision_before).await
             .map_err(|error| self.begin_write_recovery(error))?;
-        let (proof, charge) = evidence.value;
-        let receipts = self.publish_staged(lease, vec![write], vec![charge], proof.original.payload_sha256, evidence.permit.as_ref()).await
+        let (proof, accepted) = evidence.value;
+        let receipts = self.publish_staged(lease, accepted, evidence.permit.as_ref()).await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         Ok(TimedStoreReceipt {
-            receipt: receipt_for(receipts, coordinates.position(candidate.at)?, &effect.key)?,
+            receipt: receipt_for(receipts, coordinates.position(candidate_at)?, &effect.key)?,
             evidence: proof,
         })
     }
