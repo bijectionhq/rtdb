@@ -300,9 +300,10 @@ The recovery broker logs the grant-drain wait, journal fencing and proof verific
 A full destination leaves the source grants open.
 Retry the same prepare after capacity becomes available, or cancel the open operation and release the abandoned standby before selecting another destination.
 
-A hard final-delta budget is a separate stage of the planned move.
-The source must charge records, bytes, newly reachable objects and admitted work against the destination's verified watermark before it closes grants for that operation.
 The freeze gate currently verifies the standby reservation, and final staging checks the exact delta against the sealed cut.
+A hard final-delta budget still needs source admission to reserve records, bytes, and newly reachable objects against the destination's verified watermark, including work already admitted.
+The reservation has to survive writer replacement and stay bound to the exact source incarnation and recovery operation until freeze or cancellation.
+If the source cannot make that reservation, the source remains writable while the destination refreshes the verified watermark and retries freeze.
 
 The prepared path saves the verified history prefix at an exact destination object version before freeze.
 Final staging authenticates the exact sealed history and its reachable files.
@@ -314,15 +315,15 @@ The prepared path persists the certified tail and attachment receipts in a resto
 A retry reads that pair and verifies the tail using the source trust anchor and destination media.
 Final installation writes a compact restore root containing the replay records and a destination-wrapped key for the exact prepared checkpoint.
 The restore root and its prepared checkpoint are retained in independent destination custody and can be reopened after the source generation and preparation record are gone.
-When the quorum trim selects the restore just applied at the installer head, the installer keeps that fold and adopts the new floor without reopening the image.
 Custody checks the signed restore record containing the hold, reads the compact manifest, and checks the exact pre-verified provider versions and their holds.
 After the destination has committed the restore and its custody hold, a replacement installer can reconstruct the staging receipt from the signed records, saved staging order and destination custody alone.
 It rechecks the certified suffix under the source journal anchor, the exact destination versions and the destination key hold.
 The unpublished candidate uses quorum seals for staging and commits its restore at position 2 without a serving lease.
-The installer leaves commissioning and the restore in the journal through publication.
+The installer closes and drains upload admission and confirms that the certified destination prefix still names the same commissioning and restore records before permitting object hold acquisition and attestation.
+Exact provider legal holds are verified after the restore append and before publication.
+Acquiring provider holds on the prepared inputs before the append still needs an exact version plan that abandonment can retire even if an acquisition is in flight.
 The first cold writer verifies both records against the signed bootstrap and opens the restore directly.
 The serving writer advances the retained floor during normal maintenance.
-It closes and drains upload admission and confirms that the certified destination prefix still names the same checkpoint and hold before permitting object hold acquisition and attestation.
 When pre-staging selects a replay base, it also queues warming for that exact recovery independently of the freeze queue.
 For a clear transaction base, preparation can use the native authenticated writer-page tree and carry its bounded catalog and directory in the sealed descriptor.
 An eligible prepared object includes the native SQL run pack after its writer pages, under the same immutable provider version.
@@ -336,7 +337,6 @@ A tail of ordinary clear main writes, allowed control records and at most 8 MiB 
 The reaper reads the authenticated receipt pages needed to verify that the tail introduces new keys.
 An older catalog reference, a dependency change, or an oversized paged tail uses normal authenticated source selection.
 The regional installer uses the rebased catalog and sealed tail while writing the restore checkpoint and custody hold.
-Its unpublished replay admits only the custody and writer lease records after restoration.
 The signed standby, source seal, retained floor, current key availability, and provider-version and hold checks still apply.
 The reaper can verify the page directory and exact object version before freeze.
 For a whole-state image, the authenticated standby can hydrate it from a transient destination-wrapped offer delivered over private cell control.
