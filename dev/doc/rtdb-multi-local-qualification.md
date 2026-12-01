@@ -342,6 +342,13 @@ Use the [native receiver installation](rtdb-native-runtime.adoc#funded-decision-
 
 Use the exact original database incarnation for the receiver binding and keep the receiver socket and keeper clocks on the same commissioned scale. The RTDB adapter checks the journal, original stream, epoch, LSN, sealed-payload digest, exclusive cutoff and certificate digest in the returned proof before the fold applies effects.
 
+For a loopback cell with several installations, run `python3 rust/bench/v1_timed_original_fixture.py initialize "$clock_mount" --fleet --keeper "$keeper_1" --keeper "$keeper_2" --keeper "$keeper_3"` with current signed Logkeeper configurations.
+Start the three keepers using the generated copies and run `python3 rust/bench/v1_timed_original_fixture.py serve "$clock_mount"`.
+Load the generated `fundedReceiverClockFleet` profile into the placed worker configuration alongside its private Flight TLS identity and Kernel principal.
+After each hosted installation returns its active binding, run `python3 rust/bench/v1_timed_original_fixture.py commission "$clock_mount" --deployment "$installation" --source "$incarnation"` before opening the writer.
+The fixture updates the mounted files while the clock service is running.
+The fixture uses local processes and per-sample disk persistence, so its measurements qualify the bindings and protocol on loopback.
+
 Run the signed journal regressions from `rust/`.
 
 ```bash
