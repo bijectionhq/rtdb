@@ -244,27 +244,25 @@ pub struct VerifiedBackup {
     manifest_sha256: [u8; 32],
     transactions: TransactState,
     files: Option<ArchivedFiles>,
-    source_kms: Arc<dyn Kms>,
-    source_generation: Generation,
+    custody_keys: Arc<dyn Kms>,
+    custody_generation: Generation,
     prepared_restore: Option<PreparedRestore>,
     prepared_pages: Option<PreparedSourcePages>,
 }
 
 impl VerifiedBackup {
-    /// The install input of any source, a portable backup or a salvaged
-    /// survivor: the checkpoint must be portable, and the source keys must
-    /// still be readable.
+    /// Validated replay state whose encrypted inputs remain readable under custody.
     async fn assemble(
         source: BackupSource, manifest_sha256: [u8; 32], transactions: TransactState, files: Option<ArchivedFiles>,
-        source_kms: Arc<dyn Kms>, source_generation: Generation,
+        custody_keys: Arc<dyn Kms>, custody_generation: Generation,
     ) -> Result<Self> {
         transactions.require_authenticated_portable_checkpoint()?;
-        source_kms.check_readable(source_generation).await?;
-        Ok(Self { source, manifest_sha256, transactions, files, source_kms, source_generation, prepared_restore: None, prepared_pages: None })
+        custody_keys.check_readable(custody_generation).await?;
+        Ok(Self { source, manifest_sha256, transactions, files, custody_keys, custody_generation, prepared_restore: None, prepared_pages: None })
     }
 
     async fn package_checkpoint(&self, proof: &[u8]) -> Result<PortableBackup> {
-        if self.prepared_pages.is_some() { return Err(invalid_backup()); }
+        if self.prepared_restore.is_some() { return Err(invalid_backup()); }
         let checkpoint;
         let body = match &self.files {
             Some(files) => files.as_bytes(),
@@ -274,7 +272,7 @@ impl VerifiedBackup {
             }
         };
         PortableBackup::seal(
-            self.source_kms.as_ref(), self.source_generation, self.source.cut, self.source.through_lsn,
+            self.custody_keys.as_ref(), self.custody_generation, self.source.cut, self.source.through_lsn,
             proof, BackupFormat::checkpoint(self.files.is_some()), body,
         ).await
     }
@@ -307,7 +305,7 @@ impl VerifiedBackup {
     }
 
     pub async fn source_receipt(&self, key: &[u8]) -> Result<Receipt> {
-        self.source_kms.check_readable(self.source_generation).await?;
+        self.custody_keys.check_readable(self.custody_generation).await?;
         let result = self.transactions.tx_status(key);
         if let Some(pages) = &self.prepared_pages
             && result.as_ref().is_err_and(|error| error.code == "rtdb/unknown-transaction")
@@ -477,7 +475,7 @@ impl MultiDatabase {
         &mut self, backup: VerifiedBackup, hold: Option<RecoveryKeyHold>, operation: Option<Uuid>,
     ) -> Result<InstalledBackup> {
         Box::pin(async move {
-            let VerifiedBackup { mut source, manifest_sha256, mut transactions, files, source_kms, source_generation, prepared_restore, prepared_pages: _ } = backup;
+            let VerifiedBackup { mut source, manifest_sha256, mut transactions, files, custody_keys, custody_generation, prepared_restore, prepared_pages: _ } = backup;
             if source.cut.basis.incarnation() == self.incarnation() {
                 return Err(Anomaly::incorrect("rtdb/restore-same-deployment", "Restore needs a fresh deployment identity"));
             }
@@ -518,7 +516,7 @@ impl MultiDatabase {
             if writer.pipeline.next_position() != next(state.head)?.0 {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/restore-pending-writes", "The writer is settling an admitted transaction"));
             }
-            source_kms.check_readable(source_generation).await?;
+            custody_keys.check_readable(custody_generation).await?;
             transactions.restore_in(self.incarnation())?;
             if let Some(hold) = hold {
                 self.check_backup_key_hold(hold, state.generation)?;
@@ -529,12 +527,12 @@ impl MultiDatabase {
                     let mut index = RelocationIndex::default();
                     let generation = Generation { database: self.options.database, number: state.generation };
                     for (source_file, attachment) in files.entries() {
-                        source_kms.check_readable(source_generation).await?;
+                        custody_keys.check_readable(custody_generation).await?;
                         let destination_file = match attachment {
                             files::Attachment::Inline(bytes) => self.write_file(bytes).await?,
                             files::Attachment::Prepared(receipt) if hold.is_some() => {
                                 let prepared = PreparedBackupFiles {
-                                    store: &self.store, keys: self.stream.kms.as_ref(), generation, checkpoints: None,
+                                    store: &self.store, keys: self.stream.kms.clone(), generation, checkpoints: None,
                                 };
                                 let (destination, version) = prepared.destination(source_file, receipt).await?;
                                 index.prepared_versions.insert(destination, files::version_digest(&version));
@@ -544,7 +542,7 @@ impl MultiDatabase {
                         };
                         index.relocations.push(BackupFileRelocation { source_file, destination_file });
                     }
-                    source_kms.check_readable(source_generation).await?;
+                    custody_keys.check_readable(custody_generation).await?;
                     let index_id = self.write_file(&files::encode_relocations(&index)?).await?;
                     (Some(index_id), relocation_ids(index_id, &index.relocations).collect())
                 }
@@ -563,7 +561,7 @@ impl MultiDatabase {
                 portable_file_index,
             };
             let cut = self.install_restored_state(lease, transactions, prepared_restore, origin, destination_files, operation, async || {
-                source_kms.check_readable(source_generation).await
+                custody_keys.check_readable(custody_generation).await
             }).await?;
             Ok(InstalledBackup {
                 source,

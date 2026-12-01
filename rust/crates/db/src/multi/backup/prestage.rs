@@ -14,7 +14,7 @@ pub(super) const MAX_RECEIPT_BYTES: usize = 8192;
 
 pub struct PreparedBackupFiles<'a> {
     pub store: &'a Arc<dyn ObjectStore>,
-    pub keys: &'a dyn Kms,
+    pub keys: Arc<dyn Kms>,
     pub generation: Generation,
     pub checkpoints: Option<&'a PreparedCheckpointCache>,
 }
@@ -41,7 +41,7 @@ impl PreparedBackupFiles<'_> {
     }
 
     pub(super) async fn destination(&self, source: ObjectId, sealed: &[u8]) -> Result<(ObjectId, PhysicalObjectVersion)> {
-        let opened = rtdb_crypt::open(self.keys, self.generation.database, receipt_context(source), sealed).await?;
+        let opened = rtdb_crypt::open(self.keys.as_ref(), self.generation.database, receipt_context(source), sealed).await?;
         let receipt: FileReceipt = serde_json::from_slice(&opened.bytes).map_err(|_| invalid_backup())?;
         let destination: ObjectId = receipt.destination.parse().map_err(|_| invalid_backup())?;
         if opened.generation != self.generation || destination.database != self.generation.database
@@ -66,13 +66,13 @@ impl MultiDatabase {
             let Attachment::Inline(bytes) = attachment else { return Err(invalid_backup()); };
             let store = self.store.clone();
             let keys = self.stream.kms.clone();
-            let prepared = PreparedBackupFiles { store: &store, keys: keys.as_ref(), generation, checkpoints: None };
+            let prepared = PreparedBackupFiles { store: &store, keys: keys.clone(), generation, checkpoints: None };
             if prepared.lookup(source).await?.is_none() {
                 let lease = self.authority()?;
                 if self.upper().saturating_add(self.options.lease_micros / 2) >= lease.until {
                     self.renew().await?;
                 }
-                backup.source_kms.check_readable(backup.source_generation).await?;
+                backup.custody_keys.check_readable(backup.custody_generation).await?;
                 let destination = self.write_file(bytes).await?;
                 let observed = store.observe_head(&ObjectKey::new(destination.to_string())?).await?;
                 let version = observed.version.ok_or_else(prestage_unavailable)?;

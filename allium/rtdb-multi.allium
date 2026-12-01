@@ -435,8 +435,9 @@ contract HostedMulti {
         -- Volatile warmth expires, and an eligible cold attempt can reopen the same durable image.
         -- For an ordinary write tail, the installer extends the saved frontier with exact record digests and verifies the result against the certified source seal before applying records.
         -- When the certified tail preserves the paged catalog, the installer folds it over the catalog and verifies the receipt keys it touches.
-        -- Final staging chooses a sealed tail artifact that binds the exact prepared image, certified records and attachment receipts.
-        -- A retry reopens that artifact against the chosen image and verifies the same cut without consulting the source journal.
+        -- Final staging verifies the source tail and selects a destination-encrypted restore point that binds the exact prepared image, certified history, verified replay records and attachment receipts.
+        -- The selected generation has a destination key hold before the installer commits the restore.
+        -- A retry reopens the restore point against the chosen image and verifies the same cut and object versions using destination custody before or after the restore commits.
         -- The installed restore root binds the verified base version, its key under the destination generation, and the final replay records.
         -- The installer can keep the applied restore fold when quorum trim selects that exact checkpoint at the current head.
         -- Recovery opens the restore root using destination objects and keys after source retirement.

@@ -145,15 +145,15 @@ fn signed_lossless_move_reuses_the_staged_version_and_copies_the_final_delta() {
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn signed_prepared_move_resumes_staged_custody_without_the_source() {
     if let Ok(interruption) = std::env::var("RTDB_TEST_INTERRUPT_STAGE") {
-        let (control, authority, cell, fields, path, before_trim): (PathBuf, Uuid, Uuid, BTreeMap<String, String>, PathBuf, bool) =
+        let (control, authority, cell, fields, path, boundary): (PathBuf, Uuid, Uuid, BTreeMap<String, String>, PathBuf, InterruptAt) =
             serde_json::from_str(&interruption).unwrap();
         tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
             let control = crate::config::JournalFile::read(&control).unwrap();
             let operator = ActivationAuthority::hosted_operator_fixture(&control, authority, cell).await.unwrap();
             let stage = Stage::parse(fields).unwrap();
-            let io = RecoveryIo { interrupt_before_trim: before_trim.then(|| path.clone()), ..Default::default() };
+            let io = RecoveryIo { interrupt: Some((boundary, path.clone())), ..Default::default() };
             let installed = Box::pin(stage.install(&operator, None)).with_subscriber(io).await.unwrap();
-            assert!(!before_trim, "the installer was not interrupted at the restore append");
+            assert_eq!(boundary, InterruptAt::UploadClose);
             signal_installer_interruption(&path, Some(&installed.receipt));
         });
         return;
@@ -165,6 +165,12 @@ fn signed_prepared_move_resumes_staged_custody_without_the_source() {
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn signed_prepared_move_resumes_the_restore_commit_across_journal_pages() {
     run_hosted_stage(SourceState::PreparedBeforeTrim);
+}
+
+#[test]
+#[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
+fn signed_prepared_move_installs_the_destination_restore_point_without_the_source() {
+    run_hosted_stage(SourceState::PreparedBeforeAppend);
 }
 
 #[test]
@@ -181,13 +187,20 @@ fn signal_installer_interruption(path: &Path, receipt: Option<&StageReceipt>) ->
     panic!("installer interruption was never delivered");
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+enum InterruptAt {
+    RestorePoint,
+    RestoreCommit,
+    UploadClose,
+}
+
 async fn interrupt_installer(
-    control: &Path, authority: Uuid, cell: Uuid, fields: BTreeMap<String, String>, path: &Path, before_trim: bool,
+    control: &Path, authority: Uuid, cell: Uuid, fields: BTreeMap<String, String>, path: &Path, boundary: InterruptAt,
 ) -> Option<StageReceipt> {
     let child_test = format!("{}::signed_prepared_move_resumes_staged_custody_without_the_source", module_path!());
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--ignored", "--exact", child_test.trim_start_matches("rtdb_server::"), "--nocapture"])
-        .env("RTDB_TEST_INTERRUPT_STAGE", serde_json::to_string(&(control, authority, cell, fields, path, before_trim)).unwrap())
+        .env("RTDB_TEST_INTERRUPT_STAGE", serde_json::to_string(&(control, authority, cell, fields, path, boundary)).unwrap())
         .spawn().unwrap();
     let receipt = tokio::time::timeout(Duration::from_secs(25), async {
         loop {
@@ -209,7 +222,8 @@ struct RecoveryIo {
     full_folds: AtomicUsize,
     custody_checks: AtomicUsize,
     point_reads: AtomicUsize,
-    interrupt_before_trim: Option<PathBuf>,
+    restore_point_reads: AtomicUsize,
+    interrupt: Option<(InterruptAt, PathBuf)>,
     wrote_restore_root: AtomicBool,
 }
 
@@ -217,7 +231,7 @@ impl tracing::Subscriber for RecoveryIo {
     fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
         metadata.target() == "rtdb::recovery"
             || metadata.target() == "rtdb_db::recovery"
-            || (self.interrupt_before_trim.is_some() && metadata.target() == "rtdb_db::journal")
+            || (self.interrupt.is_some() && metadata.target() == "rtdb_db::journal")
     }
     fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id { tracing::span::Id::from_u64(1) }
     fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
@@ -243,12 +257,19 @@ impl tracing::Subscriber for RecoveryIo {
             "Folded full prepared checkpoint" => &self.full_folds,
             "Verified prepared restore custody from metadata" => &self.custody_checks,
             "Prepared checkpoint point facts" => &self.point_reads,
+            "Opened destination restore point" => &self.restore_point_reads,
+            "Retained destination restore point" => {
+                if let Some((InterruptAt::RestorePoint, path)) = &self.interrupt {
+                    signal_installer_interruption(path, None);
+                }
+                return;
+            }
             "Wrote prepared restore root" => {
                 self.wrote_restore_root.store(true, Ordering::Relaxed);
                 return;
             }
             "Appended a journal quorum group" => {
-                if let Some(path) = self.interrupt_before_trim.as_deref()
+                if let Some((InterruptAt::RestoreCommit, path)) = &self.interrupt
                     && fields.appended && self.wrote_restore_root.load(Ordering::Relaxed)
                 {
                     signal_installer_interruption(path, None);
@@ -284,6 +305,7 @@ enum SourceState {
     Prestage,
     PreparedResume { released: bool },
     PreparedBeforeTrim,
+    PreparedBeforeAppend,
     Profile { bytes: usize, objects: usize },
 }
 
@@ -291,7 +313,7 @@ fn run_hosted_stage(source_state: SourceState) {
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(move || {
-            let mut runtime = if source_state == SourceState::PreparedBeforeTrim {
+            let mut runtime = if matches!(source_state, SourceState::PreparedBeforeTrim | SourceState::PreparedBeforeAppend) {
                 tokio::runtime::Builder::new_current_thread()
             } else {
                 let mut runtime = tokio::runtime::Builder::new_multi_thread();
@@ -312,7 +334,8 @@ fn run_hosted_stage(source_state: SourceState) {
 async fn stage_round_trip(source_state: SourceState) {
     let parked = source_state == SourceState::ParkedReaper;
     let before_trim = source_state == SourceState::PreparedBeforeTrim;
-    let prepared_resume = before_trim || matches!(source_state, SourceState::PreparedResume { .. });
+    let before_append = source_state == SourceState::PreparedBeforeAppend;
+    let prepared_resume = before_append || before_trim || matches!(source_state, SourceState::PreparedResume { .. });
     let planned = prepared_resume || source_state == SourceState::Prestage;
     let supply_archive = matches!(source_state, SourceState::Offline | SourceState::OlderSurvivor | SourceState::Reaper | SourceState::ParkedReaper);
     let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
@@ -605,6 +628,7 @@ async fn stage_round_trip(source_state: SourceState) {
         }
         let hosted_destination = stager.destination.clone();
         let staged = Stage { archive: None, ..stager };
+        let head_before_install = destination.head(target_stream).await.unwrap();
         let receipt = if prepared_resume {
             let fields = BTreeMap::from([
                 ("--database".into(), DATABASE.into()),
@@ -623,12 +647,22 @@ async fn stage_round_trip(source_state: SourceState) {
                 ("--s3-endpoint".into(), endpoint.clone()),
                 ("--region".into(), "us-east-1".into()),
             ]);
+            let boundary = match source_state {
+                SourceState::PreparedBeforeAppend => InterruptAt::RestorePoint,
+                SourceState::PreparedBeforeTrim => InterruptAt::RestoreCommit,
+                _ => InterruptAt::UploadClose,
+            };
             interrupt_installer(&control_file, identity, destination_cell, fields,
-                &files.path().join("installer-custody.json"), before_trim).await
+                &files.path().join("installer-custody.json"), boundary).await
         } else {
             Some(Box::pin(staged.clone().stage(&reader)).await.unwrap())
         };
-        assert_eq!(receipt.is_none(), before_trim);
+        assert_eq!(receipt.is_none(), before_trim || before_append);
+        if before_append {
+            assert_eq!(destination.head(target_stream).await.unwrap(), head_before_install);
+            let order = read_staging_order(destination_store.as_ref(), identity, candidate.incarnation).await.unwrap().unwrap();
+            destination_keys.require_recovery_key(order.key_hold).await.unwrap();
+        }
         let uploads = inventory.staging_uploads(identity, candidate.incarnation).unwrap();
         let recovery_io = Arc::new(RecoveryIo::default());
         let abandoned_epoch = if source_state == (SourceState::PreparedResume { released: false }) {
@@ -648,14 +682,14 @@ async fn stage_round_trip(source_state: SourceState) {
         } else {
             None
         };
-        let installed_head = destination.head(target_stream).await.unwrap();
+        let head_at_interruption = destination.head(target_stream).await.unwrap();
         let committed_restore = if before_trim {
             let page = destination.read(target_stream, Lsn(1), 128, Duration::ZERO).await.unwrap();
             assert_eq!(page.floor, Lsn(1));
             assert_eq!(page.records.len(), 128);
-            assert!(page.records.last().unwrap().0 < installed_head);
-            eprintln!("pre-trim staging journal reached position {}", installed_head.0);
-            let proof = destination.inclusion(target_stream, installed_head, installed_head).await.unwrap();
+            assert!(page.records.last().unwrap().0 < head_at_interruption);
+            eprintln!("pre-trim staging journal reached position {}", head_at_interruption.0);
+            let proof = destination.inclusion(target_stream, head_at_interruption, head_at_interruption).await.unwrap();
             Some(proof.verify(destination.anchor()).unwrap().payload_sha256)
         } else {
             None
@@ -683,8 +717,8 @@ async fn stage_round_trip(source_state: SourceState) {
                 assert_eq!(serde_json::to_value(&completion.receipt).unwrap(), serde_json::to_value(receipt).unwrap());
             }
             if before_trim {
-                let page = destination.read(target_stream, installed_head, 1, Duration::ZERO).await.unwrap();
-                assert_eq!(page.floor, installed_head);
+                let page = destination.read(target_stream, head_at_interruption, 1, Duration::ZERO).await.unwrap();
+                assert_eq!(page.floor, head_at_interruption);
             }
             assert!(!uploads.is_closed().await.unwrap());
             let fence = destination.verified_writer_epoch(target_stream).await.unwrap();
@@ -700,7 +734,15 @@ async fn stage_round_trip(source_state: SourceState) {
         let receipt = resumed;
         assert_eq!(receipt.intent, candidate.intent);
         assert_eq!(receipt.source_lsn, final_cut.through.0);
-        assert_eq!(destination.head(target_stream).await.unwrap(), installed_head);
+        let installed_head = destination.head(target_stream).await.unwrap();
+        if before_append {
+            assert!(installed_head > head_at_interruption);
+            let retry = Box::pin(staged.clone().stage(&reader)).with_subscriber(recovery_io.clone()).await.unwrap();
+            assert_eq!(serde_json::to_value(retry).unwrap(), serde_json::to_value(&receipt).unwrap());
+            assert_eq!(destination.head(target_stream).await.unwrap(), installed_head);
+        } else {
+            assert_eq!(installed_head, head_at_interruption);
+        }
         if let Some(fence) = verified_fence {
             assert_eq!(destination.verified_writer_epoch(target_stream).await.unwrap(), fence);
         }
@@ -754,7 +796,7 @@ async fn stage_round_trip(source_state: SourceState) {
         let current = Arc::new(tokio::sync::Mutex::new(current));
         let writes = rtdb_db::WritePipeline::start(current.clone());
         let written = {
-            let _trace = before_trim.then(|| tracing::subscriber::set_default(recovery_io.clone()));
+            let _trace = (before_trim || before_append).then(|| tracing::subscriber::set_default(recovery_io.clone()));
             writes.transact(write(3)).await.unwrap()
         };
         if prepared_resume {
@@ -762,7 +804,8 @@ async fn stage_round_trip(source_state: SourceState) {
             assert!(recovery_io.custody_checks.load(Ordering::Relaxed) >= 4);
             assert_eq!(recovery_io.full_reads.load(Ordering::Relaxed), 0);
             assert_eq!(recovery_io.full_folds.load(Ordering::Relaxed), 0);
-            if before_trim { assert!(recovery_io.point_reads.load(Ordering::Relaxed) > 0); }
+            if before_trim || before_append { assert!(recovery_io.point_reads.load(Ordering::Relaxed) > 0); }
+            if before_append { assert_eq!(recovery_io.restore_point_reads.load(Ordering::Relaxed), 1); }
         }
         assert_eq!(written.outcome, Outcome::Then);
         assert!(!written.replayed);

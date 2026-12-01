@@ -323,7 +323,7 @@ impl Stage {
                 }
             }
             let prepared = PreparedBackupFiles {
-                store: &store, keys: keys.as_ref(),
+                store: &store, keys: keys.clone(),
                 generation: Generation { database: candidate.incarnation, number: evidence.generation },
                 checkpoints: checkpoints.as_deref(),
             };
@@ -356,6 +356,13 @@ impl Stage {
                 store.put(&order.lineage.key(candidate.incarnation, manifest)?, proof).await?;
             }
             order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
+            if order.prefix.is_some() {
+                keys.retain_recovery_key(hold).await?;
+                keys.require_recovery_key(hold).await?;
+                Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
+                tracing::info!(target: "rtdb::recovery", operation_id = %self.operation.operation_id,
+                    "Retained destination restore point");
+            }
             let mut database = phase(self.operation.operation_id, "bootstrap_destination", async {
                 let (database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone())?;
                 let database = database.with_stream_genesis(destination.stream.genesis)?
@@ -414,7 +421,6 @@ impl Stage {
         uploads: &rtdb_s3::StagingUploads, prepared: &PreparedBackupFiles<'_>,
     ) -> Result<SelectedBackup> {
         let store = prepared.store.as_ref();
-        let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
         let source = &self.source;
         let name = &self.destination.name;
         let incarnation = self.operation.predecessor.incarnation;
@@ -425,9 +431,8 @@ impl Stage {
             floor,
             minimum: selected.minimum_head.max(candidate.sealed_end.unwrap_or(Lsn(0))),
         };
-        let scope = ActivationScope::for_cell(authority.identity(), name, Some(source.cell))?;
         let verify = SourceVerification {
-            database: incarnation, application, keys: keys.clone(), scope,
+            database: incarnation, application, key_vault: &self.source_key_vault,
             candidate, target, boundary, prepared, uploads,
         };
         let archive_key = uploads.source_archive_key();
@@ -435,6 +440,8 @@ impl Stage {
         if let Some(bytes) = saved {
             return verify.open(bytes, None).await;
         }
+        let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
+        let scope = ActivationScope::for_cell(authority.identity(), name, Some(source.cell))?;
         if candidate.loss_policy == LossPolicy::AcceptUnknownTail {
             phase(self.operation.operation_id, "drain_source_grants", authority.wait_recovery_grants_drained(name, self.operation)).await?;
         }
@@ -569,8 +576,7 @@ struct SourceBoundary {
 struct SourceVerification<'a> {
     database: Uuid,
     application: ApplicationStream<'a>,
-    keys: Arc<FileKms>,
-    scope: ActivationScope,
+    key_vault: &'a Path,
     candidate: &'a Candidate,
     target: &'a StageTarget,
     boundary: SourceBoundary,
@@ -591,15 +597,16 @@ impl SourceVerification<'_> {
                 .ok_or_else(stage_source)?;
             let (saved_prefix, image) = prestage::open_prepared_base(&base, self.prepared, binding).await?;
             if saved_prefix != prefix { return Err(stage_source()); }
-            let source = PreparedReplaySource {
-                database: self.database, application: self.application, scope: Some(self.scope), keys: self.keys.clone(),
-            };
-            let backup = self.prepared.open_sealed_tail(binding, image, source, package, &prefix.metadata()?).await?;
+            let backup = self.prepared.open_sealed_tail(binding, image, self.application, package, &prefix.metadata()?).await?;
             self.prepared_backup(package, prefix, backup)?
         } else {
             self.full(package, order.source, evidence).await?
         };
         if order != self.target.order(self.candidate, &selected)? { return Err(stage_source()); }
+        if order.prefix.is_some() {
+            tracing::info!(target: "rtdb::recovery", operation_id = %self.candidate.intent.operation_id,
+                "Opened destination restore point");
+        }
         Ok(selected)
     }
 
@@ -618,7 +625,8 @@ impl SourceVerification<'_> {
         if let InstallationSource::Salvage { keeper } = source {
             if keeper.is_nil() || self.candidate.loss_policy != LossPolicy::AcceptUnknownTail { return Err(stage_source()); }
         }
-        let chosen = PortableBackup::verify_history_for(bytes, self.database, self.application, self.keys.clone()).await?;
+        let keys = Arc::new(FileKms::open(self.key_vault, || SystemClock.now().0)?);
+        let chosen = PortableBackup::verify_history_for(bytes, self.database, self.application, keys).await?;
         if let Some(evidence) = evidence { evidence.require_agreement(chosen.archive())?; }
         verify_selected_cut(&chosen, self.application, self.candidate, self.boundary)?;
         let backup = chosen.into_backup();

@@ -29,7 +29,7 @@ impl Stage {
         let remotes = BTreeMap::new();
         let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
         let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
-        let keys = FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?;
+        let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
         let io = IoRegion::new();
         let warm = async {
             let store = self.destination.objects.open(&root, &remotes, io.clone()).await?;
@@ -37,7 +37,7 @@ impl Stage {
             else { return Ok(None); };
             let binding = candidate.replay_binding()?;
             let prepared = PreparedBackupFiles {
-                store: &store, keys: &keys,
+                store: &store, keys: keys.clone(),
                 generation: super::Generation { database: candidate.incarnation, number: super::DESTINATION_GENERATION },
                 checkpoints: Some(checkpoints),
             };
@@ -51,7 +51,7 @@ impl Stage {
                 keys: Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?),
             };
             let offer = prepared.checkpoint_offer(binding, image, &source).await?;
-            checkpoints.warm(&offer, store.as_ref(), &keys).await?;
+            checkpoints.warm(&offer, store.as_ref(), keys.as_ref()).await?;
             Ok(Some(offer))
         }.await;
         io.close_and_wait().await;
@@ -112,7 +112,7 @@ impl Stage {
                 let current = Candidate::load(authority, name, self.operation).await?;
                 if current.grants_closed { return Err(stage_source()); }
                 let prepared = super::PreparedBackupFiles {
-                    store: &store, keys: keys.as_ref(),
+                    store: &store, keys: keys.clone(),
                     generation: super::Generation { database: candidate.incarnation, number: super::DESTINATION_GENERATION },
                     checkpoints: None,
                 };
@@ -180,7 +180,7 @@ async fn seal_prepared_base(
     prepared: &PreparedBackupFiles<'_>, binding: [u8; 32], prefix: &PreparedLineage, image: Bytes,
 ) -> Result<Bytes> {
     let descriptor = rtdb_crypt::seal(
-        prepared.keys, prepared.generation, prefix_context(binding, &image), &prefix.metadata()?,
+        prepared.keys.as_ref(), prepared.generation, prefix_context(binding, &image), &prefix.metadata()?,
     ).await?;
     if descriptor.len() > MAX_STAGING_ORDER { return Err(stage_source()); }
     let mut bundle = Vec::with_capacity(4 + descriptor.len() + image.len());
@@ -196,7 +196,7 @@ pub(super) async fn open_prepared_base<'a>(
     let size = order_size(bundle.get(..4).ok_or_else(stage_source)?)?;
     let (descriptor, image) = bundle[4..].split_at_checked(size).ok_or_else(stage_source)?;
     let opened = rtdb_crypt::open(
-        prepared.keys, prepared.generation.database, prefix_context(binding, image), descriptor,
+        prepared.keys.as_ref(), prepared.generation.database, prefix_context(binding, image), descriptor,
     ).await?;
     if opened.generation != prepared.generation { return Err(stage_source()); }
     let prefix = serde_json::from_slice(&opened.bytes).map_err(|_| stage_source())?;

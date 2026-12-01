@@ -290,6 +290,8 @@ Activation pins the successor's genesis and its independent journal, object name
 The stager re-encrypts immutable attachments in the destination and checks each provider version before saving a receipt under the successor's key.
 Pre-staging can also materialize one transaction checkpoint at the verified export cut and record its exact destination version alongside the source prefix and reachable attachment identities.
 The source generation protects the checkpoint's data key until verification of the certified final tail.
+The verified restore point retains the decoded replay records and wraps the checkpoint data key under the selected destination generation.
+The destination retains that generation for the exact staging order before the installer appends the restore.
 Repeating the pre-stage adopts verified receipts and the replay base already stored for the same operation.
 
 Send `prepare_recovery` to the destination after pre-staging.

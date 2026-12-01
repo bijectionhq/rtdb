@@ -24,7 +24,7 @@ use crate::{
 };
 
 use super::{
-    BackupFormat, BackupHeader, MultiDatabase, PortableBackup, PreparedBackupFiles, RecoveryBackup, SalvageSource, VerifiedBackup,
+    BackupFormat, BackupHeader, MultiDatabase, backup_context, PortableBackup, PreparedBackupFiles, RecoveryBackup, SalvageSource, VerifiedBackup,
     backup_too_large, files::{self, ArchivedFiles, Attachment}, invalid_backup, require_durable_custody, signed_cut,
     salvage::{Retained, portable_source_files},
 };
@@ -313,7 +313,7 @@ impl MultiDatabase {
             || state.rotation.is_some() || !state.holds.checkpoint().is_empty()
             || !state.store_holds.checkpoint().is_empty()
             || state.transactions.recover_pending().is_some() || state.transactions.pending_erasure().is_some()
-            || state_cut != backup.backup.source.cut || state.generation != backup.backup.source_generation.number
+            || state_cut != backup.backup.source.cut || state.generation != backup.backup.custody_generation.number
         {
             return Ok(None);
         }
@@ -407,7 +407,7 @@ pub struct PreparedReplaySource<'a> {
 impl PreparedBackupFiles<'_> {
     async fn open_replay_base(&self, binding: [u8; 32], bytes: &[u8]) -> Result<rtdb_crypt::Plaintext> {
         if bytes.len() > PortableBackup::MAX_BYTES { return Err(invalid_backup()); }
-        let base = rtdb_crypt::open(self.keys, self.generation.database, Context::CustodyValue { binding }, bytes).await?;
+        let base = rtdb_crypt::open(self.keys.as_ref(), self.generation.database, Context::CustodyValue { binding }, bytes).await?;
         if base.generation != self.generation { return Err(invalid_backup()); }
         Ok(base)
     }
@@ -425,7 +425,7 @@ impl PreparedBackupFiles<'_> {
     ) -> Result<PreparedCheckpointOffer> {
         let base = self.open_replay_base(binding, image).await?;
         let (prefix, capsule) = ReplayPrefix::decode(&base.bytes)?;
-        prefix.require_source(source, prefix.cut)?;
+        prefix.require_source(source.database, source.application, prefix.cut)?;
         self.offer(&prefix, source, binding, capsule).await
     }
 
@@ -435,7 +435,7 @@ impl PreparedBackupFiles<'_> {
         let context = Context::CustodyValue { binding };
         let key = rtdb_crypt::open(source.keys.as_ref(), source.database, context, capsule).await?;
         if key.generation.number != prefix.state.generation { return Err(invalid_backup()); }
-        let capsule = rtdb_crypt::seal(self.keys, self.generation, context, &key.bytes).await?;
+        let capsule = rtdb_crypt::seal(self.keys.as_ref(), self.generation, context, &key.bytes).await?;
         Ok(PreparedCheckpointOffer {
             generation: self.generation, image: prefix.image.clone(), binding, cut: prefix.state.cut, capsule,
         })
@@ -453,7 +453,7 @@ impl PreparedBackupFiles<'_> {
             scope: source.activation_scope,
             keys: source.kms.clone(),
         };
-        prefix.require_source(&replay, sealed)?;
+        prefix.require_source(replay.database, replay.application, sealed)?;
         match source.journal.retained_prefix(source.stream).await {
             Ok(view) if view.head == sealed.through && view.floor == prefix.retained_floor => (),
             Ok(_) | Err(JournalError::Unavailable | JournalError::NotFound) => return Ok(None),
@@ -477,12 +477,8 @@ impl PreparedBackupFiles<'_> {
             Err(error) => return Err(error),
         };
         let mut payload = Sha256::digest(image).to_vec();
-        let mut source_tail_bytes = 0;
-        for (_, bytes) in &records {
-            if payload.len() + 4 + bytes.len() > PortableBackup::MAX_BYTES { return Ok(None); }
-            write_frame(&mut payload, bytes)?;
-            source_tail_bytes += bytes.len();
-        }
+        restore.append_tail(&mut payload)?;
+        let source_tail_bytes = records.iter().map(|(_, bytes)| bytes.len()).sum::<usize>();
         let mut body = files::archive_prefix(&payload, prefix.files.len())?;
         for key in &prefix.files {
             let id: ObjectId = key.parse()?;
@@ -490,21 +486,21 @@ impl PreparedBackupFiles<'_> {
             if body.len() + receipt.len() > PortableBackup::MAX_BYTES { return Ok(None); }
             files::append_archive_file(&mut body, id, Attachment::Prepared(&receipt))?;
         }
-        let generation = Generation { database: replay.database, number: prefix.state.generation };
+        replay.keys.check_readable(Generation { database: replay.database, number: prefix.state.generation }).await?;
         let cut_basis = state.index().head();
         let mut proof = Vec::new();
         write_frame(&mut proof, prefix_metadata)?;
         proof.extend_from_slice(&suffix.to_bytes().map_err(|_| invalid_backup())?);
         let package = match PortableBackup::seal(
-            replay.keys.as_ref(), generation, cut_basis, sealed.through, &proof, BackupFormat::PreparedTail, &body,
+            self.keys.as_ref(), self.generation, cut_basis, sealed.through, &proof, BackupFormat::PreparedTail, &body,
         ).await {
             Ok(package) => package,
             Err(error) if error.code == "rtdb/backup-size" => return Ok(None),
             Err(error) => return Err(error),
         };
-        let (_, files) = ArchivedFiles::parse(Plaintext { generation, bytes: body.into() }, replay.database)?;
+        let (_, files) = ArchivedFiles::parse(Plaintext { generation: self.generation, bytes: body.into() }, replay.database)?;
         prefix.require_files(&files)?;
-        let backup = replay.assemble(&package.0, &suffix, state, files, generation, restore, pages).await?;
+        let backup = self.assemble(&package.0, &suffix, state, files, restore, pages).await?;
         tracing::info!(target: "rtdb::recovery", stream = ?source.stream, base_lsn = prefix.cut.through.0,
             sealed_lsn = sealed.through.0, replayed_records = records.len(), certificate_bytes = suffix.certificate_bytes(),
             replay_base_bytes = prefix.image.bytes, source_tail_bytes, tail_package_bytes = package.0.len(),
@@ -513,44 +509,41 @@ impl PreparedBackupFiles<'_> {
     }
 
     pub async fn open_sealed_tail(
-        &self, binding: [u8; 32], image: &[u8], source: PreparedReplaySource<'_>, bytes: &[u8],
+        &self, binding: [u8; 32], image: &[u8], application: ApplicationStream<'_>, bytes: &[u8],
         expected_prefix: &[u8],
     ) -> Result<PreparedRecoveryBackup> {
-        require_durable_custody(source.keys.as_ref())?;
+        require_durable_custody(self.keys.as_ref())?;
         let header = BackupHeader::parse(bytes)?;
-        let (metadata, saved_suffix) = PreparedRecoveryBackup::read_lineage(header.proof)?;
-        let cut = saved_suffix.cut();
+        let (metadata, suffix) = PreparedRecoveryBackup::read_lineage(header.proof)?;
+        let cut = suffix.cut();
         if header.format != BackupFormat::PreparedTail || metadata != expected_prefix
-            || header.cut.basis.incarnation() != *source.database.as_bytes() || cut.end() != header.through_lsn
+            || cut.stream() != application.stream || cut.end() != header.through_lsn
         {
             return Err(invalid_backup());
         }
+        suffix.verify(application.anchor).map_err(|_| source_conflict())?;
         let base = self.open_replay_base(binding, image).await?;
-        let (prefix, capsule) = ReplayPrefix::decode(&base.bytes)?;
-        prefix.require_source(&source, signed_cut(cut))?;
-        let plaintext = header.open_plaintext(source.keys.as_ref()).await?;
-        if plaintext.generation.number != prefix.state.generation { return Err(invalid_backup()); }
-        let generation = plaintext.generation;
-        let (payload, files) = ArchivedFiles::parse(plaintext, source.database)?;
+        let (prefix, _) = ReplayPrefix::decode(&base.bytes)?;
+        let source = Uuid::from_bytes(header.cut.basis.incarnation());
+        prefix.require_source(source, application, signed_cut(cut))?;
+        if suffix.prefix() != &prefix.frontier { return Err(invalid_backup()); }
+        let plaintext = rtdb_crypt::open(self.keys.as_ref(), self.generation.database,
+            backup_context(header.context), header.ciphertext).await?;
+        if plaintext.generation != self.generation { return Err(invalid_backup()); }
+        let (payload, files) = ArchivedFiles::parse(plaintext, source)?;
         prefix.require_files(&files)?;
-        let (digest, mut tail) = files.as_bytes()[payload].split_first_chunk::<32>().ok_or_else(invalid_backup)?;
+        for (source_file, attachment) in files.entries() {
+            let Attachment::Prepared(receipt) = attachment else { return Err(invalid_backup()); };
+            self.destination(source_file, receipt).await?;
+        }
+        let (digest, replay_bytes) = files.as_bytes()[payload].split_first_chunk::<32>().ok_or_else(invalid_backup)?;
         if *digest != <[u8; 32]>::from(Sha256::digest(image)) { return Err(invalid_backup()); }
-        let mut records = Vec::new();
-        while !tail.is_empty() {
-            let (record, rest) = take_frame(tail)?;
-            let at = Lsn(prefix.cut.through.0.checked_add(records.len() as u64 + 1).ok_or_else(invalid_backup)?);
-            if at > cut.end() || record.is_empty() { return Err(invalid_backup()); }
-            records.push((at, record));
-            tail = rest;
-        }
-        let (restore, state, pages, suffix) = self.replay(&prefix, &source, binding, capsule, cut.clone(), &records).await?
-            .ok_or_else(invalid_backup)?;
-        if state.index().head() != header.cut
-            || suffix.to_bytes().map_err(|_| invalid_backup())? != saved_suffix.to_bytes().map_err(|_| invalid_backup())?
-        {
-            return Err(invalid_backup());
-        }
-        let backup = source.assemble(bytes, &suffix, state, files, generation, restore, pages).await?;
+        let restore = PreparedRestore::decode_tail(RestoreBase {
+            image: prefix.image, binding, from: next(prefix.cut.through)?, state: prefix.state,
+        }, replay_bytes)?;
+        let (state, pages) = self.fold_restore(&restore, cut.end(), BTreeSet::new()).await?.ok_or_else(invalid_backup)?;
+        if state.index().head() != header.cut { return Err(invalid_backup()); }
+        let backup = self.assemble(bytes, &suffix, state, files, restore, pages).await?;
         Ok(PreparedRecoveryBackup { suffix, backup })
     }
 
@@ -587,22 +580,33 @@ impl PreparedBackupFiles<'_> {
             base: RestoreBase { image: offer.image.clone(), binding, from, state: prefix.state.clone() },
             destination_capsule: offer.capsule.clone(), tail,
         };
+        let Some((transactions, pages)) = self.fold_restore(&restore, suffix.cut().end(), receipts).await? else {
+            return Ok(None);
+        };
+        Ok(Some((restore, transactions, pages, suffix)))
+    }
+
+    async fn fold_restore(
+        &self, restore: &PreparedRestore, through: Lsn, receipts: BTreeSet<CheckpointKey>,
+    ) -> Result<Option<(TransactState, Option<PreparedSourcePages>)>> {
+        let offer = restore.checkpoint_offer(self.generation);
         let (base, pages) = if let Some(pages) = &offer.image.pages {
             let memory = MemoryBudget::new(PortableBackup::MAX_BYTES);
             let charge = memory.reserve(pages.catalog.len().saturating_add(restore.tail.len()).saturating_mul(8).saturating_add(4096))?;
-            let (catalog, reader, _, _) = offer.open_pages(Arc::clone(self.store), self.keys, &memory).await?;
+            let (catalog, reader, _, _) = offer.open_pages(Arc::clone(self.store), self.keys.as_ref(), &memory).await?;
             let keys = receipts.into_iter().collect::<Vec<_>>();
-            if !reader.lookup(&keys, &memory).await?.is_empty() { return Err(source_conflict()); }
+            if !keys.is_empty() && !reader.lookup(&keys, &memory).await?.is_empty() { return Err(source_conflict()); }
             (TransactState::for_point_decision(catalog, None), Some(PreparedSourcePages { reader, memory, _charge: charge }))
         } else {
-            (offer.transactions(self.store.as_ref(), self.keys, self.checkpoints).await?, None)
+            (offer.transactions(self.store.as_ref(), self.keys.as_ref(), self.checkpoints).await?, None)
         };
-        let transactions = restore.fold_tail(base, suffix.cut().end())?.transactions;
+        let transactions = restore.fold_tail(base, through)?.transactions;
         if restore.is_paged() && !transactions.index().can_overlay_sql_checkpoint(restore.base.state.cut.basis) {
             return Ok(None);
         }
-        Ok(Some((restore, transactions, pages, suffix)))
+        Ok(Some((transactions, pages)))
     }
+
 }
 
 impl PreparedImage {
@@ -738,10 +742,14 @@ impl PreparedRestore {
         {
             return Err(invalid_backup());
         }
-        Ok(PreparedCheckpointOffer {
+        Ok(self.checkpoint_offer(generation))
+    }
+
+    fn checkpoint_offer(&self, generation: Generation) -> PreparedCheckpointOffer {
+        PreparedCheckpointOffer {
             generation, image: self.base.image.clone(), binding: self.base.binding,
             cut: self.base.state.cut, capsule: self.destination_capsule.clone(),
-        })
+        }
     }
 
     pub(crate) async fn staged_transactions(
@@ -797,22 +805,31 @@ impl PreparedRestore {
     pub(crate) fn encode(&self, generation: Generation) -> Result<(ObjectId, Vec<u8>)> {
         let mut encoded = Vec::new();
         write_frame(&mut encoded, &serde_json::to_vec(&self.base).map_err(|_| invalid_backup())?)?;
-        write_frame(&mut encoded, &self.destination_capsule)?;
-        encoded.extend_from_slice(&self.tail);
+        self.append_tail(&mut encoded)?;
         Ok((self.base.image.object(generation)?, encoded))
+    }
+
+    fn append_tail(&self, bytes: &mut Vec<u8>) -> Result<()> {
+        write_frame(bytes, &self.destination_capsule)?;
+        bytes.extend_from_slice(&self.tail);
+        Ok(())
     }
 
     pub(crate) fn decode(bytes: &[u8], base: ObjectId, generation: Generation) -> Result<Self> {
         let (descriptor, rest) = take_frame(bytes)?;
         let descriptor: RestoreBase = serde_json::from_slice(descriptor).map_err(|_| invalid_backup())?;
+        if descriptor.image.object(generation)? != base { return Err(invalid_backup()); }
+        Self::decode_tail(descriptor, rest)
+    }
+
+    fn decode_tail(base: RestoreBase, rest: &[u8]) -> Result<Self> {
         let (capsule, tail) = take_frame(rest)?;
-        if descriptor.image.object(generation)? != base || descriptor.from.0 < 2
-            || descriptor.state.generation == 0 || capsule.is_empty()
-            || tail.len() > if descriptor.image.pages.is_some() { MAX_PREPARED_TAIL_BYTES } else { PortableBackup::MAX_BYTES }
+        if base.from.0 < 2 || base.state.generation == 0 || capsule.is_empty()
+            || tail.len() > if base.image.pages.is_some() { MAX_PREPARED_TAIL_BYTES } else { PortableBackup::MAX_BYTES }
         {
             return Err(invalid_backup());
         }
-        Ok(Self { base: descriptor, destination_capsule: capsule.to_vec(), tail: tail.to_vec() })
+        Ok(Self { base, destination_capsule: capsule.to_vec(), tail: tail.to_vec() })
     }
 
     fn fold_tail(&self, transactions: TransactState, through: Lsn) -> Result<Committed> {
@@ -881,9 +898,9 @@ impl PreparedRestore {
     }
 }
 
-impl PreparedReplaySource<'_> {
+impl PreparedBackupFiles<'_> {
     async fn assemble(
-        self, bytes: &[u8], suffix: &HistorySuffix, mut transactions: TransactState, files: ArchivedFiles, generation: Generation,
+        &self, bytes: &[u8], suffix: &HistorySuffix, mut transactions: TransactState, files: ArchivedFiles,
         restore: PreparedRestore, pages: Option<PreparedSourcePages>,
     ) -> Result<VerifiedBackup> {
         let source = BackupSource {
@@ -893,7 +910,7 @@ impl PreparedReplaySource<'_> {
         transactions.normalize_portable_receipts();
         let files = (!files.is_empty()).then_some(files);
         let mut backup = VerifiedBackup::assemble(
-            source, Sha256::digest(bytes).into(), transactions, files, self.keys, generation,
+            source, Sha256::digest(bytes).into(), transactions, files, self.keys.clone(), self.generation,
         ).await?;
         backup.prepared_restore = Some(restore);
         backup.prepared_pages = pages;
@@ -902,10 +919,10 @@ impl PreparedReplaySource<'_> {
 }
 
 impl ReplayPrefix {
-    fn require_source(&self, source: &PreparedReplaySource<'_>, sealed: SignedApplicationCut) -> Result<()> {
-        if sealed.journal != source.application.anchor.journal().0 || sealed.stream != source.application.stream
+    fn require_source(&self, database: Uuid, application: ApplicationStream<'_>, sealed: SignedApplicationCut) -> Result<()> {
+        if sealed.journal != application.anchor.journal().0 || sealed.stream != application.stream
             || self.cut.journal != sealed.journal || self.cut.stream != sealed.stream
-            || self.cut.through > sealed.through || self.state.cut.basis.incarnation() != *source.database.as_bytes()
+            || self.cut.through > sealed.through || self.state.cut.basis.incarnation() != *database.as_bytes()
         {
             return Err(invalid_backup());
         }

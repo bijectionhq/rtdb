@@ -141,7 +141,7 @@ impl RecoveryBackup {
         let mut history = Vec::new();
         self.archive.write_to(&mut history).map_err(|_| invalid_backup())?;
         PortableBackup::seal(
-            self.backup.source_kms.as_ref(), self.backup.source_generation,
+            self.backup.custody_keys.as_ref(), self.backup.custody_generation,
             self.backup.source.cut, self.backup.source.through_lsn,
             &history, super::BackupFormat::checkpoint(with_files), body,
         ).await
@@ -334,7 +334,7 @@ async fn select_backup(
         if backup.cut.end() < lineage_floor {
             first_failure.get_or_insert_with(below_lineage_floor);
         } else if selected.as_ref().is_none_or(|(best, _)| backup.cut.end() > best.cut.end()) {
-            match backup.backup.source_kms.check_readable(backup.backup.source_generation).await {
+            match backup.backup.custody_keys.check_readable(backup.backup.custody_generation).await {
                 Ok(()) => selected = Some((backup, None)),
                 Err(error) => { first_failure.get_or_insert(error); }
             }
@@ -953,7 +953,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn prepared_replay_honors_the_sealed_tail_and_retained_floor() {
-        use super::super::{PreparedBackupFiles, PreparedReplaySource};
+        use super::super::PreparedBackupFiles;
         use crate::multi::{Role, WritePipeline};
         use rtdb_tx::transact::{Guard, Outcome, Version};
         use rtdb_types::{MemoryBudget, rtdb_v1::{At, Basis}};
@@ -985,7 +985,7 @@ mod tests {
             destination.create().await.unwrap();
             destination.tick(&live(2)).await.unwrap();
             let prepared = PreparedBackupFiles {
-                store: &prepared_store, keys: destination_keys.as_ref(), generation, checkpoints: None,
+                store: &prepared_store, keys: destination_keys.clone(), generation, checkpoints: None,
             };
             let binding = [7; 32];
             let mut writer = MultiDatabase::new(options(DATABASE, stream, 1), journal.clone(), source_store.clone(),
@@ -1022,13 +1022,15 @@ mod tests {
             assert!(installed.cut().same_prefix(&cut));
             let package = package.into_bytes();
             let application = rtdb_lineage::ApplicationStream { stream, anchor: journal.anchor() };
-            let credentials = || PreparedReplaySource { database: DATABASE, application, scope: None, keys: source.kms.clone() };
             let keepers = cluster.keepers();
             cluster.lose(&keepers[1..]).await.unwrap();
             assert!(PortableBackup::verify_history_for(&package, DATABASE, application, source.kms.clone()).await.is_err());
-            assert!(prepared.open_sealed_tail(binding, &staged, credentials(), &package, b"a replacement version").await.is_err());
-            assert!(prepared.open_sealed_tail(binding, &replacement, credentials(), &package, metadata).await.is_err());
-            let exact = prepared.open_sealed_tail(binding, &staged, credentials(), &package, metadata).await.unwrap().into_backup();
+            assert!(prepared.open_sealed_tail(binding, &staged, application, &package, b"a replacement version").await.is_err());
+            assert!(prepared.open_sealed_tail(binding, &replacement, application, &package, metadata).await.is_err());
+            let original = Generation { database: DATABASE, number: 1 };
+            source.kms.retire(original, 10).await.unwrap();
+            source.kms.destroy(original).await.unwrap();
+            let exact = prepared.open_sealed_tail(binding, &staged, application, &package, metadata).await.unwrap().into_backup();
             assert_eq!(exact.source_lsn(), cut.end());
             first.replayed = true;
             second.replayed = true;
@@ -1052,11 +1054,6 @@ mod tests {
             sizes.push((base_bytes, package.len(), root_bytes));
             destination.shutdown_writer().await.unwrap();
             drop(destination);
-
-            let original = Generation { database: DATABASE, number: 1 };
-            source.kms.retire(original, 10).await.unwrap();
-            source.kms.destroy(original).await.unwrap();
-            assert!(prepared.open_sealed_tail(binding, &staged, credentials(), &package, metadata).await.is_err());
 
             let reads_before_cold = destination_store.full_reads_of(base_id);
             let memory = MemoryBudget::new(32 << 20);

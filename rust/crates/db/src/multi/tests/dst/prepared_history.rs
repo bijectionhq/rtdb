@@ -33,7 +33,7 @@ use super::{
     check_receipt, check_replay, env_integer, expected_receipt, index_pages, live, mix, oracle, transaction,
 };
 use crate::multi::{
-    MultiDatabase, PortableBackup, PreparedBackupFiles, PreparedReplaySource, RecoveryBackup, Role,
+    MultiDatabase, PortableBackup, PreparedBackupFiles, RecoveryBackup, Role,
     SalvageEvidence, SalvageSource, StoreVersionHold, StoreVersionHoldReply, StoreVersionHoldRequest,
     VerifiedBackup, backup::signed_cut,
 };
@@ -454,7 +454,7 @@ async fn run(trace: &mut Trace<'_>) -> bool {
     let generation = Generation { database: DESTINATION, number: 1 };
     destination_keys.create(generation).await.unwrap();
     let prepared =
-        PreparedBackupFiles { store: &(destination_store.clone() as Arc<dyn ObjectStore>), keys: destination_keys.as_ref(), generation, checkpoints: None };
+        PreparedBackupFiles { store: &(destination_store.clone() as Arc<dyn ObjectStore>), keys: destination_keys.clone(), generation, checkpoints: None };
     let source = SalvageSource {
         journal: &journal,
         stream,
@@ -735,7 +735,7 @@ async fn run(trace: &mut Trace<'_>) -> bool {
     let prepared_key = ObjectKey::new(prepared_checkpoint.to_string()).unwrap();
     let prepared_reads = Arc::new(ObjectReads::new(destination_store.clone(), Some(prepared_key.clone())));
     let replay_files =
-        PreparedBackupFiles { store: &(prepared_reads.clone() as Arc<dyn ObjectStore>), keys: destination_keys.as_ref(), generation, checkpoints: None };
+        PreparedBackupFiles { store: &(prepared_reads.clone() as Arc<dyn ObjectStore>), keys: destination_keys.clone(), generation, checkpoints: None };
     let prepared_result =
         replay_files.replay_sealed_tail(BINDING, &staged, &recovered_source, final_cut, LINEAGE).await.unwrap();
     assert_eq!(prepared_result.is_none(), schedule.route.fallback());
@@ -942,34 +942,29 @@ async fn run(trace: &mut Trace<'_>) -> bool {
         let tail = local_reads.get_fresh(&prepared_tail_key).await.unwrap();
         assert_eq!(Sha256::digest(&image), base_digest);
         assert_eq!(Sha256::digest(&tail), tail_digest);
-        let prepared = PreparedBackupFiles { store: &(reopened.clone() as Arc<dyn ObjectStore>), keys: destination_keys.as_ref(), generation, checkpoints: None };
-        let credentials = || PreparedReplaySource {
-            database: DATABASE,
-            application: ApplicationStream { stream, anchor: journal.anchor() },
-            scope: None,
-            keys: source_keys.clone(),
-        };
+        let prepared = PreparedBackupFiles { store: &(reopened.clone() as Arc<dyn ObjectStore>), keys: destination_keys.clone(), generation, checkpoints: None };
+        let application = ApplicationStream { stream, anchor: journal.anchor() };
         selected_error(
             prepared
-                .open_sealed_tail(BINDING, &image, credentials(), &tail, b"wrong immutable source prefix")
+                .open_sealed_tail(BINDING, &image, application, &tail, b"wrong immutable source prefix")
                 .await,
             "rtdb/invalid-backup",
         );
         selected_error(
-            prepared.open_sealed_tail(BINDING, &replacement.unwrap(), credentials(), &tail, LINEAGE).await,
+            prepared.open_sealed_tail(BINDING, &replacement.unwrap(), application, &tail, LINEAGE).await,
             "rtdb/invalid-backup",
         );
         let mut corrupt = tail.to_vec();
         *corrupt.last_mut().unwrap() ^= 1;
         selected_error(
-            prepared.open_sealed_tail(BINDING, &image, credentials(), &corrupt, LINEAGE).await,
+            prepared.open_sealed_tail(BINDING, &image, application, &corrupt, LINEAGE).await,
             "rtdb.crypt/invalid-envelope",
         );
         trace.record("offline_artifact_substitutions_refused", end, "lineage,base,tail");
         let local_prepared =
-            PreparedBackupFiles { store: &(local_reads.clone() as Arc<dyn ObjectStore>), keys: destination_keys.as_ref(), generation, checkpoints: None };
+            PreparedBackupFiles { store: &(local_reads.clone() as Arc<dyn ObjectStore>), keys: destination_keys.clone(), generation, checkpoints: None };
         let exact = local_prepared
-            .open_sealed_tail(BINDING, &image, credentials(), &tail, LINEAGE)
+            .open_sealed_tail(BINDING, &image, application, &tail, LINEAGE)
             .await
             .unwrap()
             .into_backup();
