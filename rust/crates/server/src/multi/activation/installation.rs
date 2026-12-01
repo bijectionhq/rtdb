@@ -379,6 +379,19 @@ impl ActivationAuthority {
         }).transpose()
     }
 
+    pub(super) async fn abandoned_candidate(
+        &self, name: &str, order: HostedRecoveryOrder, cell: Uuid,
+    ) -> Result<Option<Uuid>> {
+        let (head, state) = self.read(name).await?;
+        if state.ok_or_else(unavailable)?.hosted.is_none()
+            || !self.recovery_was_superseded(name, order, head).await?
+        {
+            return Err(conflict());
+        }
+        Ok(self.selected_recovery_target_at(name, order, Some(cell), head).await?
+            .map(|(_, target)| target.incarnation()))
+    }
+
     pub(super) fn require_hosted_installation(&self, state: &State, deployment: Uuid) -> Result<()> {
         let cell = self.serving_cell.ok_or_else(configuration)?;
         if state.binding.revision != 1 || state.hosted.as_ref().is_none_or(|installation| {

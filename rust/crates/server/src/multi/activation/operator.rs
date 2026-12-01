@@ -28,6 +28,7 @@ pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
        rtdb multi-activation bootstrap DATABASE AUTHORITY --incarnation UUID
        rtdb multi-activation freeze DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N
        rtdb multi-activation candidate DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N --operation-id UUID [--cell-id UUID]
+       rtdb multi-activation abandoned-candidate DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N --operation-id UUID --cell-id UUID
        rtdb multi-activation begin-recovery DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N --operation-id UUID
                  --loss-policy lossless|accept-unknown-tail [--cell-id UUID] [--supersede-operation-id UUID]
        rtdb multi-activation plan-recovery DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N --operation-id UUID
@@ -107,6 +108,10 @@ enum Action {
         operation_id: Uuid,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cell: Option<Uuid>,
+    },
+    AbandonedCandidate {
+        operation: recovery::Operation,
+        cell: Uuid,
     },
     RecoveryStatus {
         predecessor: Binding,
@@ -384,6 +389,13 @@ impl Options {
                 operation_id: id(take(&mut fields, "--operation-id")?)?,
                 cell: fields.remove("--cell-id").map(id).transpose()?,
             },
+            "abandoned-candidate" => Action::AbandonedCandidate {
+                operation: recovery::Operation {
+                    predecessor: binding(&mut fields)?,
+                    operation_id: id(take(&mut fields, "--operation-id")?)?,
+                },
+                cell: id(take(&mut fields, "--cell-id")?)?,
+            },
             "recovery-status" => {
                 let predecessor = binding(&mut fields)?;
                 match fields.remove("--operation-id").map(id).transpose()? {
@@ -505,7 +517,7 @@ impl Options {
             Command::Direct { authority, request } => {
                 let access = if matches!(
                     request.action,
-                    Action::Status | Action::Candidate { .. } | Action::RecoveryStatus { .. }
+                    Action::Status | Action::Candidate { .. } | Action::AbandonedCandidate { .. } | Action::RecoveryStatus { .. }
                     | Action::Recovery { action: RecoveryAction::Status, .. }
                 ) {
                     Access::Reader
@@ -658,6 +670,10 @@ impl Request {
                     Some(authority.successor_incarnation_in_cell(&database, expected, operation_id, cell)?)
                 };
                 return Ok(json!({ "database": database, "incarnation": incarnation }));
+            }
+            Action::AbandonedCandidate { operation, cell } => {
+                let incarnation = authority.abandoned_candidate(&database, operation, cell).await?;
+                return Ok(json!({ "operation": operation, "cell": cell, "incarnation": incarnation }));
             }
             Action::Recovery { operation, action } => {
                 let status = match action {

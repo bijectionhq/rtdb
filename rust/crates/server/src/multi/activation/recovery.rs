@@ -1726,12 +1726,18 @@ mod tests {
         source.begin_recovery(NAME, abandoned_intent, None).await.unwrap();
         let abandoned_selection = destination.prepare_hosted_recovery_placement(NAME, install, ORG, abandoned, target, destination_media)
             .await.unwrap();
+        let Status::Pending { candidate: Some(abandoned_incarnation), .. } =
+            source.recovery_status(NAME, abandoned).await.unwrap()
+        else { panic!("expected an exact standby candidate"); };
         assert!(destination.abandoned_hosted_recovery_placement(NAME, install, ORG, abandoned).await.is_err());
+        assert!(reader.abandoned_candidate(NAME, abandoned, target_cell.unwrap()).await.is_err());
         source.cancel_recovery(NAME, abandoned).await.unwrap();
         source.cancel_recovery(NAME, abandoned).await.unwrap();
         assert!(source.begin_recovery(NAME, abandoned_intent, None).await.is_err());
         assert!(destination.record_hosted_standby(NAME, abandoned, &abandoned_selection, destination_media).await.is_err());
         assert_eq!(destination.abandoned_hosted_recovery_placement(NAME, install, ORG, abandoned).await.unwrap(), Some(abandoned_selection.clone()));
+        assert_eq!(reader.abandoned_candidate(NAME, abandoned, target_cell.unwrap()).await.unwrap(), Some(abandoned_incarnation));
+        assert!(reader.abandoned_candidate(NAME, abandoned, compute_cell).await.is_err());
 
         let Status::Pending { candidate: None, .. } = source.begin_recovery(NAME, intent, None).await.unwrap()
             else { panic!("expected pending recovery"); };
