@@ -8,7 +8,7 @@ pub use journal_contract::{
 use signed_logkeeper::stream::{
     transport::{self, TcpTransport},
     wire::KeeperId,
-    writer::Writer,
+    writer::{ObservedHead, Writer},
 };
 
 pub use signed_logkeeper::stream::{transport::Credentials, wire::ReplayBookmark};
@@ -43,6 +43,12 @@ pub struct RetainedPrefix {
     pub checkpoint: Option<Lsn>,
     pub replay: Option<ReplayBookmark>,
     pub retained_bytes: Option<u64>,
+}
+
+impl From<ObservedHead> for RetainedPrefix {
+    fn from(view: ObservedHead) -> Self {
+        Self { head: view.through, floor: view.first_retained, checkpoint: view.bookmark, replay: view.replay, retained_bytes: view.retained_bytes }
+    }
 }
 
 impl StreamJournal {
@@ -155,8 +161,12 @@ impl StreamJournal {
 
     /// The published head, retained floor and checkpoint from one quorum view.
     pub async fn retained_prefix(&self, stream: StreamId) -> Result<RetainedPrefix> {
-        let view = self.writer.observed_head(stream).await?;
-        Ok(RetainedPrefix { head: view.through, floor: view.first_retained, checkpoint: view.bookmark, replay: view.replay, retained_bytes: view.retained_bytes })
+        self.writer.observed_head(stream).await.map(Into::into)
+    }
+
+    /// Reads a published recovery cut and its retention metadata in one quorum view.
+    pub async fn published_prefix(&self, stream: StreamId) -> Result<RetainedPrefix> {
+        self.writer.published_prefix(stream).await.map(Into::into)
     }
 
     pub async fn mark_replay(

@@ -422,6 +422,11 @@ impl MultiDatabase {
                 self.promote().await?;
                 return Ok(self.role());
             }
+            if selected && !self.startup_only && self.handoff_fence.is_none()
+                && self.writer.is_none() && error.code == "rtdb/journal-unavailable"
+            {
+                return self.recover_from_published(error).await;
+            }
             return Err(error);
         }
         if self.state().retired.is_some() { return Ok(Role::Follower); }
@@ -446,6 +451,22 @@ impl MultiDatabase {
         }
         Ok(self.role())
         }).await
+    }
+
+    async fn recover_from_published(&mut self, unavailable: Anomaly) -> Result<Role> {
+        let Some(history) = &self.stream.history else { return Err(unavailable); };
+        let published = history.published_prefix(self.stream.id).await.map_err(journal_error)?;
+        let previous = self.committed.take();
+        let replayed = IoRegion::in_class(IoClass::Replay,
+            Committed::read_published(&self.stream, self.store.as_ref(), published, previous)).await
+            .map_err(|error| self.keep_replayed(error))?;
+        self.install_committed(replayed);
+        if self.state().retired.is_none() {
+            // Promotion checks the published lease and keeper clock before sealing,
+            // then checks the recovered lease again before admitting a writer.
+            self.promote().await?;
+        }
+        Ok(self.role())
     }
 
     async fn promote(&mut self) -> Result<()> {

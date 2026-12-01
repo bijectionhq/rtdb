@@ -128,11 +128,11 @@ impl Fixture {
             stale_residence: None,
             connections: Arc::new(AtomicU64::new(0)),
         };
-        fixture.residence = Some(fixture.open(0, true, None).await?);
+        fixture.residence = Some(fixture.open(0, true, None).await?.context("Start the initial writer")?);
         Ok(fixture)
     }
 
-    async fn open(&self, principal: usize, create: bool, settle: Option<Epoch>) -> Result<Residence> {
+    async fn open(&self, principal: usize, create: bool, settle: Option<Epoch>) -> Result<Option<Residence>> {
         let placement = u64::try_from(principal)? + 1;
         let node_ip = IpAddr::from([192, 0, 2, u8::try_from(placement)?]);
         let journal = Arc::new(StreamJournal::for_cluster(
@@ -172,7 +172,7 @@ impl Fixture {
             known: true,
         };
         let Role::Writer(epoch) = multi.tick_starting_writer(&assignment).await? else {
-            anyhow::bail!("RTDB residence {placement} did not acquire the writer lease");
+            return Ok(None);
         };
         Residence::start(
             self.database,
@@ -185,6 +185,7 @@ impl Fixture {
             self.io.clone(),
         )
         .await
+        .map(Some)
     }
 
     /// Opens an independent HTTP/2 connection over an in-memory byte stream.
@@ -320,6 +321,20 @@ impl Fixture {
             .await
     }
 
+    /// Attempts the ordinary startup path while the previous lease is live.
+    pub async fn check_live_lease(&self) -> Result<()> {
+        let holder = self.residence.as_ref().context("RTDB residence is closed")?;
+        ensure!(
+            self.open(1 - holder.principal, false, None).await?.is_none(),
+            "The candidate became the writer before the previous lease expired"
+        );
+        ensure!(
+            self.observer.verified_writer_epoch(self.stream).await? == Epoch(holder.epoch),
+            "The candidate sealed while the previous lease was live"
+        );
+        Ok(())
+    }
+
     /// Explicitly seals the journal after the known holder's lease expires.
     pub async fn takeover_after_minority(&mut self) -> Result<()> {
         self.replace_writer(false, true).await
@@ -357,7 +372,7 @@ impl Fixture {
         } else {
             None
         };
-        let next = self.open(1 - principal, false, settle).await?;
+        let next = self.open(1 - principal, false, settle).await?.context("The successor did not acquire the writer lease")?;
         ensure!(
             next.epoch > epoch,
             "RTDB takeover did not advance the writer epoch"

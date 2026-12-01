@@ -203,6 +203,7 @@ contract HostedMulti {
         -- Each keeper signs a bound on its true time for one fresh challenge, under the attestation key its chain names.
         -- A keeper attests the clock when the whole offset its bound allows, between the residence's readings before and after the sample, lies within the drift bound.
         -- A candidate obtains that attestation before it seals, so a clock that passes a live lease early cannot take the stream.
+        -- When an accepted suffix stalls observation, the candidate can read a fresh quorum-confirmed published cut to check for lease expiry. It checks the recovered lease again after sealing, before it can serve writes.
         -- A writer obtains it again before each lease renewal, and every lease it records ends at a time read from an attested clock.
         -- A majority that refutes the clock withdraws the writer at once, and one that cannot confirm it leaves the current lease to lapse unrenewed.
         -- One drifting keeper can neither admit a skewed clock nor refuse a correct one.

@@ -643,6 +643,13 @@ impl Committed {
         Self::read_through_retained(stream, store, end, previous, None).await
     }
 
+    pub(crate) async fn read_published(
+        stream: &Stream, store: &dyn ObjectStore, published: RetainedPrefix, previous: Option<Self>,
+    ) -> std::result::Result<Self, ReplayError> {
+        let initial_retained = previous.is_none().then_some(published);
+        Self::read_through_retained(stream, store, published.head, previous, initial_retained).await
+    }
+
     pub(crate) async fn read_head(
         stream: &Stream, store: &dyn ObjectStore, previous: Option<Self>, project: bool,
     ) -> std::result::Result<Self, ReplayError> {

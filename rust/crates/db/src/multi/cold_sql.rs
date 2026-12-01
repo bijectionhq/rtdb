@@ -209,8 +209,18 @@ impl MultiDatabase {
         }
         if !selected || self.stream.staging_prepared_restore || self.writer.is_some() || self.committed.is_some() || self.regressed.is_some() { return Ok(None); }
         let Some(memory) = self.sql_checkpoint_memory.as_ref().map(Arc::clone) else { return Ok(None); };
-        let head = self.stream.head().await?;
-        let Some(prefix) = self.sql_prefix(head, &memory).await? else { return Ok(None); };
+        let observed = async {
+            let head = self.stream.head().await?;
+            Ok::<_, Anomaly>((head, self.sql_prefix(head, &memory).await?))
+        }.await;
+        let (head, prefix) = match observed {
+            Ok(observed) => observed,
+            Err(error) if error.code == "rtdb/journal-unavailable" => {
+                return self.recover_from_published(error).await.map(Some);
+            }
+            Err(error) => return Err(error),
+        };
+        let Some(prefix) = prefix else { return Ok(None); };
         if prefix.lease.is_some_and(|lease| !self.observed_deadline(lease.until)) { return Ok(Some(super::Role::Follower)); }
         self.confirm_clock().await?;
         let Some(attempt) = self.writer_attempt(prefix.epoch)? else { return Ok(Some(super::Role::Follower)); };
