@@ -15,22 +15,48 @@ const QUORUM: usize = 2;
 /// A successful publication has the same bytes in at least two failure domains.
 /// Physical object versions remain local to each provider.
 pub struct ReplayReplicas {
-    stores: [Arc<dyn ObjectStore>; 3],
+    stores: [Option<Arc<dyn ObjectStore>>; 3],
+    namespace: Uuid,
 }
 
 impl ReplayReplicas {
-    pub fn new(replicas: [(Uuid, Arc<dyn ObjectStore>); 3]) -> Result<Self> {
-        let [(a, first), (b, second), (c, third)] = replicas;
-        if a.is_nil() || b.is_nil() || c.is_nil() || a == b || a == c || b == c
-            || Arc::ptr_eq(&first, &second) || Arc::ptr_eq(&first, &third) || Arc::ptr_eq(&second, &third)
-        {
-            return Err(Error::Task("Replay replicas require three independent custody domains".into()));
+    /// Reopen a commissioned namespace with at least two independently mounted copies.
+    pub async fn open_bound(namespace: Uuid, replicas: [(Uuid, Option<Arc<dyn ObjectStore>>); 3]) -> Result<Self> {
+        if namespace.is_nil() { return Err(Error::Task("Invalid replay namespace".into())); }
+        let bound = Self::configured(namespace, replicas)?;
+        let mut present = 0;
+        for result in join_all(bound.stores.iter().flatten().map(|store| require_namespace(namespace, store.as_ref()))).await {
+            match result {
+                Ok(()) => present += 1,
+                Err(error @ Error::ConflictingObject(_)) => return Err(error),
+                Err(_) => (),
+            }
         }
-        Ok(Self { stores: [first, second, third] })
+        if present < QUORUM {
+            return Err(quorum_unavailable(&ObjectKey::new(CELL_STORAGE_NAMESPACE_MARKER)?));
+        }
+        Ok(bound)
     }
 
-    async fn read<T, F: Future<Output = Result<T>>>(&self, key: &ObjectKey, read: impl Fn(Arc<dyn ObjectStore>) -> F) -> Result<T> {
-        let mut pending = self.stores.iter().cloned().map(read).collect::<FuturesUnordered<_>>();
+    fn configured(namespace: Uuid, mut replicas: [(Uuid, Option<Arc<dyn ObjectStore>>); 3]) -> Result<Self> {
+        replicas.sort_by_key(|(domain, _)| *domain);
+        let [(a, first), (b, second), (c, third)] = replicas;
+        let stores = [first, second, third];
+        let duplicate = stores.iter().enumerate().any(|(index, store)| store.as_ref().is_some_and(|store| {
+            stores[..index].iter().flatten().any(|other| Arc::ptr_eq(store, other))
+        }));
+        if a.is_nil() || a == b || b == c || duplicate {
+            return Err(Error::Task("Replay replicas require three independent custody domains".into()));
+        }
+        Ok(Self { stores, namespace })
+    }
+
+    async fn read<T, F: Future<Output = Result<T>> + Send>(&self, key: &ObjectKey, read: impl Fn(Arc<dyn ObjectStore>) -> F + Sync) -> Result<T> {
+        let read = &read;
+        let mut pending = self.stores.iter().flatten().cloned().map(|store| async move {
+            require_namespace(self.namespace, store.as_ref()).await?;
+            read(store).await
+        }).collect::<FuturesUnordered<_>>();
         let mut missing = 0;
         let mut error = None;
         while let Some(result) = pending.next().await {
@@ -44,9 +70,14 @@ impl ReplayReplicas {
         Err(error.unwrap_or_else(|| quorum_unavailable(key)))
     }
 
-    async fn publish<F: Future<Output = Result<()>>>(&self, key: &ObjectKey, publish: impl Fn(Arc<dyn ObjectStore>) -> F) -> Result<()> {
+    async fn publish<F: Future<Output = Result<()>> + Send>(&self, key: &ObjectKey, publish: impl Fn(Arc<dyn ObjectStore>) -> F + Sync) -> Result<()> {
         let mut copies = 0;
-        for result in join_all(self.stores.iter().cloned().map(publish)).await {
+        let publish = &publish;
+        for result in join_all(self.stores.iter().flatten().cloned().map(|store| async move {
+            require_namespace(self.namespace, store.as_ref()).await?;
+            publish(store.clone()).await?;
+            require_namespace(self.namespace, store.as_ref()).await
+        })).await {
             match result {
                 Ok(()) => copies += 1,
                 // A differing immutable value means this address cannot be retried on a different quorum.
@@ -96,8 +127,18 @@ impl ObjectStore for ReplayReplicas {
         if named(key) {
             // The first namespace chooses the bytes for fixed names. Every replica must agree before
             // a new name can be used, so an unavailable chooser cannot appoint a different value.
-            self.stores[0].put(key, bytes.clone()).await?;
-            for result in join_all(self.stores[1..].iter().map(|store| store.put(key, bytes.clone()))).await { result?; }
+            let [Some(first), Some(second), Some(third)] = &self.stores else { return Err(quorum_unavailable(key)) };
+            let write = |store: &Arc<dyn ObjectStore>| {
+                let store = store.clone();
+                let bytes = bytes.clone();
+                async move {
+                    require_namespace(self.namespace, store.as_ref()).await?;
+                    store.put(key, bytes).await?;
+                    require_namespace(self.namespace, store.as_ref()).await
+                }
+            };
+            write(first).await?;
+            futures::try_join!(write(second), write(third))?;
             return Ok(());
         }
         let bytes = verified(key, object_id(key)?, bytes)?;
@@ -114,7 +155,10 @@ impl ObjectStore for ReplayReplicas {
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
         let mut listed = 0;
         let mut objects = BTreeMap::new();
-        for result in join_all(self.stores.iter().map(|store| store.list(directory))).await {
+        for result in join_all(self.stores.iter().flatten().map(|store| async move {
+            require_namespace(self.namespace, store.as_ref()).await?;
+            store.list(directory).await
+        })).await {
             if let Ok(entries) = result {
                 listed += 1;
                 for entry in entries {
@@ -133,12 +177,27 @@ impl ObjectStore for ReplayReplicas {
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
-        object_id(key)?;
+        if !named(key) { object_id(key)?; }
+        if self.stores.iter().any(Option::is_none) { return Err(quorum_unavailable(key)); }
         // Deletion completes only once every provider can confirm removal.
-        for result in join_all(self.stores.iter().map(|store| store.delete(key))).await {
+        for result in join_all(self.stores.iter().flatten().map(|store| async move {
+            require_namespace(self.namespace, store.as_ref()).await?;
+            store.delete(key).await
+        })).await {
             result?;
         }
         Ok(())
+    }
+}
+
+async fn require_namespace(namespace: Uuid, store: &dyn ObjectStore) -> Result<()> {
+    let marker = ObjectKey::new(CELL_STORAGE_NAMESPACE_MARKER)?;
+    match store.get_fresh(&marker).await {
+        Ok(bytes) if bytes.as_ref() == namespace.as_bytes() => Ok(()),
+        Ok(_) => Err(Error::ConflictingObject(marker.to_string())),
+        // A missing binding is unavailable. It is not evidence that an object is absent.
+        Err(Error::MissingObject(_)) => Err(quorum_unavailable(&marker)),
+        Err(error) => Err(error),
     }
 }
 
@@ -176,13 +235,15 @@ mod tests {
 
     use super::*;
 
-    fn open(roots: &[PathBuf; 3]) -> (ReplayReplicas, [Arc<IoRegion>; 3]) {
+    async fn open(roots: &[PathBuf; 3]) -> (ReplayReplicas, [Arc<IoRegion>; 3]) {
+        let namespace = Uuid::from_u128(42);
         let io = std::array::from_fn(|_| IoRegion::new());
         let stores = std::array::from_fn(|index| {
             let store: Arc<dyn ObjectStore> = Arc::new(LocalStore::open_in(&roots[index], io[index].clone()).unwrap());
-            (Uuid::from_u128(index as u128 + 1), store)
+            fs::write(roots[index].join(CELL_STORAGE_NAMESPACE_MARKER), namespace.as_bytes()).unwrap();
+            (Uuid::from_u128(index as u128 + 1), Some(store))
         });
-        (ReplayReplicas::new(stores).unwrap(), io)
+        (ReplayReplicas::open_bound(namespace, stores).await.unwrap(), io)
     }
 
     fn key(bytes: &[u8], seq: u64) -> ObjectKey {
@@ -196,7 +257,7 @@ mod tests {
         for lost in [0, 1] {
             let disk = tempfile::tempdir().unwrap();
             let roots = std::array::from_fn(|index| disk.path().join(format!("pool-{index}")));
-            let (store, io) = open(&roots);
+            let (store, io) = open(&roots).await;
             let bytes = Bytes::from_static(b"sealed replay file");
             let object = key(&bytes, 1);
             io[2].close_and_wait().await;
@@ -205,7 +266,7 @@ mod tests {
             for scope in io { scope.close_and_wait().await; }
             drop(store);
 
-            let (cold, io) = open(&roots);
+            let (cold, io) = open(&roots).await;
             io[lost].close_and_wait().await;
             fs::rename(&roots[lost], disk.path().join("isolated")).unwrap();
             assert_eq!(cold.get_fresh_exact(&object, bytes.len()).await.unwrap(), bytes);
@@ -219,7 +280,7 @@ mod tests {
     async fn publication_checks_the_address_and_requires_two_copies() {
         let disk = tempfile::tempdir().unwrap();
         let roots = std::array::from_fn(|index| disk.path().join(format!("pool-{index}")));
-        let (store, io) = open(&roots);
+        let (store, io) = open(&roots).await;
         let bytes = Bytes::from_static(b"sealed replay file");
         let object = key(&bytes, 1);
         assert!(matches!(store.put(&object, Bytes::from_static(b"different file")).await,

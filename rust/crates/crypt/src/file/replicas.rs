@@ -40,6 +40,11 @@ impl Vault {
         }).await.map_err(super::vault_task_error)?
     }
 
+    pub(super) fn retirement_roots(&self, identity: Uuid) -> Result<Vec<Arc<Path>>> {
+        if identity != self.identity { return Err(invalid_vault()); }
+        self.available(3)
+    }
+
     fn available(&self, minimum: usize) -> Result<Vec<Arc<Path>>> {
         let mut available = Vec::new();
         for root in &self.roots {
@@ -74,7 +79,7 @@ impl Vault {
     }
 
     pub(super) fn access<T>(
-        &self, generation: Generation, update: bool, now: i64,
+        &self, generation: Generation, update: bool, now: &dyn Fn() -> i64,
         action: impl FnOnce(&Slot, Option<State>, i64) -> Result<T>,
     ) -> Result<T> {
         let slots = self.locked(generation, if update { 3 } else { 2 })?;
@@ -92,10 +97,10 @@ impl Vault {
                 }
                 if !published { return Err(unavailable()); }
             }
-            return action(&active.slot, active.state.clone(), now);
+            return action(&active.slot, active.state.clone(), now());
         }
 
-        let result = action(&active.slot, active.state.clone(), now)?;
+        let result = action(&active.slot, active.state.clone(), now())?;
         if let Some(state) = active.slot.read()? {
             for replica in &slots {
                 if !std::ptr::eq(replica, active) {

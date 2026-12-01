@@ -5266,6 +5266,7 @@ dependencies = [
  "rtdb-s3",
  "rtdb-server",
  "rtdb-storage",
+ "rtdb-store",
  "rtdb-types",
  "serde",
  "serde_json",
@@ -5751,7 +5752,10 @@ dependencies = [
  "rtdb-format",
  "rtdb-storage",
  "rtdb-types",
+ "serde",
+ "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tokio",
  "uuid",
 ]

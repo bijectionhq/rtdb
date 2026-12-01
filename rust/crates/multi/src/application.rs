@@ -71,7 +71,7 @@ impl CellApplication {
     pub(crate) async fn connect(
         binding: &JournalFile, settings: &NodeConfiguration, storage: CellStorage,
     ) -> Result<Self> {
-        let kms = application_keys(settings)?;
+        let kms = application_keys(settings, &storage)?;
         let authority = ActivationAuthority::for_bound_cell(binding).await?;
         let journal = connect_journal(binding)?;
         Ok(Self {
@@ -87,7 +87,7 @@ impl CellApplication {
     pub(crate) async fn connect_installer(
         binding: &JournalFile, settings: &NodeConfiguration, storage: CellStorage,
     ) -> Result<Self> {
-        let kms = application_keys(settings)?;
+        let kms = application_keys(settings, &storage)?;
         let authority = ActivationAuthority::for_bound_cell_operator(binding).await?;
         let journal = connect_journal(binding)?;
         Ok(Self {
@@ -404,7 +404,10 @@ fn namespaces(objects: Uuid, vault: Uuid) -> StorageNamespaces {
     StorageNamespaces { objects, keys: HostedDurability::vault_namespace(vault) }
 }
 
-fn application_keys(settings: &NodeConfiguration) -> Result<Arc<FileKms>> {
+fn application_keys(settings: &NodeConfiguration, storage: &CellStorage) -> Result<Arc<FileKms>> {
+    if let CellStorage::Replicated { config } = storage {
+        return Ok(Arc::new(config.vault(|| SystemClock.now().0)?));
+    }
     let key_vault = settings.key_vaults.v1_checkpoint.as_ref()
         .filter(|path| path.is_absolute()).ok_or_else(|| Anomaly::incorrect(
             "rtdb.multi/application-key-vault", "The cell application requires its original generation key vault",

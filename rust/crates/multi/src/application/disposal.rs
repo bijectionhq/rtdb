@@ -158,7 +158,7 @@ impl CellApplication {
         settings: &NodeConfiguration,
         storage: CellStorage,
     ) -> Result<Self> {
-        let kms = application_keys(settings)?;
+        let kms = application_keys(settings, &storage)?;
         let authority = ActivationAuthority::for_bound_cell_operator(binding).await?;
         let journal = connect_journal(binding)?;
         Ok(Self {
@@ -492,7 +492,7 @@ impl CellApplication {
             ObjectKey::new(format!("~rtdb-v1/{}", incarnation.simple()))?,
         ];
         match &self.storage {
-            CellStorage::Local { .. } => {
+            CellStorage::Local { .. } | CellStorage::Replicated { .. } => {
                 for prefix in &prefixes {
                     for object in store.list(Some(prefix)).await? {
                         if !object.key.is_under(prefix) {

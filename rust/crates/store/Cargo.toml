@@ -13,10 +13,13 @@ rtdb-crypt = { path = "../crypt" }
 rtdb-format.workspace = true
 rtdb-storage.workspace = true
 rtdb-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 tokio.workspace = true
 
 [lints]

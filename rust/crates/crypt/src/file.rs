@@ -134,53 +134,11 @@ impl FileKms {
         identity: Uuid,
         database: Uuid,
     ) -> Result<Vec<Generation>> {
-        let root = self.root.clone();
+        let vault = self.clone();
         tokio::task::spawn_blocking(move || {
-            check_vault_identity(&root, identity)?;
-            if database.is_nil() {
-                return Err(Anomaly::incorrect(
-                    "rtdb.crypt/key-vault-slot",
-                    "A generation inventory requires a database incarnation",
-                ));
-            }
-            let database_prefix = database.simple().to_string();
-            let hyphenated = database.hyphenated().to_string();
             let mut generations = BTreeSet::new();
-            for entry in fs::read_dir(&root).map_err(io_error)? {
-                let entry = entry.map_err(io_error)?;
-                let filename = entry.file_name();
-                let bytes = filename.as_encoded_bytes();
-                if ![&database_prefix, &hyphenated].iter().any(|prefix| {
-                    bytes
-                        .get(..prefix.len())
-                        .is_some_and(|name| name.eq_ignore_ascii_case(prefix.as_bytes()))
-                }) {
-                    continue;
-                }
-                let name = filename.to_str().ok_or_else(invalid_slot)?;
-                let (stem, extension) = name.rsplit_once('.').ok_or_else(invalid_slot)?;
-                if extension == "lock" {
-                    continue;
-                }
-                let number = stem
-                    .strip_prefix(database_prefix.as_str())
-                    .and_then(|tail| tail.strip_prefix('-'))
-                    .and_then(|number| u64::from_str_radix(number, 16).ok())
-                    .ok_or_else(invalid_slot)?;
-                let generation = Generation { database, number };
-                let slot = Slot::new(root.clone(), generation);
-                let path = match extension {
-                    "key" => slot.path,
-                    "retirement" => slot.path.with_extension(extension),
-                    _ => return Err(invalid_slot()),
-                };
-                if entry.path() != path || !entry.file_type().map_err(io_error)?.is_file() {
-                    return Err(invalid_slot());
-                }
-                generations.insert(generation);
-            }
-            for generation in &generations {
-                Slot::new(root.clone(), *generation).require_provisioned(*generation)?;
+            for root in vault.retirement_roots(identity)? {
+                generations.extend(read_provisioned(root, identity, database)?);
             }
             Ok(generations.into_iter().collect())
         })
@@ -192,16 +150,25 @@ impl FileKms {
     pub async fn require_generation_retirement(
         &self, identity: Uuid, generations: &[Generation], unreadable_by: i64,
     ) -> Result<()> {
-        let root = self.root.clone();
+        let vault = self.clone();
         let generations = generations.to_vec();
         tokio::task::spawn_blocking(move || {
-            check_vault_identity(&root, identity)?;
-            for generation in generations {
-                Slot::new(root.clone(), generation).read()?.ok_or_else(unknown_generation)?
-                    .require_retirement(unreadable_by)?;
+            for root in vault.retirement_roots(identity)? {
+                check_vault_identity(&root, identity)?;
+                for &generation in &generations {
+                    Slot::new(root.clone(), generation).read()?.ok_or_else(unknown_generation)?
+                        .require_retirement(unreadable_by)?;
+                }
             }
             Ok(())
         }).await.map_err(vault_task_error)?
+    }
+
+    fn retirement_roots(&self, identity: Uuid) -> Result<Vec<Arc<Path>>> {
+        match &self.replicas {
+            Some(replicas) => replicas.retirement_roots(identity),
+            None => Ok(vec![self.root.clone()]),
+        }
     }
 
     pub async fn require_recovery_key_custody(&self, hold: RecoveryKeyHold) -> Result<()> {
@@ -253,7 +220,7 @@ impl FileKms {
         let vault = self.clone();
         tokio::task::spawn_blocking(move || {
             if let Some(replicas) = &vault.replicas {
-                return replicas.access(generation, update, (vault.now)(), action);
+                return replicas.access(generation, update, vault.now.as_ref(), action);
             }
             let slot = Slot::new(vault.root, generation);
             let _lock = slot.lock()?;
@@ -263,6 +230,56 @@ impl FileKms {
         .await
         .map_err(vault_task_error)?
     }
+}
+
+fn read_provisioned(root: Arc<Path>, identity: Uuid, database: Uuid) -> Result<BTreeSet<Generation>> {
+    check_vault_identity(&root, identity)?;
+    if database.is_nil() {
+        return Err(Anomaly::incorrect(
+            "rtdb.crypt/key-vault-slot",
+            "A generation inventory requires a database incarnation",
+        ));
+    }
+    let database_prefix = database.simple().to_string();
+    let hyphenated = database.hyphenated().to_string();
+    let mut generations = BTreeSet::new();
+    for entry in fs::read_dir(&root).map_err(io_error)? {
+        let entry = entry.map_err(io_error)?;
+        let filename = entry.file_name();
+        let bytes = filename.as_encoded_bytes();
+        if ![&database_prefix, &hyphenated].iter().any(|prefix| {
+            bytes
+                .get(..prefix.len())
+                .is_some_and(|name| name.eq_ignore_ascii_case(prefix.as_bytes()))
+        }) {
+            continue;
+        }
+        let name = filename.to_str().ok_or_else(invalid_slot)?;
+        let (stem, extension) = name.rsplit_once('.').ok_or_else(invalid_slot)?;
+        if extension == "lock" {
+            continue;
+        }
+        let number = stem
+            .strip_prefix(database_prefix.as_str())
+            .and_then(|tail| tail.strip_prefix('-'))
+            .and_then(|number| u64::from_str_radix(number, 16).ok())
+            .ok_or_else(invalid_slot)?;
+        let generation = Generation { database, number };
+        let slot = Slot::new(root.clone(), generation);
+        let path = match extension {
+            "key" => slot.path,
+            "retirement" | "replicated" => slot.path.with_extension(extension),
+            _ => return Err(invalid_slot()),
+        };
+        if entry.path() != path || !entry.file_type().map_err(io_error)?.is_file() {
+            return Err(invalid_slot());
+        }
+        generations.insert(generation);
+    }
+    for generation in &generations {
+        Slot::new(root.clone(), *generation).require_provisioned(*generation)?;
+    }
+    Ok(generations)
 }
 
 fn read_vault_identity(path: &Path) -> Result<Option<Uuid>> {

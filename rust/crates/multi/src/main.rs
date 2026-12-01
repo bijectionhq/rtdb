@@ -29,6 +29,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi controller --directory DIR [--protected-placement FILE] [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] --cell-secret FILE\n\
        rtdb-multi reaper --directory DIR --storage-root PATH --config FILE --cell-secret FILE [--application-recovery-config FILE]\n\
        rtdb-multi settle-pool-predecessor --request FILE --activation-profile FILE --journal FILE --key-vault DIR --storage-root PATH\n\
+       rtdb-multi commission-replay-replicas --binding FILE\n\
        rtdb-multi list --directory DIR\n\
        rtdb-multi drain --directory DIR --member ID\n\
        rtdb-multi resolve-writer-assignment --directory DIR --request FILE\n\
@@ -109,6 +110,7 @@ impl Arguments {
             ],
             "reaper" => &["directory", "storage-root", "config", "cell-secret", "application-recovery-config"],
             "settle-pool-predecessor" => &["request", "activation-profile", "journal", "key-vault", "storage-root"],
+            "commission-replay-replicas" => &["binding"],
             "list" => &["directory"],
             "drain" => &["directory", "member"],
             "resolve-writer-assignment" | "seal-unused-writer" => &["directory", "request"],
@@ -240,6 +242,10 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             rtdb_multi::serving_resolver::serve(listener, tls, authority, cancellation).await
         }
         "initialize-directory" => MemoryDirectory::initialize(std::path::Path::new(arguments.required("state")?)),
+        "commission-replay-replicas" => {
+            let binding = rtdb_multi::deployment::ProtectedStorage::read(Path::new(arguments.required("binding")?))?;
+            binding.commission().await
+        }
         "enable-admission-slots" => {
             let prefix = arguments.required("directory")?.strip_prefix("dynamodb:")
                 .filter(|prefix| !prefix.is_empty()).ok_or_else(|| usage("Expected --directory dynamodb:TABLE_PREFIX".into()))?;

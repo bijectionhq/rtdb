@@ -41,7 +41,11 @@ pub enum CellStorage {
     Local { root: PathBuf },
     /// An S3 bucket (or one that speaks its protocol), the cell's objects under its configured prefix.
     S3 { config: rtdb_s3::S3Config },
+    /// One logical replay and key namespace mounted over independent custody domains.
+    Replicated { config: ProtectedStorage },
 }
+
+pub use rtdb_store::ProtectedStorage;
 
 impl CellStorage {
     /// Opens the application object namespace for serving, installation, or recovery.
@@ -55,10 +59,14 @@ impl CellStorage {
             Self::S3 { config } => {
                 config.open(&ObjectKey::new("multi")?, &BTreeMap::new(), io).await
             }
+            Self::Replicated { config } => config.open_replay(io, apple_sync).await,
         }
     }
 
     pub fn parse(spec: &str) -> rtdb_types::Result<Self> {
+        if let Some(path) = spec.strip_prefix("replicas:") {
+            return Ok(Self::Replicated { config: ProtectedStorage::read(std::path::Path::new(path))? });
+        }
         let Some(location) = spec.strip_prefix("s3://") else { return Ok(CellStorage::Local { root: PathBuf::from(spec) }) };
         let (location, query) = location.split_once('?').unwrap_or((location, ""));
         let (bucket, prefix) = location.split_once('/').unwrap_or((location, ""));

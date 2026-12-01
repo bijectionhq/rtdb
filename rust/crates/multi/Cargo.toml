@@ -30,6 +30,7 @@ rtdb-pgwire.workspace = true
 rtdb-s3 = { workspace = true, features = ["versioning"] }
 rtdb-server = { workspace = true, features = ["multi", "s3", "backup-object-holds"] }
 rtdb-storage.workspace = true
+rtdb-store = { path = "../store" }
 rtdb-types.workspace = true
 async-trait.workspace = true
 arrow-flight = { version = "=58.4.1", features = ["flight-sql"] }
