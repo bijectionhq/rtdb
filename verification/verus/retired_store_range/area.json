@@ -1,0 +1,55 @@
+{
+  "summary": "The ordered writer closure retains its exact predecessor. The production Store page collector returns every matching candidate up to its limit and reports continuation exactly when one more candidate succeeds.",
+  "flags": ["--no-external-by-default", "--triggers-mode", "silent", "--crate-type=lib"],
+  "min_verified_functions": 5,
+  "controls": {
+    "drop_a_matching_candidate": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/page.rs",
+        "find": "        entries.push(entry);",
+        "replace": "        if entries.len() != 0 { entries.push(entry); }"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/page.rs",
+        "function": "collect_page",
+        "category": "invariant not satisfied at end of loop body"
+      }]
+    },
+    "hide_a_successful_lookahead": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/page.rs",
+        "find": "            return Ok((entries, true));",
+        "replace": "            return Ok((entries, false));"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/page.rs",
+        "function": "collect_page",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "treat_a_full_final_page_as_continued": {
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/store/page.rs",
+        "find": "            return Ok((entries, false));",
+        "replace": "            let full = entries.len() == limit;\n            return Ok((entries, full));"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/store/page.rs",
+        "function": "collect_page",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "substitute_same_clock_predecessor": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/store_writer/close_cut.rs",
+        "find": "Some((position, time)) => position == final_position && time == final_time,",
+        "replace": "Some((_position, time)) => time == final_time,"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transact/store_writer/close_cut.rs",
+        "function": "retains_ordered_predecessor",
+        "category": "postcondition not satisfied"
+      }]
+    }
+  }
+}

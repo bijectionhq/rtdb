@@ -16,6 +16,7 @@ use rtdb_types::{Anomaly, EntityId, Result, TableRef, Value, rtdb_v1::Basis};
 
 use super::{BranchCut, BranchEvent, BranchView};
 
+mod page;
 pub mod sizes;
 pub mod watch;
 mod writer;
@@ -609,36 +610,32 @@ impl BranchView<'_> {
         let table = store_table();
         let limit = read.limit.clamp(1, MAX_PAGE_ENTRIES);
         let at = self.cut.system_time;
-        let mut entries = Vec::new();
-        let mut resume = None;
         let Some(rows) = self.data.tables.get(&table) else {
-            return Ok(StorePage { cut: self.cut, entries, resume });
+            return Ok(StorePage { cut: self.cut, entries: Vec::new(), resume: None });
         };
         let ids = rows.events.range(read.range.ids(read.after.as_deref(), read.reverse));
         let ids: Box<dyn Iterator<Item = _> + '_> = if read.reverse { Box::new(ids.rev()) } else { Box::new(ids) };
-        for (id, _) in ids {
-            let EntityId::Binary(key) = id else { return Err(invalid_store_value()); };
-            let Some(event) = self.row(&table, id, at) else { continue; };
+        let visible = ids.filter_map(|(id, _)| {
+            let EntityId::Binary(key) = id else { return Some(Err(invalid_store_value())); };
+            let event = self.row(&table, id, at)?;
             let whole = match (&read.filter, read.projection) {
                 (None, Projection::Keys) => None,
-                _ => Some(value_of(event)?),
+                _ => match value_of(event) {
+                    Ok(value) => Some(value),
+                    Err(error) => return Some(Err(error)),
+                },
             };
-            if let (Some(filter), Some(whole)) = (&read.filter, &whole)
+            if let (Some(filter), Some(whole)) = (&read.filter, whole)
                 && !filter.matches(whole)
             {
-                continue;
+                return None;
             }
-            if entries.len() == limit {
-                resume = entries.last().map(|entry: &StoreEntry| entry.key.clone());
-                break;
-            }
-            let written = event.written_basis().ok_or_else(invalid_store_value)?;
-            let value = match (read.projection, whole) {
-                (Projection::Keys, _) | (_, None) => None,
-                (projection, Some(whole)) => projection.apply(whole),
-            };
-            entries.push(StoreEntry { key: key.clone(), value, written });
-        }
+            let Some(written) = event.written_basis() else { return Some(Err(invalid_store_value())); };
+            let value = whole.and_then(|whole| read.projection.apply(whole));
+            Some(Ok(StoreEntry { key: key.clone(), value, written }))
+        });
+        let (entries, more) = page::collect_page(visible, limit)?;
+        let resume = if more { entries.last().map(|entry| entry.key.clone()) } else { None };
         Ok(StorePage { cut: self.cut, entries, resume })
     }
 

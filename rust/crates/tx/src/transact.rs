@@ -1303,9 +1303,13 @@ impl TransactState {
                 if epoch == 0 || stored.receipt_namespace != Some(store_writer::receipt_namespace())
                     || receipt.key != key
                     || final_cut.basis.incarnation() != receipt.basis.incarnation()
-                    || final_cut.basis.position() >= receipt.basis.position()
-                    || final_cut.system_time >= receipt.system_time
-                    || state.index.before(receipt.basis)? != Some(final_cut)
+                    || !store_writer::close_cut::retains_ordered_predecessor(
+                        final_cut.basis.position(), final_cut.system_time.0,
+                        receipt.basis.position(), receipt.system_time.0,
+                        state.index.before(receipt.basis)?
+                            .filter(|cut| cut.basis.incarnation() == final_cut.basis.incarnation())
+                            .map(|cut| (cut.basis.position(), cut.system_time.0)),
+                    )
                     || !state.index.store_writer_closed_at(receipt.basis.position(), epoch)
                     || state.index.store_writer_claim_at(final_cut.basis.position()) != previous
                 {

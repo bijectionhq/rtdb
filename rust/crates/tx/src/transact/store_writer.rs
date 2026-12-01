@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) mod close_cut;
+
 pub(super) fn receipt_namespace() -> [u8; 32] {
     Sha256::digest(b"rtdb.store/writer-fence/receipt/v1").into()
 }

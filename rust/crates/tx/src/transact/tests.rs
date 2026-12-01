@@ -116,6 +116,61 @@ fn logical_writer_handoff_orders_vacancy_and_an_exact_successor() {
 }
 
 #[test]
+fn a_closed_writer_cut_pages_every_predecessor_hold_at_its_final_version() {
+    use rtdb_index::branches::store::{Projection, StoreRead};
+
+    let mut state = TransactState::new(INCARNATION);
+    let original = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let successor = StoreWriterFence { epoch: 2, writer: Some([4; 16]) };
+    let guard = |fence: StoreWriterFence, generation| Guard::StoreWriterGeneration {
+        incarnation: INCARNATION, fence, generation, claim: fence.writer.unwrap(),
+    };
+    let key = |n| [b"private-guest-acceptance/v1/".as_slice(), &[n; 32]].concat();
+    let write = |n, value| StoreWrite { key: key(n), value, key_stamp: None, value_stamp: None };
+    let append = |request_id, writes, guard| {
+        let mut request = store_append(request_id, 0, Vec::new(), writes, Window::default());
+        request.guards.push(guard);
+        request
+    };
+    let claim = |fence: StoreWriterFence| Transact::claim_store_writer(INCARNATION, fence, fence.writer.unwrap());
+    commit(&mut state, 1, &claim(original));
+    let first = append(1, vec![write(1, Some(vec![1])), write(2, Some(vec![2]))], guard(original, 1));
+    let second = append(2, vec![write(3, Some(vec![3])), write(2, None)], guard(original, 1));
+    let first_prepared = plan(&state, &first, 2, 20, DEFAULT);
+    let first_receipt = apply(&mut state, 2, first_prepared.record()).unwrap();
+    let second_prepared = plan(&state, &second, 3, 20, DEFAULT);
+    let second_receipt = apply(&mut state, 3, second_prepared.record()).unwrap();
+    assert_eq!(first_receipt.store_reading, second_receipt.store_reading);
+    let close = Transact::set_store_writer(INCARNATION, StoreWriterFence { epoch: 2, writer: None });
+    let closed = commit(&mut state, 4, &close);
+    let Outcome::StoreWriterClosed { final_cut, .. } = closed.outcome else { panic!("expected a writer close"); };
+    assert_eq!(final_cut.basis, second_receipt.basis);
+    assert_eq!(final_cut.system_time, second_receipt.system_time);
+    let late = append(3, vec![write(4, Some(vec![4]))], guard(original, 1));
+    assert_eq!(refused(&state, &late, 5, 50), "rtdb.store/stale-writer");
+    commit(&mut state, 5, &claim(successor));
+    commit(&mut state, 6, &append(4, vec![write(1, None), write(5, Some(vec![5]))], guard(successor, 5)));
+
+    let retained = state.index().view(MAIN_BRANCH, At::Exactly(final_cut.basis), Layer::Merged, Timestamp(60)).unwrap();
+    let read = StoreRead {
+        range: KeyRange { start: b"private-guest-acceptance/v1/".to_vec(), end: Some(b"private-guest-acceptance/v10".to_vec()) },
+        after: None, limit: 1, projection: Projection::Values, filter: None, reverse: false,
+    };
+    let first_page = retained.store_page(&read).unwrap();
+    assert_eq!(first_page.cut, final_cut);
+    assert_eq!(first_page.entries.len(), 1);
+    assert_eq!(first_page.entries[0].key, key(1));
+    assert_eq!(first_page.entries[0].written, first_receipt.basis);
+    assert_eq!(first_page.resume, Some(key(1)));
+    let last_page = retained.store_page(&StoreRead { after: first_page.resume, ..read }).unwrap();
+    assert_eq!(last_page.cut, final_cut);
+    assert_eq!(last_page.entries.len(), 1);
+    assert_eq!(last_page.entries[0].key, key(3));
+    assert_eq!(last_page.entries[0].written, second_receipt.basis);
+    assert!(last_page.resume.is_none());
+}
+
+#[test]
 fn a_store_writer_close_orders_against_appends_and_survives_checkpoint_restore() {
     let mut state = TransactState::new(INCARNATION);
     let first = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
