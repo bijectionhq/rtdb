@@ -2,15 +2,33 @@ use std::{collections::BTreeSet, net::Ipv4Addr, num::NonZeroU64, sync::Arc, time
 
 use rtdb_crypt::FileKms;
 use rtdb_db::{ActivationScope, MultiDatabase, MultiOptions, Role};
-use rtdb_lineage::ApplicationStream;
+use rtdb_lineage::{ApplicationStream, SignedApplicationCut};
 use rtdb_node::{Clock, MultiServing, SystemClock};
 use rtdb_storage::MemoryStore;
-use rtdb_stream_journal::{Journal, testing::{Cluster, FaultJournal, Options}};
+use rtdb_stream_journal::{Journal, Lsn, StreamJournal, testing::{Cluster, FaultJournal, Options}};
 use rtdb_tx::transact::{Cell, Op, Outcome, Row, Transact, Window};
-use rtdb_types::{EntityId, MemoryBudget, S3ObjectNamespace, StructFields, TableRef, Value, rtdb_v1::MAIN_BRANCH};
+use rtdb_types::{EntityId, MemoryBudget, PhysicalObjectVersion, S3ObjectNamespace, StructFields, TableRef, Value, rtdb_v1::MAIN_BRANCH};
+use uuid::Uuid;
 
-use super::*;
-use crate::multi::activation::{Binding, HostedPreparation, HostedReservation, recovery::{Intent, PlannedRecovery}, testing::Control};
+use super::{HostedDurability, LossPolicy, PreparedDelta, PreparedWatermark, SourceAdmission};
+use crate::multi::activation::{Binding, HostedPreparation, HostedReservation, recovery::{Intent, Operation, PlannedRecovery}, testing::Control};
+
+#[test]
+fn prepared_source_drain_resumes_older_admission_records() {
+    let attempt = Uuid::from_u128(1);
+    let original = serde_json::json!({"checking": attempt});
+    let with_expiry = serde_json::json!({"checking": {"attempt": attempt, "grant_expiry": 5000}});
+    let with_drain = serde_json::json!({"checking": {"attempt": attempt, "grant_expiry": 5000, "is_drained": true}});
+    let original = serde_json::from_slice::<SourceAdmission>(&serde_json::to_vec(&original).unwrap()).unwrap();
+    assert_eq!(original, SourceAdmission::Checking { attempt, grant_expiry: None, is_drained: false });
+    let with_expiry = serde_json::from_slice::<SourceAdmission>(&serde_json::to_vec(&with_expiry).unwrap()).unwrap();
+    let with_drain_state = serde_json::from_slice::<SourceAdmission>(&serde_json::to_vec(&with_drain).unwrap()).unwrap();
+    let SourceAdmission::Checking { attempt: observed, grant_expiry: Some(expiry), is_drained: false } = with_expiry
+    else { panic!("expected the recorded deadline to survive"); };
+    assert_eq!(observed, attempt);
+    assert_eq!(with_drain_state, SourceAdmission::Checking { attempt, grant_expiry: Some(expiry), is_drained: true });
+    assert_eq!(serde_json::to_value(with_drain_state).unwrap(), with_drain);
+}
 
 #[tokio::test]
 async fn prepared_source_drain_waits_for_an_admitted_append_and_refuses_a_stale_attempt() {

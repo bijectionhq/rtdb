@@ -1489,8 +1489,9 @@ def durable_prepared_move(fixture, *, expire):
             wait_until(lambda: reaper_event(source_reaper, source_log, "Prepared source grants drained", operation),
                        "the source drain after destination reaper loss")
             drained = control("drained", "recovery-status")
-            if (drained["grants_closed"] or drained["prepared_move"]["drained_attempt"]
-                    != pending["prepared_move"]["admission"]["checking"]):
+            check = drained["prepared_move"]["admission"]["checking"]
+            if (drained["grants_closed"] or not check["is_drained"]
+                    or check["attempt"] != pending["prepared_move"]["admission"]["checking"]["attempt"]):
                 raise RuntimeError(f"Expected a drained source with a reversible pause: {drained}")
             time.sleep(max(0, deadline / 1_000 - time.time()) + 0.1)
         else:

@@ -32,6 +32,7 @@ pub(crate) struct PreparedMove {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub(in crate::multi) enum SourceAdmission {
+    #[serde(deserialize_with = "deserialize_admission_check")]
     Checking { attempt: Uuid, grant_expiry: Option<GrantExpiry>, is_drained: bool },
     Refreshing,
     Reserved(ReservedDelta),
@@ -45,6 +46,22 @@ pub(in crate::multi) struct ReservedDelta {
     pub(in crate::multi) usage: PreparedDelta,
     pub(in crate::multi) archive: PhysicalObjectVersion,
     pub(in crate::multi) archive_bytes: usize,
+}
+
+fn deserialize_admission_check<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<(Uuid, Option<GrantExpiry>, bool), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged, deny_unknown_fields)]
+    enum Record {
+        Current { attempt: Uuid, grant_expiry: Option<GrantExpiry>, #[serde(default)] is_drained: bool },
+        Legacy(Uuid),
+    }
+
+    Ok(match Record::deserialize(deserializer)? {
+        Record::Current { attempt, grant_expiry, is_drained } => (attempt, grant_expiry, is_drained),
+        Record::Legacy(attempt) => (attempt, None, false),
+    })
 }
 
 impl PreparedMove {
