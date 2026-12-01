@@ -114,6 +114,8 @@ jobs:
                   cargo_test -p rtdb-multi --features dst --test cell \
                   dst::scheduled_hosted_handoff_replays_across_processes -- --exact --nocapture
               done
+              cargo_test -p rtdb-multi --features dst --test cell \
+                dst::checkpoint_oracle::hosted_checkpoint_oracle_detects_and_reduces_committed_overtrim -- --exact --nocapture
               RTDB_DST_SEED="$first" RTDB_DST_HOSTED_CASES="$hosted_cases" \
                 cargo_test -p rtdb-multi --features dst --test cell \
                 dst::hosted_corpus::hosted_corpus_replays_every_retained_protocol_edge -- --exact --nocapture

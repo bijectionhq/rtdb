@@ -15,6 +15,7 @@ use tokio_util::sync::CancellationToken;
 #[serde(rename_all = "snake_case")]
 pub(super) enum Point {
     Manifest(String),
+    CheckpointCapture(String),
     StoreReply(String),
     StopRenewing(String),
     Heartbeat { owner: String, sequence: u64 },

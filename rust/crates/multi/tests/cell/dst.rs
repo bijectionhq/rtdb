@@ -9,9 +9,12 @@ use super::*;
 
 #[path = "broker.rs"]
 mod broker;
+#[path = "checkpoint_oracle.rs"]
+mod checkpoint_oracle;
 #[path = "hosted_corpus.rs"]
 mod hosted_corpus;
 use broker::{Broker, Decision, Point, Ticket};
+use checkpoint_oracle::{CheckpointCheck, require};
 
 pub(super) const JOURNAL_CLOCK: &str = "journal-clock-micros";
 
@@ -34,6 +37,8 @@ pub(super) struct Schedule {
     lose_manifest_reply: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     lose_store_reply: bool,
+    #[serde(default, skip_serializing_if = "CheckpointCheck::is_off")]
+    checkpoint_check: CheckpointCheck,
 }
 
 fn is_false(value: &bool) -> bool { !value }
@@ -53,6 +58,7 @@ impl Schedule {
             lose_directory_reply: seed / 6 % 2 == 1,
             lose_manifest_reply: seed / 12 % 2 == 1 && !(lose_store_reply && order == CompletionOrder::JournalFirst),
             lose_store_reply,
+            checkpoint_check: CheckpointCheck::Off,
         }
     }
 
@@ -218,6 +224,11 @@ pub(super) async fn run_node(
                 Decision::Drop => StoreReplyDecision::Lose,
             }
         })
+    })));
+    let capture = Point::CheckpointCapture(owner.clone());
+    assert!(rtdb_types::dst_trace::set_checkpoint_capture_hook(Box::new(move |through| {
+        let point = capture.clone();
+        Box::pin(async move { assert_eq!(broker::report(address, point, json!(through)).await.unwrap(), Decision::Deliver); })
     })));
     let checkpoint_owner = owner.clone();
     let decorate = Arc::new(move |store| -> Arc<dyn ObjectStore> {
@@ -435,7 +446,7 @@ impl HostedCell<'_> {
             observations.record(json!("old_store_caller_interrupted"));
         }
         let after = observer.retained_prefix(stream).await.unwrap();
-        assert_eq!((after.floor, after.checkpoint), (prefix.floor, prefix.checkpoint));
+        require("stale_checkpoint_preserves_the_signed_prefix", (after.floor, after.checkpoint) == (prefix.floor, prefix.checkpoint));
         assert!(at >= after.floor && at <= after.head);
         let retained = observer.inclusion(stream, at, at).await.unwrap().verify(observer.anchor()).unwrap();
         assert_eq!(retained, proof);
@@ -454,28 +465,42 @@ impl HostedCell<'_> {
         let rows = query_labels(self.client, "SELECT label FROM items ORDER BY _id").await;
         assert_eq!(rows, ["checkpoint", "healed"]);
         observations.record(json!({"durable_write_after_healing": rows}));
+        if !schedule.checkpoint_check.is_off() {
+            self.check_successor_checkpoint(&observer, stream, schedule.checkpoint_check, &mut observations).await;
+        }
         }
 }
 
 const SCHEDULE_TEST: &str = "dst::scheduled_hosted_handoff_replays_across_processes";
 const CHILD_TRACE: &str = "RTDB_DST_SCHEDULED_CELL_TRACE";
 
-async fn run_child(schedule: &Schedule, trace: &Path) -> String {
+async fn execute_child(schedule: &Schedule, trace: &Path) -> std::process::Output {
     let input = trace.with_extension("schedule.json");
     std::fs::write(&input, serde_json::to_vec_pretty(schedule).unwrap()).unwrap();
     let child = Command::new(std::env::current_exe().unwrap())
         .args([SCHEDULE_TEST, "--exact", "--nocapture"])
         .env("RTDB_DST_SCHEDULE", input).env(CHILD_TRACE, trace)
         .kill_on_drop(true).output();
-    let outcome = tokio::time::timeout(Duration::from_secs(90), child).await
-        .unwrap_or_else(|_| panic!("hosted schedule stalled: {schedule:?}")).unwrap();
+    tokio::time::timeout(Duration::from_secs(90), child).await
+        .unwrap_or_else(|_| panic!("hosted schedule stalled: {schedule:?}")).unwrap()
+}
+
+async fn run_child(schedule: &Schedule, trace: &Path) -> String {
+    let outcome = execute_child(schedule, trace).await;
     if !outcome.status.success() {
         if let Some(directory) = std::env::var_os("RTDB_DST_ARTIFACTS") {
             let root = PathBuf::from(directory);
-            std::fs::create_dir_all(&root).unwrap();
             let name = format!("rtdb-scheduled-cell-{}-failure", schedule.seed);
-            std::fs::write(root.join(format!("{name}.schedule.json")), serde_json::to_vec_pretty(schedule).unwrap()).unwrap();
-            if trace.exists() { std::fs::copy(trace, root.join(format!("{name}.json"))).unwrap(); }
+            checkpoint_oracle::archive(trace, &root, &name);
+            if matches!(std::env::var("RTDB_DST_REDUCE").as_deref(), Ok("1"))
+                && let Some(law) = checkpoint_oracle::recorded_law(&outcome)
+            {
+                let reduced_trace = trace.with_extension("reduced.json");
+                let reduced = checkpoint_oracle::reduce(schedule.clone(), law, trace.parent().unwrap()).await;
+                let replay = execute_child(&reduced, &reduced_trace).await;
+                assert_eq!(checkpoint_oracle::recorded_law(&replay), Some(law), "reduced hosted failure did not replay");
+                checkpoint_oracle::archive(&reduced_trace, &root, &format!("{name}.reduced"));
+            }
         }
         panic!("{schedule:?}:\n{}\n{}", String::from_utf8_lossy(&outcome.stdout), String::from_utf8_lossy(&outcome.stderr));
     }
