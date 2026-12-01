@@ -15,9 +15,10 @@ import threading
 import time
 import uuid
 
+import pyarrow as pa
 from pyarrow import ArrowInvalid, flight
 
-from v1_transact_commits import action, key_for, length_delimited, receipt, string, transact_request, tx_status_request
+from v1_transact_commits import action, arrow_cell, key_for, length_delimited, receipt, string, transact_request, tx_status_request
 
 
 RETRYABLE = (
@@ -56,6 +57,10 @@ def retryable_gateway_error(error, database, handshaking):
         isinstance(error, ArrowInvalid)
         and str(error).endswith(f"with message: Unknown database: {database}")
     )
+
+
+def encode_basis(acknowledgement):
+    return uuid.UUID(acknowledgement["incarnation"]).bytes + acknowledgement["position"].to_bytes(8, "big")
 
 
 def decode_basis(basis):
@@ -151,29 +156,38 @@ class Gateway:
             client.close()
             raise
 
-    def put(self, connection, worker, sequence):
-        acknowledged = self.transact(connection, worker, sequence)
+    def put(self, connection, worker, sequence, *, requires_written=None):
+        acknowledged = self.transact(connection, worker, sequence, requires_written=requires_written)
         if acknowledged["replayed"]:
             raise RuntimeError("Expected a new successful transaction receipt")
         return {field: acknowledged[field] for field in ("row", "incarnation", "position", "key", "system_time")}
 
-    def transact(self, connection, worker, sequence):
+    def transact(self, connection, worker, sequence, *, requires_written=None):
         client, options = connection
         row = worker << 40 | sequence
         key = key_for(self.run_id, worker, sequence)
-        reply = receipt(action(client, options, "rtdb.v1.Transact", transact_request(key, self.table, row)))
+        request = transact_request(key, self.table, row)
+        if requires_written is not None:
+            entity = arrow_cell(pa.array([requires_written["row"]], type=pa.int64()))
+            version = string(1, "main") + string(2, self.table) + length_delimited(3, entity)
+            version += length_delimited(7, length_delimited(1, encode_basis(requires_written)))
+            request += length_delimited(7, length_delimited(2, version))
+        reply = receipt(action(client, options, "rtdb.v1.Transact", request))
         if reply["key"] != key or reply["outcome"] != "then":
             raise RuntimeError("Expected a successful receipt for the exact request key")
         incarnation, position = decode_basis(reply["basis"])
         return {"row": row, "incarnation": incarnation, "position": position, "key": key.hex(),
                 "system_time": reply["system_time"], "replayed": reply["replayed"]}
 
-    def query(self, connection, sql, *, after=None):
+    def query(self, connection, sql, *, after=None, exactly=None):
         client, options = connection
         source = string(1, "main")
+        if after is not None and exactly is not None:
+            raise ValueError("Select one query basis")
         if after is not None:
-            basis = uuid.UUID(after["incarnation"]).bytes + after["position"].to_bytes(8, "big")
-            source += length_delimited(2, length_delimited(2, length_delimited(1, basis)))
+            source += length_delimited(2, length_delimited(2, length_delimited(1, encode_basis(after))))
+        elif exactly is not None:
+            source += length_delimited(2, length_delimited(3, length_delimited(1, encode_basis(exactly))))
         query = length_delimited(1, source) + string(2, sql)
         ticket = string(1, "type.googleapis.com/rtdb.v1.QueryRequest") + length_delimited(2, query)
         return client.do_get(flight.Ticket(ticket), options).read_all().to_pylist()

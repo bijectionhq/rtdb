@@ -174,17 +174,29 @@ pub(super) struct RunPack {
 
 impl RunPack {
     pub async fn build(index: &BranchIndex, lease_until: i64, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+        Self::build_in(index, index.head().basis.incarnation(), lease_until, memory).await
+    }
+
+    pub(super) async fn build_in(
+        index: &BranchIndex, incarnation: [u8; 16], lease_until: i64, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Self>> {
         let cut = index.head();
         if !index.can_publish_sql_checkpoint() { return Ok(None); }
         let view = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, cut.system_time)?;
         let selected = view.tables().map(|(table, _)| table.clone()).collect();
-        let source = rtdb_query::branch_primary_snapshot(&view, memory, &selected)?;
+        let source = if incarnation == cut.basis.incarnation() {
+            rtdb_query::branch_primary_snapshot(&view, memory, &selected)?
+        } else {
+            rtdb_query::branch_primary_snapshot_in(&view, memory, &selected, incarnation)?
+        };
         let catalog = TableCatalog::default().with_entries_for(source.tables())?;
         let mut key = rtdb_crypt::DataKey::new([0; 32]);
         SystemRandom::new().fill(key.as_mut()).map_err(invalid)?;
         let cipher = Cipher::new(key.as_ref())?;
         let mut encoded_catalog = Vec::new();
-        ciborium::into_writer(&index.sql_checkpoint_catalog(), &mut encoded_catalog).map_err(invalid)?;
+        let mut read_catalog = index.sql_checkpoint_catalog();
+        if incarnation != cut.basis.incarnation() { read_catalog.restore_in(incarnation)?; }
+        ciborium::into_writer(&read_catalog, &mut encoded_catalog).map_err(invalid)?;
         let mut image = ReadImage { catalog: encoded_catalog, key: key.to_vec(), tables: Vec::new(), lease_until, writer: None };
         let mut pack = Vec::new();
         let mut point_prefix_budget = POINT_PREFIX_BUDGET;
@@ -206,7 +218,7 @@ impl RunPack {
                 let (trie, data, metadata) = rtdb_replication::stage_live_primary_bytes(segment, memory, &cancellation).await?;
                 let mut original = Vec::new();
                 let mut decoded = Vec::new();
-                visit_rows(&mut recovery_index, &entry.table, data.clone(), memory, Some((&mut table.nullness, &mut charges)), |image, cells| {
+                visit_rows(&mut recovery_index, incarnation, &entry.table, data.clone(), memory, Some((&mut table.nullness, &mut charges)), |image, cells| {
                     if image.cells.is_empty() || image.cells != cells { return Ok(()); }
                     original.clear();
                     decoded.clear();
@@ -280,7 +292,7 @@ pub(crate) async fn read_writer_pages(
 }
 
 fn visit_rows(
-    index: &mut BranchIndex, table: &TableRef, bytes: Bytes, memory: &Arc<MemoryBudget>,
+    index: &mut BranchIndex, run_incarnation: [u8; 16], table: &TableRef, bytes: Bytes, memory: &Arc<MemoryBudget>,
     mut nullness: Option<(&mut Vec<PageNullness>, &mut Vec<Arc<MemoryReservation>>)>,
     mut visit: impl FnMut(&mut RowImage, StructFields<Value>) -> Result<()>,
 ) -> Result<()> {
@@ -323,6 +335,10 @@ fn visit_rows(
             let mut cells = batch.read_put_document(row)?;
             let Some(Value::Binary(basis)) = cells.remove(WRITTEN_BASIS_COLUMN) else { continue; };
             let basis = Basis::from_bytes(&basis)?;
+            if basis.incarnation() != run_incarnation {
+                return Err(invalid("SQL checkpoint put has a different incarnation"));
+            }
+            let basis = Basis::new(index.head().basis.incarnation(), basis.position());
             let id = cells.get("_id").ok_or_else(|| invalid("SQL checkpoint put has no identity"))?.owned_entity_id()?;
             if id.iid() != header.iid { return Err(invalid("SQL checkpoint put has a different identity")); }
             let cut = BranchCut { basis, system_time: header.system_from };
@@ -388,13 +404,20 @@ pub(crate) fn require_checkpoint_files(manifest: ObjectId, files: SqlCheckpointF
     Ok(())
 }
 
+pub(super) struct RunObject {
+    pub id: ObjectId,
+    pub range: Range<u64>,
+    pub length: u64,
+    pub version: Option<PhysicalObjectVersion>,
+}
+
 impl SqlRunView {
     pub(super) fn open(
         bytes: &[u8], checkpoint: &Checkpoint, files: SqlCheckpointFiles, store: Arc<dyn ObjectStore>, memory: &Arc<MemoryBudget>,
         journal_holds: super::hold::Holds,
     ) -> Result<Self> {
         let charge = memory.reserve(bytes.len().saturating_mul(8).saturating_add(4096))?;
-        let mut image = ReadImage::decode(bytes).map_err(invalid)?;
+        let image = ReadImage::decode(bytes).map_err(invalid)?;
         let catalog: BranchIndex = ciborium::from_reader(image.catalog.as_slice()).map_err(invalid)?;
         let cut = catalog.head();
         if cut.basis.incarnation() != *checkpoint.manifest.database.as_bytes()
@@ -402,18 +425,50 @@ impl SqlRunView {
         {
             return Err(invalid("SQL checkpoint catalog differs from its retained cut"));
         }
-        let RunLayout { tables, tries, extents, nullness, projections, splits, length, .. } = image.layout(cut, memory)?;
+        let layout = image.layout(cut, memory)?;
+        let runs = RunObject { id: files.runs, range: 0..layout.length, length: layout.length, version: None };
+        Self::open_layout(image, catalog, layout, runs, Some(files.state), store, memory, journal_holds, charge)
+    }
+
+    pub(super) fn open_prepared(
+        bytes: &[u8], cut: BranchCut, runs: RunObject, store: Arc<dyn ObjectStore>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
+        let charge = memory.reserve(bytes.len().saturating_mul(8).saturating_add(4096))?;
+        let image = ReadImage::decode(bytes).map_err(invalid)?;
+        let catalog: BranchIndex = ciborium::from_reader(image.catalog.as_slice()).map_err(invalid)?;
+        if catalog.head() != cut || !catalog.can_publish_sql_checkpoint() || image.writer.is_some()
+            || cut.basis.incarnation() != *runs.id.database.as_bytes()
+        {
+            return Err(invalid("Prepared SQL checkpoint catalog differs from its retained cut"));
+        }
+        let layout = image.layout(cut, memory)?;
+        Self::open_layout(image, catalog, layout, runs, None, store, memory, super::hold::Holds::default(), charge)
+    }
+
+    fn open_layout(
+        mut image: ReadImage, catalog: BranchIndex, layout: RunLayout, runs: RunObject, state: Option<ObjectId>,
+        store: Arc<dyn ObjectStore>, memory: &Arc<MemoryBudget>, journal_holds: super::hold::Holds, charge: Arc<MemoryReservation>,
+    ) -> Result<Self> {
+        let RunLayout { tables, tries, extents, nullness, projections, splits, length, .. } = layout;
+        if runs.range.end > runs.length || runs.range.end.checked_sub(runs.range.start) != Some(length) {
+            return Err(invalid("SQL checkpoint extent exceeds its object"));
+        }
         let budget = CacheBudget::with_memory(Arc::clone(memory));
         let writer = image.writer.take().map(|directory| {
+            let state = state.ok_or_else(|| invalid("SQL checkpoint has an unexpected writer directory"))?;
             let storage = Arc::new(BufferPool::with_budget(Arc::clone(&store), Arc::clone(&budget)));
-            Reader::new(directory, Cipher::new(&image.key)?, files.state, storage).map(Arc::new)
+            Reader::new(directory, Cipher::new(&image.key)?, state, storage).map(Arc::new)
         }).transpose()?;
-        let backing = PackStore { store, key: ObjectKey::new(files.runs.to_string())?, length, extents, nullness, projections, _charge: charge };
+        let backing = PackStore {
+            store, key: ObjectKey::new(runs.id.to_string())?, length: runs.length, offset: runs.range.start,
+            version: runs.version, extents, nullness, projections, _charge: charge,
+        };
         let encrypted = EncryptingStore::new(Arc::new(backing), &image.key)?;
         image.key.fill(0);
         let encrypted: Arc<dyn ObjectStore> = Arc::new(encrypted);
         let objects = if splits.is_empty() { encrypted } else { Arc::new(SplitRunStore::new(encrypted, splits, Arc::clone(memory))) };
         let storage = Arc::new(BufferPool::with_budget(objects, budget));
+        let cut = catalog.head();
         let tx_id = TxId(i64::try_from(cut.basis.position()).map_err(invalid)?);
         let basis = TransactionKey { tx_id, system_time: cut.system_time };
         let live = LiveIndex::new(BlockIndex(1), Some(basis), TrieConfig::default());
@@ -541,6 +596,7 @@ impl ReadImage {
 
 pub(crate) struct RecoveryRuns {
     bytes: Bytes,
+    incarnation: [u8; 16],
     cipher: Cipher,
     extents: BTreeMap<ObjectKey, PackExtent>,
     data_keys: BTreeMap<TableRef, ObjectKey>,
@@ -552,7 +608,7 @@ impl RecoveryRuns {
     pub(crate) async fn read(
         catalog: &[u8], runs: ObjectId, cut: BranchCut, store: &dyn ObjectStore, memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        let mut image = ReadImage::decode(catalog).map_err(invalid)?;
+        let image = ReadImage::decode(catalog).map_err(invalid)?;
         let index: BranchIndex = ciborium::from_reader(image.catalog.as_slice()).map_err(invalid)?;
         if index.head() != cut { return Err(invalid("SQL checkpoint runs have a different recovery cut")); }
         let RunLayout { extents, data_keys, splits, length, .. } = image.layout(cut, memory)?;
@@ -563,9 +619,27 @@ impl RecoveryRuns {
         if bytes.len() != length || Sha256::digest(&bytes)[..] != runs.digest {
             return Err(invalid("SQL checkpoint run pack differs from its manifest"));
         }
+        Self::open(image, cut, extents, data_keys, splits, bytes, charge)
+    }
+
+    pub(super) fn from_prepared(
+        catalog: &[u8], cut: BranchCut, bytes: Bytes, charge: Arc<MemoryReservation>,
+    ) -> Result<Self> {
+        let image = ReadImage::decode(catalog).map_err(invalid)?;
+        let index: BranchIndex = ciborium::from_reader(image.catalog.as_slice()).map_err(invalid)?;
+        if index.head() != cut || image.writer.is_some() { return Err(invalid("Prepared SQL runs have a different recovery cut")); }
+        let RunLayout { extents, data_keys, splits, length, .. } = image.layout(cut, charge.budget())?;
+        if length != bytes.len() as u64 { return Err(invalid("Prepared SQL runs have a different length")); }
+        Self::open(image, cut, extents, data_keys, splits, bytes, charge)
+    }
+
+    fn open(
+        mut image: ReadImage, cut: BranchCut, extents: BTreeMap<ObjectKey, PackExtent>, data_keys: BTreeMap<TableRef, ObjectKey>,
+        splits: BTreeMap<ObjectKey, SplitRun>, bytes: Bytes, charge: Arc<MemoryReservation>,
+    ) -> Result<Self> {
         let cipher = Cipher::new(&image.key)?;
         image.key.fill(0);
-        Ok(Self { bytes, cipher, extents, data_keys, splits, _charge: charge })
+        Ok(Self { bytes, incarnation: cut.basis.incarnation(), cipher, extents, data_keys, splits, _charge: charge })
     }
 
     pub(crate) fn assemble(self, mut index: BranchIndex) -> Result<BranchIndex> {
@@ -575,7 +649,7 @@ impl RecoveryRuns {
                 Some(split) => split.restore(&self.open_extent(&split.scan_key)?, &remainder)?,
                 None => remainder,
             };
-            visit_rows(&mut index, table, bytes, self._charge.budget(), None, |image, cells| {
+            visit_rows(&mut index, self.incarnation, table, bytes, self._charge.budget(), None, |image, cells| {
                 if image.cells.is_empty() { image.cells = cells; }
                 Ok(())
             })?;
@@ -600,6 +674,8 @@ struct PackStore {
     store: Arc<dyn ObjectStore>,
     key: ObjectKey,
     length: u64,
+    offset: u64,
+    version: Option<PhysicalObjectVersion>,
     extents: BTreeMap<ObjectKey, PackExtent>,
     nullness: BTreeMap<ObjectKey, Vec<PageNullness>>,
     projections: BTreeMap<ObjectKey, (Vec<String>, ScanProjection)>,
@@ -630,6 +706,16 @@ impl PackExtent {
 }
 
 impl PackStore {
+    fn object_range(&self, range: Range<u64>) -> Range<u64> {
+        self.offset + range.start..self.offset + range.end
+    }
+
+    fn report_read(&self, bytes: usize) {
+        if self.offset != 0 {
+            tracing::info!(target: "rtdb::recovery", bytes, "Read prepared SQL run bytes");
+        }
+    }
+
     fn extent(&self, key: &ObjectKey) -> rtdb_storage::Result<&PackExtent> {
         self.extents.get(key).ok_or_else(|| Error::MissingObject(key.to_string()))
     }
@@ -667,7 +753,15 @@ impl ObjectStore for PackStore {
     async fn get_range(&self, key: &ObjectKey, range: Range<u64>) -> rtdb_storage::Result<Bytes> {
         let (prefix, physical) = self.extent(key)?.resolve(key, range)?;
         if physical.is_empty() { return Ok(prefix); }
-        let tail = self.store.get_range(&self.key, physical).await?;
+        let physical = self.object_range(physical);
+        let tail = if let Some(version) = &self.version {
+            let observed = self.store.observe_range(&self.key, physical).await?;
+            if observed.version.as_ref() != Some(version) { return Err(Error::ConflictingObject(self.key.to_string())); }
+            observed.value
+        } else {
+            self.store.get_range(&self.key, physical).await?
+        };
+        self.report_read(tail.len());
         if prefix.is_empty() { return Ok(tail); }
         Ok(join_extent(prefix, &tail))
     }
@@ -704,14 +798,20 @@ impl ObjectStore for PackStore {
         reservation.check_range(&range)?;
         let (prefix, physical) = extent.resolve(key, range)?;
         if physical.is_empty() { return reservation.finish(prefix); }
+        let physical = self.object_range(physical);
         if prefix.is_empty() {
-            return self.store.get_reserved_exact_scan_range(&self.key, self.length, None, physical, reservation, priority).await;
+            let bytes = self.store.get_reserved_exact_scan_range(
+                &self.key, self.length, self.version.as_ref(), physical, reservation, priority,
+            ).await?;
+            self.report_read(bytes.as_slice().len());
+            return Ok(bytes);
         }
         let length = usize::try_from(physical.end - physical.start).map_err(|_| Error::Task("Checkpoint extent is too large".into()))?;
         let nested = reservation.scratch_read(length, self.store.scan_range_allocation(&self.key, length)?)?;
         let tail = reservation.retaining_io(self.store.get_reserved_exact_scan_range(
-            &self.key, self.length, None, physical, nested, priority,
+            &self.key, self.length, self.version.as_ref(), physical, nested, priority,
         )).await?;
+        self.report_read(tail.as_slice().len());
         reservation.finish(join_extent(prefix, tail.as_slice()))
     }
     fn keeps_scan_ranges(&self, _key: &ObjectKey) -> bool { self.store.keeps_scan_ranges(&self.key) }
@@ -750,7 +850,7 @@ mod tests {
 
         let source = Arc::new(MemoryStore::default());
         let backing = PackStore {
-            store: source.clone(), key: pack_key.clone(), length: pack.len() as u64,
+            store: source.clone(), key: pack_key.clone(), length: pack.len() as u64, offset: 0, version: None,
             extents: BTreeMap::from([(key.clone(), PackExtent {
                 range: 0..pack.len() as u64, detached: extent.header.len() as u64, header: extent.header,
             })]),

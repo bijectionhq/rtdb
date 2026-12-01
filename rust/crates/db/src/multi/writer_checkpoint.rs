@@ -249,6 +249,7 @@ pub(super) struct Reader {
     cipher: Cipher,
     key: ObjectKey,
     store: Arc<BufferPool>,
+    object_length: u64,
     version: Option<PhysicalObjectVersion>,
     report_prepared_reads: bool,
 }
@@ -256,13 +257,16 @@ pub(super) struct Reader {
 impl Reader {
     pub(super) fn new(directory: Directory, cipher: Cipher, id: ObjectId, store: Arc<BufferPool>) -> Result<Self> {
         directory.check()?;
-        Ok(Self { directory, cipher, key: ObjectKey::new(id.to_string())?, store, version: None, report_prepared_reads: false })
+        let object_length = directory.length;
+        Ok(Self { directory, cipher, key: ObjectKey::new(id.to_string())?, store, object_length, version: None, report_prepared_reads: false })
     }
 
-    pub(super) fn for_prepared(mut self, version: Option<PhysicalObjectVersion>) -> Self {
+    pub(super) fn for_prepared(mut self, length: u64, version: Option<PhysicalObjectVersion>) -> Result<Self> {
+        if length < self.directory.length { return Err(invalid("Writer pages exceed the prepared object")); }
+        self.object_length = length;
         self.version = version;
         self.report_prepared_reads = true;
-        self
+        Ok(self)
     }
 
     pub(super) async fn lookup(
@@ -281,7 +285,7 @@ impl Reader {
             let digest = reference.digest.as_slice().try_into().map_err(invalid)?;
             let decoded = usize::try_from(self.directory.page_plain_length(&reference)?).map_err(invalid)?;
             let charge = memory.reserve(decoded.max(reference.length as usize).saturating_mul(8).saturating_add(4096))?;
-            let body = self.store.scan_frame(&self.key, self.directory.length, self.version.as_ref(),
+            let body = self.store.scan_frame(&self.key, self.object_length, self.version.as_ref(),
                 FrameRange { range, digest }, ReadPriority::Interactive, memory).await?;
             let opened = Page::read(&reference.open(&self.cipher, body.as_slice())?)?;
             opened.require_bounds(lower.as_ref(), upper.as_ref())?;
@@ -351,6 +355,12 @@ impl Complete {
         if bytes.len() != size || Sha256::digest(&bytes)[..] != id.digest {
             return Err(invalid("Writer checkpoint pack differs from its manifest"));
         }
+        Self::from_bytes(directory, cipher, bytes, charge)
+    }
+
+    pub(super) fn from_bytes(directory: Directory, cipher: Cipher, bytes: Bytes, charge: Arc<MemoryReservation>) -> Result<Self> {
+        directory.check()?;
+        if bytes.len() as u64 != directory.length { return Err(invalid("Writer pages have a different length")); }
         Ok(Self { directory, cipher, bytes, _charge: charge })
     }
 

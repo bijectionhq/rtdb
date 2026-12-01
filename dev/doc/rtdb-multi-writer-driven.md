@@ -312,7 +312,11 @@ It closes and drains upload admission and confirms that the certified destinatio
 A staged journal that extends beyond a single read page uses full replay.
 When pre-staging selects a replay base, it also queues warming for that exact recovery independently of the freeze queue.
 For a clear transaction base, preparation can use the native authenticated writer-page tree and carry its bounded catalog and directory in the sealed descriptor.
+An eligible prepared object includes the native SQL run pack after its writer pages, under the same immutable provider version.
+Untracked, unscoped Flight queries on merged main use that pack when their selected cut is covered by its native SQL view.
 The prepared object is published and read back at its exact provider version before the source is frozen.
+A compressed SQL run descriptor is authenticated under the prepared key before the runs can be opened.
+The run descriptor fits within 1 MiB, and preparation can still publish paged writer state when the runs exceed its budget.
 A catalog larger than 1 MiB or a state ineligible for paged preparation uses the whole-state preparation path.
 A prepared pack must fit the full recovery budget in both its sealed and expanded forms.
 A tail of ordinary clear main writes, allowed control records and at most 8 MiB of decoded replay can fold over the catalog after the source seal verifies.
@@ -325,9 +329,11 @@ The reaper can verify the page directory and exact object version before freeze.
 For a whole-state image, the authenticated standby can hydrate it from a transient destination-wrapped offer delivered over private cell control.
 The hydrated image expires with its process-local cache slot.
 A fresh writer can reopen the durable paged root using destination custody, even after the source quorum and vault disappear.
-A point transaction then loads the authenticated receipt, entity history, and historical time pages its decision requires.
+Eligible SQL queries open the same native run layout as an ordinary cold restart and merge it with changes in the certified source tail and the acknowledged successor journal.
+The runs carry the successor incarnation in their written bases and preserve the original positions and times.
+A point transaction loads the authenticated receipt, entity history, and historical time pages its decision requires.
 The selected facts use the successor incarnation and retain their original logical positions and times.
-A full-state operation reassembles every page from the same object and applies the same certified tail.
+A full-state operation reassembles the writer pages and any shared row images from the same object, then applies the same certified tail.
 Paged descriptors require matching support in the installer and serving processes that open them.
 The installer adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
 The installed checkpoint binds each reused provider version, and custody acquisition checks that binding before taking the holds.

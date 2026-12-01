@@ -434,7 +434,11 @@ The prepared cases wait for the reaper and serving member to verify the exact pr
 Both cases require zero full checkpoint reads and zero full prepared folds between freeze and the first successor write.
 The restart case kills the warmed reaper and node after the source seal and before final staging.
 It kills the replacement node again after publication, withdraws source quorum and the source vault, and opens a fresh writer from destination custody.
-The successor retries a pre-staged source receipt before writing and verifies its original key, logical position and system time in the new incarnation.
+The successor reads a prepared point and scans the exact prepared historical cut before replaying a pre-staged receipt and acknowledging a guarded write.
+It checks the point's rebased written basis, the certified tail, the archived receipt identity and the new write through SQL.
+It then requests an older cut to force a full recovery and compares the resulting SQL readback.
+The report gives first-query latency and tracked run reads independently of handoff time.
+The drill requires zero full writer checkpoint reads and folds until full recovery is requested.
 The report includes the catalog and selected writer-page bytes for the reaper and serving node.
 The restart report records the observed source drain, freeze to seal, publication and directory rearming, and cold writer startup to the first acknowledgement.
 The source release case adds a late attachment and trims the source journal, exercising recovery from the newer retained checkpoint.

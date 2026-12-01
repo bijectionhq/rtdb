@@ -46,6 +46,7 @@ struct OpenCheckpoint {
     suffix: TransactState,
     writer: Option<Arc<Reader>>,
     runs: Option<SqlRunView>,
+    changes: BTreeMap<TableRef, BTreeSet<EntityId>>,
     charge: Option<Arc<MemoryReservation>>,
 }
 
@@ -162,7 +163,7 @@ impl MultiDatabase {
             lease: Some(Lease { epoch: Epoch(base.checkpoint.manifest.epoch), until: checkpoint.until }),
             generation: base.checkpoint.key_generation, released: None, retained_bytes: 0,
             holds: checkpoint.holds, base_cut: checkpoint.cut, coordinates: checkpoint.coordinates,
-            writer: checkpoint.writer, runs: checkpoint.runs, suffix: checkpoint.suffix, changed: BTreeMap::new(),
+            writer: checkpoint.writer, runs: checkpoint.runs, suffix: checkpoint.suffix, changed: checkpoint.changes,
             _charges: checkpoint.charge.into_iter().collect(), replay_trace: ReplayTrace::default(),
         };
         let mut announced = false;
@@ -216,7 +217,7 @@ impl MultiDatabase {
             return Ok(runs.open_retained(memory).await?.map(|mut runs| OpenCheckpoint {
                 cut: runs.catalog.head(), coordinates: JournalCoordinates::default(), until: runs.lease_until,
                 holds: std::mem::take(&mut runs.journal_holds), suffix: TransactState::for_point_decision(runs.catalog.clone(), None),
-                writer: runs.writer.take(), runs: Some(runs), charge: None,
+                writer: runs.writer.take(), runs: Some(runs), changes: BTreeMap::new(), charge: None,
             }));
         }
         let image = rtdb_store::read_manifest(self.store.as_ref(), self.stream.kms.as_ref(), checkpoint.manifest).await?;
@@ -242,7 +243,8 @@ impl MultiDatabase {
         }
         Ok(Some(OpenCheckpoint {
             cut: projected.cut, coordinates: control.coordinates, until: control.until, holds: Holds::default(),
-            suffix: projected.transactions, writer: Some(projected.reader), runs: None, charge: Some(projected.charge),
+            suffix: projected.transactions, writer: Some(projected.reader), runs: projected.runs,
+            changes: projected.changes, charge: Some(projected.charge),
         }))
     }
 

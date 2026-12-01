@@ -409,6 +409,8 @@ contract HostedMulti {
         -- The durable preparation protects its data key in the source generation until the installer verifies the eligible certified tail.
         -- Pre-staging saves the verified history prefix at an exact destination object version and binds that version and its frontier to the replay base.
         -- Preparation can store a clear transaction base as independently authenticated writer pages with a bounded catalog.
+        -- An eligible prepared base also carries authenticated SQL runs at the same cut in the same held provider version.
+        -- Primary run images that represent a writer event exactly can supply its row during full recovery.
         -- Warm work names the exact pending recovery and leaves source grants open.
         -- An authenticated destination standby can verify a prepared page directory or hydrate a whole image using a transient offer scoped to the selected incarnation.
         -- Reuse of hydrated state requires the exact version, key, and cut under live custody.
@@ -421,6 +423,8 @@ contract HostedMulti {
         -- The installer can keep the applied restore fold when quorum trim selects that exact checkpoint at the current head.
         -- Recovery opens the restore root using destination objects and keys after source retirement.
         -- A cold successor of an eligible paged restore can decide an ordinary point transaction using the rebased catalog, certified tail, and selected writer facts.
+        -- It can serve covered clear main SQL cuts from the prepared runs and effects that followed the prepared cut.
+        -- The run exposes each written basis in the successor incarnation at its original logical position.
         -- A returned archived receipt preserves its key, position, system time and request binding in the successor incarnation.
         -- The successor verifies the bound provider version and authenticates each page before it uses a fact.
         -- A full-state operation can read the entire paged checkpoint and apply the same certified tail.

@@ -20,6 +20,7 @@ use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_crypt::tokens::{PageToken, ReceiverClockObservation, TokenIssuer};
 use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, serving::{QuerySource, QueryView, ServingDriver, ServingScope, ranked_ivf}};
 use rtdb_query::{QueryContext, QueryCursor};
+use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::CustodyGroupId;
 use rtdb_types::{LogicalType, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, ClaimEvidence, ClaimFootprint, ClaimScope, LabelScope, Layer}};
 use sha2::{Digest, Sha256};
@@ -166,11 +167,17 @@ struct OpenedQuery {
     exact_read: Option<Arc<super::exact_read::ExactRead>>,
 }
 
+struct SelectedQuery {
+    view: QueryView,
+    storage: Option<Arc<BufferPool>>,
+    follower: Option<(u64, proto::FollowerProgress)>,
+}
+
 impl Service {
     async fn query_view(
         &self, call: &Call, driver: &dyn ServingDriver, source: QuerySource, visibility: Option<&ServingScope>,
         request: &proto::QueryRequest, now: Timestamp,
-    ) -> Result<(QueryView, Option<(u64, proto::FollowerProgress)>), Status> {
+    ) -> Result<SelectedQuery, Status> {
         #[cfg(feature = "multi")]
         if let Some(route) = self.follower() {
             let (view, progress) = if request.verify_ranked_artefacts {
@@ -178,19 +185,23 @@ impl Service {
             } else {
                 route.reader.query(source.at, now, request.observe_applied_position, &call.cancellation).await
             }.map_err(error::follower)?;
-            return Ok((view, follower_progress(route, progress)));
+            return Ok(SelectedQuery { view, storage: None, follower: follower_progress(route, progress) });
         }
         if call.session.caller.principal.workload_grant().is_some() {
             let (_, cut) = self.workload_root_cut(call).await?;
             let view = driver.query_workload_root(source, cut, now, &call.cancellation).await.map_err(error::anomaly)?;
-            return Ok((view, None));
+            return Ok(SelectedQuery { view, storage: None, follower: None });
         }
         let view = match visibility {
             Some(scope) => driver.query_scoped(source, request.track, now, scope, &call.cancellation).await,
             None if request.verify_ranked_artefacts => driver.query_ranked_artefacts(&call.database, source, now, &call.cancellation).await,
+            None if !request.track => {
+                let (view, storage) = driver.query_sql(source, now, &call.cancellation).await.map_err(error::anomaly)?;
+                return Ok(SelectedQuery { view, storage, follower: None });
+            }
             None => driver.query(source, false, now, &call.cancellation).await,
         }.map_err(error::anomaly)?;
-        Ok((view, None))
+        Ok(SelectedQuery { view, storage: None, follower: None })
     }
 
     async fn ranked_view(&self, call: &Call, driver: &dyn ServingDriver, source: QuerySource,
@@ -561,15 +572,15 @@ impl Service {
             let now = self.0.node.now();
             let exact = continuation.is_none() && matches!(selection, Some(Selection::Exactly(_)));
             let (query_source, clock, offset) = applied_source(source, claim_layer, selection, continuation, now)?;
-            let (view, follower_evidence) = if let Some(family) = &family {
+            let SelectedQuery { view, storage, follower } = if let Some(family) = &family {
                 let selection = request.custody_review.as_ref().ok_or_else(|| error::unsupported(MANAGED_FEATURE))?;
                 let (view, region) = self.managed_family_review(call, family, query_source, selection).await?;
                 family_region = Some(region);
-                (view, None)
+                SelectedQuery { view, storage: None, follower: None }
             } else if let Some(ranked) = &ranked_ivf {
                 let (view, catalog, progress) = self.ranked_view(call, driver, query_source, &ranked.target, now, request.observe_applied_position).await?;
                 ranked_catalog = Some(catalog);
-                (view, progress)
+                SelectedQuery { view, storage: None, follower: progress }
             } else {
                 self.query_view(call, driver, query_source, visibility.as_ref(), &request, now).await?
             };
@@ -592,12 +603,12 @@ impl Service {
                     let snapshot = rtdb_query::DatabaseSnapshot { partitions: vec![view.snapshot], storage: Arc::clone(database.storage()) };
                     self.scoped_wire_context(call, snapshot, clock)?.with_wire_cut(cut, clock.into())
                 } else {
-                    self.wire_context(call, &database, false).await?.with_wire_snapshot(view.snapshot, cut, clock.into())
+                    self.wire_context(call, &database, false).await?.with_wire_snapshot_store(view.snapshot, storage, cut, clock.into())
                 }.map_err(error::anomaly)?;
                 (context, clock)
             };
             let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
-            (context, page, cut, view.claim, view.custody_groups, view.key_generation, view.custody_contributors, view.scoped_source_basis, follower_evidence)
+            (context, page, cut, view.claim, view.custody_groups, view.key_generation, view.custody_contributors, view.scoped_source_basis, follower)
         } else {
             let minimum = match (continuation, selection) {
                 (Some(page), _) => Some(tokens::read_basis(scope, &page.basis.into())?),

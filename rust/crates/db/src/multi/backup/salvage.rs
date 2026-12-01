@@ -956,7 +956,7 @@ mod tests {
         use super::super::{PreparedBackupFiles, PreparedReplaySource};
         use crate::multi::{Role, WritePipeline};
         use rtdb_tx::transact::{Guard, Outcome, Version};
-        use rtdb_types::MemoryBudget;
+        use rtdb_types::{MemoryBudget, rtdb_v1::{At, Basis}};
         use tokio::sync::Mutex;
 
         let mut sizes = Vec::new();
@@ -1040,7 +1040,14 @@ mod tests {
             assert_eq!(destination_store.full_reads_of(base_id), reads_before_install);
             let checkpoint = destination.installed_backup_checkpoint().unwrap().manifest;
             let root = rtdb_store::read_manifest(destination_store.as_ref(), destination_keys.as_ref(), checkpoint).await.unwrap();
-            assert_eq!(root.contents().recovery_base.as_ref().unwrap().object, base_id);
+            let recovery_base = root.contents().recovery_base.as_ref().unwrap();
+            assert_eq!(recovery_base.object, base_id);
+            let restore = super::super::PreparedRestore::decode(&recovery_base.replay, base_id, root.generation).unwrap();
+            let source_cut = destination.state().coordinates.origin.unwrap().backup.unwrap();
+            let limited = restore.project(prepared_store.clone(), destination_keys.as_ref(), root.generation, source_cut,
+                &MemoryBudget::new(128 << 10)).await.unwrap();
+            assert!(limited.runs.is_none());
+            assert_eq!(limited.transactions.index().head().basis, installed.destination_basis());
             let root_bytes = destination_store.head_fresh(&rtdb_store::ObjectKey::new(checkpoint.to_string()).unwrap()).await.unwrap().size;
             sizes.push((base_bytes, package.len(), root_bytes));
             destination.shutdown_writer().await.unwrap();
@@ -1052,8 +1059,13 @@ mod tests {
             assert!(prepared.open_sealed_tail(binding, &staged, credentials(), &package, metadata).await.is_err());
 
             let reads_before_cold = destination_store.full_reads_of(base_id);
-            let mut cold = open_destination().with_sql_checkpoints(MemoryBudget::new(32 << 20));
+            let memory = MemoryBudget::new(32 << 20);
+            let mut cold = open_destination().with_sql_checkpoints(memory.clone());
             assert!(matches!(cold.tick(&live(2)).await.unwrap(), Role::Writer(_)));
+            let prepared_basis = Basis::new(*generation.database.as_bytes(), first.basis.position());
+            let (_, _, historical, _) = cold.cold_sql_snapshot(At::Exactly(prepared_basis), Timestamp(10), &memory).await.unwrap().unwrap();
+            assert_eq!(historical.basis, prepared_basis);
+            assert_eq!(cold.cold_sql_snapshot(At::Latest, Timestamp(10), &memory).await.unwrap().unwrap().2.basis, installed.destination_basis());
             let database = Arc::new(Mutex::new(cold));
             let writes = WritePipeline::start(database.clone());
             let archived = writes.tx_status(&[1; 16]).await.unwrap();
@@ -1070,6 +1082,7 @@ mod tests {
             let new = writes.transact(third).await.unwrap();
             assert_eq!(new.outcome, Outcome::Then);
             assert!(new.basis.position() > installed.destination_basis().position());
+            assert_eq!(database.lock().await.cold_sql_snapshot(At::Latest, Timestamp(10), &memory).await.unwrap().unwrap().2.basis, new.basis);
             assert!(database.lock().await.needs_cold_recovery());
             assert_eq!(destination_store.full_reads_of(base_id), reads_before_cold);
             writes.prepare_state().await.unwrap();
@@ -1093,7 +1106,7 @@ mod tests {
         };
         assert!(*large_base > *small_base, "{sizes:?}");
         assert_eq!(large_tail, small_tail, "{sizes:?}");
-        assert!(small_root.abs_diff(*large_root) < 512 && *large_root < 8192, "{sizes:?}");
+        assert!(small_root.abs_diff(*large_root) < 8192 && *large_root < 64 << 10, "{sizes:?}");
         eprintln!("Prepared base, sealed tail and installed restore root bytes: {sizes:?}");
     }
 

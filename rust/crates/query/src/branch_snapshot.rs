@@ -25,7 +25,13 @@ pub fn branch_snapshot_with_ranked_artefacts(
 pub fn branch_primary_snapshot(
     view: &BranchView<'_>, memory: &Arc<MemoryBudget>, tables: &BTreeSet<TableRef>,
 ) -> Result<Snapshot> {
-    snapshot(view, memory, &BTreeSet::new(), Contents::Primary(tables), clear_image)
+    snapshot(view, memory, &BTreeSet::new(), Contents::Primary { tables, incarnation: None }, clear_image)
+}
+
+pub fn branch_primary_snapshot_in(
+    view: &BranchView<'_>, memory: &Arc<MemoryBudget>, tables: &BTreeSet<TableRef>, incarnation: [u8; 16],
+) -> Result<Snapshot> {
+    snapshot(view, memory, &BTreeSet::new(), Contents::Primary { tables, incarnation: Some(incarnation) }, clear_image)
 }
 
 pub fn branch_sql_suffix(
@@ -71,7 +77,7 @@ pub fn branch_snapshot_with(
 #[derive(Clone, Copy)]
 enum Contents<'a> {
     All,
-    Primary(&'a BTreeSet<TableRef>),
+    Primary { tables: &'a BTreeSet<TableRef>, incarnation: Option<[u8; 16]> },
     Suffix { after: Basis, changed: &'a BTreeMap<TableRef, BTreeSet<EntityId>> },
     WorkloadClear(&'a BTreeSet<TableRef>),
     WorkloadCustody(&'a BTreeSet<[u8; 16]>),
@@ -84,7 +90,7 @@ fn snapshot(
 ) -> Result<Snapshot> {
     let includes = |table: &TableRef| match contents {
         Contents::All | Contents::Suffix { .. } => true,
-        Contents::Primary(tables) | Contents::WorkloadClear(tables) => tables.contains(table),
+        Contents::Primary { tables, .. } | Contents::WorkloadClear(tables) => tables.contains(table),
         Contents::WorkloadCustody(_) => false,
         Contents::FamilyReview(selected, _) => selected == table,
     };
@@ -129,6 +135,11 @@ fn snapshot(
         for (table, id, valid_time, _, image) in events {
             let operation = if let Some((image, written)) = image {
                 let mut cells = open_image(image)?;
+                let written = match contents {
+                    Contents::Primary { incarnation: Some(incarnation), .. } =>
+                        written.map(|basis| Basis::new(incarnation, basis.position())),
+                    _ => written,
+                };
                 cells.insert(WRITTEN_BASIS_COLUMN.into(), written.map_or(Value::Null, basis_value));
                 StoredOperation::Put(cells)
             } else { StoredOperation::Delete };
@@ -165,7 +176,7 @@ fn snapshot(
                     append_custody_inventory(view, &mut buffer, Some(groups))?;
                     append_custody_placements(view, &mut buffer, Some(groups))?;
                 }
-                Contents::Primary(_) | Contents::FamilyReview(..) => {}
+                Contents::Primary { .. } | Contents::FamilyReview(..) => {}
             }
         }
         live = Arc::new(live.apply(&buffer.stage()?)?);

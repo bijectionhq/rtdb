@@ -16,7 +16,7 @@ import time
 import uuid
 
 from gateway_recovery_drill import (
-    Commands, Gateway, assess_recovery, node_arguments, published_result, recovery_phases, retryable_gateway_error,
+    Commands, Gateway, assess_recovery, encode_basis, node_arguments, published_result, recovery_phases, retryable_gateway_error,
 )
 from local_gateway_recovery import (
     REGION, LocalCase, directory, endpoint, exchange, interrupt_reaper_directory, listener, reaper_event,
@@ -339,9 +339,8 @@ def unattended_cutover(fixture, operation, source_node, destination_node, contro
         destination["control"] = endpoint()
         cold_start_at = time.time()
         fixture.start_node("destination", fixture.bindings["destination"], label="destination-node-after-publication")
-    successor = write_successor()
-    successor_ack_at = time.time()
-    cutover_seconds = time.monotonic() - started
+    successor, successor_ack_at, successor_ack_monotonic, queries = write_successor()
+    cutover_seconds = successor_ack_monotonic - started
     fixture.require_regional_placement("live")
     final_slot = source_slot(fixture)
     if (expiry and final_slot["epoch"] != initial_slot["epoch"]
@@ -372,6 +371,7 @@ def unattended_cutover(fixture, operation, source_node, destination_node, contro
                 raise RuntimeError("The reaper did not report the start of signed publication")
             report["publication_and_rearm_seconds"] = reaper_event_time(ready) - reaper_event_time(publication)
         report.update(checkpoint_cutover_io(fixture.output, freeze_at, successor_ack_at))
+        report["prepared_sql_readback"] = prepared_sql_readback(fixture.output, freeze_at, queries)
         if report["cutover_checkpoint_reads"] or report["cutover_full_checkpoint_folds"]:
             raise RuntimeError(f"The prepared cutover opened or folded a full checkpoint before first write: {report}")
         if report["cutover_writer_page_bytes_by_process_role"]["node"] <= 0:
@@ -462,6 +462,47 @@ def checkpoint_cutover_io(output, freeze_at, successor_ack_at):
         "cutover_restore_root_written_bytes": phases["Wrote prepared restore root"],
         "prepared_custody_metadata_checks": custody_checks,
     }
+
+
+def prepared_sql_readback(output, freeze_at, queries):
+    events = []
+    for path in output.glob("destination-node*.log"):
+        for line in path.read_text().splitlines():
+            if not line.startswith("{"):
+                continue
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            message = event.get("message")
+            if message in ("Read prepared checkpoint image", "Read prepared SQL run bytes", "Folded full prepared checkpoint"):
+                events.append((reaper_event_time(event), message, int(event.get("context", {}).get("bytes", 0))))
+    events.sort()
+    cold_end = queries["read_after_write"][1]
+    early_recovery = [(timestamp, message) for timestamp, message, _ in events
+                      if freeze_at <= timestamp <= cold_end and message != "Read prepared SQL run bytes"]
+    if early_recovery:
+        phase = next((label for label, (start, end, _) in queries.items()
+                      if start - 0.001 <= early_recovery[0][0] <= end), "between queries")
+        raise RuntimeError(f"The prepared successor rebuilt its writer state {phase}: {early_recovery}")
+    full_replays = {kind: sum(cold_end < timestamp <= queries["full_recovery"][1] and message == kind
+                             for timestamp, message, _ in events)
+                    for kind in ("Read prepared checkpoint image", "Folded full prepared checkpoint")}
+    if any(count != 1 for count in full_replays.values()):
+        raise RuntimeError(f"Expected one full recovery from destination custody, observed {full_replays}")
+    report = {}
+    for label, (start, end, seconds) in queries.items():
+        ranges = [size for timestamp, message, size in events
+                  if start <= timestamp <= end and message == "Read prepared SQL run bytes"]
+        report[label] = {"latency_ms": seconds * 1000, "run_ranges": len(ranges), "run_bytes": sum(ranges)}
+    if report["first_point"]["run_bytes"] == 0:
+        raise RuntimeError("The cold SQL point must read the prepared run")
+    report["full_checkpoint_reads_before_recovery"] = 0
+    report["full_checkpoint_folds_before_recovery"] = 0
+    report["full_checkpoint_bytes"] = sum(size for timestamp, message, size in events
+                                          if cold_end < timestamp <= queries["full_recovery"][1]
+                                          and message == "Read prepared checkpoint image")
+    return report
 
 
 def retire_predecessor(fixture, operation, publication, workload):
@@ -752,17 +793,58 @@ def independent_move(fixture, helper, case, history_writes=None):
 
     def write_successor():
         if loaded:
-            return workload.wait_warm("destination", 1)[0]["receipt"]
+            successor = workload.wait_warm("destination", 1)[0]["receipt"]
+            return successor, time.time(), time.monotonic(), {}
         if not base_writes:
-            return put(target_gateway, len(writes) + 1)
+            successor = put(target_gateway, len(writes) + 1)
+            return successor, time.time(), time.monotonic(), {}
         connection = open_gateway(target_gateway)
+        queries = {}
+
+        def query(label, sql, **scope):
+            wall = time.time()
+            started = time.monotonic()
+            rows = target_gateway.query(connection, sql, **scope)
+            queries[label] = (wall, time.time(), time.monotonic() - started)
+            return rows
+
         try:
+            table = f"public.{target_gateway.table}"
             original = writes[0]
+            original_restored = {**original, "incarnation": candidate}
+            prepared_cut = {**writes[base_writes - 1], "incarnation": candidate}
+
+            def point(acknowledgement):
+                return (f"SELECT _id, v, _rtdb_written_basis FROM {table} "
+                        f"WHERE _id = {acknowledgement['row']}")
+
+            def row(acknowledgement):
+                identity = acknowledgement["row"]
+                return [{"_id": identity, "v": identity ^ 0x5A5A, "_rtdb_written_basis": encode_basis(acknowledgement)}]
+
+            historical_sql = f"SELECT count(*) AS n, sum(v) AS checksum FROM {table}"
+            historical_expected = [{"n": base_writes, "checksum": sum(write["row"] ^ 0x5A5A for write in writes[:base_writes])}]
+            if query("first_point", point(original), after=original) != row(original_restored):
+                raise RuntimeError("Cold SQL returned the wrong pre-staged row or written basis")
+            if query("historical_scan", historical_sql, exactly=prepared_cut) != historical_expected:
+                raise RuntimeError("Cold SQL returned the wrong prepared historical cut")
+            sealed_tail = {**writes[-1], "incarnation": candidate}
+            if query("sealed_tail", point(sealed_tail), after=writes[-1]) != row(sealed_tail):
+                raise RuntimeError("Cold SQL omitted the certified tail")
             retried = target_gateway.transact(connection, 0, original["row"])
             if (not retried["replayed"] or retried["incarnation"] != candidate
                     or any(retried[field] != original[field] for field in ("key", "position", "system_time"))):
                 raise RuntimeError(f"The cold successor changed the prepared receipt: {retried}")
-            return target_gateway.put(connection, 0, len(writes) + 1)
+            successor = target_gateway.put(connection, 0, len(writes) + 1, requires_written=original_restored)
+            acknowledged_at, acknowledged_monotonic = time.time(), time.monotonic()
+            if query("read_after_write", point(successor), after=successor) != row(successor):
+                raise RuntimeError("Cold SQL omitted the successor's guarded write")
+            if query("full_recovery", "SELECT 1 AS one", exactly={"incarnation": candidate, "position": 0}) != [{"one": 1}]:
+                raise RuntimeError("The successor could not recover the complete historical state")
+            if (query("point_after_recovery", point(successor), after=successor) != row(successor)
+                    or query("scan_after_recovery", historical_sql, exactly=prepared_cut) != historical_expected):
+                raise RuntimeError("SQL readback changed after full writer recovery")
+            return successor, acknowledged_at, acknowledged_monotonic, queries
         finally:
             connection[0].close()
 
