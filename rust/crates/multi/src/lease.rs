@@ -32,6 +32,25 @@ impl Default for PlacementClock {
     fn default() -> Self { Self::from_millis(now_ms) }
 }
 
+#[cfg(feature = "dst")]
+pub type HeartbeatHook = Arc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
+
+enum Heartbeat {
+    Runtime(tokio::time::Interval),
+    #[cfg(feature = "dst")]
+    Controlled(HeartbeatHook),
+}
+
+impl Heartbeat {
+    async fn tick(&mut self) {
+        match self {
+            Self::Runtime(ticker) => { ticker.tick().await; }
+            #[cfg(feature = "dst")]
+            Self::Controlled(tick) => tick().await,
+        }
+    }
+}
+
 pub struct MemberLease {
     directory: Arc<dyn Directory>,
     record: Mutex<MemberRecord>,
@@ -115,10 +134,19 @@ impl MemberLease {
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         let mut ticker = tokio::time::interval(self.options.heartbeat);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        self.run_on(cancellation, Heartbeat::Runtime(ticker)).await;
+    }
+
+    #[cfg(feature = "dst")]
+    pub(crate) async fn run_controlled(self: Arc<Self>, cancellation: CancellationToken, tick: HeartbeatHook) {
+        self.run_on(cancellation, Heartbeat::Controlled(tick)).await;
+    }
+
+    async fn run_on(self: Arc<Self>, cancellation: CancellationToken, mut heartbeat: Heartbeat) {
         loop {
             tokio::select! {
                 _ = cancellation.cancelled() => return,
-                _ = ticker.tick() => {}
+                _ = heartbeat.tick() => {}
             }
             match self.renew().await {
                 Ok(true) => {}

@@ -17,6 +17,7 @@ pub(super) enum Point {
     Manifest(String),
     StoreReply(String),
     StopRenewing(String),
+    Heartbeat { owner: String, sequence: u64 },
     RenewalsStopped(String),
     DirectoryClaim { deployment: String, holder: String },
     DirectoryRenewal { member: String, expires_at_ms: i64 },

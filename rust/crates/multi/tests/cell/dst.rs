@@ -54,24 +54,34 @@ impl Schedule {
 pub(super) struct Runtime {
     pub address: SocketAddr,
     broker: Arc<Broker>,
-    stops: BTreeMap<String, Ticket>,
+    commands: BTreeMap<Point, Ticket>,
     task: tokio::task::JoinHandle<()>,
 }
 
 impl Runtime {
     pub async fn start(stop: CancellationToken) -> Self {
         let broker = Arc::new(Broker::default());
-        let stops = ["fixture-0", "fixture-1"].into_iter().map(|owner| {
-            (owner.to_owned(), broker.arm(Point::StopRenewing(owner.into())))
+        let commands = ["fixture-0", "fixture-1"].into_iter().flat_map(|owner| [
+            Point::StopRenewing(owner.into()),
+            Point::Heartbeat { owner: owner.into(), sequence: 0 },
+            Point::Heartbeat { owner: owner.into(), sequence: 1 },
+        ]).map(|point| {
+            let ticket = broker.arm(point.clone());
+            (point, ticket)
         }).collect();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let task = tokio::spawn(broker.clone().serve(listener, stop));
-        Self { address, broker, stops, task }
+        Self { address, broker, commands, task }
     }
 
     pub fn proxy(&self, listener: TcpListener, backend: SocketAddr, stop: CancellationToken) -> tokio::task::JoinHandle<()> {
         tokio::spawn(directory_proxy(listener, backend, self.broker.clone(), stop))
+    }
+
+    async fn issue(&mut self, command: Point) {
+        let ready = self.commands.remove(&command).unwrap();
+        assert!(ready.reached().await.complete(Decision::Deliver).await, "{command:?} was not consumed");
     }
 
     pub async fn join(self) { self.task.await.unwrap(); }
@@ -181,7 +191,15 @@ pub(super) async fn run_node(
         let offset: i64 = std::fs::read_to_string(&journal_offset).unwrap().parse().unwrap();
         rtdb_types::Timestamp(SystemClock.now().0 + offset)
     });
-    let simulation = rtdb_multi::process::HostedSimulation { wrap_objects: decorate, journal_clock };
+    let lease_owner = owner.clone();
+    let sequence = std::sync::atomic::AtomicU64::new(0);
+    let heartbeat = Arc::new(move || -> std::pin::Pin<Box<dyn Future<Output = ()> + Send>> {
+        let point = Point::Heartbeat {
+            owner: lease_owner.clone(), sequence: sequence.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        };
+        Box::pin(async move { broker::report(address, point, serde_json::Value::Null).await.unwrap(); })
+    });
+    let simulation = rtdb_multi::process::HostedSimulation { wrap_objects: decorate, journal_clock, heartbeat };
     let node = rtdb_multi::process::start_simulated_node(directory, settings, clock, simulation).await.unwrap();
     broker::report(address, Point::StopRenewing(owner.clone()), serde_json::Value::Null).await.unwrap();
     node.stop_renewing();
@@ -301,8 +319,7 @@ impl HostedCell<'_> {
         let keeper = self.cluster.keepers()[schedule.keeper_slot];
         self.cluster.stop(keeper).await.unwrap();
         let stopped = broker.arm(Point::RenewalsStopped(owner.clone()));
-        let stop = self.runtime.stops.remove(&owner).unwrap();
-        assert!(stop.reached().await.complete(Decision::Deliver).await);
+        self.runtime.issue(Point::StopRenewing(owner)).await;
         assert!(stopped.reached().await.complete(Decision::Deliver).await);
         let expires = self.directory.member(&self.source.id).await.unwrap().unwrap().lease_expires_at_ms;
         set_placement_time(&self.root.join(JOURNAL_CLOCK), schedule.journal_advance_micros);
@@ -310,6 +327,7 @@ impl HostedCell<'_> {
         let survivor_expiry = expires + rtdb_multi::lease::LeaseOptions::default().lease.as_millis() as i64;
         let renewed = broker.arm(Point::DirectoryRenewal { member: self.successor.id.to_string(), expires_at_ms: survivor_expiry });
         set_placement_time(&self.root.join("placement-time"), expires);
+        self.runtime.issue(Point::Heartbeat { owner: self.successor.availability_zone.clone(), sequence: 0 }).await;
         let renewed = renewed.reached().await;
         assert!(self.directory.member(&self.successor.id).await.unwrap().unwrap().is_live(expires));
         assert!(renewed.complete(Decision::Deliver).await);

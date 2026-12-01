@@ -71,6 +71,7 @@ pub type ObjectStoreHook = Arc<dyn Fn(Arc<dyn rtdb_storage::ObjectStore>) -> Arc
 pub struct HostedSimulation {
     pub wrap_objects: ObjectStoreHook,
     pub journal_clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync>,
+    pub heartbeat: crate::lease::HeartbeatHook,
 }
 
 #[cfg(feature = "dst")]
@@ -92,6 +93,8 @@ async fn start_placed_node(
     let application = crate::application::CellApplication::connect(
         binding, &settings.configuration, settings.agent.storage.clone(),
     ).await?;
+    #[cfg(feature = "dst")]
+    let heartbeat = simulation.as_ref().map(|simulation| simulation.heartbeat.clone());
     #[cfg(feature = "dst")]
     let application = application.with_simulation(simulation);
     if let Some(assignment) = &settings.writer_assignment {
@@ -174,7 +177,19 @@ async fn start_placed_node(
             Ok(())
         });
     }
-    { let lease = Arc::clone(&lease); let cancellation = lease_cancellation.clone(); tasks.spawn(async move { lease.run(cancellation).await; Ok(()) }); }
+    {
+        let lease = Arc::clone(&lease);
+        let cancellation = lease_cancellation.clone();
+        tasks.spawn(async move {
+            #[cfg(feature = "dst")]
+            if let Some(heartbeat) = heartbeat {
+                lease.run_controlled(cancellation, heartbeat).await;
+                return Ok(());
+            }
+            lease.run(cancellation).await;
+            Ok(())
+        });
+    }
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
     tasks.spawn(crate::control::serve_with_pgwire(
         control, agent.clone(), crate::control::ControlKey(settings.capabilities.clone()),
