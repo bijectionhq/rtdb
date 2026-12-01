@@ -402,9 +402,11 @@ python3 rust/bench/local_planned_moves.py --target-dir rust/target/release \
 The independent-custody case uses separate journal, object storage and key vaults for the two cells.
 It checks the capacity gate through the installer, repeats pre-staging in a fresh process, and verifies the physical provider versions held at the exact sealed cut.
 It reads every acknowledged source row from the successor through Flight.
+The reachable case discards the source drain reply and retries against the same publication.
+The independent-custody expiry case kills the source node with a residence still registered and measures the residual publication wait.
 The same-domain cases race the source park with the destination move and record the signed census and drain timings.
 One case keeps the source holder reachable and the other stops it before the move.
-Select an individual case with `--case independent-custody`, `--case source-release` or `--case grant-expiry`.
+Select an individual case with `--case independent-custody`, `--case independent-custody-source-expiry`, `--case source-release` or `--case grant-expiry`.
 
 ## Gateway recovery under write load
 

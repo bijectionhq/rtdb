@@ -76,6 +76,7 @@ enum Operation {
     AdmitInstall,
     ActiveBinding,
     PrepareRecovery,
+    DrainRecoverySource,
     ReleaseRecovery,
     ParkRegional,
     ParkState,
@@ -140,6 +141,10 @@ enum Reply {
         cell: Uuid,
         recovery_operation: Uuid,
         predecessor: Binding,
+    },
+    RecoverySourceDrained {
+        cell: Uuid,
+        recovery: HostedRecoveryOrder,
     },
     RecoveryReleased {
         name: String,
@@ -293,7 +298,7 @@ impl Installer {
 
     async fn dispatch(&self, directory: &dyn Directory, request: Request) -> Result<Reply> {
         let token = match request.operation {
-            Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery | Operation::ReleaseRecovery
+            Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery | Operation::ReleaseRecovery | Operation::DrainRecoverySource
             | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional
             | Operation::ReleaseRecoveredPlacement | Operation::ReplaceRegionalWake | Operation::ReleaseRegionalWake => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
@@ -305,7 +310,7 @@ impl Installer {
         }
         if request.incarnation == 0 || request.authority.is_nil()
             || request.observation.is_some() != matches!(request.operation, Operation::ConfirmRecoveryArchive)
-            || request.recovery.is_some() != matches!(request.operation, Operation::PrepareRecovery | Operation::ReleaseRecovery)
+            || request.recovery.is_some() != matches!(request.operation, Operation::PrepareRecovery | Operation::ReleaseRecovery | Operation::DrainRecoverySource)
             || request.park.is_some() != matches!(request.operation, Operation::ParkRegional)
             || request.wake.is_some() != matches!(request.operation, Operation::WakeRegional | Operation::MoveRegional | Operation::ReleaseRegionalWake)
             || request.replacement.is_some() != matches!(request.operation, Operation::ReplaceRegionalWake)
@@ -315,7 +320,7 @@ impl Installer {
             return Ok(Reply::Refused);
         }
         if request.incarnation != 1 { return Ok(Reply::Refused); }
-        let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery | Operation::ReleaseRecovery
+        let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery | Operation::ReleaseRecovery | Operation::DrainRecoverySource
             | Operation::ReleaseRecoveredPlacement | Operation::SettlePredecessor | Operation::InspectPredecessor
             | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional
             | Operation::ReplaceRegionalWake | Operation::ReleaseRegionalWake);
@@ -405,6 +410,15 @@ impl Installer {
                 if request.attempt.is_some() || order.cell != cell { return Ok(Reply::Refused); }
                 self.application.release_regional_wake(directory, &request.name, request.authority, &self.org, order).await?;
                 Ok(Reply::RegionalWakeReleased { order })
+            }
+            Operation::DrainRecoverySource => {
+                let (Some(cell), Some(order)) = (request.cell, request.recovery) else { return Ok(Reply::Refused); };
+                if request.attempt.is_some() { return Ok(Reply::Refused); }
+                if self.application.drain_recovery_source(directory, &request.name, &self.org, request.authority, order).await? {
+                    Ok(Reply::RecoverySourceDrained { cell, recovery: order })
+                } else {
+                    Ok(Reply::Deferred)
+                }
             }
             Operation::PrepareRecovery | Operation::ReleaseRecovery => {
                 let (Some(cell), Some(order), Some(capacity)) = (request.cell, request.recovery, self.install_capacity)

@@ -83,10 +83,10 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
         id: _, name: _, org, install_attempt, regional_placement, recovery_standby, incarnation, lifecycle, epoch: _, holder, resident_idle,
         activation_crashes, created_at_ms, placement_move, writer_handoff_pin, storage_namespaces,
         engine_pin, disposal, application_retirement_requested, completed_application_checkpoint,
-        application_checkpoint_recovery_revision, serving_residences, version: _,
+        application_checkpoint_recovery_revision, serving_residences, recovery_enrollment_closed, version: _,
     } = record;
     if holder.is_some() || resident_idle.is_some() || placement_move.is_some() || writer_handoff_pin.is_some() || disposal.is_some()
-        || *application_retirement_requested || !matches!(lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
+        || *application_retirement_requested || *recovery_enrollment_closed || !matches!(lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
     {
         return None;
     }
@@ -187,6 +187,7 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
                 Ok(ServingResidence { instance, control_address: residence.control_address })
             }).collect::<Result<Vec<_>>>()
         }).transpose()?,
+        recovery_enrollment_closed: false,
         incarnation: packed.incarnation,
         lifecycle: if packed.quarantined { Lifecycle::Quarantined } else { Lifecycle::Live },
         epoch,

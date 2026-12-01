@@ -47,22 +47,44 @@ pub struct HostedParkState {
 #[serde(deny_unknown_fields)]
 pub(super) struct SourceGrantDrain {
     park: HostedParkOrder,
+    census: GrantCensus,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct GrantCensus {
     cohort: Vec<Uuid>,
     remaining: Vec<Uuid>,
 }
 
-impl State {
-    fn source_grants_released(&self, park: HostedParkOrder) -> bool {
-        self.source_grant_drain.as_ref().is_some_and(|drain| drain.park == park && drain.remaining.is_empty())
+impl GrantCensus {
+    pub(super) fn observe(prior: Option<&Self>, mut remaining: Vec<Uuid>) -> Result<Self> {
+        remaining.sort_unstable();
+        if remaining.iter().any(Uuid::is_nil) || remaining.windows(2).any(|p| p[0] == p[1]) || remaining.len() > 64 {
+            return Err(conflict());
+        }
+        let Some(prior) = prior else {
+            return Ok(Self { cohort: remaining.clone(), remaining });
+        };
+        if remaining.iter().any(|id| prior.cohort.binary_search(id).is_err()) { return Err(conflict()); }
+        let mut census = prior.clone();
+        census.remaining.retain(|id| remaining.binary_search(id).is_ok());
+        Ok(census)
     }
-}
 
-impl SourceGrantDrain {
-    fn valid(&self) -> bool {
-        self.cohort.iter().all(|id| !id.is_nil())
+    pub(super) fn drained(&self) -> bool { self.remaining.is_empty() }
+
+    pub(super) fn valid(&self) -> bool {
+        self.cohort.len() <= 64 && self.cohort.iter().all(|id| !id.is_nil())
             && self.cohort.windows(2).all(|pair| pair[0] < pair[1])
             && self.remaining.windows(2).all(|pair| pair[0] < pair[1])
             && self.remaining.iter().all(|id| self.cohort.binary_search(id).is_ok())
+    }
+}
+
+impl State {
+    fn source_grants_released(&self, park: HostedParkOrder) -> bool {
+        self.source_grant_drain.as_ref().is_some_and(|drain| drain.park == park && drain.census.drained())
     }
 }
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -170,7 +192,7 @@ impl State {
         }) {
             return false;
         }
-        if self.source_grant_drain.as_ref().is_some_and(|drain| !drain.valid()
+        if self.source_grant_drain.as_ref().is_some_and(|drain| !drain.census.valid()
             || self.placement.is_none_or(|placement| placement.park() != drain.park))
         {
             return false;
@@ -213,13 +235,9 @@ impl ActivationAuthority {
     /// Records a census read after the source fenced its exact Directory slot.
     /// Later reads can only account for members of that original census.
     pub async fn record_source_grants(
-        &self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder, mut remaining: Vec<Uuid>,
+        &self, name: &str, installation: Uuid, org: &str, order: HostedParkOrder, remaining: Vec<Uuid>,
     ) -> Result<()> {
         if self.serving_cell != Some(order.cell) { return Err(conflict()); }
-        remaining.sort_unstable();
-        if remaining.iter().any(Uuid::is_nil) || remaining.windows(2).any(|pair| pair[0] == pair[1]) {
-            return Err(conflict());
-        }
         let state = self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.hosted_reservation(installation, org)?;
@@ -228,24 +246,17 @@ impl ActivationAuthority {
             }) if park == order) {
                 return Err(conflict());
             }
-            let drain = match &state.source_grant_drain {
-                Some(prior) if prior.park == order => {
-                    if remaining.iter().any(|id| prior.cohort.binary_search(id).is_err()) { return Err(conflict()); }
-                    let mut drain = prior.clone();
-                    drain.remaining.retain(|id| remaining.binary_search(id).is_ok());
-                    if drain == *prior { return Ok(None); }
-                    drain
-                }
-                Some(_) => return Err(conflict()),
-                None => SourceGrantDrain { park: order, cohort: remaining.clone(), remaining: remaining.clone() },
-            };
+            let prior = state.source_grant_drain.as_ref();
+            if prior.is_some_and(|prior| prior.park != order) { return Err(conflict()); }
+            let census = GrantCensus::observe(prior.map(|prior| &prior.census), remaining.clone())?;
+            if prior.is_some_and(|prior| prior.census == census) { return Ok(None); }
             let mut next = state.clone();
-            next.source_grant_drain = Some(drain);
+            next.source_grant_drain = Some(SourceGrantDrain { park: order, census });
             Ok(Some(next))
         }).await?;
-        let drain = state.source_grant_drain.as_ref().ok_or_else(corrupt)?;
+        let census = &state.source_grant_drain.as_ref().ok_or_else(corrupt)?.census;
         tracing::info!(database = name, park_operation = %order.operation_id,
-            enrolled = drain.cohort.len(), remaining = drain.remaining.len(), "Regional source cohort recorded");
+            enrolled = census.cohort.len(), remaining = census.remaining.len(), "Regional source cohort recorded");
         Ok(())
     }
 

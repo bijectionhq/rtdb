@@ -52,6 +52,13 @@ impl ResidenceRegistration {
 
     pub(crate) fn instance(&self) -> Uuid { self.residence.instance }
 
+    pub(crate) async fn recovery_fenced(&self) -> bool {
+        self.directory.deployment(&self.deployment).await.ok().flatten().is_some_and(|record| {
+            record.regional_placement == self.placement && record.recovery_enrollment_closed
+                && record.serving_residences.is_some_and(|census| census.contains(&self.residence))
+        })
+    }
+
     pub(crate) async fn release(&self) -> Result<()> {
         for _ in 0..8 {
             let Some(mut record) = self.directory.deployment(&self.deployment).await?

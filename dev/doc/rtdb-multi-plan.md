@@ -100,10 +100,15 @@ The source directory records the fence epoch and destination before copying a ce
 
 A funded lossless move to another custody cell can finish its final copy while outstanding source grants expire.
 The source journal certifies an exact final cut, rejects new appends under every writer epoch and retains the readable prefix for recovery.
-The destination can serve only after the grant window has elapsed, the final installation has verified key and object custody, and activation has published the successor.
-A coordinator that loses its local observation of grant closure waits the full window unless signed activation already records its expiry.
-Removing the publication wait for a reachable source requires durable release evidence for every residence holding a serving grant.
-The residence census used for same-custody parking provides that evidence for park orders.
+The destination can serve only after grants have drained, the final installation has verified key and object custody, and activation has published the successor.
+A planned coordinator can ask the current serving cell's private installer to `drain_recovery_source` with the exact recovery order after freezing.
+The serving cell fences enrollment in its source slot, retains its capacity charge and records the complete outstanding census in activation.
+The coordinator can request the drain alongside final staging.
+Publication observes a signed empty census or the end of the conservative grant window, whichever arrives first.
+An unavailable serving cell, a crashed residence or an incomplete census uses grant expiry.
+A coordinator that loses its local observation of grant closure waits the full window unless signed activation already records drain.
+A destination reaper can complete recovery using expiry when it has no signed source drain evidence.
+Automatic notification of the current serving cell remains a separate step for unattended recovery.
 
 `rtdb-multi schedule-disposal --id UUID` fences an installation once in the
 directory. A reaper configured with the cell's key service completes that

@@ -338,9 +338,13 @@ impl ApplicationResidence {
     }
 
     pub(crate) async fn close(&self) -> Result<()> {
-        let stopped = self.driver.close_residence().await;
+        self.driver.drain_residence().await?;
+        let stopped = self.driver.shutdown_writer().await;
         self.drain_provider_io().await;
-        stopped?;
+        if let Err(error) = stopped {
+            let Some(registration) = &self.registration else { return Err(error); };
+            if !registration.recovery_fenced().await { return Err(error); }
+        }
         self.release_registration().await
     }
 

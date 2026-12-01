@@ -1,13 +1,13 @@
-use std::{num::NonZeroUsize, sync::Mutex, time::{Duration, Instant}};
+use std::{num::{NonZeroU64, NonZeroUsize}, sync::Mutex, time::{Duration, Instant}};
 
 use lru::LruCache;
 
 use super::{
     ActivationAuthority, Binding, Custody, HostedApplication, HostedDurability, HostedGenesis, Publication, ServingApplication, State, VerifiedSuccessor,
-    clock, conflict, corrupt, recovery_work::RecoveryPreparation, unavailable,
+    clock, conflict, corrupt, placement::GrantCensus, recovery_work::RecoveryPreparation, unavailable,
 };
 
-use rtdb_stream_journal::{Epoch, JournalTrustAnchor, Lsn, StreamId, StreamJournal};
+use rtdb_stream_journal::{Epoch, JournalError, JournalTrustAnchor, Lsn, StreamId, StreamJournal};
 use rtdb_db::HoldRef;
 use rtdb_lineage::{SignedApplicationCut, SignedInstallationAnchor, SignedLineageSegment};
 use rtdb_node::{MultiServing, serving::ServingDriver};
@@ -33,6 +33,24 @@ pub(in crate::multi) enum PredecessorStream {
 pub struct Operation {
     pub predecessor: Binding,
     pub operation_id: Uuid,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostedRecoverySource {
+    pub order: Operation,
+    pub cell: Uuid,
+    pub install_attempt: NonZeroU64,
+    pub serving_epoch: u64,
+    pub serving_operation: Option<Uuid>,
+    pub recovery_operation: Option<Uuid>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RecoveryGrantDrain {
+    source: HostedRecoverySource,
+    census: GrantCensus,
 }
 
 pub(super) struct GrantWindows(Mutex<LruCache<(String, Operation), Duration>>);
@@ -258,7 +276,35 @@ impl State {
         }
     }
 
+    fn recovery_source(&self, order: Operation) -> Result<HostedRecoverySource> {
+        let pending = self.pending(order)?;
+        if !self.grants_closed || !pending.source_close_required || !pending.standby_reserved {
+            return Err(conflict());
+        }
+        let reservation = self.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).ok_or_else(conflict)?;
+        let serving_operation = self.serving_operation();
+        Ok(HostedRecoverySource {
+            order,
+            cell: self.serving_cell().ok_or_else(conflict)?,
+            install_attempt: reservation.attempt,
+            serving_epoch: self.serving_epoch(),
+            serving_operation,
+            recovery_operation: if serving_operation.is_none() {
+                self.publication.as_ref().map(|prior| prior.operation)
+            } else {
+                None
+            },
+        })
+    }
+
     pub(super) fn valid_recovery(&self) -> bool {
+        if self.recovery_grant_drain.as_ref().is_some_and(|drain| {
+            self.recovery_source(drain.source.order).ok() != Some(drain.source)
+                || !drain.census.valid()
+                || drain.census.drained() && !self.recovery.is_some_and(|pending| pending.grants_drained)
+        }) {
+            return false;
+        }
         let supersession_valid = self.superseded_recovery.is_none_or(|operation| {
             operation.predecessor == self.binding && !operation.operation_id.is_nil()
                 && self.recovery.is_none_or(|pending| pending.intent.operation != operation)
@@ -482,6 +528,69 @@ impl ActivationAuthority {
         self.recovery_status_at(name, &state, operation)
     }
 
+    pub async fn hosted_recovery_source_drain(
+        &self, name: &str, installation: Uuid, org: &str, order: Operation, media: HostedDurability,
+    ) -> Result<Option<HostedRecoverySource>> {
+        self.access.require_operator()?;
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        state.hosted_reservation(installation, org)?;
+        if state.publication_status(order)?.is_some() { return Ok(None); }
+        let source = state.recovery_source(order)?;
+        if self.serving_cell != Some(source.cell) || state.current_durability() != Some(media) {
+            return Err(conflict());
+        }
+        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+        Ok(Some(source))
+    }
+
+    pub async fn record_recovery_source_grants(
+        &self, name: &str, installation: Uuid, org: &str, source: HostedRecoverySource,
+        media: HostedDurability, remaining: Vec<Uuid>,
+    ) -> Result<bool> {
+        if self.serving_cell != Some(source.cell) { return Err(conflict()); }
+        let state = self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            state.hosted_reservation(installation, org)?;
+            if state.recovery_source(source.order)? != source || state.current_durability() != Some(media) {
+                return Err(conflict());
+            }
+            let prior = state.recovery_grant_drain.as_ref();
+            if prior.is_some_and(|prior| prior.source != source) { return Err(conflict()); }
+            let census = GrantCensus::observe(prior.map(|prior| &prior.census), remaining.clone())?;
+            if prior.is_some_and(|prior| prior.census == census) { return Ok(None); }
+            let mut next = state.clone();
+            if census.drained() {
+                let mut pending = state.pending(source.order)?;
+                pending.grants_drained = true;
+                next.recovery = Some(pending);
+            }
+            next.recovery_grant_drain = Some(RecoveryGrantDrain { source, census });
+            Ok(Some(next))
+        }).await?;
+        let drained = state.recovery_grant_drain.as_ref().ok_or_else(corrupt)?.census.drained();
+        tracing::info!(target: "rtdb::recovery", operation_id = %source.order.operation_id,
+            phase = "record_recovery_source_grants", drained, "Recovery source census recorded");
+        Ok(drained)
+    }
+
+    async fn wait_for_released_grants(&self, name: &str, operation: Operation) -> Result<State> {
+        let stream = self.control_stream(name)?;
+        let journal = &self.shard(name).await?.journal;
+        loop {
+            let (head, state) = self.read(name).await?;
+            let state = state.ok_or_else(unavailable)?;
+            if state.publication_status(operation)?.is_some() || state.pending(operation)?.grants_drained {
+                return Ok(state);
+            }
+            let next = Lsn(head.0.checked_add(1).ok_or_else(corrupt)?);
+            match journal.read(stream, next, 1, clock::DRAIN_WINDOW).await {
+                Ok(_) | Err(JournalError::Trimmed { .. }) => (),
+                Err(error) => return Err(super::journal_error(error)),
+            }
+        }
+    }
+
     pub(in crate::multi) async fn wait_recovery_grants_drained(&self, name: &str, operation: Operation) -> Result<()> {
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
@@ -495,9 +604,24 @@ impl ActivationAuthority {
         if pending.grants_drained { return Ok(observed); }
 
         let started = Instant::now();
-        let drained = match self.recovery_grant_windows.started(name, operation) {
-            Some(observed) => clock::wait_from(self.clock.as_ref(), observed, clock::DRAIN_WINDOW).await,
-            None => clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await,
+        let expiry = async {
+            match self.recovery_grant_windows.started(name, operation) {
+                Some(observed) => clock::wait_from(self.clock.as_ref(), observed, clock::DRAIN_WINDOW).await,
+                None => clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await,
+            }
+        };
+        let drained = if pending.source_close_required {
+            tokio::select! {
+                Ok(released) = self.wait_for_released_grants(name, operation) => {
+                    tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                        phase = "release_recovery_grants", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+                        succeeded = true, "recovery phase");
+                    return Ok(released);
+                }
+                result = expiry => result,
+            }
+        } else {
+            expiry.await
         };
         tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
             phase = "wait_out_recovery_grants", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
@@ -1128,6 +1252,7 @@ pub(super) fn recovery_intent_update(
     }
     next.custody = next.custody.max(Custody::Intent);
     next.recovery = Some(Pending { intent, installation: None, seal, grants_drained: false, source_close_required, standby_reserved: false });
+    next.recovery_grant_drain = None;
     next.recovery_target = None;
     Ok(Some(next))
 }
@@ -1314,6 +1439,20 @@ mod tests {
             move || Some(Duration::from_micros(elapsed.load(Ordering::SeqCst)))
         });
         cutter.freeze_recovery(NAME, operation).await.unwrap();
+        assert!(source.hosted_recovery_source_drain(NAME, install, ORG, operation, source_media).await.is_err());
+        let release = compute.hosted_recovery_source_drain(NAME, install, ORG, operation, source_media).await.unwrap().unwrap();
+        assert_eq!((release.cell, release.serving_epoch, release.serving_operation), (compute_cell, 1, Some(wake.operation_id)));
+        let holder = Uuid::new_v4();
+        let departed = Uuid::new_v4();
+        assert!(!compute.record_recovery_source_grants(NAME, install, ORG, release, source_media, vec![holder, departed]).await.unwrap());
+        assert!(!compute.record_recovery_source_grants(NAME, install, ORG, release, source_media, vec![holder]).await.unwrap());
+        assert!(!compute.record_recovery_source_grants(NAME, install, ORG, release, source_media, vec![holder, departed]).await.unwrap());
+        assert!(compute.record_recovery_source_grants(NAME, install, ORG, release, source_media, vec![Uuid::new_v4()]).await.is_err());
+        let (_, frozen) = cutter.read(NAME).await.unwrap();
+        let replacement = Intent { operation: Operation { operation_id: Uuid::new_v4(), ..operation }, ..intent };
+        let replaced = recovery_intent_update(&frozen.unwrap(), replacement, Some(operation.operation_id)).unwrap().unwrap();
+        assert!(replaced.recovery_grant_drain.is_none());
+        assert!(replaced.recovery_source(operation).is_err());
         assert!(source.cancel_recovery(NAME, operation).await.is_err());
         let downgrade = Intent {
             operation: Operation { operation_id: Uuid::new_v4(), ..operation },
@@ -1365,10 +1504,17 @@ mod tests {
         let early_publish = tokio::time::timeout(Duration::from_millis(300), cutter.publish_recovery(NAME, operation)).await;
         assert!(early_publish.is_err());
         assert_eq!(reader.status(NAME).await.unwrap().binding, binding);
-        elapsed.store(clock::DRAIN_WINDOW.as_micros() as u64, Ordering::SeqCst);
+        let publishing = tokio::spawn({
+            let cutter = cutter.clone();
+            async move { cutter.publish_recovery(NAME, operation).await }
+        });
+        tokio::task::yield_now().await;
+        assert!(compute.record_recovery_source_grants(NAME, install, ORG, release, source_media, Vec::new()).await.unwrap());
         let Status::Published { binding: successor, .. } =
-            tokio::time::timeout(Duration::from_secs(3), cutter.publish_recovery(NAME, operation)).await.unwrap().unwrap()
+            tokio::time::timeout(Duration::from_secs(3), publishing).await.unwrap().unwrap().unwrap()
         else { panic!("expected a published successor"); };
+        assert_eq!(elapsed.load(Ordering::SeqCst), 0);
+        assert!(compute.hosted_recovery_source_drain(NAME, install, ORG, operation, source_media).await.unwrap().is_none());
         assert_eq!(reader.active_hosted_binding(NAME, install, ORG).await.unwrap(), Some(HostedActiveBinding {
             binding: successor, cell: target_cell.unwrap(), install_attempt: reservation.attempt,
             recovery_operation: Some(operation.operation_id), serving_epoch: 0, serving_operation: None,

@@ -190,6 +190,8 @@ pub struct DeploymentRecord {
     /// absent census forces expiry because older grants may be untracked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub serving_residences: Option<Vec<ServingResidence>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub recovery_enrollment_closed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recovery_standby: Option<RecoveryStandby>,
     pub incarnation: u64,
@@ -249,6 +251,7 @@ impl DeploymentRecord {
             install_attempt: None,
             regional_placement: None,
             serving_residences: None,
+            recovery_enrollment_closed: false,
             recovery_standby: None,
             incarnation: 1,
             lifecycle: Lifecycle::Live,
@@ -281,6 +284,7 @@ impl DeploymentRecord {
     }
 
     pub fn writer_pool(&self) -> Option<MemberPool> {
+        if self.recovery_enrollment_closed { return None; }
         match self.lifecycle {
             Lifecycle::Live => Some(MemberPool::General),
             Lifecycle::Quarantined => Some(MemberPool::Isolation),
@@ -545,12 +549,39 @@ fn writer_handoff_update(current: Result<Option<DeploymentRecord>>, expected: Ve
     Ok(record)
 }
 
+fn recovery_enrollment_conflict() -> Anomaly {
+    Anomaly::incorrect("rtdb.directory/recovery-enrollment", "The recovery source has closed serving residence enrollment")
+}
+
 fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord, write: DeploymentWrite<'_>) -> Result<()> {
     if current.install_attempt != next.install_attempt {
         return Err(install_attempt_changed());
     }
     let regional_changed = current.regional_placement != next.regional_placement;
     let standby_changed = current.recovery_standby != next.recovery_standby;
+    let source_enrollment_changed = current.recovery_enrollment_closed != next.recovery_enrollment_closed;
+    if next.recovery_enrollment_closed {
+        let census_shrinks = match (&current.serving_residences, &next.serving_residences) {
+            (Some(prior), Some(remaining)) => remaining.iter().all(|member| prior.contains(member)),
+            (None, None) => true,
+            _ => false,
+        };
+        if regional_changed || standby_changed || current.incarnation != next.incarnation
+            || current.storage_namespaces != next.storage_namespaces || next.holder.is_some()
+            || next.resident_idle.is_some() || next.placement_move.is_some() || !census_shrinks
+            || source_enrollment_changed && (current.writer_pool().is_none() || current.install_attempt.is_none()
+                || current.serving_residences.is_none() || current.lifecycle != next.lifecycle
+                || current.epoch.checked_add(1) != Some(next.epoch)
+                || current.serving_residences != next.serving_residences)
+        {
+            return Err(recovery_enrollment_conflict());
+        }
+    } else if source_enrollment_changed
+        && (current.lifecycle != Lifecycle::Vacant || !(regional_changed || standby_changed))
+    {
+        return Err(recovery_enrollment_conflict());
+    }
+
     if regional_changed {
         let newer = next.regional_placement.is_some_and(|next| !next.operation.is_nil()
             && current.regional_placement.is_none_or(|current| next.epoch > current.epoch));

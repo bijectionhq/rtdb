@@ -64,7 +64,7 @@ def wait_until(test, label, timeout=45):
     raise RuntimeError(f"Timed out waiting for {label}" + (f" ({error})" if error else ""))
 
 
-def exchange(endpoint, payload=None, tls=None):
+def exchange(endpoint, payload=None, tls=None, *, discard_reply=False):
     with ExitStack() as stack:
         if isinstance(endpoint, Path):
             sock = stack.enter_context(socket.socket(socket.AF_UNIX))
@@ -78,6 +78,10 @@ def exchange(endpoint, payload=None, tls=None):
             return True
         sock.sendall(json.dumps(payload).encode() + b"\n")
         with sock.makefile("rb") as response:
+            if discard_reply:
+                if not response.read(1):
+                    raise RuntimeError("The installer closed without replying")
+                return None
             return json.loads(response.readline())
 
 
@@ -688,7 +692,7 @@ server:
         wait_until(lambda: exchange(flight_endpoint), f"{name} Flight gateway")
         return process
 
-    def regional_request(self, cell_name, operation, **fields):
+    def regional_request(self, cell_name, operation, *, discard_reply=False, **fields):
         installer = self.cells[cell_name]["installer"]
         wait_until(lambda: exchange(installer), f"{cell_name} regional installer")
         tls = ssl.create_default_context(cafile=str(self.certificate))
@@ -696,7 +700,7 @@ server:
             "operation": operation, "token": self.token.read_text(), "name": self.name, "org": INSTALL_ORG,
             "authority": self.deployment, "incarnation": 1, "activation_authority": self.authority,
             "control_connection_sha256": self.control_digest, **fields,
-        }, tls=tls)
+        }, tls=tls, discard_reply=discard_reply)
 
     def regional_binding(self, installer, binding, operation=None):
         active = self.regional_request(installer, "active_binding")

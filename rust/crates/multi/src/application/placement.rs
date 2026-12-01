@@ -342,6 +342,7 @@ async fn reserve(directory: &dyn Directory, request: &DeploymentRecord, capacity
         }
         record.regional_placement = request.regional_placement;
         record.serving_residences = request.serving_residences.clone();
+        record.recovery_enrollment_closed = false;
         record.lifecycle = Lifecycle::Restoring;
         match directory.admit_replacement(record.clone(), record.version, capacity).await {
             ReplaceOutcome::Applied(_) => return Ok(()),
@@ -374,6 +375,9 @@ async fn close_wake(directory: &dyn Directory, request: DeploymentRecord) -> Res
             return Err(install_conflict());
         }
         record.lifecycle = Lifecycle::Vacant;
+        if record.regional_placement != Some(order) {
+            record.recovery_enrollment_closed = false;
+        }
         record.regional_placement = Some(order);
         record.serving_residences = None;
         let expected = record.version;

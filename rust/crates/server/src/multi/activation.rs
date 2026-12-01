@@ -28,7 +28,7 @@ mod installation;
 pub use installation::{HostedActiveBinding, HostedRecoveryPlacement, HostedReservation};
 mod placement;
 pub use placement::{HostedParkOrder, HostedParkState, HostedWakeOrder, HostedWakeReplacement};
-pub use recovery::Operation as HostedRecoveryOrder;
+pub use recovery::{HostedRecoverySource, Operation as HostedRecoveryOrder};
 pub(super) mod destination;
 pub(crate) mod operator;
 #[cfg(test)]
@@ -186,6 +186,7 @@ struct State {
     placement: Option<placement::Placement>,
     prepared_wake: Option<HostedWakeOrder>,
     source_grant_drain: Option<placement::SourceGrantDrain>,
+    recovery_grant_drain: Option<recovery::RecoveryGrantDrain>,
     regional_seal_epoch: Option<Epoch>,
     retirement: Option<retirement::Retirement>,
     predecessor_retirement: Option<PredecessorRetirementRecord>,
@@ -215,6 +216,8 @@ struct StateRecord {
     prepared_wake: Option<HostedWakeOrder>,
     #[serde(skip_serializing_if = "Option::is_none")]
     source_grant_drain: Option<placement::SourceGrantDrain>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_grant_drain: Option<recovery::RecoveryGrantDrain>,
     #[serde(skip_serializing_if = "Option::is_none")]
     regional_seal_epoch: Option<Epoch>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -267,6 +270,7 @@ impl TryFrom<StateRecord> for State {
             placement: record.placement,
             prepared_wake: record.prepared_wake,
             source_grant_drain: record.source_grant_drain,
+            recovery_grant_drain: record.recovery_grant_drain,
             regional_seal_epoch: record.regional_seal_epoch,
             retirement,
             predecessor_retirement: record.predecessor_retirement,
@@ -293,6 +297,7 @@ impl From<State> for StateRecord {
             placement: state.placement,
             prepared_wake: state.prepared_wake,
             source_grant_drain: state.source_grant_drain,
+            recovery_grant_drain: state.recovery_grant_drain,
             regional_seal_epoch: state.regional_seal_epoch,
             retirement_epoch: state.retirement.map(|retirement| retirement.epoch),
             retirement_cut: state.retirement.and_then(|retirement| retirement.cut),
@@ -323,6 +328,7 @@ impl State {
             placement: None,
             prepared_wake: None,
             source_grant_drain: None,
+            recovery_grant_drain: None,
             regional_seal_epoch: None,
             retirement: None,
             predecessor_retirement: None,
@@ -666,6 +672,7 @@ impl ActivationAuthority {
         next.grants_closed = false;
         next.placement = None;
         next.source_grant_drain = None;
+        next.recovery_grant_drain = None;
         next.regional_seal_epoch = None;
         next.publication = Some(publication.clone());
         next.recovery = None;

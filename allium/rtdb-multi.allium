@@ -301,9 +301,14 @@ contract HostedMulti {
         -- The source keepers recover the exact committed prefix and certify a close that prevents further appends under every writer epoch.
         -- The close preserves the retained recovery records until independent predecessor disposal.
         -- The final installer can use the certified close while previously issued serving grants expire.
-        -- Publication requires signed evidence that the conservative grant window elapsed after committed grant closure for the exact operation.
+        -- The current serving cell fences enrollment in the exact source slot while retaining its capacity charge for settlement.
+        -- Its first complete observation of the fenced census records the outstanding process instances for the exact recovery operation.
+        -- A residence releases its enrollment only after closing admission and draining local work and provider I/O.
+        -- Later observations can only remove members of the original census, and a lost reply preserves those removals.
+        -- Publication requires a signed empty census for the exact operation or the conservative grant window after committed grant closure.
+        -- A crashed residence or an incomplete census requires expiry.
         -- A coordinator can count that window from its local observation of signed closure.
-        -- A coordinator without the observation or signed drain evidence waits out the full window.
+        -- Superseding a recovery excludes its signed census from the successor operation.
         -- Publication records the retired incarnation by its exact identity and excludes all previous incarnations from future selections.
         -- Activation publishes the exact verified destination before granting it serving.
         -- A reaper that publishes a recovery attempts to open the destination placement for the signed successor in the same pass.

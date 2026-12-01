@@ -19,7 +19,8 @@ from local_gateway_recovery import (
 )
 
 
-CASES = ("independent-custody", "source-release", "grant-expiry")
+INDEPENDENT_CASES = ("independent-custody", "independent-custody-source-expiry")
+CASES = (*INDEPENDENT_CASES, "source-release", "grant-expiry")
 JSON_LOGS = {
     "XTDB_LOG_FORMAT": "json", "XTDB_LOGGING_LEVEL": "info", "XTDB_LOGGING_LEVEL_RECOVERY": "info",
     "XTDB_LOG_JSON_TEMPLATE": "classpath:xtdb/logging/AwsCloudWatchLayout.json",
@@ -93,7 +94,7 @@ def versions(fixture, candidate, label):
     return {(entry["Key"], entry["VersionId"]) for entry in listing.get("Versions", [])}
 
 
-def independent_move(fixture, helper):
+def independent_move(fixture, helper, expiry):
     source_node, _, _ = prepare_cells(fixture, shared=False)
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
     broker = json.loads(fixture.broker_config.read_bytes())
@@ -173,7 +174,7 @@ def independent_move(fixture, helper):
     stop(source_node)
     seed_attachment(fixture, helper, "late-attachment", [first])
     source["control"] = endpoint()
-    fixture.start_node("source", fixture.writer_binding, label="source-restarted")
+    source_node, _ = fixture.start_node("source", fixture.writer_binding, label="source-restarted")
     writes.append(put(source_gateway, len(writes) + 1))
 
     busy_binding = fixture.regional_request("destination", "active_binding", name=busy_name, authority=busy_id)
@@ -193,25 +194,49 @@ def independent_move(fixture, helper):
 
     cutover_started = time.monotonic()
     control("freeze", "freeze-recovery")
-    sealed = control("seal", "seal-source")["sealed_source"]
-    if sealed["through"] <= early["source_cut"]["through"]:
-        raise RuntimeError("The final seal did not advance beyond the pre-stage cut")
-    staged = commands.operator("stage", "multi-backup", "stage", *stage_args, cell=destination["id"])
-    if staged["source_lsn"] != sealed["through"] or staged["destination_incarnation"] != candidate:
-        raise RuntimeError("Final staging changed the certified source cut or candidate")
-    custody = [*target, "--authority-id", fixture.authority, "--cell-id", destination["id"],
-               "--incarnation", candidate, "--stage-receipt", output / "stage.stdout"]
-    acquired = commands.operator("acquire", "multi-backup", "acquire-object-holds", *custody)
-    held_files = {(entry["key"], entry["version"]) for entry in acquired["held_versions"]
-                  if entry["key"].startswith(f"multi/db/{candidate}/file/")}
-    if (not acquired["object_holds_verified"] or not staged_versions < held_files
-            or len(held_files - staged_versions) != 2 or versions(fixture, candidate, "sealed-versions") != held_files):
-        raise RuntimeError("Final custody must retain the pre-staged version and hold one late file and its relocation index")
-    commands.operator("attest", "multi-backup", "attest", *custody, "--readback", output / "acquire.stdout",
-                      "--attestation-signing-key", fixture.signing_key)
-    control("record", "record-install", "--cell-id", destination["id"], "--manifest-sha256", staged["manifest_sha256"],
-            "--installation-proof", output / "attest.stdout")
-    published = control("publish", "publish-recovery")
+    order = fixture.recovery_order(operation)
+    if expiry:
+        source_node.kill()
+        source_node.wait()
+
+    def drain_source():
+        started = time.monotonic()
+        reply = fixture.regional_request("source", "drain_recovery_source",
+                                         cell=source["id"], recovery=order, discard_reply=not expiry)
+        return reply, time.monotonic() - started
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        drain = pool.submit(drain_source)
+        sealed = control("seal", "seal-source")["sealed_source"]
+        if sealed["through"] <= early["source_cut"]["through"]:
+            raise RuntimeError("The final seal did not advance beyond the pre-stage cut")
+        staged = commands.operator("stage", "multi-backup", "stage", *stage_args, cell=destination["id"])
+        if staged["source_lsn"] != sealed["through"] or staged["destination_incarnation"] != candidate:
+            raise RuntimeError("Final staging changed the certified source cut or candidate")
+        custody = [*target, "--authority-id", fixture.authority, "--cell-id", destination["id"],
+                   "--incarnation", candidate, "--stage-receipt", output / "stage.stdout"]
+        acquired = commands.operator("acquire", "multi-backup", "acquire-object-holds", *custody)
+        held_files = {(entry["key"], entry["version"]) for entry in acquired["held_versions"]
+                      if entry["key"].startswith(f"multi/db/{candidate}/file/")}
+        if (not acquired["object_holds_verified"] or not staged_versions < held_files
+                or len(held_files - staged_versions) != 2 or versions(fixture, candidate, "sealed-versions") != held_files):
+            raise RuntimeError("Final custody must retain the pre-staged version and hold one late file and its relocation index")
+        commands.operator("attest", "multi-backup", "attest", *custody, "--readback", output / "acquire.stdout",
+                          "--attestation-signing-key", fixture.signing_key)
+        control("record", "record-install", "--cell-id", destination["id"], "--manifest-sha256", staged["manifest_sha256"],
+                "--installation-proof", output / "attest.stdout")
+        published = control("publish", "publish-recovery")
+        drain_reply, drain_seconds = drain.result()
+    if expiry and drain_reply != {"outcome": "deferred"}:
+        raise RuntimeError(f"A crashed holder must stay outstanding, got {drain_reply}")
+    retry = fixture.regional_request("source", "drain_recovery_source", cell=source["id"], recovery=order)
+    if retry != {"outcome": "recovery_source_drained", "cell": source["id"], "recovery": order}:
+        raise RuntimeError(f"The drain retry must observe the published operation, got {retry}")
+    source_slot = directory(source["directory"], {"deployment_by_name": {"name": fixture.name}})["optional_deployment"]
+    if (not source_slot.get("recovery_enrollment_closed") or source_slot["holder"] is not None
+            or source_slot["lifecycle"] != "live" or bool(source_slot["serving_residences"]) != expiry
+            or directory(source["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
+        raise RuntimeError(f"Recovery must fence enrollment and preserve custody and the source charge, got {source_slot}")
     result = published_result(published, operation, plan["source"], candidate, staged)
     fixture.prepare_destination(operation)
     fixture.regional_binding("source", published["binding"], operation)
@@ -224,12 +249,14 @@ def independent_move(fixture, helper):
         raise RuntimeError("The signed lossless move did not retain every acknowledged write")
     timings = recovery_phases(fixture.output / "broker-with-source.log", operation)
     phases = {phase["phase"] for phase in timings if phase["succeeded"]}
-    if not {"wait_out_recovery_grants", "fence_application_prefix", "record_source_seal"} <= phases:
-        raise RuntimeError(f"The lossless source seal did not report all phases, got {timings}")
+    if (not {"fence_application_prefix", "record_source_seal"} <= phases
+            or ("wait_out_recovery_grants" in phases) != expiry):
+        raise RuntimeError(f"The lossless move used the wrong grant-drain path, got {timings}")
     return {
         **result, **recovered, "standby_occupancy": 1, "staged_file_versions": sorted(staged_versions),
         "final_file_versions": sorted(held_files), "freeze_to_successor_write_seconds": time.monotonic() - cutover_started,
         "writes_during_prestage": concurrent, "seal_phases": timings,
+        "drain_request_seconds": drain_seconds, "grant_drain": "expiry" if expiry else "source_release",
     }
 
 
@@ -306,7 +333,7 @@ def main():
     target = args.target_dir.resolve()
     binaries = tuple(target / name for name in ("rtdb", "rtdb-multi", "examples/recovery-keeper-fixture"))
     helper = target / "examples/recovery-attachment-fixture"
-    for binary in (*binaries, *((helper,) if "independent-custody" in cases else ())):
+    for binary in (*binaries, *((helper,) if any(case in INDEPENDENT_CASES for case in cases) else ())):
         if not os.access(binary, os.X_OK):
             parser.error(f"Missing executable {binary}")
     output = args.output.resolve()
@@ -320,7 +347,8 @@ def main():
             path.mkdir(mode=0o700)
             with tempfile.TemporaryDirectory(prefix="rtdb-pm-", dir="/tmp") as work, ExitStack() as processes:
                 fixture = LocalCase(Path(work).resolve(), path, binaries, storage, {**environment, **JSON_LOGS}, processes)
-                result = independent_move(fixture, helper) if case == "independent-custody" else source_drain(fixture, case == "grant-expiry")
+                result = (independent_move(fixture, helper, case.endswith("-expiry")) if case in INDEPENDENT_CASES
+                          else source_drain(fixture, case == "grant-expiry"))
                 write_document(path / "result.json", result)
                 report[case] = result
     write_document(output / "comparison.json", report)

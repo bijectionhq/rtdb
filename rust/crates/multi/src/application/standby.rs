@@ -1,5 +1,7 @@
+use std::{num::NonZeroU64, time::Duration};
+
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, RecoveryStandby, ReplaceOutcome, StorageNamespaces};
-use rtdb_server::multi::activation::{HostedDurability, HostedRecoveryOrder, HostedRecoveryPlacement};
+use rtdb_server::multi::activation::{HostedDurability, HostedRecoveryOrder, HostedRecoveryPlacement, HostedRecoverySource};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
@@ -21,6 +23,37 @@ impl CellApplication {
         Ok(())
     }
 
+    pub(crate) async fn drain_recovery_source(
+        &self, directory: &dyn Directory, name: &str, org: &str, installation: Uuid, order: HostedRecoveryOrder,
+    ) -> Result<bool> {
+        let namespaces = self.retirement_namespaces().await?;
+        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
+        let Some(source) = self.authority.hosted_recovery_source_drain(name, installation, org, order, media).await? else {
+            return Ok(true);
+        };
+        let scope = |record: &DeploymentRecord| matches_recovery_source(record, installation, org, source, namespaces);
+        let Some(record) = fence_source_enrollment(directory, name, scope).await? else { return Ok(false); };
+        let Some(census) = record.serving_residences else { return Ok(false); };
+        if self.authority.record_recovery_source_grants(name, installation, org, source, media,
+            census.into_iter().map(|member| member.instance).collect()).await?
+        {
+            return Ok(true);
+        }
+        let drained = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let Some(record) = directory.deployment_by_name(name).await?.filter(|record| {
+                    scope(record) && record.recovery_enrollment_closed
+                }) else { return Ok(false); };
+                let Some(census) = record.serving_residences else { return Ok(false); };
+                if census.is_empty() {
+                    return self.authority.record_recovery_source_grants(name, installation, org, source, media, Vec::new()).await;
+                }
+            }
+        }).await;
+        drained.unwrap_or(Ok(false))
+    }
+
     pub(crate) async fn release_recovery(
         &self, directory: &dyn Directory, name: &str, org: &str, installation: Uuid, order: HostedRecoveryOrder,
     ) -> Result<()> {
@@ -32,6 +65,49 @@ impl CellApplication {
         let request = standby_record(name, namespaces, order, &placement)?;
         release_standby(directory, request).await
     }
+}
+
+fn matches_recovery_source(
+    record: &DeploymentRecord, installation: Uuid, org: &str, source: HostedRecoverySource, namespaces: StorageNamespaces,
+) -> bool {
+    record.id == installation.to_string() && record.org == org && record.install_attempt == Some(source.install_attempt)
+        && record.storage_namespaces == Some(namespaces) && record.incarnation == 1
+        && record.observes_application_checkpoint_recovery(source.order.predecessor.revision)
+        && match (record.regional_placement, source.serving_operation) {
+            (Some(placement), Some(operation)) => {
+                Some(placement.epoch) == NonZeroU64::new(source.serving_epoch) && placement.operation == operation
+            }
+            (None, None) => source.serving_epoch == 0
+                && record.recovery_standby.map(|standby| standby.operation) == source.recovery_operation,
+            _ => false,
+        }
+}
+
+async fn fence_source_enrollment(
+    directory: &dyn Directory, name: &str, scope: impl Fn(&DeploymentRecord) -> bool,
+) -> Result<Option<DeploymentRecord>> {
+    for _ in 0..8 {
+        let Some(mut record) = directory.deployment_by_name(name).await?.filter(&scope) else { return Ok(None); };
+        if record.recovery_enrollment_closed { return Ok(Some(record)); }
+        if record.writer_pool().is_none() || record.serving_residences.is_none()
+            || record.writer_handoff_pin.is_some() || record.application_retirement_requested
+        {
+            return Ok(None);
+        }
+        record.epoch = record.epoch.checked_add(1).ok_or_else(install_conflict)?;
+        record.recovery_enrollment_closed = true;
+        record.holder = None;
+        record.resident_idle = None;
+        record.placement_move = None;
+        record.completed_application_checkpoint = None;
+        let version = record.version;
+        match directory.replace_deployment(record, version).await {
+            ReplaceOutcome::Applied(record) => return Ok(Some(record)),
+            ReplaceOutcome::Refused(error) => return Err(error),
+            ReplaceOutcome::Conflict(_) | ReplaceOutcome::Unknown(_) => (),
+        }
+    }
+    Err(placement_unavailable())
 }
 
 fn standby_record(
@@ -84,6 +160,7 @@ async fn reserve_standby(directory: &dyn Directory, request: DeploymentRecord, c
         }
         current.recovery_standby = Some(standby);
         current.serving_residences = Some(Vec::new());
+        current.recovery_enrollment_closed = false;
         current.lifecycle = Lifecycle::Restoring;
         let version = current.version;
         match directory.admit_replacement(current, version, capacity).await {
@@ -122,6 +199,9 @@ async fn release_standby(directory: &dyn Directory, mut request: DeploymentRecor
         {
             return Err(install_conflict());
         }
+        if current.recovery_standby != Some(standby) {
+            current.recovery_enrollment_closed = false;
+        }
         current.recovery_standby = Some(standby);
         current.lifecycle = Lifecycle::Vacant;
         let version = current.version;
@@ -143,6 +223,43 @@ mod tests {
     use rtdb_directory::MemoryDirectory;
 
     use super::*;
+
+    #[tokio::test]
+    async fn recovery_source_fence_retains_capacity_and_only_accepts_residence_removals() {
+        use rtdb_directory::{MemberId, ServingResidence};
+        let directory = MemoryDirectory::default();
+        let mut record = DeploymentRecord::new("source", "org", 0);
+        record.install_attempt = Some(NonZeroU64::MIN);
+        record.holder = Some(MemberId("holder".into()));
+        let member = ServingResidence { instance: Uuid::new_v4(), control_address: "127.0.0.1:8001".into() };
+        record.serving_residences = Some(vec![member.clone()]);
+        let original = directory.admit_deployment(record, 1).await.unwrap();
+        let scope = |record: &DeploymentRecord| record.id == original.id && record.regional_placement == original.regional_placement;
+        let fenced = fence_source_enrollment(&directory, "source", scope).await.unwrap().unwrap();
+        assert_eq!(fence_source_enrollment(&directory, "source", scope).await.unwrap(), Some(fenced.clone()));
+        assert_eq!(fenced.epoch, original.epoch + 1);
+        assert_eq!(fenced.lifecycle, original.lifecycle);
+        assert_eq!(fenced.holder, None);
+        assert_eq!(fenced.writer_pool(), None);
+        assert_eq!(fenced.serving_residences.as_deref(), Some(&[member.clone()][..]));
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+        let mut stale = fenced.clone();
+        stale.recovery_enrollment_closed = false;
+        assert!(matches!(directory.replace_deployment(stale, fenced.version).await, ReplaceOutcome::Refused(_)));
+        let mut regrown = fenced.clone();
+        regrown.serving_residences.as_mut().unwrap().push(ServingResidence { instance: Uuid::new_v4(), ..member });
+        assert!(matches!(directory.replace_deployment(regrown, fenced.version).await, ReplaceOutcome::Refused(_)));
+        let mut drained = fenced.clone();
+        drained.serving_residences.as_mut().unwrap().clear();
+        assert!(directory.replace_deployment(drained, fenced.version).await.applied().is_some());
+        assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
+
+        let mut unknown = DeploymentRecord::new("unknown", "org", 0);
+        unknown.install_attempt = Some(NonZeroU64::MIN);
+        let unknown = directory.admit_deployment(unknown, 2).await.unwrap();
+        assert_eq!(fence_source_enrollment(&directory, "unknown", |_| true).await.unwrap(), None);
+        assert_eq!(directory.deployment_by_name("unknown").await.unwrap(), Some(unknown));
+    }
 
     #[tokio::test]
     async fn recovery_standby_charges_once_and_abandonment_fences_late_retries() {
