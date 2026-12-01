@@ -135,7 +135,7 @@ impl State {
     pub(super) fn commissioned_hosted_application(
         &self, incarnation: Uuid, cell: Uuid, journal: &JournalTrustAnchor,
     ) -> Result<ServingApplication> {
-        if self.binding.incarnation != incarnation || self.destination_cell() != Some(cell) {
+        if self.binding.incarnation != incarnation || self.custody_cell() != Some(cell) {
             return Err(conflict());
         }
         self.selected_application(journal)?.ok_or_else(conflict)

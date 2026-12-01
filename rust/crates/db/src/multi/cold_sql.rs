@@ -9,8 +9,8 @@ use rtdb_tx::transact::{Receipt, Resolution, ResolvedTransact, Transact, Transac
     checkpoint_pages::{CheckpointKey, CheckpointReceipt, CheckpointValue}};
 use rtdb_types::{Anomaly, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, ClaimVerifier, Layer, MAIN_BRANCH}};
 
-use super::{Lease, MultiDatabase, hold::Holds, journal_error, next, no_writer, pipeline::{Append, AttemptError, Authority}, sql_checkpoint::{SqlRunSource, SqlRunView}, writer_checkpoint::Reader};
-use crate::{journal::{Entry, Stream, retained_charge}, replay::{CheckpointControl, Committed, JournalCoordinates, ReplayBase, ReplayError, ReplayTrace, sql_checkpoint_base}};
+use super::{Lease, MultiDatabase, checkpoint_view::CheckpointView, hold::Holds, journal_error, next, no_writer, pipeline::{Append, AttemptError, Authority}, sql_checkpoint::SqlRunView, writer_checkpoint::Reader};
+use crate::{journal::{Entry, Stream, retained_charge}, replay::{Committed, JournalCoordinates, ReplayBase, ReplayError, ReplayTrace, sql_checkpoint_base}};
 
 pub(super) struct ColdWriter {
     pub lease: Lease,
@@ -38,18 +38,6 @@ struct SqlPrefix {
     replay_trace: ReplayTrace,
 }
 
-struct OpenCheckpoint {
-    cut: BranchCut,
-    coordinates: JournalCoordinates,
-    until: i64,
-    holds: Holds,
-    suffix: TransactState,
-    writer: Option<Arc<Reader>>,
-    runs: Option<SqlRunView>,
-    changes: BTreeMap<TableRef, BTreeSet<EntityId>>,
-    charge: Option<Arc<MemoryReservation>>,
-}
-
 struct ColdAppend {
     at: Lsn,
     entry: Entry,
@@ -74,7 +62,6 @@ pub(super) struct PointRead {
     namespace: Option<[u8; 32]>,
     key: Vec<u8>,
     receipt: Option<CheckpointReceipt>,
-    rebase: bool,
 }
 
 pub(super) struct PointFacts {
@@ -88,15 +75,13 @@ pub(super) struct PointFacts {
 impl PointRead {
     pub(super) async fn read(self) -> Result<PointFacts> {
         let started = std::time::Instant::now();
-        let Self { epoch, generation, checkpoint, mut index, reader, memory, keys, namespace, key, mut receipt, rebase } = self;
-        let incarnation = index.head().basis.incarnation();
+        let Self { epoch, generation, checkpoint, mut index, reader, memory, keys, namespace, key, mut receipt } = self;
         let mut charges = Vec::new();
         if receipt.is_none()
             && let Some((_, value, charge)) = reader.lookup(&[CheckpointKey::Receipt(namespace, key.clone())], &memory).await?.pop()
         {
-            let CheckpointValue::Receipt(mut found) = value else { return Err(invalid("Invalid writer receipt page")); };
+            let CheckpointValue::Receipt(found) = value else { return Err(invalid("Invalid writer receipt page")); };
             if !found.matches_key(namespace, &key) { return Err(invalid("Writer receipt identifies a different key")); }
-            if rebase { found.rebase(incarnation); }
             receipt = Some(found);
             charges.push(charge);
         }
@@ -107,8 +92,7 @@ impl PointRead {
             }).collect::<Vec<_>>();
             for (key, value, charge) in reader.lookup(&keys, &memory).await? {
                 match (key, value) {
-                    (CheckpointKey::Entity(branch, table, id), CheckpointValue::Entity(mut history)) => {
-                        if rebase { history.rebase(incarnation); }
+                    (CheckpointKey::Entity(branch, table, id), CheckpointValue::Entity(history)) => {
                         index.prepend_checkpoint_history(&branch, table, id, history)?;
                     }
                     (CheckpointKey::Time(position), CheckpointValue::Time(time)) =>
@@ -150,7 +134,7 @@ impl MultiDatabase {
             Err(error) if fallback(&error) => return Ok(None),
             Err(error) => return Err(error),
         };
-        let checkpoint = match self.open_checkpoint(&base, memory).await {
+        let checkpoint = match CheckpointView::open(&self.stream, &self.store, &base, memory).await {
             Ok(Some(checkpoint)) => checkpoint,
             Ok(None) => return Ok(None),
             Err(error) if fallback(&error) => return Ok(None),
@@ -161,11 +145,11 @@ impl MultiDatabase {
         let mut prefix = SqlPrefix {
             base: base.clone(),
             floor, head: if commissioned.is_some() { floor } else { Lsn(floor.0 - 1) }, epoch: Epoch(base.checkpoint.manifest.epoch),
-            lease: Some(Lease { epoch: Epoch(base.checkpoint.manifest.epoch), until: checkpoint.until }),
+            lease: Some(Lease { epoch: Epoch(base.checkpoint.manifest.epoch), until: checkpoint.lease_until }),
             generation: base.checkpoint.key_generation, released: None,
             retained_bytes: commissioned.map_or(0, |bytes| retained_charge(bytes.len(), false)),
             holds: checkpoint.holds, base_cut: checkpoint.cut, coordinates: checkpoint.coordinates,
-            writer: checkpoint.writer, runs: checkpoint.runs, suffix: checkpoint.suffix, changed: checkpoint.changes,
+            writer: checkpoint.writer, runs: checkpoint.runs, suffix: checkpoint.transactions, changed: checkpoint.changes,
             _charges: checkpoint.charge.into_iter().collect(), replay_trace: ReplayTrace::default(),
         };
         if let Some(bytes) = commissioned && rtdb_types::dst_trace::enabled() {
@@ -217,44 +201,6 @@ impl MultiDatabase {
         }
         if !announced { return Err(invalid("The retained SQL checkpoint lies beyond the captured prefix")); }
         Ok(Some(prefix))
-    }
-
-    async fn open_checkpoint(&self, base: &ReplayBase, memory: &Arc<MemoryBudget>) -> Result<Option<OpenCheckpoint>> {
-        let checkpoint = &base.checkpoint;
-        if !checkpoint.restore {
-            let runs = SqlRunSource::new(checkpoint.clone(), Arc::clone(&self.store), Arc::clone(&self.stream.kms));
-            return Ok(runs.open_retained(memory).await?.map(|mut runs| OpenCheckpoint {
-                cut: runs.catalog.head(), coordinates: JournalCoordinates::default(), until: runs.lease_until,
-                holds: std::mem::take(&mut runs.journal_holds), suffix: TransactState::for_point_decision(runs.catalog.clone(), None),
-                writer: runs.writer.take(), runs: Some(runs), changes: BTreeMap::new(), charge: None,
-            }));
-        }
-        let image = rtdb_store::read_manifest(self.store.as_ref(), self.stream.kms.as_ref(), checkpoint.manifest).await?;
-        let manifest = image.contents();
-        let Some(restore) = &manifest.recovery_base else { return Ok(None); };
-        if image.generation.number != checkpoint.key_generation || manifest.sql.is_some() || !manifest.pins.is_empty()
-            || !manifest.store_holds.is_empty() || !manifest.journal_holds.is_empty()
-            || (restore.object.epoch, restore.object.seq) >= (checkpoint.manifest.epoch, checkpoint.manifest.seq)
-            || manifest.files.contains(&restore.object)
-        {
-            return Err(invalid("Invalid prepared SQL checkpoint"));
-        }
-        let control = CheckpointControl::decode(&self.stream, base.announced, checkpoint, false, JournalCoordinates::default(),
-            &manifest.files, &manifest.payload)?;
-        let source = control.coordinates.origin.and_then(|origin| origin.backup)
-            .ok_or_else(|| invalid("The prepared SQL checkpoint has no signed source"))?;
-        if !control.bytes.is_empty() { return Err(invalid("Invalid prepared SQL checkpoint payload")); }
-        let restore = super::PreparedRestore::decode(&restore.replay, restore.object, image.generation)?;
-        if !restore.is_paged() { return Ok(None); }
-        let projected = restore.project(Arc::clone(&self.store), self.stream.kms.as_ref(), image.generation, source, memory).await?;
-        if projected.transactions.index().head() != control.cut {
-            return Err(invalid("The restored SQL catalog differs from its sealed cut"));
-        }
-        Ok(Some(OpenCheckpoint {
-            cut: projected.cut, coordinates: control.coordinates, until: control.until, holds: Holds::default(),
-            suffix: projected.transactions, writer: Some(projected.reader), runs: projected.runs,
-            changes: projected.changes, charge: Some(projected.charge),
-        }))
     }
 
     pub(super) async fn try_activate_cold_sql(&mut self, selected: bool, assignment_known: bool) -> Result<Option<super::Role>> {
@@ -404,7 +350,6 @@ impl MultiDatabase {
             epoch: cold.lease.epoch, generation: cold.prefix.generation, checkpoint: cold.prefix.base.checkpoint.manifest,
             index: cold.prefix.suffix.index().clone(), reader: Arc::clone(reader), memory: Arc::clone(memory),
             keys, namespace, key: key.to_vec(), receipt: cold.prefix.suffix.checkpoint_receipt(namespace, key)?,
-            rebase: cold.prefix.base.checkpoint.restore,
         }))
     }
 

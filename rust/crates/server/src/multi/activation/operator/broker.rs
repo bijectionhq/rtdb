@@ -163,11 +163,11 @@ impl HostedPublisher {
 
     pub(in crate::multi) async fn prepare(
         &self, authority: &ActivationAuthority, route: RecoveryRoute, work: &RecoveryWork, source: &JournalFile,
-    ) -> Result<RecoveryWorkStatus> {
+    ) -> Result<Option<RecoveryWorkStatus>> {
         self.require_authority(authority)?;
-        if route.destination != self.destination { return Err(configuration()); }
+        if route.destination_custody_cell != self.destination { return Err(configuration()); }
         let status = authority.resolve_hosted_recovery_work(route, work).await?;
-        if status != RecoveryWorkStatus::Pending { return Ok(status); }
+        if status != RecoveryWorkStatus::Pending { return Ok(Some(status)); }
 
         let operation = work.operation();
         let recovery = self.ranked.freeze(authority, &work.database, operation).await?;
@@ -176,21 +176,35 @@ impl HostedPublisher {
             sealed_segment_end: None, ..
         }) {
             let journal = root_stream::connect_journal(source)?;
-            authority.seal_signed_source(
-                &work.database, operation, &journal, recovery::PredecessorStream::Hosted(route.source),
-            ).await?;
+            if authority.seal_signed_source_if_ready(
+                &work.database, operation, &journal, recovery::PredecessorStream::Hosted(route.source_custody_cell),
+            ).await?.is_none() {
+                return Ok(None);
+            }
         }
-        Ok(status)
+        Ok(Some(status))
     }
 
     pub(in crate::multi) async fn acknowledge(
         &self, authority: &ActivationAuthority, route: RecoveryRoute, work: &RecoveryWork, binding: super::super::Binding,
     ) -> Result<()> {
         self.require_authority(authority)?;
-        if route.destination != self.destination { return Err(configuration()); }
+        if route.destination_custody_cell != self.destination { return Err(configuration()); }
         authority.acknowledge_hosted_recovery_work(route, work, binding).await
     }
 
+    pub(in crate::multi) async fn record_installation(
+        &self, authority: &ActivationAuthority, database: &str, operation: recovery::Operation,
+        manifest_sha256: [u8; 32], attestation: Attestation,
+    ) -> Result<()> {
+        let proof = RemoteInstallation { cell: self.destination, manifest_sha256, attestation };
+        let verified = verify_recovery_installation(
+            authority, database, operation, Some(proof), &self.attestors, &self.readers,
+        ).await?;
+        authority.record_recovery_installation(database, operation, verified).await.map(drop)
+    }
+
+    #[cfg(test)]
     pub(in crate::multi) async fn complete(
         &self,
         authority: &ActivationAuthority,
@@ -199,16 +213,8 @@ impl HostedPublisher {
         installation: Option<([u8; 32], Attestation)>,
     ) -> Result<super::super::Binding> {
         if let Some((manifest_sha256, attestation)) = installation {
-            let proof = RemoteInstallation { cell: self.destination, manifest_sha256, attestation };
-            let verified = verify_recovery_installation(
-                authority, database, operation, Some(proof), &self.attestors, &self.readers,
-            ).await?;
-            authority.record_recovery_installation(database, operation, verified).await?;
+            self.record_installation(authority, database, operation, manifest_sha256, attestation).await?;
         }
-        tracing::info!(
-            target: "rtdb::recovery", operation_id = %operation.operation_id,
-            "Hosted recovery publication started"
-        );
         match authority.publish_recovery(database, operation).await? {
             recovery::Status::Published { binding, .. } => Ok(binding),
             recovery::Status::Pending { .. } => Err(super::super::conflict()),

@@ -34,6 +34,7 @@ from v1_transact_commits import delete_op, put_op
 RETIREMENT_CASE = "unattended-load-predecessor-retirement"
 UPGRADE_CASE = "activation-reader-upgrade"
 CONCURRENT_CASE = "unattended-concurrent-custody"
+SATURATED_CASE = "unattended-saturated-custody"
 LOAD_CASES = ("unattended-load", "unattended-load-broker-restart", RETIREMENT_CASE)
 PREPARED_REPLAY_CASES = {"unattended-prepared-replay": 1, "unattended-prepared-replay-restart": 65}
 UNATTENDED_CASES = (
@@ -43,7 +44,7 @@ UNATTENDED_CASES = (
 INDEPENDENT_CASES = (
     "independent-custody", "independent-custody-source-expiry", "independent-custody-broker-restart", *UNATTENDED_CASES,
 )
-CASES = (*INDEPENDENT_CASES, CONCURRENT_CASE, "source-release", "grant-expiry")
+CASES = (*INDEPENDENT_CASES, CONCURRENT_CASE, SATURATED_CASE, "source-release", "grant-expiry")
 WRITE_GRANT_EXPIRY = "RTDB_ACTIVATION_WRITE_GRANT_EXPIRY"
 SCALE_TAIL_WRITES = 8
 SCALE_TAIL_WRITES_PER_SECOND = 10
@@ -68,6 +69,19 @@ def open_gateway(gateway):
             return None
 
     return wait_until(connect, "Flight gateway session")
+
+
+def read_rows(gateway, after):
+    def read():
+        try:
+            return (gateway.read_rows(after),)
+        except Exception as error:
+            if not retryable_gateway_error(error, gateway.plan["database"], handshaking=True):
+                raise
+            return None
+
+    rows, = wait_until(read, "Flight gateway readback")
+    return rows
 
 
 def put(gateway, sequence):
@@ -140,8 +154,10 @@ def flight_pair(fixture, *, payload_bytes=0):
                  for name in ("source", "destination"))
 
 
-def pause_object_custody(fixture, blocked_prefix, waiting, release):
+def pause_object_custody(fixture, blocked_prefixes, waiting, release):
     endpoint = urlsplit(fixture.object_endpoint)
+    observed = set()
+    lock = threading.Lock()
 
     class Proxy(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -151,9 +167,14 @@ def pause_object_custody(fixture, blocked_prefix, waiting, release):
 
         def forward(self):
             path = urlsplit(self.path)
-            if (self.command == "PUT" and blocked_prefix and path.path.startswith(blocked_prefix[0])
-                    and "legal-hold" in parse_qs(path.query, keep_blank_values=True)):
-                waiting.set()
+            blocked = None
+            if self.command == "PUT" and "legal-hold" in parse_qs(path.query, keep_blank_values=True):
+                blocked = next((prefix for prefix in blocked_prefixes if path.path.startswith(prefix)), None)
+            if blocked is not None:
+                with lock:
+                    observed.add(blocked)
+                    if len(observed) == len(blocked_prefixes):
+                        waiting.set()
                 if not release.wait(50):
                     self.send_error(504)
                     return
@@ -767,24 +788,28 @@ def prepared_first_write(gateway, connection, candidate, writes):
     return gateway.put(connection, 0, len(writes) + 1, requires_written={**original, "incarnation": candidate})
 
 
-def concurrent_custody(fixture, helper):
+def concurrent_custody(fixture, helper, blocked_count=1):
     waiting, release = threading.Event(), threading.Event()
-    blocked_prefix = []
-    pause_object_custody(fixture, blocked_prefix, waiting, release)
-    prepare_cells(fixture, shared=False, install_capacity=2)
-    healthy = copy(fixture)
-    healthy.name = "local-recovery-healthy"
-    healthy.deployment = str(uuid.uuid4())
-    healthy.output = fixture.output / "healthy"
-    healthy.output.mkdir()
-    healthy.admit_source()
+    blocked_prefixes = []
+    pause_object_custody(fixture, blocked_prefixes, waiting, release)
+    prepare_cells(fixture, shared=False, install_capacity=blocked_count + 1)
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
+
+    def named_deployment(label):
+        move = copy(fixture)
+        move.name = f"local-recovery-{label}"
+        move.deployment = str(uuid.uuid4())
+        move.output = fixture.output / label
+        move.output.mkdir()
+        move.admit_source()
+        return move
 
     def prepare(move, base_writes):
         source_gateway, target_gateway = flight_pair(move)
         operation = str(uuid.uuid4())
         plan, commands, control, stage_args = move_commands(move, operation)
-        seed_attachment(move, helper, "early-attachment")
+        if blocked_count == 1:
+            seed_attachment(move, helper, "early-attachment")
         writes = load_history(source_gateway, base_writes)
         control("begin", "begin-recovery", "--loss-policy", "lossless", "--cell-id", destination["id"])
         archive = move.root / f"{move.name}.backup"
@@ -799,18 +824,22 @@ def concurrent_custody(fixture, helper):
         writes.append(put(source_gateway, len(writes) + 1))
         return operation, control, selected["candidate"], target_gateway, writes, plan["source"]
 
-    blocked_move = prepare(fixture, 12)
-    healthy_move = prepare(healthy, 16)
-    blocked_operation, blocked_control, blocked_candidate, *_ = blocked_move
-    blocked_prefix.append(f"/{destination['bucket']}/multi/db/{blocked_candidate}/")
+    blocked_deployments = [fixture, *(named_deployment(f"blocked-{index}") for index in range(1, blocked_count))]
+    blocked_moves = [prepare(move, 12 if blocked_count == 1 else 3) for move in blocked_deployments]
+    healthy_move = prepare(named_deployment("healthy"), 16)
+    blocked_prefixes.extend(f"/{destination['bucket']}/multi/db/{move[2]}/" for move in blocked_moves)
     fixture.configure_hosted_recovery()
     fixture.start_reaper("source-reaper", source["directory"], "source")
     reaper, log = fixture.start_reaper("destination-reaper", destination["directory"])
 
     def finish(move, freeze_at):
         operation, control, candidate, gateway, writes, predecessor = move
-        ready = wait_until(lambda: reaper_event(reaper, log, "Hosted recovery work acknowledged", operation),
-                           "signed publication and destination installation", timeout=20)
+        try:
+            ready = wait_until(lambda: reaper_event(reaper, log, "Hosted recovery work acknowledged", operation),
+                               f"destination installation for {gateway.plan['database']} ({operation})", timeout=20)
+        except RuntimeError as error:
+            observed = control("after-installation-timeout", "recovery-status")
+            raise RuntimeError(f"{error}. Signed recovery status is {observed['stage']}. See {log}") from error
         published = control("published", "recovery-status")
         result = published_result(published, operation, predecessor, candidate)
         connection = open_gateway(gateway)
@@ -827,39 +856,44 @@ def concurrent_custody(fixture, helper):
             raise RuntimeError(f"The destination must replay the tail of the prepared base for {operation}")
         return result, successor, ack_at, prepared_cutover_phases(reaper, log, operation, freeze_at, ready, ack_at)
 
-    blocked_freeze = time.time()
-    blocked_control("freeze", "freeze-recovery")
+    blocked_freezes = []
+    for _, control, *_ in blocked_moves:
+        blocked_freezes.append(time.time())
+        control("freeze", "freeze-recovery")
     try:
-        if not waiting.wait(20):
-            raise RuntimeError("The first move did not reach the object custody gate")
+        if not waiting.wait(35):
+            raise RuntimeError(f"Expected {blocked_count} moves to reach the object custody gate")
         gate_entered_at = time.time()
         healthy_freeze = time.time()
         healthy_move[1]("freeze", "freeze-recovery")
         healthy_finished = finish(healthy_move, healthy_freeze)
-        pending = blocked_control("while-healthy-serves", "recovery-status")
-        if (pending["stage"] != "pending" or not pending["sealed_source"] or pending["installation"] is not None
-                or reaper_event(reaper, log, "Hosted recovery work acknowledged", blocked_operation)):
-            raise RuntimeError(f"The first move advanced past object custody while the gate was closed: {pending}")
+        for operation, control, *_ in blocked_moves:
+            pending = control("while-healthy-serves", "recovery-status")
+            if (pending["stage"] != "pending" or not pending["sealed_source"] or pending["installation"] is not None
+                    or reaper_event(reaper, log, "Hosted recovery work acknowledged", operation)):
+                raise RuntimeError(f"A move advanced past object custody while the gate was closed: {pending}")
     finally:
         gate_released_at = time.time()
         release.set()
-    blocked_finished = finish(blocked_move, blocked_freeze)
-    io = checkpoint_cutover_io(fixture.output, blocked_freeze, blocked_finished[2])
+    blocked_finished = [finish(move, frozen) for move, frozen in zip(blocked_moves, blocked_freezes)]
+    io = checkpoint_cutover_io(fixture.output, blocked_freezes[0], max(finished[2] for finished in blocked_finished))
     if (io["cutover_checkpoint_reads"] or io["cutover_full_checkpoint_folds"]
             or not io["cutover_writer_page_bytes_by_process_role"]["node"]):
-        raise RuntimeError(f"The two prepared cutovers must use authenticated writer pages: {io}")
+        raise RuntimeError(f"The prepared cutovers must use authenticated writer pages: {io}")
 
-    report = {}
-    for label, move, finished in (("blocked", blocked_move, blocked_finished), ("healthy", healthy_move, healthy_finished)):
+    def readback(move, finished):
         result, successor, _, timings = finished
         gateway, writes, predecessor = move[3:]
         recovered = assess_recovery([*writes, successor], predecessor["incarnation"], result["restored_source_position"],
-                                    gateway.read_rows(successor))
+                                    read_rows(gateway, successor))
         if recovered["source_acknowledged_writes_lost"]:
-            raise RuntimeError(f"{label} lost an acknowledged write: {recovered}")
-        report[label] = {**result, **recovered, **timings}
+            raise RuntimeError(f"{move[0]} lost an acknowledged write: {recovered}")
+        return {**result, **recovered, **timings}
+
+    blocked_reports = [readback(move, finished) for move, finished in zip(blocked_moves, blocked_finished)]
     return {
-        **io, **report, "activation_shards": 1,
+        **io, "blocked": blocked_reports[0], "healthy": readback(healthy_move, healthy_finished),
+        "blocked_moves": blocked_reports, "activation_shards": 1, "moves_at_custody_gate": blocked_count,
         "healthy_ack_before_custody_release_seconds": gate_released_at - healthy_finished[2],
         "custody_pause_seconds": gate_released_at - gate_entered_at,
     }
@@ -1006,6 +1040,8 @@ def independent_move(fixture, helper, case, history_writes=None, *, payload_byte
                           "target_writes_per_second": SCALE_TAIL_WRITES_PER_SECOND, "write_offsets_seconds": sent_at}
     else:
         writes.append(put(source_gateway, len(writes) + 1))
+
+    ordinary_rows = read_rows(source_gateway, writes[-1]) if base_writes and not loaded else None
 
     def write_successor():
         if loaded:
@@ -1238,8 +1274,14 @@ def independent_move(fixture, helper, case, history_writes=None, *, payload_byte
         recovered = workload.finish(writes, source_probe, report["freeze_at_monotonic"], result)
         cutover_seconds = recovered.pop("freeze_to_successor_write_seconds")
     else:
+        rows = read_rows(target_gateway, successor)
         recovered = assess_recovery([*writes, successor], fixture.incarnation, result["restored_source_position"],
-                                    target_gateway.read_rows(successor))
+                                    rows)
+        if ordinary_rows is not None:
+            ordinary_rows[successor["row"]] = successor["row"] ^ 0x5A5A
+            if rows != ordinary_rows:
+                raise RuntimeError("Ordinary and restored views differ at the same transferred history")
+            report["ordinary_and_restored_rows_match"] = True
     if not unattended:
         report["freeze_to_verified_readback_seconds"] = commands.now() - cutover_started
         report["cutover_timeline_seconds"] = {
@@ -1327,7 +1369,7 @@ def source_drain(fixture, expiry):
             or directory(source["directory"], "deployment_occupancy")["deployment_occupancy"] != 0):
         raise RuntimeError(f"Expected the exact signed wake and a vacant source slot, got {active}")
     new = put(target_gateway, 3)
-    rows = target_gateway.read_rows(new)
+    rows = read_rows(target_gateway, new)
     if (any(ack["incarnation"] != fixture.incarnation for ack in [*early, new])
             or rows != {ack["row"]: ack["row"] ^ 0x5A5A for ack in [*early, new]}):
         raise RuntimeError(f"The same-domain move lost acknowledged writes, got {rows}")
@@ -1386,7 +1428,7 @@ def main():
     binaries = tuple(target / name for name in ("rtdb", "rtdb-multi", "examples/recovery-keeper-fixture"))
     helper = target / "examples/recovery-attachment-fixture"
     required = list(binaries)
-    if any(case in (*INDEPENDENT_CASES, CONCURRENT_CASE) for case, _, _ in jobs):
+    if any(case in (*INDEPENDENT_CASES, CONCURRENT_CASE, SATURATED_CASE) for case, _, _ in jobs):
         required.append(helper)
     legacy = args.legacy_rtdb.resolve() if args.legacy_rtdb else None
     if legacy:
@@ -1412,6 +1454,8 @@ def main():
                     result = activation_reader_upgrade(fixture, legacy)
                 elif case == CONCURRENT_CASE:
                     result = concurrent_custody(fixture, helper)
+                elif case == SATURATED_CASE:
+                    result = concurrent_custody(fixture, helper, blocked_count=9)
                 elif case in INDEPENDENT_CASES:
                     result = independent_move(fixture, helper, case, size, payload_bytes=args.wide_row_bytes)
                 else:

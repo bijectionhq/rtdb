@@ -104,6 +104,22 @@ impl ActivationAuthority {
         GrantExpiry::after_closure(&self.sample_activation_clock(name).await?)
     }
 
+    pub(super) async fn observe_grant_expiry(
+        &self, name: &str, observed_at: Option<Duration>, grant_expiry: Option<GrantExpiry>,
+    ) -> Result<Option<&'static str>> {
+        let elapsed = observed_at.and_then(|started| (self.clock)()?.checked_sub(started));
+        if elapsed.is_some_and(|elapsed| elapsed >= DRAIN_WINDOW) {
+            return Ok(Some("elapsed_clock"));
+        }
+        if let Some(expiry) = grant_expiry
+            && self.sample_activation_clock(name).await.is_some_and(|sample| expiry.elapsed(&sample))
+        {
+            return Ok(Some("quorum_clock"));
+        }
+        if elapsed.is_none() && grant_expiry.is_none() { return Err(unavailable()); }
+        Ok(None)
+    }
+
     pub(super) async fn wait_for_grant_expiry(
         &self, name: &str, local_closure: Option<Duration>, grant_expiry: Option<GrantExpiry>,
     ) -> Result<&'static str> {

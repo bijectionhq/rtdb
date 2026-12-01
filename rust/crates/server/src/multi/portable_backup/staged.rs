@@ -7,6 +7,7 @@ use rtdb_crypt::{Generation, RecoveryKeyHold};
 use rtdb_lineage::SignedApplicationCut;
 use rtdb_storage::{ObjectKey, ObjectObservation};
 use rtdb_types::{PhysicalObjectVersion, S3ObjectNamespace};
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::multi::activation::{
     ActivationAuthority, Binding,
@@ -27,6 +28,22 @@ pub(super) struct Stage {
     pub(super) source: BoundSource,
     pub(super) operation: Operation,
     pub(super) destination: HostedDatabase,
+}
+
+pub(super) struct StageAdmission<'a> {
+    installations: &'a Semaphore,
+    custody: Arc<IoRegion>,
+    permit: Option<SemaphorePermit<'a>>,
+}
+
+impl<'a> StageAdmission<'a> {
+    pub(super) fn new(installations: &'a Semaphore, custody: Arc<IoRegion>) -> Self {
+        Self { installations, custody, permit: None }
+    }
+
+    async fn acquire(&mut self) {
+        self.permit = Some(self.installations.acquire().await.expect("installation admission is open"));
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -232,19 +249,22 @@ impl Stage {
     }
 
     pub(super) async fn stage(self, authority: &ActivationAuthority) -> Result<StageReceipt> {
-        self.stage_with_checkpoints(authority, None).await
+        self.stage_with_checkpoints(authority, None, None).await
     }
 
     pub(super) async fn stage_with_checkpoints(
         self, authority: &ActivationAuthority, checkpoints: Option<Arc<PreparedCheckpointCache>>,
+        mut admission: Option<StageAdmission<'_>>,
     ) -> Result<StageReceipt> {
+        if let Some(admission) = &mut admission { admission.acquire().await; }
         phase(self.operation.operation_id, "stage_total", async {
-            self.install(authority, checkpoints).await?.finish(authority).await
+            self.install(authority, checkpoints, admission.as_mut()).await?.finish(authority).await
         }).await
     }
 
     async fn install(
         self, authority: &ActivationAuthority, checkpoints: Option<Arc<PreparedCheckpointCache>>,
+        mut admission: Option<&mut StageAdmission<'_>>,
     ) -> Result<StagedInstallation> {
         if !self.source.journal.anchor.independent_of(&self.destination.journal.anchor) {
             return Err(stage_source());
@@ -365,15 +385,19 @@ impl Stage {
                 };
                 plan.targets(&inventory, &uploads)?;
                 let plan = plan.save(prepared.store.as_ref()).await?;
+                let custody = admission.as_ref().map(|admission| inventory.clone().with_io_region(Arc::clone(&admission.custody)));
+                let custody = custody.as_ref().unwrap_or(&inventory);
+                if let Some(admission) = &mut admission { admission.permit = None; }
                 phase(self.operation.operation_id, "retain_prepared_inputs", async {
-                    for (key, version) in plan.targets(&inventory, &uploads)? {
+                    for (key, version) in plan.targets(custody, &uploads)? {
                         Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
                         #[cfg(test)]
                         tracing::debug!(target: "rtdb::recovery", "Admitted prepared hold request");
-                        inventory.acquire_legal_hold(&key, version).await?;
+                        custody.acquire_legal_hold(&key, version).await?;
                     }
                     Ok(())
                 }).await?;
+                if let Some(admission) = &mut admission { admission.acquire().await; }
                 keys.retain_recovery_key(hold).await?;
                 keys.require_recovery_key(hold).await?;
                 Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;

@@ -25,8 +25,8 @@ const CONCURRENT_WORK: usize = 8;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::multi) struct RecoveryRoute {
-    pub source: Uuid,
-    pub destination: Uuid,
+    pub source_custody_cell: Uuid,
+    pub destination_custody_cell: Uuid,
 }
 
 #[derive(Default)]
@@ -59,7 +59,7 @@ impl RecoveryWork {
 
     fn valid_for(&self, route: RecoveryRoute) -> bool {
         validate_deployment_name(&self.database).is_ok()
-            && self.intent.destination_cell == Some(route.destination)
+            && self.intent.destination_cell == Some(route.destination_custody_cell)
             && !self.operation().operation_id.is_nil()
             && !self.operation().predecessor.incarnation.is_nil()
             && self.operation().predecessor.revision != 0
@@ -127,7 +127,7 @@ impl ActivationAuthority {
         self.run_queue(
             |index| self.recovery_work_key(route, index),
             |work: &RecoveryWork| work.valid_for(route).then_some(work.database.as_str()),
-            run, Duration::from_secs(1), cancellation,
+            run, WORK_PER_PASS, Duration::from_secs(1), cancellation,
         ).await;
     }
 
@@ -138,8 +138,8 @@ impl ActivationAuthority {
         let Some(cell) = self.serving_cell else { return Ok(()); };
         self.run_queue(
             |index| self.source_drain_key(cell, index),
-            |work: &HostedSourceDrainWork| (work.source.cell == cell).then_some(work.database.as_str()),
-            run, Duration::from_millis(500), cancellation,
+            |work: &HostedSourceDrainWork| (work.source.serving_cell == cell).then_some(work.database.as_str()),
+            run, CONCURRENT_WORK, Duration::from_millis(500), cancellation,
         ).await;
         Ok(())
     }
@@ -147,7 +147,7 @@ impl ActivationAuthority {
     async fn run_queue<T, Task>(
         &self, stream_key: impl Fn(usize) -> Result<StreamKey> + Copy + Send + Sync,
         database: impl Fn(&T) -> Option<&str> + Copy + Send + Sync,
-        run: impl Fn(T) -> Task + Send + Sync, retry: Duration, cancellation: &CancellationToken,
+        run: impl Fn(T) -> Task + Send + Sync, pending_limit: usize, retry: Duration, cancellation: &CancellationToken,
     ) where
         T: Clone + DeserializeOwned + Serialize + Send,
         Task: Future<Output = ()> + Send,
@@ -157,7 +157,7 @@ impl ActivationAuthority {
         let mut active: HashSet<String> = HashSet::new();
         let mut wait = false;
         loop {
-            if active.len() == CONCURRENT_WORK {
+            if active.len() == pending_limit {
                 let Some(Some(database)) = cancellation.run_until_cancelled(running.next()).await else { return; };
                 active.remove(&database);
                 wait = false;
@@ -178,7 +178,7 @@ impl ActivationAuthority {
             };
             match items {
                 Ok(items) => for (_, work) in items {
-                    if active.len() == CONCURRENT_WORK { break; }
+                    if active.len() == pending_limit { break; }
                     let Some(name) = database(&work) else { continue; };
                     let name = name.to_owned();
                     if active.insert(name.clone()) {
@@ -264,10 +264,10 @@ impl ActivationAuthority {
     pub(super) async fn reserve_hosted_recovery(
         &self, database: &str, state: &State, intent: Intent, preparation: RecoveryPreparation,
     ) -> Result<()> {
-        let (Some(source), Some(destination)) = (state.destination_cell(), intent.destination_cell) else {
+        let (Some(source), Some(destination)) = (state.custody_cell(), intent.destination_cell) else {
             return Ok(());
         };
-        let route = RecoveryRoute { source, destination };
+        let route = RecoveryRoute { source_custody_cell: source, destination_custody_cell: destination };
         let work = RecoveryWork { database: database.to_owned(), intent, preparation };
         if !state.grants_closed || !work.valid_for(route) {
             return Err(conflict());
@@ -293,13 +293,13 @@ impl ActivationAuthority {
         let (_, state) = self.read(database).await?;
         let state = state.ok_or_else(unavailable)?;
         let pending = state.pending(operation)?;
-        let (Some(source), Some(destination)) = (state.destination_cell(), pending.intent.destination_cell) else {
+        let (Some(source), Some(destination)) = (state.custody_cell(), pending.intent.destination_cell) else {
             return Ok(());
         };
         if state.grants_closed || pending.intent.loss_policy != super::recovery::LossPolicy::Lossless { return Ok(()); }
         let work = RecoveryWork { database: database.to_owned(), intent: pending.intent, preparation: RecoveryPreparation::Freeze };
         let shard = self.shard_number(database)?;
-        let key = self.recovery_route_key(RecoveryRoute { source, destination }, shard, true)?;
+        let key = self.recovery_route_key(RecoveryRoute { source_custody_cell: source, destination_custody_cell: destination }, shard, true)?;
         self.change_queued_work(shard, key, &work, true).await.map(drop)
     }
 
@@ -332,10 +332,10 @@ impl ActivationAuthority {
         let Some(source) = state.source_needing_drain(work.operation()) else { return Ok(()); };
         let request = HostedSourceDrainWork { database: work.database.clone(), source };
         let index = self.shard_number(&request.database)?;
-        let changed = self.change_queued_work(index, self.source_drain_key(source.cell, index)?, &request, true).await?;
+        let changed = self.change_queued_work(index, self.source_drain_key(source.serving_cell, index)?, &request, true).await?;
         if changed {
             tracing::info!(target: "rtdb::recovery", operation_id = %source.order.operation_id,
-                serving_cell = %source.cell, "Source drain queued");
+                serving_cell = %source.serving_cell, "Source drain queued");
         }
         Ok(())
     }
@@ -344,7 +344,7 @@ impl ActivationAuthority {
         self.access.require_operator()?;
         let Some(cell) = self.serving_cell else { return Ok(Vec::new()); };
         let items = self.queued_work(cursor, |index| self.source_drain_key(cell, index), |work: &HostedSourceDrainWork| {
-            (work.source.cell == cell).then_some(work.database.as_str())
+            (work.source.serving_cell == cell).then_some(work.database.as_str())
         }).await?;
         Ok(items.into_iter().map(|(_, work)| work).collect())
     }
@@ -353,7 +353,7 @@ impl ActivationAuthority {
         &self, work: &HostedSourceDrainWork, media: HostedDurability,
     ) -> Result<Option<HostedReservation>> {
         self.access.require_operator()?;
-        if self.serving_cell != Some(work.source.cell) { return Err(conflict()); }
+        if self.serving_cell != Some(work.source.serving_cell) { return Err(conflict()); }
 
         let (head, record) = self.read_record(&work.database).await?;
         let (state, bytes) = record.ok_or_else(unavailable)?;
@@ -361,7 +361,7 @@ impl ActivationAuthority {
         self.control_proof(&work.database, stream, head, &bytes).await?;
         if state.source_needing_drain(work.source.order) != Some(work.source) {
             let index = self.shard_number(&work.database)?;
-            self.change_queued_work(index, self.source_drain_key(work.source.cell, index)?, work, false).await?;
+            self.change_queued_work(index, self.source_drain_key(work.source.serving_cell, index)?, work, false).await?;
             return Ok(None);
         }
         if state.current_durability() != Some(media) { return Err(conflict()); }
@@ -468,6 +468,8 @@ impl ActivationAuthority {
         &self, route: RecoveryRoute, work: &RecoveryWork, binding: Binding,
     ) -> Result<()> {
         self.access.require_operator()?;
+        let shard = self.shard(&work.database).await?;
+        let _acknowledging = shard.recovery_acknowledgements.lock().await;
         if !self.has_recovery_work(route, work).await? {
             return Ok(());
         }
@@ -511,15 +513,15 @@ impl ActivationAuthority {
     }
 
     fn recovery_route_key(&self, route: RecoveryRoute, shard: usize, warming: bool) -> Result<StreamKey> {
-        if route.source.is_nil() || route.destination.is_nil() {
+        if route.source_custody_cell.is_nil() || route.destination_custody_cell.is_nil() {
             return Err(conflict());
         }
         let mut hash = Sha256::new();
         let domain: &[u8] = if warming { b"rtdb.activation.recovery-warm-route/v1\0" } else { b"rtdb.activation.recovery-route/v1\0" };
         hash.update(domain);
         hash.update(self.identity.as_bytes());
-        hash.update(route.source.as_bytes());
-        hash.update(route.destination.as_bytes());
+        hash.update(route.source_custody_cell.as_bytes());
+        hash.update(route.destination_custody_cell.as_bytes());
         self.shards[shard].key(hash.finalize().into())
     }
 
@@ -592,12 +594,12 @@ impl RecoveryWork {
         })
             && let Some(Status::Published { intent, binding, .. }) = state.publication_status(operation)?
             && intent == self.intent
-            && state.destination_cell() == Some(route.destination)
+            && state.custody_cell() == Some(route.destination_custody_cell)
             && state.retirement.is_none()
         {
             return Ok(WorkDecision::Published { binding });
         }
-        if state.binding != operation.predecessor || state.destination_cell() != Some(route.source)
+        if state.binding != operation.predecessor || state.custody_cell() != Some(route.source_custody_cell)
             || state.retirement.is_some()
         {
             return Ok(WorkDecision::Retire);
@@ -651,13 +653,13 @@ mod tests {
             shards.push(Shard::Connected(ConnectedShard::new(journal, namespace)));
         }
         let mut authority = ActivationAuthority::assemble(shards, Uuid::new_v4(), Access::Operator, None).unwrap();
-        let route = RecoveryRoute { source: Uuid::new_v4(), destination: Uuid::new_v4() };
+        let route = RecoveryRoute { source_custody_cell: Uuid::new_v4(), destination_custody_cell: Uuid::new_v4() };
         let mut work = Vec::new();
         for index in 0..2 {
             let name = (0..256).map(|i| format!("shop-{i}"))
                 .find(|name| authority.shard_number(name).unwrap() == index).unwrap();
-            let binding = prepare(&mut authority, &name, route.source).await;
-            let pending = intent(binding, route.destination);
+            let binding = prepare(&mut authority, &name, route.source_custody_cell).await;
+            let pending = intent(binding, route.destination_custody_cell);
             authority.begin_recovery(&name, pending, None).await.unwrap();
             authority.freeze_recovery(&name, pending.operation).await.unwrap();
             work.push(pending.operation);
@@ -675,11 +677,11 @@ mod tests {
     async fn recovery_work_resumes_prepared_freeze_and_discards_superseded_route() {
         let control = Control::start().await;
         let identity = Uuid::new_v4();
-        let route = RecoveryRoute { source: Uuid::new_v4(), destination: Uuid::new_v4() };
+        let route = RecoveryRoute { source_custody_cell: Uuid::new_v4(), destination_custody_cell: Uuid::new_v4() };
         let mut auth = control.authority(identity).await;
         let name = "recovery-target";
-        let binding = prepare(&mut auth, name, route.source).await;
-        let first = intent(binding, route.destination);
+        let binding = prepare(&mut auth, name, route.source_custody_cell).await;
+        let first = intent(binding, route.destination_custody_cell);
         auth.begin_recovery(name, first, None).await.unwrap();
         assert!(auth.recovery_work_in_shard(route, 0, None).await.unwrap().is_empty());
         let mut prepared = auth.read(name).await.unwrap().1.unwrap();
@@ -696,8 +698,8 @@ mod tests {
         auth.freeze_recovery(name, first.operation).await.unwrap();
         assert_eq!(auth.recovery_work_in_shard(route, 0, Some(item.key)).await.unwrap().len(), 1);
 
-        let redirected = RecoveryRoute { destination: Uuid::new_v4(), ..route };
-        let next = intent(binding, redirected.destination);
+        let redirected = RecoveryRoute { destination_custody_cell: Uuid::new_v4(), ..route };
+        let next = intent(binding, redirected.destination_custody_cell);
         auth.begin_recovery(name, next, Some(first.operation.operation_id)).await.unwrap();
         assert_eq!(auth.resolve_hosted_recovery_work(route, &item.work).await.unwrap(), RecoveryWorkStatus::Finished);
         assert!(auth.recovery_work_in_shard(route, 0, None).await.unwrap().is_empty());
@@ -710,12 +712,12 @@ mod tests {
     async fn recovery_work_resumes_begin_when_grants_were_already_closed() {
         let control = Control::start().await;
         let identity = Uuid::new_v4();
-        let route = RecoveryRoute { source: Uuid::new_v4(), destination: Uuid::new_v4() };
+        let route = RecoveryRoute { source_custody_cell: Uuid::new_v4(), destination_custody_cell: Uuid::new_v4() };
         let mut auth = control.authority(identity).await;
         let name = "pre-frozen";
-        let binding = prepare(&mut auth, name, route.source).await;
+        let binding = prepare(&mut auth, name, route.source_custody_cell).await;
         auth.close_grants(name, binding).await.unwrap();
-        let pending = intent(binding, route.destination);
+        let pending = intent(binding, route.destination_custody_cell);
         let state = auth.read(name).await.unwrap().1.unwrap();
         let prepared = recovery_intent_update(&state, pending, None).unwrap().unwrap();
         auth.reserve_hosted_recovery(name, &prepared, pending, RecoveryPreparation::Begin { supersedes: None })
@@ -734,10 +736,10 @@ mod tests {
         let control = Control::start().await;
         let identity = Uuid::new_v4();
         let mut auth = control.authority(identity).await;
-        let route = RecoveryRoute { source: Uuid::new_v4(), destination: Uuid::new_v4() };
+        let route = RecoveryRoute { source_custody_cell: Uuid::new_v4(), destination_custody_cell: Uuid::new_v4() };
         for name in ["first", "second", "third"] {
-            let binding = prepare(&mut auth, name, route.source).await;
-            let pending = intent(binding, route.destination);
+            let binding = prepare(&mut auth, name, route.source_custody_cell).await;
+            let pending = intent(binding, route.destination_custody_cell);
             auth.begin_recovery(name, pending, None).await.unwrap();
             auth.freeze_recovery(name, pending.operation).await.unwrap();
         }
@@ -774,11 +776,11 @@ mod tests {
         let control = Control::start().await;
         let identity = Uuid::new_v4();
         let auth = control.authority(identity).await;
-        let route = RecoveryRoute { source: Uuid::new_v4(), destination: Uuid::new_v4() };
+        let route = RecoveryRoute { source_custody_cell: Uuid::new_v4(), destination_custody_cell: Uuid::new_v4() };
         let predecessor = Binding { incarnation: Uuid::new_v4(), revision: 1 };
         let work = |database: &str| RecoveryWork {
             database: database.to_owned(),
-            intent: intent(predecessor, route.destination),
+            intent: intent(predecessor, route.destination_custody_cell),
             preparation: RecoveryPreparation::Freeze,
         };
         let stuck = [work("stuck-1"), work("stuck-2")];

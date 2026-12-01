@@ -115,15 +115,22 @@ impl VersionedInventory {
         let path = self.observed_path(key, version)?;
         self.inspect((path.to_string(), version.version.clone()), |owner, (path, version)| async move {
             let hold = ObjectLockLegalHold::builder().status(ObjectLockLegalHoldStatus::On).build();
-            owner.client.put_object_legal_hold().bucket(&owner.namespace.bucket)
-                .key(&path).version_id(&version).legal_hold(hold)
-                .set_request_payer(owner.request_payer.clone()).send().await
-                .map_err(|error| unavailable(format!("Acquiring the S3 legal hold failed: {error}")))?;
-            if owner.legal_hold_status(&path, &version).await? != Some(ObjectLockLegalHoldStatus::On) {
-                return Err(unavailable("S3 did not confirm the exact version's legal hold"));
-            }
-            Ok(())
+            tokio::time::timeout(std::time::Duration::from_secs(15), async {
+                owner.client.put_object_legal_hold().bucket(&owner.namespace.bucket)
+                    .key(&path).version_id(&version).legal_hold(hold)
+                    .set_request_payer(owner.request_payer.clone()).send().await
+                    .map_err(|error| unavailable(format!("Acquiring the S3 legal hold failed: {error}")))?;
+                if owner.legal_hold_status(&path, &version).await? != Some(ObjectLockLegalHoldStatus::On) {
+                    return Err(unavailable("S3 did not confirm the exact version's legal hold"));
+                }
+                Ok(())
+            }).await.map_err(|_| unavailable("S3 legal hold completion was not confirmed before the deadline"))?
         }).await
+    }
+
+    pub fn with_io_region(mut self, region: Arc<IoRegion>) -> Self {
+        self.reads = region;
+        self
     }
 
     /// Turns the caller's selected version's legal hold off and confirms the result from S3.

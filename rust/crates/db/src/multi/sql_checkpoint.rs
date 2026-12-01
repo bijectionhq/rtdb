@@ -379,37 +379,40 @@ pub struct SqlRunView {
 }
 
 pub struct SqlRunSource {
+    database: uuid::Uuid,
     checkpoint: Checkpoint,
     store: Arc<dyn ObjectStore>,
     kms: Arc<dyn rtdb_crypt::Kms>,
 }
 
 impl SqlRunSource {
-    pub(super) fn new(checkpoint: Checkpoint, store: Arc<dyn ObjectStore>, kms: Arc<dyn rtdb_crypt::Kms>) -> Self {
-        Self { checkpoint, store, kms }
+    pub(super) fn new(database: uuid::Uuid, checkpoint: Checkpoint, store: Arc<dyn ObjectStore>, kms: Arc<dyn rtdb_crypt::Kms>) -> Self {
+        Self { database, checkpoint, store, kms }
     }
 
     pub fn manifest(&self) -> ObjectId { self.checkpoint.manifest }
 
     pub async fn open(&self, cut: BranchCut, memory: &Arc<MemoryBudget>) -> Result<Option<SqlRunView>> {
-        let opened = self.open_retained(memory).await?;
+        let verified = crate::replay::VerifiedCheckpoint::open(self.database, self.store.as_ref(), self.kms.as_ref(), &self.checkpoint).await?;
+        let opened = SqlRunView::open_verified(&verified, Arc::clone(&self.store), memory)?;
         if opened.as_ref().is_some_and(|opened| opened.catalog.head() != cut) {
             return Err(invalid("SQL checkpoint catalog differs from its retained cut"));
         }
         Ok(opened)
     }
+}
 
-    pub(super) async fn open_retained(&self, memory: &Arc<MemoryBudget>) -> Result<Option<SqlRunView>> {
-        let manifest = rtdb_store::read_manifest(self.store.as_ref(), self.kms.as_ref(), self.checkpoint.manifest).await?;
-        if manifest.generation.number != self.checkpoint.key_generation {
-            return Err(invalid("SQL checkpoint generation differs from its announcement"));
-        }
+impl SqlRunView {
+    pub(super) fn open_verified(
+        verified: &crate::replay::VerifiedCheckpoint, store: Arc<dyn ObjectStore>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<Self>> {
+        let manifest = &verified.manifest;
+        let checkpoint = &verified.checkpoint;
         let Some(files) = manifest.contents().sql else { return Ok(None); };
         require_checkpoint_files(manifest.id(), files)?;
         let holds = super::hold::Holds::from_checkpoint(&manifest.contents().journal_holds,
-            rtdb_stream_journal::Lsn(self.checkpoint.through))?;
-        SqlRunView::open(&manifest.contents().payload, &self.checkpoint, files,
-            Arc::clone(&self.store), memory, holds).map(Some)
+            rtdb_stream_journal::Lsn(checkpoint.through))?;
+        Self::open(&manifest.contents().payload, checkpoint, files, store, memory, holds).map(Some)
     }
 }
 

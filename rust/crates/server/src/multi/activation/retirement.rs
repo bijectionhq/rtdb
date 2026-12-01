@@ -30,7 +30,7 @@ pub(super) struct Retirement {
 impl Retirement {
     pub(super) fn valid(self, state: &State) -> bool {
         state.grants_closed
-            && state.destination_cell().is_some()
+            && state.custody_cell().is_some()
             && state.custody == Custody::Unused
             && state.ranked.is_none()
             && self.cut.is_none_or(|cut| {

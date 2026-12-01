@@ -152,7 +152,7 @@ fn signed_prepared_move_resumes_staged_custody_without_the_source() {
             let operator = ActivationAuthority::hosted_operator_fixture(&control, authority, cell).await.unwrap();
             let stage = Stage::parse(fields).unwrap();
             let io = RecoveryIo { interrupt: Some((boundary, path.clone())), ..Default::default() };
-            let installed = Box::pin(stage.install(&operator, None)).with_subscriber(io).await;
+            let installed = Box::pin(stage.install(&operator, None, None)).with_subscriber(io).await;
             if boundary == InterruptAt::HoldRequest {
                 assert!(installed.is_err(), "abandonment must defeat a delayed hold request");
                 return;
@@ -1235,7 +1235,7 @@ async fn stage_round_trip(source_state: SourceState) {
         let error = reaper.advance_batch(&unrelated, &mut after, |_, _| async { Ok(true) }, |_, _| async { Ok(()) }).await.unwrap_err();
         assert_eq!(error.code, "rtdb/activation-broker-configuration");
         let operator = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, destination_cell).await.unwrap();
-        let route = crate::multi::activation::recovery_work::RecoveryRoute { source: source_cell, destination: destination_cell };
+        let route = crate::multi::activation::recovery_work::RecoveryRoute { source_custody_cell: source_cell, destination_custody_cell: destination_cell };
         let operation = crate::multi::activation::recovery::Operation { predecessor, operation_id: operation };
         let attempted = std::sync::atomic::AtomicBool::new(false);
         let attempted_first_pass = &attempted;

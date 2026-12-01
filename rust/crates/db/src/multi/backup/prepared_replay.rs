@@ -799,7 +799,8 @@ impl PreparedRestore {
             Err(error) => return Err(error),
         };
         tracing::info!(target: "rtdb::recovery", bytes = accounted_bytes, "Opened prepared writer catalog");
-        Ok(PreparedProjection { cut, transactions, reader: Arc::new(reader), runs, changes, charge })
+        Ok(PreparedProjection { cut, transactions, reader: Arc::new(reader.for_incarnation(*generation.database.as_bytes())),
+            runs, changes, charge })
     }
 
     pub(crate) fn encode(&self, generation: Generation) -> Result<(ObjectId, Vec<u8>)> {

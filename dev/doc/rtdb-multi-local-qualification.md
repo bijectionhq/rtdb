@@ -432,6 +432,7 @@ They count successful metadata-only custody checks and identify checkpoint reads
 Both verify historical inclusions on either side of the prepared cut using the two held versions after the original journal loses quorum.
 The prepared cases wait for the reaper and serving member to verify the exact prepared base while source grants remain open.
 Both cases require zero full checkpoint reads and zero full prepared folds between freeze and the first successor write.
+The source's ordinary SQL readback matches the restored successor's readback after accounting for its new write.
 The restart case kills the warmed reaper and node after the source seal and before final staging.
 It kills the replacement node again after publication, withdraws source quorum and the source vault, and opens a fresh writer from destination custody.
 The successor reads a prepared point and scans the exact prepared historical cut before replaying a pre-staged receipt and acknowledging a guarded write.
@@ -449,6 +450,9 @@ The second deployment must publish, record its destination placement and acknowl
 The first deployment resumes after the gate opens.
 The drill verifies that both successors preserve every acknowledged source write and use authenticated writer pages through their first writes.
 It records phase timings for each move and counts full checkpoint reads and folds across both cutovers.
+The `unattended-saturated-custody` case holds nine deployments on the same recovery shard at their object custody gate before freezing a healthy deployment.
+The healthy deployment must acknowledge its first successor write with all nine custody gates still closed.
+The case then releases the gates and verifies receipts and readback for all ten successors.
 The source release case adds a late attachment and trims the source journal, exercising recovery from the newer retained checkpoint.
 
 Run the reader-first upgrade case with a Multi binary whose activation schema predates the grant expiry field.

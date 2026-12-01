@@ -11,7 +11,7 @@ use rtdb_stream_journal::{Epoch, JournalTrustAnchor, StreamId, StreamJournal, St
 use rtdb_types::Result;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use tokio::sync::OnceCell;
+use tokio::sync::{Mutex as AsyncMutex, OnceCell};
 use uuid::Uuid;
 
 use super::{ControlJournal, configuration};
@@ -143,6 +143,7 @@ pub(super) struct ConnectedShard {
     journal_id: u128,
     namespace: StreamId,
     epochs: Mutex<LruCache<StreamId, Epoch>>,
+    pub(super) recovery_acknowledgements: AsyncMutex<()>,
 }
 
 const EPOCH_HINT_CACHE_ENTRIES: NonZeroUsize = NonZeroUsize::new(4_096).unwrap();
@@ -150,7 +151,8 @@ const EPOCH_HINT_CACHE_ENTRIES: NonZeroUsize = NonZeroUsize::new(4_096).unwrap()
 impl ConnectedShard {
     pub(super) fn new(journal: Arc<dyn ControlJournal>, namespace: StreamId) -> Self {
         let journal_id = journal.anchor().map_or(1, |anchor| anchor.journal().0.as_u128());
-        Self { journal, journal_id, namespace, epochs: Mutex::new(LruCache::sparse(EPOCH_HINT_CACHE_ENTRIES)) }
+        Self { journal, journal_id, namespace, epochs: Mutex::new(LruCache::sparse(EPOCH_HINT_CACHE_ENTRIES)),
+            recovery_acknowledgements: AsyncMutex::new(()) }
     }
 
     pub(super) fn epoch_hint(&self, stream: StreamId) -> Epoch {

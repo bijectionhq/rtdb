@@ -252,13 +252,15 @@ pub(super) struct Reader {
     object_length: u64,
     version: Option<PhysicalObjectVersion>,
     report_prepared_reads: bool,
+    projected_incarnation: Option<[u8; 16]>,
 }
 
 impl Reader {
     pub(super) fn new(directory: Directory, cipher: Cipher, id: ObjectId, store: Arc<BufferPool>) -> Result<Self> {
         directory.check()?;
         let object_length = directory.length;
-        Ok(Self { directory, cipher, key: ObjectKey::new(id.to_string())?, store, object_length, version: None, report_prepared_reads: false })
+        Ok(Self { directory, cipher, key: ObjectKey::new(id.to_string())?, store, object_length, version: None,
+            report_prepared_reads: false, projected_incarnation: None })
     }
 
     pub(super) fn for_prepared(mut self, length: u64, version: Option<PhysicalObjectVersion>) -> Result<Self> {
@@ -267,6 +269,11 @@ impl Reader {
         self.version = version;
         self.report_prepared_reads = true;
         Ok(self)
+    }
+
+    pub(super) fn for_incarnation(mut self, incarnation: [u8; 16]) -> Self {
+        self.projected_incarnation = Some(incarnation);
+        self
     }
 
     pub(super) async fn lookup(
@@ -317,6 +324,15 @@ impl Reader {
             "Read authenticated writer checkpoint pages");
         if self.report_prepared_reads {
             tracing::info!(target: "rtdb::recovery", pages, bytes, "Read prepared writer pages");
+        }
+        if let Some(incarnation) = self.projected_incarnation {
+            for (_, value, _) in &mut found {
+                match value {
+                    CheckpointValue::Receipt(receipt) => receipt.rebase(incarnation),
+                    CheckpointValue::Entity(history) => history.rebase(incarnation),
+                    _ => (),
+                }
+            }
         }
         Ok(found)
     }

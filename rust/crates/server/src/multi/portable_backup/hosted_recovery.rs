@@ -6,16 +6,17 @@ use std::{
 };
 
 use rtdb_s3::S3Config;
-use rtdb_storage::ObjectKey;
+use rtdb_storage::{IoLane, IoRegion, ObjectKey};
 use rtdb_types::{Anomaly, Result};
 use serde::Deserialize;
+use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
     HostedDatabase,
     held_objects::{Acquirer, Attester, Verifier, read_receipt},
-    staged::{BoundSource, Stage},
+    staged::{BoundSource, Stage, StageAdmission},
 };
 use crate::{
     config::JournalFile,
@@ -29,8 +30,10 @@ use crate::{
 #[serde(deny_unknown_fields)]
 struct Settings {
     activation_broker: PathBuf,
-    source_cell: Uuid,
-    destination_cell: Uuid,
+    #[serde(rename = "source_cell")]
+    source_custody_cell: Uuid,
+    #[serde(rename = "destination_cell")]
+    destination_custody_cell: Uuid,
     source_journal: PathBuf,
     source_key_vault: PathBuf,
     source_objects: S3Config,
@@ -58,6 +61,24 @@ pub struct HostedRecoveryPass {
     pub deferred: bool,
 }
 
+struct RecoveryAdmission {
+    transitions: Semaphore,
+    installations: Semaphore,
+    object_region: Arc<IoRegion>,
+    object_lane: Arc<IoLane>,
+}
+
+impl RecoveryAdmission {
+    fn new() -> Self {
+        Self { transitions: Semaphore::new(8), installations: Semaphore::new(8),
+            object_region: IoRegion::new(), object_lane: IoLane::cell() }
+    }
+
+    fn custody_region(&self, database: &str) -> Arc<IoRegion> {
+        self.object_region.child_in_deployment_lane(self.object_lane.clone(), Arc::from(database))
+    }
+}
+
 impl HostedRecovery {
     pub async fn read(
         path: &Path,
@@ -66,8 +87,8 @@ impl HostedRecovery {
         objects: &S3Config,
     ) -> Result<Self> {
         let settings: Settings = read_receipt(path, 64 << 10)?;
-        if settings.source_cell.is_nil()
-            || settings.destination_cell.is_nil()
+        if settings.source_custody_cell.is_nil()
+            || settings.destination_custody_cell.is_nil()
             || [
                 &settings.activation_broker,
                 &settings.source_journal,
@@ -91,7 +112,7 @@ impl HostedRecovery {
         }
         let inventory = objects.versioned_inventory(&ObjectKey::new("multi")?, &BTreeMap::new()).await?;
         let publisher = HostedPublisher::read(
-            &settings.activation_broker, settings.destination_cell, destination, inventory.namespace(),
+            &settings.activation_broker, settings.destination_custody_cell, destination, inventory.namespace(),
         )?;
         Ok(Self {
             settings,
@@ -110,7 +131,7 @@ impl HostedRecovery {
     }
 
     fn route(&self) -> RecoveryRoute {
-        RecoveryRoute { source: self.settings.source_cell, destination: self.settings.destination_cell }
+        RecoveryRoute { source_custody_cell: self.settings.source_custody_cell, destination_custody_cell: self.settings.destination_custody_cell }
     }
 
     pub async fn warm_batch<Ready, Warm>(
@@ -163,9 +184,12 @@ impl HostedRecovery {
         let route = self.route();
         let can_install = &can_install;
         let rearm_checkpoint = &rearm_checkpoint;
+        let admission = RecoveryAdmission::new();
+        let admission = &admission;
         authority.run_recovery_queue(route, cancellation, |work| async move {
-            self.advance_work(authority, route, work, can_install, rearm_checkpoint).await;
+            Box::pin(self.advance_work(authority, route, work, can_install, rearm_checkpoint, admission, false)).await;
         }).await;
+        admission.object_region.close_and_wait().await;
         Ok(())
     }
 
@@ -182,9 +206,10 @@ impl HostedRecovery {
     {
         self.require_authority(authority)?;
         let route = self.route();
+        let admission = RecoveryAdmission::new();
         let mut pass = HostedRecoveryPass::default();
         for item in authority.hosted_recovery_work(route, cursor).await? {
-            let work = self.advance_work(authority, route, item.work, &can_install, &rearm_checkpoint).await;
+            let work = self.advance_work(authority, route, item.work, &can_install, &rearm_checkpoint, &admission, true).await;
             pass.published += work.published;
             pass.acknowledged += work.acknowledged;
             pass.deferred |= work.deferred;
@@ -196,6 +221,8 @@ impl HostedRecovery {
         &self, authority: &ActivationAuthority, route: RecoveryRoute, work: RecoveryWork,
         can_install: &(impl Fn(String, Operation) -> Placement + Sync),
         rearm_checkpoint: &(impl Fn(String, Binding) -> Rearm + Sync),
+        admission: &RecoveryAdmission,
+        wait_for_exclusion: bool,
     ) -> HostedRecoveryPass
     where
         Placement: Future<Output = Result<bool>> + Send,
@@ -208,32 +235,34 @@ impl HostedRecovery {
         tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
             "Hosted recovery work picked up");
         let attempted = async {
-            let binding = match self.publisher.prepare(authority, route, &work, &self.source).await? {
-                RecoveryWorkStatus::Pending if can_install(name.clone(), operation).await? => {
-                    let installation = self.advance(authority, &name, operation);
-                    tokio::pin!(installation);
-                    let notify = async {
-                        if let Err(error) = authority.notify_source_drain(route, &work).await {
-                            tracing::warn!(target: "rtdb::recovery", operation_id = %operation.operation_id,
-                                code = %error.code, "Source drain notification deferred");
-                        }
-                    };
-                    let binding = tokio::select! {
-                        result = &mut installation => result,
-                        () = notify => installation.await,
-                    }?;
+            let status = {
+                let _permit = admission.transitions.acquire().await.expect("transition admission is open");
+                let Some(status) = self.publisher.prepare(authority, route, &work, &self.source).await? else { return Ok(()); };
+                if status == RecoveryWorkStatus::Pending {
+                    if !can_install(name.clone(), operation).await? { return Ok(()); }
+                    if let Err(error) = authority.notify_source_drain(route, &work).await {
+                        tracing::warn!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                            code = %error.code, "Source drain notification deferred");
+                    }
+                }
+                status
+            };
+            let binding = match status {
+                RecoveryWorkStatus::Pending => {
+                    let binding = self.advance(authority, &name, operation, admission, wait_for_exclusion).await?;
                     let Some(binding) = binding else { return Ok(()); };
                     pass.published += 1;
                     binding
                 }
-                RecoveryWorkStatus::Published { binding } => {
-                    tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
-                        "Hosted recovery directory update started");
-                    binding
-                }
-                RecoveryWorkStatus::Pending | RecoveryWorkStatus::Finished => return Ok(()),
+                RecoveryWorkStatus::Published { binding } => binding,
+                RecoveryWorkStatus::Finished => return Ok(()),
             };
-            rearm_checkpoint(name.clone(), binding).await?;
+            {
+                let _permit = admission.transitions.acquire().await.expect("transition admission is open");
+                tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                    "Hosted recovery directory update started");
+                rearm_checkpoint(name.clone(), binding).await?;
+            }
             self.publisher.acknowledge(authority, route, &work, binding).await?;
             pass.acknowledged += 1;
             tracing::info!(
@@ -253,7 +282,10 @@ impl HostedRecovery {
         pass
     }
 
-    async fn advance(&self, authority: &ActivationAuthority, name: &str, expected: Operation) -> Result<Option<Binding>> {
+    async fn advance(
+        &self, authority: &ActivationAuthority, name: &str, expected: Operation,
+        admission: &RecoveryAdmission, wait_for_exclusion: bool,
+    ) -> Result<Option<Binding>> {
         let Some((
             source,
             Status::Pending {
@@ -266,23 +298,21 @@ impl HostedRecovery {
             return Ok(None);
         };
         let settings = &self.settings;
-        if intent.operation != expected || source != settings.source_cell
-            || intent.destination_cell != Some(settings.destination_cell)
+        if intent.operation != expected || source != settings.source_custody_cell
+            || intent.destination_cell != Some(settings.destination_custody_cell)
         {
             return Ok(None);
         }
         let operation = intent.operation;
-        let evidence = if installation.is_some() {
-            None
-        } else {
+        if installation.is_none() {
             let checkpoints = self.checkpoints.fork();
             let stage = self.stage(name, operation);
             let destination = stage.destination.clone();
-            let receipt = stage.stage_with_checkpoints(authority, Some(checkpoints.clone())).await?;
+            let custody = admission.custody_region(name);
+            let installation = StageAdmission::new(&admission.installations, Arc::clone(&custody));
+            let receipt = stage.stage_with_checkpoints(authority, Some(checkpoints), Some(installation)).await?;
             let verifier = Verifier::from_stage(destination.clone(), receipt.clone())?;
-            let readback = Acquirer::from_stage(verifier)
-                .acquire_readback(authority)
-                .await?;
+            let readback = Acquirer::from_stage(verifier).acquire_in(authority, custody).await?;
             let verifier = Verifier::from_stage(
                 HostedDatabase {
                     journal: self.attester.clone(),
@@ -290,16 +320,21 @@ impl HostedRecovery {
                 },
                 receipt,
             )?;
-            let attestation = Attester::for_readback(
-                verifier,
-                readback,
-                settings.attestation_signing_key.clone(),
-            )
-            .attest(authority)
-            .await?;
-            Some((attestation.manifest_sha256(), attestation))
+            let _permit = admission.installations.acquire().await.expect("installation admission is open");
+            let attestation = Attester::for_readback(verifier, readback, settings.attestation_signing_key.clone())
+                .attest(authority).await?;
+            self.publisher.record_installation(authority, name, operation, attestation.manifest_sha256(), attestation).await?;
+        }
+        let _permit = admission.transitions.acquire().await.expect("transition admission is open");
+        let publication = if wait_for_exclusion {
+            Some(authority.publish_recovery(name, operation).await?)
+        } else {
+            authority.publish_recovery_if_ready(name, operation).await?
         };
-        self.publisher.complete(authority, name, operation, evidence).await.map(Some)
+        match publication {
+            Some(Status::Published { binding, .. }) => Ok(Some(binding)),
+            _ => Ok(None),
+        }
     }
 
     fn stage(&self, name: &str, operation: Operation) -> Stage {
@@ -307,7 +342,7 @@ impl HostedRecovery {
             archive: self.settings.archives.get(&operation.operation_id).cloned(),
             source_key_vault: self.settings.source_key_vault.clone(),
             source: BoundSource {
-                journal: self.source.clone(), cell: self.settings.source_cell, objects: self.settings.source_objects.clone(),
+                journal: self.source.clone(), cell: self.settings.source_custody_cell, objects: self.settings.source_objects.clone(),
             },
             operation,
             destination: HostedDatabase {

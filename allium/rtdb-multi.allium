@@ -313,6 +313,9 @@ contract HostedMulti {
         -- Writer acquisition from that checkpoint requires a byte charge co-observed at the same physical floor and head.
         -- Historical delivery, archival custody and reclamation recover the retained prefix when they use it.
         -- Replay verifies the selected manifest and applies the retained suffix in order.
+        -- Cold views and full replay verify the same checkpoint scope, key generation, and prepared restore origin.
+        -- A commissioned restore is the replay base as soon as the restore is applied.
+        -- A prepared writer view supplies receipt and entity facts in the selected incarnation.
         -- An active hold prevents trim from crossing its protected position.
         -- A settled replay can forget expired journal holds below the certified physical floor.
         -- Append admission charges the full group against the retained record and byte budgets.
@@ -416,7 +419,12 @@ contract HostedMulti {
         -- The destination reaper attempts to queue a drain for the exact operation and signed source serving assignment while the final installation proceeds.
         -- Source and destination reapers scan durable work on startup and rescan when a committed change advances an observed queue.
         -- A bounded retry interval lets each reaper resume pending work when an external dependency recovers or the queue notification is missed.
-        -- Each reaper advances distinct deployments concurrently within its work limit and runs at most one attempt per deployment at a time.
+        -- A reaper runs at most one attempt per deployment at a time.
+        -- The destination admits activation transitions, staging, and custody requests with separate limits.
+        -- A pending grant drain yields the transition slot while the operation stays queued.
+        -- A reaper serializes acknowledgments to each control shard after releasing the transition slot.
+        -- Custody requests keep their provider credit until the request finishes or reaches its deadline.
+        -- Prepared input holds also yield the staging slot while they wait on the provider.
         -- Each attempt validates the request against signed activation.
         -- The destination reaper resolves the predecessor stream from the current signed binding against the route's source journal.
         -- The current serving cell fences enrollment in the exact source slot while retaining its capacity charge for settlement.
@@ -425,7 +433,9 @@ contract HostedMulti {
         -- A residence that cannot append a writer release can discharge its enrollment once signed activation has closed grants for its exact binding and serving epoch for permanent lossless recovery.
         -- Later observations can only remove members of the original census, and a lost reply or reaper restart preserves those removals.
         -- The source reaper removes a request when signed activation shows its grants have drained or the operation or serving assignment has ended.
-        -- Publication requires a signed empty census for the exact operation or the conservative grant window after committed grant closure.
+        -- Source exclusion records a signed empty census for the exact operation or the conservative grant window after committed grant closure.
+        -- Verified target installation and source exclusion can be recorded independently.
+        -- Publication compares both facts for the same operation at the current signed activation head.
         -- Publication uses grant expiry if the source cannot certify the drain.
         -- A coordinator can count that window from its local observation of signed closure or verify expiry from a quorum clock deadline recorded for the exact operation after closure.
         -- A restarted coordinator without a verified deadline or drain counts a full window from its new observation.

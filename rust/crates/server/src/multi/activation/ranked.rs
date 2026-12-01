@@ -82,7 +82,7 @@ impl ActivationAuthority {
         let Some(provider) = state.ranked.and_then(|ranked| ranked.provider) else {
             return Ok(None);
         };
-        if state.destination_cell() != self.serving_cell || provider_id(config)? != provider {
+        if state.custody_cell() != self.serving_cell || provider_id(config)? != provider {
             return Err(provider_unavailable());
         }
         let admission = open_provider(config, self.ranked_scope(name, &state)?, io).await?;
@@ -229,7 +229,7 @@ impl ActivationAuthority {
 
     fn ranked_scope(&self, name: &str, state: &State) -> Result<RankedAdmissionScope> {
         let scope =
-            rtdb_db::ActivationScope::for_cell(self.identity, name, state.destination_cell())?;
+            rtdb_db::ActivationScope::for_cell(self.identity, name, state.custody_cell())?;
         Ok(RankedAdmissionScope {
             incarnation: state.binding.incarnation,
             activation_sha256: scope.digest(),

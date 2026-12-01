@@ -426,6 +426,48 @@ pub(crate) struct ReplayBase {
     pub(crate) checkpoint: Checkpoint,
 }
 
+pub(crate) struct VerifiedCheckpoint {
+    pub(crate) manifest: VerifiedManifest,
+    pub(crate) checkpoint: Checkpoint,
+}
+
+impl VerifiedCheckpoint {
+    pub(crate) async fn open(
+        database: Uuid, store: &dyn ObjectStore, kms: &dyn rtdb_crypt::Kms, checkpoint: &Checkpoint,
+    ) -> Result<Self> {
+        if checkpoint.manifest.database != database {
+            return Err(invalid("The manifest does not belong to the retained checkpoint"));
+        }
+        let manifest = read_manifest(store, kms, checkpoint.manifest).await?;
+        if manifest.generation.number != checkpoint.key_generation {
+            return Err(invalid("The manifest does not belong to the retained checkpoint"));
+        }
+        let contents = manifest.contents();
+        if let Some(base) = &contents.recovery_base
+            && (!checkpoint.restore || contents.sql.is_some() || !contents.pins.is_empty()
+                || !contents.store_holds.is_empty() || !contents.journal_holds.is_empty()
+                || (base.object.epoch, base.object.seq) >= (checkpoint.manifest.epoch, checkpoint.manifest.seq)
+                || contents.files.contains(&base.object))
+        {
+            return Err(invalid("The recovery base does not belong to this restored checkpoint"));
+        }
+        Ok(Self { manifest, checkpoint: checkpoint.clone() })
+    }
+
+    pub(crate) fn prepared_restore(
+        &self, control: &CheckpointControl<'_>,
+    ) -> Result<Option<(crate::multi::PreparedRestore, BackupSource)>> {
+        let Some(base) = &self.manifest.contents().recovery_base else { return Ok(None); };
+        if !control.bytes.is_empty() {
+            return Err(invalid("The recovery base does not belong to this restored checkpoint"));
+        }
+        let source = control.coordinates.origin.and_then(|origin| origin.backup)
+            .ok_or_else(|| invalid("The recovery base does not have a signed source"))?;
+        let restore = crate::multi::PreparedRestore::decode(&base.replay, base.object, self.manifest.generation)?;
+        Ok(Some((restore, source)))
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ReplayTrace(VecDeque<(Lsn, [u8; 32])>);
 
@@ -982,9 +1024,7 @@ impl Committed {
                 }
                 self.install_checkpoint(stream, store, lsn, entry.epoch, checkpoint).await?;
                 self.generation = checkpoint.key_generation;
-                if first {
-                    self.base = Some(ReplayBase { announced: lsn, checkpoint: checkpoint.clone() });
-                }
+                self.base = Some(ReplayBase { announced: lsn, checkpoint: checkpoint.clone() });
             }
         } else if self.awaiting_base() {
             return Err(invalid("The retained floor does not name a checkpoint"));
@@ -1354,17 +1394,14 @@ impl Committed {
         epoch: Epoch,
         checkpoint: &Checkpoint,
     ) -> Result<()> {
-        let image = read_manifest(store, stream.kms.as_ref(), checkpoint.manifest).await?;
         let deferred = next(self.head)? != lsn;
-        if checkpoint.manifest.database != stream.database
-            || checkpoint.through != self.head.0
+        if checkpoint.through != self.head.0
             || deferred && (lsn <= self.head || checkpoint.restore)
-            || image.generation.number != checkpoint.key_generation
         {
-            return Err(invalid(
-                "The manifest does not belong to the retained checkpoint",
-            ));
+            return Err(invalid("The manifest does not belong to the retained checkpoint"));
         }
+        let verified = VerifiedCheckpoint::open(stream.database, store, stream.kms.as_ref(), checkpoint).await?;
+        let image = &verified.manifest;
         stream.manifests.insert(image.summary());
         let memory = stream.manifests.0.lock().expect("manifest cache").budget.clone()
             .unwrap_or_else(|| MemoryBudget::new(usize::MAX));
@@ -1390,6 +1427,7 @@ impl Committed {
         let control = CheckpointControl::decode(
             stream, lsn, checkpoint, deferred, self.coordinates, &image.contents().files, payload,
         )?;
+        let prepared = verified.prepared_restore(&control)?;
         let CheckpointControl { cut: expected, coordinates, until, store_purge_floor, shared_rows, rotating, bytes } = control;
         self.coordinates = coordinates;
         if rotating {
@@ -1411,16 +1449,7 @@ impl Committed {
         let runs_load_micros = runs_started.elapsed().as_micros();
         let offset = payload.len() - bytes.len();
         let decode_started = std::time::Instant::now();
-        self.transactions = if let Some(base) = &image.contents().recovery_base {
-            if !checkpoint.restore || !bytes.is_empty() || image.contents().sql.is_some()
-                || (base.object.epoch, base.object.seq) >= (checkpoint.manifest.epoch, checkpoint.manifest.seq)
-                || image.contents().files.contains(&base.object)
-            {
-                return Err(invalid("The recovery base does not belong to this restored checkpoint"));
-            }
-            let source = self.coordinates.origin.and_then(|origin| origin.backup)
-                .ok_or_else(|| invalid("The recovery base does not have a signed source"))?;
-            let prepared = crate::multi::PreparedRestore::decode(&base.replay, base.object, image.generation)?;
+        self.transactions = if let Some((prepared, source)) = prepared {
             let restored = if stream.staging_prepared_restore && prepared.is_paged() {
                 prepared.staged_transactions(store, stream.kms.as_ref(), image.generation, source).await?
             } else {

@@ -91,7 +91,7 @@ impl State {
                 && retirement.handoff.predecessor.incarnation.as_u128() == retirement.restored.stream.0
                 && retirement.handoff.successor.revision <= self.binding.revision
                 && (retirement.handoff.successor.revision < self.binding.revision || retirement.handoff.successor == self.binding)
-                && self.destination_cell() != Some(source)
+                && self.custody_cell() != Some(source)
                 && self.serving_cell() != Some(source)
                 && self.recovery.is_none_or(|pending| pending.intent.destination_cell != Some(source))
                 && retirement.plan.is_none_or(|plan| plan.generation > 0 && retirement.contains(plan.cut))
@@ -121,7 +121,7 @@ impl ActivationAuthority {
         require_restored_prefix(selected, publication.signed_segment.source, order.predecessor, journal.journal().0)?;
         let wake = match predecessor.placement {
             Some(placement::Placement::Assigned { wake, .. }) => Some(wake),
-            None if predecessor.destination_cell() == Some(source) => None,
+            None if predecessor.custody_cell() == Some(source) => None,
             _ => return Err(corrupt()),
         };
         Ok(HostedPredecessorPlacement { install_attempt, wake })
@@ -167,7 +167,7 @@ impl ActivationAuthority {
         let state = state.ok_or_else(unavailable)?;
         let install_attempt = state.hosted_reservation(deployment, org)?.attempt;
         let (at, publication, predecessor) = self.verified_handoff(name, order, head).await?;
-        let source = predecessor.destination_cell().ok_or_else(conflict)?;
+        let source = predecessor.custody_cell().ok_or_else(conflict)?;
         if !order.valid(source) || !publication.predecessor_was_sealed() || predecessor.current_durability() != Some(media) {
             return Err(conflict());
         }
@@ -195,7 +195,7 @@ impl ActivationAuthority {
                 return (existing.handoff == order && existing.restored == retirement.restored && existing.pool_release == retirement.pool_release).then_some(None).ok_or_else(conflict);
             }
             if state.binding != observed_binding { return Err(unavailable()); }
-            if state.binding.revision < order.successor.revision || state.destination_cell() == Some(source)
+            if state.binding.revision < order.successor.revision || state.custody_cell() == Some(source)
                 || state.serving_cell() == Some(source)
                 || state.recovery.is_some_and(|pending| pending.intent.destination_cell == Some(source))
             {

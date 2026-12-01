@@ -157,7 +157,7 @@ impl State {
         match self.placement {
             Some(Placement::Assigned { wake, .. }) => Some(wake.cell),
             Some(Placement::Draining { .. } | Placement::Parked { .. } | Placement::Starting { .. } | Placement::Refencing { .. }) => None,
-            None => self.destination_cell(),
+            None => self.custody_cell(),
         }
     }
 

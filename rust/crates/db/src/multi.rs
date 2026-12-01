@@ -25,6 +25,7 @@ use crate::{
 };
 
 mod backup;
+mod checkpoint_view;
 mod cold_sql;
 mod deferred;
 mod handoff;
@@ -834,7 +835,7 @@ impl MultiDatabase {
         let Some(state) = &self.committed else { return Ok(None) };
         let Some(base) = &state.base else { return Ok(None) };
         if base.checkpoint.key_generation != state.generation { return Ok(None); }
-        let source = SqlRunSource::new(base.checkpoint.clone(), Arc::clone(&self.store), Arc::clone(&self.stream.kms));
+        let source = SqlRunSource::new(self.stream.database, base.checkpoint.clone(), Arc::clone(&self.store), Arc::clone(&self.stream.kms));
         let index = self.durable_transactions().index();
         let floor = Basis::new(self.incarnation(), state.coordinates.position(state.floor)?);
         let Some(cut) = index.before(floor)? else { return Ok(None) };

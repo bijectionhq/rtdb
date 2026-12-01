@@ -45,7 +45,8 @@ pub struct Operation {
 #[serde(deny_unknown_fields)]
 pub struct HostedRecoverySource {
     pub order: Operation,
-    pub cell: Uuid,
+    #[serde(rename = "cell")]
+    pub serving_cell: Uuid,
     pub install_attempt: NonZeroU64,
     pub serving_epoch: u64,
     pub serving_operation: Option<Uuid>,
@@ -133,12 +134,45 @@ pub(crate) struct Installation {
 #[serde(try_from = "PendingRecord", into = "PendingRecord")]
 pub(super) struct Pending {
     pub(super) intent: Intent,
-    installation: Option<Installation>,
-    seal: Option<SignedApplicationCut>,
-    grants_drained: bool,
+    target: RecoveryTarget,
+    source_exclusion: Option<SourceExclusion>,
     grant_expiry: Option<clock::GrantExpiry>,
     source_close_required: bool,
     pub(super) standby_reserved: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct SourceExclusion;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum RecoveryTarget {
+    AwaitingCut,
+    Sealed(SignedApplicationCut),
+    Installed { seal: Option<SignedApplicationCut>, installation: Installation },
+}
+
+impl RecoveryTarget {
+    fn new(seal: Option<SignedApplicationCut>, installation: Option<Installation>) -> Self {
+        match (seal, installation) {
+            (seal, Some(installation)) => Self::Installed { seal, installation },
+            (Some(seal), None) => Self::Sealed(seal),
+            (None, None) => Self::AwaitingCut,
+        }
+    }
+
+    fn seal(self) -> Option<SignedApplicationCut> {
+        match self {
+            Self::Sealed(seal) | Self::Installed { seal: Some(seal), .. } => Some(seal),
+            _ => None,
+        }
+    }
+
+    fn installation(self) -> Option<Installation> {
+        match self {
+            Self::Installed { installation, .. } => Some(installation),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -184,8 +218,8 @@ impl TryFrom<PendingRecord> for Pending {
         if record.grant_expiry.is_some_and(|expiry| !expiry.valid()) {
             return Err("a grant expiry must be a positive clock deadline");
         }
-        Ok(Self { intent: record.intent, installation: record.installation, seal: record.sealed_source,
-            grants_drained: record.grants_drained, grant_expiry: record.grant_expiry,
+        Ok(Self { intent: record.intent, target: RecoveryTarget::new(record.sealed_source, record.installation),
+            source_exclusion: record.grants_drained.then_some(SourceExclusion), grant_expiry: record.grant_expiry,
             source_close_required: record.source_close_required, standby_reserved: record.standby_reserved })
     }
 }
@@ -194,10 +228,10 @@ impl From<Pending> for PendingRecord {
     fn from(pending: Pending) -> Self {
         Self {
             intent: pending.intent,
-            installation: pending.installation,
-            sealed_segment_end: pending.seal.map(|cut| cut.through),
-            sealed_source: pending.seal,
-            grants_drained: pending.grants_drained,
+            installation: pending.target.installation(),
+            sealed_segment_end: pending.target.seal().map(|cut| cut.through),
+            sealed_source: pending.target.seal(),
+            grants_drained: pending.source_exclusion.is_some(),
             grant_expiry: pending.grant_expiry,
             source_close_required: pending.source_close_required,
             standby_reserved: pending.standby_reserved,
@@ -303,7 +337,7 @@ impl State {
         let serving_operation = self.serving_operation();
         Ok(HostedRecoverySource {
             order,
-            cell: self.serving_cell().ok_or_else(conflict)?,
+            serving_cell: self.serving_cell().ok_or_else(conflict)?,
             install_attempt: reservation.attempt,
             serving_epoch: self.serving_epoch(),
             serving_operation,
@@ -316,7 +350,7 @@ impl State {
     }
 
     pub(super) fn source_needing_drain(&self, order: Operation) -> Option<HostedRecoverySource> {
-        if self.pending(order).ok()?.grants_drained { return None; }
+        if self.pending(order).ok()?.source_exclusion.is_some() { return None; }
         self.recovery_source(order).ok()
     }
 
@@ -324,7 +358,7 @@ impl State {
         if self.recovery_grant_drain.as_ref().is_some_and(|drain| {
             self.recovery_source(drain.source.order).ok() != Some(drain.source)
                 || !drain.census.valid()
-                || drain.census.drained() && !self.recovery.is_some_and(|pending| pending.grants_drained)
+                || drain.census.drained() && !self.recovery.is_some_and(|pending| pending.source_exclusion.is_some())
         }) {
             return false;
         }
@@ -341,7 +375,7 @@ impl State {
         let pending_valid = self.recovery.is_some_and(|pending| {
             pending.intent.operation.predecessor == self.binding
                 && !pending.intent.operation.operation_id.is_nil()
-                && (!pending.grants_drained || self.grants_closed)
+                && (pending.source_exclusion.is_none() || self.grants_closed)
                 && (pending.grant_expiry.is_none() || self.grants_closed)
                 && (!pending.source_close_required || self.grants_closed
                     && pending.intent.loss_policy == LossPolicy::Lossless
@@ -353,18 +387,18 @@ impl State {
                     .intent
                     .destination_cell
                     .is_none_or(|cell| !cell.is_nil())
-                && pending.seal.is_none_or(|cut| {
+                && pending.target.seal().is_none_or(|cut| {
                     self.grants_closed && cut.valid()
                         && self.signed_installation_anchor().is_none_or(|anchor| anchor.is_in(cut))
                 })
-                && pending.installation.is_none_or(|installation| {
+                && pending.target.installation().is_none_or(|installation| {
                     installation.source_cut.lsn != 0
                         && installation.valid_authentication(self.signed_installation_anchor(), pending.intent.destination_cell.is_some())
                         && installation_custody(installation.key_hold, installation.hold, installation.objects_sha256)
                             .is_some_and(|custody| self.custody >= custody)
                         && match pending.intent.loss_policy {
-                            LossPolicy::Lossless => installation.source.is_backup() && pending.seal == Some(installation.signed_source()),
-                            LossPolicy::AcceptUnknownTail => pending.seal.is_none(),
+                            LossPolicy::Lossless => installation.source.is_backup() && pending.target.seal() == Some(installation.signed_source()),
+                            LossPolicy::AcceptUnknownTail => pending.target.seal().is_none(),
                         }
                 })
         });
@@ -390,17 +424,17 @@ impl State {
         });
         let destination_valid = match (&self.hosted, &self.recovery_target, self.recovery) {
             (Some(_), Some(selected), Some(pending)) => (self.grants_closed
-                || pending.intent.loss_policy == LossPolicy::Lossless && pending.installation.is_none())
+                || pending.intent.loss_policy == LossPolicy::Lossless && pending.target.installation().is_none())
                 && pending.intent.destination_cell.is_some()
                 && !selected.stream.journal.is_nil()
                 && !selected.incarnation().is_nil()
                 && selected.durability.valid()
                 && self.current_durability().is_some_and(|media| media.distinct_custody(selected.durability))
-                && pending.installation.is_none_or(|installation| {
+                && pending.target.installation().is_none_or(|installation| {
                     let anchor = installation.signed_authentication.anchor;
                     selected.stream.matches(anchor.journal, anchor.stream) && installation.durability == Some(selected.durability)
                 }),
-            (Some(_), None, Some(pending)) => pending.installation.is_none(),
+            (Some(_), None, Some(pending)) => pending.target.installation().is_none(),
             (_, None, _) => true,
             _ => false,
         };
@@ -574,7 +608,7 @@ impl ActivationAuthority {
         state.hosted_reservation(installation, org)?;
         if state.publication_status(order)?.is_some() { return Ok(None); }
         let source = state.recovery_source(order)?;
-        if self.serving_cell != Some(source.cell) || state.current_durability() != Some(media) {
+        if self.serving_cell != Some(source.serving_cell) || state.current_durability() != Some(media) {
             return Err(conflict());
         }
         self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
@@ -585,7 +619,7 @@ impl ActivationAuthority {
         &self, name: &str, installation: Uuid, org: &str, source: HostedRecoverySource,
         media: HostedDurability, remaining: Vec<Uuid>,
     ) -> Result<bool> {
-        if self.serving_cell != Some(source.cell) { return Err(conflict()); }
+        if self.serving_cell != Some(source.serving_cell) { return Err(conflict()); }
         let state = self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.hosted_reservation(installation, org)?;
@@ -599,7 +633,7 @@ impl ActivationAuthority {
             let mut next = state.clone();
             if census.drained() {
                 let mut pending = state.pending(source.order)?;
-                pending.grants_drained = true;
+                pending.source_exclusion = Some(SourceExclusion);
                 next.recovery = Some(pending);
             }
             next.recovery_grant_drain = Some(RecoveryGrantDrain { source, census });
@@ -617,7 +651,7 @@ impl ActivationAuthority {
         loop {
             let (head, state) = self.read(name).await?;
             let state = state.ok_or_else(unavailable)?;
-            if state.publication_status(operation)?.is_some() || state.pending(operation)?.grants_drained {
+            if state.publication_status(operation)?.is_some() || state.pending(operation)?.source_exclusion.is_some() {
                 return Ok(state);
             }
             let next = Lsn(head.0.checked_add(1).ok_or_else(corrupt)?);
@@ -636,14 +670,14 @@ impl ActivationAuthority {
 
     async fn record_recovery_grant_expiry(&self, name: &str, operation: Operation, state: State) -> Result<State> {
         let Some(pending) = state.recovery.filter(|pending| pending.intent.operation == operation
-            && state.grants_closed && !pending.grants_drained && pending.grant_expiry.is_none()) else { return Ok(state); };
+            && state.grants_closed && pending.source_exclusion.is_none() && pending.grant_expiry.is_none()) else { return Ok(state); };
         let Some(expiry) = self.grant_expiry_after_closure(name).await
         else { return Ok(state); };
         self.change(name, |current| {
             let current = current.ok_or_else(unavailable)?;
             if !current.grants_closed { return Ok(None); }
             let Some(recovery) = current.recovery.filter(|recovery| recovery.intent == pending.intent
-                && !recovery.grants_drained && recovery.grant_expiry.is_none()) else { return Ok(None); };
+                && recovery.source_exclusion.is_none() && recovery.grant_expiry.is_none()) else { return Ok(None); };
             let mut next = current.clone();
             next.recovery = Some(Pending { grant_expiry: Some(expiry), ..recovery });
             Ok(Some(next))
@@ -654,7 +688,7 @@ impl ActivationAuthority {
         self.access.require_operator()?;
         let pending = observed.pending(operation)?;
         if !observed.grants_closed { return Err(conflict()); }
-        if pending.grants_drained { return Ok(observed); }
+        if pending.source_exclusion.is_some() { return Ok(observed); }
 
         let started = Instant::now();
         let expiry = self.wait_for_grant_expiry(
@@ -677,13 +711,34 @@ impl ActivationAuthority {
             phase = "wait_out_recovery_grants", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
             succeeded = drained.is_ok(), evidence = drained.as_ref().copied().unwrap_or("unavailable"), "recovery phase");
         drained?;
+        self.commit_recovery_grant_drain(name, operation).await
+    }
+
+    async fn observe_recovery_grant_drain(
+        &self, name: &str, operation: Operation, state: State,
+    ) -> Result<Option<State>> {
+        let pending = state.pending(operation)?;
+        if !state.grants_closed { return Err(conflict()); }
+        if pending.source_exclusion.is_some() { return Ok(Some(state)); }
+        self.recovery_grant_windows.observe_closed(name, operation, self.clock.as_ref());
+        let observed_at = self.recovery_grant_windows.started(name, operation);
+        let Some(evidence) = self.observe_grant_expiry(name, observed_at, pending.grant_expiry).await? else { return Ok(None); };
+        let drained = self.commit_recovery_grant_drain(name, operation).await?;
+        let elapsed = observed_at.and_then(|started| (self.clock)()?.checked_sub(started)).unwrap_or_default();
+        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+            phase = "wait_out_recovery_grants", elapsed_ms = elapsed.as_secs_f64() * 1000.0,
+            succeeded = true, evidence, "recovery phase");
+        Ok(Some(drained))
+    }
+
+    async fn commit_recovery_grant_drain(&self, name: &str, operation: Operation) -> Result<State> {
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             if state.publication_status(operation)?.is_some() { return Ok(None); }
             let mut pending = state.pending(operation)?;
             if !state.grants_closed { return Err(conflict()); }
-            if pending.grants_drained { return Ok(None); }
-            pending.grants_drained = true;
+            if pending.source_exclusion.is_some() { return Ok(None); }
+            pending.source_exclusion = Some(SourceExclusion);
             let mut next = state.clone();
             next.recovery = Some(pending);
             Ok(Some(next))
@@ -732,11 +787,11 @@ impl ActivationAuthority {
         let Some(state) = state.filter(|state| state.grants_closed) else {
             return Ok(None);
         };
-        let (Some(source), Some(pending)) = (state.destination_cell(), state.recovery) else {
+        let (Some(source), Some(pending)) = (state.custody_cell(), state.recovery) else {
             return Ok(None);
         };
         if pending.intent.destination_cell.is_none()
-            || pending.intent.loss_policy == LossPolicy::Lossless && pending.seal.is_none()
+            || pending.intent.loss_policy == LossPolicy::Lossless && pending.target.seal().is_none()
         {
             return Ok(None);
         }
@@ -845,9 +900,9 @@ impl ActivationAuthority {
                 Some(self.candidate(name, pending.intent)?)
             },
             grants_closed: state.grants_closed,
-            installation: pending.installation,
-            sealed_segment_end: pending.seal.map(|cut| cut.through),
-            sealed_source: pending.seal,
+            installation: pending.target.installation(),
+            sealed_segment_end: pending.target.seal().map(|cut| cut.through),
+            sealed_source: pending.target.seal(),
             ranked_closure: state.ranked.and_then(|ranked| ranked.closure),
         })
     }
@@ -877,7 +932,7 @@ impl ActivationAuthority {
                     next.grants_closed = true;
                     let source_close_required = pending.intent.loss_policy == LossPolicy::Lossless
                         && pending.standby_reserved
-                        && state.destination_cell().zip(pending.intent.destination_cell)
+                        && state.custody_cell().zip(pending.intent.destination_cell)
                             .is_some_and(|(source, destination)| source != destination);
                     next.recovery = Some(Pending { source_close_required, ..pending });
                     Ok(Some(next))
@@ -886,7 +941,7 @@ impl ActivationAuthority {
             )
             .await?;
         if state.recovery.is_some_and(|pending| pending.intent.operation == operation
-            && pending.source_close_required && !pending.grants_drained)
+            && pending.source_close_required && pending.source_exclusion.is_none())
         {
             self.recovery_grant_windows.observe_closed(name, operation, self.clock.as_ref());
         }
@@ -899,7 +954,7 @@ impl ActivationAuthority {
         let result = self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             let pending = state.pending(operation)?;
-            if state.grants_closed || state.retirement.is_some() || pending.installation.is_some() {
+            if state.grants_closed || state.retirement.is_some() || pending.target.installation().is_some() {
                 return Err(conflict());
             }
             let mut next = state.clone();
@@ -982,16 +1037,16 @@ impl ActivationAuthority {
             if !state.keeps_application_floor(installation)
                 || !installation.valid_authentication(state.signed_installation_anchor(), intent.destination_cell.is_some())
                 || match pending.intent.loss_policy {
-                    LossPolicy::Lossless => !installation.source.is_backup() || pending.seal != Some(installation.signed_source()),
-                    LossPolicy::AcceptUnknownTail => pending.seal.is_some(),
+                    LossPolicy::Lossless => !installation.source.is_backup() || pending.target.seal() != Some(installation.signed_source()),
+                    LossPolicy::AcceptUnknownTail => pending.target.seal().is_some(),
                 }
             {
                 return Err(conflict());
             }
-            if let Some(prior) = pending.installation {
+            if let Some(prior) = pending.target.installation() {
                 return same_installation(prior, installation);
             }
-            pending.installation = Some(installation);
+            pending.target = RecoveryTarget::Installed { seal: pending.target.seal(), installation };
             let mut next = state.clone();
             next.custody = next.custody.max(custody);
             next.recovery = Some(pending);
@@ -1007,11 +1062,24 @@ impl ActivationAuthority {
         source: &rtdb_stream_journal::StreamJournal,
         predecessor: PredecessorStream,
     ) -> Result<Status> {
+        self.advance_signed_source_seal(name, operation, source, predecessor, true).await?.ok_or_else(conflict)
+    }
+
+    pub(in crate::multi) async fn seal_signed_source_if_ready(
+        &self, name: &str, operation: Operation, source: &StreamJournal, predecessor: PredecessorStream,
+    ) -> Result<Option<Status>> {
+        self.advance_signed_source_seal(name, operation, source, predecessor, false).await
+    }
+
+    async fn advance_signed_source_seal(
+        &self, name: &str, operation: Operation, source: &StreamJournal,
+        predecessor: PredecessorStream, wait_for_exclusion: bool,
+    ) -> Result<Option<Status>> {
         self.access.require_operator()?;
         let (_, state) = self.read(name).await?;
         let state = state.ok_or_else(unavailable)?;
         if let Some(status) = state.publication_status(operation)? {
-            return Ok(status);
+            return Ok(Some(status));
         }
         let pending = state.pending(operation)?;
         let source_cell = match predecessor {
@@ -1019,7 +1087,7 @@ impl ActivationAuthority {
             PredecessorStream::Standalone(_) => None,
         };
         if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
-            || state.destination_cell() != source_cell
+            || state.custody_cell() != source_cell
             || pending.source_close_required && !pending.standby_reserved
             || !self.control_anchor(name).ok_or_else(unavailable)?.independent_of(source.anchor())
         {
@@ -1035,18 +1103,21 @@ impl ActivationAuthority {
                 stream
             }
         };
-        if pending.seal.is_some() {
-            return self.recovery_status_at(name, &state, operation);
+        if pending.target.seal().is_some() {
+            return self.recovery_status_at(name, &state, operation).map(Some);
         }
         let state = if pending.source_close_required {
             self.recovery_grant_windows.observe_closed(name, operation, self.clock.as_ref());
             state
-        } else {
+        } else if wait_for_exclusion {
             self.record_recovery_grant_drain(name, operation, state).await?
+        } else {
+            let Some(drained) = self.observe_recovery_grant_drain(name, operation, state).await? else { return Ok(None); };
+            drained
         };
-        if let Some(status) = state.publication_status(operation)? { return Ok(status); }
-        if state.pending(operation)?.seal.is_some() {
-            return self.recovery_status_at(name, &state, operation);
+        if let Some(status) = state.publication_status(operation)? { return Ok(Some(status)); }
+        if state.pending(operation)?.target.seal().is_some() {
+            return self.recovery_status_at(name, &state, operation).map(Some);
         }
         let floor = state.floor.as_ref().map(|floor| floor.source);
         let started = Instant::now();
@@ -1064,7 +1135,7 @@ impl ActivationAuthority {
         tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
             phase = "record_source_seal", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
             succeeded = sealed.is_ok(), "recovery phase");
-        sealed
+        sealed.map(Some)
     }
 
     pub(super) async fn seal_application_prefix(
@@ -1141,14 +1212,14 @@ impl ActivationAuthority {
             }
             let mut pending = state.pending(operation)?;
             if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
-                || state.destination_cell() != source_cell
+                || state.custody_cell() != source_cell
             {
                 return Err(conflict());
             }
-            if pending.seal.is_some() {
-                return if pending.seal == Some(sealed) { Ok(None) } else { Err(conflict()) };
+            if pending.target.seal().is_some() {
+                return if pending.target.seal() == Some(sealed) { Ok(None) } else { Err(conflict()) };
             }
-            pending.seal = Some(sealed);
+            pending.target = RecoveryTarget::Sealed(sealed);
             let mut next = state.clone();
             next.recovery = Some(pending);
             Ok(Some(next))
@@ -1161,7 +1232,7 @@ impl ActivationAuthority {
         if !frozen.grants_closed || frozen.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()) && !pending.standby_reserved {
             return Err(conflict());
         }
-        let installation = pending.installation.ok_or_else(|| {
+        let installation = pending.target.installation().ok_or_else(|| {
             Anomaly::incorrect(
                 "rtdb/activation-installation-required",
                 "Recovery requires a verified installation recorded by the authority",
@@ -1197,7 +1268,7 @@ impl ActivationAuthority {
                 ranked_closure,
                 loss_policy: pending.intent.loss_policy,
                 source_cut: installation.source_cut,
-                sealed_segment_end: pending.seal.map(|cut| cut.through),
+                sealed_segment_end: pending.target.seal().map(|cut| cut.through),
                 key_hold: installation.key_hold,
                 hold: installation.hold,
                 objects_sha256: installation.objects_sha256,
@@ -1211,21 +1282,36 @@ impl ActivationAuthority {
     }
 
     pub(crate) async fn publish_recovery(&self, name: &str, operation: Operation) -> Result<Status> {
+        self.advance_recovery_publication(name, operation, true).await?.ok_or_else(conflict)
+    }
+
+    pub(in crate::multi) async fn publish_recovery_if_ready(&self, name: &str, operation: Operation) -> Result<Option<Status>> {
+        self.advance_recovery_publication(name, operation, false).await
+    }
+
+    async fn advance_recovery_publication(&self, name: &str, operation: Operation, wait: bool) -> Result<Option<Status>> {
         self.access.require_operator()?;
         let (_, frozen) = self.read_record(name).await?;
         let (frozen, _) = frozen.ok_or_else(unavailable)?;
-        if let Some(status) = frozen.publication_status(operation)? { return Ok(status); }
+        if let Some(status) = frozen.publication_status(operation)? { return Ok(Some(status)); }
         if frozen.binding.revision > operation.predecessor.revision {
-            return self.recovery_status(name, operation).await;
+            return self.recovery_status(name, operation).await.map(Some);
         }
         let prepared = self.prepare_publication(name, operation, &frozen)?;
-        let drained = self.record_recovery_grant_drain(name, operation, frozen).await?;
-        if let Some(status) = drained.publication_status(operation)? { return Ok(status); }
+        let drained = if wait {
+            self.record_recovery_grant_drain(name, operation, frozen).await?
+        } else {
+            let Some(drained) = self.observe_recovery_grant_drain(name, operation, frozen).await? else { return Ok(None); };
+            drained
+        };
+        if let Some(status) = drained.publication_status(operation)? { return Ok(Some(status)); }
         let excluded = prepared.with_exclusion(operation, &drained)?;
+        tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+            "Hosted recovery publication started");
         let state = self
             .change(name, |state| excluded.decide(self, state.ok_or_else(unavailable)?))
             .await?;
-        self.recovery_status_at(name, &state, operation)
+        self.recovery_status_at(name, &state, operation).map(Some)
     }
 
     fn candidate(&self, name: &str, intent: Intent) -> Result<Uuid> {
@@ -1256,7 +1342,7 @@ impl PreparedPublication {
     fn with_exclusion(self, operation: Operation, state: &State) -> Result<PublishableRecovery> {
         let drained = state.pending(operation)?;
         if !state.grants_closed || drained != (Pending {
-            grants_drained: true, grant_expiry: drained.grant_expiry, ..self.pending
+            source_exclusion: Some(SourceExclusion), grant_expiry: drained.grant_expiry, ..self.pending
         }) {
             return Err(conflict());
         }
@@ -1279,7 +1365,7 @@ impl PublishableRecovery {
         {
             return Err(conflict());
         }
-        if !state.keeps_application_floor(pending.installation.ok_or_else(corrupt)?) {
+        if !state.keeps_application_floor(pending.target.installation().ok_or_else(corrupt)?) {
             return Err(below_lineage_floor());
         }
         authority.install_binding(state, &self.publication, successor).map(Some)
@@ -1312,12 +1398,12 @@ pub(super) fn recovery_intent_update(
         }
         if supersedes != Some(pending.intent.operation.operation_id)
             || operation.operation_id == pending.intent.operation.operation_id
-            || ((pending.seal.is_some() || pending.source_close_required) && intent.loss_policy != LossPolicy::Lossless)
+            || ((pending.target.seal().is_some() || pending.source_close_required) && intent.loss_policy != LossPolicy::Lossless)
         {
             return Err(conflict());
         }
         if intent.loss_policy == LossPolicy::Lossless {
-            seal = pending.seal;
+            seal = pending.target.seal();
             source_close_required = pending.source_close_required;
         }
     } else if supersedes.is_some() {
@@ -1332,7 +1418,7 @@ pub(super) fn recovery_intent_update(
         if intent.loss_policy == LossPolicy::Lossless { seal = Some(cut); }
     }
     next.custody = next.custody.max(Custody::Intent);
-    next.recovery = Some(Pending { intent, installation: None, seal, grants_drained: false, grant_expiry: None,
+    next.recovery = Some(Pending { intent, target: RecoveryTarget::new(seal, None), source_exclusion: None, grant_expiry: None,
         source_close_required, standby_reserved: false });
     next.recovery_grant_drain = None;
     next.recovery_target = None;
@@ -1380,13 +1466,13 @@ mod tests {
             "source_close_required": false,
         });
         let pending: Pending = serde_json::from_value(recorded.clone()).unwrap();
-        assert_eq!(pending.seal, Some(source));
+        assert_eq!(pending.target.seal(), Some(source));
         assert_eq!(serde_json::to_value(pending).unwrap(), recorded);
 
         let mut unsealed = recorded.clone();
         unsealed["sealed_segment_end"] = serde_json::Value::Null;
         unsealed.as_object_mut().unwrap().remove("sealed_source");
-        assert_eq!(serde_json::from_value::<Pending>(unsealed).unwrap().seal, None);
+        assert_eq!(serde_json::from_value::<Pending>(unsealed).unwrap().target.seal(), None);
 
         for end in [serde_json::Value::Null, serde_json::json!(4)] {
             let mut misplaced = recorded.clone();
@@ -1418,14 +1504,17 @@ mod tests {
 
         let restarted = control.authority(identity).await;
         let (_, frozen) = restarted.read(NAME).await.unwrap();
-        let expiry = frozen.unwrap().pending(operation).unwrap().grant_expiry;
+        let frozen = frozen.unwrap();
+        let expiry = frozen.pending(operation).unwrap().grant_expiry;
         assert!(expiry.is_some());
+        assert!(tokio::time::timeout(Duration::from_secs(1), restarted.observe_recovery_grant_drain(NAME, operation, frozen.clone()))
+            .await.unwrap().unwrap().is_none());
         assert!(tokio::time::timeout(Duration::from_millis(100), restarted.wait_for_grant_expiry(NAME, None, expiry)).await.is_err());
         control.shift_clock(6_000_000);
         assert_eq!(tokio::time::timeout(Duration::from_secs(2), restarted.wait_for_grant_expiry(NAME, None, expiry))
             .await.unwrap().unwrap(), "quorum_clock");
-        restarted.wait_recovery_grants_drained(NAME, operation).await.unwrap();
-        assert!(restarted.read(NAME).await.unwrap().1.unwrap().pending(operation).unwrap().grants_drained);
+        assert!(restarted.observe_recovery_grant_drain(NAME, operation, frozen).await.unwrap().is_some());
+        assert!(restarted.read(NAME).await.unwrap().1.unwrap().pending(operation).unwrap().source_exclusion.is_some());
     }
 
     #[tokio::test]
@@ -1564,7 +1653,7 @@ mod tests {
         assert!(compute.hosted_recovery_source_frozen(NAME, binding, 1).await.unwrap());
         assert!(!compute.hosted_recovery_source_frozen(NAME, binding, 0).await.unwrap());
         assert!(!source.hosted_recovery_source_frozen(NAME, binding, 1).await.unwrap());
-        let route = RecoveryRoute { source: source_cell.unwrap(), destination: target_cell.unwrap() };
+        let route = RecoveryRoute { source_custody_cell: source_cell.unwrap(), destination_custody_cell: target_cell.unwrap() };
         let [work] = cutter.hosted_recovery_work(route, &mut HostedRecoveryCursor::default()).await.unwrap().try_into().ok().unwrap();
         cutter.notify_source_drain(route, &work.work).await.unwrap();
         cutter.notify_source_drain(route, &work.work).await.unwrap();
@@ -1576,7 +1665,7 @@ mod tests {
         assert_eq!(compute.resolve_source_drain(&notice, source_media).await.unwrap(), Some(reservation.clone()));
         assert!(source.hosted_recovery_source_drain(NAME, install, ORG, operation, source_media).await.is_err());
         let release = compute.hosted_recovery_source_drain(NAME, install, ORG, operation, source_media).await.unwrap().unwrap();
-        assert_eq!((release.cell, release.serving_epoch, release.serving_operation), (compute_cell, 1, Some(wake.operation_id)));
+        assert_eq!((release.serving_cell, release.serving_epoch, release.serving_operation), (compute_cell, 1, Some(wake.operation_id)));
         assert_eq!(notice.source, release);
         let holder = Uuid::new_v4();
         let departed = Uuid::new_v4();

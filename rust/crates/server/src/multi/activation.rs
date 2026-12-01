@@ -345,7 +345,7 @@ impl State {
         }
     }
 
-    fn destination_cell(&self) -> Option<Uuid> {
+    fn custody_cell(&self) -> Option<Uuid> {
         self.publication
             .as_ref()
             .map_or_else(|| self.hosted.as_ref().map(|hosted| hosted.cell), |publication| publication.destination_cell)
@@ -354,7 +354,7 @@ impl State {
     fn status(&self) -> ActivationStatus {
         ActivationStatus {
             binding: self.binding,
-            destination_cell: self.destination_cell(),
+            destination_cell: self.custody_cell(),
             grants_closed: self.grants_closed || self.placement_is_unassigned(),
             serving_cell: self.serving_cell(),
             serving_epoch: self.serving_epoch(),
@@ -384,7 +384,7 @@ impl State {
             .map_or(minimum_head, |cut| minimum_head.max(cut.through));
         Ok(Some(ServingApplication {
             binding: self.binding, stream, minimum_head, durability,
-            custody_cell: self.destination_cell(),
+            custody_cell: self.custody_cell(),
             serving_epoch: self.serving_epoch(),
             handoff_fence: self.regional_seal_epoch.zip(self.placement.and_then(placement::Placement::cut))
                 .map(|(epoch, cut)| rtdb_lineage::HandoffFence { cut, epoch }),
@@ -649,7 +649,7 @@ impl ActivationAuthority {
 
     fn require_cell_binding(&self, state: &State, expected: Binding) -> Result<()> {
         state.require(expected)?;
-        if state.destination_cell() != Some(self.serving_cell.ok_or_else(configuration)?) {
+        if state.custody_cell() != Some(self.serving_cell.ok_or_else(configuration)?) {
             return Err(conflict());
         }
         Ok(())
@@ -823,7 +823,7 @@ impl ActivationAuthority {
                 .floor
                 .as_ref()
                 .is_some_and(|floor| !history::valid_floor(floor, self.identity, name, state.binding))
-            || state.destination_cell().is_some_and(|cell| cell.is_nil())
+            || state.custody_cell().is_some_and(|cell| cell.is_nil())
             || state.binding.incarnation.is_nil()
             || state.binding.revision == 0
             || state.retirement.is_some_and(|retirement| !retirement.valid(state))

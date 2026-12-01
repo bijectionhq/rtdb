@@ -68,18 +68,21 @@ impl Acquirer {
     }
 
     pub(in super::super) async fn acquire_readback(self, authority: &ActivationAuthority) -> Result<Readback> {
+        self.acquire_in(authority, IoRegion::new()).await
+    }
+
+    pub(in super::super) async fn acquire_in(self, authority: &ActivationAuthority, io: Arc<IoRegion>) -> Result<Readback> {
         let staged = self.0.staged_backup()?;
         let root = ObjectKey::new("multi")?;
         let remotes = BTreeMap::new();
         let objects = &self.0.destination.objects;
         let operation = staged.receipt.key_hold.operation;
-        let inventory = phase(operation, "open_destination_inventory", async {
-            let inventory = objects.versioned_inventory(&root, &remotes).await?;
-            inventory.require_versioned().await?;
-            Ok(inventory)
-        }).await?;
-        let io = IoRegion::new();
         let result = async {
+            let inventory = phase(operation, "open_destination_inventory", async {
+                let inventory = objects.versioned_inventory(&root, &remotes).await?.with_io_region(Arc::clone(&io));
+                inventory.require_versioned().await?;
+                Ok(inventory)
+            }).await?;
             let store = objects.open(&root, &remotes, Arc::clone(&io)).await?;
             phase(operation, "acquire_object_holds", self.acquire(authority, &staged, store, &inventory)).await
         }.await;

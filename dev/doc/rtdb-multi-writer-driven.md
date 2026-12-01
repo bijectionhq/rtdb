@@ -534,6 +534,10 @@ This policy covers the application stream's active writer.
 The writer captures the automatic checkpoint under the database lock and builds it outside the lock.
 An attached writer can renew its lease throughout a maintenance checkpoint build.
 The writer recovery image stores transaction state in CBOR.
+The cold checkpoint view and full replay use the same verifier for the announced manifest and prepared restore origin.
+Full replay records the installed restore as its checkpoint base even while the commissioning record remains retained.
+The view supplies authenticated SQL ranges and writer facts at the selected cut.
+For a prepared successor, the checkpoint reader projects retained receipts and entity histories into the successor incarnation before the ordinary transaction resolver consumes them.
 
 Each placed node shares one object I/O budget among hosted deployments.
 Foreground operations, replay and checkpoint builds each reserve request slots and byte credits and compete for the remaining credits by weighted service.
@@ -1322,12 +1326,19 @@ The authority records the exact recovery preparation in the deployment's activat
 The source and destination workers scan their durable shard-local queues on startup and watch each observed journal head for committed work.
 Each worker visits the shards in round-robin order and checks each matching placement by name.
 The destination retries pending work after at most one second of idle waiting, and the source drain worker after 500 milliseconds.
-Each worker runs up to eight distinct deployments concurrently, with one active attempt per deployment in that worker.
-A move waiting on custody or grant drain occupies one slot while other deployments can continue.
+A reaper runs at most one attempt per deployment.
+The destination bounds the outstanding work it observes and admits up to eight activation transitions and eight staging or attestation steps independently.
+Object custody uses provider admission scoped to the deployment.
+The installer yields its staging slot while it waits on prepared input holds before append.
+Each legal hold request has a deadline, and a retry observes the same immutable version and its durable custody plan.
+An unresolved source grant drain leaves the operation queued and releases the transition slot.
 The reaper resumes interrupted preparations and removes superseded work once signed control state rules out its operation.
-The reaper advances a matching frozen recovery, acquires exact object custody and verifies the attestation against its broker policy before publishing in-process.
+The reaper advances a matching frozen recovery, acquires exact object custody and records the installation verified against its broker policy.
+The installer and source worker can record target installation and source exclusion independently.
+Activation publishes when both facts name the current operation and the prepared source cut still satisfies its published lineage.
 The publishing reaper attempts to record checkpoint assessment and open the destination placement for the signed successor in the same pass.
 It acknowledges the work after the directory update succeeds.
+Within a reaper, acknowledgments to the same control shard serialize after the transition slot is released.
 A directory failure keeps the work queued for a later pass, which uses the already published binding.
 A manual publication through the broker retains the work item until the configured reaper observes and processes the signed successor.
 Publication can finish while the route reaper is unavailable, and the checkpoint notification remains pending until that reaper resumes.
