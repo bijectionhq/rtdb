@@ -144,6 +144,7 @@ pub(crate) struct CertifiedCheckpoint {
     stream_id: StreamId,
     through: Lsn,
     announced: Lsn,
+    pub(crate) trace_payload: Option<[u8; 32]>,
 }
 
 /// One journal long poll shared by every waiter of a stream: the first waiter
@@ -454,7 +455,8 @@ impl Stream {
         {
             return Err(invalid());
         }
-        Ok(CertifiedCheckpoint { stream_id: self.id, through, announced: base.announced })
+        let trace_payload = rtdb_types::dst_trace::enabled().then(|| Sha256::digest(bytes).into());
+        Ok(CertifiedCheckpoint { stream_id: self.id, through, announced: base.announced, trace_payload })
     }
 
     pub(crate) async fn mark_replay(&self, epoch: Epoch, checkpoint: CertifiedCheckpoint) -> JournalResult<()> {

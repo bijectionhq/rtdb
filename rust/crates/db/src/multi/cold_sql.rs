@@ -4,12 +4,13 @@ use rtdb_format::journal::Record;
 use rtdb_index::{Snapshot, branches::{BranchCut, BranchEffect, BranchIndex}};
 use rtdb_storage::{IoClass, IoRegion, ObjectStore, cache::BufferPool};
 use rtdb_stream_journal::{Epoch, JournalError, Lsn};
+use sha2::{Digest, Sha256};
 use rtdb_tx::transact::{Receipt, Resolution, ResolvedTransact, Transact, TransactState, TransactionRecord,
     checkpoint_pages::{CheckpointKey, CheckpointReceipt, CheckpointValue}};
 use rtdb_types::{Anomaly, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, ClaimVerifier, Layer, MAIN_BRANCH}};
 
 use super::{Lease, MultiDatabase, hold::Holds, journal_error, next, no_writer, pipeline::{Append, AttemptError, Authority}, sql_checkpoint::{SqlRunSource, SqlRunView}, writer_checkpoint::Reader};
-use crate::{journal::{Entry, Stream, retained_charge}, replay::{Committed, ReplayBase, ReplayError, sql_checkpoint_base}};
+use crate::{journal::{Entry, Stream, retained_charge}, replay::{Committed, ReplayBase, ReplayError, ReplayTrace, sql_checkpoint_base}};
 
 pub(super) struct ColdWriter {
     pub lease: Lease,
@@ -31,6 +32,7 @@ struct SqlPrefix {
     suffix: TransactState,
     changed: BTreeMap<TableRef, BTreeSet<EntityId>>,
     _charges: Vec<Arc<MemoryReservation>>,
+    replay_trace: ReplayTrace,
 }
 
 struct ColdAppend {
@@ -143,6 +145,7 @@ impl MultiDatabase {
             generation: base.checkpoint.key_generation, released: None, retained_bytes: 0,
             holds: std::mem::take(&mut runs.journal_holds),
             suffix: TransactState::for_point_decision(runs.catalog.clone(), None), runs, changed: BTreeMap::new(), _charges: Vec::new(),
+            replay_trace: ReplayTrace::default(),
         };
         let mut announced = false;
         let mut page = first;
@@ -169,6 +172,9 @@ impl MultiDatabase {
                 }
                 prefix.epoch = entry.epoch;
                 prefix.head = *at;
+                if rtdb_types::dst_trace::enabled() {
+                    prefix.replay_trace.applied(*at, Sha256::digest(bytes).into());
+                }
                 prefix.retained_bytes = prefix.retained_bytes.saturating_add(retained_charge(bytes.len(), false));
             }
             if prefix.head == end { break; }
@@ -206,6 +212,8 @@ impl MultiDatabase {
             return Ok(Some(super::Role::Follower));
         }
         let renewal = self.append_cold_record(&prefix, lease, Record::Lease { until: lease.until }, false).await?;
+        prefix.replay_trace.observe(&self.stream, &prefix.base, lease.epoch, prefix.floor, end,
+            prefix.runs.catalog.head().basis.position(), "cold_sql");
         self.last_allocated = lease.epoch;
         self.candidate = None;
         prefix.epoch = lease.epoch;

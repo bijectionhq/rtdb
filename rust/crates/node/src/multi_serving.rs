@@ -793,8 +793,9 @@ impl MultiServing {
     pub async fn transact_local(
         &self, mut request: Transact, scope: Option<ServingScope>,
     ) -> Result<Receipt> {
+        let checkpoint = request.store_append().is_some() && rtdb_types::dst_trace::dev_checkpoint_matches(&request.key);
         let point = scope.is_none() && self.database.lock().await.accepts_checkpoint_point(&request);
-        self.serve_transaction(point, None, async {
+        let receipt = self.serve_transaction(point, None, async {
             require_ordinary_request(&request)?;
             if request.uses_custody() || request.uses_erasure() {
                 self.require_unmanaged_effects()?;
@@ -806,7 +807,13 @@ impl MultiServing {
                 crate::serving::custody::prepare(&mut request, &self.tokens.custody_vault()).await?;
             }
             self.writes.transact(request).await
-        }).await
+        }).await?;
+        if checkpoint && !receipt.replayed && receipt.outcome == rtdb_tx::transact::Outcome::Then
+            && self.checkpoint_journal(1).await?.is_none()
+        {
+            return Err(Anomaly::fault("rtdb.dst/checkpoint", "The selected Store append did not install a checkpoint"));
+        }
+        Ok(receipt)
     }
 
     async fn transact_routed(

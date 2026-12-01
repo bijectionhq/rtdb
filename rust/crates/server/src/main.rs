@@ -210,6 +210,14 @@ async fn run() -> Result<()> {
                 #[cfg(feature = "multi")]
                 {
                     let mut config = config;
+                    if let Some(key) = std::env::var_os("RTDB_DST_CHECKPOINT_AT_STORE_APPEND") {
+                        if options.multi_tls.is_none()
+                            || !key.into_string().is_ok_and(rtdb_types::dst_trace::set_dev_checkpoint_key)
+                        {
+                            return Err(Anomaly::incorrect("rtdb.cli/arguments",
+                                "The development checkpoint trigger requires Multi mTLS, RTDB_DST_TRACE=1 and a lowercase SHA-256 key"));
+                        }
+                    }
                     let qualification = options.multi_tls.as_ref().map(|options| {
                         options.server_tls().map(|tls| (options.incarnation, tls))
                     }).transpose()?;

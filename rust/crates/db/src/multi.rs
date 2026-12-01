@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::{
     journal::{Entry, Stream, journal_error, journal_head_regressed, next, retained_charge},
     placement::WriterAssignment,
-    replay::{ChangeHistory, Committed, JournalCoordinates, ReplayBase, ReplayError},
+    replay::{ChangeHistory, CheckpointTrace, Committed, JournalCoordinates, ReplayBase, ReplayError},
 };
 
 mod backup;
@@ -453,6 +453,13 @@ impl MultiDatabase {
             {
                 self.withdraw_writer();
                 return Err(error);
+            }
+            if rtdb_types::dst_trace::enabled() {
+                let state = self.state();
+                if let Some(base) = &state.base && let Some(store_position) = state.checkpoint_store_position(base) {
+                    state.replay_trace.observe(&self.stream, base, attempt.epoch, state.journal_floor, end,
+                        store_position, "full_replay");
+                }
             }
         }
         Ok(())
@@ -1399,10 +1406,17 @@ impl MultiDatabase {
         }
         let checkpoint = self.stream.certify_checkpoint(&base, self.state().head).await?;
         self.require_authority(lease)?;
+        let trace_payload = checkpoint.trace_payload;
         self.stream
             .trim(lease.epoch, checkpoint)
             .await
             .map_err(|error| self.mutation_failed(error))?;
+        if let Some(digest) = trace_payload && let Some(store_position) = self.state().checkpoint_store_position(&base) {
+            CheckpointTrace {
+                stream: &self.stream, base: &base, epoch: lease.epoch, floor: Lsn(base.checkpoint.through + 1),
+                through: self.state().head, store_position, digest,
+            }.record("checkpoint_certified", None);
+        }
         if let Some(writer) = self.writer.as_mut() {
             writer.checkpoint_pressure = false;
         }

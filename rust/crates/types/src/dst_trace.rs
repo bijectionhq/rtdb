@@ -1,6 +1,6 @@
 use std::{
     io::{self, Write},
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::{OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}},
 };
 
 use serde::Serialize;
@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static NEXT_SEQ: AtomicU64 = AtomicU64::new(1);
+static DEV_CHECKPOINT_KEY: OnceLock<String> = OnceLock::new();
 
 #[derive(Serialize)]
 struct Observation {
@@ -29,6 +30,24 @@ pub fn enabled() -> bool {
 
 pub fn digest(value: &[u8]) -> String {
     format!("{:x}", Sha256::digest(value))
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(&mut encoded, "{byte:02x}").expect("writing to String succeeds");
+    }
+    encoded
+}
+
+pub fn set_dev_checkpoint_key(key: String) -> bool {
+    enabled() && key.len() == 64 && key.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        && DEV_CHECKPOINT_KEY.set(key).is_ok()
+}
+
+pub fn dev_checkpoint_matches(key: &[u8]) -> bool {
+    DEV_CHECKPOINT_KEY.get().is_some_and(|expected| *expected == digest(key))
 }
 
 pub fn record(event: &'static str, fields: impl FnOnce() -> Value) {

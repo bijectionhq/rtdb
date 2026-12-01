@@ -1313,6 +1313,13 @@ Each process numbers its own observations from one and writes each line synchron
 `store_reply_encoded` records the Store position and stamp serialized for the Flight response.
 The client owns delivery observations and the independent Logkeeper observer owns inclusion proof verification.
 
+A loopback `rtdb dev --multi` process with private mTLS and `RTDB_DST_TRACE=1` accepts `RTDB_DST_CHECKPOINT_AT_STORE_APPEND` with the lowercase SHA-256 of one synthetic Store append key.
+The original successful append waits for the ordinary writer pipeline to install its checkpoint before the Store response is encoded.
+`checkpoint_certified` identifies the retained checkpoint announcement, its ciphertext digest, the position it covers and the installed floor.
+`recovery_checkpoint` identifies the same announcement and the actual bytes applied over `(covered_position, tail_through]` before the successor's own lease append.
+The recovery observation lists each retained journal position and ciphertext digest including the checkpoint announcement, for exact intervals of at most 256 records.
+Its `epoch` identifies the receiving writer and `checkpoint_epoch` identifies the writer of the checkpoint announcement.
+
 ## 5. Guarantee matrix
 
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |

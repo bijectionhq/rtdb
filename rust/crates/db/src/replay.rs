@@ -9,7 +9,7 @@ use rtdb_index::branches::store::watch::{StoreWatchIndex, store_key};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
 use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page, ReplayBookmark, RetainedPrefix};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
-use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, rtdb_v1::{Basis, MAIN_BRANCH}};
+use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{Basis, MAIN_BRANCH}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -255,6 +255,67 @@ pub(crate) struct ReplayBase {
     pub(crate) checkpoint: Checkpoint,
 }
 
+#[derive(Default)]
+pub(crate) struct ReplayTrace(VecDeque<(Lsn, [u8; 32])>);
+
+impl ReplayTrace {
+    pub(crate) fn applied(&mut self, at: Lsn, digest: [u8; 32]) {
+        if !dst_trace::enabled() { return; }
+        if self.0.len() == 256 { self.0.pop_front(); }
+        self.0.push_back((at, digest));
+    }
+
+    pub(crate) fn observe(
+        &self, stream: &Stream, base: &ReplayBase, epoch: Epoch, floor: Lsn, through: Lsn, store_position: u64, route: &str,
+    ) {
+        let Some(first) = base.checkpoint.through.checked_add(1) else { return };
+        let tail = self.0.iter().filter(|(at, _)| (first..=through.0).contains(&at.0));
+        if !tail.clone().map(|(at, _)| at.0).eq(first..=through.0) { return; }
+        let Some(digest) = tail.clone().find_map(|(at, digest)| (*at == base.announced).then_some(*digest)) else { return };
+        let records = tail.map(|(position, hash)| serde_json::json!({
+            "position": position.0, "payload_sha256": dst_trace::hex(hash),
+        })).collect::<Vec<_>>();
+        CheckpointTrace {
+            stream, base, epoch, floor, through, store_position, digest,
+        }.record("recovery_checkpoint", Some((route, records)));
+    }
+}
+
+pub(crate) struct CheckpointTrace<'a> {
+    pub(crate) stream: &'a Stream,
+    pub(crate) base: &'a ReplayBase,
+    pub(crate) epoch: Epoch,
+    pub(crate) floor: Lsn,
+    pub(crate) through: Lsn,
+    pub(crate) store_position: u64,
+    pub(crate) digest: [u8; 32],
+}
+
+impl CheckpointTrace<'_> {
+    pub(crate) fn record(&self, event: &'static str, replay: Option<(&str, Vec<serde_json::Value>)>) {
+        dst_trace::record(event, || {
+            let mut fields = serde_json::json!({
+                "stream_id": format!("{:032x}", self.stream.id.0),
+                "incarnation": self.stream.database.simple().to_string(),
+                "epoch": self.epoch.0,
+                "checkpoint_epoch": self.base.checkpoint.manifest.epoch,
+                "checkpoint_position": self.base.announced.0,
+                "checkpoint_payload_sha256": dst_trace::hex(&self.digest),
+                "covered_position": self.base.checkpoint.through,
+                "covered_store_position": self.store_position,
+                "floor": self.floor.0,
+                "tail_first": self.base.checkpoint.through + 1,
+                "tail_through": self.through.0,
+            });
+            if let Some((route, records)) = replay {
+                fields["route"] = route.into();
+                fields["tail"] = records.into();
+            }
+            fields
+        });
+    }
+}
+
 fn store_delivery_expired() -> Anomaly {
     Anomaly::new(rtdb_types::AnomalyCategory::NotFound, "rtdb/cursor-expired",
         "The requested basis precedes the retained store history")
@@ -289,6 +350,7 @@ pub(crate) struct Committed {
     pub(crate) checkpointed_store_history_floor: u64,
     /// The digest of the journal bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
+    pub(crate) replay_trace: ReplayTrace,
 }
 
 impl Committed {
@@ -353,6 +415,7 @@ impl Committed {
             holds: Holds::default(),
             checkpointed_store_history_floor: 0,
             tail: None,
+            replay_trace: ReplayTrace::default(),
         }
     }
 
@@ -576,7 +639,9 @@ impl Committed {
                     .apply_entry(stream, store, lsn, entry, charge)
                     .await
                     .map_err(|error| ReplayError::failed(error, None))?;
-                state.tail = Some(Sha256::digest(&bytes).into());
+                let digest = Sha256::digest(&bytes).into();
+                state.tail = Some(digest);
+                state.replay_trace.applied(lsn, digest);
             }
             if state.head == end {
                 if page.head == end {
@@ -592,6 +657,13 @@ impl Committed {
             from = following;
             previous = Some(state);
         }
+    }
+
+    pub(crate) fn checkpoint_store_position(&self, base: &ReplayBase) -> Option<u64> {
+        let index = self.transactions.index();
+        let through = self.coordinates.position(Lsn(base.checkpoint.through.checked_add(1)?)).ok()?;
+        let before = Basis::new(index.head().basis.incarnation(), through);
+        Some(index.before(before).ok()?.map_or(0, |cut| cut.basis.position()))
     }
 
     /// Effects are recorded at their committing transaction basis. Control
