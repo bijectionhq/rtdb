@@ -36,11 +36,16 @@ jobs:
         shell: bash
         env:
           RTDB_NATIVE_DEPS_TOKEN: ${{ secrets.RTDB_NATIVE_DEPS_TOKEN }}
+          SECRET_RESTRICTED_PR: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') }}
         run: |
           if [[ -z "$RTDB_NATIVE_DEPS_TOKEN" ]]; then
-            echo '::notice::Native DST requires RTDB_NATIVE_DEPS_TOKEN with Contents read access to bijectionhq/bijection.'
-            echo 'available=false' >> "$GITHUB_OUTPUT"
-            exit 0
+            if [[ "$SECRET_RESTRICTED_PR" == true ]]; then
+              echo 'Native DST did not run because this pull request cannot access the private dependency.' >> "$GITHUB_STEP_SUMMARY"
+              echo 'available=false' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo '::error::Native DST requires RTDB_NATIVE_DEPS_TOKEN with Contents read access to bijectionhq/bijection.'
+            exit 1
           fi
           pin=$(sed -nE 's@^source = "git\+https://github\.com/bijectionhq/bijection\?rev=([a-f0-9]{40})#[a-f0-9]{40}"$@\1@p' rust/Cargo.lock | sort -u)
           [[ "$pin" =~ ^[a-f0-9]{40}$ ]]
@@ -119,6 +124,10 @@ jobs:
               RTDB_DST_SEED="$first" RTDB_DST_HOSTED_CASES="$hosted_cases" \
                 cargo_test -p rtdb-multi --features dst --test cell \
                 dst::hosted_corpus::hosted_corpus_replays_every_retained_protocol_edge -- --exact --nocapture
+              cargo_test -p rtdb-multi --features dst --test cell \
+                dst::minority_outage_replays_across_processes -- --exact --nocapture
+              RTDB_DST_SEED="$first" cargo_test -p rtdb-multi --features dst --test cell \
+                dst::warm_replica_dst::warm_replica_exact_reads_and_adoption_replay_across_processes -- --exact --nocapture
               ;;
             checkpoint-envelopes)
               DST_FUZZ_FIRST="$((first * 32))" DST_FUZZ_COUNT="$envelopes" cargo_test -p rtdb-format --lib \
