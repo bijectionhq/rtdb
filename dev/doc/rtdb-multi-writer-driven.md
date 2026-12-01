@@ -300,7 +300,6 @@ The recovery broker logs the grant-drain wait, journal fencing and proof verific
 A full destination leaves the source grants open.
 Retry the same prepare after capacity becomes available, or cancel the open operation and release the abandoned standby before selecting another destination.
 
-Run the bounded move with activation readers and writers that support the signed reservation.
 Pass `--delta-records N --delta-bytes N` to `multi-backup prestage` to select a bounded cross-cell move.
 Activation records the verified source watermark and exact version of its destination replay descriptor under the pending operation.
 The budget permits up to 256 journal records and 8 MiB and requires zero new reachable objects.

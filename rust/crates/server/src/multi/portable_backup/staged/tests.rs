@@ -174,7 +174,7 @@ fn signed_prepared_move_resumes_the_fixed_restore_after_installer_seals() {
 
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
-fn signed_prepared_move_installs_the_destination_restore_point_without_the_source() {
+fn signed_bounded_move_refreshes_and_installs_the_held_restore_without_source() {
     run_hosted_stage(SourceState::PreparedBeforeAppend);
 }
 
@@ -359,6 +359,9 @@ async fn stage_round_trip(source_state: SourceState) {
     let parked = source_state == SourceState::ParkedReaper;
     let after_append = source_state == SourceState::PreparedAfterAppend;
     let before_append = matches!(source_state, SourceState::PreparedBeforeAppend | SourceState::PreparedAbandoned);
+    let budget = (source_state == SourceState::PreparedBeforeAppend).then_some(rtdb_db::PreparedDelta {
+        records: 1, bytes: 8 << 20, objects: 0,
+    });
     let prepared_resume = before_append || after_append || source_state == SourceState::PreparedResume;
     let planned = prepared_resume || source_state == SourceState::Prestage;
     let supply_archive = matches!(source_state, SourceState::Offline | SourceState::OlderSurvivor | SourceState::Reaper | SourceState::ParkedReaper);
@@ -485,7 +488,7 @@ async fn stage_round_trip(source_state: SourceState) {
             database: predecessor.incarnation,
             stream: source_stream,
             node: Ipv4Addr::LOCALHOST.into(),
-            lease_micros: WRITER_LEASE_MICROS,
+            lease_micros: if budget.is_some() { 60_000_000 } else { WRITER_LEASE_MICROS },
             drift_micros: CLOCK_DRIFT_MICROS,
         },
         source.clone(),
@@ -501,6 +504,10 @@ async fn stage_round_trip(source_state: SourceState) {
     .unwrap();
     database.create().await.unwrap();
     commissioner.commission_bound_application(DATABASE, predecessor, &source).await.unwrap();
+    if budget.is_some() {
+        let serving = commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap();
+        database = database.with_serving_authority(serving);
+    }
     acquire_writer(&mut database).await.unwrap();
     let attachments = if let SourceState::Profile { bytes, objects } = source_state {
         let random = SystemRandom::new();
@@ -516,7 +523,7 @@ async fn stage_round_trip(source_state: SourceState) {
     };
     database.checkpoint(attachments.clone()).await.unwrap();
     if planned {
-        use crate::multi::activation::{operator::HostedPublisher, recovery::{Intent, PredecessorStream}};
+        use crate::multi::activation::{operator::HostedPublisher, recovery::{Intent, PredecessorStream, SourceAdmission}};
         use rtdb_tx::transact::{Cell, Op, Outcome, Row, Transact, Window};
         use rtdb_types::{EntityId, StructFields, TableRef, Value as CellValue, rtdb_v1::MAIN_BRANCH};
 
@@ -551,7 +558,7 @@ async fn stage_round_trip(source_state: SourceState) {
                 key_vault: destination_vault, objects: destination_objects,
             },
         };
-        let prepared = Box::pin(stager.clone().prestage(&reader)).await.unwrap();
+        let prepared = Box::pin(stager.clone().prestage_bounded(&reader, budget)).await.unwrap();
         assert_eq!(prepared["staged_files"], 1);
         let abandoned = Candidate::load(&reader, DATABASE, operation).await.unwrap();
         let replacement = Operation { operation_id: Uuid::new_v4(), ..operation };
@@ -580,9 +587,9 @@ async fn stage_round_trip(source_state: SourceState) {
 
         let operation = replacement;
         let stager = Stage { operation, ..stager };
-        let prepared = Box::pin(stager.clone().prestage(&reader)).await.unwrap();
+        let prepared = Box::pin(stager.clone().prestage_bounded(&reader, budget)).await.unwrap();
         assert_eq!(prepared["staged_files"], 1);
-        assert_eq!(Box::pin(stager.clone().prestage(&reader)).await.unwrap(), prepared);
+        assert_eq!(Box::pin(stager.clone().prestage_bounded(&reader, budget)).await.unwrap(), prepared);
         if prepared_resume {
             assert_eq!(prepared["replay_base"], prepared["source_cut"]);
         }
@@ -591,7 +598,7 @@ async fn stage_round_trip(source_state: SourceState) {
         let first = attachments[0];
         let prepared_prefix = ObjectKey::new(format!("db/{}/file", candidate.incarnation)).unwrap();
         let prepared_checkpoint = prepared["prepared_checkpoint"].as_str().map(ObjectKey::new).transpose().unwrap();
-        let (checkpoint_versions, attachments): (Vec<_>, Vec<_>) = inventory.data_versions_under(&prepared_prefix).await.unwrap()
+        let (mut checkpoint_versions, attachments): (Vec<_>, Vec<_>) = inventory.data_versions_under(&prepared_prefix).await.unwrap()
             .into_iter().partition(|(key, _, _)| Some(key) == prepared_checkpoint.as_ref());
         let [(prepared_key, prepared_version, _)] = <[_; 1]>::try_from(attachments).unwrap();
         let early_destination: rtdb_format::journal::ObjectId = prepared_key.to_string().parse().unwrap();
@@ -628,7 +635,40 @@ async fn stage_round_trip(source_state: SourceState) {
             database.checkpoint(vec![first, late]).await.unwrap();
             Some(late)
         };
-        database.shutdown_writer().await.unwrap();
+        let mut extra_writes = Vec::new();
+        if let Some(budget) = budget {
+            assert_eq!(reader.freeze_recovery(DATABASE, operation).await.unwrap_err().code, "rtdb/recovery-delta-required");
+            extra_writes.push(database.transact(&write(5)).await.unwrap());
+            let refusal = Box::pin(stager.reserve_delta(&reader)).await.unwrap_err();
+            assert_eq!(refusal.code, "rtdb/recovery-delta-unavailable");
+            let new_file = database.write_file(b"new reachable attachment").await.unwrap();
+            database.checkpoint(vec![first, new_file]).await.unwrap();
+            assert_eq!(Box::pin(stager.reserve_delta(&reader)).await.unwrap_err().code, "rtdb/recovery-delta-unavailable");
+            assert!(!reader.status(DATABASE).await.unwrap().grants_closed);
+            extra_writes.push(database.transact(&write(6)).await.unwrap());
+            database.checkpoint(vec![first]).await.unwrap();
+            fs::write(&archive_file, database.portable_backup().await.unwrap().into_bytes()).unwrap();
+            let refreshed = Box::pin(stager.clone().prestage_bounded(&reader, Some(budget))).await.unwrap();
+            let old = prepared["replay_base"]["through"].as_u64().unwrap();
+            let watermark = Lsn(refreshed["replay_base"]["through"].as_u64().unwrap());
+            assert!(watermark.0 > old);
+            assert_eq!(Candidate::load(&reader, DATABASE, operation).await.unwrap().incarnation, candidate.incarnation);
+            let checkpoint = ObjectKey::new(refreshed["prepared_checkpoint"].as_str().unwrap()).unwrap();
+            checkpoint_versions = inventory.data_versions_under(&prepared_prefix).await.unwrap()
+                .into_iter().filter(|(key, _, _)| *key == checkpoint).collect();
+            extra_writes.push(database.transact(&write(7)).await.unwrap());
+            let reserved = Box::pin(stager.reserve_delta(&reader)).await.unwrap();
+            let admission = serde_json::from_value::<SourceAdmission>(reserved["admission"].clone()).unwrap();
+            let SourceAdmission::Reserved { cut, usage, .. } = admission else { panic!("expected a durable source reservation"); };
+            assert_eq!(cut.through, Lsn(watermark.0 + budget.records));
+            assert_eq!(usage.records, budget.records);
+            assert_eq!(usage.objects, 0);
+            let replacement = commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap();
+            assert!(replacement.acquire().await.is_err());
+            assert_eq!(Box::pin(stager.reserve_delta(&reader)).await.unwrap(), reserved);
+        } else {
+            database.shutdown_writer().await.unwrap();
+        }
         aws(&stager.source.objects, "delete-object", &["--key", &format!("multi/{first}")]);
         let freeze_started_at = Instant::now();
         reader.freeze_recovery(DATABASE, operation).await.unwrap();
@@ -843,7 +883,7 @@ async fn stage_round_trip(source_state: SourceState) {
         let result = serde_json::to_value(reader.recovery_status(DATABASE, operation).await.unwrap()).unwrap();
         assert_eq!(result["installation"]["source_cut"]["lsn"], final_cut.through.0);
         assert_eq!(result["installation"]["objects_sha256"], json!(report.digest().unwrap()));
-        for original in [early_write, late_write] {
+        for original in [early_write, late_write].into_iter().chain(extra_writes) {
             let recovered = writes.tx_status(&original.key).await.unwrap();
             assert_eq!(recovered.outcome, original.outcome);
             assert_eq!(recovered.system_time, original.system_time);

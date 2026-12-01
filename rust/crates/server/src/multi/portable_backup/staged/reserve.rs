@@ -25,7 +25,7 @@ impl Stage {
         phase(self.operation.operation_id, "reserve_prepared_delta", self.reserve_delta(&authority)).await
     }
 
-    async fn reserve_delta(&self, authority: &ActivationAuthority) -> Result<Value> {
+    pub(super) async fn reserve_delta(&self, authority: &ActivationAuthority) -> Result<Value> {
         let name = &self.destination.name;
         let candidate = Candidate::load(authority, name, self.operation).await?;
         let prepared = candidate.prepared_move.as_ref().ok_or_else(delta_unavailable)?;

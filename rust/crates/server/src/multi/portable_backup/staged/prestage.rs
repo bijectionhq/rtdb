@@ -69,7 +69,7 @@ impl Stage {
         self.prestage_bounded(authority, None).await
     }
 
-    async fn prestage_bounded(self, authority: &ActivationAuthority, budget: Option<PreparedDelta>) -> Result<Value> {
+    pub(super) async fn prestage_bounded(self, authority: &ActivationAuthority, budget: Option<PreparedDelta>) -> Result<Value> {
         phase(self.operation.operation_id, "prestage_immutable", self.prestage_files(authority, budget)).await
     }
 
