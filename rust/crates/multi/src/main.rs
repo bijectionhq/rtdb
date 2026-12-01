@@ -306,13 +306,14 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let has_flight = flight.is_some();
             let load_listener = arguments.present("load-listen")
                 .then(|| arguments.address("load-listen", "127.0.0.1:0")).transpose()?;
-            let load = load_listener.map(|address| {
+            let load = (load_listener.is_some() || arguments.present("install-capacity")).then(|| {
                 let observer = Arc::new(gateway::GatewayLoad::default());
                 options.load = Some(observer.clone());
-                (address, observer)
+                observer
             });
+            let local_load = load_listener.zip(load.clone());
             let serving_load = async {
-                match load {
+                match local_load {
                     Some((address, observer)) => observer.serve(address, has_flight, cancellation.clone()).await,
                     None => Ok(()),
                 }
@@ -334,7 +335,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             };
             if arguments.present("install-listen") {
                 let storage = CellStorage::parse(arguments.required("storage-root")?)?;
-                let installer = Box::pin(rtdb_multi::install::Installer::from_file(
+                let mut installer = Box::pin(rtdb_multi::install::Installer::from_file(
                     std::path::Path::new(arguments.required("install-token-file")?),
                     arguments.optional("disposal-token-file").map(std::path::Path::new),
                     arguments.required("install-org")?.to_owned(),
@@ -343,6 +344,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                     install_capacity,
                     rtdb_multi::control::ControlKey(options.capabilities.clone()),
                 )).await?;
+                if let Some(load) = load { installer = installer.with_gateway_load(load, has_flight); }
                 let installs = tokio::net::TcpListener::bind(arguments.address("install-listen", "127.0.0.1:0")?).await.map_err(io)?;
                 let installation = rtdb_multi::install::serve(installs, tls, directory.clone(), Arc::new(installer), cancellation.clone());
                 tokio::try_join!(serving, flight, installation, serving_load)?;

@@ -26,6 +26,7 @@ use crate::member_roster::{MemberRoster, Members};
 
 mod load;
 pub use load::GatewayLoad;
+pub(crate) use load::Sample as GatewayLoadSample;
 
 const SSL_REQUEST: i32 = 80877103;
 const WRITER_DIAL_TIMEOUT: Duration = Duration::from_secs(1);

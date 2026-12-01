@@ -28,9 +28,9 @@ pub struct GatewayLoad {
 }
 
 #[derive(Debug, Eq, PartialEq, Serialize)]
-struct Sample {
-    pgwire_sessions: usize,
-    flight_calls: usize,
+pub(crate) struct Sample {
+    pub(crate) pgwire_sessions: usize,
+    pub(crate) flight_calls: usize,
 }
 
 impl GatewayLoad {
@@ -42,7 +42,7 @@ impl GatewayLoad {
         register(&self.flight, limit, permits)
     }
 
-    fn sample(&self, has_flight: bool) -> Option<Sample> {
+    pub(crate) fn sample(&self, has_flight: bool) -> Option<Sample> {
         Some(Sample {
             pgwire_sessions: self.pgwire.get()?.occupied(),
             flight_calls: if has_flight {

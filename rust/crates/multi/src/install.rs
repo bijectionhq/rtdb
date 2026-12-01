@@ -75,6 +75,7 @@ enum Operation {
     Install,
     AdmitInstall,
     ActiveBinding,
+    GatewayLoad,
     PrepareRecovery,
     DrainRecoverySource,
     ReleaseRecovery,
@@ -121,6 +122,14 @@ enum Reply {
     RegionalParked {
         order: HostedParkOrder,
         through: u64,
+    },
+    GatewayLoad {
+        name: String,
+        authority: Uuid,
+        org: String,
+        cell: Uuid,
+        slots: u64,
+        load: crate::gateway::GatewayLoadSample,
     },
     RegionalParkState(HostedParkState),
     RegionalAwake {
@@ -211,6 +220,7 @@ pub struct Installer {
     install_capacity: Option<u64>,
     application: CellApplication,
     control: crate::control::ControlKey,
+    gateway_load: Option<(Arc<crate::gateway::GatewayLoad>, bool)>,
 }
 
 pub(crate) struct Token {
@@ -271,7 +281,13 @@ impl Installer {
             install_capacity,
             application,
             control,
+            gateway_load: None,
         })
+    }
+
+    pub fn with_gateway_load(mut self, load: Arc<crate::gateway::GatewayLoad>, has_flight: bool) -> Self {
+        self.gateway_load = Some((load, has_flight));
+        self
     }
 
     async fn handle(&self, directory: &dyn Directory, line: &str) -> Reply {
@@ -298,7 +314,7 @@ impl Installer {
 
     async fn dispatch(&self, directory: &dyn Directory, request: Request) -> Result<Reply> {
         let token = match request.operation {
-            Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery | Operation::ReleaseRecovery | Operation::DrainRecoverySource
+            Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::GatewayLoad | Operation::PrepareRecovery | Operation::ReleaseRecovery | Operation::DrainRecoverySource
             | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional
             | Operation::ReleaseRecoveredPlacement | Operation::ReplaceRegionalWake | Operation::ReleaseRegionalWake => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
@@ -320,7 +336,7 @@ impl Installer {
             return Ok(Reply::Refused);
         }
         if request.incarnation != 1 { return Ok(Reply::Refused); }
-        let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::PrepareRecovery | Operation::ReleaseRecovery | Operation::DrainRecoverySource
+        let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::GatewayLoad | Operation::PrepareRecovery | Operation::ReleaseRecovery | Operation::DrainRecoverySource
             | Operation::ReleaseRecoveredPlacement | Operation::SettlePredecessor | Operation::InspectPredecessor
             | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional
             | Operation::ReplaceRegionalWake | Operation::ReleaseRegionalWake);
@@ -374,6 +390,17 @@ impl Installer {
                     },
                     None => Reply::Inactive { name: request.name, authority: request.authority, org: self.org.clone() },
                 })
+            }
+            Operation::GatewayLoad => {
+                let (Some(cell), Some(slots), Some((load, has_flight))) =
+                    (request.cell, self.install_capacity, &self.gateway_load) else { return Ok(Reply::Refused); };
+                if request.attempt.is_some() { return Ok(Reply::Refused); }
+                // This probe also checks the configured activation journal through the normal read path.
+                if self.application.active_binding(&request.name, request.authority, &self.org).await?.is_some() {
+                    return Ok(Reply::Refused);
+                }
+                let Some(load) = load.sample(*has_flight) else { return Ok(Reply::Deferred); };
+                Ok(Reply::GatewayLoad { name: request.name, authority: request.authority, org: self.org.clone(), cell, slots, load })
             }
             Operation::ParkRegional => {
                 let (Some(cell), Some(order)) = (request.cell, request.park) else { return Ok(Reply::Refused); };
