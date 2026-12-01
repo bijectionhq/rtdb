@@ -31,6 +31,7 @@ pub mod encoding;
 mod funding;
 mod operations;
 mod pipeline;
+mod publication;
 mod store_clock;
 pub use store_clock::sample_store_clock;
 mod store_writer;
@@ -881,6 +882,9 @@ struct Pending {
     position: u64,
     tx: ResolvedTransact,
 }
+
+/// The receipt and exact effects from one applied transaction.
+pub type AppliedTransaction = publication::Publication<Receipt, Vec<BranchEffect>>;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2066,6 +2070,17 @@ impl TransactState {
     }
 
     pub fn apply(&mut self, position: u64, record: TransactionRecord) -> Result<Option<Receipt>> {
+        self.apply_capturing(position, record, |_| ()).map(|result| result.map(|applied| applied.receipt))
+    }
+
+    pub fn apply_with_effects(&mut self, position: u64, record: TransactionRecord) -> Result<Option<AppliedTransaction>> {
+        self.apply_capturing(position, record, Vec::clone)
+    }
+
+    fn apply_capturing<Observed>(
+        &mut self, position: u64, record: TransactionRecord,
+        capture: impl FnOnce(&Vec<BranchEffect>) -> Observed,
+    ) -> Result<Option<publication::Publication<Receipt, Observed>>> {
         match record {
             TransactionRecord::Tx(tx) => {
                 let receipt = &tx.receipt;
@@ -2080,7 +2095,7 @@ impl TransactState {
                         return Err(invalid_record());
                     }
                 }
-                let expected = if tx.before.is_some() { position.checked_add(1) } else { Some(position) };
+                let expected = publication::receipt_position(position, tx.before.is_some());
                 let head = self.index.head();
                 let previous = self.receipts.get(&tx.receipt_namespace).and_then(|namespace| namespace.get(&receipt.key));
                 let exact_booking = match (receipt.decision_clock, previous) {
@@ -2114,26 +2129,24 @@ impl TransactState {
                     self.pending = Some(Pending { position, tx });
                     Ok(None)
                 } else {
-                    self.publish(tx.receipt, tx.fingerprint, tx.receipt_namespace, tx.workload, tx.workload_digest, tx.effects, tx.timed_store).map(Some)
+                    self.publish(tx.receipt, tx.fingerprint, tx.receipt_namespace, tx.workload, tx.workload_digest, tx.effects, tx.timed_store, capture).map(Some)
                 }
             }
             TransactionRecord::Settle { tx_lsn } => {
-                let pending = self.pending.as_ref().filter(|pending| pending.position == tx_lsn)
-                    .ok_or_else(invalid_record)?;
-                if position != pending.tx.receipt.basis.position()
-                    || pending.tx.before.is_none_or(|cutoff| pending.tx.receipt.system_time >= cutoff)
-                {
+                let pending = self.pending.as_ref().ok_or_else(invalid_record)?;
+                if !publication::settles(pending.position, tx_lsn, position, pending.tx.receipt.basis.position(),
+                    pending.tx.receipt.system_time.0, pending.tx.before.map(|cutoff| cutoff.0)) {
                     return Err(invalid_record());
                 }
-                let receipt = self.publish(
+                let applied = self.publish(
                     pending.tx.receipt.clone(), pending.tx.fingerprint, pending.tx.receipt_namespace, pending.tx.workload,
-                    pending.tx.workload_digest, pending.tx.effects.clone(), None,
+                    pending.tx.workload_digest, pending.tx.effects.clone(), None, capture,
                 )?;
                 self.pending = None;
-                Ok(Some(receipt))
+                Ok(Some(applied))
             }
             TransactionRecord::Refuse { tx_lsn } => {
-                let pending = self.pending.as_ref().filter(|pending| pending.position == tx_lsn && position > tx_lsn)
+                let pending = self.pending.as_ref().filter(|pending| publication::refuses(pending.position, tx_lsn, position))
                     .ok_or_else(invalid_record)?;
                 let mut receipt = pending.tx.receipt.clone();
                 receipt.basis = Basis::new(receipt.basis.incarnation(), position);
@@ -2144,17 +2157,18 @@ impl TransactState {
                             "The original transaction lacks timely durable acknowledgement"),
                     };
                 }
-                let receipt = self.publish(receipt, pending.tx.fingerprint, pending.tx.receipt_namespace, pending.tx.workload,
-                    pending.tx.workload_digest, Vec::new(), None)?;
+                let applied = self.publish(receipt, pending.tx.fingerprint, pending.tx.receipt_namespace, pending.tx.workload,
+                    pending.tx.workload_digest, Vec::new(), None, capture)?;
                 self.pending = None;
-                Ok(Some(receipt))
+                Ok(Some(applied))
             }
         }
     }
 
-    fn publish(&mut self, receipt: Receipt, fingerprint: [u8; 32], receipt_namespace: Option<[u8; 32]>,
+    fn publish<Observed>(&mut self, receipt: Receipt, fingerprint: [u8; 32], receipt_namespace: Option<[u8; 32]>,
                workload: Option<WorkloadFamily>, workload_digest: Option<[u8; 32]>, effects: Vec<BranchEffect>,
-               timed_store: Option<TimedStoreEvidence>) -> Result<Receipt> {
+               timed_store: Option<TimedStoreEvidence>, capture: impl FnOnce(&Vec<BranchEffect>) -> Observed,
+    ) -> Result<publication::Publication<Receipt, Observed>> {
         if matches!(receipt.outcome, Outcome::StoreWriterClosed { .. })
             && !matches!(effects.as_slice(), [BranchEffect::StoreWriterFence { .. } | BranchEffect::StoreWriterHandoff { .. }])
         {
@@ -2165,66 +2179,69 @@ impl TransactState {
         if let Some(reading) = receipt.store_reading {
             candidate.record_store_reading(reading)?;
         }
-        for effect in effects {
-            if let BranchEffect::StoreWriterFence { incarnation, fence } = &effect
-                && (receipt_namespace != Some(store_writer::receipt_namespace())
-                    || receipt.key != Transact::set_store_writer(*incarnation, *fence).key
-                    || fence.writer.is_some() || workload.is_some()
-                    || receipt.erasure.is_some() || receipt.decision_clock.is_some() || receipt.store_reading.is_some()
-                    || timed_store.is_some()
-                    || receipt.outcome != store_writer::close_outcome(&self.index, fence.epoch))
-            {
-                return Err(invalid_record());
-            }
-            if let BranchEffect::StoreWriterHandoff { incarnation, handoff } = &effect {
-                let fence = self.index.prepare_store_writer_handoff(*incarnation, *handoff)?;
-                if receipt_namespace != Some(store_writer::receipt_namespace())
-                    || receipt.key != Transact::handoff_store_writer(*incarnation, *handoff).key
-                    || workload.is_some() || receipt.erasure.is_some() || receipt.decision_clock.is_some()
-                    || receipt.store_reading.is_some() || timed_store.is_some()
-                    || receipt.outcome != store_writer::close_outcome(&self.index, fence.epoch)
+        let applied = publication::publish(receipt, effects, capture, |receipt, effects| {
+            for effect in effects {
+                if let BranchEffect::StoreWriterFence { incarnation, fence } = &effect
+                    && (receipt_namespace != Some(store_writer::receipt_namespace())
+                        || receipt.key != Transact::set_store_writer(*incarnation, *fence).key
+                        || fence.writer.is_some() || workload.is_some()
+                        || receipt.erasure.is_some() || receipt.decision_clock.is_some() || receipt.store_reading.is_some()
+                        || timed_store.is_some()
+                        || receipt.outcome != store_writer::close_outcome(&self.index, fence.epoch))
                 {
                     return Err(invalid_record());
                 }
-            }
-            if let BranchEffect::ClaimStoreWriter { incarnation, fence, attempt } = &effect
-                && (receipt_namespace != Some(store_writer::receipt_namespace())
-                    || receipt.key != Transact::claim_store_writer(*incarnation, *fence, *attempt).key
-                    || receipt.outcome != Outcome::Then || workload.is_some() || *attempt == [0; 16])
-            {
-                return Err(invalid_record());
-            }
-            if let BranchEffect::NativeDependentCustody(order) = &effect {
-                if receipt_namespace != Some(native_checkpoint_namespace())
-                    || receipt.key != dependent_custody_key(order)
-                    || receipt.outcome != Outcome::Then || workload.is_some()
+                if let BranchEffect::StoreWriterHandoff { incarnation, handoff } = &effect {
+                    let fence = self.index.prepare_store_writer_handoff(*incarnation, *handoff)?;
+                    if receipt_namespace != Some(store_writer::receipt_namespace())
+                        || receipt.key != Transact::handoff_store_writer(*incarnation, *handoff).key
+                        || workload.is_some() || receipt.erasure.is_some() || receipt.decision_clock.is_some()
+                        || receipt.store_reading.is_some() || timed_store.is_some()
+                        || receipt.outcome != store_writer::close_outcome(&self.index, fence.epoch)
+                    {
+                        return Err(invalid_record());
+                    }
+                }
+                if let BranchEffect::ClaimStoreWriter { incarnation, fence, attempt } = &effect
+                    && (receipt_namespace != Some(store_writer::receipt_namespace())
+                        || receipt.key != Transact::claim_store_writer(*incarnation, *fence, *attempt).key
+                        || receipt.outcome != Outcome::Then || workload.is_some() || *attempt == [0; 16])
                 {
                     return Err(invalid_record());
                 }
-                if let NativeDependentCustodyOrder::Dispose(disposition) = order {
-                    self.require_native_custody_fence(&disposition.fence)?;
+                if let BranchEffect::NativeDependentCustody(order) = &effect {
+                    if receipt_namespace != Some(native_checkpoint_namespace())
+                        || receipt.key != dependent_custody_key(order)
+                        || receipt.outcome != Outcome::Then || workload.is_some()
+                    {
+                        return Err(invalid_record());
+                    }
+                    if let NativeDependentCustodyOrder::Dispose(disposition) = order {
+                        self.require_native_custody_fence(&disposition.fence)?;
+                    }
                 }
+                if let BranchEffect::ReserveReviewedCustodyPlacement { reviewed, .. } = &effect
+                    && (receipt_namespace.is_some() && workload != Some(WorkloadFamily::OriginalFamilyWrite)
+                        || reviewed.receipt_key != receipt.key)
+                {
+                    return Err(invalid_record());
+                }
+                if let BranchEffect::ActivateCustodyOccurrence { occurrence, .. }
+                    | BranchEffect::ActivateDerivedCustodyOccurrence { occurrence, .. } = &effect
+                    && (receipt_namespace.is_some() && !matches!(workload, Some(WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite))
+                        || !occurrence.receipt_key.is_empty() && occurrence.receipt_key != receipt.key)
+                {
+                    return Err(invalid_record());
+                }
+                candidate.apply(effect)?;
             }
-            if let BranchEffect::ReserveReviewedCustodyPlacement { reviewed, .. } = &effect
-                && (receipt_namespace.is_some() && workload != Some(WorkloadFamily::OriginalFamilyWrite)
-                    || reviewed.receipt_key != receipt.key)
-            {
-                return Err(invalid_record());
-            }
-            if let BranchEffect::ActivateCustodyOccurrence { occurrence, .. }
-                | BranchEffect::ActivateDerivedCustodyOccurrence { occurrence, .. } = &effect
-                && (receipt_namespace.is_some() && !matches!(workload, Some(WorkloadFamily::CustodyWrite | WorkloadFamily::OriginalFamilyWrite))
-                    || !occurrence.receipt_key.is_empty() && occurrence.receipt_key != receipt.key)
-            {
-                return Err(invalid_record());
-            }
-            candidate.apply(effect)?;
-        }
+            Ok(())
+        })?;
         self.index = candidate;
         self.store_receipt(StoredReceipt {
-            fingerprint, receipt: receipt.clone(), receipt_namespace, installed: None, workload, workload_digest, timed_store,
+            fingerprint, receipt: applied.receipt.clone(), receipt_namespace, installed: None, workload, workload_digest, timed_store,
         });
-        Ok(receipt)
+        Ok(applied)
     }
 }
 

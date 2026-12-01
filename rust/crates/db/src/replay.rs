@@ -1009,8 +1009,7 @@ impl Committed {
         {
             return Err(invalid("The clean checkpoint is awaiting key rotation"));
         }
-        let mut receipt = None;
-        let mut effects = None;
+        let mut applied = None;
         let previous = self.transactions.index().head();
         let generation = match &entry.record {
             Record::Commissioned => {
@@ -1021,37 +1020,30 @@ impl Committed {
             }
             Record::Tx { payload, .. } => {
                 let record = TransactionRecord::decode(payload)?;
-                let TransactionRecord::Tx(transaction) = &record else {
+                if !matches!(&record, TransactionRecord::Tx(_)) {
                     return Err(invalid("A Tx envelope must contain a resolved transaction"));
-                };
-                effects = Some(transaction.effects().to_vec());
-                receipt = self.transactions.apply(self.coordinates.position(lsn)?, record)?;
+                }
+                applied = self.transactions.apply_with_effects(self.coordinates.position(lsn)?, record)?;
                 self.generation
             }
             Record::Settle { tx_lsn } => {
                 let offset = tx_lsn
                     .checked_sub(self.floor.0)
                     .and_then(|offset| usize::try_from(offset).ok());
-                let Some(Record::Tx { payload, .. }) =
-                    offset.and_then(|offset| self.records.get(offset))
-                else {
+                if !matches!(offset.and_then(|offset| self.records.get(offset)), Some(Record::Tx { .. })) {
                     return Err(invalid("Settle has no retained transaction"));
-                };
-                let TransactionRecord::Tx(transaction) = TransactionRecord::decode(payload)? else {
-                    return Err(invalid("Settle does not refer to a resolved transaction"));
-                };
-                effects = Some(transaction.effects().to_vec());
-                receipt = self
+                }
+                applied = self
                     .transactions
-                    .apply(self.coordinates.position(lsn)?, TransactionRecord::Settle {
+                    .apply_with_effects(self.coordinates.position(lsn)?, TransactionRecord::Settle {
                         tx_lsn: self.coordinates.position(Lsn(*tx_lsn))?,
                     })?;
                 self.generation
             }
             Record::Refuse { tx_lsn } => {
-                receipt = self
+                applied = self
                     .transactions
-                    .apply(self.coordinates.position(lsn)?, TransactionRecord::Refuse {
+                    .apply_with_effects(self.coordinates.position(lsn)?, TransactionRecord::Refuse {
                         tx_lsn: self.coordinates.position(Lsn(*tx_lsn))?,
                     })?;
                 self.generation
@@ -1281,19 +1273,19 @@ impl Committed {
         if self.latest_checkpoint.is_some() {
             self.checkpoint_suffix_bytes += charge;
         }
-        if let (Some(receipt), Some(effects)) = (&receipt, effects)
-            && !effects.is_empty()
-        {
+        let Some(applied) = applied else { return Ok(None) };
+        let receipt = applied.receipt;
+        if !applied.effects.is_empty() {
             self.effects.push(AppliedEffects {
                 cut: BranchCut {
                     basis: receipt.basis,
                     system_time: receipt.system_time,
                 },
                 previous,
-                effects,
+                effects: applied.effects,
             });
         }
-        Ok(receipt)
+        Ok(Some(receipt))
     }
 
     /// A deferred checkpoint describes a cut before the record that announces

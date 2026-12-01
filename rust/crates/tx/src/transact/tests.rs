@@ -1026,14 +1026,21 @@ fn timed_writes_publish_only_at_the_terminal_position() {
         Err(error) if error.category == AnomalyCategory::Busy));
 
     let tx = plan(&state, &timed, 1, 10, MULTI);
-    assert_eq!(apply(&mut state, 1, tx.record()), None);
+    let original = TransactionRecord::decode(&tx.record().encode().unwrap()).unwrap();
+    let TransactionRecord::Tx(resolved) = &original else { panic!("expected a timed original"); };
+    let expected_effects = resolved.effects().to_vec();
+    assert!(state.apply_with_effects(1, original).unwrap().is_none());
     assert!(visible(&state, MAIN_BRANCH, Layer::Merged, 10).is_empty());
     assert_eq!(state.tx_status(&timed.key).unwrap_err().code, "rtdb/transaction-pending");
     assert!(matches!(tx.after_original_ack(Timestamp(20), 2), Some(TransactionRecord::Refuse { tx_lsn: 1 })));
 
     let settle = tx.after_original_ack(Timestamp(19), 2).unwrap();
     assert!(matches!(settle, TransactionRecord::Settle { tx_lsn: 1 }));
-    let receipt = apply(&mut state, 2, &settle).unwrap();
+    assert!(state.apply_with_effects(2, TransactionRecord::Settle { tx_lsn: 9 }).is_err());
+    let applied = state.apply_with_effects(2, TransactionRecord::decode(&settle.encode().unwrap()).unwrap())
+        .unwrap().unwrap();
+    assert_eq!(applied.effects, expected_effects);
+    let receipt = applied.receipt;
     assert_eq!(receipt.basis, basis(2));
     assert_eq!(receipt.system_time, Timestamp(10));
     assert!(state.index().cut(At::Exactly(basis(1))).is_err());
@@ -1056,7 +1063,10 @@ fn replay_orders_refusal_when_a_timed_write_has_no_terminal_record() {
     let tx = plan(&state, &timed, 1, 10, MULTI);
     apply(&mut state, 1, tx.record());
     let refusal = state.recover_pending().unwrap();
-    let receipt = apply(&mut state, 3, &refusal).unwrap();
+    let applied = state.apply_with_effects(3, TransactionRecord::decode(&refusal.encode().unwrap()).unwrap())
+        .unwrap().unwrap();
+    assert!(applied.effects.is_empty());
+    let receipt = applied.receipt;
     assert_eq!(receipt.basis, basis(3));
     assert!(matches!(&receipt.outcome, Outcome::Refused { error } if error.code == "rtdb/timed-transaction-refused"));
 

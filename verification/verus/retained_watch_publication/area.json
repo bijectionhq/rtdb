@@ -1,0 +1,112 @@
+{
+  "summary": "The transaction application returns an observed effect group only after successful application of its exact receipt and effects, and binds timed decisions to the original slot.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode", "silent",
+    "--crate-type=lib",
+    "--verify-module", "publication",
+    "--verify-root"
+  ],
+  "min_verified_functions": 6,
+  "controls": {
+    "publish_after_rejected_apply": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "find": "        Err(error) => Err(error),",
+        "replace": "        Err(_) => Ok(Publication { receipt, effects: observed }),"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "function": "publish",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 5
+    },
+    "capture_a_different_effect_group": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "find": "    let observed = observe(&effects);",
+        "replace": "    let observed = observe(&Vec::new());"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "function": "publish",
+        "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+      }, {
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "function": "publish",
+        "category": "assertion failed"
+      }],
+      "min_verified_functions": 5
+    },
+    "apply_a_different_effect_group": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "find": "    let result = apply(&receipt, effects);",
+        "replace": "    let result = apply(&receipt, Vec::new());"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "function": "publish",
+        "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+      }, {
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "function": "publish",
+        "category": "assertion failed"
+      }],
+      "min_verified_functions": 5
+    },
+    "time_receipt_at_the_original_slot": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "find": "original.checked_add(1)",
+        "replace": "original.checked_add(0)"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "function": "receipt_position",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 5
+    },
+    "settle_another_pending_source": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "find": "    pending == source && position == receipt_position && matches!",
+        "replace": "    position == receipt_position && matches!"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "function": "settles",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 5
+    },
+    "settle_at_the_cutoff": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "find": "matches!(cutoff, Some(upper) if system_time < upper)",
+        "replace": "matches!(cutoff, Some(upper) if system_time <= upper)"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "function": "settles",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 5
+    },
+    "refuse_another_pending_source": {
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "find": "    pending == source && source < position\n}",
+        "replace": "    source < position\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/transact/publication.rs",
+        "function": "refuses",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 5
+    }
+  }
+}
