@@ -1124,7 +1124,7 @@ Memory admission uses a per-residence limit nested under the worker's execution 
 Query CPU is measured at execution-poll boundaries and excess work is refused until the next one-second window.
 The writer checks the signed retained-journal charge against the replay allocation before opening and uses that allocation in its subsequent journal admission.
 The controller reads measured usage for a candidate at its holding epoch and preserves its configured allocation floor.
-The backed durable directory mode is the local directory server.
+Both the local directory server and DynamoDB (`DynamoDirectory`) back protected placement capacity and paged worker-to-installation warm placements (`warm-placements` GSI on the deployment-names table).
 The controller currently serializes staged moves and reads a directory inventory for its planning passes.
 
 **Tests.**

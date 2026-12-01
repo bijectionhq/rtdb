@@ -29,6 +29,7 @@ use crate::{OCCUPANCY_KEY, reserved_deployment_name};
 use crate::require_deployment_update;
 
 mod application_work;
+mod capacity;
 mod parked;
 mod slots;
 mod streams;
@@ -175,6 +176,16 @@ impl DynamoDirectory {
                     .attribute_definitions(attribute_definition(work.due, ScalarAttributeType::B)?)
                     .global_secondary_indexes(index);
             }
+        }
+        if table == self.tables.deployment_names {
+            let deployment = KeySchemaElement::builder().attribute_name(capacity::WARM_DEPLOYMENT).key_type(KeyType::Range).build().map_err(build_fault)?;
+            let index = GlobalSecondaryIndex::builder().index_name(capacity::WARM_PLACEMENT_INDEX)
+                .key_schema(key_schema(capacity::WARM_WORKER)?).key_schema(deployment)
+                .projection(Projection::builder().projection_type(ProjectionType::KeysOnly).build())
+                .build().map_err(build_fault)?;
+            request = request.attribute_definitions(attribute_definition(capacity::WARM_WORKER, ScalarAttributeType::S)?)
+                .attribute_definitions(attribute_definition(capacity::WARM_DEPLOYMENT, ScalarAttributeType::S)?)
+                .global_secondary_indexes(index);
         }
         match request.send().await {
             Ok(_) => Ok(()),
@@ -493,6 +504,15 @@ impl DynamoDirectory {
     async fn insert_at(&self, mut record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>, shard: Option<u8>) -> Result<DeploymentRecord> {
         if record.writer_handoff_pin.is_some() { return Err(pinned_handoff()); }
         require_deployment_name(&record.name)?;
+        let capacity_guard = if record.holder.is_some() {
+            let (_, capacity) = self.load_capacity().await?;
+            if capacity.default_demand.is_some() {
+                return Err(crate::placement_capacity::contended());
+            }
+            Some(self.check_unprotected_capacity()?)
+        } else {
+            None
+        };
         record.require_install_attempt(attempt)?;
         record.version = 1;
         let deployment = Put::builder().table_name(&self.tables.deployments).set_item(Some(deployment_item(&record)?))
@@ -509,6 +529,8 @@ impl DynamoDirectory {
             name.condition_expression("attribute_not_exists(#id)")
         }.build().map_err(build_fault)?;
         let mut items = vec![TransactWriteItem::builder().put(deployment).build(), TransactWriteItem::builder().put(name).build()];
+        let capacity_index = capacity_guard.as_ref().map(|_| items.len());
+        items.extend(capacity_guard);
         let occupancy_index = items.len();
         let occupancy = match shard {
             Some(shard) => Some(self.charge_shard(shard, true)?),
@@ -529,6 +551,9 @@ impl DynamoDirectory {
                             return Err(crate::creation_closed());
                         }
                         return Err(exists("Deployment name", &record.name));
+                    }
+                    if capacity_index.is_some_and(|index| refused(index, reasons)) {
+                        return Err(crate::placement_capacity::contended());
                     }
                     if has_occupancy_update && refused(occupancy_index, reasons) {
                         if shard.is_some() { return Err(shard_full()); }
@@ -629,6 +654,25 @@ impl DynamoDirectory {
         if let Err(error) = require_deployment_update(&current, &record, write) {
             return ReplaceOutcome::Refused(error);
         }
+        let opens_holder = (record.holder != current.holder || record.epoch > current.epoch)
+            && record.holder.is_some() && record.resident_idle.is_none();
+        let capacity_checks = match write {
+            DeploymentWrite::CapacityClaim(revision) => match self.check_capacity_claim(&current, &record, revision).await {
+                Ok(checks) => checks,
+                Err(error) => return ReplaceOutcome::Refused(error),
+            },
+            _ if opens_holder => match self.load_capacity().await {
+                Ok((_, capacity)) if capacity.default_demand.is_some() => {
+                    return ReplaceOutcome::Refused(crate::placement_capacity::contended());
+                }
+                Ok(_) => match self.check_unprotected_capacity() {
+                    Ok(check) => vec![check],
+                    Err(error) => return ReplaceOutcome::Refused(error),
+                },
+                Err(error) => return ReplaceOutcome::Refused(error),
+            },
+            _ => Vec::new(),
+        };
         let limit = write.limit();
         let writer = write.writer();
         let delta = crate::occupancy_changed(Some(&current), &record);
@@ -648,7 +692,7 @@ impl DynamoDirectory {
             Ok(item) => item,
             Err(error) => return ReplaceOutcome::Refused(error),
         };
-        if occupancy.is_empty() && writer.is_none() && pin_departure.is_none() {
+        if occupancy.is_empty() && writer.is_none() && pin_departure.is_none() && capacity_checks.is_empty() {
             return match self.put_conditional(&self.tables.deployments, item, expected, None).await {
                 PutConditional::Applied => ReplaceOutcome::Applied(record),
                 PutConditional::Refused(error) => ReplaceOutcome::Refused(error),
@@ -677,6 +721,8 @@ impl DynamoDirectory {
         }
         let pin_index = pin_departure.as_ref().map(|_| items.len());
         items.extend(pin_departure);
+        let capacity_range = items.len()..(items.len() + capacity_checks.len());
+        items.extend(capacity_checks);
         let occupancy_index = items.len();
         items.extend(occupancy);
         for _ in 0..8 {
@@ -697,6 +743,9 @@ impl DynamoDirectory {
                         }
                         if pin_index.is_some_and(|index| reason(index) == Some("ConditionalCheckFailed")) {
                             return ReplaceOutcome::Refused(pinned_handoff());
+                        }
+                        if capacity_range.clone().any(|index| reason(index) == Some("ConditionalCheckFailed")) {
+                            return ReplaceOutcome::Refused(crate::placement_capacity::contended());
                         }
                         if reason(occupancy_index) == Some("ConditionalCheckFailed") {
                             if shard.is_some() && delta > 0 { return ReplaceOutcome::Refused(shard_full()); }
@@ -742,6 +791,26 @@ impl DynamoDirectory {
 
 #[async_trait]
 impl Directory for DynamoDirectory {
+    async fn warm_placements(&self, member: &MemberId, after: Option<&str>) -> Result<crate::WarmPlacementPage> {
+        self.warm_placements_page(member, after).await
+    }
+
+    async fn capacity_state(&self) -> Result<crate::PlacementCapacityState> {
+        self.load_capacity().await.map(|(_, state)| state)
+    }
+
+    async fn change_capacity(&self, change: crate::CapacityChange) -> Result<bool> {
+        self.apply_capacity_change(change).await
+    }
+
+    async fn capacity_admission(&self, deployment: &str, incarnation: u64, member: &MemberId) -> Result<Option<crate::PlacementAdmission>> {
+        self.capacity_admission_for(deployment, incarnation, member).await
+    }
+
+    async fn claim_with_capacity(&self, record: DeploymentRecord, expected: Version, revision: u64) -> ReplaceOutcome<DeploymentRecord> {
+        self.replace_record(record, expected, DeploymentWrite::CapacityClaim(revision)).await
+    }
+
     async fn receiver_clock(&self, domain: uuid::Uuid) -> Result<Option<crate::ReceiverClockSample>> {
         let name = format!("{}{domain}", crate::CLOCK_PREFIX);
         get_item(&self.client, &self.tables.deployment_names, NAME, &name).await?.map(|item| {
@@ -914,6 +983,38 @@ impl Directory for DynamoDirectory {
 
     async fn replace_member(&self, mut record: MemberRecord, expected: Version) -> Result<Cas<MemberRecord>> {
         record.validate_writer_record()?;
+        if matches!(record.state, MemberState::Draining | MemberState::Retired) {
+            let (item_version, capacity) = self.load_capacity().await?;
+            if capacity.default_demand.is_some() {
+                let Some(current) = self.member(&record.id).await? else { return Ok(Cas::Conflict(None)); };
+                if current.version != expected { return Ok(Cas::Conflict(Some(current))); }
+                record.validate_writer_replacement(&current)?;
+                if current.state != record.state {
+                    if capacity.uses(&record.id) || !self.deployments_held_by(&record.id).await?.is_empty() {
+                        return Err(crate::placement_capacity::contended());
+                    }
+                    record.version = expected + 1;
+                    let put = Put::builder().table_name(&self.tables.members).set_item(Some(member_item(&record)?))
+                        .condition_expression(EXACT_VERSION).expression_attribute_names("#v", VERSION)
+                        .expression_attribute_values(":expected", number(expected)).build().map_err(build_fault)?;
+                    let guard = self.check_capacity_item_version(item_version.ok_or_else(crate::placement_capacity::contended)?)?;
+                    let items = vec![TransactWriteItem::builder().put(put).build(), guard];
+                    return match self.client.transact_write_items().set_transact_items(Some(items)).send().await {
+                        Ok(_) => Ok(Cas::Applied(record)),
+                        Err(error) => match error.as_service_error() {
+                            Some(aws_sdk_dynamodb::operation::transact_write_items::TransactWriteItemsError::TransactionCanceledException(cancelled)) => {
+                                let reasons = cancelled.cancellation_reasons();
+                                if reasons.first().and_then(|reason| reason.code()) == Some("ConditionalCheckFailed") {
+                                    return Ok(Cas::Conflict(self.member(&record.id).await?));
+                                }
+                                Err(crate::placement_capacity::contended())
+                            }
+                            _ => Err(sdk_anomaly("TransactWriteItems", error)),
+                        },
+                    };
+                }
+            }
+        }
         record.version = expected + 1;
         match self.put_conditional(&self.tables.members, member_item(&record)?, expected, Some(&record)).await {
             PutConditional::Applied => Ok(Cas::Applied(record)),
@@ -1302,5 +1403,154 @@ mod tests {
 
         let timeout: SdkError<PutItemError, ()> = SdkError::timeout_error("timed out");
         assert!(write_error_is_unknown(&timeout));
+    }
+
+    #[tokio::test]
+    async fn dynamodb_protected_capacity_fences_claims_drains_and_persists_moves() {
+        use std::collections::BTreeMap;
+        use uuid::Uuid;
+        use crate::{CapacityChange, MemberPool, MemberRole, PlacementMove, PlacementPair, PlacementResources, StorageNamespaces, claim, now_ms, park};
+
+        let Some(directory) = local().await else { return };
+        let vector = |bytes: u64| PlacementResources { memory_bytes: bytes, cpu_millis_per_second: bytes, replay_bytes: bytes };
+        let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [7; 32] };
+        let mut members = BTreeMap::new();
+        for (index, zone) in ["a", "b", "c"].into_iter().enumerate() {
+            let id = MemberId(zone.into());
+            let record = MemberRecord {
+                id: id.clone(), role: MemberRole::Node, assigned_writer: None, address: String::new(),
+                control_address: Some(format!("127.0.0.1:810{index}")), availability_zone: zone.into(),
+                engine_version: "test".into(), lease_expires_at_ms: now_ms() + 60_000, state: MemberState::Eligible,
+                drain_target_engine: None, pool: MemberPool::General, storage_namespaces: Some(namespaces), version: 0,
+            };
+            let record = directory.register_member(record).await.unwrap();
+            directory.change_capacity(CapacityChange::Enroll { member: id.clone(), capacity: vector(100) }).await.unwrap();
+            members.insert(id, record);
+        }
+        let [a, b, c] = ["a", "b", "c"].map(|id| MemberId(id.into()));
+        directory.change_capacity(CapacityChange::Initialize { demand: vector(50) }).await.unwrap();
+
+        let mut unguarded = DeploymentRecord::new("unguarded", "test", now_ms());
+        unguarded.holder = Some(a.clone());
+        assert_eq!(directory.create_deployment(unguarded).await.unwrap_err().code, "rtdb.directory/placement-revision");
+
+        let mut app = DeploymentRecord::new("one", "test", now_ms());
+        app.storage_namespaces = Some(namespaces);
+        app.serving_residences = Some(Vec::new());
+        let installed = directory.create_deployment(app).await.unwrap();
+        let pair = |primary: &MemberId, backup: &MemberId, amount| PlacementPair {
+            incarnation: installed.slot_generation, primary: primary.clone(), backup: backup.clone(), demand: vector(amount),
+        };
+        let revision = directory.capacity_state().await.unwrap().revision;
+        assert!(directory.change_capacity(CapacityChange::Propose {
+            revision, deployment: installed.id.clone(), pair: pair(&a, &b, 101), operation: Uuid::new_v4(),
+        }).await.is_err());
+        directory.change_capacity(CapacityChange::Propose {
+            revision, deployment: installed.id.clone(), pair: pair(&a, &b, 50), operation: Uuid::new_v4(),
+        }).await.unwrap();
+        let admission = directory.capacity_admission(&installed.id, installed.slot_generation, &a).await.unwrap().unwrap();
+        let open = claim(&installed, &a, &members, now_ms()).unwrap();
+        assert!(directory.replace_deployment(open.clone(), installed.version).await.into_cas().is_err());
+        assert!(directory.claim_with_capacity(open.clone(), installed.version, revision).await.into_cas().is_err());
+        let mut held = directory.claim_with_capacity(open, installed.version, admission.revision)
+            .await.into_applied().unwrap().unwrap();
+        let page = directory.warm_placements(&b, None).await.unwrap();
+        assert_eq!(page.placements.iter().map(|warm| warm.record.id.as_str()).collect::<Vec<_>>(), [held.id.as_str()]);
+        assert!(page.after.is_none());
+        assert!(directory.warm_placements(&a, None).await.unwrap().placements.is_empty());
+
+        let operation = Uuid::new_v4();
+        directory.change_capacity(CapacityChange::Propose {
+            revision: admission.revision, deployment: held.id.clone(), pair: pair(&c, &b, 50), operation,
+        }).await.unwrap();
+        let pending = directory.capacity_state().await.unwrap();
+        assert_eq!(pending.routes[&held.id].primary, a);
+        assert!(directory.capacity_admission(&held.id, held.slot_generation, &c).await.unwrap().is_none());
+        let mut draining = members[&a].clone();
+        draining.state = MemberState::Draining;
+        assert_eq!(directory.replace_member(draining.clone(), members[&a].version).await.unwrap_err().code, "rtdb.directory/placement-revision");
+        assert!(directory.change_capacity(CapacityChange::Confirm { revision: pending.revision, epoch: held.epoch }).await.is_err());
+
+        let reopened = DynamoDirectory::new(directory.client.clone(), directory.streams.clone(), directory.tables.clone());
+        assert_eq!(reopened.capacity_state().await.unwrap().pending.unwrap().operation, operation);
+        assert_eq!(reopened.warm_placements(&b, None).await.unwrap().placements.len(), 1);
+        assert_eq!(reopened.warm_placements(&c, None).await.unwrap().placements.len(), 1);
+
+        held.placement_move = Some(PlacementMove { request: operation, target: c.clone(), expires_at_ms: now_ms() + 60_000 });
+        let version = held.version;
+        let held = reopened.replace_deployment(held, version).await.into_applied().unwrap().unwrap();
+        assert!(reopened.change_capacity(CapacityChange::Discard { revision: pending.revision }).await.is_err());
+        let parked = park(&held, &a, held.epoch).unwrap();
+        let parked = reopened.replace_deployment(parked, held.version).await.into_applied().unwrap().unwrap();
+        let open = claim(&parked, &c, &members, now_ms()).unwrap();
+        let ready = reopened.claim_with_capacity(open, parked.version, pending.revision).await.into_applied().unwrap().unwrap();
+        reopened.change_capacity(CapacityChange::Confirm { revision: pending.revision, epoch: ready.epoch }).await.unwrap();
+        let settled = reopened.capacity_state().await.unwrap();
+        assert!(settled.pending.is_none());
+        assert_eq!(settled.routes[&held.id].primary, c);
+        assert!(!settled.uses(&a));
+        assert!(reopened.warm_placements(&c, None).await.unwrap().placements.is_empty());
+        assert_eq!(reopened.warm_placements(&b, None).await.unwrap().placements.len(), 1);
+
+        assert!(matches!(reopened.replace_member(draining, members[&a].version).await.unwrap(), Cas::Applied(_)));
+    }
+
+    #[tokio::test]
+    async fn dynamodb_warm_placements_pages_through_the_worker_index_without_scanning() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use uuid::Uuid;
+        use crate::{CapacityChange, MemberPool, MemberRole, PlacementPair, PlacementResources, StorageNamespaces, claim, now_ms};
+
+        let Some(directory) = local().await else { return };
+        let vector = |bytes: u64| PlacementResources { memory_bytes: bytes, cpu_millis_per_second: bytes, replay_bytes: bytes };
+        let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [9; 32] };
+        let mut members = BTreeMap::new();
+        for (index, zone) in ["a", "b"].into_iter().enumerate() {
+            let id = MemberId(zone.into());
+            let record = MemberRecord {
+                id: id.clone(), role: MemberRole::Node, assigned_writer: None, address: String::new(),
+                control_address: Some(format!("127.0.0.1:820{index}")), availability_zone: zone.into(),
+                engine_version: "test".into(), lease_expires_at_ms: now_ms() + 60_000, state: MemberState::Eligible,
+                drain_target_engine: None, pool: MemberPool::General, storage_namespaces: Some(namespaces), version: 0,
+            };
+            let record = directory.register_member(record).await.unwrap();
+            directory.change_capacity(CapacityChange::Enroll { member: id.clone(), capacity: vector(1_000) }).await.unwrap();
+            members.insert(id, record);
+        }
+        let [a, b] = ["a", "b"].map(|id| MemberId(id.into()));
+        directory.change_capacity(CapacityChange::Initialize { demand: vector(10) }).await.unwrap();
+
+        let mut expected_ids = BTreeSet::new();
+        for index in 0..10 {
+            let mut app = DeploymentRecord::new(format!("app-{index:02}"), "test", now_ms());
+            app.storage_namespaces = Some(namespaces);
+            app.serving_residences = Some(Vec::new());
+            let installed = directory.create_deployment(app).await.unwrap();
+            let revision = directory.capacity_state().await.unwrap().revision;
+            let pair = PlacementPair {
+                incarnation: installed.slot_generation, primary: a.clone(), backup: b.clone(), demand: vector(10),
+            };
+            directory.change_capacity(CapacityChange::Propose {
+                revision, deployment: installed.id.clone(), pair, operation: Uuid::new_v4(),
+            }).await.unwrap();
+            let admission = directory.capacity_admission(&installed.id, installed.slot_generation, &a).await.unwrap().unwrap();
+            let open = claim(&installed, &a, &members, now_ms()).unwrap();
+            directory.claim_with_capacity(open, installed.version, admission.revision).await.into_applied().unwrap().unwrap();
+            expected_ids.insert(installed.id);
+        }
+
+        let scans = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let client = Client::from_conf(directory.client.config().to_builder().interceptor(CountScans(scans.clone())).build());
+        let reader = DynamoDirectory::new(client, directory.streams.clone(), directory.tables.clone());
+        let first = reader.warm_placements(&b, None).await.unwrap();
+        assert_eq!(first.placements.len(), 8);
+        let cursor = first.after.expect("more than one warm placement page");
+        let second = reader.warm_placements(&b, Some(&cursor)).await.unwrap();
+        assert_eq!(second.placements.len(), 2);
+        assert!(second.after.is_none());
+        let observed: BTreeSet<_> = first.placements.into_iter().chain(second.placements)
+            .map(|warm| warm.record.id).collect();
+        assert_eq!(observed, expected_ids);
+        assert_eq!(scans.load(std::sync::atomic::Ordering::Relaxed), 0);
     }
 }
