@@ -240,6 +240,8 @@ Complete assertion mappings, external-lane receipts, and fault-injection integra
 
 `rtdb_conformance::faults` wraps the real `Log` and `ObjectStore` interfaces with fault checkpoints.
 `FaultSchedule` is a Monitor Object holding the replay rules, matching-call counts, release gates, and bounded event trace.
+A scenario can deliver a held reply or fail it after the provider has completed.
+It can wait for each selected rule's terminal event before releasing the next, so the recorded disposition order follows the scenario.
 Rules, points, and trace events are passive values; each adapter and call guard is passive and retains no independent task.
 The scenario owns the actual database/resource drivers, closes the schedule on cancellation, and joins all users before accepting the trace.
 Unreached rules, active calls, and trace overflow fail the scenario.

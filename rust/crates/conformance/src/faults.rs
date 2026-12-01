@@ -69,17 +69,21 @@ pub struct Event {
     pub detail: Option<String>,
 }
 
-#[derive(Clone, Copy)]
-enum GateState { Waiting, Released, Closed }
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "reason", rename_all = "snake_case")]
+pub enum GateDecision { Deliver, Fail(String) }
+
+#[derive(Clone)]
+enum GateState { Waiting, Resolved(GateDecision), Closed }
 
 struct Gate { state: watch::Sender<GateState> }
 impl Gate {
     fn new() -> Self { Self { state: watch::channel(GateState::Waiting).0 } }
-    async fn wait(&self) -> Result<()> {
+    async fn wait(&self) -> Result<GateDecision> {
         let mut state = self.state.subscribe();
         loop {
-            match *state.borrow_and_update() {
-                GateState::Released => return Ok(()),
+            match &*state.borrow_and_update() {
+                GateState::Resolved(decision) => return Ok(decision.clone()),
                 GateState::Closed => return Err(Error::Closed("fault scenario closed".into())),
                 GateState::Waiting => {},
             }
@@ -88,9 +92,12 @@ impl Gate {
     }
 }
 
+#[derive(Clone, Copy)]
+enum RuleProgress { Pending, Active, Terminal(usize) }
+
 struct State {
     counts: Vec<usize>,
-    fired: Vec<bool>,
+    rules: Vec<RuleProgress>,
     next_hit: usize,
     active: usize,
     events: Vec<Event>,
@@ -120,7 +127,7 @@ impl FaultSchedule {
         }).collect();
         let count = rules.len();
         Ok(Arc::new(Self { rules, gates, maximum_events, progress: watch::channel(0).0,
-            state: Mutex::new(State { counts: vec![0; count], fired: vec![false; count], next_hit: 0, active: 0,
+            state: Mutex::new(State { counts: vec![0; count], rules: vec![RuleProgress::Pending; count], next_hit: 0, active: 0,
                 events: Vec::new(), overflow: false, closed: false }) }))
     }
 
@@ -163,7 +170,7 @@ impl FaultSchedule {
             }
         }
         self.record(&mut state, hit, &point, EventKind::Entered, selected, None)?;
-        if let Some(index) = selected { state.fired[index] = true; }
+        if let Some(index) = selected { state.rules[index] = RuleProgress::Active; }
         state.active += 1;
         self.progress.send_replace(state.next_hit);
         let action = selected.map(|index| self.rules[index].action.clone());
@@ -174,23 +181,31 @@ impl FaultSchedule {
         let (mut hit, action) = self.begin(point)?;
         match action {
             None => hit.finish(EventKind::Passed, None),
-            Some(Action::Fail(reason)) => {
-                hit.finish(EventKind::InjectedFailure, Some(reason.clone()))?;
-                Err(Error::Task(format!("injected fault: {reason}")))
-            }
+            Some(Action::Fail(reason)) => hit.inject_failure(reason),
             Some(Action::Hold(name)) => {
                 hit.record(EventKind::Waiting, Some(name.clone()))?;
-                self.gates[&name].wait().await?;
-                hit.finish(EventKind::Released, Some(name))
+                match self.gates[&name].wait().await? {
+                    GateDecision::Deliver => hit.finish(EventKind::Released, Some(name)),
+                    GateDecision::Fail(reason) => hit.inject_failure(reason),
+                }
             }
         }
     }
 
     pub fn release(&self, name: &str) -> Result<()> {
+        self.resolve_gate(name, GateDecision::Deliver)
+    }
+
+    pub fn resolve_gate(&self, name: &str, decision: GateDecision) -> Result<()> {
         let gate = self.gates.get(name).ok_or_else(|| Error::Task(format!("unknown fault gate: {name}")))?;
         let state = self.state.lock();
         if state.closed { return Err(Error::Closed("fault scenario closed".into())); }
-        gate.state.send_replace(GateState::Released);
+        let current = gate.state.borrow().clone();
+        match current {
+            GateState::Waiting => { gate.state.send_replace(GateState::Resolved(decision)); }
+            GateState::Resolved(previous) if previous == decision => {},
+            _ => return Err(Error::Task(format!("fault gate already resolved: {name}"))),
+        }
         Ok(())
     }
 
@@ -199,8 +214,23 @@ impl FaultSchedule {
         loop {
             {
                 let state = self.state.lock();
-                if state.fired.get(index).copied().ok_or_else(|| Error::Task("unknown fault rule".into()))? { return Ok(()); }
+                if !matches!(state.rules.get(index).ok_or_else(|| Error::Task("unknown fault rule".into()))?, RuleProgress::Pending) { return Ok(()); }
                 if state.closed { return Err(Error::Closed("fault scenario closed before rule fired".into())); }
+            }
+            progress.changed().await.map_err(|_| Error::Closed("fault scenario monitor ended".into()))?;
+        }
+    }
+
+    pub async fn wait_for_rule_completion(&self, index: usize) -> Result<Event> {
+        let mut progress = self.progress.subscribe();
+        loop {
+            {
+                let state = self.state.lock();
+                if let RuleProgress::Terminal(event) = *state.rules.get(index).ok_or_else(|| Error::Task("unknown fault rule".into()))? {
+                    return Ok(state.events[event].clone());
+                }
+                if state.overflow { return Err(Error::Task("fault trace capacity exhausted".into())); }
+                if state.closed { return Err(Error::Closed("fault scenario closed before rule completed".into())); }
             }
             progress.changed().await.map_err(|_| Error::Closed("fault scenario monitor ended".into()))?;
         }
@@ -215,7 +245,7 @@ impl FaultSchedule {
 
     pub fn assert_exhausted(&self) -> Result<()> {
         let state = self.state.lock();
-        if state.overflow || state.active != 0 || state.fired.iter().any(|fired| !fired) {
+        if state.overflow || state.active != 0 || state.rules.iter().any(|rule| !matches!(rule, RuleProgress::Terminal(_))) {
             return Err(Error::Task("fault scenario has unconsumed rules, active calls, or incomplete trace".into()));
         }
         Ok(())
@@ -286,18 +316,26 @@ impl Hit {
     }
     fn finish(&mut self, kind: EventKind, detail: Option<String>) -> Result<()> {
         let mut state = self.schedule.state.lock();
+        let next_event = state.events.len();
         let result = self.schedule.record(&mut state, self.hit, &self.point, kind, self.rule, detail);
+        if let Some(rule) = self.rule {
+            if result.is_ok() { state.rules[rule] = RuleProgress::Terminal(next_event); }
+            self.schedule.progress.send_replace(state.next_hit);
+        }
         state.active -= 1;
         self.finished = true;
         result
+    }
+
+    fn inject_failure(&mut self, reason: String) -> Result<()> {
+        self.finish(EventKind::InjectedFailure, Some(reason.clone()))?;
+        Err(Error::Task(format!("injected fault: {reason}")))
     }
 }
 impl Drop for Hit {
     fn drop(&mut self) {
         if !self.finished {
-            let mut state = self.schedule.state.lock();
-            let _ = self.schedule.record(&mut state, self.hit, &self.point, EventKind::Abandoned, self.rule, None);
-            state.active -= 1;
+            let _ = self.finish(EventKind::Abandoned, None);
         }
     }
 }

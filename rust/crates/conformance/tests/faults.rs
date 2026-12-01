@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_conformance::faults::{Action, EventKind, FaultLog, FaultSchedule, FaultStore, KeyMatch, Operation, Phase, Rule};
+use rtdb_conformance::faults::{Action, EventKind, FaultLog, FaultSchedule, FaultStore, GateDecision, KeyMatch, Operation, Phase, Rule};
 use rtdb_storage::{Error, MemoryStore, ObjectKey, ObjectStore, Result, object_store::{ReadReservation, StoredObject},
     log::{LocalLog, LocalLogOptions, Log, LogOffset, MemoryLog}};
 use rtdb_types::{MemoryBudget, Timestamp};
@@ -9,6 +9,47 @@ use tokio_util::sync::CancellationToken;
 
 fn rule(operation: Operation, phase: Phase, action: Action) -> Rule {
     Rule { owner: "database".into(), operation, phase, key: KeyMatch::Any, occurrence: 1, action }
+}
+
+#[tokio::test]
+async fn ordered_fault_completions_preserve_already_applied_effects() {
+    let schedule = FaultSchedule::new(vec![
+        rule(Operation::Put, Phase::After, Action::Hold("object".into())),
+        rule(Operation::DurableReceipt, Phase::After, Action::Hold("journal".into())),
+    ], 64).unwrap();
+    let objects = Arc::new(MemoryStore::default());
+    let journal = Arc::new(MemoryLog::new(1024));
+    let store = FaultStore::new(objects.clone(), "database".into(), schedule.clone());
+    let log = FaultLog::new(journal.clone(), "database".into(), schedule.clone());
+    let key = ObjectKey::new("checkpoint").unwrap();
+    let object = tokio::spawn({
+        let key = key.clone();
+        async move { store.put(&key, Bytes::from_static(b"manifest")).await }
+    });
+    let receipt = log.enqueue(Bytes::from_static(b"commit"), Timestamp(1)).await.unwrap();
+    let write = tokio::spawn(async move { receipt.durable().await });
+
+    schedule.wait_for_rule(0).await.unwrap();
+    schedule.wait_for_rule(1).await.unwrap();
+    assert_eq!(objects.get(&key).await.unwrap(), Bytes::from_static(b"manifest"));
+    let retained = journal.read_range(LogOffset(0), LogOffset(1)).await.unwrap();
+    assert_eq!(retained[0].payload, Bytes::from_static(b"commit"));
+
+    let decision = GateDecision::Fail("lost commit reply".into());
+    schedule.resolve_gate("journal", decision.clone()).unwrap();
+    schedule.resolve_gate("journal", decision).unwrap();
+    assert!(schedule.release("journal").is_err());
+    let lost = schedule.wait_for_rule_completion(1).await.unwrap();
+    assert_eq!(lost.kind, EventKind::InjectedFailure);
+    assert_eq!(lost.detail.as_deref(), Some("lost commit reply"));
+    assert!(write.await.unwrap().is_err());
+
+    schedule.release("object").unwrap();
+    let delivered = schedule.wait_for_rule_completion(0).await.unwrap();
+    assert_eq!(delivered.kind, EventKind::Released);
+    assert!(lost.sequence < delivered.sequence);
+    object.await.unwrap().unwrap();
+    schedule.assert_exhausted().unwrap();
 }
 
 #[derive(Default)]
