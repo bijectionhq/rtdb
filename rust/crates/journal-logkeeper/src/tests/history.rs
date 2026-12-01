@@ -133,6 +133,29 @@ async fn a_foreign_anchor_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn permanent_close_proves_the_exact_head_and_floor() {
+    let cluster = cluster(Options::new([APP])).await;
+    let journal = journal(&cluster, APP);
+    let stream = stream_with(&cluster, &journal, 1, 3).await;
+    journal.trim(stream, E1, Lsn(1)).await.unwrap();
+    let head = Lsn(3);
+    let floor = Lsn(2);
+    let anchor = journal.anchor();
+    let open = journal.cut(stream, head).await.unwrap();
+    assert_eq!(open.verified_closed_floor(anchor), Ok(None));
+
+    let closed = journal.close_at(stream, head, floor).await.unwrap();
+    assert!(closed.same_prefix(&open));
+    assert_eq!(closed.verified_closed_floor(anchor), Ok(Some(floor)));
+    assert_eq!(closed.verified_closed_floor(&foreign_of(&cluster)), Err(InvalidProof));
+    let mut historical_head = open;
+    historical_head.0.authority = closed.0.authority.clone();
+    assert_eq!(historical_head.verified_closed_floor(anchor), Ok(Some(floor)));
+    assert_eq!(journal.close(stream).await.unwrap().verified_closed_floor(anchor), Ok(Some(floor)));
+    assert_eq!(journal.close_at(stream, head, Lsn(1)).await, Err(JournalError::Conflict { head }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_tampered_proof_is_refused() {
     let cluster = cluster(Options::new([APP])).await;
     let journal = journal(&cluster, APP);
