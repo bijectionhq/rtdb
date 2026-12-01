@@ -502,6 +502,8 @@ For a hosted predecessor, the activation record locates the source stream throug
 
 For transfers to independent custody with a charged standby, activation closes new grants and permanently closes the predecessor stream.
 The source quorum certifies the final readable cut and rejects every later append.
+The journal adapter verifies that the certified authority chain ends at that cut with a permanent close.
+A conditional close also verifies the retained floor against the exact floor requested by the caller.
 Final staging can use that cut while outstanding serving grants drain.
 
 An epoch-fenced lossless cut waits for grant drain before fencing the writer with `seal(e)` at a newer epoch.
