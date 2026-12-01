@@ -14,7 +14,7 @@ use tokio::task::JoinSet;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::agent::{AgentOptions, NodeAgent};
-use crate::lease::{LeaseOptions, MemberLease, Registration};
+use crate::lease::{LeaseOptions, MemberLease, PlacementClock, Registration};
 
 const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 const NODE_DRAIN_TIMEOUT: Duration = Duration::from_secs(45);
@@ -54,7 +54,13 @@ pub struct RunningNode {
     _stop_clock_on_drop: DropGuard,
 }
 
-pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSettings) -> Result<RunningNode> {
+pub async fn start_node(directory: Arc<dyn Directory>, settings: NodeSettings) -> Result<RunningNode> {
+    start_node_with_placement_clock(directory, settings, PlacementClock::default()).await
+}
+
+pub async fn start_node_with_placement_clock(
+    directory: Arc<dyn Directory>, mut settings: NodeSettings, clock: PlacementClock,
+) -> Result<RunningNode> {
     let engine_version = settings.engine_version.take().unwrap_or_else(|| ENGINE_VERSION.into());
     crate::admin::validate_engine_version(&engine_version)?;
     let binding = settings.configuration.journal.as_ref().ok_or_else(|| {
@@ -110,10 +116,10 @@ pub async fn start_node(directory: Arc<dyn Directory>, mut settings: NodeSetting
     let control_endpoint = advertised(control_address, settings.advertise_host.as_deref())?;
     let flight_endpoint = server.addresses().flight_sql.filter(|_| !private_store)
         .map(|address| advertised(address, settings.advertise_host.as_deref())).transpose()?;
-    let lease = MemberLease::register(Arc::clone(&directory), Registration {
+    let lease = MemberLease::register_with_clock(Arc::clone(&directory), Registration {
         writer_assignment: settings.writer_assignment,
         role: MemberRole::Node, address: pgwire_endpoint.clone(), control_address: Some(control_endpoint), availability_zone: settings.availability_zone, pool: settings.pool, engine_version, storage_namespaces: Some(storage_namespaces),
-    }, settings.lease).await?;
+    }, settings.lease, clock).await?;
     let agent = NodeAgent::new(
         directory, server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint,
         settings.agent, storage_namespaces, settings.capabilities.clone(), Arc::new(application),

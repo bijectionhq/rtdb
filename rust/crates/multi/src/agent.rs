@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_directory::{DeploymentRecord, Directory, MemberId, MemberRecord, MemberState, ReplaceOutcome, Version, claim, effective_holder, now_ms, park, suspend_holding};
+use rtdb_directory::{DeploymentRecord, Directory, MemberId, MemberRecord, MemberState, ReplaceOutcome, Version, claim, effective_holder, park, suspend_holding};
 use rtdb_node::{Database, Node, PlacedOpenPermit};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::{sync::{CancellationToken, DropGuard}, task::AbortOnDropHandle};
@@ -247,7 +247,7 @@ impl NodeAgent {
     async fn claim_members(&self, record: &DeploymentRecord, claimant: &MemberId) -> Result<BTreeMap<MemberId, MemberRecord>> {
         let mut ids = BTreeSet::from([claimant.clone()]);
         ids.extend(record.holder.iter().cloned());
-        ids.extend(record.active_move(now_ms()).map(|intent| intent.target.clone()));
+        ids.extend(record.active_move(self.lease.now_ms()).map(|intent| intent.target.clone()));
         let fetched = futures::future::try_join_all(ids.iter().map(|id| self.directory.member(id))).await?;
         Ok(fetched.into_iter().flatten().map(|member| (member.id.clone(), member)).collect())
     }
@@ -303,7 +303,7 @@ impl NodeAgent {
                 holding.id == record.id && holding.epoch == record.epoch
                     && !self.lease.lost().is_cancelled()
                     && holding.application.placement.assignment(
-                        holding.application.incarnation(), Some(&record), &self.lease.record(), now_ms(),
+                        holding.application.incarnation(), Some(&record), &self.lease.record(), self.lease.now_ms(),
                     ).is_some()
                     && self.node.catalog().database(name).is_ok_and(|database| std::ptr::eq(holding.database.as_ptr(), Arc::as_ptr(&database)))
             };
@@ -315,13 +315,13 @@ impl NodeAgent {
             };
             let can_reuse = record.holder.as_ref() == Some(&me) && self.holdings.lock().get(name).is_some_and(locally_open);
             if can_reuse
-                && self.directory.member(&me).await.ok().flatten().is_some_and(|member| record.may_hold_on(&member, now_ms()))
+                && self.directory.member(&me).await.ok().flatten().is_some_and(|member| record.may_hold_on(&member, self.lease.now_ms()))
                 && let Some(held) = reuse_local()
             {
                 return Ok(held);
             }
             let members = self.claim_members(&record, &me).await?;
-            let now = now_ms();
+            let now = self.lease.now_ms();
             let holder = effective_holder(&record, &members, now);
             if holder == Some(&me) && let Some(held) = reuse_local() { return Ok(held); }
             if moving.is_some_and(|ticket| !record.active_move(now).is_some_and(|intent| intent.request == ticket.request && intent.target == me)) {
@@ -493,7 +493,7 @@ impl NodeAgent {
     async fn application_assignment(&self, residence: &ApplicationResidence) -> Result<DirectoryAssignment> {
         if self.lease.lost().is_cancelled() { return Err(crate::application::not_held()); }
         let observed = self.directory.deployment(&residence.placement.deployment).await?;
-        residence.placement.assignment(residence.incarnation(), observed.as_ref(), &self.lease.record(), now_ms())
+        residence.placement.assignment(residence.incarnation(), observed.as_ref(), &self.lease.record(), self.lease.now_ms())
             .ok_or_else(crate::application::not_held)
     }
 
@@ -637,7 +637,7 @@ impl NodeAgent {
         let record = self.record(name).await?;
         if let Some(expected) = &parked {
             if record.storage_namespaces != Some(self.storage_namespaces)
-                || !expected.matches(&record, now_ms())
+                || !expected.matches(&record, self.lease.now_ms())
                 || application.maintenance_incarnation(name).await? != Some(expected.application)
             {
                 return Err(crate::application::not_held());
@@ -657,7 +657,7 @@ impl NodeAgent {
         let _permit = self.reserve_placed_open()?;
         let member = self.member();
         let members = self.claim_members(&record, &member).await?;
-        let claimed = claim(&record, &member, &members, now_ms()).ok_or_else(crate::application::not_held)?;
+        let claimed = claim(&record, &member, &members, self.lease.now_ms()).ok_or_else(crate::application::not_held)?;
         let held = self.claim_application(claimed).await.into_applied()?
             .ok_or_else(crate::application::not_held)?;
         let residence = match self.open_residence(&held).await {
@@ -756,7 +756,7 @@ impl NodeAgent {
             gate.wait_drained().await;
             let records = self.directory.deployments().await?;
             let member = request.closing_member(self.directory.as_ref()).await?;
-            let observed_at_ms = now_ms();
+            let observed_at_ms = self.lease.now_ms();
             if !request.matches(&member, observed_at_ms) { return Err(refused()); }
             let mut holdings = Vec::new();
             for record in records.into_iter().filter(|record| record.holder.as_ref() == Some(&member.id)) {
@@ -824,7 +824,7 @@ impl NodeAgent {
         let read_assignment = || async {
             let current = self.record(&record.name).await?;
             let member = closing.closing_member(self.directory.as_ref()).await?;
-            residence.placement.assignment_for_detached_handoff(residence.incarnation(), &current, &member, holding, closing, now_ms())
+            residence.placement.assignment_for_detached_handoff(residence.incarnation(), &current, &member, holding, closing, self.lease.now_ms())
                 .ok_or_else(conflict)
         };
         let result = async {
@@ -925,7 +925,7 @@ impl NodeAgent {
         let original = repaired.original;
         let release = original.release;
         let placement = original.placement;
-        let member = self.directory.member(&repaired.replacement).await?.filter(|member| member.may_receive_placements(now_ms()))
+        let member = self.directory.member(&repaired.replacement).await?.filter(|member| member.may_receive_placements(self.lease.now_ms()))
             .ok_or_else(conflict)?;
         let assignment = member.assigned_writer.filter(|writer| writer.assignment.slot == repaired.slot)
             .ok_or_else(conflict)?.assignment;
@@ -1031,7 +1031,7 @@ impl NodeAgent {
             if let Some(certified) = certified { return certified.authorizes_park(record); }
             moving.is_none_or(|(epoch, ticket)| {
                 record.id == ticket.deployment && record.epoch == epoch && record.holder.as_ref() == Some(&self.member())
-                    && record.active_move(now_ms()).is_some_and(|intent| intent.request == ticket.request)
+                    && record.active_move(self.lease.now_ms()).is_some_and(|intent| intent.request == ticket.request)
             })
         };
         if let Some((move_epoch, ticket)) = moving {
@@ -1096,7 +1096,7 @@ impl NodeAgent {
         let Ok(_admitted) = self.work_permit() else { return };
         let mut due = Vec::new();
         {
-            let now = now_ms();
+            let now = self.lease.now_ms();
             let mut deadlines = self.resident_deadlines.lock();
             while due.len() < RESIDENT_IDLE_PER_PASS && deadlines.first().is_some_and(|deadline| deadline.at_ms <= now) {
                 due.push(deadlines.pop_first().expect("a due deadline exists"));
@@ -1145,7 +1145,7 @@ impl NodeAgent {
             if record.has_current_writer_handoff_pin() { return Err(crate::holder_handoff_evidence::pinned()); }
             if expected.is_some_and(|(id, epoch)| record.id != id || record.epoch != epoch) { return Ok(Response::Done); }
             if moving.is_some_and(|(epoch, ticket)| record.id != ticket.deployment || record.epoch != epoch
-                || !record.active_move(now_ms()).is_some_and(|intent| intent.request == ticket.request))
+                || !record.active_move(self.lease.now_ms()).is_some_and(|intent| intent.request == ticket.request))
             {
                 return Err(stale_handoff(name));
             }
@@ -1161,7 +1161,7 @@ impl NodeAgent {
     async fn suspend_if_idle(&self, name: &str, expected: &DeploymentRecord, last_touch: Instant, residence: &ApplicationResidence) -> Result<()> {
         let _admitted = self.work_permit()?;
         let member = self.member();
-        let now = now_ms();
+        let now = self.lease.now_ms();
         let last_activity = now.saturating_sub(last_touch.elapsed().as_millis().min(i64::MAX as u128) as i64);
         let Some(suspended) = suspend_holding(expected, &member, expected.epoch, now, last_activity) else { return Ok(()) };
         if self.work_gate.is_some() && self.directory.deployment(&expected.id).await?.is_none_or(|current| {
@@ -1266,7 +1266,7 @@ impl NodeAgent {
         let destinations = if draining { self.members().await.ok() } else { None };
         let active_within = self.options.park_after.map_or(ACTIVE_DRAIN_WINDOW, |after| after.min(ACTIVE_DRAIN_WINDOW));
         let choose_drain_target = |record: &DeploymentRecord| {
-            let now = now_ms();
+            let now = self.lease.now_ms();
             let candidates: Vec<_> = destinations.as_ref()?.values().filter(|member| member.id != me
                 && member.control_address.is_some() && record.may_place_on(member, now)
                 && target_engine.is_none_or(|target| member.engine_version == target)

@@ -57,5 +57,5 @@ tracing.workspace = true
 arrow-array.workspace = true
 rtdb-format.workspace = true
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
-tokio = { workspace = true, features = ["process"] }
+tokio = { workspace = true, features = ["process", "test-util"] }
 tokio-postgres = "0.7"

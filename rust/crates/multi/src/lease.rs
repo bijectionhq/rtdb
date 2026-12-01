@@ -17,10 +17,26 @@ impl Default for LeaseOptions {
     fn default() -> Self { Self { lease: Duration::from_secs(2), heartbeat: Duration::from_millis(500) } }
 }
 
+#[derive(Clone)]
+pub struct PlacementClock(Arc<dyn Fn() -> i64 + Send + Sync>);
+
+impl PlacementClock {
+    pub fn from_millis(now: impl Fn() -> i64 + Send + Sync + 'static) -> Self {
+        Self(Arc::new(now))
+    }
+
+    pub fn now_ms(&self) -> i64 { (self.0)() }
+}
+
+impl Default for PlacementClock {
+    fn default() -> Self { Self::from_millis(now_ms) }
+}
+
 pub struct MemberLease {
     directory: Arc<dyn Directory>,
     record: Mutex<MemberRecord>,
     options: LeaseOptions,
+    clock: PlacementClock,
     lost: CancellationToken,
 }
 
@@ -49,11 +65,19 @@ impl Registration {
 
 impl MemberLease {
     pub async fn register(directory: Arc<dyn Directory>, registration: Registration, options: LeaseOptions) -> Result<Arc<Self>> {
-        let mut candidate = registration.record();
-        candidate.lease_expires_at_ms = now_ms() + options.lease.as_millis() as i64;
-        let record = directory.register_member(candidate).await?;
-        Ok(Arc::new(Self { directory, record: Mutex::new(record), options, lost: CancellationToken::new() }))
+        Self::register_with_clock(directory, registration, options, PlacementClock::default()).await
     }
+
+    pub(crate) async fn register_with_clock(
+        directory: Arc<dyn Directory>, registration: Registration, options: LeaseOptions, clock: PlacementClock,
+    ) -> Result<Arc<Self>> {
+        let mut candidate = registration.record();
+        candidate.lease_expires_at_ms = clock.now_ms() + options.lease.as_millis() as i64;
+        let record = directory.register_member(candidate).await?;
+        Ok(Arc::new(Self { directory, record: Mutex::new(record), options, clock, lost: CancellationToken::new() }))
+    }
+
+    pub(crate) fn now_ms(&self) -> i64 { self.clock.now_ms() }
 
     pub fn id(&self) -> MemberId { self.record.lock().id.clone() }
     pub fn record(&self) -> MemberRecord { self.record.lock().clone() }
@@ -68,7 +92,7 @@ impl MemberLease {
                 .ok_or_else(assignment_closed)?;
             match writer.admission {
                 WriterAdmission::Used => return Ok(()),
-                WriterAdmission::Unused if observed.state == MemberState::Eligible && observed.lease_expires_at_ms > now_ms() => {
+                WriterAdmission::Unused if observed.state == MemberState::Eligible && observed.lease_expires_at_ms > self.now_ms() => {
                     writer.admission = WriterAdmission::Used;
                 }
                 _ => return Err(assignment_closed()),
@@ -99,7 +123,7 @@ impl MemberLease {
             match self.renew().await {
                 Ok(true) => {}
                 Ok(false) => { self.lost.cancel(); return; }
-                Err(_) if self.record.lock().lease_expires_at_ms <= now_ms() => { self.lost.cancel(); return; }
+                Err(_) if self.record.lock().lease_expires_at_ms <= self.now_ms() => { self.lost.cancel(); return; }
                 Err(_) => {}
             }
         }
@@ -109,14 +133,14 @@ impl MemberLease {
     async fn renew(&self) -> Result<bool> {
         let current = self.record();
         let mut next = current.clone();
-        next.lease_expires_at_ms = now_ms() + self.options.lease.as_millis() as i64;
+        next.lease_expires_at_ms = self.now_ms() + self.options.lease.as_millis() as i64;
         match self.directory.replace_member(next, current.version).await? {
             Cas::Applied(stored) => { *self.record.lock() = stored; Ok(true) }
             Cas::Conflict(Some(stored)) if stored.state == MemberState::Dead || stored.state == MemberState::Retired => Ok(false),
             Cas::Conflict(Some(stored)) => {
                 // The controller moved this member's state (draining, say); keep its state and renew on top of it.
                 let mut next = stored.clone();
-                next.lease_expires_at_ms = now_ms() + self.options.lease.as_millis() as i64;
+                next.lease_expires_at_ms = self.now_ms() + self.options.lease.as_millis() as i64;
                 match self.directory.replace_member(next, stored.version).await? {
                     Cas::Applied(stored) => { *self.record.lock() = stored; Ok(true) }
                     _ => Ok(true),
@@ -150,4 +174,48 @@ impl MemberLease {
 
 fn assignment_closed() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/writer-admission-closed", "The exact writer assignment is closed to new placements")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_directory::{MemberPool, MemoryDirectory};
+
+    #[tokio::test(start_paused = true)]
+    async fn lease_heartbeat_and_placement_share_virtual_time() {
+        let directory = MemoryDirectory::new();
+        let start = tokio::time::Instant::now();
+        let clock = PlacementClock::from_millis(move || 1_000 + start.elapsed().as_millis() as i64);
+        let lease = MemberLease::register_with_clock(directory.clone(), Registration {
+            writer_assignment: None,
+            role: MemberRole::Node,
+            address: "holder".into(),
+            control_address: None,
+            availability_zone: "simulated".into(),
+            engine_version: "test".into(),
+            pool: MemberPool::General,
+            storage_namespaces: None,
+        }, LeaseOptions { lease: Duration::from_millis(100), heartbeat: Duration::from_millis(20) }, clock.clone()).await.unwrap();
+        assert_eq!(lease.record().lease_expires_at_ms, 1_100);
+
+        let cancellation = CancellationToken::new();
+        let heartbeat = tokio::spawn(lease.clone().run(cancellation.clone()));
+        for expected_version in 2..=3 {
+            for _ in 0..32 {
+                if lease.record().version == expected_version { break; }
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(lease.record().version, expected_version);
+            if expected_version == 2 { tokio::time::advance(Duration::from_millis(20)).await; }
+        }
+        let renewed = directory.member(&lease.id()).await.unwrap().unwrap();
+        assert_eq!(renewed.lease_expires_at_ms, 1_120);
+
+        cancellation.cancel();
+        heartbeat.await.unwrap();
+        tokio::time::advance(Duration::from_millis(99)).await;
+        assert!(renewed.may_hold(clock.now_ms()));
+        tokio::time::advance(Duration::from_millis(1)).await;
+        assert!(!renewed.may_hold(clock.now_ms()));
+    }
 }
