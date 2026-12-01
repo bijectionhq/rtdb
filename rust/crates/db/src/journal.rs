@@ -210,6 +210,11 @@ impl Stream {
         self
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_test_journal(&mut self, journal: Arc<dyn Journal>) {
+        self.journal = journal;
+    }
+
     pub(crate) fn configured_timed_original_capacity(&self) -> Option<usize> {
         self.history.as_ref()?.maximum_timed_original_bytes()
     }

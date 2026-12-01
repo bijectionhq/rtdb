@@ -1232,6 +1232,18 @@ The `testing` feature of the external Logkeeper crate supplies loopback keeper e
 The RTDB journal adapter exposes the harness to Native Multi integration fixtures.
 Current hosted tests commission a stream in independent activation before attaching it to a node.
 
+The native RTDB deterministic simulation fixture uses the same keepers over a socketless transport and the real Multi write pipeline.
+It pauses one append reply and independently verifies the signed inclusion proof against the retained bytes before delivering or dropping the reply.
+The scenario then replaces the writer, tests the old epoch, retries the chosen write, reads the old and current cuts, and compares the checkpoint trim with the retained record interval.
+The seed selects reply disposition, keeper repair, hold release order, and virtual takeover time.
+The default 16 seeds exercise each combination of reply disposition, repair, and release order.
+A successor that observes a repairer's competing seal gets one further attempt after the governing lease interval and clock drift have elapsed.
+
+Run `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db multi::tests::dst::seeded_takeover_and_trim -- --exact --nocapture`.
+Set `RTDB_DST_SEED` to replay a seed, `RTDB_DST_SEEDS` to run a range starting at that seed, or `RTDB_DST_SCHEDULE` to replay a saved schedule.
+Set `RTDB_DST_ARTIFACTS` to a directory to save each JSON schedule and its JSON Lines observations.
+The trace records causal ordering at the scripted journal and service boundaries while the real keeper still performs native WAL I/O.
+
 ## 5. Guarantee matrix
 
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |
