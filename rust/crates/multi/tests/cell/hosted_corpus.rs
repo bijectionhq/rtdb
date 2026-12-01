@@ -2,9 +2,9 @@ use std::collections::{BTreeSet, VecDeque};
 
 use super::*;
 
-const MAX_CASES: usize = 42;
+const MAX_CASES: usize = 84;
 const SEEDED_VARIANTS: u64 = 48;
-type Shape = (usize, CompletionOrder, bool, bool, bool);
+type Shape = (usize, CompletionOrder, bool, bool, bool, CheckpointCheck);
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
 struct Edge {
@@ -51,10 +51,10 @@ struct Corpus {
 
 impl Corpus {
     fn open(input: Option<&Path>) -> Self {
-        let corpus: Self = input.map_or_else(|| Self { schema_version: 1, attempted: BTreeSet::new(), entries: Vec::new() }, |input| {
+        let corpus: Self = input.map_or_else(|| Self { schema_version: 2, attempted: BTreeSet::new(), entries: Vec::new() }, |input| {
             serde_json::from_slice(&std::fs::read(input).unwrap()).unwrap()
         });
-        assert_eq!(corpus.schema_version, 1);
+        assert_eq!(corpus.schema_version, 2);
         assert!(corpus.entries.len() <= corpus.attempted.len() && corpus.attempted.len() <= MAX_CASES);
         for entry in &corpus.entries {
             entry.schedule.validate();
@@ -74,7 +74,12 @@ impl Corpus {
     }
 }
 
-fn neighbors(schedule: &Schedule) -> [Schedule; 5] {
+fn neighbors(schedule: &Schedule) -> [Schedule; 6] {
+    let mut by_checkpoint = schedule.clone();
+    by_checkpoint.checkpoint_check = match schedule.checkpoint_check {
+        CheckpointCheck::Off => CheckpointCheck::Verify,
+        CheckpointCheck::Verify | CheckpointCheck::OverTrim => CheckpointCheck::Off,
+    };
     let mut by_keeper = schedule.clone();
     by_keeper.keeper_slot = (by_keeper.keeper_slot + 1) % 3;
     let mut by_order = schedule.clone();
@@ -88,12 +93,12 @@ fn neighbors(schedule: &Schedule) -> [Schedule; 5] {
     by_manifest.lose_manifest_reply = !by_manifest.lose_manifest_reply;
     let mut by_journal = schedule.clone();
     by_journal.lose_store_reply = !by_journal.lose_store_reply;
-    [by_keeper, by_order, by_directory, by_manifest, by_journal]
+    [by_checkpoint, by_keeper, by_order, by_directory, by_manifest, by_journal]
 }
 
 fn shape(schedule: &Schedule) -> Shape {
     (schedule.keeper_slot, schedule.order, schedule.lose_directory_reply,
-        schedule.lose_manifest_reply, schedule.lose_store_reply)
+        schedule.lose_manifest_reply, schedule.lose_store_reply, schedule.checkpoint_check)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -109,8 +114,13 @@ async fn hosted_corpus_replays_every_retained_protocol_edge() {
     let files = tempfile::tempdir().unwrap();
     let mut pending = VecDeque::from([Schedule::from_seed(first)]);
     pending.extend(corpus.entries.iter().flat_map(|entry| neighbors(&entry.schedule)));
-    let mut remaining = (0..SEEDED_VARIANTS)
-        .map(|offset| Schedule::from_seed((first % SEEDED_VARIANTS + offset) % SEEDED_VARIANTS));
+    let mut remaining = [CheckpointCheck::Off, CheckpointCheck::Verify].into_iter().flat_map(|checkpoint_check| {
+        (0..SEEDED_VARIANTS).map(move |offset| {
+            let mut schedule = Schedule::from_seed((first % SEEDED_VARIANTS + offset) % SEEDED_VARIANTS);
+            schedule.checkpoint_check = checkpoint_check;
+            schedule
+        })
+    });
     let mut executed = 0usize;
     let retained_before = corpus.entries.len();
     while executed < maximum && let Some(mut schedule) = pending.pop_front().or_else(|| remaining.next()) {
@@ -141,7 +151,9 @@ async fn hosted_corpus_replays_every_retained_protocol_edge() {
         if let Some(artifacts) = &artifacts { corpus.save(artifacts); }
     }
     let added = corpus.entries.len() - retained_before;
-    if input.is_none() && first == 0 && maximum >= 6 {
+    if input.is_none() && first == 0 && maximum >= 7 {
+        assert!(added >= 7, "expected the baseline and six single changes to add coverage");
+    } else if input.is_none() && first == 0 && maximum >= 6 {
         assert!(added >= 6, "expected the baseline and five single changes to add coverage");
     }
     if input.is_none() && maximum == MAX_CASES { assert_eq!(executed, MAX_CASES); }

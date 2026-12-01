@@ -5,7 +5,7 @@ use super::*;
 const VIOLATION: &str = "DST_HOSTED_CELL_VIOLATION ";
 const SUFFIX_LAW: &str = "successor_checkpoint_preserves_first_suffix_record";
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum CheckpointCheck {
     #[default]
@@ -36,26 +36,51 @@ pub(super) fn archive(trace: &Path, root: &Path, name: &str) {
     if trace.exists() { std::fs::copy(trace, root.join(format!("{name}.json"))).unwrap(); }
 }
 
-pub(super) async fn reduce(mut schedule: Schedule, law: &str, files: &Path) -> Schedule {
+fn simplifications(schedule: &Schedule) -> Vec<Schedule> {
+    let mut candidates = Vec::new();
     let reply_losses: [fn(&mut Schedule) -> &mut bool; 3] = [
         |schedule| &mut schedule.lose_directory_reply,
         |schedule| &mut schedule.lose_manifest_reply,
         |schedule| &mut schedule.lose_store_reply,
     ];
+    for reply_loss in reply_losses {
+        let mut candidate = schedule.clone();
+        if std::mem::take(reply_loss(&mut candidate)) && candidate.has_valid_replies() {
+            candidates.push(candidate);
+        }
+    }
+    if schedule.checkpoint_check == CheckpointCheck::Verify {
+        let mut candidate = schedule.clone();
+        candidate.checkpoint_check = CheckpointCheck::Off;
+        candidates.push(candidate);
+    }
+    if schedule.order != CompletionOrder::ObjectFirst {
+        let mut candidate = schedule.clone();
+        candidate.order = CompletionOrder::ObjectFirst;
+        if candidate.has_valid_replies() { candidates.push(candidate); }
+    }
+    if schedule.keeper_slot != 0 {
+        let mut candidate = schedule.clone();
+        candidate.keeper_slot = 0;
+        candidates.push(candidate);
+    }
+    candidates
+}
+
+pub(super) async fn reduce(mut schedule: Schedule, law: &str, files: &Path) -> Schedule {
     let mut trial = 0;
     loop {
-        let mut removed_loss = false;
-        for reply_loss in reply_losses {
-            let mut candidate = schedule.clone();
-            if !std::mem::take(reply_loss(&mut candidate)) { continue; }
+        let mut shrunk = false;
+        for candidate in simplifications(&schedule) {
             let outcome = execute_child(&candidate, &files.join(format!("reduce-{trial}.json"))).await;
             trial += 1;
             if recorded_law(&outcome) == Some(law) {
                 schedule = candidate;
-                removed_loss = true;
+                shrunk = true;
+                break;
             }
         }
-        if !removed_loss { return schedule; }
+        if !shrunk { return schedule; }
     }
 }
 
@@ -128,10 +153,26 @@ impl HostedCell<'_> {
     }
 }
 
+#[test]
+fn reducer_simplifications_cover_reply_losses_checkpoint_order_and_keeper_slot() {
+    let mut schedule = Schedule::from_seed(42);
+    schedule.keeper_slot = 2;
+    schedule.order = CompletionOrder::JournalFirst;
+    schedule.lose_manifest_reply = false;
+    schedule.checkpoint_check = CheckpointCheck::Verify;
+    let candidates = simplifications(&schedule);
+    assert!(candidates.iter().any(|c| !c.lose_directory_reply));
+    assert!(candidates.iter().any(|c| !c.lose_store_reply));
+    assert!(candidates.iter().any(|c| c.checkpoint_check == CheckpointCheck::Off));
+    assert!(candidates.iter().any(|c| c.order == CompletionOrder::ObjectFirst));
+    assert!(candidates.iter().any(|c| c.keeper_slot == 0));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hosted_checkpoint_oracle_detects_and_reduces_committed_overtrim() {
     let mut original = Schedule::from_seed(42);
     assert!(original.lose_directory_reply && original.lose_manifest_reply && original.lose_store_reply);
+    original.keeper_slot = 2;
     original.checkpoint_check = CheckpointCheck::OverTrim;
     let files = tempfile::tempdir().unwrap();
     let original_trace = files.path().join("overtrim.json");
@@ -139,6 +180,7 @@ async fn hosted_checkpoint_oracle_detects_and_reduces_committed_overtrim() {
     assert_eq!(recorded_law(&negative), Some(SUFFIX_LAW), "{}", String::from_utf8_lossy(&negative.stderr));
     let reduced = reduce(original, SUFFIX_LAW, files.path()).await;
     assert!(!reduced.lose_directory_reply && !reduced.lose_manifest_reply && !reduced.lose_store_reply);
+    assert_eq!((reduced.keeper_slot, reduced.order), (0, CompletionOrder::ObjectFirst));
     let reduced_trace = files.path().join("overtrim-reduced.json");
     let replayed = execute_child(&reduced, &reduced_trace).await;
     assert_eq!(recorded_law(&replayed), Some(SUFFIX_LAW), "{}", String::from_utf8_lossy(&replayed.stderr));
