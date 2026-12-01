@@ -1082,7 +1082,7 @@ mod tests {
         let namespaces = crate::StorageNamespaces { objects: uuid::Uuid::new_v4(), keys: [42; 32] };
         reopened.storage_namespaces = Some(namespaces);
         reopened.completed_application_checkpoint = Some(crate::CompletedApplicationCheckpoint {
-            incarnation: reopened.incarnation, epoch: reopened.epoch, namespaces,
+            incarnation: reopened.slot_generation, epoch: reopened.epoch, namespaces,
         });
         for record in [pristine, reopened] {
             let compact = deployment_item(&record).unwrap();

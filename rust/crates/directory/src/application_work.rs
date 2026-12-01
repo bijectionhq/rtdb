@@ -50,7 +50,7 @@ impl DeploymentRecord {
     fn parked_application_checkpoint(&self) -> Option<CompletedApplicationCheckpoint> {
         let namespaces = self.storage_namespaces?;
         (self.holder.is_none() && self.writer_pool().is_some()).then_some(
-            CompletedApplicationCheckpoint { incarnation: self.incarnation, epoch: self.epoch, namespaces },
+            CompletedApplicationCheckpoint { incarnation: self.slot_generation, epoch: self.epoch, namespaces },
         )
     }
 
@@ -347,7 +347,7 @@ mod tests {
 
         let expires_at_ms = retry_at(now_ms());
         let mut recreated = park(&reactivated, &member, reactivated.epoch).unwrap();
-        recreated.incarnation += 1;
+        recreated.slot_generation += 1;
         recreated.placement_move = Some(PlacementMove { target: member, request: Uuid::new_v4(), expires_at_ms });
         let recreated = directory.replace_deployment(recreated, reactivated.version).await.into_applied().unwrap().unwrap();
         assert!(directory.take_application_checkpoint_probes(namespaces, expires_at_ms - 1).await.unwrap().is_empty());

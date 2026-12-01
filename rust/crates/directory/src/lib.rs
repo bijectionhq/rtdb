@@ -194,7 +194,8 @@ pub struct DeploymentRecord {
     pub recovery_enrollment_closed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recovery_standby: Option<RecoveryStandby>,
-    pub incarnation: u64,
+    #[serde(rename = "incarnation")]
+    pub slot_generation: u64,
     pub lifecycle: Lifecycle,
     /// Directory placement epoch. The application stream owns the writer epoch.
     pub epoch: u64,
@@ -253,7 +254,7 @@ impl DeploymentRecord {
             serving_residences: None,
             recovery_enrollment_closed: false,
             recovery_standby: None,
-            incarnation: 1,
+            slot_generation: 1,
             lifecycle: Lifecycle::Live,
             epoch: 0,
             holder: None,
@@ -321,7 +322,7 @@ impl DeploymentRecord {
     }
 
     /// The affinity key of a residence, stable across writer epochs.
-    pub fn storage_identity(&self) -> String { format!("{}/{}", self.id, self.incarnation) }
+    pub fn storage_identity(&self) -> String { format!("{}/{}", self.id, self.slot_generation) }
 }
 
 /// The outcome of a conditional replace.
@@ -587,7 +588,7 @@ fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord
             (None, None) => true,
             _ => false,
         };
-        if regional_changed || standby_changed || current.incarnation != next.incarnation
+        if regional_changed || standby_changed || current.slot_generation != next.slot_generation
             || current.storage_namespaces != next.storage_namespaces || next.holder.is_some()
             || next.resident_idle.is_some() || next.placement_move.is_some() || !census_shrinks
             || source_enrollment_changed && (current.writer_pool().is_none() || current.install_attempt.is_none()
@@ -647,7 +648,7 @@ fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord
         }).then_some(()).ok_or_else(pinned_handoff);
     }
     if let Some(pin) = previous {
-        if proposed != Some(pin) || current.incarnation != next.incarnation
+        if proposed != Some(pin) || current.slot_generation != next.slot_generation
             || current.lifecycle != next.lifecycle || current.storage_namespaces != next.storage_namespaces
             || next.application_retirement_requested
         {
@@ -666,7 +667,7 @@ fn require_deployment_update(current: &DeploymentRecord, next: &DeploymentRecord
     } else if let Some(pin) = proposed
         && (!pin.valid() || pin.source_epoch.checked_add(2) != Some(pin.target_epoch)
             || !pin.holds(current) || !pin.holds(next)
-            || current.incarnation != next.incarnation || current.lifecycle != next.lifecycle
+            || current.slot_generation != next.slot_generation || current.lifecycle != next.lifecycle
             || next.writer_pool().is_none() || next.is_resident_idle() || next.placement_move.is_some()
             || next.application_retirement_requested)
     {
@@ -915,7 +916,7 @@ impl Directory for MemoryDirectory {
 
     async fn capacity_admission(&self, deployment: &str, incarnation: u64, member: &MemberId) -> Result<Option<PlacementAdmission>> {
         let state = self.state()?;
-        Ok(state.deployments.get(deployment).filter(|record| record.incarnation == incarnation)
+        Ok(state.deployments.get(deployment).filter(|record| record.slot_generation == incarnation)
             .and_then(|record| state.capacity.admission(record, member, &state.members, now_ms())))
     }
 

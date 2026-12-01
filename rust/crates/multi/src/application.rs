@@ -386,7 +386,7 @@ impl CellApplication {
 
 fn same_installation(request: &DeploymentRecord, observed: &DeploymentRecord) -> bool {
     observed.id == request.id && observed.name == request.name && observed.org == request.org
-        && observed.incarnation == request.incarnation
+        && observed.slot_generation == request.slot_generation
         && observed.install_attempt == request.install_attempt
         && observed.storage_namespaces == request.storage_namespaces
 }
@@ -440,14 +440,14 @@ impl HoldingPlacement {
     pub(crate) fn new(record: &DeploymentRecord) -> Self {
         Self {
             deployment: record.id.clone(),
-            incarnation: record.incarnation,
+            incarnation: record.slot_generation,
             epoch: record.epoch,
             version: record.version,
         }
     }
 
     fn same_holding(&self, record: &DeploymentRecord) -> bool {
-        record.id == self.deployment && record.incarnation == self.incarnation && record.epoch == self.epoch
+        record.id == self.deployment && record.slot_generation == self.incarnation && record.epoch == self.epoch
     }
 
     pub(crate) fn confirms_claim(&self, observed: &DeploymentRecord, member: &MemberId, namespaces: StorageNamespaces) -> bool {
@@ -536,9 +536,9 @@ mod tests {
         let mut observed = proposed.clone();
         observed.version += 1;
         assert!(claim.confirms_claim(&observed, &member, namespaces));
-        observed.incarnation += 1;
+        observed.slot_generation += 1;
         assert!(!claim.confirms_claim(&observed, &member, namespaces));
-        observed.incarnation = proposed.incarnation;
+        observed.slot_generation = proposed.slot_generation;
         observed.epoch += 1;
         assert!(!claim.confirms_claim(&observed, &member, namespaces));
         observed.epoch = proposed.epoch;
@@ -586,9 +586,9 @@ mod tests {
         assert!(placement.assignment(application, Some(&changed), &member, now).is_none());
         changed.version = record.version + 1;
         assert!(placement.assignment(application, Some(&changed), &member, now).is_some());
-        changed.incarnation += 1;
+        changed.slot_generation += 1;
         assert!(placement.assignment(application, Some(&changed), &member, now).is_none());
-        changed.incarnation = record.incarnation;
+        changed.slot_generation = record.slot_generation;
         changed.epoch += 1;
         assert!(placement.assignment(application, Some(&changed), &member, now).is_none());
     }

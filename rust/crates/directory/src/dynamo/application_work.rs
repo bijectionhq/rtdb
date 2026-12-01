@@ -219,7 +219,7 @@ mod tests {
         completed.complete_parked_application_checkpoint(2);
         let mut record = reopened.replace_deployment(completed, recovered.version).await.into_applied().unwrap().unwrap();
         assert!(!record.rearm_application_checkpoint(2));
-        record.incarnation += 1;
+        record.slot_generation += 1;
         let version = record.version;
         let recreated = reopened.replace_deployment(record, version).await.into_applied().unwrap().unwrap();
         let taken = reopened.take_application_checkpoint_probes(namespaces, retry_at(retry_at(now))).await.unwrap().pop().unwrap();
@@ -250,7 +250,7 @@ mod tests {
         held.epoch += 1;
         let held = directory.replace_deployment(held, parked.version).await.into_applied().unwrap().unwrap();
         let mut recreated = park(&held, &member, held.epoch).unwrap();
-        recreated.incarnation += 1;
+        recreated.slot_generation += 1;
         let recreated = directory.replace_deployment(recreated, held.version).await.into_applied().unwrap().unwrap();
         let now = retry_at(retry_at(now)).max(now_ms());
         assert!(defer_indexed_work(&directory.client, table, CHECKPOINTS, &stale, scope(namespaces), now).await.unwrap().is_none());

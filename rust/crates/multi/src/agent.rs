@@ -84,7 +84,7 @@ struct PendingPlacement {
 
 impl PendingPlacement {
     fn matches(&self, record: &DeploymentRecord, intent: &rtdb_directory::PlacementMove) -> bool {
-        self.incarnation == record.incarnation && &self.intent == intent
+        self.incarnation == record.slot_generation && &self.intent == intent
     }
 }
 
@@ -457,7 +457,7 @@ impl NodeAgent {
 
     async fn reserve_application_open(&self, record: &DeploymentRecord) -> Result<ReservedOpen> {
         let (capacity, revision) = if let Some(ledger) = &self.capacity_ledger {
-            let admission = self.directory.capacity_admission(&record.id, record.incarnation, &self.member()).await?
+            let admission = self.directory.capacity_admission(&record.id, record.slot_generation, &self.member()).await?
                 .ok_or_else(crate::placement_capacity::not_planned)?;
             (Some(ledger.reserve(admission.demand)?), Some(admission.revision))
         } else if let Some(capacity) = &self.placement_capacity {
@@ -495,7 +495,7 @@ impl NodeAgent {
         let open = self.reserve_application_open(&record).await?;
         if intent.expires_at_ms <= self.lease.now_ms() { return Err(stale_handoff(name)); }
         let intent = intent.clone();
-        self.pending_placements.lock().insert(record.id, PendingPlacement { incarnation: record.incarnation, intent, open });
+        self.pending_placements.lock().insert(record.id, PendingPlacement { incarnation: record.slot_generation, intent, open });
         Ok(Response::Done)
     }
 
@@ -825,7 +825,7 @@ impl NodeAgent {
 
         let complete = (checkpoint.is_ok() && residence.driver.released_journal_within_checkpoint_bounds(minimum_retained).await)
             .then_some(residence.activation_revision);
-        if !self.park_application(&held.id, held.epoch, complete, |current| current.incarnation == held.incarnation).await? {
+        if !self.park_application(&held.id, held.epoch, complete, |current| current.slot_generation == held.slot_generation).await? {
             return Err(crate::application::not_held());
         }
         let manifest = checkpoint?.map(|id| id.to_string());
@@ -909,13 +909,13 @@ impl NodeAgent {
             let mut holdings = Vec::new();
             for record in records.into_iter().filter(|record| record.holder.as_ref() == Some(&member.id)) {
                 let authority = uuid::Uuid::parse_str(&record.id).map_err(|_| refused())?;
-                if authority.is_nil() || record.incarnation == 0 || record.epoch == 0 || record.version == 0
+                if authority.is_nil() || record.slot_generation == 0 || record.epoch == 0 || record.version == 0
                     || record.storage_namespaces != Some(self.storage_namespaces)
                 {
                     return Err(refused());
                 }
                 holdings.push(crate::admin::HolderObservation {
-                    authority, incarnation: record.incarnation, epoch: record.epoch, holder: member.id.clone(),
+                    authority, incarnation: record.slot_generation, epoch: record.epoch, holder: member.id.clone(),
                     engine_version: member.engine_version.clone(), directory_version: record.version, member_version: member.version,
                     observed_at_ms, lease_expires_at_ms: member.lease_expires_at_ms,
                 });

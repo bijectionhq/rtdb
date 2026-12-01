@@ -314,7 +314,7 @@ mod tests {
         let parked = ParkedApplication::observe(&record, 0, application).unwrap();
         assert!(parked.matches(&record, 0));
         let mut recreated = record.clone();
-        recreated.incarnation += 1;
+        recreated.slot_generation += 1;
         assert!(!parked.matches(&recreated, 0));
         record.version += 1;
         assert!(!parked.matches(&record, 0));

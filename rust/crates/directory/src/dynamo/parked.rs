@@ -80,7 +80,7 @@ struct PackedApplicationCheckpoint {
 
 pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
     let DeploymentRecord {
-        id: _, name: _, org, install_attempt, regional_placement, recovery_standby, incarnation, lifecycle, epoch: _, holder, resident_idle,
+        id: _, name: _, org, install_attempt, regional_placement, recovery_standby, slot_generation, lifecycle, epoch: _, holder, resident_idle,
         activation_crashes, created_at_ms, placement_move, writer_handoff_pin, storage_namespaces,
         engine_pin, disposal, application_retirement_requested, completed_application_checkpoint,
         application_checkpoint_recovery_revision, serving_residences, recovery_enrollment_closed, version: _,
@@ -93,7 +93,7 @@ pub(super) fn encode(record: &DeploymentRecord) -> Option<Vec<u8>> {
     let packed = ParkedDeployment {
         org: org.clone(),
         install_attempt: install_attempt.map(NonZeroU64::get),
-        incarnation: *incarnation,
+        incarnation: *slot_generation,
         created_at_ms: *created_at_ms,
         activation_crashes: *activation_crashes,
         storage_namespaces: storage_namespaces.map_or_else(Vec::new, encode_namespaces),
@@ -188,7 +188,7 @@ pub(super) fn decode(bytes: &[u8], id: &str, name: &str, epoch: u64, version: Ve
             }).collect::<Result<Vec<_>>>()
         }).transpose()?,
         recovery_enrollment_closed: false,
-        incarnation: packed.incarnation,
+        slot_generation: packed.incarnation,
         lifecycle: if packed.quarantined { Lifecycle::Quarantined } else { Lifecycle::Live },
         epoch,
         holder: None,
@@ -234,7 +234,7 @@ mod tests {
         let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [23; 32] };
         record.storage_namespaces = Some(namespaces);
         record.completed_application_checkpoint = Some(CompletedApplicationCheckpoint {
-            incarnation: record.incarnation, epoch: record.epoch, namespaces,
+            incarnation: record.slot_generation, epoch: record.epoch, namespaces,
         });
         record.application_checkpoint_recovery_revision = Some(9);
         let mut bytes = encode(&record).unwrap();

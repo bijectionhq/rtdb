@@ -143,13 +143,13 @@ impl ParkedApplication {
 
     pub(crate) fn observe(record: &rtdb_directory::DeploymentRecord, now: i64, application: uuid::Uuid) -> Option<Self> {
         Self::eligible(record, now).then(|| Self {
-            deployment: record.id.clone(), incarnation: record.incarnation, version: record.version, application,
+            deployment: record.id.clone(), incarnation: record.slot_generation, version: record.version, application,
         })
     }
 
     pub(crate) fn matches(&self, record: &rtdb_directory::DeploymentRecord, now: i64) -> bool {
         Self::eligible(record, now) && self.deployment == record.id
-            && self.incarnation == record.incarnation && self.version == record.version
+            && self.incarnation == record.slot_generation && self.version == record.version
     }
 }
 

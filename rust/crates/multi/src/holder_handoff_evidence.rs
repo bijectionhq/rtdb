@@ -69,7 +69,7 @@ impl HoldingMove {
     }
 
     pub(crate) fn owns_installation(&self, current: &DeploymentRecord) -> bool {
-        current.id == self.installation.to_string() && current.incarnation == self.incarnation
+        current.id == self.installation.to_string() && current.slot_generation == self.incarnation
     }
 
     pub(crate) fn authorizes_park(&self, current: &DeploymentRecord) -> bool {
@@ -186,7 +186,7 @@ mod tests {
         };
         let mut current = DeploymentRecord::new("tenant", "owner", now_ms());
         current.id = holding.installation.to_string();
-        current.incarnation = holding.incarnation;
+        current.slot_generation = holding.incarnation;
         current.epoch = holding.source_epoch + 1;
         current.placement_move = Some(rtdb_directory::PlacementMove {
             request: holding.operation,

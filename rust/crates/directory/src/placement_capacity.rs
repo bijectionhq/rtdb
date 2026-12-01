@@ -136,9 +136,9 @@ impl PlacementCapacityState {
         {
             return None;
         }
-        let stable = self.routes.get(&record.id).filter(|pair| pair.incarnation == record.incarnation)?;
+        let stable = self.routes.get(&record.id).filter(|pair| pair.incarnation == record.slot_generation)?;
         self.pending.as_ref().filter(|pending| pending.deployment == record.id
-            && pending.next.incarnation == record.incarnation && &pending.next.primary == member).map(|pending| pending.next.demand)
+            && pending.next.incarnation == record.slot_generation && &pending.next.primary == member).map(|pending| pending.next.demand)
             .or_else(|| (&stable.backup == member).then_some(stable.demand))
     }
 
@@ -149,9 +149,9 @@ impl PlacementCapacityState {
         let worker = members.get(member).filter(|worker| self.workers.contains_key(member) && record.may_place_on(worker, now))?;
         let matches_storage = |worker: &MemberRecord| record.storage_namespaces.is_none_or(|namespaces| worker.storage_namespaces == Some(namespaces));
         if !matches_storage(worker) { return None; }
-        let stable = self.routes.get(&record.id).filter(|pair| pair.incarnation == record.incarnation)?;
+        let stable = self.routes.get(&record.id).filter(|pair| pair.incarnation == record.slot_generation)?;
         let next = self.pending.as_ref().filter(|pending| pending.deployment == record.id
-            && pending.next.incarnation == record.incarnation && &pending.next.primary == member
+            && pending.next.incarnation == record.slot_generation && &pending.next.primary == member
             && (record.active_move(now).is_some_and(|move_| move_.request == pending.operation && &move_.target == member)
                 || record.holder.as_ref() == Some(member)));
         let demand = if let Some(pending) = next {
@@ -245,7 +245,7 @@ impl PlacementCapacityState {
             }
             CapacityChange::Propose { revision, deployment, pair, operation } => {
                 if revision != self.revision || self.pending.is_some() { return Err(contended()); }
-                let record = records.get(&deployment).filter(|record| record.incarnation == pair.incarnation
+                let record = records.get(&deployment).filter(|record| record.slot_generation == pair.incarnation
                     && record.writer_pool().is_some() && record.active_move(now).is_none()).ok_or_else(contended)?;
                 let eligible = |id: &MemberId| members.get(id).is_some_and(|worker| {
                     self.workers.contains_key(id) && !self.draining.contains(id) && record.may_place_on(worker, now)
@@ -282,7 +282,7 @@ impl PlacementCapacityState {
             }
             CapacityChange::Confirm { revision, epoch } => {
                 let pending = self.pending.as_ref().filter(|_| revision == self.revision).ok_or_else(contended)?;
-                if !records.get(&pending.deployment).is_some_and(|record| record.incarnation == pending.next.incarnation
+                if !records.get(&pending.deployment).is_some_and(|record| record.slot_generation == pending.next.incarnation
                     && record.epoch == epoch && record.holder.as_ref() == Some(&pending.next.primary) && !record.is_resident_idle()
                     && members.get(&pending.next.primary).is_some_and(|worker| record.may_hold_on(worker, now)))
                 {
@@ -293,7 +293,7 @@ impl PlacementCapacityState {
             }
             CapacityChange::Discard { revision } => {
                 let pending = self.pending.as_ref().filter(|_| revision == self.revision).ok_or_else(contended)?;
-                if records.get(&pending.deployment).is_some_and(|record| record.incarnation == pending.next.incarnation
+                if records.get(&pending.deployment).is_some_and(|record| record.slot_generation == pending.next.incarnation
                     && (record.active_move(now).is_some_and(|move_| move_.request == pending.operation)
                         || record.holder.as_ref() == Some(&pending.next.primary) && members.get(&pending.next.primary)
                             .is_some_and(|worker| record.may_hold_on(worker, now))))
@@ -305,7 +305,7 @@ impl PlacementCapacityState {
             CapacityChange::Forget { revision, deployment } => {
                 if revision != self.revision || self.pending.is_some() { return Err(contended()); }
                 if self.routes.get(&deployment).is_some_and(|pair| records.get(&deployment)
-                    .is_some_and(|record| record.incarnation == pair.incarnation && record.writer_pool().is_some()))
+                    .is_some_and(|record| record.slot_generation == pair.incarnation && record.writer_pool().is_some()))
                 {
                     return Err(contended());
                 }
@@ -362,12 +362,12 @@ mod tests {
             revision, deployment: installed.id.clone(), pair, operation,
         };
         let pair = |primary: &MemberId, backup: &MemberId, amount| PlacementPair {
-            incarnation: installed.incarnation, primary: primary.clone(), backup: backup.clone(), demand: vector(amount),
+            incarnation: installed.slot_generation, primary: primary.clone(), backup: backup.clone(), demand: vector(amount),
         };
         let revision = directory.capacity_state().await.unwrap().revision;
         assert!(directory.change_capacity(propose(revision, pair(&a, &b, 101), Uuid::new_v4())).await.is_err());
         directory.change_capacity(propose(revision, pair(&a, &b, 50), Uuid::new_v4())).await.unwrap();
-        let admission = directory.capacity_admission(&installed.id, installed.incarnation, &a).await.unwrap().unwrap();
+        let admission = directory.capacity_admission(&installed.id, installed.slot_generation, &a).await.unwrap().unwrap();
         assert!(directory.change_capacity(propose(admission.revision, pair(&a, &b, 49), Uuid::new_v4())).await.is_err());
         let second = directory.create_deployment(DeploymentRecord::new("two", "test", now_ms())).await.unwrap();
         assert!(directory.change_capacity(CapacityChange::Propose {
@@ -386,7 +386,7 @@ mod tests {
         directory.change_capacity(propose(admission.revision, pair(&c, &b, 50), operation)).await.unwrap();
         let pending = directory.capacity_state().await.unwrap();
         assert_eq!(pending.routes[&held.id].primary, a);
-        assert!(directory.capacity_admission(&held.id, held.incarnation, &c).await.unwrap().is_none());
+        assert!(directory.capacity_admission(&held.id, held.slot_generation, &c).await.unwrap().is_none());
         let mut draining = members[&a].clone();
         draining.state = MemberState::Draining;
         assert!(directory.replace_member(draining, members[&a].version).await.is_err());

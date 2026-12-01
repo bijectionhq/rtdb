@@ -110,7 +110,7 @@ impl PlacementCapacity {
         &self, record: &DeploymentRecord, members: &BTreeMap<rtdb_directory::MemberId, MemberRecord>, now: i64,
     ) -> Result<CapacityGrant> {
         let placement = uuid::Uuid::parse_str(&record.id).ok().and_then(|id| self.plan.installations.get(&id))
-            .filter(|placement| placement.incarnation == record.incarnation).ok_or_else(not_planned)?;
+            .filter(|placement| placement.incarnation == record.slot_generation).ok_or_else(not_planned)?;
         if self.address != placement.primary {
             if self.address != placement.backup {
                 return Err(not_planned());
@@ -127,7 +127,7 @@ impl PlacementCapacity {
 
     pub(crate) fn is_backup(&self, record: &DeploymentRecord) -> bool {
         uuid::Uuid::parse_str(&record.id).ok().and_then(|id| self.plan.installations.get(&id))
-            .is_some_and(|placement| placement.incarnation == record.incarnation && placement.backup == self.address)
+            .is_some_and(|placement| placement.incarnation == record.slot_generation && placement.backup == self.address)
     }
 }
 

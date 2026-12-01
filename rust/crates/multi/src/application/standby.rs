@@ -141,7 +141,7 @@ fn matches_recovery_source(
     record: &DeploymentRecord, installation: Uuid, org: &str, source: HostedRecoverySource, namespaces: StorageNamespaces,
 ) -> bool {
     record.id == installation.to_string() && record.org == org && record.install_attempt == Some(source.install_attempt)
-        && record.storage_namespaces == Some(namespaces) && record.incarnation == 1
+        && record.storage_namespaces == Some(namespaces) && record.slot_generation == 1
         && record.observes_application_checkpoint_recovery(source.order.predecessor.revision)
         && match (record.regional_placement, source.serving_operation) {
             (Some(placement), Some(operation)) => {

@@ -39,7 +39,7 @@ impl ResidenceRegistration {
         };
         for _ in 0..8 {
             let Some(mut record) = registration.directory.deployment(&claimed.id).await?.filter(|record| {
-                record.incarnation == claimed.incarnation && record.epoch == claimed.epoch
+                record.slot_generation == claimed.slot_generation && record.epoch == claimed.epoch
                     && record.holder == claimed.holder && record.holder.is_some()
                     && record.regional_placement == claimed.regional_placement
                     && record.storage_namespaces == claimed.storage_namespaces && record.writer_pool().is_some()

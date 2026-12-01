@@ -197,7 +197,7 @@ pub async fn confirm_repaired_holding(directory: &dyn Directory, installation: u
     let Response::HoldingRepinned { pin, proof } = reply else { return Err(conflict()); };
     if pin.target != *replacement || pin.target_epoch != placement_epoch
         || !secret.verify_route(&repair_confirmation_message(challenge, &pin), &proof)
-        || !directory.deployment(&id).await?.is_some_and(|record| record.incarnation == current.incarnation
+        || !directory.deployment(&id).await?.is_some_and(|record| record.slot_generation == current.slot_generation
             && record.has_current_writer_handoff_pin() && record.writer_handoff_pin.as_ref() == Some(&pin))
     {
         return Err(conflict());
@@ -225,7 +225,7 @@ pub async fn settle_owned_holding(directory: &dyn Directory, installation: uuid:
         let answer = expect(address, Request::SettleOwnedHolding { name: current.name.clone(), proof: proof.clone() }, control).await;
         match answer {
             Ok(Response::Done) if directory.deployment(&id).await?.is_some_and(|observed| {
-                observed.incarnation == current.incarnation && observed.writer_handoff_pin.is_none()
+                observed.slot_generation == current.slot_generation && observed.writer_handoff_pin.is_none()
             }) => return Ok(()),
             Err(error) => last = Some(error),
             Ok(_) => (),
@@ -272,7 +272,7 @@ async fn move_with_ticket(
     let intended = update(directory, name, |record| {
         let now = now_ms();
         let holder = effective_holder(record, &members, now);
-        if protected.is_some_and(|(previous, _)| record.id != previous.id || record.incarnation != previous.incarnation
+        if protected.is_some_and(|(previous, _)| record.id != previous.id || record.slot_generation != previous.slot_generation
             || record.epoch != previous.epoch || record.holder != previous.holder)
         {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/move-source-changed", "The protected source changed"));
@@ -284,7 +284,7 @@ async fn move_with_ticket(
         }
         if observed.is_some_and(|observed| {
             record.id != observed.authority.to_string()
-                || record.incarnation != observed.incarnation
+                || record.slot_generation != observed.incarnation
                 || record.version < observed.directory_version
                 || [&observed.holder, target].into_iter().any(|member| {
                     members.get(member).is_none_or(|member| member.engine_version != observed.engine_version)
@@ -502,7 +502,7 @@ pub(crate) async fn begin_hosted_disposal(directory: &dyn Directory, id: uuid::U
         return Err(Anomaly::incorrect("rtdb.multi/disposal-identity", "The requested name belongs to another installation"));
     }
     update_installation(directory, &id, |current| {
-        if current.incarnation != incarnation {
+        if current.slot_generation != incarnation {
             return Err(Anomaly::incorrect("rtdb.multi/disposal-identity", "The request names another residence"));
         }
         match current.lifecycle {

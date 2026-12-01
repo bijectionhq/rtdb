@@ -39,7 +39,7 @@ pub(crate) async fn observe_holder_record(
     let missing = || unavailable("The original database placement is unavailable");
     for _ in 0..4 {
         let before = directory.deployment(&id).await?.ok_or_else(missing)?;
-        if before.id != id || before.incarnation != incarnation {
+        if before.id != id || before.slot_generation != incarnation {
             return Err(unavailable(
                 "The directory holds a different database incarnation",
             ));
@@ -49,7 +49,7 @@ pub(crate) async fn observe_holder_record(
         let after = directory.deployment(&id).await?.ok_or_else(missing)?;
         let observed_at_ms = now_ms();
         if before.id != after.id
-            || before.incarnation != after.incarnation
+            || before.slot_generation != after.slot_generation
             || before.epoch != after.epoch
             || before.holder != after.holder
             || before.lifecycle != after.lifecycle

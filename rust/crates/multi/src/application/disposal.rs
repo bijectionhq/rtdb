@@ -70,7 +70,7 @@ struct ProviderDisposal {
 impl ProviderDisposal {
     fn receipt(self, record: &DeploymentRecord) -> DisposalReceipt {
         DisposalReceipt {
-            deployment: record.id.clone(), incarnation: record.incarnation, epoch: record.epoch,
+            deployment: record.id.clone(), incarnation: record.slot_generation, epoch: record.epoch,
             journals_retired_at_ms: self.journals_retired_at_ms, key_withdrawn_at_ms: self.key_withdrawn_at_ms,
             serving_prefix_observed_empty_at_ms: self.serving_prefix_observed_empty_at_ms, serving_inventory: self.serving_inventory,
         }
@@ -527,7 +527,7 @@ async fn complete_disposal(
     directory: &dyn Directory, record: &DeploymentRecord, receipt: DisposalReceipt, scope: RetirementScope,
 ) -> Result<DeploymentRecord> {
     admin::update_installation(directory, &record.id, |current| {
-        if current.incarnation != record.incarnation
+        if current.slot_generation != record.slot_generation
             || current.epoch != record.epoch
             || current.storage_namespaces != record.storage_namespaces
             || current.holder.is_some()
@@ -551,7 +551,7 @@ async fn complete_disposal(
 fn predecessor_receipt_digest(record: &DeploymentRecord, order: HostedPredecessorHandoff) -> Result<[u8; 32]> {
     let receipt = record.disposal.as_deref().filter(|receipt| {
         record.lifecycle == Lifecycle::Deleted && record.holder.is_none()
-            && receipt.deployment == record.id && receipt.incarnation == record.incarnation && receipt.epoch == record.epoch
+            && receipt.deployment == record.id && receipt.incarnation == record.slot_generation && receipt.epoch == record.epoch
     }).ok_or_else(identity)?;
     let evidence = serde_json::to_vec(&(order, &record.name, &record.org, record.storage_namespaces, receipt)).map_err(|_| identity())?;
     let mut sha = ring::digest::Context::new(&ring::digest::SHA256);
@@ -637,7 +637,7 @@ fn disposal_status(record: DeploymentRecord, epoch: NonZeroU64) -> Result<Native
         (Lifecycle::Deleted, Some(receipt))
             if record.holder.is_none()
                 && receipt.deployment == record.id
-                && receipt.incarnation == record.incarnation
+                && receipt.incarnation == record.slot_generation
                 && receipt.epoch == record.epoch =>
         {
             Ok(NativeDisposal::Disposed { epoch, receipt })
@@ -666,7 +666,7 @@ fn require_installation(
 ) -> Result<()> {
     if record.id == id.to_string()
         && record.org == org
-        && record.incarnation == 1
+        && record.slot_generation == 1
         && record.storage_namespaces == Some(namespaces)
     {
         Ok(())
@@ -760,7 +760,7 @@ mod tests {
         assert!(matches!(directory.admit_replacement(wake, reserved.version, 2).await,
             rtdb_directory::ReplaceOutcome::Refused(error) if error.code == "rtdb.directory/vacancy"));
         let receipt = DisposalReceipt {
-            deployment: reserved.id.clone(), incarnation: reserved.incarnation, epoch: reserved.epoch,
+            deployment: reserved.id.clone(), incarnation: reserved.slot_generation, epoch: reserved.epoch,
             journals_retired_at_ms: 1, key_withdrawn_at_ms: 1, serving_prefix_observed_empty_at_ms: 1,
             serving_inventory: ServingInventory::LocalDirectory,
         };
@@ -896,7 +896,7 @@ mod tests {
 
         let receipt = DisposalReceipt {
             deployment: reserved.id.clone(),
-            incarnation: reserved.incarnation,
+            incarnation: reserved.slot_generation,
             epoch: reserved.epoch,
             journals_retired_at_ms: 1,
             key_withdrawn_at_ms: 1,

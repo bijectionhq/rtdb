@@ -23,7 +23,7 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
         let now = now_ms();
         if let Some(pending) = &state.pending {
             let record = directory.deployment(&pending.deployment).await?;
-            let valid = record.as_ref().is_some_and(|record| record.incarnation == pending.next.incarnation
+            let valid = record.as_ref().is_some_and(|record| record.slot_generation == pending.next.incarnation
                 && members.get(&pending.next.primary).is_some_and(|worker| record.may_place_on(worker, now)));
             if !valid {
                 directory.change_capacity(CapacityChange::Discard { revision: state.revision }).await?;
@@ -37,7 +37,7 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
 
         let deployments: BTreeMap<_, _> = directory.deployments().await?.into_iter().map(|record| (record.id.clone(), record)).collect();
         if let Some(id) = state.routes.iter().find_map(|(id, pair)| {
-            deployments.get(id).is_none_or(|record| record.incarnation != pair.incarnation || record.writer_pool().is_none()).then_some(id)
+            deployments.get(id).is_none_or(|record| record.slot_generation != pair.incarnation || record.writer_pool().is_none()).then_some(id)
         }) {
             directory.change_capacity(CapacityChange::Forget { revision: state.revision, deployment: id.clone() }).await?;
             continue;
@@ -177,7 +177,7 @@ fn choose(
             let second = &members[backup];
             if first.availability_zone == second.availability_zone || first.engine_version != second.engine_version
                 || first.storage_namespaces != second.storage_namespaces { continue; }
-            let pair = PlacementPair { incarnation: record.incarnation, primary: primary.clone(), backup: backup.clone(), demand };
+            let pair = PlacementPair { incarnation: record.slot_generation, primary: primary.clone(), backup: backup.clone(), demand };
             if old == Some(&pair) { continue; }
             if !moving && incumbent.is_some() && old.is_some_and(|old| old.demand != demand && &old.primary == primary) {
                 continue;
