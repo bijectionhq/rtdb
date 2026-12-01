@@ -63,14 +63,16 @@ def verify_history(history, acknowledgements, attempted_rows, source, successor,
 
 
 class PlannedMoveLoad:
-    def __init__(self, fixture, operation, gateways):
+    def __init__(self, fixture, operation, gateways, exact_basis=None):
         self.fixture = fixture
         self.operation = operation
         self.gateways = dict(zip(("source", "destination"), gateways, strict=True))
         self.stop = threading.Event()
         self.successor = Future()
+        self.successor_basis = Future()
         self.incoming = Queue()
         self.events = []
+        self.exact_basis = exact_basis
 
     def follow_binding(self):
         while not self.stop.is_set():
@@ -93,6 +95,7 @@ class PlannedMoveLoad:
         connection = None
         cell = None
         sequence = 1
+        exact_read = kind == "read" and self.exact_basis is not None
         try:
             while not self.stop.is_set():
                 target = "destination" if self.successor.done() else "source"
@@ -100,23 +103,33 @@ class PlannedMoveLoad:
                     connection[0].close()
                     connection = None
                 cell = target
+                if exact_read and cell == "destination" and not self.successor_basis.done():
+                    self.stop.wait(0.05)
+                    continue
                 gateway = self.gateways[cell]
                 event = {"kind": kind, "cell": cell, "start": time.monotonic()}
                 if kind == "write":
                     event.update(row=(1 << 40) | sequence, key=key_for(gateway.run_id, 1, sequence).hex())
                 try:
                     if connection is None:
-                        connection = gateway.connect()
+                        connection = gateway.connect(exact_read=True) if exact_read else gateway.connect()
                     if kind == "write":
                         receipt = gateway.transact(connection, 1, sequence)
                         expected = self.fixture.incarnation if cell == "source" else self.successor.result()
                         if receipt["incarnation"] != expected:
                             raise RuntimeError(f"A {cell} request acknowledged an unexpected incarnation")
+                        if cell == "destination" and not receipt["replayed"] and not self.successor_basis.done():
+                            self.successor_basis.set_result(receipt)
                         event["receipt"] = receipt
                         sequence += 1
                     else:
-                        row = 1 if cell == "source" else PROBE_ROW
-                        rows = gateway.query(connection, f"SELECT _id, v FROM public.{gateway.table} WHERE _id = {row}")
+                        row = 1 if cell == "source" or exact_read else PROBE_ROW
+                        sql = f"SELECT _id, v FROM public.{gateway.table} WHERE _id = {row}"
+                        if exact_read:
+                            basis = self.exact_basis if cell == "source" else self.successor_basis.result()
+                            rows = gateway.query(connection, sql, exactly=basis)
+                        else:
+                            rows = gateway.query(connection, sql)
                         if rows != [{"_id": row, "v": row ^ 0x5A5A}]:
                             raise RuntimeError(f"A {cell} read did not see committed row {row}: {rows}")
                         event["row"] = row
@@ -224,8 +237,8 @@ class PlannedMoveLoad:
 
 
 @contextmanager
-def planned_load(fixture, operation, gateways, seed):
-    load = PlannedMoveLoad(fixture, operation, gateways)
+def planned_load(fixture, operation, gateways, seed, *, exact_reads=False):
+    load = PlannedMoveLoad(fixture, operation, gateways, seed if exact_reads else None)
     seed_key = key_for(gateways[0].run_id, 0, 1).hex()
     load.events.append({"kind": "seed", "cell": "source", "receipt": {**seed, "key": seed_key}})
     with ThreadPoolExecutor(max_workers=3) as pool:

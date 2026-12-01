@@ -464,6 +464,11 @@ contract HostedMulti {
         -- Abandonment closes upload admission and tombstones the selected stream and any uninstalled key generation, including before their first creation.
 
     @invariant BoundedPreparedCutover
+        -- A planned cross-domain move records its operation and pre-freeze deadline in signed activation with durable destination reaper work.
+        -- The destination reaper verifies a live source export, advances the watermark when needed, and reserves the exact charged standby before pausing source admission.
+        -- A replacement reaper resumes the same reservation check or reserved cut from signed activation.
+        -- Expiry cancels an unfrozen operation, releases source admission, and queues retirement of its standby and staged custody.
+        -- A committed freeze wins over expiry and recovery continues through the reserved cut.
         -- A bounded cutover binds its budget to the exact predecessor, recovery operation and verified destination replay base version.
         -- Before source admission is paused, a fresher verified replay base for that operation can advance its watermark.
         -- A tail that exceeds the budget at the observed live cut leaves source grants open.

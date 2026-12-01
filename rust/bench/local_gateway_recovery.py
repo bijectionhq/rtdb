@@ -137,6 +137,12 @@ def interrupt_reaper_directory(connection, destination, database, after, observe
                 if not stalled_probe.exists():
                     write_document(stalled_probe.with_suffix(".tmp"), {"at": time.monotonic()}).replace(stalled_probe)
                 continue
+            standby = operation.get("admit_deployment", {}).get("record", {})
+            if (after == "planned-standby" and standby.get("name") == database and standby.get("recovery_standby")
+                    and not permit_update.is_set()):
+                write_document(observed.with_suffix(".tmp"), {"at": time.monotonic()}).replace(observed)
+                if not permit_update.wait(30):
+                    raise TimeoutError("The drill did not permit standby admission")
             if operation.get("deployment_by_name", {}).get("name") == database:
                 if after == "record" and (armed is None or armed.is_set()):
                     write_document(observed.with_suffix(".tmp"), {"database": database}).replace(observed)
@@ -470,7 +476,7 @@ class LocalCase:
         )
         return process, self.output / f"{name}.log"
 
-    def configure_hosted_recovery(self):
+    def configure_hosted_recovery(self, *, planned_move_capacity=None):
         source, destination = self.cells["source"], self.cells["destination"]
         self.recovery_config = write_document(self.root / "hosted-recovery.json", {
             "activation_broker": str(self.broker_config), "source_cell": source["id"], "destination_cell": destination["id"],
@@ -478,6 +484,7 @@ class LocalCase:
             "source_objects": {"bucket": source["bucket"], "endpoint": self.object_endpoint,
                                "region": REGION, "path_style_access_enabled": True},
             "attester_journal": str(self.bindings["destination"]), "attestation_signing_key": str(self.signing_key),
+            **({"planned_move_capacity": planned_move_capacity} if planned_move_capacity is not None else {}),
         })
 
     def start_warm_reaper(self):

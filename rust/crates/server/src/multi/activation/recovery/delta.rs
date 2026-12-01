@@ -87,6 +87,7 @@ impl ActivationAuthority {
             let pending = state.pending(operation)?;
             if state.grants_closed || state.ranked.is_some() || !valid_budget(budget)
                 || pending.intent.loss_policy != LossPolicy::Lossless
+                || pending.planned.is_some_and(|planned| planned.budget != budget)
                 || !state.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some())
                 || state.recovery_target.is_none()
             {
@@ -127,7 +128,11 @@ impl ActivationAuthority {
             next.prepared_move.as_mut().ok_or_else(conflict)?.admission = Some(SourceAdmission::Checking(attempt));
             Ok(Some(next))
         }).await?;
-        state.prepared_move.and_then(|prepared| prepared.admission).ok_or_else(conflict)
+        let admission = state.prepared_move.and_then(|prepared| prepared.admission).ok_or_else(conflict)?;
+        if admission == SourceAdmission::Checking(attempt) {
+            tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id, "Prepared recovery paused source grants");
+        }
+        Ok(admission)
     }
 
     pub(in crate::multi) async fn fence_delta_admission(

@@ -283,7 +283,17 @@ Independent-custody recovery can start from an already parked deployment and use
 Lossless recovery adopts that seal immediately and stages only a successor verified against the exact cut.
 The custodian can settle the departed incarnation's storage and keys while its directory slot remains vacant.
 
-For a planned move between durability domains, begin a lossless recovery and export a portable archive from the live source with `multi-backup export-hosted`.
+For an unattended planned move between durability domains, submit `multi-activation plan-recovery` with the exact source binding, operation ID and destination cell.
+Supply `--delta-records`, `--delta-bytes`, and an absolute Unix deadline in milliseconds with `--expires-at-unix-ms`.
+The destination route's recovery configuration sets `planned_move_capacity` to the destination installer's `--install-capacity`.
+The existing reaper captures a signed live export, pre-stages the candidate, reserves standby capacity and refreshes the exact prepared watermark if the tail has grown.
+It resumes an interrupted source pause from the signed reservation check and freezes only the reserved cut.
+Before a committed freeze, the reaper cancels an expired operation, reopens source grants and retires the abandoned standby and staging allocation.
+After freeze, reaper replacement continues the same signed recovery regardless of the pre-freeze deadline.
+A retry of the same accepted plan or published operation uses its original operation ID.
+Enable planned moves after the activation readers and destination reapers support the new record.
+
+For a manual planned move, begin a lossless recovery and export a portable archive from the live source with `multi-backup export-hosted`.
 Finish any selected same-domain wake for the installation before beginning cross-domain recovery.
 Run `multi-backup prestage --archive FILE` with that operation's source and destination bindings while the source still serves.
 Activation pins the successor's genesis and its independent journal, object namespace and generation vault.
@@ -1335,8 +1345,10 @@ The reaper resolves each exact predecessor stream and verifies its journal again
 For a custom path-style S3 endpoint with no path, include the trailing `/` in the reader's `object_namespace.endpoint`.
 `source_objects` uses the S3 storage configuration.
 The optional `archives` map associates each recovery operation UUID with its absolute portable archive path.
-The destination must have the installation registered in its directory and use its commissioned application storage and journal.
-The authority records the exact recovery preparation in the deployment's activation shard, in the work stream scoped to the source and destination cells, before closing grants or selecting a new operation whose grants are already closed.
+The optional `planned_move_capacity` enables the reaper to reserve the installation's standby in the destination directory.
+Manual recovery uses a standby registered by the installer.
+Both flows use the destination's commissioned application storage and journal.
+The authority records the exact recovery preparation in the deployment's activation shard, in the work stream scoped to the source and destination cells, before accepting a plan, closing grants or selecting a new operation whose grants are already closed.
 The source and destination workers scan their durable shard-local queues on startup and watch each observed journal head for committed work.
 Each worker visits the shards in round-robin order and checks each matching placement by name.
 The destination retries pending work after at most one second of idle waiting, and the source drain worker after 500 milliseconds.

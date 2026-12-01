@@ -146,10 +146,11 @@ class Gateway:
         self.password = Path(plan["password_file"]).read_bytes().strip()
         self.ca = Path(plan["ca_file"]).read_bytes() if "ca_file" in plan else None
 
-    def connect(self):
+    def connect(self, *, exact_read=False):
         client = flight.FlightClient(self.plan["endpoint"], tls_root_certs=self.ca)
         headers = [(b"x-xtdb-database", self.plan["database"].encode())]
-        options = flight.FlightCallOptions(timeout=self.timeout, headers=headers)
+        handshake_headers = [*headers, (b"x-rtdb-exact-read", b"1")] if exact_read else headers
+        options = flight.FlightCallOptions(timeout=self.timeout, headers=handshake_headers)
         try:
             headers.append(client.authenticate_basic_token(self.plan["user"].encode(), self.password, options))
             return client, flight.FlightCallOptions(timeout=self.timeout, headers=headers)

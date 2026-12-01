@@ -22,12 +22,12 @@ use uuid::Uuid;
 
 use super::{Access, ActivationAuthority, Attestors, Destination, JournalReaders, Request, Source};
 #[cfg(feature = "backup-object-holds")]
-use super::{Attestation, RemoteInstallation, recovery, verify_recovery_installation};
+use super::{Attestation, Intent, RemoteInstallation, recovery, verify_recovery_installation};
 
 use super::super::{ActivationProfile, BROKER_FRAME_BYTES, ranked::Providers};
 #[cfg(feature = "backup-object-holds")]
 use super::super::{
-    recovery_work::{RecoveryRoute, RecoveryWork, RecoveryWorkStatus},
+    recovery_work::{RecoveryRoute, RecoveryWork},
 };
 #[cfg(feature = "backup-object-holds")]
 use crate::{config::JournalFile, multi::root_stream};
@@ -163,12 +163,9 @@ impl HostedPublisher {
 
     pub(in crate::multi) async fn prepare(
         &self, authority: &ActivationAuthority, route: RecoveryRoute, work: &RecoveryWork, source: &JournalFile,
-    ) -> Result<Option<RecoveryWorkStatus>> {
+    ) -> Result<bool> {
         self.require_authority(authority)?;
         if route.destination_custody_cell != self.destination { return Err(configuration()); }
-        let status = authority.resolve_hosted_recovery_work(route, work).await?;
-        if status != RecoveryWorkStatus::Pending { return Ok(Some(status)); }
-
         let operation = work.operation();
         let recovery = self.ranked.freeze(authority, &work.database, operation).await?;
         if matches!(recovery, recovery::Status::Pending {
@@ -179,10 +176,19 @@ impl HostedPublisher {
             if authority.seal_signed_source_if_ready(
                 &work.database, operation, &journal, recovery::PredecessorStream::Hosted(route.source_custody_cell),
             ).await?.is_none() {
-                return Ok(None);
+                return Ok(false);
             }
         }
-        Ok(Some(status))
+        Ok(true)
+    }
+
+    pub(in crate::multi) async fn abandoned_candidate(
+        &self, authority: &ActivationAuthority, intent: &Intent, hold: Option<rtdb_crypt::RecoveryKeyHold>,
+        namespace: &rtdb_types::S3ObjectNamespace,
+    ) -> Result<super::AbandonedCandidate> {
+        self.require_authority(authority)?;
+        if intent.cell != Some(self.destination) { return Err(configuration()); }
+        super::verify_abandoned_candidate(authority, &intent.database, intent, hold, namespace, &self.readers).await
     }
 
     pub(in crate::multi) async fn acknowledge(

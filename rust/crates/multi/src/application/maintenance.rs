@@ -4,7 +4,7 @@ use rtdb_db::{JOURNAL_CHECKPOINT_RECORDS, RETAINED_RECORD_CHARGE_UPPER_BOUND};
 use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, now_ms};
 use rtdb_node::MultiServing;
 #[cfg(unix)]
-use rtdb_server::multi::HostedRecovery;
+use rtdb_server::multi::{HostedRecovery, PlannedStandby};
 use rtdb_server::multi::HostedRecoveryCursor;
 use rtdb_server::multi::activation::Binding;
 use rtdb_stream_journal::Lsn;
@@ -177,6 +177,14 @@ impl CellApplication {
             },
             |name, binding| async move {
                 self.rearm_application_checkpoint(directory, namespaces, &name, binding).await
+            },
+            |name, order, reservation, action| async move {
+                match action {
+                    PlannedStandby::Reserve { capacity } => self.prepare_recovery(directory, &name, &reservation.org,
+                        reservation.installation, order, capacity).await,
+                    PlannedStandby::Release => self.release_recovery(directory, &name, &reservation.org,
+                        reservation.installation, order).await,
+                }
             },
         );
         if let Err(error) = Box::pin(run).await {

@@ -25,7 +25,7 @@ impl Stage {
         phase(self.operation.operation_id, "reserve_prepared_delta", self.reserve_delta(&authority)).await
     }
 
-    pub(super) async fn reserve_delta(&self, authority: &ActivationAuthority) -> Result<Value> {
+    pub(in crate::multi::portable_backup) async fn reserve_delta(&self, authority: &ActivationAuthority) -> Result<Value> {
         let candidate = Candidate::load(authority, &self.destination.name, self.operation).await?;
         let prepared = candidate.prepared_move.as_ref().ok_or_else(delta_unavailable)?;
         let admission = self.resolve_delta(authority, &candidate, prepared, false).await?;

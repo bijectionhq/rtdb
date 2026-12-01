@@ -1,7 +1,7 @@
 use crate::multi::activation::{
     HostedDurability, read_storage_namespace,
     destination::DestinationJournal,
-    operator::authorize_abandoned,
+    operator::{AbandonedCandidate, HostedPublisher, authorize_abandoned},
 };
 
 use super::*;
@@ -10,7 +10,7 @@ use super::super::prepared_inputs;
 #[derive(Clone, Debug)]
 pub(in crate::multi::portable_backup) struct Abandon {
     selection: Selection,
-    authority_socket: PathBuf,
+    authority_socket: Option<PathBuf>,
     objects: rtdb_s3::S3Config,
     journal: crate::config::JournalFile,
     key_vault: PathBuf,
@@ -26,6 +26,21 @@ enum Selection {
 enum StagingSettlement {
     Acquired(HoldPlan),
     Retired,
+}
+
+enum AbandonAuthority<'a> {
+    Broker(&'a Path),
+    Reaper(&'a ActivationAuthority, &'a HostedPublisher),
+}
+
+impl AbandonAuthority<'_> {
+    async fn authorize(&self, intent: attestation::Intent, hold: Option<RecoveryKeyHold>, inventory: &VersionedInventory)
+        -> Result<AbandonedCandidate> {
+        match self {
+            Self::Broker(socket) => authorize_abandoned(socket, intent, hold, inventory.namespace().clone()).await,
+            Self::Reaper(authority, publisher) => publisher.abandoned_candidate(authority, &intent, hold, inventory.namespace()).await,
+        }
+    }
 }
 
 impl Abandon {
@@ -60,10 +75,23 @@ impl Abandon {
         if !authority_socket.is_absolute() || !fields.is_empty() {
             return Err(arguments_error());
         }
-        Ok(Self { selection, authority_socket, objects, journal, key_vault })
+        Ok(Self { selection, authority_socket: Some(authority_socket), objects, journal, key_vault })
     }
 
     pub(in crate::multi::portable_backup) async fn run(self) -> Result<Value> {
+        let socket = self.authority_socket.as_deref().ok_or_else(arguments_error)?;
+        self.settle(AbandonAuthority::Broker(socket)).await
+    }
+
+    pub(in crate::multi::portable_backup) async fn retire_planned(
+        authority: &ActivationAuthority, publisher: &HostedPublisher, intent: attestation::Intent,
+        journal: &crate::config::JournalFile, objects: &rtdb_s3::S3Config, key_vault: &Path,
+    ) -> Result<()> {
+        Self { selection: Selection::Operation(intent), authority_socket: None, objects: objects.clone(), journal: journal.clone(),
+            key_vault: key_vault.into() }.settle(AbandonAuthority::Reaper(authority, publisher)).await.map(drop)
+    }
+
+    async fn settle(&self, authorization: AbandonAuthority<'_>) -> Result<Value> {
         let (authority, candidate, receipt, operation) = match &self.selection {
             Selection::StageReceipt(path) => {
                 let receipt: staged::StageReceipt = read_receipt(path, 4096)?;
@@ -86,7 +114,7 @@ impl Abandon {
             let store = self.objects.open(&root, &remotes, Arc::clone(&io)).await?;
             let key = acquisition_key(authority, candidate)?;
             if let Some(intent) = operation {
-                let abandoned = authorize_abandoned(&self.authority_socket, intent.clone(), None, inventory.namespace().clone()).await?;
+                let abandoned = authorization.authorize(intent.clone(), None, &inventory).await?;
                 if abandoned.journal_sha256 != destination.connection_sha256 { return Err(invalid_plan()); }
                 let vault = self.require_target(store.as_ref(), &keys, abandoned.target.durability).await?;
                 let uploads = inventory.staging_uploads(authority, candidate)?;
@@ -114,7 +142,7 @@ impl Abandon {
                         return Err(invalid_plan());
                     }
                     let operation = order.key_hold.operation;
-                    let closed = self.close_staging(store.as_ref(), &key, &inventory, &destination, &keys, order).await?;
+                    let closed = self.close_staging(store.as_ref(), &key, &inventory, &destination, &keys, order, &authorization).await?;
                     match closed {
                         StagingSettlement::Acquired(plan) => plan,
                         StagingSettlement::Retired => return Ok(json!({
@@ -145,7 +173,7 @@ impl Abandon {
             keys.require_recovery_key_custody(hold).await?;
             let targets = plan.targets(&inventory)?;
             let retired_versions = targets.len();
-            let abandoned = authorize_abandoned(&self.authority_socket, intent, Some(hold), inventory.namespace().clone()).await?;
+            let abandoned = authorization.authorize(intent, Some(hold), &inventory).await?;
             if abandoned.journal_sha256 != destination.connection_sha256 { return Err(invalid_plan()); }
             self.require_target(store.as_ref(), &keys, abandoned.target.durability).await?;
             destination.delete_candidate(&abandoned.target.stream).await?;
@@ -168,12 +196,10 @@ impl Abandon {
 
     async fn close_staging(
         &self, store: &dyn ObjectStore, key: &ObjectKey, inventory: &VersionedInventory,
-        destination: &DestinationJournal, keys: &FileKms, order: staged::StagingOrder,
+        destination: &DestinationJournal, keys: &FileKms, order: staged::StagingOrder, authorization: &AbandonAuthority<'_>,
     ) -> Result<StagingSettlement> {
         let hold = order.key_hold;
-        let abandoned = authorize_abandoned(
-            &self.authority_socket, order.intent.clone(), Some(hold), inventory.namespace().clone(),
-        ).await?;
+        let abandoned = authorization.authorize(order.intent.clone(), Some(hold), inventory).await?;
         if abandoned.journal_sha256 != order.destination_journal_sha256 || abandoned.journal_sha256 != destination.connection_sha256 {
             return Err(invalid_plan());
         }

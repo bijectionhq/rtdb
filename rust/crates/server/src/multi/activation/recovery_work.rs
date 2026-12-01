@@ -16,7 +16,8 @@ use uuid::Uuid;
 
 use super::{
     ATTEMPTS, CONTENTION_BACKOFF, ActivationAuthority, Binding, ConnectedShard, HostedDurability, HostedReservation, HostedWakeOrder, State, conflict,
-    corrupt, index::{self, Index, Indexed, Key}, journal_error, recovery::{HostedRecoverySource, Intent, Operation, Status, recovery_intent_update}, unavailable,
+    corrupt, index::{self, Index, Indexed, Key}, journal_error,
+    recovery::{HostedRecoverySource, Intent, Operation, PlannedRecovery, Status, planned_recovery_update, recovery_intent_update}, unavailable,
 };
 
 const WORK_PER_PASS: usize = 64;
@@ -43,6 +44,7 @@ pub(super) enum RecoveryPreparation {
     Begin { supersedes: Option<Uuid> },
     Freeze,
     ReserveDelta { watermark: SignedApplicationCut },
+    Planned(PlannedRecovery),
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -51,6 +53,8 @@ pub(in crate::multi) struct RecoveryWork {
     pub database: String,
     intent: Intent,
     preparation: RecoveryPreparation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    standby: Option<HostedReservation>,
 }
 
 impl RecoveryWork {
@@ -65,12 +69,23 @@ impl RecoveryWork {
         }
     }
 
+    pub(in crate::multi) fn planned(&self) -> Option<(PlannedRecovery, &HostedReservation)> {
+        match self.preparation {
+            RecoveryPreparation::Planned(plan) => Some((plan, self.standby.as_ref()?)),
+            _ => None,
+        }
+    }
+
     fn valid_for(&self, route: RecoveryRoute) -> bool {
         validate_deployment_name(&self.database).is_ok()
             && self.intent.destination_cell == Some(route.destination_custody_cell)
             && !self.operation().operation_id.is_nil()
             && !self.operation().predecessor.incarnation.is_nil()
             && self.operation().predecessor.revision != 0
+            && match self.preparation {
+                RecoveryPreparation::Planned(plan) => plan.valid() && self.standby.is_some(),
+                _ => self.standby.is_none(),
+            }
     }
 
     fn key(&self) -> Result<Key> { work_key(self) }
@@ -118,11 +133,13 @@ pub(in crate::multi) struct RecoveryWorkItem {
 pub(in crate::multi) enum RecoveryWorkStatus {
     Pending,
     Published { binding: Binding },
+    Abandoned { candidate: Option<Uuid> },
     Finished,
 }
 
 enum WorkDecision {
     Begin { supersedes: Option<Uuid> },
+    Plan(PlannedRecovery),
     Continue,
     Published { binding: Binding },
     Retire,
@@ -276,8 +293,12 @@ impl ActivationAuthority {
             return Ok(());
         };
         let route = RecoveryRoute { source_custody_cell: source, destination_custody_cell: destination };
-        let work = RecoveryWork { database: database.to_owned(), intent, preparation };
-        if !state.grants_closed || !work.valid_for(route) {
+        let standby = match preparation {
+            RecoveryPreparation::Planned(_) => state.hosted.as_ref().and_then(|hosted| hosted.reservation.clone()),
+            _ => None,
+        };
+        let work = RecoveryWork { database: database.to_owned(), intent, preparation, standby };
+        if !(state.grants_closed || work.planned().is_some()) || !work.valid_for(route) {
             return Err(conflict());
         }
         self.change_recovery_work(route, &work, true).await
@@ -297,9 +318,11 @@ impl ActivationAuthority {
         {
             return Err(conflict());
         }
+        if pending.planned.is_some() { return Ok(()); }
         let route = RecoveryRoute { source_custody_cell: source, destination_custody_cell: destination };
         let work = RecoveryWork {
             database: name.to_owned(), intent: pending.intent, preparation: RecoveryPreparation::ReserveDelta { watermark },
+            standby: None,
         };
         self.change_recovery_work(route, &work, true).await
     }
@@ -326,7 +349,7 @@ impl ActivationAuthority {
             return Ok(());
         };
         if state.grants_closed || pending.intent.loss_policy != super::recovery::LossPolicy::Lossless { return Ok(()); }
-        let work = RecoveryWork { database: database.to_owned(), intent: pending.intent, preparation: RecoveryPreparation::Freeze };
+        let work = RecoveryWork { database: database.to_owned(), intent: pending.intent, preparation: RecoveryPreparation::Freeze, standby: None };
         let shard = self.shard_number(database)?;
         let key = self.recovery_route_key(RecoveryRoute { source_custody_cell: source, destination_custody_cell: destination }, shard, true)?;
         self.change_queued_work(shard, key, &work, true).await.map(drop)
@@ -484,9 +507,18 @@ impl ActivationAuthority {
                 self.begin_recovery(&work.database, work.intent, supersedes).await?;
                 Ok(RecoveryWorkStatus::Pending)
             }
+            WorkDecision::Plan(plan) => {
+                self.accept_recovery_plan(&work.database, work.intent, plan, true).await?;
+                Ok(RecoveryWorkStatus::Pending)
+            }
             WorkDecision::Continue => Ok(RecoveryWorkStatus::Pending),
             WorkDecision::Published { binding } => Ok(RecoveryWorkStatus::Published { binding }),
             WorkDecision::Retire => {
+                if work.planned().is_some() && self.recovery_was_superseded(&work.database, work.operation(), head).await? {
+                    let candidate = self.selected_recovery_target_at(&work.database, work.operation(), work.intent.destination_cell, head)
+                        .await?.map(|(_, target)| target.incarnation());
+                    return Ok(RecoveryWorkStatus::Abandoned { candidate });
+                }
                 self.remove_recovery_work(route, work).await?;
                 Ok(RecoveryWorkStatus::Finished)
             }
@@ -525,7 +557,7 @@ impl ActivationAuthority {
 
     async fn recovery_work_decision(&self, route: RecoveryRoute, work: &RecoveryWork, head: Lsn, state: &State) -> Result<WorkDecision> {
         let decision = work.decision(route, state)?;
-        if matches!(decision, WorkDecision::Begin { .. })
+        if matches!(decision, WorkDecision::Begin { .. } | WorkDecision::Plan(_))
             && !self.can_begin_recovery(&work.database, state, head, work.intent).await?
         {
             return Ok(WorkDecision::Retire);
@@ -533,7 +565,7 @@ impl ActivationAuthority {
         Ok(decision)
     }
 
-    async fn remove_recovery_work(&self, route: RecoveryRoute, work: &RecoveryWork) -> Result<()> {
+    pub(in crate::multi) async fn remove_recovery_work(&self, route: RecoveryRoute, work: &RecoveryWork) -> Result<()> {
         self.change_recovery_work(route, work, false).await
     }
 
@@ -618,7 +650,7 @@ async fn queue_head(shard: &ConnectedShard, stream: StreamId) -> Result<Lsn> {
 impl RecoveryWork {
     fn decision(&self, route: RecoveryRoute, state: &State) -> Result<WorkDecision> {
         let operation = self.operation();
-        if state.publication.as_ref().is_some_and(|publication| {
+        if self.delta_watermark().is_none() && state.publication.as_ref().is_some_and(|publication| {
             publication.operation == operation.operation_id && publication.predecessor == operation.predecessor
         })
             && let Some(Status::Published { intent, binding, .. }) = state.publication_status(operation)?
@@ -631,6 +663,18 @@ impl RecoveryWork {
         if state.binding != operation.predecessor || state.custody_cell() != Some(route.source_custody_cell)
             || state.retirement.is_some()
         {
+            return Ok(WorkDecision::Retire);
+        }
+        if let Some((plan, standby)) = self.planned() {
+            if state.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()) != Some(standby) {
+                return Ok(WorkDecision::Retire);
+            }
+            if state.recovery.is_some_and(|pending| pending.intent == self.intent && pending.planned == Some(plan)) {
+                return Ok(WorkDecision::Continue);
+            }
+            if planned_recovery_update(state, self.intent, plan).is_ok() {
+                return Ok(WorkDecision::Plan(plan));
+            }
             return Ok(WorkDecision::Retire);
         }
         if state.recovery.is_some_and(|pending| pending.intent == self.intent) {
@@ -653,12 +697,13 @@ impl RecoveryWork {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{num::NonZeroU64, sync::Arc};
 
-    use rtdb_stream_journal::{Journal, StreamJournal, testing::{Cluster, Options}};
+    use rtdb_db::PreparedDelta;
+    use rtdb_stream_journal::{Epoch, Journal, StreamJournal, testing::{Cluster, Options}};
 
     use super::*;
-    use crate::multi::activation::{Access, HostedDurability, Shard, recovery::LossPolicy, testing::{Control, OPERATOR}};
+    use crate::multi::activation::{Access, HostedDurability, HostedPreparation, Shard, recovery::LossPolicy, testing::{Control, OPERATOR}};
 
     async fn prepare(authority: &mut Arc<ActivationAuthority>, name: &str, cell: Uuid) -> Binding {
         const APPLICATION: &str = "urn:logkeeper:client:recovery-work-application";
@@ -766,6 +811,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn recovery_work_settles_expired_plan_queued_before_activation() {
+        const NAME: &str = "expired-plan";
+        const APPLICATION: &str = "urn:logkeeper:client:recovery-work-application";
+        let control = Control::start().await;
+        let identity = Uuid::new_v4();
+        let route = RecoveryRoute { source_custody_cell: Uuid::new_v4(), destination_custody_cell: Uuid::new_v4() };
+        let mut authority = control.authority(identity).await;
+        Arc::get_mut(&mut authority).unwrap().serving_cell = Some(route.source_custody_cell);
+        authority.ensure_control_stream(NAME).await.unwrap();
+        let cluster = Cluster::in_memory(Options::new([APPLICATION])).await.unwrap();
+        let journal = StreamJournal::for_cluster(&cluster, APPLICATION).unwrap();
+        let reservation = HostedReservation { installation: Uuid::new_v4(), org: "shop".into(), attempt: NonZeroU64::MIN };
+        let prepared = authority.prepare_reserved_hosted_application(NAME, &journal,
+            HostedDurability::fixture(journal.anchor()), reservation.clone()).await.unwrap();
+        let HostedPreparation::NeedsCommissioning(genesis) = prepared else { panic!("expected a new incarnation"); };
+        let stream = journal.create(genesis).await.unwrap();
+        let binding = Binding { incarnation: Uuid::from_u128(stream.0), revision: 1 };
+        journal.seal(stream, Epoch(1)).await.unwrap();
+        journal.append(stream, Epoch(1), Lsn(1), vec![Bytes::from_static(b"origin")]).await.unwrap();
+        authority.commission_bound_application(NAME, binding, &journal).await.unwrap();
+
+        let intent = Intent { loss_policy: LossPolicy::Lossless, ..intent(binding, route.destination_custody_cell) };
+        let plan = PlannedRecovery { expires_at_micros: 1, budget: PreparedDelta { records: 1, bytes: 1024, objects: 0 } };
+        assert_eq!(authority.plan_recovery(NAME, intent, plan).await.unwrap_err().code, "rtdb/recovery-plan-expired");
+        let work = RecoveryWork { database: NAME.into(), intent, preparation: RecoveryPreparation::Planned(plan), standby: Some(reservation) };
+        authority.change_recovery_work(route, &work, true).await.unwrap();
+        drop(authority);
+
+        let authority = control.authority(identity).await;
+        assert_eq!(authority.resolve_hosted_recovery_work(route, &work).await.unwrap(), RecoveryWorkStatus::Pending);
+        assert!(matches!(authority.recovery_status(NAME, intent.operation).await.unwrap(),
+            Status::Pending { planned: Some(existing), grants_closed: false, .. } if existing == plan));
+        authority.cancel_recovery(NAME, intent.operation).await.unwrap();
+        assert_eq!(authority.resolve_hosted_recovery_work(route, &work).await.unwrap(), RecoveryWorkStatus::Abandoned { candidate: None });
+        authority.remove_recovery_work(route, &work).await.unwrap();
+        assert_eq!(authority.resolve_hosted_recovery_work(route, &work).await.unwrap(), RecoveryWorkStatus::Finished);
+        assert_eq!(authority.binding(NAME).await.unwrap(), binding);
+    }
+
+    #[tokio::test]
     async fn recovery_work_commits_one_operation_and_reclaims_drained_history() {
         let control = Control::start().await;
         let identity = Uuid::new_v4();
@@ -816,6 +901,7 @@ mod tests {
             database: database.to_owned(),
             intent: intent(predecessor, route.destination_custody_cell),
             preparation: RecoveryPreparation::Freeze,
+            standby: None,
         };
         let stuck = [work("stuck-1"), work("stuck-2")];
         for item in &stuck {

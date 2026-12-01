@@ -15,16 +15,25 @@ use uuid::Uuid;
 
 use super::{
     HostedDatabase,
-    held_objects::{Acquirer, Attester, Verifier, read_receipt},
+    held_objects::{Abandon, Acquirer, Attester, Verifier, read_receipt},
     staged::{BoundSource, Stage, StageAdmission},
 };
 use crate::{
     config::JournalFile,
     multi::activation::{
-        ActivationAuthority, Binding, operator::HostedPublisher, recovery::{Operation, Status},
+        ActivationAuthority, Binding, HostedReservation, operator::{HostedPublisher, attestation::Intent},
+        recovery::{Operation, PlannedRecovery, Status},
         recovery_work::{HostedRecoveryCursor, RecoveryRoute, RecoveryWork, RecoveryWorkStatus},
     },
 };
+
+mod planned;
+
+#[derive(Clone, Copy)]
+pub enum PlannedStandby {
+    Reserve { capacity: u64 },
+    Release,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,6 +50,8 @@ struct Settings {
     attestation_signing_key: PathBuf,
     #[serde(default)]
     archives: BTreeMap<Uuid, PathBuf>,
+    #[serde(default)]
+    planned_move_capacity: Option<u64>,
 }
 
 pub struct HostedRecovery {
@@ -98,7 +109,7 @@ impl HostedRecovery {
             ]
             .into_iter()
             .any(|path| !path.is_absolute())
-            || !key_vault.is_absolute()
+            || !key_vault.is_absolute() || settings.planned_move_capacity == Some(0)
             || settings.archives.iter().any(|(operation, archive)| {
                 operation.is_nil() || !archive.is_absolute()
             })
@@ -169,25 +180,28 @@ impl HostedRecovery {
         Ok(())
     }
 
-    pub async fn run<Placement, Rearm>(
+    pub async fn run<Placement, Rearm, Standby>(
         &self,
         authority: &ActivationAuthority,
         cancellation: &CancellationToken,
         can_install: impl Fn(String, Operation) -> Placement + Send + Sync,
         rearm_checkpoint: impl Fn(String, Binding) -> Rearm + Send + Sync,
+        standby: impl Fn(String, Operation, HostedReservation, PlannedStandby) -> Standby + Send + Sync,
     ) -> Result<()>
     where
         Placement: Future<Output = Result<bool>> + Send,
         Rearm: Future<Output = Result<()>> + Send,
+        Standby: Future<Output = Result<()>> + Send,
     {
         self.require_authority(authority)?;
         let route = self.route();
         let can_install = &can_install;
         let rearm_checkpoint = &rearm_checkpoint;
+        let standby = &standby;
         let admission = RecoveryAdmission::new();
         let admission = &admission;
         authority.run_recovery_queue(route, cancellation, |work| async move {
-            Box::pin(self.advance_work(authority, route, work, can_install, rearm_checkpoint, admission, false)).await;
+            Box::pin(self.advance_work(authority, route, work, can_install, rearm_checkpoint, standby, admission, false)).await;
         }).await;
         admission.object_region.close_and_wait().await;
         Ok(())
@@ -209,7 +223,8 @@ impl HostedRecovery {
         let admission = RecoveryAdmission::new();
         let mut pass = HostedRecoveryPass::default();
         for item in authority.hosted_recovery_work(route, cursor).await? {
-            let work = self.advance_work(authority, route, item.work, &can_install, &rearm_checkpoint, &admission, true).await;
+            let work = self.advance_work(authority, route, item.work, &can_install, &rearm_checkpoint,
+                &|_, _, _, _| async { Err(configuration()) }, &admission, true).await;
             pass.published += work.published;
             pass.acknowledged += work.acknowledged;
             pass.deferred |= work.deferred;
@@ -217,16 +232,18 @@ impl HostedRecovery {
         Ok(pass)
     }
 
-    async fn advance_work<Placement, Rearm>(
+    async fn advance_work<Placement, Rearm, Standby>(
         &self, authority: &ActivationAuthority, route: RecoveryRoute, work: RecoveryWork,
         can_install: &(impl Fn(String, Operation) -> Placement + Sync),
         rearm_checkpoint: &(impl Fn(String, Binding) -> Rearm + Sync),
+        standby: &(impl Fn(String, Operation, HostedReservation, PlannedStandby) -> Standby + Sync),
         admission: &RecoveryAdmission,
         wait_for_exclusion: bool,
     ) -> HostedRecoveryPass
     where
         Placement: Future<Output = Result<bool>> + Send,
         Rearm: Future<Output = Result<()>> + Send,
+        Standby: Future<Output = Result<()>> + Send,
     {
         self.checkpoints.expire();
         let mut pass = HostedRecoveryPass::default();
@@ -243,24 +260,41 @@ impl HostedRecovery {
             }
             let status = {
                 let _permit = admission.transitions.acquire().await.expect("transition admission is open");
-                let Some(status) = self.publisher.prepare(authority, route, &work, &self.source).await? else { return Ok(()); };
-                if status == RecoveryWorkStatus::Pending {
-                    if !can_install(name.clone(), operation).await? { return Ok(()); }
-                    if let Err(error) = authority.notify_source_drain(route, &work).await {
-                        tracing::warn!(target: "rtdb::recovery", operation_id = %operation.operation_id,
-                            code = %error.code, "Source drain notification deferred");
-                    }
-                }
-                status
+                authority.resolve_hosted_recovery_work(route, &work).await?
             };
             let binding = match status {
                 RecoveryWorkStatus::Pending => {
+                    if let Some((plan, reservation)) = work.planned()
+                        && !self.prepare_planned(authority, &name, operation, plan, reservation, standby, admission).await?
+                    { return Ok(()); }
+                    {
+                        let _permit = admission.transitions.acquire().await.expect("transition admission is open");
+                        if !self.publisher.prepare(authority, route, &work, &self.source).await? { return Ok(()); }
+                        if !can_install(name.clone(), operation).await? { return Ok(()); }
+                        if let Err(error) = authority.notify_source_drain(route, &work).await {
+                            tracing::warn!(target: "rtdb::recovery", operation_id = %operation.operation_id,
+                                code = %error.code, "Source drain notification deferred");
+                        }
+                    }
                     let binding = self.advance(authority, &name, operation, admission, wait_for_exclusion).await?;
                     let Some(binding) = binding else { return Ok(()); };
                     pass.published += 1;
                     binding
                 }
                 RecoveryWorkStatus::Published { binding } => binding,
+                RecoveryWorkStatus::Abandoned { candidate } => {
+                    let (_, reservation) = work.planned().ok_or_else(configuration)?;
+                    if let Some(incarnation) = candidate {
+                        standby(name.clone(), operation, reservation.clone(), PlannedStandby::Release).await?;
+                        let intent = Intent { authority_id: authority.identity(), database: name.clone(),
+                            expected: operation.predecessor, operation_id: operation.operation_id,
+                            cell: Some(route.destination_custody_cell), incarnation };
+                        Abandon::retire_planned(authority, &self.publisher, intent, &self.destination, &self.objects, &self.key_vault).await?;
+                    }
+                    authority.remove_recovery_work(route, &work).await?;
+                    tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id, "Abandoned planned recovery settled");
+                    return Ok(());
+                }
                 RecoveryWorkStatus::Finished => return Ok(()),
             };
             {

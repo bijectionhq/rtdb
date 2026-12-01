@@ -10,7 +10,7 @@ use super::{
 use rtdb_stream_journal::{Epoch, JournalError, JournalTrustAnchor, Lsn, StreamId, StreamJournal};
 use rtdb_db::HoldRef;
 use rtdb_lineage::{SignedApplicationCut, SignedInstallationAnchor, SignedLineageSegment};
-use rtdb_node::{MultiServing, serving::ServingDriver};
+use rtdb_node::{Clock, MultiServing, SystemClock, serving::ServingDriver};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -43,6 +43,23 @@ enum SourceFence {
 pub struct Operation {
     pub predecessor: Binding,
     pub operation_id: Uuid,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlannedRecovery {
+    pub budget: rtdb_db::PreparedDelta,
+    pub expires_at_micros: i64,
+}
+
+impl PlannedRecovery {
+    pub(in crate::multi) fn valid(self) -> bool {
+        self.expires_at_micros > 0 && valid_budget(self.budget)
+    }
+
+    pub(in crate::multi) fn remaining(self) -> Duration {
+        Duration::from_micros(self.expires_at_micros.saturating_sub(SystemClock.now().0).max(0) as u64)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -138,6 +155,7 @@ pub(crate) struct Installation {
 #[serde(try_from = "PendingRecord", into = "PendingRecord")]
 pub(super) struct Pending {
     pub(super) intent: Intent,
+    pub(super) planned: Option<PlannedRecovery>,
     target: RecoveryTarget,
     source_exclusion: Option<SourceExclusion>,
     grant_expiry: Option<clock::GrantExpiry>,
@@ -183,6 +201,8 @@ impl RecoveryTarget {
 #[serde(deny_unknown_fields)]
 struct PendingRecord {
     intent: Intent,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    planned: Option<PlannedRecovery>,
     installation: Option<Installation>,
     sealed_segment_end: Option<Lsn>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -222,7 +242,7 @@ impl TryFrom<PendingRecord> for Pending {
         if record.grant_expiry.is_some_and(|expiry| !expiry.valid()) {
             return Err("a grant expiry must be a positive clock deadline");
         }
-        Ok(Self { intent: record.intent, target: RecoveryTarget::new(record.sealed_source, record.installation),
+        Ok(Self { intent: record.intent, planned: record.planned, target: RecoveryTarget::new(record.sealed_source, record.installation),
             source_exclusion: record.grants_drained.then_some(SourceExclusion), grant_expiry: record.grant_expiry,
             source_close_required: record.source_close_required, standby_reserved: record.standby_reserved })
     }
@@ -232,6 +252,7 @@ impl From<Pending> for PendingRecord {
     fn from(pending: Pending) -> Self {
         Self {
             intent: pending.intent,
+            planned: pending.planned,
             installation: pending.target.installation(),
             sealed_segment_end: pending.target.seal().map(|cut| cut.through),
             sealed_source: pending.target.seal(),
@@ -270,6 +291,8 @@ pub(super) struct Completed {
 pub(crate) enum Status {
     Pending {
         intent: Intent,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        planned: Option<PlannedRecovery>,
         candidate: Option<Uuid>,
         grants_closed: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -381,6 +404,10 @@ impl State {
         let pending_valid = self.recovery.is_some_and(|pending| {
             pending.intent.operation.predecessor == self.binding
                 && !pending.intent.operation.operation_id.is_nil()
+                && pending.planned.is_none_or(|plan| plan.valid() && pending.intent.loss_policy == LossPolicy::Lossless
+                    && self.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).is_some()
+                    && self.prepared_move.as_ref().is_none_or(|prepared| prepared.budget == plan.budget)
+                    && (!self.grants_closed || self.prepared_move.as_ref().and_then(PreparedMove::reserved).is_some()))
                 && (pending.source_exclusion.is_none() || self.grants_closed)
                 && (pending.grant_expiry.is_none() || self.grants_closed)
                 && (!pending.source_close_required || self.grants_closed
@@ -590,6 +617,32 @@ impl ActivationAuthority {
             )
             .await?;
         self.recovery_status_at(name, &state, operation)
+    }
+
+    pub(super) async fn plan_recovery(&self, name: &str, intent: Intent, planned: PlannedRecovery) -> Result<Status> {
+        self.accept_recovery_plan(name, intent, planned, false).await
+    }
+
+    pub(super) async fn accept_recovery_plan(
+        &self, name: &str, intent: Intent, planned: PlannedRecovery, queued: bool,
+    ) -> Result<Status> {
+        self.candidate(name, intent)?;
+        if !planned.valid() { return Err(conflict()); }
+        let state = self.change_with_preparation(name, super::TransitionRead::Begin(intent),
+            |state, _| {
+                let state = state.ok_or_else(unavailable)?;
+                if let Some(Status::Published { intent: published, .. }) = state.publication_status(intent.operation)? {
+                    return if published == intent { Ok(None) } else { Err(conflict()) };
+                }
+                if let Some(existing) = state.recovery {
+                    return if existing.intent == intent && existing.planned == Some(planned) { Ok(None) } else { Err(conflict()) };
+                }
+                if !queued && planned.remaining().is_zero() { return Err(planned_recovery_expired()); }
+                planned_recovery_update(state, intent, planned)
+            },
+            |_| Ok(Some((intent, RecoveryPreparation::Planned(planned)))),
+        ).await?;
+        self.recovery_status_at(name, &state, intent.operation)
     }
 
     pub async fn hosted_recovery_source_frozen(&self, name: &str, binding: Binding, serving_epoch: u64) -> Result<bool> {
@@ -900,6 +953,7 @@ impl ActivationAuthority {
         let pending = state.pending(operation)?;
         Ok(Status::Pending {
             intent: pending.intent,
+            planned: pending.planned,
             candidate: if state.hosted.is_some() {
                 state.recovery_target.as_ref().map(HostedApplication::incarnation)
             } else {
@@ -935,8 +989,12 @@ impl ActivationAuthority {
                         return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/recovery-standby-required",
                             "The exact destination standby must reserve capacity before closing source grants"));
                     }
+                    if pending.planned.is_some_and(|planned| planned.remaining().is_zero()) {
+                        return Err(planned_recovery_expired());
+                    }
                     let reserved = match &state.prepared_move {
                         Some(prepared) => Some(prepared.reserved().ok_or_else(delta::delta_required)?),
+                        None if pending.planned.is_some() => return Err(delta::delta_required()),
                         None => None,
                     };
                     let mut next = state.clone();
@@ -952,7 +1010,10 @@ impl ActivationAuthority {
                     });
                     Ok(Some(next))
                 },
-                |next| Ok(Some((next.pending(operation)?.intent, RecoveryPreparation::Freeze))),
+                |next| {
+                    let pending = next.pending(operation)?;
+                    Ok(pending.planned.is_none().then_some((pending.intent, RecoveryPreparation::Freeze)))
+                },
             )
             .await?;
         if state.recovery.is_some_and(|pending| pending.intent.operation == operation
@@ -1448,12 +1509,31 @@ pub(super) fn recovery_intent_update(
         if intent.loss_policy == LossPolicy::Lossless { seal = Some(cut); }
     }
     next.custody = next.custody.max(Custody::Intent);
-    next.recovery = Some(Pending { intent, target: RecoveryTarget::new(seal, None), source_exclusion: None, grant_expiry: None,
+    next.recovery = Some(Pending { intent, planned: None, target: RecoveryTarget::new(seal, None), source_exclusion: None, grant_expiry: None,
         source_close_required, standby_reserved: false });
     next.recovery_grant_drain = None;
     next.recovery_target = None;
     next.prepared_move = None;
     Ok(Some(next))
+}
+
+pub(super) fn planned_recovery_update(state: &State, intent: Intent, planned: PlannedRecovery) -> Result<Option<State>> {
+    if state.grants_closed || state.recovery.is_some() || state.placement_is_unassigned() || state.ranked.is_some()
+        || intent.loss_policy != LossPolicy::Lossless
+        || state.floor.is_none()
+        || state.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).is_none()
+        || state.serving_cell() == intent.destination_cell
+        || state.custody_cell().zip(intent.destination_cell).is_none_or(|(source, target)| source == target)
+    {
+        return Err(conflict());
+    }
+    let mut next = recovery_intent_update(state, intent, None)?.ok_or_else(conflict)?;
+    next.recovery.as_mut().ok_or_else(corrupt)?.planned = Some(planned);
+    Ok(Some(next))
+}
+
+fn planned_recovery_expired() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb/recovery-plan-expired", "The planned move expired before freeze")
 }
 
 fn below_lineage_floor() -> Anomaly {

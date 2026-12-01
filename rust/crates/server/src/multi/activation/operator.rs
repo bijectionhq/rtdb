@@ -30,6 +30,8 @@ pub const HELP: &str = "Usage: rtdb multi-activation status DATABASE AUTHORITY
        rtdb multi-activation candidate DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N --operation-id UUID [--cell-id UUID]
        rtdb multi-activation begin-recovery DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N --operation-id UUID
                  --loss-policy lossless|accept-unknown-tail [--cell-id UUID] [--supersede-operation-id UUID]
+       rtdb multi-activation plan-recovery DATABASE AUTHORITY --expected-incarnation UUID --expected-revision N --operation-id UUID
+                 --cell-id UUID --delta-records N --delta-bytes N --expires-at-unix-ms N
        rtdb multi-activation recovery-status DATABASE AUTHORITY
                  --expected-incarnation UUID --expected-revision N [--operation-id UUID]
        rtdb multi-activation freeze-recovery|cancel-recovery|publish-recovery DATABASE AUTHORITY
@@ -119,6 +121,7 @@ enum Action {
 #[serde(deny_unknown_fields)]
 enum RecoveryAction {
     Begin { cell: Option<Uuid>, loss_policy: recovery::LossPolicy, supersedes: Option<Uuid> },
+    Plan { cell: Uuid, plan: recovery::PlannedRecovery },
     Status,
     Freeze,
     Cancel,
@@ -391,7 +394,7 @@ impl Options {
                     None => Action::RecoveryStatus { predecessor },
                 }
             }
-            "begin-recovery" | "freeze-recovery" | "cancel-recovery" | "seal-source" | "record-install" | "publish-recovery" => {
+            "begin-recovery" | "plan-recovery" | "freeze-recovery" | "cancel-recovery" | "seal-source" | "record-install" | "publish-recovery" => {
                 let selection = recovery::Operation {
                     predecessor: binding(&mut fields)?,
                     operation_id: id(take(&mut fields, "--operation-id")?)?,
@@ -406,6 +409,18 @@ impl Options {
                             _ => return Err(arguments_error()),
                         },
                     },
+                    "plan-recovery" => {
+                        let cell = id(take(&mut fields, "--cell-id")?)?;
+                        let millis: i64 = take(&mut fields, "--expires-at-unix-ms")?.parse().map_err(|_| arguments_error())?;
+                        let budget = rtdb_db::PreparedDelta {
+                            records: take(&mut fields, "--delta-records")?.parse().map_err(|_| arguments_error())?,
+                            bytes: take(&mut fields, "--delta-bytes")?.parse().map_err(|_| arguments_error())?,
+                            objects: 0,
+                        };
+                        let plan = recovery::PlannedRecovery { budget, expires_at_micros: millis.checked_mul(1_000).ok_or_else(arguments_error)? };
+                        if !plan.valid() { return Err(arguments_error()); }
+                        RecoveryAction::Plan { cell, plan }
+                    }
                     "freeze-recovery" => RecoveryAction::Freeze,
                     "cancel-recovery" => RecoveryAction::Cancel,
                     "seal-source" => RecoveryAction::SealSource,
@@ -579,16 +594,7 @@ impl Request {
             }
             #[cfg(all(unix, feature = "backup-object-holds"))]
             Action::AuthorizeAbandoned { intent, hold, object_namespace } => {
-                let (cell, target) = require_abandoned_destination(authority, &database, &intent, hold).await?;
-                let reader = journals.get(&cell).ok_or_else(super::configuration)?;
-                reader.require_object_namespace(&object_namespace)?;
-                let destination = reader.connect(authority).await?;
-                destination.require_durability(target.durability)?;
-                return Ok(json!(AbandonedCandidate {
-                    control_sha256: authority.connection_digest()?,
-                    journal_sha256: destination.connection_sha256,
-                    target,
-                }));
+                return Ok(json!(verify_abandoned_candidate(authority, &database, &intent, hold, &object_namespace, journals).await?));
             }
             #[cfg(all(unix, feature = "backup-object-holds"))]
             Action::AuthorizeObjectRelease { proof, objects_sha256 } => {
@@ -657,6 +663,9 @@ impl Request {
                 let status = match action {
                     RecoveryAction::Begin { cell, loss_policy, supersedes } => authority
                         .begin_recovery(&database, recovery::Intent { operation, destination_cell: cell, loss_policy }, supersedes).await?,
+                    RecoveryAction::Plan { cell, plan } => authority.plan_recovery(&database, recovery::Intent {
+                        operation, destination_cell: Some(cell), loss_policy: recovery::LossPolicy::Lossless,
+                    }, plan).await?,
                     RecoveryAction::Status => {
                         let status = authority.recovery_status(&database, operation).await?;
                         return recovery_report(authority, &database, status).await;
@@ -715,6 +724,19 @@ pub(in crate::multi) async fn authorize_abandoned(
         action: Action::AuthorizeAbandoned { intent, hold, object_namespace },
     }).await?;
     serde_json::from_value(response).map_err(|_| super::conflict())
+}
+
+#[cfg(all(unix, feature = "backup-object-holds"))]
+async fn verify_abandoned_candidate(
+    authority: &ActivationAuthority, database: &str, intent: &Intent, hold: Option<rtdb_crypt::RecoveryKeyHold>,
+    namespace: &rtdb_types::S3ObjectNamespace, journals: &JournalReaders,
+) -> Result<AbandonedCandidate> {
+    let (cell, target) = require_abandoned_destination(authority, database, intent, hold).await?;
+    let reader = journals.get(&cell).ok_or_else(super::configuration)?;
+    reader.require_object_namespace(namespace)?;
+    let destination = reader.connect(authority).await?;
+    destination.require_durability(target.durability)?;
+    Ok(AbandonedCandidate { control_sha256: authority.connection_digest()?, journal_sha256: destination.connection_sha256, target })
 }
 
 #[cfg(all(unix, feature = "backup-object-holds"))]

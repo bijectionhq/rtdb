@@ -74,17 +74,27 @@ impl Stage {
         phase(self.operation.operation_id, "prestage_immutable", self.prestage_files(authority, budget, &archive, None)).await
     }
 
+    pub(in crate::multi::portable_backup) async fn prestage_live(self, authority: &ActivationAuthority, budget: PreparedDelta) -> Result<Value> {
+        phase(self.operation.operation_id, "prestage_immutable", self.prestage_from_live(authority, Some(budget), None)).await
+    }
+
     pub(super) async fn refresh_delta(self, authority: &ActivationAuthority, watermark: SignedApplicationCut) -> Result<()> {
         phase(self.operation.operation_id, "refresh_prepared_delta", async {
             let journal = root_stream::connect_journal(&self.source.journal)?;
             if journal.retained_prefix(watermark.stream).await.map_err(super::stage_journal_error)?.head <= watermark.through {
                 return Ok(());
             }
-            let backup = Box::pin(super::super::hosted_export::export_hosted(
-                authority, &self.source, &self.destination.name, self.operation.predecessor.incarnation, &self.source_key_vault,
-            )).await?;
-            Box::pin(self.prestage_files(authority, None, &backup.into_bytes(), Some(watermark))).await.map(drop)
+            self.prestage_from_live(authority, None, Some(watermark)).await.map(drop)
         }).await
+    }
+
+    async fn prestage_from_live(
+        self, authority: &ActivationAuthority, budget: Option<PreparedDelta>, refresh_after: Option<SignedApplicationCut>,
+    ) -> Result<Value> {
+        let backup = Box::pin(super::super::hosted_export::export_hosted(
+            authority, &self.source, &self.destination.name, self.operation.predecessor.incarnation, &self.source_key_vault,
+        )).await?;
+        Box::pin(self.prestage_files(authority, budget, &backup.into_bytes(), refresh_after)).await
     }
 
     async fn prestage_files(

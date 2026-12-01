@@ -36,6 +36,7 @@ UPGRADE_CASE = "activation-reader-upgrade"
 CONCURRENT_CASE = "unattended-concurrent-custody"
 SATURATED_CASE = "unattended-saturated-custody"
 BOUNDED_DELTA_CASE = "bounded-prepared-delta"
+DURABLE_MOVE_CASES = ("durable-prepared-move-restarts", "durable-prepared-move-expiry")
 LOAD_CASES = ("unattended-load", "unattended-load-broker-restart", RETIREMENT_CASE)
 PREPARED_REPLAY_CASES = {"unattended-prepared-replay": 1, "unattended-prepared-replay-restart": 65}
 UNATTENDED_CASES = (
@@ -45,7 +46,7 @@ UNATTENDED_CASES = (
 INDEPENDENT_CASES = (
     "independent-custody", "independent-custody-source-expiry", "independent-custody-broker-restart", *UNATTENDED_CASES,
 )
-CASES = (*INDEPENDENT_CASES, CONCURRENT_CASE, SATURATED_CASE, BOUNDED_DELTA_CASE, "source-release", "grant-expiry")
+CASES = (*INDEPENDENT_CASES, CONCURRENT_CASE, SATURATED_CASE, BOUNDED_DELTA_CASE, *DURABLE_MOVE_CASES, "source-release", "grant-expiry")
 WRITE_GRANT_EXPIRY = "RTDB_ACTIVATION_WRITE_GRANT_EXPIRY"
 SCALE_TAIL_WRITES = 8
 SCALE_TAIL_WRITES_PER_SECOND = 10
@@ -1343,7 +1344,7 @@ def bounded_delta_move(fixture):
     operation = str(uuid.uuid4())
     plan, commands, control, stage_args = move_commands(fixture, operation)
     control("begin", "begin-recovery", "--loss-policy", "lossless", "--cell-id", destination["id"])
-    record_budget = 4
+    record_budget = 16
     byte_budget = 64 << 10
 
     def prepare(label):
@@ -1418,6 +1419,121 @@ def bounded_delta_move(fixture):
         raise RuntimeError(f"The installation replayed more than the reserved tail: {result}")
     return {**result, **recovered, "initial_watermark": initial["replay_base"],
             "refreshed_watermark": refreshed["replay_base"], "reservation": reserved, "source_writer_replaced": True}
+
+
+def durable_prepared_move(fixture, *, expire):
+    waiting, release = threading.Event(), threading.Event()
+    blocked_prefixes = []
+    pause_object_custody(fixture, blocked_prefixes, waiting, release)
+    prepare_cells(fixture, shared=False)
+    source, destination = (fixture.cells[name] for name in ("source", "destination"))
+    gateways = flight_pair(fixture)
+    writes = load_history(gateways[0], 4)
+    operation = str(uuid.uuid4())
+    plan, _, control, _ = move_commands(fixture, operation)
+    fixture.configure_hosted_recovery(planned_move_capacity=1)
+    record_budget = 256 if expire else 96
+
+    def kill(process):
+        process.kill()
+        if process.wait(timeout=10) != -signal.SIGKILL:
+            raise RuntimeError("The reaper exited before it could be killed")
+
+    with planned_load(fixture, operation, gateways, writes[0], exact_reads=True) as load:
+        load.wait_warm("source", WINDOW)
+        first_probe = load.probe("source")
+        deadline = int(time.time() * 1_000) + (30_000 if expire else 60_000)
+        submit_args = ["--cell-id", destination["id"], "--delta-records", str(record_budget), "--delta-bytes", str(8 << 20),
+                       "--expires-at-unix-ms", str(deadline)]
+        accepted = control("plan", "plan-recovery", *submit_args)
+        if accepted["grants_closed"] or control("plan-repeat", "plan-recovery", *submit_args) != accepted:
+            raise RuntimeError(f"Submission did not retain a single live-source plan: {accepted}")
+        if expire:
+            reaper, log = fixture.start_reaper("destination-reaper", destination["directory"])
+        else:
+            observed = fixture.output / "planned-standby-admission.json"
+            permit_update = threading.Event()
+            host, port = listener(fixture.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
+                                  lambda connection: interrupt_reaper_directory(connection, destination["directory"],
+                                                                                fixture.name, "planned-standby", observed,
+                                                                                permit_update))
+            reaper, log = fixture.start_reaper("destination-reaper", f"{host}:{port}")
+            try:
+                wait_until(observed.exists, "the pending standby admission", timeout=25)
+                initial = control("initial-watermark", "recovery-status")["prepared_move"]["watermark"]
+                load.wait_warm("source", record_budget + 1, after=json.loads(observed.read_text())["at"])
+            finally:
+                permit_update.set()
+        pause = wait_until(lambda: reaper_event(reaper, log, "Prepared recovery paused source grants", operation),
+                           "the durable pre-freeze pause", timeout=25)
+        paused_at = reaper_event_time(pause) - (time.time() - time.monotonic())
+        pending = control("paused", "recovery-status")
+        if pending["grants_closed"] or "checking" not in pending["prepared_move"]["admission"]:
+            raise RuntimeError(f"Expected a durable reservation check before freeze: {pending}")
+        standby = fixture.destination_record()
+        if (standby["lifecycle"] != "restoring" or standby["recovery_standby"]["operation"] != operation
+                or directory(destination["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
+            raise RuntimeError(f"The source paused without its exact charged standby: {standby}")
+        if not expire and pending["prepared_move"]["watermark"]["cut"]["through"] <= initial["cut"]["through"]:
+            raise RuntimeError(f"The reaper paused grants without refreshing the expired tail: {pending}")
+        kill(reaper)
+
+        if expire:
+            if not provider_versions(fixture, pending["candidate"], "staged-candidate-versions", ""):
+                raise RuntimeError("The expired plan must have staged destination objects to clean up")
+            time.sleep(max(0, deadline / 1_000 - time.time()) + 0.1)
+        else:
+            blocked_prefixes.append(f"/{destination['bucket']}/multi/db/{pending['candidate']}/")
+        reaper, log = fixture.start_reaper("destination-reaper-after-pause", destination["directory"])
+        if expire:
+            expired = wait_until(lambda: reaper_event(reaper, log, "Planned recovery expired before freeze", operation),
+                                 "expiry of the interrupted reservation")
+            resumed_at = reaper_event_time(expired) - (time.time() - time.monotonic())
+            load.wait_warm("source", 1, after=resumed_at)
+            wait_until(lambda: reaper_event(reaper, log, "Abandoned planned recovery settled", operation),
+                       "release of the standby and staged custody")
+            active = fixture.regional_request("source", "active_binding")
+            if (load.successor.done() or active["active_incarnation"] != fixture.incarnation
+                    or directory(destination["directory"], "deployment_occupancy")["deployment_occupancy"] != 0):
+                raise RuntimeError("Expiry stranded the source pause or destination capacity")
+            if provider_versions(fixture, pending["candidate"], "expired-candidate-versions", ""):
+                raise RuntimeError("Expiry left staged files in the destination")
+            return {"operation_id": operation, "source_resumed": True, "standby_released": True,
+                    "pause_to_source_resume_authorization_seconds": resumed_at - paused_at}
+
+        try:
+            if not waiting.wait(30):
+                raise RuntimeError("The restarted reaper did not reach destination custody")
+            sealed = control("sealed", "recovery-status")
+            reserved = sealed["prepared_move"]["admission"]["reserved"]
+            if not sealed["grants_closed"] or sealed["sealed_source"] != reserved["cut"]:
+                raise RuntimeError(f"The restarted reaper did not close the exact reserved cut: {sealed}")
+            kill(reaper)
+        finally:
+            release.set()
+        sealed_reaper_stopped_at = time.monotonic()
+        time.sleep(max(0, deadline / 1_000 - time.time()) + 0.1)
+        post_seal_downtime = time.monotonic() - sealed_reaper_stopped_at
+        replacement, log = fixture.start_reaper("destination-reaper-after-seal", destination["directory"])
+        wait_until(lambda: reaper_event(replacement, log, "Hosted recovery work acknowledged", operation),
+                   "publication and directory activation after the seal")
+        published = control("published", "recovery-status")
+        if (published["installation"]["signed_authentication"]["source"] != reserved["cut"]
+                or control("plan-after-publish", "plan-recovery", *submit_args)["binding"] != published["binding"]):
+            raise RuntimeError(f"Restart changed the signed cut or published binding: {published}")
+        live = fixture.require_regional_placement("live")
+        if (live["recovery_standby"] != standby["recovery_standby"]
+                or directory(destination["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
+            raise RuntimeError(f"Publication replaced the original standby charge: {live}")
+        result = published_result(published, operation, plan["source"], pending["candidate"], None)
+        load.wait_warm("destination", 1)
+        report = load.finish(writes, first_probe, paused_at, result)
+        for field in tuple(report):
+            if field.startswith("freeze_to_"):
+                report[f"source_pause_to_{field[len('freeze_to_'):]}"] = report.pop(field)
+        return {**result, **report, "reservation": reserved, "reaper_restarts": 2, "exact_basis_reads": True,
+                "initial_watermark": initial["cut"], "refreshed_watermark": pending["prepared_move"]["watermark"]["cut"],
+                "post_seal_reaper_downtime_seconds": post_seal_downtime}
 
 
 def source_drain(fixture, expiry):
@@ -1544,6 +1660,8 @@ def main():
                     result = concurrent_custody(fixture, helper, blocked_count=9)
                 elif case == BOUNDED_DELTA_CASE:
                     result = bounded_delta_move(fixture)
+                elif case in DURABLE_MOVE_CASES:
+                    result = durable_prepared_move(fixture, expire=case == "durable-prepared-move-expiry")
                 elif case in INDEPENDENT_CASES:
                     result = independent_move(fixture, helper, case, size, payload_bytes=args.wide_row_bytes)
                 else:

@@ -453,6 +453,12 @@ It records phase timings for each move and counts full checkpoint reads and fold
 The `unattended-saturated-custody` case holds nine deployments on the same recovery shard at their object custody gate before freezing a healthy deployment.
 The healthy deployment must acknowledge its first successor write with all nine custody gates still closed.
 The case then releases the gates and verifies receipts and readback for all ten successors.
+The `durable-prepared-move-restarts` case submits one plan while the source serves continuous writes and exact-basis reads.
+It delays standby admission until the source has outgrown the initial budget and requires the reaper to refresh the watermark before pausing source grants.
+It kills the destination reaper during the durable admission pause and again at destination custody after the exact source seal.
+It starts the final replacement after the pre-freeze deadline and verifies that publication keeps the reserved cut.
+The client follows the single signed successor, checks its history for every acknowledged write and measures the time from the first source grant pause to the first successor acknowledgment.
+The `durable-prepared-move-expiry` case restarts the reaper after the pre-freeze deadline and requires resumed writes at the original binding and release of standby capacity and staged custody.
 The source release case adds a late attachment and trims the source journal, exercising recovery from the newer retained checkpoint.
 
 Run the reader-first upgrade case with a Multi binary whose activation schema predates the grant expiry field.
