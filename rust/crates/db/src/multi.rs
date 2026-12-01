@@ -210,7 +210,7 @@ pub struct MultiDatabase {
     ranked_admission: Option<Arc<dyn RankedAdmissionWriter>>,
     sql_checkpoint_memory: Option<Arc<MemoryBudget>>,
     #[cfg(feature = "dst")]
-    inline_checkpoint_build: bool,
+    checkpoint_effects: Option<rtdb_stream_journal::testing::dst::Io>,
     cold_sql: Option<cold_sql::ColdWriter>,
     committed: Option<Committed>,
     applied: tokio::sync::watch::Sender<u64>,
@@ -268,7 +268,7 @@ impl MultiDatabase {
             assigned_follower: Weak::new(),
             sql_checkpoint_memory: None,
             #[cfg(feature = "dst")]
-            inline_checkpoint_build: false,
+            checkpoint_effects: None,
             cold_sql: None,
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
@@ -1417,6 +1417,8 @@ impl MultiDatabase {
         let write = self.reserve_control(lease, checkpoint.key_generation, Record::Checkpoint(checkpoint))?;
         let announced = write.at;
         self.commit_one(lease, write).await?;
+        #[cfg(feature = "dst")]
+        self.checkpoint_boundary("checkpoint.committed").await?;
         Ok(announced)
     }
 
@@ -1483,10 +1485,14 @@ impl MultiDatabase {
         let checkpoint = self.stream.certify_checkpoint(&base, self.state().head).await?;
         self.require_authority(lease)?;
         let trace_payload = checkpoint.trace_payload;
+        #[cfg(feature = "dst")]
+        self.checkpoint_boundary("checkpoint.trim").await?;
         self.stream
             .trim(lease.epoch, checkpoint)
             .await
             .map_err(|error| self.mutation_failed(error))?;
+        #[cfg(feature = "dst")]
+        self.checkpoint_boundary("checkpoint.trimmed").await?;
         if let Some(digest) = trace_payload && let Some(store_position) = self.state().checkpoint_store_position(&base) {
             CheckpointTrace {
                 stream: &self.stream, base: &base, epoch: lease.epoch, floor: Lsn(base.checkpoint.through + 1),

@@ -89,6 +89,7 @@ pub struct Fixture {
     ensemble: [KeeperId; 3],
     observer: StreamJournal,
     residence: Option<Residence>,
+    stale_residence: Option<Residence>,
     connections: Arc<AtomicU64>,
 }
 
@@ -124,6 +125,7 @@ impl Fixture {
             ensemble,
             observer,
             residence: None,
+            stale_residence: None,
             connections: Arc::new(AtomicU64::new(0)),
         };
         fixture.residence = Some(fixture.open(0, true).await?);
@@ -153,7 +155,7 @@ impl Fixture {
             Arc::new(move || clock.now()),
         )?
         .with_history_journal(journal)
-        .with_inline_checkpoint_build();
+        .with_checkpoint_effects(self.io.clone());
         if create {
             multi.create().await?;
         }
@@ -222,6 +224,29 @@ impl Fixture {
 
     /// Publishes a Multi journal checkpoint and verifies that its covered prefix was trimmed.
     pub async fn checkpoint(&self) -> Result<()> {
+        let before = self.checkpoint_state().await?;
+        ensure!(
+            self.request_checkpoint().await?,
+            "RTDB did not publish a checkpoint"
+        );
+        let after = self.checkpoint_state().await?;
+        ensure!(
+            after.0 > before.0 && after.1,
+            "The signed journal did not install the new checkpoint"
+        );
+        Ok(())
+    }
+
+    pub async fn checkpoint_state(&self) -> Result<(u64, bool)> {
+        let retained = self.observer.retained_prefix(self.stream).await?;
+        Ok((retained.floor.0, retained.checkpoint.is_some()))
+    }
+
+    pub async fn journal_head(&self) -> Result<u64> {
+        Ok(self.observer.head(self.stream).await?.0)
+    }
+
+    pub async fn request_checkpoint(&self) -> Result<bool> {
         let residence = self
             .residence
             .as_ref()
@@ -229,17 +254,7 @@ impl Fixture {
         self.io
             .complete(Effect::new(Owner::Rtdb, "multi", "checkpoint.request"))
             .await?;
-        let before = self.observer.retained_prefix(self.stream).await?;
-        ensure!(
-            residence.multi.checkpoint_journal(1).await?.is_some(),
-            "RTDB did not publish a checkpoint"
-        );
-        let after = self.observer.retained_prefix(self.stream).await?;
-        ensure!(
-            after.floor > before.floor && after.checkpoint.is_some(),
-            "The signed journal did not install the new checkpoint"
-        );
-        Ok(())
+        Ok(residence.multi.checkpoint_journal(1).await?.is_some())
     }
 
     fn keeper(&self, slot: usize) -> Result<KeeperId> {
@@ -247,6 +262,10 @@ impl Fixture {
             .get(slot)
             .copied()
             .context("keeper slot is outside the stream's ensemble")
+    }
+
+    pub fn keeper_endpoint(&self, slot: usize) -> Result<String> {
+        Ok(format!("{:032x}", self.keeper(slot)?.0))
     }
 
     pub async fn stop_keeper(&mut self, slot: usize) -> Result<()> {
@@ -279,13 +298,44 @@ impl Fixture {
 
     /// Crashes the holder, expires its lease on virtual time, and mounts the recovered writer.
     pub async fn takeover(&mut self) -> Result<()> {
+        self.replace_writer(false).await
+    }
+
+    /// Leaves the expired holder's Flight service available for a stale request.
+    pub async fn takeover_with_expired_holder(&mut self) -> Result<()> {
+        self.replace_writer(true).await
+    }
+
+    pub async fn pause_writer_renewal(&mut self) -> Result<()> {
+        self.residence
+            .as_mut()
+            .context("RTDB residence is closed")?
+            .stop_renewal()
+            .await
+    }
+
+    async fn replace_writer(&mut self, retain_holder: bool) -> Result<()> {
+        let effect = if retain_holder {
+            "residence.expire"
+        } else {
+            "residence.crash"
+        };
         self.io
-            .complete(Effect::new(Owner::Rtdb, "multi", "residence.crash"))
+            .complete(Effect::new(Owner::Rtdb, "multi", effect))
             .await?;
-        let old = self.residence.take().context("RTDB residence is closed")?;
+        let mut old = self.residence.take().context("RTDB residence is closed")?;
         let epoch = old.epoch;
         let principal = old.principal;
-        old.crash().await?;
+        if retain_holder {
+            ensure!(
+                self.stale_residence.is_none(),
+                "An expired holder is still mounted"
+            );
+            old.stop_renewal().await?;
+            self.stale_residence = Some(old);
+        } else {
+            old.crash().await?;
+        }
         let expiry = u64::try_from(LEASE_MICROS + 2 * DRIFT_MICROS)?;
         time::advance(Duration::from_micros(expiry)).await;
         let next = self.open(1 - principal, false).await?;
@@ -332,6 +382,9 @@ impl Fixture {
     }
 
     pub async fn shutdown(mut self) -> Result<()> {
+        if let Some(stale) = self.stale_residence.take() {
+            stale.crash().await?;
+        }
         let result = if let Some(residence) = self.residence.take() {
             residence.stop().await
         } else {
@@ -352,7 +405,7 @@ struct Residence {
     node_task: JoinHandle<rtdb_types::Result<()>>,
     flight: ServerHandle,
     flight_task: JoinHandle<rtdb_types::Result<()>>,
-    renewal: JoinHandle<Result<()>>,
+    renewal: Option<JoinHandle<Result<()>>>,
     incoming: mpsc::Sender<DuplexStream>,
 }
 
@@ -445,7 +498,7 @@ impl Residence {
             incoming,
             node_task: tokio::spawn(driver.run()),
             flight_task: tokio::spawn(server.run_dst(connections, io, placement)),
-            renewal,
+            renewal: Some(renewal),
         };
         residence
             .node
@@ -463,7 +516,6 @@ impl Residence {
     }
 
     async fn crash(mut self) -> Result<()> {
-        self.renewal.abort();
         self.flight_task.abort();
         self.node_task.abort();
         for task in [&mut self.flight_task, &mut self.node_task] {
@@ -490,8 +542,11 @@ impl Residence {
     }
 
     async fn stop_renewal(&mut self) -> Result<()> {
-        self.renewal.abort();
-        match (&mut self.renewal).await {
+        let Some(renewal) = self.renewal.take() else {
+            return Ok(());
+        };
+        renewal.abort();
+        match renewal.await {
             Ok(result) => result,
             Err(error) if error.is_cancelled() => Ok(()),
             Err(error) => Err(error.into()),
@@ -501,7 +556,9 @@ impl Residence {
 
 impl Drop for Residence {
     fn drop(&mut self) {
-        self.renewal.abort();
+        if let Some(renewal) = &self.renewal {
+            renewal.abort();
+        }
         self.flight_task.abort();
         self.node_task.abort();
     }
@@ -595,7 +652,8 @@ impl ObjectStore for ScheduledObjects {
 
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> {
         self.complete("object.put", Some(key)).await?;
-        self.store.put(key, bytes).await
+        self.store.put(key, bytes).await?;
+        self.complete("object.put.reply", Some(key)).await
     }
 
     async fn put_file(&self, _: &ObjectKey, _: &Path) -> rtdb_storage::Result<()> {

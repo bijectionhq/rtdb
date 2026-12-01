@@ -226,15 +226,26 @@ impl MultiDatabase {
     /// Keeps checkpoint CPU work on the simulation runtime so wall-clock worker
     /// completion cannot advance virtual time ahead of the checkpoint writes.
     #[cfg(feature = "dst")]
-    pub fn with_inline_checkpoint_build(mut self) -> Self {
-        self.inline_checkpoint_build = true;
+    pub fn with_checkpoint_effects(mut self, io: rtdb_stream_journal::testing::dst::Io) -> Self {
+        self.checkpoint_effects = Some(io);
         self
+    }
+
+    #[cfg(feature = "dst")]
+    pub(super) async fn checkpoint_boundary(&self, operation: &str) -> Result<()> {
+        use rtdb_stream_journal::testing::dst::{Effect, Owner};
+        if let Some(io) = &self.checkpoint_effects {
+            io.complete(Effect::new(Owner::Rtdb, self.options.database.to_string(), operation))
+                .await
+                .map_err(|error| Anomaly::fault("rtdb/dst-checkpoint", error.to_string()))?;
+        }
+        Ok(())
     }
 
     pub fn checkpoint_builder(&self) -> CheckpointBuilder {
         CheckpointBuilder {
             #[cfg(feature = "dst")]
-            inline_build: self.inline_checkpoint_build,
+            inline_build: self.checkpoint_effects.is_some(),
             stream: self.stream.clone(),
             store: Arc::clone(&self.store),
         }

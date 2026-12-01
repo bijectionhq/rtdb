@@ -7,7 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-dst = ["rtdb-types/dst"]
+dst = ["rtdb-types/dst", "rtdb-stream-journal/dst"]
 
 [dependencies]
 async-trait.workspace = true
