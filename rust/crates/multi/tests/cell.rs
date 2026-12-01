@@ -253,7 +253,7 @@ async fn signed_regional_park_and_wake_survives_loss_of_source_workers() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn signed_regional_move_reserves_capacity_before_fencing_the_source() {
+async fn signed_regional_move_replaces_a_full_destination_before_fencing_the_source() {
     signed_regional_holding(Handoff::RegionalMove).await;
 }
 
@@ -393,7 +393,7 @@ async fn signed_regional_holding(handoff: Handoff) {
         }
         wake_in_another_cell(
             &environment, &directory, &node_config, &gateway_config, &token_file, install_address, &certificate,
-            route, active_incarnation, [checkpointed, suffix], &stop, warm,
+            route, active_incarnation, flight, [checkpointed, suffix], &stop, warm,
         ).await;
         if warm {
             for node in &mut nodes { node.kill().await.unwrap(); }
@@ -590,9 +590,11 @@ async fn signed_regional_holding(handoff: Handoff) {
 async fn wake_in_another_cell(
     source: &Environment, source_directory: &MemoryDirectory, node_config: &Path, gateway_config: &Path,
     token_file: &Path, source_installer: std::net::SocketAddr, certificate: &CertificateDer<'static>,
-    route: serde_json::Value, incarnation: Uuid, receipts: [v1::Receipt; 2], stop: &CancellationToken,
-    warm: bool,
+    route: serde_json::Value, incarnation: Uuid, source_flight: std::net::SocketAddr,
+    receipts: [v1::Receipt; 2], stop: &CancellationToken, warm: bool,
 ) {
+    let installation = serde_json::from_value(route["authority"].clone()).unwrap();
+    let mut receipts = Vec::from(receipts);
     let target_files = tempfile::tempdir().unwrap();
     let directory = MemoryDirectory::new();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -617,21 +619,68 @@ async fn wake_in_another_cell(
     park_request["operation"] = json!("park_regional");
     park_request["cell"] = json!(target.cell);
     park_request["park"] = park.clone();
-    let wake = json!({"operation_id": Uuid::new_v4(), "park": park, "cell": target.cell});
+    let wake = json!({"operation_id": Uuid::new_v4(), "attempt": if warm { 2 } else { 1 }, "park": park, "cell": target.cell});
     let mut request = route.clone();
     request["operation"] = json!(if warm { "move_regional" } else { "wake_regional" });
     request["cell"] = json!(target.cell);
     request["wake"] = wake.clone();
     let expected = json!({"outcome": "regional_awake", "order": wake, "serving_epoch": 1});
     if warm {
-        let mut occupied = directory.admit_deployment(DeploymentRecord::new("busy", "acme", 0), 1).await.unwrap();
-        assert_eq!(installer_request(target_installer, certificate.clone(), request.clone()).await["outcome"], "deferred");
-        let still_serving = installer_request(target_installer, certificate.clone(), route.clone()).await;
+        let blocked_directory = MemoryDirectory::new();
+        blocked_directory.admit_deployment(DeploymentRecord::new("busy", "acme", 0), 1).await.unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let blocked = Environment {
+            directory: listener.local_addr().unwrap().to_string(),
+            objects: source.objects.clone(), vault: source.vault.clone(), control_binding: source.control_binding.clone(),
+            cell_secret: source.cell_secret.clone(), authority: source.authority.clone(), cell: Uuid::new_v4().to_string(),
+        };
+        let blocked_stop = stop.child_token();
+        let blocked_directory_task = tokio::spawn(rtdb_directory::serve(listener, blocked_directory.clone(), blocked_stop.clone()));
+        let blocked_installer = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let mut blocked_gateway = blocked.process("gateway", gateway_config)
+            .args(["--listen", "127.0.0.1:0", "--install-listen", &blocked_installer.to_string()])
+            .arg("--install-token-file").arg(token_file)
+            .args(["--install-org", "acme", "--install-capacity", "1"])
+            .spawn().unwrap();
+        let previous_operation = Uuid::new_v4();
+        let previous = json!({"operation_id": previous_operation, "attempt": 1, "park": park, "cell": blocked.cell});
+        let mut blocked_move = request.clone();
+        blocked_move["cell"] = json!(blocked.cell);
+        blocked_move["wake"] = previous.clone();
+        assert_eq!(installer_request(blocked_installer, certificate.clone(), blocked_move.clone()).await["outcome"], "deferred");
+        let still_serving = installer_request(source_installer, certificate.clone(), route.clone()).await;
         assert_eq!(still_serving["cell"], json!(source.cell));
         assert_eq!(still_serving["active_incarnation"], json!(incarnation));
-        occupied.lifecycle = Lifecycle::Vacant;
-        let version = occupied.version;
-        directory.replace_deployment(occupied, version).await.applied().unwrap();
+        let mut read_park = route.clone();
+        read_park["operation"] = json!("park_state");
+        assert_eq!(installer_request(source_installer, certificate.clone(), read_park).await, json!({
+            "outcome": "regional_park_state", "order": park, "closing": false, "selected_wake": previous,
+        }));
+        let replacement = json!({"previous": previous, "next": wake});
+        let mut replace = route.clone();
+        replace["operation"] = json!("replace_regional_wake");
+        replace["cell"] = json!(target.cell);
+        replace["replacement"] = replacement.clone();
+        assert_eq!(installer_request(target_installer, certificate.clone(), replace).await,
+            json!({"outcome": "regional_wake_replaced", "replacement": replacement}));
+        let mut release = blocked_move.clone();
+        release["operation"] = json!("release_regional_wake");
+        let released = json!({"outcome": "regional_wake_released", "order": previous});
+        assert_eq!(installer_request(blocked_installer, certificate.clone(), release.clone()).await, released);
+        assert_eq!(installer_request(blocked_installer, certificate.clone(), release).await, released);
+        let vacant = blocked_directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
+        assert_eq!(vacant.lifecycle, Lifecycle::Vacant);
+        assert_eq!(vacant.regional_placement, Some(RegionalPlacement {
+            epoch: NonZeroU64::MIN, operation: previous_operation,
+        }));
+        assert_eq!(installer_request(blocked_installer, certificate.clone(), blocked_move).await["outcome"], "refused");
+        assert_eq!(blocked_directory.deployment_by_name(DATABASE).await.unwrap().unwrap(), vacant);
+        assert_eq!(blocked_directory.deployment_occupancy().await.unwrap(), 1);
+        assert_eq!(installer_request(source_installer, certificate.clone(), route.clone()).await, still_serving);
+        receipts.push(write_item(source_flight, installation, 4, "during staging").await);
+        blocked_gateway.kill().await.unwrap();
+        blocked_stop.cancel();
+        blocked_directory_task.await.unwrap().unwrap();
     } else {
         let parked = installer_request(target_installer, certificate.clone(), park_request.clone()).await;
         assert_eq!(parked["outcome"], "regional_parked", "{parked:?}");
@@ -640,7 +689,7 @@ async fn wake_in_another_cell(
         let mut read_park = route.clone();
         read_park["operation"] = json!("park_state");
         assert_eq!(installer_request(target_installer, certificate.clone(), read_park).await, json!({
-            "outcome": "regional_park_state", "order": park, "through": parked["through"],
+            "outcome": "regional_park_state", "order": park, "closing": true, "through": parked["through"],
         }));
     }
     assert_eq!(installer_request(target_installer, certificate.clone(), request.clone()).await, expected);
@@ -659,13 +708,14 @@ async fn wake_in_another_cell(
         let mut losing = route.clone();
         losing["operation"] = json!("wake_regional");
         losing["cell"] = json!(source.cell);
-        losing["wake"] = json!({"operation_id": operation, "park": wake["park"], "cell": source.cell});
+        losing["wake"] = json!({"operation_id": operation, "attempt": 1, "park": wake["park"], "cell": source.cell});
         assert_eq!(installer_request(source_installer, certificate.clone(), losing).await["outcome"], "refused");
         assert_eq!(source_directory.deployment_occupancy().await.unwrap(), 0);
     }
     assert_eq!(directory.deployment_occupancy().await.unwrap(), 1);
     let active = installer_request(source_installer, certificate.clone(), route.clone()).await;
     assert_eq!(active["serving_epoch"], 1);
+    assert_eq!(active["serving_operation"], wake["operation_id"]);
     assert_eq!(active["active_incarnation"], json!(incarnation));
     assert_eq!(active["cell"], json!(target.cell));
 
@@ -674,7 +724,6 @@ async fn wake_in_another_cell(
     let capabilities = Arc::new(rtdb_multi::capability::CellSecret::from_file(&target.cell_secret).unwrap());
     let options = gateway::GatewayOptions::new(capabilities);
     let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), options, target_stop.clone()));
-    let installation = serde_json::from_value(route["authority"].clone()).unwrap();
     write_item(flight, installation, 3, "target").await;
     for receipt in receipts {
         let replayed = flight_receipt(flight, installation, "rtdb.v1.TxStatus", v1::TxStatusRequest { key: receipt.key.clone() }).await;
