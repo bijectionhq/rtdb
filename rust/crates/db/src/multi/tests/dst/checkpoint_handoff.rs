@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 
 const TEST: &str = "multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes";
 const CHILD_TRACE: &str = "RTDB_DST_CHECKPOINT_HANDOFF_CHILD_TRACE";
+const CHILD_MUTATION: &str = "RTDB_DST_CHECKPOINT_HANDOFF_CHILD_MUTATION";
 const VIOLATION: &str = "DST_CHECKPOINT_HANDOFF_VIOLATION ";
 
 fn require(law: &str, holds: bool) {
@@ -26,13 +27,20 @@ fn recorded_law(output: &Output) -> Option<String> {
         .find_map(|line| line.strip_prefix(VIOLATION).map(str::to_owned))
 }
 
-fn run_child(schedule: &Schedule, trace: &Path, archive: bool) -> Output {
+#[derive(Clone, Copy)]
+enum MutationControl { None, OverTrim }
+
+fn run_child(schedule: &Schedule, trace: &Path, archive: bool, mutation: MutationControl) -> Output {
     let input = trace.with_extension("schedule.json");
     fs::write(&input, serde_json::to_vec_pretty(schedule).unwrap()).unwrap();
     let mut child = Command::new(env::current_exe().unwrap());
     child.args([TEST, "--exact", "--nocapture"])
         .env("RTDB_DST_SCHEDULE", input)
         .env(CHILD_TRACE, trace);
+    match mutation {
+        MutationControl::None => child.env_remove(CHILD_MUTATION),
+        MutationControl::OverTrim => child.env(CHILD_MUTATION, "over-trim"),
+    };
     if !archive { child.env_remove("RTDB_DST_ARTIFACTS"); }
     child.output().unwrap()
 }
@@ -77,7 +85,12 @@ async fn late_checkpoint_and_commit_replay_across_processes() {
     let seed = schedule.seed;
     if let Some(path) = env::var_os(CHILD_TRACE) {
         let mut recorder = Recorder::new(schedule);
-        tokio::time::timeout(TIMEOUT, Box::pin(checkpoint_handoff(&mut recorder)))
+        let mutation = match env::var(CHILD_MUTATION).as_deref() {
+            Ok("over-trim") => MutationControl::OverTrim,
+            Err(env::VarError::NotPresent) => MutationControl::None,
+            _ => panic!("unknown checkpoint handoff mutation"),
+        };
+        tokio::time::timeout(TIMEOUT, Box::pin(checkpoint_handoff(&mut recorder, mutation)))
             .await.expect("checkpoint handoff stalled");
         recorder.report("checkpoint-handoff").unwrap();
         fs::write(path, recorder.json_lines()).unwrap();
@@ -87,13 +100,13 @@ async fn late_checkpoint_and_commit_replay_across_processes() {
     let files = tempfile::tempdir().unwrap();
     let traces = ["original", "replay"].map(|name| {
         let path = files.path().join(name);
-        let child = run_child(&schedule, &path, true);
+        let child = run_child(&schedule, &path, true, MutationControl::None);
         if matches!(env::var("RTDB_DST_REDUCE").as_deref(), Ok("1"))
             && let Some(law) = recorded_law(&child)
             && let Some(artifacts) = env::var_os("RTDB_DST_ARTIFACTS")
         {
             let trace = files.path().join("reduction");
-            let reduced = reduce_mutations(schedule.clone(), &law, |candidate| recorded_law(&run_child(candidate, &trace, false)));
+            let reduced = reduce_mutations(schedule.clone(), &law, |candidate| recorded_law(&run_child(candidate, &trace, false, MutationControl::None)));
             let artifacts = PathBuf::from(artifacts);
             fs::create_dir_all(&artifacts).unwrap();
             fs::write(artifacts.join(format!("rtdb-checkpoint-handoff-{seed}.reduced.schedule.json")),
@@ -125,6 +138,21 @@ fn checkpoint_handoff_reducer_keeps_the_same_law() {
     assert_eq!(reduced.seed, schedule.seed);
 }
 
+#[test]
+fn checkpoint_handoff_detects_and_reduces_a_committed_overtrim() {
+    let schedule = Schedule::from_seed(3);
+    let files = tempfile::tempdir().unwrap();
+    let trace = files.path().join("over-trim");
+    let run = |candidate: &Schedule| run_child(candidate, &trace, false, MutationControl::OverTrim);
+    let expected = "trim_matches_checkpoint_cut";
+    let first = run(&schedule);
+    assert_eq!(recorded_law(&first).as_deref(), Some(expected), "{}", String::from_utf8_lossy(&first.stderr));
+    let reduced = reduce_mutations(schedule, expected, |candidate| recorded_law(&run(candidate)));
+    assert_eq!(reduced.workload.boot.len(), 1);
+    assert_eq!(reduced.workload.chosen.len(), 1);
+    assert_eq!(recorded_law(&run(&reduced)).as_deref(), Some(expected));
+}
+
 async fn register_holder(directory: &dyn Directory, number: u8, until: i64) -> MemberRecord {
     directory.register_member(MemberRecord {
         id: MemberId(format!("holder-{number}")),
@@ -152,7 +180,7 @@ fn assigned(record: &DeploymentRecord, members: &BTreeMap<MemberId, MemberRecord
 #[derive(Clone, Copy)]
 enum Completion { Directory, Journal, Objects }
 
-async fn checkpoint_handoff(recorder: &mut Recorder) {
+async fn checkpoint_handoff(recorder: &mut Recorder, mutation: MutationControl) {
     let schedule = recorder.schedule.clone();
     let options = testing::Options::new(SIGNED_PRINCIPALS).seed(schedule.seed);
     let mut keepers = testing::Cluster::in_memory(options).await.unwrap();
@@ -306,7 +334,14 @@ async fn checkpoint_handoff(recorder: &mut Recorder) {
     model.commit(probe_receipt, &schedule.workload.probe);
     let probe_at = Lsn(probe_receipt.cut.basis.position());
     assert!(matches!(successor.announce_checkpoint(prepared).await.unwrap(), Announcement::Announced(_)));
-    let trimmed = observer.retained_prefix(stream).await.unwrap();
+    let mut trimmed = observer.retained_prefix(stream).await.unwrap();
+    if let MutationControl::OverTrim = mutation {
+        assert_eq!(trimmed.floor, probe_at);
+        let writer = successor.stream.history.as_ref().unwrap();
+        writer.trim_with_checkpoint(stream, epoch, probe_at, trimmed.checkpoint.unwrap()).await.unwrap();
+        trimmed = observer.retained_prefix(stream).await.unwrap();
+        assert_eq!(trimmed.floor, next(probe_at).unwrap());
+    }
     require("trim_matches_checkpoint_cut", trimmed.floor == next(cut).unwrap());
     require("trim_preserves_successor_write", probe_at >= trimmed.floor && probe_at <= trimmed.head);
     let retained = observer.read(stream, trimmed.floor, 128, Duration::ZERO).await.unwrap();

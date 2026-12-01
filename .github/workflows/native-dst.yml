@@ -95,6 +95,8 @@ jobs:
                 RTDB_DST_SEED="$seed" RTDB_DST_REDUCE=1 cargo_test -p rtdb-db --lib \
                   multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact --nocapture
               done
+              cargo_test -p rtdb-db --lib \
+                multi::tests::dst::checkpoint_handoff::checkpoint_handoff_detects_and_reduces_a_committed_overtrim -- --exact --nocapture
               ;;
             hosted-cell)
               RTDB_DST_SEED="$((first % 3))" cargo_test -p rtdb-multi --test cell \
