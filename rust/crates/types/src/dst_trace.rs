@@ -13,6 +13,12 @@ static NEXT_SEQ: AtomicU64 = AtomicU64::new(1);
 static DEV_CHECKPOINT_KEY: OnceLock<String> = OnceLock::new();
 static DEV_STORE_GATE: OnceLock<PathBuf> = OnceLock::new();
 
+#[cfg(feature = "dst")]
+pub type StoreReplyHook = Box<dyn Fn(Value) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
+
+#[cfg(feature = "dst")]
+static STORE_REPLY_HOOK: OnceLock<StoreReplyHook> = OnceLock::new();
+
 #[derive(Serialize)]
 struct Observation {
     schema_version: u8,
@@ -59,6 +65,14 @@ pub fn set_dev_store_gate(path: PathBuf) -> bool {
 pub fn dev_store_gate(stage: &str) -> Option<&'static Path> {
     selected_gate(DEV_STORE_GATE.get()?, stage)
 }
+
+#[cfg(feature = "dst")]
+pub fn set_store_reply_hook(hook: StoreReplyHook) -> bool {
+    enabled() && STORE_REPLY_HOOK.set(hook).is_ok()
+}
+
+#[cfg(feature = "dst")]
+pub fn store_reply_hook() -> Option<&'static StoreReplyHook> { STORE_REPLY_HOOK.get() }
 
 fn selected_gate<'a>(path: &'a Path, stage: &str) -> Option<&'a Path> {
     let armed = std::fs::read_to_string(path).ok()?;

@@ -169,7 +169,7 @@ struct SeededNode {
     cache: PathBuf,
     clock: PathBuf,
     zone: String,
-    gates: Option<PathBuf>,
+    broker: Option<SocketAddr>,
 }
 
 fn file_placement_clock(path: PathBuf) -> PlacementClock {
@@ -182,22 +182,23 @@ fn set_placement_time(path: &Path, now: i64) {
     std::fs::rename(next, path).unwrap();
 }
 
-fn seeded_nodes(environment: &Environment, node_config: &Path, root: &Path, clock: &Path, scheduled: bool) -> Vec<Child> {
+fn seeded_nodes(environment: &Environment, node_config: &Path, root: &Path, clock: &Path, broker: Option<SocketAddr>) -> Vec<Child> {
     (0..2).map(|index| {
         let settings = SeededNode {
             directory: environment.directory.clone(), config: node_config.into(), secret: environment.cell_secret.clone(),
             storage: environment.objects.clone(), cache: root.join(format!("cache-{index}")), clock: clock.into(),
             zone: format!("fixture-{index}"),
-            gates: scheduled.then(|| root.join(format!("fixture-{index}"))),
+            broker,
         };
         let mut node = Command::new(std::env::current_exe().unwrap());
         node.args([NODE_TEST, "--exact", "--ignored", "--nocapture"])
             .env(NODE_SETTINGS, serde_json::to_string(&settings).unwrap())
             .stdout(Stdio::null()).kill_on_drop(true);
         environment.configure_cell(&mut node);
-        if let Some(gates) = &settings.gates {
-            std::fs::create_dir_all(gates).unwrap();
-            node.stderr(Stdio::from(std::fs::File::create(gates.join("node.log")).unwrap()));
+        if broker.is_some() {
+            let logs = root.join(&settings.zone);
+            std::fs::create_dir_all(&logs).unwrap();
+            node.stderr(Stdio::from(std::fs::File::create(logs.join("node.log")).unwrap()));
         }
         node.spawn().unwrap()
     }).collect()
@@ -210,10 +211,12 @@ async fn seeded_cell_node() {
     let settings: SeededNode = serde_json::from_str(&settings).unwrap();
     let directory = rtdb_directory::RemoteDirectory::connect(&settings.directory).await.unwrap();
     let configuration = NodeConfiguration::from_hosted_yaml(&std::fs::read_to_string(settings.config).unwrap()).unwrap();
+    #[cfg(feature = "dst")]
+    let journal_offset = settings.clock.with_file_name(dst::JOURNAL_CLOCK);
     let clock = file_placement_clock(settings.clock);
     let agent = AgentOptions::new(CellStorage::parse(settings.storage.to_str().unwrap()).unwrap());
     let capabilities = Arc::new(CellSecret::from_file(&settings.secret).unwrap());
-    let settings = (settings.gates, NodeSettings {
+    let settings = (settings.broker, NodeSettings {
         writer_assignment: None,
         configuration,
         allocation_limit_bytes: 1 << 30,
@@ -229,8 +232,8 @@ async fn seeded_cell_node() {
         capabilities,
     });
     #[cfg(feature = "dst")]
-    if let Some(gates) = settings.0 {
-        return dst::run_node(directory, settings.1, clock, gates).await;
+    if let Some(address) = settings.0 {
+        return dst::run_node(directory, settings.1, clock, address, journal_offset).await;
     }
     let _node = start_node_with_placement_clock(directory, settings.1, clock).await.unwrap();
     std::future::pending::<()>().await;
@@ -514,11 +517,16 @@ async fn signed_regional_holding(handoff: Handoff) {
     };
 
     #[cfg(feature = "dst")]
-    let (directory_address, scheduled_proxy) = if handoff.scheduled() {
+    let mut runtime = if handoff.scheduled() { Some(dst::Runtime::start(stop.clone()).await) } else { None };
+    #[cfg(feature = "dst")]
+    let broker = runtime.as_ref().map(|runtime| runtime.address);
+    #[cfg(not(feature = "dst"))]
+    let broker = None;
+    #[cfg(feature = "dst")]
+    let (directory_address, scheduled_proxy) = if let Some(runtime) = &runtime {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let gate = dst::Gate::new(root.path(), "directory");
-        (address, Some(tokio::spawn(dst::directory_proxy(listener, directory_address, gate, stop.clone()))))
+        (address, Some(runtime.proxy(listener, directory_address, stop.clone())))
     } else {
         (directory_address, None)
     };
@@ -569,7 +577,7 @@ async fn signed_regional_holding(handoff: Handoff) {
     let placement_time = root.path().join("placement-time");
     let mut nodes = if handoff.virtual_seed().is_some() {
         set_placement_time(&placement_time, 1_000);
-        seeded_nodes(&environment, &node_config, root.path(), &placement_time, handoff.scheduled())
+        seeded_nodes(&environment, &node_config, root.path(), &placement_time, broker)
     } else {
         nodes(&environment, &node_config, root.path(), owner, resident_idle)
     };
@@ -651,7 +659,7 @@ async fn signed_regional_holding(handoff: Handoff) {
         let source_member = members.iter().find(|member| member.id == source).unwrap();
         let successor = members.iter().find(|member| member.id != source).unwrap();
         let scenario = dst::HostedCell {
-            root: root.path(), directory: directory.as_ref(), cluster: &mut application, source: source_member,
+            root: root.path(), runtime: runtime.as_mut().unwrap(), directory: directory.as_ref(), cluster: &mut application, source: source_member,
             successor, placed: &placed, control: &control_key, flight, installation: authority,
             incarnation: active_incarnation, client: &client, checkpointed,
         };
@@ -669,6 +677,7 @@ async fn signed_regional_holding(handoff: Handoff) {
         for node in &mut nodes { node.kill().await.unwrap(); }
         stop.cancel();
         scheduled_proxy.unwrap().await.unwrap();
+        runtime.take().unwrap().join().await;
         flight_task.await.unwrap().unwrap();
         gateway_task.await.unwrap().unwrap();
         directory_task.await.unwrap().unwrap();

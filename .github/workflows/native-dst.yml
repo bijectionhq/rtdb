@@ -101,6 +101,8 @@ jobs:
                 multi::tests::dst::checkpoint_handoff::guided::checkpoint_handoff_guided_corpus_keeps_new_protocol_edges -- --exact --nocapture
               ;;
             hosted-cell)
+              cargo_test -p rtdb-multi --features dst --test cell \
+                dst::broker::hosted_broker_waits_for_the_selected_reply_and_its_consumption -- --exact --nocapture
               RTDB_DST_SEED="$((first % 3))" cargo_test -p rtdb-multi --test cell \
                 signed_cell_crash_replay_is_stable -- --exact --nocapture
               RTDB_DST_SEED="$((first % 6))" cargo_test -p rtdb-multi --features dst --test cell \

@@ -12,7 +12,7 @@ name = "rtdb-multi"
 path = "src/main.rs"
 
 [features]
-dst = []
+dst = ["rtdb-db/dst"]
 dynamodb = ["rtdb-directory/dynamodb", "dep:aws-config", "dep:aws-sdk-dynamodb"]
 
 [dependencies]

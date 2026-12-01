@@ -605,23 +605,28 @@ impl Authority {
                 Some((*at, dst_trace::digest(bytes), fields))
             }).collect::<Vec<_>>()
         });
-        let store_gate = ["before_choice", "after_choice"].into_iter()
-            .find_map(|stage| dst_trace::dev_store_gate(stage).map(|path| (stage, path)))
-            .and_then(|(stage, path)| {
-                writes.iter().zip(&records).find_map(|(write, (position, bytes))| {
-                    let Record::Tx { payload, .. } = &write.entry.record else { return None };
-                    let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
-                    let request = tx.canonical_request()?.decode().ok()?;
-                    let before = request.store_append()?.window.before?;
-                    Some((stage, path, serde_json::json!({
-                        "stage": stage, "key_sha256": dst_trace::digest(&request.key),
-                        "stream_id": format!("{:032x}", self.stream.id.0), "epoch": self.lease.epoch.0,
-                        "position": position.0, "payload_sha256": dst_trace::digest(bytes),
-                        "before_micros": before.0,
-                    })))
-                })
-            });
-        hold_store_gate(&store_gate, "before_choice").await;
+        let file_gate = ["before_choice", "after_choice"].into_iter()
+            .find_map(|stage| dst_trace::dev_store_gate(stage).map(|path| (stage, path)));
+        let stage = file_gate.map(|(stage, _)| stage);
+        #[cfg(feature = "dst")]
+        let reply_hook = dst_trace::store_reply_hook();
+        #[cfg(feature = "dst")]
+        let stage = stage.or(reply_hook.map(|_| "after_choice"));
+        let store_fields = stage.and_then(|stage| {
+            writes.iter().zip(&records).find_map(|(write, (position, bytes))| {
+                let Record::Tx { payload, .. } = &write.entry.record else { return None };
+                let TransactionRecord::Tx(tx) = TransactionRecord::decode(payload).ok()? else { return None };
+                let request = tx.canonical_request()?.decode().ok()?;
+                let before = request.store_append()?.window.before?;
+                Some(serde_json::json!({
+                    "stage": stage, "key_sha256": dst_trace::digest(&request.key),
+                    "stream_id": format!("{:032x}", self.stream.id.0), "epoch": self.lease.epoch.0,
+                    "position": position.0, "payload_sha256": dst_trace::digest(bytes),
+                    "before_micros": before.0,
+                }))
+            })
+        });
+        hold_store_gate(file_gate, store_fields.as_ref(), "before_choice").await;
         let appended = self
             .stream
             .append(self.lease.epoch, records, || {
@@ -647,15 +652,17 @@ impl Authority {
                 });
             }
         }
-        hold_store_gate(&store_gate, "after_choice").await;
+        hold_store_gate(file_gate, store_fields.as_ref(), "after_choice").await;
+        #[cfg(feature = "dst")]
+        if let (Some(hook), Some(fields)) = (reply_hook, store_fields) { hook(fields).await; }
         Ok(JournalAck { value: Appended { upper, tail, charges }, permit: appended.permit })
     }
 }
 
 // Ordinary Store requests carry their window inside Op::Store. Their single
 // journal acknowledgement decides the write and its original Store receipt.
-async fn hold_store_gate(gate: &Option<(&str, &std::path::Path, serde_json::Value)>, stage: &str) {
-    if let Some((selected, path, fields)) = gate && *selected == stage {
+async fn hold_store_gate(gate: Option<(&str, &std::path::Path)>, fields: Option<&serde_json::Value>, stage: &str) {
+    if let (Some((selected, path)), Some(fields)) = (gate, fields) && selected == stage {
         dst_trace::record("store_gate_held", || fields.clone());
         while path.exists() {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;

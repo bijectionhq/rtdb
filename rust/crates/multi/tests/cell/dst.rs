@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, io, ops::Range};
+use std::{collections::BTreeMap, io, ops::Range};
 
 use bytes::Bytes;
 use rtdb_format::journal::{ObjectId, ObjectKind};
@@ -6,6 +6,10 @@ use rtdb_storage::{ObjectKey, ObjectStore, Result as StorageResult, object_store
 use tokio::task::JoinSet;
 
 use super::*;
+
+#[path = "broker.rs"]
+mod broker;
+use broker::{Broker, Decision, Point, Ticket};
 
 pub(super) const JOURNAL_CLOCK: &str = "journal-clock-micros";
 
@@ -47,50 +51,36 @@ impl Schedule {
     }
 }
 
-#[derive(Clone)]
-pub(super) struct Gate { armed: PathBuf, reached: PathBuf }
-
-impl Gate {
-    pub fn new(path: &Path, name: &str) -> Self {
-        Self { armed: path.join(format!("{name}.armed")), reached: path.join(format!("{name}.reached")) }
-    }
-
-    pub fn arm(&self, value: &str) { std::fs::write(&self.armed, value).unwrap(); }
-
-    pub fn release(&self) { std::fs::remove_file(&self.armed).unwrap(); }
-
-    fn lose_reply(&self) {
-        std::fs::write(self.armed.with_extension("lost"), []).unwrap();
-        self.release();
-    }
-
-    pub async fn reached(&self) -> String {
-        until(|| std::fs::read_to_string(&self.reached).ok().filter(|value| !value.is_empty()), "completion gate").await
-    }
-
-    async fn pause(&self, value: &str) -> io::Result<()> {
-        if !self.armed.exists() { return Ok(()); }
-        let reached = self.reached.with_extension("ready");
-        std::fs::write(&reached, value)?;
-        std::fs::rename(reached, &self.reached)?;
-        while self.armed.exists() { tokio::time::sleep(Duration::from_millis(5)).await; }
-        std::fs::write(self.reached.with_extension("delivered"), [])?;
-        Ok(())
-    }
+pub(super) struct Runtime {
+    pub address: SocketAddr,
+    broker: Arc<Broker>,
+    stops: BTreeMap<String, Ticket>,
+    task: tokio::task::JoinHandle<()>,
 }
 
-pub(super) async fn until<T>(mut read: impl FnMut() -> Option<T>, description: &str) -> T {
-    tokio::time::timeout(Duration::from_secs(15), async {
-        loop {
-            if let Some(value) = read() { return value; }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    }).await.unwrap_or_else(|_| panic!("timed out waiting for {description}"))
+impl Runtime {
+    pub async fn start(stop: CancellationToken) -> Self {
+        let broker = Arc::new(Broker::default());
+        let stops = ["fixture-0", "fixture-1"].into_iter().map(|owner| {
+            (owner.to_owned(), broker.arm(Point::StopRenewing(owner.into())))
+        }).collect();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let task = tokio::spawn(broker.clone().serve(listener, stop));
+        Self { address, broker, stops, task }
+    }
+
+    pub fn proxy(&self, listener: TcpListener, backend: SocketAddr, stop: CancellationToken) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(directory_proxy(listener, backend, self.broker.clone(), stop))
+    }
+
+    pub async fn join(self) { self.task.await.unwrap(); }
 }
 
-pub(super) struct ManifestGate {
-    pub store: Arc<dyn ObjectStore>,
-    pub gate: Gate,
+struct ManifestGate {
+    store: Arc<dyn ObjectStore>,
+    broker: SocketAddr,
+    owner: String,
 }
 
 #[async_trait::async_trait]
@@ -98,7 +88,8 @@ impl ObjectStore for ManifestGate {
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> StorageResult<()> {
         self.store.put(key, bytes).await?;
         if key.as_str().parse::<ObjectId>().is_ok_and(|id| id.kind == ObjectKind::Manifest) {
-            self.gate.pause(key.as_str()).await.map_err(|error| rtdb_storage::Error::Task(error.to_string()))?;
+            broker::report(self.broker, Point::Manifest(self.owner.clone()), json!(key.as_str())).await
+                .map_err(|error| rtdb_storage::Error::Task(error.to_string()))?;
         }
         Ok(())
     }
@@ -111,7 +102,7 @@ impl ObjectStore for ManifestGate {
     async fn delete(&self, key: &ObjectKey) -> StorageResult<()> { self.store.delete(key).await }
 }
 
-pub(super) async fn directory_proxy(listener: TcpListener, backend: SocketAddr, gate: Gate, stop: CancellationToken) {
+async fn directory_proxy(listener: TcpListener, backend: SocketAddr, broker: Arc<Broker>, stop: CancellationToken) {
     let mut connections = JoinSet::<io::Result<()>>::new();
     loop {
         tokio::select! {
@@ -123,47 +114,43 @@ pub(super) async fn directory_proxy(listener: TcpListener, backend: SocketAddr, 
             }
             accepted = listener.accept() => {
                 let (client, _) = accepted.unwrap();
-                let gate = gate.clone();
-                connections.spawn(async move { proxy_connection(client, backend, gate).await });
+                let broker = broker.clone();
+                connections.spawn(async move { proxy_connection(client, backend, broker).await });
             }
         }
     }
 }
 
-async fn proxy_connection(client: TcpStream, backend: SocketAddr, gate: Gate) -> io::Result<()> {
+fn directory_completion(response: &serde_json::Value) -> Option<(Point, &serde_json::Value)> {
+    if let Some(record) = response.pointer("/result/Ok/deployment_replace/Applied") {
+        let deployment = record["id"].as_str()?.to_owned();
+        let holder = record["holder"].as_str()?.to_owned();
+        return Some((Point::DirectoryClaim { deployment, holder }, record));
+    }
+    let record = response.pointer("/result/Ok/member_cas/Applied")?;
+    let member = record["id"].as_str()?.to_owned();
+    let expires_at_ms = record["lease_expires_at_ms"].as_i64()?;
+    Some((Point::DirectoryRenewal { member, expires_at_ms }, record))
+}
+
+async fn proxy_connection(client: TcpStream, backend: SocketAddr, broker: Arc<Broker>) -> io::Result<()> {
     let provider = TcpStream::connect(backend).await?;
     client.set_nodelay(true)?;
     provider.set_nodelay(true)?;
-    let (requests, mut output) = client.into_split();
+    let (mut requests, mut output) = client.into_split();
     let (responses, mut input) = provider.into_split();
-    let mut requests = BufReader::new(requests).lines();
     let mut responses = BufReader::new(responses).lines();
-    let selected = parking_lot::Mutex::new(BTreeSet::new());
     let send = async {
-        while let Some(line) = requests.next_line().await? {
-            if let Ok(target) = std::fs::read_to_string(&gate.armed) {
-                let request: serde_json::Value = serde_json::from_str(&line)?;
-                if request.pointer("/op/replace_deployment/record/holder").and_then(serde_json::Value::as_str) == Some(target.as_str())
-                    && let Some(id) = request["id"].as_u64()
-                {
-                    selected.lock().insert(id);
-                }
-            }
-            input.write_all(line.as_bytes()).await?;
-            input.write_all(b"\n").await?;
-        }
+        tokio::io::copy(&mut requests, &mut input).await?;
         input.shutdown().await
     };
     let receive = async {
         while let Some(line) = responses.next_line().await? {
             let response: serde_json::Value = serde_json::from_str(&line)?;
-            let matched = response["id"].as_u64().is_some_and(|id| selected.lock().remove(&id));
-            if matched && response.pointer("/result/Ok/deployment_replace/Applied").is_some() {
-                gate.pause("applied").await?;
-                if gate.armed.with_extension("lost").exists() {
-                    std::fs::write(gate.armed.with_extension("discarded"), [])?;
-                    return Err(io::Error::new(io::ErrorKind::ConnectionReset, "the scheduled directory reply was lost"));
-                }
+            if let Some((point, record)) = directory_completion(&response)
+                && broker.release_provider(point, record.clone()).await == Decision::Drop
+            {
+                return Err(io::Error::new(io::ErrorKind::ConnectionReset, "the scheduled directory reply was lost"));
             }
             output.write_all(line.as_bytes()).await?;
             output.write_all(b"\n").await?;
@@ -175,15 +162,20 @@ async fn proxy_connection(client: TcpStream, backend: SocketAddr, gate: Gate) ->
 }
 
 pub(super) async fn run_node(
-    directory: Arc<dyn Directory>, settings: NodeSettings, clock: PlacementClock, gates: PathBuf,
+    directory: Arc<dyn Directory>, settings: NodeSettings, clock: PlacementClock,
+    address: SocketAddr, journal_offset: PathBuf,
 ) {
     rtdb_types::dst_trace::enable();
-    assert!(rtdb_types::dst_trace::set_dev_store_gate(gates.join("journal.armed")));
-    let manifest = Gate::new(&gates, "manifest");
+    let owner = settings.availability_zone.clone();
+    let store_reply = Point::StoreReply(owner.clone());
+    assert!(rtdb_types::dst_trace::set_store_reply_hook(Box::new(move |fields| {
+        let point = store_reply.clone();
+        Box::pin(async move { broker::report(address, point, fields).await.unwrap(); })
+    })));
+    let checkpoint_owner = owner.clone();
     let decorate = Arc::new(move |store| -> Arc<dyn ObjectStore> {
-        Arc::new(ManifestGate { store, gate: manifest.clone() })
+        Arc::new(ManifestGate { store, broker: address, owner: checkpoint_owner.clone() })
     });
-    let journal_offset = gates.parent().unwrap().join(JOURNAL_CLOCK);
     let journal_clock = Arc::new(move || {
         use rtdb_node::{Clock, SystemClock};
         let offset: i64 = std::fs::read_to_string(&journal_offset).unwrap().parse().unwrap();
@@ -191,11 +183,9 @@ pub(super) async fn run_node(
     });
     let simulation = rtdb_multi::process::HostedSimulation { wrap_objects: decorate, journal_clock };
     let node = rtdb_multi::process::start_simulated_node(directory, settings, clock, simulation).await.unwrap();
-    while !gates.join("stop-renewing").exists() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    broker::report(address, Point::StopRenewing(owner.clone()), serde_json::Value::Null).await.unwrap();
     node.stop_renewing();
-    std::fs::write(gates.join("renewals-stopped"), []).unwrap();
+    broker::report(address, Point::RenewalsStopped(owner), serde_json::Value::Null).await.unwrap();
     std::future::pending::<()>().await;
 }
 
@@ -204,6 +194,7 @@ use rtdb_stream_journal::{Epoch, Lsn, StreamId};
 
 pub(super) struct HostedCell<'a> {
     pub root: &'a Path,
+    pub runtime: &'a mut Runtime,
     pub directory: &'a dyn Directory,
     pub cluster: &'a mut Cluster,
     pub source: &'a rtdb_directory::MemberRecord,
@@ -241,13 +232,6 @@ async fn store_session(address: SocketAddr, installation: Uuid)
     (client, bearer)
 }
 
-fn find_observation(path: &Path, event: &str) -> Option<serde_json::Value> {
-    let log = std::fs::read_to_string(path).ok()?;
-    log.lines().filter_map(|line| line.strip_prefix("RTDB_DST "))
-        .filter_map(|record| serde_json::from_str::<serde_json::Value>(record).ok())
-        .find(|record| record["event"] == event)
-}
-
 struct Observations<'a> {
     path: &'a Path,
     schedule: &'a Schedule,
@@ -272,31 +256,20 @@ impl HostedCell<'_> {
         request_receipt(&mut client, &bearer, "rtdb.v1.TxStatus", request).await
     }
 
-    async fn recover(&self) -> v1::Receipt {
-        tokio::time::timeout(Duration::from_secs(20), async {
-            loop {
-                if let Ok(receipt) = self.recover_once().await { return receipt; }
-                tokio::time::sleep(Duration::from_millis(25)).await;
-            }
-        }).await.expect("successor did not return the checkpointed receipt")
-    }
-
     pub async fn run(self, schedule: &Schedule, trace: &Path) {
         let mut observations = Observations { path: trace, schedule, events: Vec::new() };
-        let source_root = self.root.join(&self.source.availability_zone);
-        let manifest = Gate::new(&source_root, "manifest");
-        let journal = Gate::new(&source_root, "journal");
-        let placement = Gate::new(self.root, "directory");
+        let owner = self.source.availability_zone.clone();
+        let broker = self.runtime.broker.clone();
         let observer = StreamJournal::for_cluster(self.cluster, PRINCIPAL).unwrap();
-        manifest.arm("hold");
+        let manifest = broker.arm(Point::Manifest(owner.clone()));
         let endpoint = self.source.control_address.clone().unwrap();
         let control = self.control.clone();
         let checkpoint = tokio::spawn(async move {
             control::call(&endpoint, &Request::MaintainApplication { name: DATABASE.into(), parked: None },
                 Duration::from_secs(30), &control).await
         });
-        let key = manifest.reached().await;
-        assert_eq!(key.parse::<ObjectId>().unwrap().kind, ObjectKind::Manifest);
+        let manifest = manifest.reached().await;
+        assert_eq!(manifest.payload.as_str().unwrap().parse::<ObjectId>().unwrap().kind, ObjectKind::Manifest);
         observations.record(json!("manifest_persisted_reply_held"));
 
         let mut key = b"\x00\x01p/replay/".to_vec();
@@ -308,14 +281,14 @@ impl HostedCell<'_> {
             ..Default::default()
         };
         let (mut client, bearer) = store_session(self.flight, self.installation).await;
-        journal.arm("after_choice");
+        let journal = broker.arm(Point::StoreReply(owner.clone()));
         let original = suffix.clone();
         let mut append = tokio::spawn(async move { append_store(&mut client, &bearer, original).await });
-        let node_log = source_root.join("node.log");
-        let chosen = tokio::select! {
+        let journal = tokio::select! {
             result = &mut append => panic!("the Store request bypassed the journal gate: {result:?}"),
-            chosen = until(|| find_observation(&node_log, "store_gate_held"), "signed append reply") => chosen,
+            chosen = journal.reached() => chosen,
         };
+        let chosen = &journal.payload;
         let stream = StreamId(u128::from_str_radix(chosen["stream_id"].as_str().unwrap(), 16).unwrap());
         let at = Lsn(chosen["position"].as_u64().unwrap());
         let old_epoch = Epoch(chosen["epoch"].as_u64().unwrap());
@@ -327,35 +300,36 @@ impl HostedCell<'_> {
 
         let keeper = self.cluster.keepers()[schedule.keeper_slot];
         self.cluster.stop(keeper).await.unwrap();
-        std::fs::write(source_root.join("stop-renewing"), []).unwrap();
-        until(|| source_root.join("renewals-stopped").exists().then_some(()), "source to stop renewing").await;
+        let stopped = broker.arm(Point::RenewalsStopped(owner.clone()));
+        let stop = self.runtime.stops.remove(&owner).unwrap();
+        assert!(stop.reached().await.complete(Decision::Deliver).await);
+        assert!(stopped.reached().await.complete(Decision::Deliver).await);
         let expires = self.directory.member(&self.source.id).await.unwrap().unwrap().lease_expires_at_ms;
         set_placement_time(&self.root.join(JOURNAL_CLOCK), schedule.journal_advance_micros);
         observations.record(json!({"signed_writer_clock_advanced_micros": schedule.journal_advance_micros}));
+        let survivor_expiry = expires + rtdb_multi::lease::LeaseOptions::default().lease.as_millis() as i64;
+        let renewed = broker.arm(Point::DirectoryRenewal { member: self.successor.id.to_string(), expires_at_ms: survivor_expiry });
         set_placement_time(&self.root.join("placement-time"), expires);
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while !self.directory.member(&self.successor.id).await.unwrap().unwrap().is_live(expires) {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        }).await.expect("surviving holder did not renew");
+        let renewed = renewed.reached().await;
+        assert!(self.directory.member(&self.successor.id).await.unwrap().unwrap().is_live(expires));
+        assert!(renewed.complete(Decision::Deliver).await);
         assert_eq!(admin::reap_members_at(self.directory, expires, Duration::ZERO).await.unwrap(), 1);
         observations.record(json!("source_lease_reaped_with_keeper_down"));
 
-        placement.arm(self.successor.id.as_str());
+        let placement = broker.arm(Point::DirectoryClaim { deployment: self.placed.id.clone(), holder: self.successor.id.to_string() });
         let request = Request::Activate { name: DATABASE.into() };
         let address = self.successor.control_address.as_ref().unwrap();
         let mut activation = Box::pin(control::call(address, &request, Duration::from_secs(20), self.control));
-        tokio::select! {
-            _ = placement.reached() => {},
+        let placement = tokio::select! {
+            paused = placement.reached() => paused,
             result = &mut activation => panic!("the successor bypassed the directory reply gate: {result:?}"),
-        }
+        };
         let placed = self.directory.deployment(&self.placed.id).await.unwrap().unwrap();
         assert_eq!(placed.holder.as_ref(), Some(&self.successor.id));
         assert!(placed.epoch > self.placed.epoch);
         observations.record(json!("directory_claim_applied_reply_held"));
         if schedule.lose_directory_reply {
-            placement.lose_reply();
-            until(|| placement.armed.with_extension("discarded").exists().then_some(()), "directory reply discard").await;
+            assert!(placement.complete(Decision::Drop).await);
             let readback = activation.await;
             assert!(matches!(readback, Ok(Response::Held { epoch, .. }) if epoch == placed.epoch), "{readback:?}");
             let persisted = self.directory.deployment(&self.placed.id).await.unwrap().unwrap();
@@ -363,32 +337,25 @@ impl HostedCell<'_> {
             observations.record(json!("directory_reply_lost_commit_reobserved"));
             observations.record(json!("successor_gateway_retry_started"));
         } else {
-            placement.release();
+            assert!(placement.complete(Decision::Deliver).await);
             let reply = activation.await;
             assert!(matches!(reply, Ok(Response::Held { .. })), "{reply:?}");
         }
-        let recovered = self.recover().await;
+        let recovered = self.recover_once().await.unwrap();
         assert_eq!(recovered.basis, self.checkpointed.basis);
         assert_eq!(recovered.system_time_micros, self.checkpointed.system_time_micros);
         assert!(observer.verified_writer_epoch(stream).await.unwrap() > old_epoch);
         let prefix = observer.retained_prefix(stream).await.unwrap();
         observations.record(json!("successor_sealed_replayed_captured_receipt"));
 
-        for object in match schedule.order {
-            CompletionOrder::ObjectFirst => [true, false],
-            CompletionOrder::JournalFirst => [false, true],
+        let manifest_reply = (manifest, "old_manifest_reply_released");
+        let journal_reply = (journal, "old_journal_reply_released");
+        for (paused, event) in match schedule.order {
+            CompletionOrder::ObjectFirst => [manifest_reply, journal_reply],
+            CompletionOrder::JournalFirst => [journal_reply, manifest_reply],
         } {
-            if object {
-                manifest.release();
-                until(|| (manifest.reached.with_extension("delivered").exists() || checkpoint.is_finished()).then_some(()),
-                    "old manifest reply to settle").await;
-                observations.record(json!("old_manifest_reply_released"));
-            } else {
-                journal.release();
-                until(|| (find_observation(&node_log, "store_gate_released").is_some() || append.is_finished()).then_some(()),
-                    "old journal reply to settle").await;
-                observations.record(json!("old_journal_reply_released"));
-            }
+            assert!(paused.complete(Decision::Deliver).await, "{event} did not reach its provider");
+            observations.record(json!(event));
         }
         let late_manifest = checkpoint.await.unwrap();
         assert!(!matches!(late_manifest, Ok(Response::ApplicationMaintained { manifest: Some(_) })), "{late_manifest:?}");

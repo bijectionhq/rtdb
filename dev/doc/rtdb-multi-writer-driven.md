@@ -1491,7 +1491,8 @@ The directory proxy pauses the replacement claim reply after the directory appli
 The checked-in `lost-directory-reply.json` schedule discards that reply and requires the successor to complete the same placement epoch by reading back the committed claim.
 The scheduler then starts a new gateway request and requires the original durable receipt.
 A separate read verifies the actual placement, and an independent signed Logkeeper proof verifies the withheld Store write.
-The scheduler releases the old replies in the saved schedule's order after the successor seals.
+The hosted scheduler receives explicit notifications from the manifest store, signed append and directory, with the exact node, deployment or renewed expiry needed to identify each operation.
+It releases the old replies in the saved schedule's order after the successor seals and waits for each provider to acknowledge its decision.
 The test verifies that the old checkpoint leaves the floor and bookmark unchanged, the exact chosen Store write can be retried, and a new durable write is visible through Pgwire after healing.
 Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-multi --features dst --test cell dst::scheduled_hosted_handoff_replays_across_processes -- --exact`.
 Set `RTDB_DST_SCHEDULE` to replay its saved schedule and `RTDB_DST_EXPECT_TRACE` to compare with a saved observation file.
