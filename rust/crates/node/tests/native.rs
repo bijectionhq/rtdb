@@ -2332,6 +2332,46 @@ async fn local_recovery_syncs_an_empty_newer_log_epoch_and_preserves_flushed_row
 }
 
 #[tokio::test]
+async fn classic_local_reopen_replays_acknowledged_writes_after_an_incomplete_replica_append() {
+    use std::{fs::OpenOptions, io::Write};
+
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let directory = tempfile::tempdir().unwrap();
+        let log = directory.path().join("log");
+        let configuration = DatabaseConfig {
+            log: Some(database_config::Log::LocalLog(LocalLog { path: Some(log.to_string_lossy().into_owned()), epoch: Some(0) })),
+            storage: Some(database_config::Storage::LocalStorage(LocalStorage { path: Some(directory.path().join("store").to_string_lossy().into_owned()), epoch: Some(0) })),
+            ..Default::default()
+        };
+        let mut settings = options();
+        settings.membership = Membership::Durable { primary: configuration, skipped: BTreeSet::new() };
+        let runtime = services();
+        let (node, driver) = running(settings.clone(), fresh_local_services(&runtime)).await;
+        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+        let prior = session.state_mut().execute_tx(vec![put(&node, 1, 42)], AutonomousTxOptions::default()).await.unwrap();
+        assert!(prior.committed());
+        drop(session);
+        stop(&node, driver).await;
+        drop(node);
+
+        let mut interrupted = OpenOptions::new().append(true).open(log.join("REPLICA_LOG")).unwrap();
+        interrupted.write_all(b"\x1e\x00\x00\x00\x05\x00\x00\x00\x00\x00\x00\x00\x00ab").unwrap();
+        drop(interrupted);
+
+        let (node, driver) = running(settings, fresh_local_services(&runtime)).await;
+        node.sync_all(Duration::from_secs(10), &CancellationToken::new()).await.unwrap();
+        let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
+        assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, vec![vec![Value::I64(42)]]);
+        let next = session.state_mut().execute_tx(vec![put(&node, 2, 43)], AutonomousTxOptions::default()).await.unwrap();
+        assert!(next.committed());
+        assert_eq!(rows(session.query_sql("SELECT value FROM docs ORDER BY _id", vec![]).await.unwrap()).await,
+                   vec![vec![Value::I64(42)], vec![Value::I64(43)]]);
+        drop(session);
+        stop(&node, driver).await;
+    }).await.unwrap();
+}
+
+#[tokio::test]
 async fn local_recovery_rejects_out_of_sync_source_logs_before_open_returns_in_every_database_mode() {
     tokio::time::timeout(Duration::from_secs(30), async {
         let directory = tempfile::tempdir().unwrap();

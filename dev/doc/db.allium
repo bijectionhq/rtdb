@@ -554,9 +554,11 @@ variant Detach : DbOp {
 -- A writable native local log collects up to ten ready appends in queue order within a byte budget.
 -- A frame above the byte budget occupies its own batch.
 -- A successful flush makes the batch's records visible and completes their append receipts.
--- Classic reopening checks each frame in order and reports an incomplete final frame at its offset.
+-- A writable, unsealed, unbound Classic replica journal may discard a structurally incomplete final append after opening its paired source journal.
+-- With intact framing, reopening after an interrupted append preserves the complete prefix, including every previously acknowledged frame.
+-- Classic source journals and read-only opens report an incomplete final frame at its offset.
 -- Installed standalone authenticates the original journal lineage before removing a structurally incomplete final append.
--- Inconsistent complete frames stop recovery and preserve the file.
+-- Detected framing inconsistencies stop recovery and preserve the file.
 -- A native development node opens the ordinary local source and replica logs and filesystem storage under its selected data directory.
 -- Restarting a development node with the same directory recovers committed data through ordinary local replay.
 

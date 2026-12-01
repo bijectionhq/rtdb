@@ -97,6 +97,12 @@ struct Writer {
     keys: Option<Arc<ClassicObjectKeys>>,
 }
 
+enum JournalOpen {
+    Strict,
+    BindLineage,
+    ClassicReplica,
+}
+
 pub(super) fn corrupt(path: &Path, offset: u64, reason: impl Into<String>) -> Error {
     Error::CorruptLog { path: path.to_path_buf(), offset, reason: reason.into() }
 }
@@ -304,6 +310,47 @@ fn inspect(file: &mut JournalFile, path: &Path, maximum: usize, sealed: bool) ->
     Ok(latest)
 }
 
+fn check_incomplete_append(file: &mut JournalFile, path: &Path, maximum: usize, header: RecordHeader, length: u64) -> Result<()> {
+    let offset = header.metadata.offset.0 as u64;
+    let trailer_at = header.end() - TRAILER_BYTES;
+    if length > trailer_at {
+        let mut trailer = header.metadata.offset.0.to_be_bytes();
+        let available = (length - trailer_at) as usize;
+        file.seek(SeekFrom::Start(trailer_at)).map_err(|error| Error::io(path, error))?;
+        file.read_exact(&mut trailer[..available]).map_err(|error| Error::io(path, error))?;
+        validate_record_trailer(trailer, path, header.metadata.offset)?;
+    }
+
+    // A damaged length can hide a complete successor before a genuinely interrupted append.
+    let mut bytes = [0; 8 * 1024];
+    let mut start = offset + HEADER_BYTES;
+    while start + TRAILER_BYTES <= length {
+        let count = (length - start).min(bytes.len() as u64) as usize;
+        file.seek(SeekFrom::Start(start)).map_err(|error| Error::io(path, error))?;
+        file.read_exact(&mut bytes[..count]).map_err(|error| Error::io(path, error))?;
+        for (index, window) in bytes[..count].windows(TRAILER_BYTES as usize).enumerate() {
+            let candidate = u64::from_be_bytes(window.try_into().expect("fixed trailer size"));
+            let trailer_at = start + index as u64;
+            let end = trailer_at + TRAILER_BYTES;
+            if candidate == offset && end == length {
+                return Err(corrupt(path, offset, "final frame has a complete trailer with an inconsistent length"));
+            }
+            if candidate <= offset || candidate > trailer_at - HEADER_BYTES { continue; }
+            let mut successor = [0; HEADER_BYTES as usize];
+            file.seek(SeekFrom::Start(candidate)).map_err(|error| Error::io(path, error))?;
+            file.read_exact(&mut successor).map_err(|error| Error::io(path, error))?;
+            match decode_record_header(&successor, path, maximum, candidate) {
+                Ok(successor) if successor.end() == end => {
+                    return Err(corrupt(path, offset, "inconsistent frame length precedes a complete journal record"));
+                }
+                Ok(_) | Err(_) => (),
+            }
+        }
+        start += count as u64 - (TRAILER_BYTES - 1);
+    }
+    Ok(())
+}
+
 pub(crate) fn physical_maximum(maximum: usize, sealed: bool) -> Result<usize> {
     maximum.checked_add(if sealed { LOG_SEAL_OVERHEAD } else { 0 })
         .filter(|size| *size <= i32::MAX as usize)
@@ -342,7 +389,7 @@ impl LocalLog {
     pub fn open_with_key_slots_and_sync(path: impl AsRef<Path>, options: LocalLogOptions, timestamps: Arc<dyn AppendTimestampSource>,
         reads: Arc<IoRegion>, keys: Option<Arc<ClassicObjectKeys>>, apple_sync: AppleSync,
     ) -> Result<(Arc<Self>, LocalLogDriver)> {
-        Self::open_journal(path.as_ref(), options, timestamps, reads, keys, false, apple_sync)
+        Self::open_journal(path.as_ref(), options, timestamps, reads, keys, JournalOpen::Strict, apple_sync)
     }
 
     /// Initializes a fresh native replica journal's lineage or reopens its existing header.
@@ -356,7 +403,15 @@ impl LocalLog {
     pub fn open_replica_with_sync(path: impl AsRef<Path>, options: LocalLogOptions, timestamps: Arc<dyn AppendTimestampSource>,
         reads: Arc<IoRegion>, keys: Option<Arc<ClassicObjectKeys>>, apple_sync: AppleSync,
     ) -> Result<(Arc<Self>, LocalLogDriver)> {
-        Self::open_journal(path.as_ref(), options, timestamps, reads, keys, true, apple_sync)
+        Self::open_journal(path.as_ref(), options, timestamps, reads, keys, JournalOpen::BindLineage, apple_sync)
+    }
+
+    /// Opens a writable Classic replica whose paired source journal has already been opened.
+    /// An incomplete final append in an unbound journal is discarded under the writer lock.
+    pub fn open_classic_replica_with_sync(path: impl AsRef<Path>, options: LocalLogOptions, timestamps: Arc<dyn AppendTimestampSource>,
+        reads: Arc<IoRegion>, apple_sync: AppleSync,
+    ) -> Result<(Arc<Self>, LocalLogDriver)> {
+        Self::open_journal(path.as_ref(), options, timestamps, reads, None, JournalOpen::ClassicReplica, apple_sync)
     }
 
     /// Removes a structurally incomplete final append from the original single-journal file.
@@ -366,63 +421,52 @@ impl LocalLog {
         if file.lineage() != Some(lineage) {
             return Err(corrupt(path, 0, "replica journal lineage changed before tail recovery"));
         }
+        Self::recover_unsealed_append_tail(&mut file, path, maximum)?;
+        Ok(())
+    }
+
+    fn recover_unsealed_append_tail(file: &mut JournalFile, path: &Path, maximum: usize) -> Result<LogOffset> {
         let length = file.records_len().map_err(|error| Error::io(path, error))?;
         if length >= 1 << 48 { return Err(corrupt(path, length, "local log exceeds the 48-bit offset space")); }
         let mut offset = 0;
+        let mut latest = LogOffset(-1);
         while offset < length {
             file.seek(SeekFrom::Start(offset)).map_err(|error| Error::io(path, error))?;
             let mut bytes = [0; HEADER_BYTES as usize];
             let available = (length - offset).min(HEADER_BYTES) as usize;
             file.read_exact(&mut bytes[..available]).map_err(|error| Error::io(path, error))?;
             if !matches!(bytes[0], RECORD_SEPARATOR | RETIRED_SEPARATOR) {
-                return Err(corrupt(path, offset, "invalid single-journal record separator"));
+                return Err(corrupt(path, offset, "invalid unsealed journal record separator"));
             }
+            let header = decode_record_header(&bytes, path, maximum, offset)?;
             if available < bytes.len() {
-                if bytes[0] != RECORD_SEPARATOR {
+                if header.retired {
                     return Err(corrupt(path, offset, "incomplete retired journal frame"));
                 }
                 break;
             }
-            let header = decode_record_header(&bytes, path, maximum, offset)?;
             if header.end() > length {
                 if header.retired { return Err(corrupt(path, offset, "incomplete retired journal frame")); }
-                if length - offset >= HEADER_BYTES + TRAILER_BYTES {
-                    let mut trailer = [0; TRAILER_BYTES as usize];
-                    file.seek(SeekFrom::Start(length - TRAILER_BYTES)).map_err(|error| Error::io(path, error))?;
-                    file.read_exact(&mut trailer).map_err(|error| Error::io(path, error))?;
-                    let final_offset = u64::try_from(i64::from_be_bytes(trailer)).ok();
-                    if final_offset == Some(offset) {
-                        return Err(corrupt(path, offset, "final frame has a complete trailer with an inconsistent length"));
-                    }
-                    if let Some(final_offset) = final_offset.filter(|last| {
-                        *last > offset && *last <= length - HEADER_BYTES - TRAILER_BYTES
-                    }) {
-                        match read_record_header_at(&mut file, path, maximum, final_offset, length) {
-                            Ok(last) if !last.sealed && last.end() == length => {
-                                return Err(corrupt(path, offset, "inconsistent frame length precedes a complete journal record"));
-                            }
-                            Ok(_) | Err(Error::CorruptLog { .. }) => (),
-                            Err(error) => return Err(error),
-                        }
-                    }
-                }
+                check_incomplete_append(file, path, maximum, header, length)?;
                 break;
             }
-            inspect_record_body(&mut file, path, header)?;
+            latest = inspect_record_body(file, path, header)?.offset;
             offset = header.end();
         }
         if offset < length {
             file.truncate_records(offset).map_err(|error| Error::io(path, error))?;
             file.sync().map_err(|error| Error::io(path, error))?;
+            tracing::warn!(path = %path.display(), offset, discarded_bytes = length - offset,
+                "Discarded an incomplete final replica journal append");
         }
-        Ok(())
+        Ok(latest)
     }
 
     /// The durability policy used for local filesystem syncs on Apple platforms.
     pub fn apple_sync(&self) -> AppleSync { self.apple_sync }
 
     fn open_journal(path: &Path, options: LocalLogOptions, timestamps: Arc<dyn AppendTimestampSource>,
-        reads: Arc<IoRegion>, keys: Option<Arc<ClassicObjectKeys>>, bind_lineage: bool, apple_sync: AppleSync,
+        reads: Arc<IoRegion>, keys: Option<Arc<ClassicObjectKeys>>, open: JournalOpen, apple_sync: AppleSync,
     ) -> Result<(Arc<Self>, LocalLogDriver)> {
         let path = Arc::new(path.to_path_buf());
         let _operation = reads.admit_read(path.clone(), ())?;
@@ -436,8 +480,12 @@ impl LocalLog {
         }
         if let Some(parent) = file_path.parent() { fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?; }
         let mut file = JournalFile::lock(file_path, true, apple_sync)?;
-        let latest = inspect(&mut file, file_path, maximum, keys.is_some())?;
-        if bind_lineage && file.lineage().is_none() {
+        let latest = if matches!(open, JournalOpen::ClassicReplica) && file.lineage().is_none() {
+            Self::recover_unsealed_append_tail(&mut file, file_path, maximum)?
+        } else {
+            inspect(&mut file, file_path, maximum, keys.is_some())?
+        };
+        if matches!(open, JournalOpen::BindLineage) && file.lineage().is_none() {
             file = file.initialize_lineage(file_path)?;
         } else {
             file.sync_open(file_path)?;
@@ -1310,6 +1358,88 @@ mod tests {
         let records = reopened.read_range(committed.offset, metadata[1].offset).await?;
         assert_eq!(records.iter().map(|record| record.payload.as_ref()).collect::<Vec<_>>(),
             [b"acknowledged".as_slice(), b"complete".as_slice()]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn classic_replica_reopen_preserves_the_acknowledged_prefix_after_an_interrupted_append() -> Result<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("REPLICA_LOG");
+        let open = || LocalLog::open_classic_replica_with_sync(
+            &path, replica_options(), Arc::new(SuppliedTimestamp), IoRegion::new(), AppleSync::Full,
+        );
+        let (log, driver) = open()?;
+        let stop = CancellationToken::new();
+        let writer = tokio::spawn(driver.run(stop.clone()));
+        let acknowledged = log.enqueue(Bytes::from_static(b"acknowledged"), Timestamp(1)).await?.durable().await?;
+        stop.cancel();
+        writer.await.unwrap()?;
+        drop(log);
+
+        let prefix = fs::read(&path).unwrap();
+        let offset = prefix.len() as u64;
+        let mut frame = Vec::new();
+        write_record(&mut frame, RECORD_SEPARATOR, b"interrupted", Timestamp(2), offset).unwrap();
+        for bytes in [1, 5, HEADER_BYTES as usize + 2, frame.len() - 1] {
+            OpenOptions::new().append(true).open(&path).unwrap().write_all(&frame[..bytes]).unwrap();
+            let (reopened, driver) = open()?;
+            assert_eq!(fs::read(&path).unwrap(), prefix);
+            assert_eq!(reopened.latest()?, acknowledged.offset);
+            let records = reopened.read_range(acknowledged.offset, LogOffset(offset as i64)).await?;
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].payload.as_ref(), b"acknowledged");
+            drop((reopened, driver));
+        }
+
+        let (reopened, driver) = open()?;
+        let stop = CancellationToken::new();
+        let writer = tokio::spawn(driver.run(stop.clone()));
+        let appended = reopened.enqueue(Bytes::from_static(b"after recovery"), Timestamp(3)).await?.durable().await?;
+        assert_eq!(appended.offset, LogOffset(offset as i64));
+        stop.cancel();
+        writer.await.unwrap()?;
+        Ok(())
+    }
+
+    #[test]
+    fn classic_replica_reopen_preserves_a_complete_suffix_after_length_corruption() -> Result<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("REPLICA_LOG");
+        let mut journal = Vec::new();
+        write_record(&mut journal, RECORD_SEPARATOR, b"prefix", Timestamp(1), 0).unwrap();
+        let bad_offset = journal.len();
+        write_record(&mut journal, RECORD_SEPARATOR, b"damaged", Timestamp(2), bad_offset as u64).unwrap();
+        let last = journal.len();
+        write_record(&mut journal, RECORD_SEPARATOR, b"complete suffix", Timestamp(3), last as u64).unwrap();
+        journal[bad_offset + 1..bad_offset + 5].copy_from_slice(&500_i32.to_be_bytes());
+        let open = || LocalLog::open_classic_replica_with_sync(
+            &path, replica_options(), Arc::new(SuppliedTimestamp), IoRegion::new(), AppleSync::Full,
+        );
+        for tail in [b"".as_slice(), &[RECORD_SEPARATOR]] {
+            let contents = [journal.as_slice(), tail].concat();
+            fs::write(&path, &contents).unwrap();
+            assert!(matches!(open(), Err(Error::CorruptLog { offset, .. }) if offset == bad_offset as u64));
+            assert_eq!(fs::read(&path).unwrap(), contents);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn classic_replica_reopen_preserves_a_partial_frame_with_invalid_framing() -> Result<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("REPLICA_LOG");
+        let open = || LocalLog::open_classic_replica_with_sync(
+            &path, replica_options(), Arc::new(SuppliedTimestamp), IoRegion::new(), AppleSync::Full,
+        );
+        let mut frame = Vec::new();
+        write_record(&mut frame, RECORD_SEPARATOR, b"example", Timestamp(1), 0).unwrap();
+        frame[HEADER_BYTES as usize + b"example".len()] = 1;
+        frame.pop();
+        for contents in [&[RECORD_SEPARATOR, 0xff][..], frame.as_slice()] {
+            fs::write(&path, contents).unwrap();
+            assert!(matches!(open(), Err(Error::CorruptLog { offset: 0, .. })));
+            assert_eq!(fs::read(&path).unwrap(), contents);
+        }
         Ok(())
     }
 

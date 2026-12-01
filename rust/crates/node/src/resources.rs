@@ -352,6 +352,8 @@ impl NativeResources {
         let options = LocalLogOptions { maximum_message_bytes: self.maximum_log_message_bytes, queue_capacity: self.log_queue_capacity };
         let (log, driver) = if bind_lineage {
             LocalLog::open_replica_with_sync(path, options, timestamps, io, keys, self.apple_sync)?
+        } else if !source && keys.is_none() {
+            LocalLog::open_classic_replica_with_sync(path, options, timestamps, io, self.apple_sync)?
         } else {
             LocalLog::open_with_key_slots_and_sync(path, options, timestamps, io, keys, self.apple_sync)?
         };
