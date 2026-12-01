@@ -1393,6 +1393,11 @@ Separate cases verify attachment relocation with the source file absent and type
 The default 16 seeds require every disposition with all keepers and with a selected keeper still stopped.
 Run the test with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db multi::tests::dst::prepared_history::seeded_prepared_history -- --exact --nocapture`.
 The `RTDB_DST_*` controls accept explicit prepared-history schedules and compare canonical traces at the first differing event.
+Each supported recovery outcome writes `rtdb-prepared-history-<seed>.recovery.json` with the common signed cut, independently verified surviving keeper IDs, exact artifact requirements, and measured object work.
+The `work` counters record replayable logical reads and requests, and `observed_object_bytes` records the physical bytes of that run's ciphertext and certificates.
+Seed 8 checks reduced-core prepared replay and a local reopen with all source keepers offline, three local reads, and one prepared checkpoint fetch.
+Seed 13 removes one required filesystem object after the reduced core verifies the full cut, then requires typed refusal at the same cut with the same eligible keepers.
+Reduced-core schedules also attempt the old writer's append after the new epoch seals and verify that the authenticated head stays unchanged.
 
 ## 5. Guarantee matrix
 

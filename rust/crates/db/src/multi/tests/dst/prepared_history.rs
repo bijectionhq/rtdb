@@ -15,7 +15,7 @@ use rtdb_format::journal::ObjectId;
 use rtdb_index::branches::BranchIndex;
 use rtdb_lineage::ApplicationStream;
 use rtdb_store::{LocalStore, ObjectKey, ObjectStore, read_file, read_fresh_manifest};
-use rtdb_stream_journal::{Epoch, Journal, Lsn, StreamId, StreamJournal, testing};
+use rtdb_stream_journal::{Epoch, Journal, JournalError, Lsn, StreamId, StreamJournal, testing};
 use rtdb_types::{
     Anomaly, Timestamp, dst_trace,
     rtdb_v1::{At, Layer, MAIN_BRANCH},
@@ -23,6 +23,9 @@ use rtdb_types::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
+
+mod evidence;
+use evidence::{Mode, ObjectReads, Observation as RecoveryObservation, RecoveryRecord};
 
 use super::super::{backup_database, backup_options};
 use super::{
@@ -303,21 +306,32 @@ async fn check_archive(backup: &VerifiedBackup, cuts: &[Cut], through: Lsn) {
     selected_error(backup.source_receipt(&[250; 16]).await, "rtdb/unknown-transaction");
 }
 
-async fn wait_for_core(journal: &StreamJournal, stream: StreamId, at: Lsn, expected: usize) {
+async fn wait_for_core(
+    journal: &StreamJournal,
+    stream: StreamId,
+    at: Lsn,
+    expected: usize,
+) -> (Vec<String>, [u8; 32]) {
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
             let survivors = journal.survivors(stream).await.unwrap();
             if survivors.len() == expected && survivors.iter().all(|member| member.end() == at) {
+                let expected_root = survivors[0].cut().root();
+                let mut ids = Vec::new();
                 for member in survivors {
                     member.cut().verify(journal.anchor()).unwrap();
+                    assert_eq!(member.cut().root(), expected_root);
+                    ids.push(format!("{:032x}", member.keeper().keeper().0));
                 }
-                return;
+                ids.sort_unstable();
+                assert!(ids.windows(2).all(|pair| pair[0] != pair[1]));
+                return (ids, expected_root);
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await
-    .expect("the eligible core did not persist its certified cut");
+    .expect("the eligible core did not persist its certified cut")
 }
 
 async fn prove_foreign_seal(
@@ -398,7 +412,7 @@ async fn install_file(
 }
 
 fn write_artifact(seed: u64, name: &str, data: &[u8]) {
-    if !matches!(seed, 0 | 5 | 12 | 14) {
+    if !matches!(name, "archive" | "anchor") && !matches!(seed, 0 | 5 | 8 | 12 | 13 | 14) {
         return;
     }
     if let Some(directory) = env::var_os("RTDB_DST_ARTIFACTS") {
@@ -408,7 +422,7 @@ fn write_artifact(seed: u64, name: &str, data: &[u8]) {
     }
 }
 
-async fn run(trace: &mut Trace<'_>) {
+async fn run(trace: &mut Trace<'_>) -> bool {
     let schedule = trace.schedule;
     let mut keepers = testing::Cluster::in_memory(testing::Options::new(SIGNED_PRINCIPALS).seed(schedule.seed))
         .await
@@ -503,7 +517,8 @@ async fn run(trace: &mut Trace<'_>) {
         Some(replacement)
     };
     stager.shutdown_writer().await.unwrap();
-    let (bound, prepared_checkpoint, _) = prepared.replay_base_details(BINDING, &staged).await.unwrap();
+    let (bound, prepared_checkpoint, prepared_checkpoint_bytes) =
+        prepared.replay_base_details(BINDING, &staged).await.unwrap();
     assert_eq!(bound.through, base_head);
     assert_eq!(bound, signed_cut(base.cut()));
     selected_error(prepared.replay_base_details([42; 32], &staged).await, "rtdb.crypt/invalid-envelope");
@@ -606,6 +621,16 @@ async fn run(trace: &mut Trace<'_>) {
     trace.record("direct_cut_checked", latest.at(), format!("store_cuts={}", cuts.len()));
 
     writer.shutdown_writer().await.unwrap();
+    if schedule.stopped.is_some() {
+        let head = journal.head(stream).await.unwrap();
+        assert_eq!(journal.seal(stream, Epoch(2)).await.unwrap(), head);
+        let stale = writer_journal
+            .append(stream, Epoch(1), Lsn(head.0 + 1), vec![Bytes::from_static(b"stale writer")])
+            .await;
+        assert_eq!(stale, Err(JournalError::Fenced { current: Epoch(2) }));
+        assert_eq!(journal.head(stream).await.unwrap(), head);
+        trace.record("stale_writer_epoch_refused", head, "fenced_by_2");
+    }
     let sealed = journal.close(stream).await.unwrap();
     sealed.verify(journal.anchor()).unwrap();
     let final_cut = signed_cut(&sealed);
@@ -629,7 +654,8 @@ async fn run(trace: &mut Trace<'_>) {
     } else {
         3
     };
-    wait_for_core(&journal, stream, end, core).await;
+    let (eligible, keeper_root) = wait_for_core(&journal, stream, end, core).await;
+    assert_eq!(keeper_root, final_cut.root);
     let surviving = journal.retained_prefix(stream).await.unwrap();
     assert_eq!(surviving.head, end);
     assert_eq!(surviving.floor != prefix.floor, schedule.route.advances_floor());
@@ -674,6 +700,15 @@ async fn run(trace: &mut Trace<'_>) {
     journal.anchor().write_to(&mut anchor_bytes).unwrap();
     write_artifact(schedule.seed, "archive", &archive_bytes);
     write_artifact(schedule.seed, "anchor", &anchor_bytes);
+    let mut recovery = RecoveryRecord::new(
+        schedule.seed,
+        final_cut,
+        surviving.floor,
+        base_head,
+        schedule.stopped,
+        &archive_bytes,
+        &anchor_bytes,
+    );
     let evidence = serde_json::json!({
         "stream_id": format!("{:032x}", stream.0),
         "incarnation": DATABASE.simple().to_string(),
@@ -697,8 +732,12 @@ async fn run(trace: &mut Trace<'_>) {
         })).collect::<Vec<_>>(),
     });
     write_artifact(schedule.seed, "certified.json", &serde_json::to_vec_pretty(&evidence).unwrap());
+    let prepared_key = ObjectKey::new(prepared_checkpoint.to_string()).unwrap();
+    let prepared_reads = ObjectReads::new(destination_store.as_ref(), Some(prepared_key.clone()));
+    let replay_files =
+        PreparedBackupFiles { store: &prepared_reads, keys: destination_keys.as_ref(), generation };
     let prepared_result =
-        prepared.replay_sealed_tail(BINDING, &staged, &recovered_source, final_cut, LINEAGE).await.unwrap();
+        replay_files.replay_sealed_tail(BINDING, &staged, &recovered_source, final_cut, LINEAGE).await.unwrap();
     assert_eq!(prepared_result.is_none(), schedule.route.fallback());
     let prepared_base_key = ObjectKey::new("prepared-fixture/base").unwrap();
     let prepared_tail_key = ObjectKey::new("prepared-fixture/sealed-tail").unwrap();
@@ -712,10 +751,38 @@ async fn run(trace: &mut Trace<'_>) {
         destination_store.put(&prepared_base_key, staged.clone()).await.unwrap();
         destination_store.put(&prepared_tail_key, package.clone()).await.unwrap();
         write_artifact(schedule.seed, "prepared-base", &staged);
-        let checkpoint = destination_store.get_fresh(&ObjectKey::new(prepared_checkpoint.to_string()).unwrap()).await.unwrap();
+        let checkpoint = destination_store
+            .get_fresh(&ObjectKey::new(prepared_checkpoint.to_string()).unwrap())
+            .await
+            .unwrap();
         write_artifact(schedule.seed, "prepared-checkpoint", &checkpoint);
         write_artifact(schedule.seed, "prepared-tail", &package);
         trace.record("prepared_package_verified", end, "all_exact_cuts_and_receipts");
+        let mut work = prepared_reads.work();
+        assert_eq!(work["checkpoint_fetches"], 1);
+        assert_eq!(prepared_reads.observed_bytes(), prepared_checkpoint_bytes as u64);
+        work.insert("certified_tail_records", end.0 - bound.through.0);
+        trace.record("prepared_checkpoint_fetch_count", end, work["checkpoint_fetches"].to_string());
+        if core == 2 {
+            let mut required = recovery.journal_requirements();
+            required.extend([
+                format!("prepared-base:{}", dst_trace::digest(&staged)),
+                format!("checkpoint:{prepared_checkpoint}"),
+                format!("destination-generation:{}:{}", DESTINATION.simple(), generation.number),
+            ]);
+            recovery.observations.push(RecoveryObservation {
+                mode: Mode::ReducedCore,
+                verdict: "recovered",
+                eligible_keepers: eligible.clone(),
+                required,
+                missing: vec![],
+                work,
+                observed_object_bytes: prepared_reads.observed_bytes(),
+                milestones: vec!["stale_writer_epoch_refused", "exact_tail_verified", "receipt_verified"],
+                refusal_code: None,
+            });
+            trace.record("reduced_core_prepared_recovered", end, "exact_tail_and_receipts");
+        }
         Some((Sha256::digest(&staged), Sha256::digest(&package)))
     } else {
         trace.record(
@@ -731,13 +798,19 @@ async fn run(trace: &mut Trace<'_>) {
     };
 
     if let Some(file) = object {
-        let checkpoint = read_fresh_manifest(&direct, source_keys.as_ref(), checkpoint.unwrap()).await.unwrap();
-        assert_eq!(checkpoint.contents().files, vec![file]);
+        let checkpoint_id = checkpoint.unwrap();
+        let manifest = read_fresh_manifest(&direct, source_keys.as_ref(), checkpoint_id).await.unwrap();
+        assert_eq!(manifest.contents().files, vec![file]);
         assert_eq!(
             read_file(&direct, source_keys.as_ref(), file).await.unwrap().bytes.as_slice(),
             object_body.as_bytes()
         );
         trace.record("physical_file_reachable", end, "manifest_and_ciphertext_verified");
+        for (name, id) in [("source-checkpoint", checkpoint_id), ("required-source-file", file)] {
+            let ciphertext = direct.get_fresh(&ObjectKey::new(id.to_string()).unwrap()).await.unwrap();
+            assert_eq!(<[u8; 32]>::from(Sha256::digest(&ciphertext)), id.digest);
+            write_artifact(schedule.seed, name, &ciphertext);
+        }
         if let Some(error) = schedule.route.file_error() {
             let key = ObjectKey::new(file.to_string()).unwrap();
             direct.delete(&key).await.unwrap();
@@ -756,8 +829,12 @@ async fn run(trace: &mut Trace<'_>) {
     }
 
     if schedule.route.file_error().is_none() {
+        let checkpoint_key = checkpoint.map(|id| ObjectKey::new(id.to_string()).unwrap());
+        let core_reads = ObjectReads::new(&direct, checkpoint_key.clone());
+        let measured =
+            SalvageSource { store: &core_reads, kms: recovered_source.kms.clone(), ..recovered_source };
         let (full, keeper) = RecoveryBackup::select_with_prepared_files(
-            &recovered_source,
+            &measured,
             end,
             vec![],
             &mut SalvageEvidence::default(),
@@ -773,7 +850,59 @@ async fn run(trace: &mut Trace<'_>) {
         check_archive(&verified, &cuts, end).await;
         trace.record("full_replay_package_verified", end, "all_exact_cuts_and_receipts");
         if let Some(file) = object {
-            direct.delete(&ObjectKey::new(file.to_string()).unwrap()).await.unwrap();
+            let key = ObjectKey::new(file.to_string()).unwrap();
+            let required_file = format!("source-file:{file}");
+            let mut required = recovery.journal_requirements();
+            required.extend([format!("checkpoint:{}", checkpoint.unwrap()), required_file.clone()]);
+            if core == 2 {
+                let mut work = core_reads.work();
+                assert!(work["checkpoint_fetches"] >= 1);
+                assert!(core_reads.observed_bytes() > 0);
+                work.insert("certified_retained_records", end.0 - surviving.floor.0 + 1);
+                recovery.observations.push(RecoveryObservation {
+                    mode: Mode::ReducedCore,
+                    verdict: "recovered",
+                    eligible_keepers: eligible.clone(),
+                    required: required.clone(),
+                    missing: vec![],
+                    work,
+                    observed_object_bytes: core_reads.observed_bytes(),
+                    milestones: vec![
+                        "stale_writer_epoch_refused",
+                        "exact_cut_verified",
+                        "required_object_verified",
+                        "receipt_verified",
+                    ],
+                    refusal_code: None,
+                });
+                trace.record("reduced_core_file_recovered", end, "exact_cut_object_and_receipts");
+            }
+            direct.delete(&key).await.unwrap();
+            if core == 2 {
+                const MISSING: &str = "rtdb.storage/missing-object";
+                selected_error(read_file(&direct, source_keys.as_ref(), file).await, MISSING);
+                let missing_reads = ObjectReads::new(&direct, checkpoint_key);
+                let unavailable = SalvageSource {
+                    store: &missing_reads,
+                    kms: recovered_source.kms.clone(),
+                    ..recovered_source
+                };
+                selected_error(RecoveryBackup::select(&unavailable, end, vec![]).await, MISSING);
+                assert_eq!(wait_for_core(&journal, stream, end, core).await, (eligible.clone(), keeper_root));
+                assert_eq!(journal.retained_prefix(stream).await.unwrap(), surviving);
+                recovery.observations.push(RecoveryObservation {
+                    mode: Mode::MissingPrerequisite,
+                    verdict: "refused",
+                    eligible_keepers: eligible.clone(),
+                    required,
+                    missing: vec![required_file],
+                    work: missing_reads.work(),
+                    observed_object_bytes: missing_reads.observed_bytes(),
+                    milestones: vec!["same_core_retained", "exact_cut_unchanged", "required_object_absent"],
+                    refusal_code: Some(MISSING),
+                });
+                trace.record("same_core_missing_required_file_refused", end, MISSING);
+            }
             let destination_file = install_file(
                 &keepers,
                 &journal,
@@ -808,8 +937,9 @@ async fn run(trace: &mut Trace<'_>) {
     if let Some((base_digest, tail_digest)) = persisted {
         trace.record("source_keepers_offline", end, "zero_reachable");
         let reopened = LocalStore::open(&destination_path).unwrap();
-        let image = reopened.get_fresh(&prepared_base_key).await.unwrap();
-        let tail = reopened.get_fresh(&prepared_tail_key).await.unwrap();
+        let local_reads = ObjectReads::new(&reopened, Some(prepared_key));
+        let image = local_reads.get_fresh(&prepared_base_key).await.unwrap();
+        let tail = local_reads.get_fresh(&prepared_tail_key).await.unwrap();
         assert_eq!(Sha256::digest(&image), base_digest);
         assert_eq!(Sha256::digest(&tail), tail_digest);
         let prepared = PreparedBackupFiles { store: &reopened, keys: destination_keys.as_ref(), generation };
@@ -836,7 +966,9 @@ async fn run(trace: &mut Trace<'_>) {
             "rtdb.crypt/invalid-envelope",
         );
         trace.record("offline_artifact_substitutions_refused", end, "lineage,base,tail");
-        let exact = prepared
+        let local_prepared =
+            PreparedBackupFiles { store: &local_reads, keys: destination_keys.as_ref(), generation };
+        let exact = local_prepared
             .open_sealed_tail(BINDING, &image, credentials(), &tail, LINEAGE)
             .await
             .unwrap()
@@ -844,9 +976,45 @@ async fn run(trace: &mut Trace<'_>) {
         assert_eq!(exact.signed_source_cut(), final_cut);
         check_archive(&exact, &cuts, end).await;
         trace.record("prepared_package_offline_verified", end, "all_exact_cuts_and_receipts");
+        let mut work = local_reads.work();
+        assert_eq!(work["checkpoint_fetches"], 1);
+        assert_eq!(work["object_read_calls"], 3);
+        assert_eq!(local_reads.observed_bytes(), (image.len() + tail.len() + prepared_checkpoint_bytes) as u64);
+        work.insert("certified_tail_records", end.0 - bound.through.0);
+        work.insert("peer_requests", 0);
+        let mut required = recovery.journal_requirements();
+        required.extend([
+            format!("prepared-base:{}", dst_trace::digest(&image)),
+            format!("checkpoint:{prepared_checkpoint}"),
+            format!("sealed-tail:{}", dst_trace::digest(&tail)),
+            format!("destination-generation:{}:{}", DESTINATION.simple(), generation.number),
+        ]);
+        recovery.observations.push(RecoveryObservation {
+            mode: Mode::LocalPrepared,
+            verdict: "recovered",
+            eligible_keepers: vec![],
+            required,
+            missing: vec![],
+            work,
+            observed_object_bytes: local_reads.observed_bytes(),
+            milestones: vec![
+                "source_keepers_offline",
+                "checkpoint_fetched_once",
+                "exact_tail_verified",
+                "receipt_verified",
+            ],
+            refusal_code: None,
+        });
+        trace.record(
+            "local_prepared_work_verified",
+            end,
+            "3_local_reads_1_checkpoint_fetch_0_source_coordination",
+        );
         reopened.close_and_wait().await;
     }
+    recovery.write();
     trace.record("case_complete", end, format!("{:?}", schedule.route));
+    !recovery.observations.is_empty()
 }
 
 #[test]
@@ -884,6 +1052,7 @@ async fn run_schedules() {
     let mut reached = BTreeSet::new();
     let mut observed_reads = BTreeSet::new();
     let mut observed_milestones = BTreeSet::new();
+    let mut recovery_evidence_cases = 0;
     for schedule in &schedules {
         assert_eq!(schedule.schema_version, 1);
         assert!((6..=10).contains(&schedule.steps.len()));
@@ -895,9 +1064,10 @@ async fn run_schedules() {
             assert!((2..=53).contains(&step.delay));
         }
         let mut trace = Trace { schedule, events: Vec::new() };
-        tokio::time::timeout(Duration::from_secs(30), Box::pin(run(&mut trace)))
+        let recorded = tokio::time::timeout(Duration::from_secs(30), Box::pin(run(&mut trace)))
             .await
             .expect("prepared recovery timed out");
+        recovery_evidence_cases += usize::from(recorded);
         assert_eq!(trace.events.last().unwrap().0, "case_complete");
         observed_reads.extend(trace.events.iter().filter_map(|(event, _, detail)| {
             (*event == "independent_read").then(|| detail.split_once(':').unwrap().0.to_owned())
@@ -912,6 +1082,7 @@ async fn run_schedules() {
     if default {
         let required = Route::ALL.into_iter().flat_map(|route| [(route, false), (route, true)]).collect();
         assert_eq!(reached, required);
+        assert_eq!(recovery_evidence_cases, 7);
         assert_eq!(
             observed_reads,
             BTreeSet::from(["KeysOnly", "Reverse", "Slices", "Values"].map(str::to_owned))
@@ -926,6 +1097,11 @@ async fn run_schedules() {
             "prepared_package_verified",
             "prepared_package_offline_verified",
             "offline_artifact_substitutions_refused",
+            "stale_writer_epoch_refused",
+            "reduced_core_prepared_recovered",
+            "reduced_core_file_recovered",
+            "same_core_missing_required_file_refused",
+            "local_prepared_work_verified",
             "full_replay_package_verified",
             "destination_file_reopened_without_source",
             "required_object_disqualified",
@@ -940,6 +1116,7 @@ async fn run_schedules() {
             "seed_first": schedules[0].seed, "seed_count": schedules.len(),
             "covered_dispositions": reached.len(),
             "covered_read_layouts": observed_reads.len(),
+        "recovery_evidence_cases": recovery_evidence_cases,
             "execution_scope": "certified_prepared_and_full_portable_replay_native_wal",
         })
     );
