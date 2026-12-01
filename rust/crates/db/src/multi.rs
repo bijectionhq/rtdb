@@ -36,6 +36,7 @@ mod pipeline;
 mod ranked;
 mod read_fence;
 mod rotation;
+mod replay_protection;
 mod retirement;
 pub(crate) mod sql_checkpoint;
 mod store_floor;
@@ -243,6 +244,9 @@ impl MultiDatabase {
         kms: Arc<dyn Kms>,
         clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     ) -> Result<Self> {
+        if store.protects_replay() && !kms.protects_replay_keys() {
+            return Err(Anomaly::incorrect("rtdb/replay-custody", "Replicated replay requires independently protected generation keys"));
+        }
         if options.drift_micros < 0
             || options.lease_micros <= options.drift_micros.saturating_mul(2)
         {
@@ -289,6 +293,7 @@ impl MultiDatabase {
     /// genesis with `with_stream_genesis` to create the stream here.
     pub async fn create(&self) -> Result<()> {
         self.stream.create().await?;
+        if self.store.protects_replay() { self.stream.require_protected_journal().await?; }
         self.token_keys.install(self.stream.kms.as_ref(), 1).await?;
         self.stream.commission().await?;
         Ok(())
@@ -1459,6 +1464,7 @@ impl MultiDatabase {
         {
             return Ok(());
         }
+        replay_protection::checkpoint(self.store.as_ref(), self.stream.kms.as_ref(), &base.checkpoint).await?;
         let proof = self.stream.certify_checkpoint(base, self.state().head).await?;
         self.require_authority(lease)?;
         self.stream.mark_replay(lease.epoch, proof).await.map_err(|error| self.mutation_failed(error))?;
@@ -1513,6 +1519,7 @@ impl MultiDatabase {
         if let Some(refusal) = self.trim_refusal(Lsn(base.checkpoint.through))? {
             return Err(refusal);
         }
+        replay_protection::checkpoint(self.store.as_ref(), self.stream.kms.as_ref(), &base.checkpoint).await?;
         let checkpoint = self.stream.certify_checkpoint(&base, self.state().head).await?;
         self.require_authority(lease)?;
         let trace_payload = checkpoint.trace_payload;
@@ -1779,6 +1786,7 @@ impl MultiDatabase {
 
     async fn replay(&mut self, end: Option<Lsn>, project: bool) -> Result<()> {
         Box::pin(async move {
+        if self.store.protects_replay() { self.stream.require_protected_journal().await?; }
         if let Some(regressed) = &self.regressed {
             return Err(regressed.clone());
         }

@@ -291,6 +291,10 @@ impl ColumnNullness<'_> {
 
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
+    /// Whether this namespace supplies independent copies of Multi replay dependencies.
+    fn protects_replay(&self) -> bool { false }
+    /// Ensure this exact dependency has enough durable copies for publication.
+    async fn protect_replay_object(&self, _key: &ObjectKey) -> Result<()> { Ok(()) }
     /// Identifies a loose allocation by the S3 address this owner will use,
     /// including for names reserved before the first provider write.
     fn s3_publication_address(&self, _key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> { None }

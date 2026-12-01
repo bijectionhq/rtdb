@@ -57,6 +57,7 @@ impl StoredTokenKeys {
 
     pub async fn install(&self, kms: &dyn Kms, number: u64) -> Result<TokenKey> {
         if let Some(key) = self.get(number).await? {
+            self.store.protect_replay_object(&self.path(number)?).await?;
             return Ok(key);
         }
         let generation = Generation {
@@ -69,6 +70,7 @@ impl StoredTokenKeys {
             .put(&self.path(number)?, proposed.encode().into())
             .await;
         if let Some(installed) = self.get(number).await? {
+            self.store.protect_replay_object(&self.path(number)?).await?;
             return Ok(installed);
         }
         written?;

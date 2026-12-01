@@ -22,6 +22,7 @@ use super::*;
 use tokio::sync::{Mutex, Notify};
 
 mod dst;
+mod protected_replay;
 
 fn watch_receiver(seed: u8) -> rtdb_format::journal::StoreWatchReceiver {
     rtdb_format::journal::StoreWatchReceiver { session: [seed; 16], drain_key: [seed; 32] }

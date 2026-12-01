@@ -123,6 +123,10 @@ impl StreamJournal {
         &self.anchor
     }
 
+    pub async fn verified_failure_domains(&self, stream: StreamId) -> Result<[String; 3]> {
+        self.writer.verified_failure_domains(stream).await
+    }
+
     /// A fresh genesis for a new stream, on the newest verified roster. Its
     /// stream ID is known before any I/O. Record it before `create`.
     pub async fn genesis(&self) -> Result<Genesis> {

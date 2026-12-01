@@ -46,6 +46,7 @@ pub struct RecoveryKeyHold {
 /// Implementations serving durable databases preserve retirement and destruction across restart.
 #[async_trait]
 pub trait Kms: Send + Sync {
+    fn protects_replay_keys(&self) -> bool { false }
     fn supports_durable_generation_retirement(&self) -> bool { false }
     async fn generation_destroyed(&self, _generation: Generation) -> Result<bool> { Ok(false) }
 

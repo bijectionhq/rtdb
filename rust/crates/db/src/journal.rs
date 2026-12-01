@@ -127,6 +127,7 @@ pub(crate) struct Stream {
     journal: Arc<dyn Journal>,
     genesis: Option<Genesis>,
     pub(crate) history: Option<Arc<StreamJournal>>,
+    protected_journal: Arc<tokio::sync::OnceCell<()>>,
     pub(crate) stream_quota_bytes: Option<u64>,
     /// Verified history supplied by offline salvage for replay.
     pub(crate) verified_archive: Option<Arc<HistoryArchive>>,
@@ -191,6 +192,7 @@ impl Stream {
             journal,
             genesis: None,
             history: None,
+            protected_journal: Arc::default(),
             stream_quota_bytes: None,
             verified_archive: None,
             serving_authority: None,
@@ -215,7 +217,18 @@ impl Stream {
         self.journal = journal.clone();
         self.stream_quota_bytes = Some(journal.stream_quota_bytes());
         self.history = Some(journal);
+        self.protected_journal = Arc::default();
         self
+    }
+
+    pub(crate) async fn require_protected_journal(&self) -> Result<()> {
+        self.protected_journal.get_or_try_init(|| async {
+            let journal = self.history.as_ref().ok_or_else(|| Anomaly::incorrect(
+                "rtdb/replay-custody", "Replicated replay requires signed journal placement",
+            ))?;
+            journal.verified_failure_domains(self.id).await.map_err(journal_error)?;
+            Ok(())
+        }).await.copied()
     }
 
     #[cfg(test)]

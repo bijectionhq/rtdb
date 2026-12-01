@@ -449,6 +449,7 @@ pub(super) struct Append {
 }
 
 pub(super) struct Authority {
+    store: Arc<dyn rtdb_storage::ObjectStore>,
     stream: Stream,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     drift_micros: i64,
@@ -479,6 +480,7 @@ impl PreparedWrite {
 impl Authority {
     pub(super) fn cold(database: &MultiDatabase, lease: Lease, next: Lsn, retained_records: u64, retained_bytes: u64, lease_established: bool) -> Self {
         Self {
+            store: database.store.clone(),
             stream: database.stream.clone(),
             clock: Arc::clone(&database.clock),
             drift_micros: database.options.drift_micros,
@@ -514,6 +516,7 @@ impl Authority {
     }
 
     pub(super) async fn prepare_timed(&self, write: Append, cutoff: rtdb_types::TimedJournalCutoff) -> Result<PreparedWrite> {
+        super::replay_protection::record(self.store.as_ref(), self.stream.kms.as_ref(), &write.entry.record).await?;
         let sealed = self.stream.prepare_timed_append(write.at, &write.entry, cutoff).await?;
         Ok(PreparedWrite { write, sealed })
     }
@@ -579,6 +582,8 @@ impl Authority {
                     "The append group must follow the acknowledged prefix under the active writer epoch",
                 )));
             }
+            super::replay_protection::record(self.store.as_ref(), self.stream.kms.as_ref(), &write.entry.record)
+                .await.map_err(AttemptError::Local)?;
             let bytes = self
                 .stream
                 .encode(write.at, &write.entry)
@@ -1608,6 +1613,7 @@ impl MultiDatabase {
         }
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
+            store: self.store.clone(),
             stream: self.stream.clone(),
             clock: Arc::clone(&self.clock),
             drift_micros: self.options.drift_micros,

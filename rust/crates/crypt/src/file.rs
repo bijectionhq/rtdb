@@ -13,10 +13,13 @@ use zeroize::Zeroizing;
 
 use super::{DataKey, Generation, Kms, RecoveryKeyHold, aead, erased_under_view};
 
+mod replicas;
+
 #[derive(Clone)]
 pub struct FileKms {
     root: Arc<Path>,
     now: Arc<dyn Fn() -> i64 + Send + Sync>,
+    replicas: Option<Arc<replicas::Vault>>,
 }
 
 impl FileKms {
@@ -36,7 +39,17 @@ impl FileKms {
         Ok(Self {
             root: root.into(),
             now: Arc::new(now),
+            replicas: None,
         })
+    }
+
+    /// Reopen an already commissioned logical vault over independently mounted domains.
+    pub fn open_replicated(
+        identity: Uuid, domains: [(Uuid, std::path::PathBuf); 3], now: impl Fn() -> i64 + Send + Sync + 'static,
+    ) -> Result<Self> {
+        let vault = replicas::Vault::new(identity, domains)?;
+        let root = vault.primary();
+        Ok(Self { root, now: Arc::new(now), replicas: Some(Arc::new(vault)) })
     }
 
     pub fn vault_path(&self) -> &Path {
@@ -60,14 +73,28 @@ impl FileKms {
     }
 
     pub async fn enroll_recovery_vault(&self) -> Result<Uuid> {
+        if let Some(replicas) = &self.replicas {
+            return replicas.identity().await;
+        }
+        self.enroll_vault(None).await
+    }
+
+    /// Commission one allocated replica with the logical vault identity before serving it.
+    pub async fn enroll_vault_replica(&self, identity: Uuid) -> Result<()> {
+        if identity.is_nil() || self.replicas.is_some() { return Err(invalid_vault()); }
+        self.enroll_vault(Some(identity)).await.map(drop)
+    }
+
+    async fn enroll_vault(&self, expected: Option<Uuid>) -> Result<Uuid> {
         let root = self.root.clone();
         tokio::task::spawn_blocking(move || {
             let path = root.join("recovery-vault-id");
             if let Some(identity) = read_vault_identity(&path)? {
+                if expected.is_some_and(|expected| identity != expected) { return Err(invalid_vault()); }
                 File::open(root.as_ref()).and_then(|root| root.sync_all()).map_err(io_error)?;
                 return Ok(identity);
             }
-            let identity = Uuid::new_v4();
+            let identity = expected.unwrap_or_else(Uuid::new_v4);
             let mut file = tempfile::NamedTempFile::new_in(&root).map_err(io_error)?;
             file.write_all(identity.as_bytes()).map_err(io_error)?;
             file.as_file().sync_all().map_err(io_error)?;
@@ -77,11 +104,16 @@ impl FileKms {
                 Err(error) => return Err(io_error(error.error)),
             }
             File::open(root.as_ref()).and_then(|root| root.sync_all()).map_err(io_error)?;
-            read_vault_identity(&path)?.ok_or_else(invalid_vault)
+            read_vault_identity(&path)?.filter(|identity| expected.is_none_or(|expected| *identity == expected))
+                .ok_or_else(invalid_vault)
         }).await.map_err(vault_task_error)?
     }
 
     pub async fn require_recovery_vault(&self, identity: Uuid) -> Result<()> {
+        if let Some(replicas) = &self.replicas {
+            if replicas.identity().await? == identity { return Ok(()); }
+            return Err(invalid_vault());
+        }
         let root = self.root.clone();
         tokio::task::spawn_blocking(move || check_vault_identity(&root, identity))
             .await.map_err(vault_task_error)?
@@ -89,6 +121,7 @@ impl FileKms {
 
     /// Reads the identity of an enrolled vault.
     pub async fn recovery_vault_identity(&self) -> Result<Uuid> {
+        if let Some(replicas) = &self.replicas { return replicas.identity().await; }
         let root = self.root.clone();
         tokio::task::spawn_blocking(move || {
             read_vault_identity(&root.join("recovery-vault-id"))?.ok_or_else(invalid_vault)
@@ -185,7 +218,7 @@ impl FileKms {
 
     pub async fn abandon_recovery_key(&self, identity: Uuid, hold: RecoveryKeyHold) -> Result<()> {
         validate_hold(hold)?;
-        self.access(hold.generation, move |slot, state, _| {
+        self.update(hold.generation, move |slot, state, _| {
             check_vault_identity(&slot.root, identity)?;
             match state.map(|state| state.custody) {
                 None | Some(Custody::Unrestricted) => (),
@@ -204,17 +237,26 @@ impl FileKms {
         generation: Generation,
         action: impl FnOnce(&Slot, Option<State>, i64) -> Result<T> + Send + 'static,
     ) -> Result<T> {
+        self.access_slot(generation, false, action).await
+    }
+
+    async fn update<T: Send + 'static>(
+        &self, generation: Generation, action: impl FnOnce(&Slot, Option<State>, i64) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        self.access_slot(generation, true, action).await
+    }
+
+    async fn access_slot<T: Send + 'static>(
+        &self, generation: Generation, update: bool,
+        action: impl FnOnce(&Slot, Option<State>, i64) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         let vault = self.clone();
         tokio::task::spawn_blocking(move || {
+            if let Some(replicas) = &vault.replicas {
+                return replicas.access(generation, update, (vault.now)(), action);
+            }
             let slot = Slot::new(vault.root, generation);
-            let lock = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .open(slot.path.with_extension("lock"))
-                .map_err(io_error)?;
-            lock.lock().map_err(io_error)?;
+            let _lock = slot.lock()?;
             let state = slot.read()?;
             action(&slot, state, (vault.now)())
         })
@@ -247,6 +289,7 @@ fn vault_task_error(error: tokio::task::JoinError) -> Anomaly {
     Anomaly::fault("rtdb.crypt/key-vault", error.to_string())
 }
 
+#[derive(Clone)]
 struct State {
     key: Option<DataKey>,
     custody: Custody,
@@ -284,14 +327,14 @@ impl State {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 enum Custody {
     Unrestricted,
     Retiring(i64),
     Recovery(RecoveryCustody),
 }
 
-#[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, Copy, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 enum RecoveryCustody {
     Held {
@@ -329,6 +372,13 @@ impl Slot {
             generation.number
         ));
         Self { path, root }
+    }
+
+    fn lock(&self) -> Result<File> {
+        let lock = OpenOptions::new().read(true).write(true).create(true).truncate(false)
+            .open(self.path.with_extension("lock")).map_err(io_error)?;
+        lock.lock().map_err(io_error)?;
+        Ok(lock)
     }
 
     fn require_provisioned(&self, generation: Generation) -> Result<()> {
@@ -448,11 +498,17 @@ impl Slot {
 
 #[async_trait]
 impl Kms for FileKms {
+    fn protects_replay_keys(&self) -> bool { self.replicas.is_some() }
+
     fn supports_durable_generation_retirement(&self) -> bool {
         true
     }
 
     async fn generation_destroyed(&self, generation: Generation) -> Result<bool> {
+        if let Some(replicas) = &self.replicas {
+            let replicas = replicas.clone();
+            return tokio::task::spawn_blocking(move || replicas.destroyed(generation)).await.map_err(vault_task_error)?;
+        }
         self.access(generation, |_, state, _| {
             Ok(state.is_some_and(|state| state.key.is_none()))
         })
@@ -460,7 +516,7 @@ impl Kms for FileKms {
     }
 
     async fn create(&self, generation: Generation) -> Result<()> {
-        self.access(generation, |slot, state, _| match state {
+        self.update(generation, |slot, state, _| match state {
             None => slot.write_key(&aead::random_key()?),
             Some(state) => state.writable().map(|_| ()),
         })
@@ -499,7 +555,7 @@ impl Kms for FileKms {
     }
 
     async fn retire(&self, generation: Generation, unreadable_by: i64) -> Result<()> {
-        self.access(generation, move |slot, state, _| {
+        self.update(generation, move |slot, state, _| {
             let state = state.ok_or_else(unknown_generation)?;
             state.require_retirement(unreadable_by)?;
             if state.key.is_none() {
@@ -531,7 +587,7 @@ impl Kms for FileKms {
     }
 
     async fn destroy(&self, generation: Generation) -> Result<()> {
-        self.access(generation, |slot, state, now| {
+        self.update(generation, |slot, state, now| {
             let state = state.ok_or_else(unknown_generation)?;
             if state.key.is_none() {
                 return Ok(());
@@ -552,7 +608,7 @@ impl Kms for FileKms {
 
     async fn retain_recovery_key(&self, hold: RecoveryKeyHold) -> Result<()> {
         validate_hold(hold)?;
-        self.access(hold.generation, move |slot, state, _| {
+        self.update(hold.generation, move |slot, state, _| {
             let state = state.ok_or_else(unknown_generation)?;
             state.writable()?;
             match state.custody {
@@ -589,7 +645,7 @@ impl Kms for FileKms {
 
     async fn release_recovery_key(&self, hold: RecoveryKeyHold) -> Result<()> {
         validate_hold(hold)?;
-        self.access(hold.generation, move |slot, state, _| {
+        self.update(hold.generation, move |slot, state, _| {
             let state = state.ok_or_else(unknown_generation)?;
             match state.custody {
                 Custody::Recovery(RecoveryCustody::Held { hold: existing }) if existing == hold => {
