@@ -529,6 +529,16 @@ impl BranchIndex {
             && !self.has_visibility_history()
     }
 
+    /// Shares the durable index while resetting the state omitted from a checkpoint.
+    pub fn checkpoint_clone(&self) -> Self {
+        Self {
+            writes: Arc::default(),
+            visibility_projection: false,
+            store_sizes: Default::default(),
+            ..self.clone()
+        }
+    }
+
     pub fn sql_checkpoint_catalog(&self) -> Self {
         let mut catalog = self.clone();
         catalog.branches = self.branches.iter().map(|(branch, data)| {
@@ -546,6 +556,32 @@ impl BranchIndex {
     pub fn can_publish_sql_checkpoint(&self) -> bool {
         self.can_overlay_sql_checkpoint(self.head.basis) && self.inherited_custody.is_none()
             && self.classic_checkpoint.is_none() && self.classic_iids.is_empty()
+    }
+
+    /// Locates a clear main-branch image by its coordinates in the primary run.
+    pub fn sql_checkpoint_image(
+        &mut self, table: &TableRef, id: &EntityId, cut: BranchCut, valid: Interval,
+    ) -> Option<&mut RowImage> {
+        let definition = self.definition(table, self.head.basis).filter(|definition| !definition.dropped)?;
+        let generation = definition.generation;
+        let branch = Arc::make_mut(self.branches.get_mut(MAIN_BRANCH)?);
+        if branch.base.is_some() { return None; }
+        let rows = Arc::make_mut(branch.tables.get_mut(table)?);
+        let history = Arc::make_mut(rows.events.get_mut(id)?);
+        let start = history.partition_point(|(_, event)| event.cut.basis < cut.basis);
+        let mut matches = history[start..].iter_mut().take_while(|(_, event)| event.cut.basis == cut.basis)
+            .filter_map(|(g, event)| {
+                if *g != generation || event.cut != cut || event.written != WrittenVersion::Branch {
+                    return None;
+                }
+                let image = event.image.as_mut()?;
+                let upper = image.expires_at.unwrap_or(event.valid.upper()).min(event.valid.upper());
+                (image.custody_group.is_none() && image.custody_payload.is_none()
+                    && event.valid.lower() == valid.lower() && upper == valid.upper()).then_some(image)
+            });
+        let image = matches.next()?;
+        if matches.next().is_some() { return None; }
+        Some(Arc::make_mut(image))
     }
 
     pub fn seal_classic_checkpoint(&mut self) { self.classic_checkpoint = Some(self.head.basis); }

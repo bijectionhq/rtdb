@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, next};
-use crate::multi::{hold::Holds, store_hold::StoreHolds};
+use crate::multi::{hold::Holds, sql_checkpoint::RecoveryRuns, store_hold::StoreHolds};
 
 const ROTATING_CHECKPOINT: u8 = 1;
 const RESTORED_HISTORY: u8 = 2;
@@ -24,6 +24,15 @@ const BINARY_STATE: u8 = 8;
 const PORTABLE_BACKUP_SOURCE: u8 = 16;
 const PORTABLE_FILE_INDEX: u8 = 32;
 const STORE_PURGE_FLOOR: u8 = 64;
+const SHARED_SQL_ROWS: u8 = 128;
+
+fn checkpoint_decoder() -> &'static tokio::sync::Semaphore {
+    static DECODER: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    DECODER.get_or_init(|| {
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        tokio::sync::Semaphore::new((cpus / 2).max(1))
+    })
+}
 
 pub struct AppliedEffects {
     pub cut: BranchCut,
@@ -1065,15 +1074,15 @@ impl Committed {
             ));
         }
         stream.manifests.insert(image.summary());
-        let state;
-        let payload = if let Some(files) = image.contents().sql {
+        let state = if let Some(files) = image.contents().sql {
             crate::multi::sql_checkpoint::require_checkpoint_files(image.id(), files)?;
-            state = rtdb_store::read_file(store, stream.kms.as_ref(), files.state).await?;
+            let state = rtdb_store::read_file(store, stream.kms.as_ref(), files.state).await?;
             if state.generation != image.generation { return Err(invalid("SQL checkpoint state uses a different generation")); }
-            state.bytes.as_slice()
+            Some(state)
         } else {
-            image.contents().payload.as_slice()
+            None
         };
+        let payload = state.as_ref().map_or_else(|| image.contents().payload.as_slice(), |state| state.bytes.as_slice());
         let (header, mut bytes) = payload
             .split_first_chunk::<25>()
             .ok_or_else(|| invalid("The checkpoint image has no basis"))?;
@@ -1082,11 +1091,12 @@ impl Committed {
         let until = i64::from_be_bytes(header[16..24].try_into().unwrap());
         let flags = header[24];
         let known_flags = ROTATING_CHECKPOINT | RESTORED_HISTORY | CHECKPOINT_SOURCE | BINARY_STATE
-            | PORTABLE_BACKUP_SOURCE | PORTABLE_FILE_INDEX | STORE_PURGE_FLOOR;
+            | PORTABLE_BACKUP_SOURCE | PORTABLE_FILE_INDEX | STORE_PURGE_FLOOR | SHARED_SQL_ROWS;
         if flags & BINARY_STATE == 0 || flags & !known_flags != 0
             || flags & (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE) != 0 && flags & RESTORED_HISTORY == 0
             || flags & (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE) == (CHECKPOINT_SOURCE | PORTABLE_BACKUP_SOURCE)
             || flags & PORTABLE_FILE_INDEX != 0 && flags & PORTABLE_BACKUP_SOURCE == 0
+            || flags & SHARED_SQL_ROWS != 0 && (flags & ROTATING_CHECKPOINT != 0 || checkpoint.restore)
         {
             return Err(invalid("The checkpoint has an unknown generation marker"));
         }
@@ -1202,7 +1212,28 @@ impl Committed {
             basis: Basis::new(*stream.database.as_bytes(), position),
             system_time,
         };
-        self.transactions = TransactState::decode_binary_checkpoint(bytes, expected)?;
+        let runs = if flags & SHARED_SQL_ROWS != 0 {
+            let files = image.contents().sql.ok_or_else(|| invalid("The checkpoint has no recovery runs"))?;
+            let memory = stream.manifests.0.lock().expect("manifest cache").budget.clone()
+                .unwrap_or_else(|| MemoryBudget::new(usize::MAX));
+            Some(RecoveryRuns::read(&image.contents().payload, files.runs, expected, store, &memory).await?)
+        } else {
+            None
+        };
+        let offset = payload.len() - bytes.len();
+        self.transactions = if let Some(state) = state {
+            let permit = checkpoint_decoder().acquire().await.expect("checkpoint decoder stays open");
+            tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                let bytes = &state.bytes[offset..];
+                match runs {
+                    Some(runs) => TransactState::decode_binary_checkpoint_with_index(bytes, expected, |index| runs.assemble(index)),
+                    None => TransactState::decode_binary_checkpoint(bytes, expected),
+                }
+            }).await.map_err(|error| invalid(&error.to_string()))??
+        } else {
+            TransactState::decode_binary_checkpoint(bytes, expected)?
+        };
         let index = self.transactions.index();
         let holds = &image.contents().store_holds;
         if checkpoint.restore && !holds.is_empty() {
@@ -1250,8 +1281,26 @@ impl Committed {
         coordinates: JournalCoordinates,
         store_purge_floor: u64,
     ) -> Result<Vec<u8>> {
-        let cut = transactions.index().head();
-        let bytes = transactions.encode_binary_checkpoint()?;
+        Self::encode_checkpoint_payload(
+            transactions.index().head(), &transactions.encode_binary_checkpoint()?, until,
+            if rotating { ROTATING_CHECKPOINT } else { 0 }, coordinates, store_purge_floor,
+        )
+    }
+
+    pub(crate) fn checkpoint_payload_with_shared_rows(
+        transactions: &TransactState, index: &BranchIndex, until: i64,
+        coordinates: JournalCoordinates, store_purge_floor: u64,
+    ) -> Result<Vec<u8>> {
+        Self::encode_checkpoint_payload(
+            index.head(), &transactions.encode_binary_checkpoint_with_index(index)?, until,
+            SHARED_SQL_ROWS, coordinates, store_purge_floor,
+        )
+    }
+
+    fn encode_checkpoint_payload(
+        cut: BranchCut, bytes: &[u8], until: i64, format: u8,
+        coordinates: JournalCoordinates, store_purge_floor: u64,
+    ) -> Result<Vec<u8>> {
         let source = coordinates.origin.and_then(|origin| origin.source);
         let backup = coordinates.origin.and_then(|origin| origin.backup);
         let authentication = backup.map(|backup| {
@@ -1261,8 +1310,7 @@ impl Committed {
             serde_json::to_vec(&backup.authentication).map_err(|_| invalid("The backup authentication cannot be encoded"))
         }).transpose()?;
         let portable_file_index = coordinates.origin.and_then(|origin| origin.portable_file_index).map(|id| id.to_string());
-        let flags = if rotating { ROTATING_CHECKPOINT } else { 0 }
-            | BINARY_STATE
+        let flags = format | BINARY_STATE
             | if coordinates.origin.is_some() { RESTORED_HISTORY } else { 0 }
             | if source.is_some() { CHECKPOINT_SOURCE } else { 0 }
             | if backup.is_some() { PORTABLE_BACKUP_SOURCE } else { 0 }
@@ -1305,7 +1353,7 @@ impl Committed {
         if store_purge_floor != 0 {
             payload.extend_from_slice(&store_purge_floor.to_be_bytes());
         }
-        payload.extend_from_slice(&bytes);
+        payload.extend_from_slice(bytes);
         Ok(payload)
     }
 

@@ -38,18 +38,20 @@ impl MultiDatabase {
 
     /// Reads the certified release previously committed for the same holding operation.
     pub async fn previous_holding_release(&mut self, hold: [u8; 16]) -> Result<Option<ReleasedHolding>> {
+        if self.confirm_cold_sql().await?.is_some() {
+            let cold = self.cold_sql.as_ref().expect("confirmed cold writer");
+            return match cold.hold(hold) {
+                Some(active) if active.until.is_none() => self.read_released_holding_at(hold, Lsn(active.from)).await.map(Some),
+                Some(_) => Err(invalid()),
+                None => Ok(None),
+            };
+        }
         self.refresh().await?;
         if !self.state().holds.contains(hold) { return Ok(None); }
         self.read_released_holding(hold).await.map(Some)
     }
 
     pub(super) async fn read_released_holding(&self, id: [u8; 16]) -> Result<ReleasedHolding> {
-        let journal = self
-            .stream
-            .history
-            .as_ref()
-            .filter(|_| self.stream.activation_scope.is_some())
-            .ok_or_else(invalid)?;
         let hold = self
             .state()
             .holds
@@ -60,6 +62,16 @@ impl MultiDatabase {
         if self.state().head < through {
             return Err(invalid());
         }
+        self.read_released_holding_at(id, through).await
+    }
+
+    pub(super) async fn read_released_holding_at(&self, id: [u8; 16], through: Lsn) -> Result<ReleasedHolding> {
+        let journal = self
+            .stream
+            .history
+            .as_ref()
+            .filter(|_| self.stream.activation_scope.is_some())
+            .ok_or_else(invalid)?;
         let stream = self.journal_stream();
         let page = self.stream.read(through).await.map_err(journal_error)?;
         let (_, payload) = page.records.first().filter(|(at, _)| *at == through).ok_or_else(invalid)?;
@@ -115,7 +127,7 @@ impl MultiDatabase {
     }
 }
 
-fn exact_release(release: ReleasedHolding, epoch: Epoch, through: Lsn) -> Result<ReleasedHolding> {
+pub(super) fn exact_release(release: ReleasedHolding, epoch: Epoch, through: Lsn) -> Result<ReleasedHolding> {
     if release.writer_epoch != epoch || release.cut.through != through { return Err(invalid()); }
     Ok(release)
 }

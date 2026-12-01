@@ -100,7 +100,10 @@ fn logical_writer_handoff_orders_vacancy_and_an_exact_successor() {
     assert_eq!(refused(&state, &claim(3, [3; 16]), 5, 50), stale);
     assert_eq!(commit(&mut state, 5, &claim(3, [4; 16])).outcome, Outcome::Then);
 
-    let state = TransactState::decode_binary_checkpoint(&state.encode_binary_checkpoint().unwrap(), state.index().head()).unwrap();
+    let encoded = state.encode_binary_checkpoint().unwrap();
+    let seed = state.pipeline_seed().unwrap();
+    assert_eq!(seed.encode_binary_checkpoint().unwrap(), encoded);
+    let state = TransactState::decode_binary_checkpoint(&encoded, state.index().head()).unwrap();
     let Resolution::Answer(retried) = state.resolve(&handoff(release), 6, Timestamp(60), DEFAULT, &claims()).unwrap()
         else { panic!("expected the original writer release receipt"); };
     assert_eq!(retried.basis, outcome.basis);

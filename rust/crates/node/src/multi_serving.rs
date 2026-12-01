@@ -338,10 +338,19 @@ pub enum MultiWriteAdmission<'a> {
 }
 
 impl MultiServing {
+    async fn recovered_database(&self) -> Result<tokio::sync::MutexGuard<'_, MultiDatabase>> {
+        loop {
+            let database = self.database.lock().await;
+            if !database.needs_cold_recovery() { return Ok(database); }
+            drop(database);
+            self.writes.prepare_state().await?;
+        }
+    }
+
     async fn changed_store_keys_with_generation(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<(StoreChangedKeys, u64)> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                let mut database = self.database.lock().await;
+                let mut database = self.recovered_database().await?;
                 let history = database.fresh_history_since(Some(changes.after)).await?;
                 history.index.require_local_custody()?;
                 if history.index.has_custody_groups() || history.index.has_visibility_history() {
@@ -358,13 +367,13 @@ impl MultiServing {
     }
 
     async fn watch_store_with_generation(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<(StoreWatchResult, u64)> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
                     {
-                        let mut database = self.database.lock().await;
+                        let mut database = self.recovered_database().await?;
                         let history = database.fresh_history_since(Some(watch.after)).await?;
                         history.index.require_local_custody()?;
                         if history.index.has_custody_groups() || history.index.has_visibility_history() {
@@ -386,6 +395,21 @@ impl MultiServing {
 
     async fn serve<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {
         let _admitted = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
+        self.serve_owned(operation).await
+    }
+
+    async fn serve_after_recovery<T>(
+        &self, cancellation: Option<&CancellationToken>, operation: impl Future<Output = Result<T>>,
+    ) -> Result<T> {
+        let _admitted = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
+        if self.database.lock().await.needs_cold_recovery() {
+            self.serve_owned(async { Ok(()) }).await?;
+            let prepare = self.writes.prepare_state();
+            match cancellation {
+                Some(cancel) => cancel.run_until_cancelled(prepare).await.ok_or_else(interrupted)??,
+                None => prepare.await?,
+            }
+        }
         self.serve_owned(operation).await
     }
 
@@ -430,7 +454,7 @@ impl MultiServing {
     }
 
     pub async fn portable_backup(&self) -> Result<rtdb_db::PortableBackup> {
-        self.database.lock().await.portable_backup().await
+        self.recovered_database().await?.portable_backup().await
     }
 
     pub async fn install_portable_backup(&self, backup: rtdb_db::VerifiedBackup) -> Result<rtdb_db::InstalledBackup> {
@@ -473,7 +497,7 @@ impl MultiServing {
     }
 
     pub async fn has_native_checkpoint_custody(&self) -> Result<bool> {
-        let mut database = self.database.lock().await;
+        let mut database = self.recovered_database().await?;
         let index = database.fresh_index().await?;
         index.require_local_custody()?;
         Ok(index.has_custody_groups())
@@ -494,16 +518,16 @@ impl MultiServing {
     pub async fn native_dependent_custody(
         &self, scope: NativeDependentCustodyScope,
     ) -> Result<Option<(NativeDependentCustodyEnrollment, Option<NativeDependentCustodyDisposition>)>> {
-        Ok(self.database.lock().await.fresh_index().await?.native_dependent_custody(scope)?
+        Ok(self.recovered_database().await?.fresh_index().await?.native_dependent_custody(scope)?
             .map(|(enrollment, disposition)| (enrollment.clone(), disposition.cloned())))
     }
 
     pub async fn native_dependent_custody_roster(&self, scope: NativeDependentCustodyScope) -> Result<Vec<NativeCheckpointMember>> {
-        self.database.lock().await.fresh_index().await?.native_dependent_custody_roster(scope)
+        self.recovered_database().await?.fresh_index().await?.native_dependent_custody_roster(scope)
     }
 
     pub async fn require_native_dependent_publication(&self, reservation: ManagedCheckpointReservation, basis: Basis) -> Result<()> {
-        self.database.lock().await.fresh_index().await?.require_native_dependent_publication(reservation, basis)
+        self.recovered_database().await?.fresh_index().await?.require_native_dependent_publication(reservation, basis)
     }
 
     pub async fn require_native_dependent_fence(&self, scope: NativeDependentCustodyScope, fence: &NativeCustodyFence) -> Result<()> {
@@ -559,17 +583,17 @@ impl MultiServing {
     }
 
     pub async fn native_checkpoint_forward(&self, reservation: ManagedCheckpointReservation) -> Result<Option<(NativeCheckpointCustody, Option<Basis>)>> {
-        let (index, generation) = self.database.lock().await.fresh_view().await?;
+        let (index, generation) = self.recovered_database().await?.fresh_view().await?;
         self.database.lock().await.check_generation(generation).await?;
         Ok(index.native_checkpoint_forward(reservation)?.map(|(custody, terminal)| (custody.clone(), terminal)))
     }
 
     pub async fn check_native_export_read(&self, custody: &NativeCheckpointCustody, destination: Basis, group: CustodyGroupId, occurrence: [u8; 32]) -> Result<()> {
-        let (index, generation) = self.database.lock().await.fresh_view().await?;
+        let (index, generation) = self.recovered_database().await?.fresh_view().await?;
         index.check_native_export_read(custody, destination, group, occurrence)?;
         let vault = self.tokens.custody_vault();
         for &(group, _) in &custody.groups { vault.check_readable(group).await?; }
-        let mut database = self.database.lock().await;
+        let mut database = self.recovered_database().await?;
         database.fresh_index().await?.check_native_export_read(custody, destination, group, occurrence)?;
         database.check_generation(generation).await
     }
@@ -643,22 +667,28 @@ impl MultiServing {
     async fn open_query_view(
         &self, source: QuerySource, track: bool, sql: bool, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                if sql && source.branch == MAIN_BRANCH && source.layer == Layer::Merged {
+        if sql && source.branch == MAIN_BRANCH && source.layer == Layer::Merged {
+            let cold = self.serve(async {
+                cancellation.run_until_cancelled(async {
                     let mut database = self.database.lock().await;
-                    if let Some((snapshot, storage, cut, generation)) = database.cold_sql_snapshot(source.at, now, &self.memory).await? {
-                        database.check_generation(generation).await?;
-                        return Ok((QueryView {
-                            snapshot, cut, claim: None, custody_groups: BTreeSet::new(),
-                            custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None,
-                            key_generation: Some(generation),
-                        }, Some(storage)));
-                    }
-                }
+                    let Some((snapshot, storage, cut, generation)) = database.cold_sql_snapshot(source.at, now, &self.memory).await? else {
+                        return Ok(None);
+                    };
+                    database.check_generation(generation).await?;
+                    Ok(Some((QueryView {
+                        snapshot, cut, claim: None, custody_groups: BTreeSet::new(),
+                        custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None,
+                        key_generation: Some(generation),
+                    }, Some(storage))))
+                }).await.ok_or_else(interrupted)?
+            }).await?;
+            if let Some(cold) = cold { return Ok(cold); }
+        }
+        self.serve_after_recovery(Some(cancellation), async {
+            cancellation.run_until_cancelled(async {
                 if source.at == At::Linearizable { self.confirm_linearizable().await?; }
                 let (index, generation, checkpoint) = {
-                    let mut database = self.database.lock().await;
+                    let mut database = self.recovered_database().await?;
                     let (index, generation) = database.fresh_view().await?;
                     let checkpoint = if sql { database.sql_checkpoint(&self.memory)? } else { None };
                     (index, generation, checkpoint)
@@ -711,7 +741,7 @@ impl MultiServing {
     pub async fn transact_local(
         &self, mut request: Transact, scope: Option<ServingScope>,
     ) -> Result<Receipt> {
-        self.serve(async {
+        self.serve_after_recovery(None, async {
             require_ordinary_request(&request)?;
             if request.uses_custody() || request.uses_erasure() {
                 self.require_unmanaged_effects()?;
@@ -729,7 +759,7 @@ impl MultiServing {
     async fn transact_routed(
         &self, request: Transact, scope: Option<ServingScope>, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             require_ordinary_request(&request)?;
             if request.uses_custody() || request.uses_erasure() {
                 self.require_unmanaged_effects()?;
@@ -750,7 +780,7 @@ impl MultiServing {
     /// Accepts only the narrow ordered response-release command from an admitted peer.
     pub async fn managed_workload_local(&self, request: workload::Request) -> Result<workload::Reply> {
         self.require_unmanaged_effects()?;
-        self.serve(async {
+        self.serve_after_recovery(None, async {
             if matches!(&request.operation, workload::Operation::Submit {
                 authority: workload::Authority::OriginalFamilyWrite { .. } | workload::Authority::ProvisionBranch { .. }, ..
             } | workload::Operation::Status { family: workload::Family::OriginalFamilyWrite, .. }
@@ -763,7 +793,7 @@ impl MultiServing {
 
     pub async fn submit_response_local(&self, request: Transact) -> Result<Receipt> {
         self.require_unmanaged_effects()?;
-        self.serve(async {
+        self.serve_after_recovery(None, async {
             if !request.is_response_release() {
                 return Err(crate::serving::custody_release::release_unavailable());
             }
@@ -772,7 +802,7 @@ impl MultiServing {
     }
 
     pub async fn replay_follower(&self) -> Result<()> {
-        self.database.lock().await.fresh_index().await?;
+        self.recovered_database().await?.fresh_index().await?;
         Ok(())
     }
 
@@ -798,7 +828,7 @@ impl MultiServing {
     }
 
     pub async fn confirm_released_holding(&self, hold: [u8; 16]) -> Result<rtdb_db::ReleasedHolding> {
-        self.database.lock().await.confirm_released_holding(hold).await
+        self.recovered_database().await?.confirm_released_holding(hold).await
     }
 
     pub async fn local_writer_epoch(&self) -> Option<u64> {
@@ -890,7 +920,7 @@ impl ServingDriver for MultiServing {
 
     async fn query_ranked_ivf(&self, source: QuerySource, target: &crate::serving::ranked_ivf::Target,
         now: Timestamp, cancellation: &CancellationToken) -> Result<(QueryView, crate::serving::ranked_ivf::Catalog)> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             if !self.supports_ranked_ivf() { return Err(crate::serving::ranked_ivf::unsupported()); }
             self.ranked_query(source, target, now, None, cancellation).await
         }).await
@@ -898,20 +928,20 @@ impl ServingDriver for MultiServing {
 
     async fn query_ranked_artefacts(&self, database: &str, source: QuerySource, now: Timestamp,
         cancellation: &CancellationToken) -> Result<QueryView> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             self.ranked_artefacts(database, source, now, None, cancellation).await
         }).await
     }
 
     async fn query_scoped(&self, source: QuerySource, track: bool, now: Timestamp,
                           scope: &ServingScope, cancellation: &CancellationToken) -> Result<QueryView> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
                 let deadline = Instant::now() + Duration::from_secs(30);
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    let (index, generation) = self.database.lock().await.fresh_view().await?;
+                    let (index, generation) = self.recovered_database().await?.fresh_view().await?;
                     index.require_local_custody()?;
                     let vault = index.has_custody_groups().then(|| self.tokens.custody_vault());
                     match scope.query(&index, source.clone(), now, &self.memory, vault.as_ref()).await {
@@ -973,7 +1003,7 @@ impl ServingDriver for MultiServing {
                 return Err(workload::denied());
             }
             cancellation.run_until_cancelled(async {
-                let (index, generation) = self.database.lock().await.fresh_view().await?;
+                let (index, generation) = self.recovered_database().await?.fresh_view().await?;
                 index.require_local_custody()?;
                 if index.has_visibility_history() { return Err(workload::denied()); }
                 workload::require_family_branch(&index, &source.branch, review.created, now)?;
@@ -1002,37 +1032,37 @@ impl ServingDriver for MultiServing {
 
     async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
         self.require_unmanaged_effects()?;
-        self.database.lock().await.managed_appointment_ready(appointment).await
+        self.recovered_database().await?.managed_appointment_ready(appointment).await
     }
 
     async fn managed_appointment_status(
         &self, appointment: &workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
     ) -> Result<Receipt> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.managed_appointment_status(appointment, key).await
+                self.recovered_database().await?.managed_appointment_status(appointment, key).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
     async fn tx_status_scoped(&self, key: &[u8], scope: &ServingScope,
                               cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.tx_status_scoped(key, scope.transaction_scope()).await
+                self.recovered_database().await?.tx_status_scoped(key, scope.transaction_scope()).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
     async fn changes_scoped(&self, request: Changes, scope: &ServingScope,
                             cancellation: &CancellationToken) -> Result<ChangePage> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
                 let start = Instant::now();
                 let mut applied = self.database.lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
-                    let (index, generation) = self.database.lock().await.fresh_view().await?;
+                    let (index, generation) = self.recovered_database().await?.fresh_view().await?;
                     index.require_local_custody()?;
                     let mut page = scope.changes(&index, &request)?;
                     let remaining = request.wait.saturating_sub(start.elapsed());
@@ -1064,10 +1094,10 @@ impl ServingDriver for MultiServing {
     async fn read_store(
         &self, read: rtdb_index::branches::store::StoreRead, at: At, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<rtdb_index::branches::store::StorePage> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
                 if at == At::Linearizable { self.confirm_linearizable().await?; }
-                let (index, generation) = self.database.lock().await.fresh_view().await?;
+                let (index, generation) = self.recovered_database().await?.fresh_view().await?;
                 if index.has_custody_groups() || index.has_visibility_history() {
                     return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
                 }
@@ -1080,25 +1110,25 @@ impl ServingDriver for MultiServing {
     }
 
     async fn check_local_store_basis(&self, basis: Basis, cancellation: &CancellationToken, turn: Option<&StoreReadTurn>) -> Result<()> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.check_local_store_basis(basis, turn).await
+                self.recovered_database().await?.check_local_store_basis(basis, turn).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
     async fn enter_local_store_read(&self, at: At, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.enter_local_store_read(at).await.map(Some)
+                self.recovered_database().await?.enter_local_store_read(at).await.map(Some)
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
     async fn enter_local_store_watch(&self, after: Basis, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.enter_local_store_watch(after).await.map(Some)
+                self.recovered_database().await?.enter_local_store_watch(after).await.map(Some)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1106,21 +1136,21 @@ impl ServingDriver for MultiServing {
     async fn enter_held_store_read(
         &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::journal::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
-        cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_read(at, retention_window, reader, hold, receiver)))
+        cancellation.run_until_cancelled(self.serve_after_recovery(Some(cancellation), self.writes.enter_held_store_read(at, retention_window, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?
     }
 
     async fn enter_held_store_watch(
         &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::journal::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
-        cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_watch(after, reader, hold, receiver)))
+        cancellation.run_until_cancelled(self.serve_after_recovery(Some(cancellation), self.writes.enter_held_store_watch(after, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?
     }
 
     async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                let (index, generation) = self.database.lock().await.fresh_view().await?;
+                let (index, generation) = self.recovered_database().await?.fresh_view().await?;
                 let sizes = crate::serving::store_size_snapshot(index, epoch, now, cancellation).await?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(sizes)
@@ -1139,7 +1169,7 @@ impl ServingDriver for MultiServing {
     async fn store_version_hold(
         &self, reader: [u8; 32], request: StoreVersionHoldRequest, cancellation: &CancellationToken,
     ) -> Result<StoreVersionHoldReply> {
-        cancellation.run_until_cancelled(self.serve(self.writes.store_version_hold(reader, request)))
+        cancellation.run_until_cancelled(self.serve_after_recovery(Some(cancellation), self.writes.store_version_hold(reader, request)))
             .await.ok_or_else(interrupted)?
     }
 
@@ -1147,7 +1177,7 @@ impl ServingDriver for MultiServing {
         &self, since: Basis, keep_from: u64, retention_micros: i64, reads: Vec<KeyRange>, writer: StoreWriterClaim,
         memory: Arc<MemoryReservation>, cancellation: &CancellationToken,
     ) -> Result<()> {
-        cancellation.run_until_cancelled(self.serve(
+        cancellation.run_until_cancelled(self.serve_after_recovery(Some(cancellation),
             self.writes.publish_store_purge_floor(since, keep_from, retention_micros, reads, Some(writer), memory),
         )).await.ok_or_else(interrupted)?
     }
@@ -1155,9 +1185,9 @@ impl ServingDriver for MultiServing {
     async fn query_workload_root(
         &self, source: QuerySource, cut: WorkloadReadCut, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                let (index, generation) = self.database.lock().await.fresh_view().await?;
+                let (index, generation) = self.recovered_database().await?.fresh_view().await?;
                 index.require_local_custody()?;
                 if source.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || source.layer != Layer::Merged
                     || index.has_visibility_history() || cut.basis.incarnation() != self.incarnation
@@ -1204,9 +1234,9 @@ impl ServingDriver for MultiServing {
     async fn changes_workload_root(
         &self, mut request: Changes, cut: Basis, cancellation: &CancellationToken,
     ) -> Result<ChangePage> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                let mut database = self.database.lock().await;
+                let mut database = self.recovered_database().await?;
                 let history = database.fresh_history_since(request.after).await?;
                 history.index.require_local_custody()?;
                 if request.branch != rtdb_types::rtdb_v1::MAIN_BRANCH || history.index.has_visibility_history()
@@ -1249,7 +1279,7 @@ impl ServingDriver for MultiServing {
         if !matches!(self.access, ServingAccess::Activated(_)) {
             return Err(rtdb_tx::transact::funding_kernel_unavailable());
         }
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(self.writes.append_timed_store(request))
                 .await.ok_or_else(interrupted)?
         }).await
@@ -1282,7 +1312,7 @@ impl ServingDriver for MultiServing {
         self.require_unmanaged_effects()?;
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let (index, generation) = self.database.lock().await.fresh_view().await?;
+                let (index, generation) = self.recovered_database().await?.fresh_view().await?;
                 index.require_local_custody()?;
                 self.database.lock().await.check_generation(generation).await?;
                 Ok(index)
@@ -1314,7 +1344,7 @@ impl ServingDriver for MultiServing {
             cancellation.run_until_cancelled(async {
                 let vault = self.tokens.custody_vault();
                 for &group in groups { vault.check_readable(group).await?; }
-                let mut database = self.database.lock().await;
+                let mut database = self.recovered_database().await?;
                 let (index, current_generation) = database.fresh_view().await?;
                 index.require_local_custody()?;
                 crate::serving::custody_release::check_release_cut(&index, writer, groups, crate::Clock::now(&crate::SystemClock))?;
@@ -1330,49 +1360,49 @@ impl ServingDriver for MultiServing {
     async fn reconcile_custody(&self, cancellation: &CancellationToken) -> Result<()> {
         self.require_unmanaged_effects()?;
         cancellation.run_until_cancelled(async {
-            let (index, _) = self.database.lock().await.fresh_view().await?;
+            let (index, _) = self.recovered_database().await?.fresh_view().await?;
             index.require_local_custody()?;
             crate::serving::custody::reconcile_revocations(&index, &self.tokens.custody_vault(), crate::Clock::now(&crate::SystemClock)).await
         }).await.ok_or_else(interrupted)?
     }
 
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation
-                .run_until_cancelled(async { self.database.lock().await.tx_status(key).await })
+                .run_until_cancelled(async { self.recovered_database().await?.tx_status(key).await })
                 .await
                 .ok_or_else(interrupted)?
         }).await
     }
 
     async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.original_custody_receipt(key, basis).await
+                self.recovered_database().await?.original_custody_receipt(key, basis).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
     async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.store_writer_handoff_receipt(handoff).await
+                self.recovered_database().await?.store_writer_handoff_receipt(handoff).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
     async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.original_writer_receipt(key, basis).await
+                self.recovered_database().await?.original_writer_receipt(key, basis).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
 
     async fn original_line_creation_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.original_line_creation_receipt(key, basis).await
+                self.recovered_database().await?.original_line_creation_receipt(key, basis).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1390,7 +1420,7 @@ impl ServingDriver for MultiServing {
         request: Changes,
         cancellation: &CancellationToken,
     ) -> Result<ChangePage> {
-        self.serve(async {
+        self.serve_after_recovery(Some(cancellation), async {
             if request.limit == 0 {
                 return Err(Anomaly::incorrect(
                     "rtdb/change-limit",
@@ -1403,7 +1433,7 @@ impl ServingDriver for MultiServing {
                     let mut applied = self.database.lock().await.watch_applied();
                     loop {
                         applied.mark_seen();
-                        let mut database = self.database.lock().await;
+                        let mut database = self.recovered_database().await?;
                         let history = database.fresh_history_since(request.after).await?;
                         history.index.require_local_custody()?;
                         let page = changes_page(&history, &request, self.incarnation)?;
@@ -2139,7 +2169,13 @@ mod tests {
         let driver = MultiServing::new(database, MemoryBudget::new(64 << 20));
         driver.tick(&BTreeSet::from([node])).await.unwrap();
         let cancel = CancellationToken::new();
-        let first = driver.transact(write(1, "checkpoint row", None), &cancel).await.unwrap();
+        let mut initial = write(1, "checkpoint row", None);
+        let Op::Put { rows, .. } = &mut initial.ops[0] else { panic!("expected a put") };
+        let mut retained_row = rows[0].clone();
+        retained_row.id = EntityId::Integer(2);
+        retained_row.cells.insert("title".into(), Cell::Value(Value::Utf8("recover from run".into())));
+        rows.push(retained_row);
+        let first = driver.transact(initial, &cancel).await.unwrap();
         let source = || QuerySource { branch: MAIN_BRANCH.into(), at: At::Latest, layer: Layer::Merged };
         assert!(driver.query_sql(source(), Timestamp(20), &cancel).await.unwrap().1.is_none());
         let manifest_id = driver.checkpoint_journal(1).await.unwrap().unwrap();
@@ -2182,10 +2218,10 @@ mod tests {
         assert!(mounted.snapshot.trie_entries(&table)[0].run_index.is_some());
         let (point, scan) = tokio::join!(
             read(mounted, Arc::clone(&storage), "SELECT title FROM notes WHERE _id = 1"),
-            read(scan, shared, "SELECT title FROM notes"),
+            read(scan, shared, "SELECT title FROM notes ORDER BY _id"),
         );
         assert_eq!(point, [Value::Utf8("checkpoint row".into())]);
-        assert_eq!(scan, point);
+        assert_eq!(scan, [Value::Utf8("checkpoint row".into()), Value::Utf8("recover from run".into())]);
 
         let restarted = MultiServing::new(open(Identity::from_static("urn:rtdb:test:2")), Arc::clone(&driver.memory));
         let (replayed, reopened) = restarted.query_sql(source(), Timestamp(20), &cancel).await.unwrap();
@@ -2204,7 +2240,10 @@ mod tests {
 
         driver.shutdown_writer().await.unwrap();
         let manifest = rtdb_store::read_manifest(store.as_ref(), kms.as_ref(), manifest_id).await.unwrap();
-        let seed = ObjectKey::new(manifest.contents().sql.unwrap().state.to_string()).unwrap();
+        let files = manifest.contents().sql.unwrap();
+        let recovery = rtdb_store::read_file(store.as_ref(), kms.as_ref(), files.state).await.unwrap();
+        assert!(!recovery.bytes.windows(b"recover from run".len()).any(|bytes| bytes == b"recover from run"));
+        let seed = ObjectKey::new(files.state.to_string()).unwrap();
         let ciphertext = store.get(&seed).await.unwrap();
         store.delete(&seed).await.unwrap();
         let successor = MultiServing::new(open(Identity::from_static("urn:rtdb:test:3")), Arc::clone(&driver.memory));
@@ -2223,10 +2262,20 @@ mod tests {
         assert!(unavailable.is(rtdb_types::AnomalyKind::MissingObject));
         assert!(successor.query_sql(source(), Timestamp(20), &cancel).await.unwrap().1.is_some());
         store.put(&seed, ciphertext).await.unwrap();
+
+        let run = ObjectKey::new(files.runs.to_string()).unwrap();
+        let ciphertext = store.get(&run).await.unwrap();
+        store.delete(&run).await.unwrap();
+        assert!(successor.transact(catalog_change.clone(), &cancel).await.unwrap_err()
+            .is(rtdb_types::AnomalyKind::MissingObject));
+        store.put(&run, ciphertext).await.unwrap();
         successor.transact(catalog_change, &cancel).await.unwrap();
         let (latest, storage) = successor.query_sql(source(), Timestamp(20), &cancel).await.unwrap();
         assert!(storage.is_none());
         assert!(latest.snapshot.contains_table(&TableRef::new("public", "other")));
+        let storage = Arc::new(BufferPool::new(store, driver.memory.limit_bytes()));
+        assert_eq!(read(latest, storage, "SELECT title FROM notes WHERE _id = 2").await,
+            [Value::Utf8("recover from run".into())]);
     }
 
     #[tokio::test]

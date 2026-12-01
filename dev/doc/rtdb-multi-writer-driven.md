@@ -451,6 +451,7 @@ Set the binding explicitly when any eligible keeper has a smaller quota.
 This policy covers the application stream's active writer.
 
 The writer captures the automatic checkpoint under the database lock and builds it outside the lock.
+An attached writer can renew its lease throughout a maintenance checkpoint build.
 The writer recovery image stores transaction state in CBOR.
 
 Each placed node shares one object I/O budget among hosted deployments.
@@ -476,7 +477,19 @@ A cold holder can acquire and confirm its normal writer lease using the catalog 
 The eligible suffix carries ordinary clear writes within established main-branch tables and control records that preserve the selected table catalog and key generation.
 Pgwire uses the primary run index to choose data ranges and merges the resulting rows with the applied suffix.
 The catalog authenticates the extent and frame header of each run, so a point read can open selected frames without fetching their header separately.
-The first operation needing the transaction fold authenticates the writer recovery object and applies the retained suffix before resolving new effects.
+A clear main-branch image is stored in the primary run alone when its cells round-trip exactly through Arrow and its event is uniquely identified by the table, row ID, cut and visible valid interval.
+The writer recovery object retains the event's original interval, expiry and position, together with the transaction receipts and any images outside that rule.
+The first operation needing the transaction fold captures the exact checkpoint, generation, writer epoch and acknowledged cut.
+The write pipeline runs replay outside the database lock and continues to admit lease ticks while ordered work waits in its bounded queue.
+Each hosted holding runs at most one maintenance operation at a time, independently of the placement agent’s lease ticks.
+Replay authenticates the recovery object and any referenced run pack, restores the row images, and applies the retained suffix through the captured cut.
+Before installing the fold, the writer confirms its current epoch and head and applies each renewal acknowledged during the rebuild, with its original retained byte charge.
+Release, expiry and fencing invalidate an in-flight recovery.
+Hosted writes pass recovery before acquiring the serving grant used for decision and receipt delivery.
+An orderly handoff can release a settled cold writer using its verified prefix and retain the same signed release proof as a fully recovered writer.
+Eligible SQL reads continue to use the cold catalog while recovery runs.
+Their read fence confirms the acknowledged cold prefix without entering the queued transaction work.
+A point lookup uses its directly selected index and page ranges.
 A later erasure or catalog change selects the branch-history path until a compatible checkpoint installs.
 Protected views use the custody-aware branch-history reader.
 Delivery checks the selected key generation and current attachment.

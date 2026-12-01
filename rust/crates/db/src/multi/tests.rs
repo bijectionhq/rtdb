@@ -3964,6 +3964,148 @@ impl ObjectStore for PausedCheckpointUpload {
     }
 }
 
+struct PausedRecoveryRead {
+    store: Arc<MemoryStore>,
+    key: ObjectKey,
+    started: Notify,
+    resume: Notify,
+}
+
+impl PausedRecoveryRead {
+    fn new(store: Arc<MemoryStore>, key: ObjectKey) -> Self {
+        Self { store, key, started: Notify::new(), resume: Notify::new() }
+    }
+}
+
+#[async_trait::async_trait]
+impl ObjectStore for PausedRecoveryRead {
+    async fn put(&self, key: &ObjectKey, bytes: Bytes) -> rtdb_storage::Result<()> {
+        self.store.put(key, bytes).await
+    }
+
+    async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<rtdb_store::StoredObject> {
+        self.store.head(key).await
+    }
+
+    async fn get(&self, key: &ObjectKey) -> rtdb_storage::Result<Bytes> {
+        if *key == self.key {
+            self.started.notify_one();
+            self.resume.notified().await;
+        }
+        self.store.get(key).await
+    }
+
+    async fn get_range(&self, key: &ObjectKey, range: std::ops::Range<u64>) -> rtdb_storage::Result<Bytes> {
+        self.store.get_range(key, range).await
+    }
+
+    async fn put_file(&self, key: &ObjectKey, source: &std::path::Path) -> rtdb_storage::Result<()> {
+        self.store.put_file(key, source).await
+    }
+
+    async fn list(&self, directory: Option<&ObjectKey>) -> rtdb_storage::Result<Vec<rtdb_store::StoredObject>> {
+        self.store.list(directory).await
+    }
+
+    async fn delete(&self, key: &ObjectKey) -> rtdb_storage::Result<()> {
+        self.store.delete(key).await
+    }
+}
+
+#[tokio::test]
+async fn cold_recovery_renews_a_full_queue_and_discards_a_fenced_result() {
+    enum Finish { Install, Fence, Shutdown, Retry }
+    for finish in [Finish::Install, Finish::Fence, Finish::Shutdown, Finish::Retry] {
+        let journal = MemoryJournal::default();
+        let cluster = Cluster::new();
+        let memory = MemoryBudget::new(32 << 20);
+        let mut writer = checkpoint_writer(&cluster, Arc::new(journal.handle(NODE_1_IDENTITY))).await
+            .with_sql_checkpoints(Arc::clone(&memory));
+        writer.transact(&put(1, 1, "before checkpoint")).await.unwrap();
+        let manifest = writer.checkpoint_retained_suffix(1).await.unwrap().unwrap();
+        let manifest = read_manifest(cluster.store.as_ref(), cluster.kms.as_ref(), manifest).await.unwrap();
+        let state_key = ObjectKey::new(manifest.contents().sql.unwrap().state.to_string()).unwrap();
+        writer.shutdown_writer().await.unwrap();
+
+        let store = Arc::new(PausedRecoveryRead::new(Arc::clone(&cluster.store), state_key));
+        let mut successor = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)))
+            .with_sql_checkpoints(Arc::clone(&memory));
+        successor.store = store.clone();
+        let Role::Writer(epoch) = successor.tick(&live(2)).await.unwrap() else { panic!("expected a cold writer"); };
+        assert!(successor.needs_cold_recovery());
+        let database = Arc::new(Mutex::new(successor));
+        let pipeline = Arc::new(WritePipeline::start(Arc::clone(&database)));
+        let submit = |key, id| {
+            let pipeline = Arc::clone(&pipeline);
+            tokio::spawn(async move { pipeline.transact(put(key, id, "after checkpoint")).await })
+        };
+        let first = submit(2, 2);
+        tokio::time::timeout(Duration::from_secs(5), store.started.notified()).await.unwrap();
+        assert!(database.lock().await.cold_sql_snapshot(At::Latest, Timestamp(20), &memory).await.unwrap().is_some());
+        let queued: Vec<_> = if matches!(finish, Finish::Install) {
+            (3..=70).map(|key| submit(key, i64::from(key))).collect()
+        } else {
+            Vec::new()
+        };
+        tokio::task::yield_now().await;
+        tokio::time::timeout(Duration::from_secs(2), pipeline.confirm_read()).await.unwrap().unwrap();
+
+        let assignment = crate::Assigned::resolve(&live(2), DATABASE);
+        for at in [70, 130, 190] {
+            cluster.at(at);
+            assert_eq!(tokio::time::timeout(Duration::from_secs(2), pipeline.tick(assignment)).await.unwrap().unwrap(),
+                Role::Writer(epoch));
+            assert!(!first.is_finished());
+        }
+        let stream = database.lock().await.stream.clone();
+        let head = stream.head().await.unwrap();
+        if matches!(finish, Finish::Shutdown) {
+            tokio::time::timeout(Duration::from_secs(2), pipeline.shutdown()).await.unwrap().unwrap();
+            assert_eq!(first.await.unwrap().unwrap_err().code, no_writer().code);
+            let database = database.lock().await;
+            assert_eq!(database.role(), Role::Follower);
+            assert!(matches!(first_record(&database, Lsn(head.0 + 1)).await, Record::WriterRelease { .. }));
+            continue;
+        }
+        if matches!(finish, Finish::Retry) {
+            let ciphertext = cluster.store.get(&store.key).await.unwrap();
+            cluster.store.delete(&store.key).await.unwrap();
+            store.resume.notify_one();
+            tokio::time::timeout(Duration::from_secs(5), store.started.notified()).await.unwrap();
+            store.resume.notify_one();
+            let error = tokio::time::timeout(Duration::from_secs(5), first).await.unwrap().unwrap().unwrap_err();
+            assert!(error.is(rtdb_types::AnomalyKind::MissingObject));
+            assert_eq!(stream.head().await.unwrap(), head);
+            cluster.store.put(&store.key, ciphertext).await.unwrap();
+            let retry = submit(2, 2);
+            tokio::time::timeout(Duration::from_secs(5), store.started.notified()).await.unwrap();
+            store.resume.notify_one();
+            assert_eq!(retry.await.unwrap().unwrap().outcome, Outcome::Then);
+            pipeline.shutdown().await.unwrap();
+            continue;
+        }
+        if matches!(finish, Finish::Fence) {
+            journal.handle(NODE_3_IDENTITY).seal(stream.id, Epoch(epoch.0 + 1)).await.unwrap();
+        }
+        store.resume.notify_one();
+        let result = tokio::time::timeout(Duration::from_secs(5), first).await.unwrap().unwrap();
+        if matches!(finish, Finish::Fence) {
+            assert_eq!(result.unwrap_err().code, no_writer().code);
+            assert_eq!(stream.head().await.unwrap(), head);
+            assert_eq!(database.lock().await.role(), Role::Follower);
+        } else {
+            let receipt = result.unwrap();
+            assert_eq!(receipt.outcome, Outcome::Then);
+            for write in queued { assert_eq!(write.await.unwrap().unwrap().outcome, Outcome::Then); }
+            let retried = pipeline.transact(put(2, 2, "after checkpoint")).await.unwrap();
+            assert_eq!(retried.basis, receipt.basis);
+            assert!(retried.replayed);
+            assert_texts(&mut *database.lock().await, &[(1, "before checkpoint"), (2, "after checkpoint")]).await;
+        }
+        pipeline.shutdown().await.unwrap();
+    }
+}
+
 #[tokio::test]
 async fn reachability_reads_each_checkpoint_manifest_once() {
     let journal = MemoryJournal::default();
@@ -4448,6 +4590,42 @@ fn checkpoint_record_budget_bounds_tiny_writes_and_reserves_progress() {
 
     let full = JournalBudget { retained_records: JOURNAL_MAX_RECORDS, ..budget };
     assert!(full.admit(1, 1, JournalAppend::EstablishLease).is_err());
+}
+
+#[tokio::test]
+async fn signed_cold_handoff_releases_the_exact_cut_while_recovery_state_is_missing() {
+    let cluster = Cluster::new();
+    let (keepers, stream) = signed_keepers().await;
+    let scope = crate::ActivationScope::for_cell(Uuid::new_v4(), "example", Some(Uuid::new_v4())).unwrap();
+    let memory = MemoryBudget::new(32 << 20);
+    let mut source = cluster.signed_node(&keepers, stream, 1)
+        .with_activation_scope(scope).unwrap().with_sql_checkpoints(Arc::clone(&memory));
+    source.create().await.unwrap();
+    assert!(matches!(source.tick(&live(1)).await.unwrap(), Role::Writer(_)));
+    let before = source.transact(&put(1, 1, "before handoff")).await.unwrap();
+    let manifest = source.checkpoint_retained_suffix(1).await.unwrap().unwrap();
+    let manifest = read_manifest(cluster.store.as_ref(), cluster.kms.as_ref(), manifest).await.unwrap();
+    let key = ObjectKey::new(manifest.contents().sql.unwrap().state.to_string()).unwrap();
+    let ciphertext = cluster.store.get(&key).await.unwrap();
+    source.shutdown_writer().await.unwrap();
+    cluster.store.delete(&key).await.unwrap();
+
+    let mut cold = cluster.signed_node(&keepers, stream, 2)
+        .with_activation_scope(scope).unwrap().with_sql_checkpoints(memory);
+    let Role::Writer(epoch) = cold.tick(&live(2)).await.unwrap() else { panic!("expected a cold writer"); };
+    assert!(cold.needs_cold_recovery());
+    let pipeline = WritePipeline::start(Arc::new(Mutex::new(cold)));
+    let hold = [41; 16];
+    let released = pipeline.shutdown_for_handoff(hold).await.unwrap();
+    assert_eq!(released.writer_epoch, epoch);
+    let reader = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[2]).unwrap();
+    assert_eq!(reader.cut(stream, released.cut.through).await.unwrap().root(), released.cut.root);
+
+    cluster.store.put(&key, ciphertext).await.unwrap();
+    let mut successor = cluster.signed_node(&keepers, stream, 3).with_activation_scope(scope).unwrap();
+    assert!(matches!(successor.tick(&live(3)).await.unwrap(), Role::Writer(later) if later > epoch));
+    assert_eq!(successor.confirm_released_holding(hold).await.unwrap(), released);
+    assert_eq!(successor.tx_status(&before.key).await.unwrap().basis, before.basis);
 }
 
 #[tokio::test]

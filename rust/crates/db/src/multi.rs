@@ -354,7 +354,7 @@ impl MultiDatabase {
             return Ok(Role::Follower);
         }
         let selected = assignment.preferred(self.options.database) == Some(self.options.node);
-        if let Some(role) = self.try_activate_cold_sql(selected).await? { return Ok(role); }
+        if let Some(role) = self.try_activate_cold_sql(selected, assignment.is_known()).await? { return Ok(role); }
         self.recover_writer().await?;
         if let Err(error) = self.refresh_projection().await {
             if selected
@@ -1390,6 +1390,16 @@ impl MultiDatabase {
     }
 
     async fn shutdown_writer_inner(&mut self, hold: Option<[u8; 16]>) -> Result<Option<ReleasedHolding>> {
+        if let Some(lease) = self.cold_sql.as_ref().map(|cold| cold.lease) {
+            let result = match hold {
+                Some(id) => self.release_cold_holding(lease, id).await.map(Some),
+                None if self.before(lease.until) => self.release_cold_writer(lease).await.map(|()| None),
+                None => Ok(None),
+            };
+            self.candidate = None;
+            self.withdraw_writer();
+            return result;
+        }
         let result = async {
             self.hydrate_cold_sql().await?;
             let previous = match hold {
@@ -1514,8 +1524,12 @@ impl MultiDatabase {
         }).await
     }
 
+    /// Reports whether a full-state operation needs the write pipeline to recover first.
+    pub fn needs_cold_recovery(&self) -> bool { self.cold_sql.is_some() }
+
     async fn hydrate_cold_sql(&mut self) -> Result<()> {
         let Some(cold) = &self.cold_sql else { return Ok(()); };
+        if cold.is_recovering() { return Err(no_writer()); }
         let lease = cold.lease;
         let expected = cold.acknowledged();
         let end = self.stream.head().await?;

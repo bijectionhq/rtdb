@@ -56,7 +56,7 @@ enum Command {
         reply: Reply<Receipt>,
     },
     Workload(workload::Request, Reply<workload::Reply>),
-    Tick(crate::Assigned, Reply<Role>),
+    PrepareState(Reply<()>),
     ConfirmRead(Reply<()>),
     Shutdown { hold: Option<[u8; 16]>, reply: Reply<Option<super::ReleasedHolding>> },
     SettleHolding(super::ReleasedHolding, Reply<()>),
@@ -109,6 +109,40 @@ enum Command {
     Retire(Reply<super::DeploymentRetirement>),
 }
 
+enum LeaseControl {
+    Tick { assignment: crate::Assigned, reply: Reply<Role> },
+    Shutdown { hold: Option<[u8; 16]>, reply: Reply<Option<super::ReleasedHolding>> },
+}
+
+impl Command {
+    fn reject(self, error: Anomaly) {
+        macro_rules! reject {
+            ($reply:expr) => { let _ = $reply.send(Err(error)); };
+        }
+        match self {
+            Self::Transact(work) => { reject!(work.reply); }
+            Self::TimedStore(_, reply) => { reject!(reply); }
+            Self::Workload(_, reply) => { reject!(reply); }
+            Self::Funded { reply, .. } => { reject!(reply); }
+            Self::PrepareState(reply) | Self::ConfirmRead(reply) | Self::SettleHolding(_, reply)
+            | Self::PublishRanked { reply, .. } | Self::PublishStorePurgeFloor { reply, .. } => { reject!(reply); }
+            Self::Shutdown { reply, .. } => { reject!(reply); }
+            Self::StoreVersionHold { reply, .. } => { reject!(reply); }
+            Self::EnterHeldStoreRead { reply, .. } => { reject!(reply); }
+            Self::FinishStoreWatch { .. } => {
+                tracing::warn!(code = %error.code, "Store watch recovery failed");
+            }
+            Self::BoundJournal { reply, .. } | Self::AnnounceCheckpoint { reply, .. } => { reject!(reply); }
+            Self::ReleaseHold { reply, .. } => { reject!(reply); }
+            Self::Export { reply, .. } => { reject!(reply); }
+            Self::OpenExport { reply, .. } => { reject!(reply); }
+            Self::ReleaseExport { reply, .. } => { reject!(reply); }
+            Self::Restore { reply, .. } => { reject!(reply); }
+            Self::Retire(reply) => { reject!(reply); }
+        }
+    }
+}
+
 struct Scope {
     labels: LabelScope,
     namespace: [u8; 32],
@@ -149,6 +183,7 @@ impl Work {
 
 pub struct WritePipeline {
     input: mpsc::Sender<Command>,
+    lease_control: mpsc::Sender<LeaseControl>,
     task: JoinHandle<()>,
     database: Arc<Mutex<MultiDatabase>>,
     tokens: OnceCell<TokenAuthority>,
@@ -220,8 +255,9 @@ impl WritePipeline {
 
     pub fn start(database: Arc<Mutex<MultiDatabase>>) -> Self {
         let (input, receive) = mpsc::channel(CAPACITY);
-        let task = tokio::spawn(run(Arc::clone(&database), receive, input.downgrade()));
-        Self { input, task, database, tokens: OnceCell::new() }
+        let (lease_control, controls) = mpsc::channel(1);
+        let task = tokio::spawn(run(Arc::clone(&database), receive, input.downgrade(), controls));
+        Self { input, lease_control, task, database, tokens: OnceCell::new() }
     }
 
     pub async fn transact(&self, request: Transact) -> Result<Receipt> {
@@ -296,18 +332,28 @@ impl WritePipeline {
     }
 
     pub async fn tick(&self, assigned: crate::Assigned) -> Result<Role> {
-        self.request(|reply| Command::Tick(assigned, reply)).await
+        let (reply, result) = oneshot::channel();
+        self.lease_control.send(LeaseControl::Tick { assignment: assigned, reply }).await.map_err(|_| pipeline_closed())?;
+        result.await.map_err(|_| pipeline_closed())?
+    }
+
+    /// Readies the full transaction state before a caller locks the database.
+    pub async fn prepare_state(&self) -> Result<()> {
+        self.request(Command::PrepareState).await
     }
 
     /// Admits a linearizable read under the seal: it runs between commit
     /// groups, and returns only once the residence covers every commit
     /// (`MultiDatabase::confirm_linearizable`).
     pub async fn confirm_read(&self) -> Result<()> {
+        if self.database.lock().await.confirm_cold_sql().await?.is_some() {
+            return Ok(());
+        }
         self.request(Command::ConfirmRead).await
     }
 
     pub async fn shutdown(&self) -> Result<()> {
-        self.request(|reply| Command::Shutdown { hold: None, reply }).await.map(drop)
+        self.stop(None).await.map(drop)
     }
 
     pub async fn settle_released_holding(&self, release: super::ReleasedHolding) -> Result<()> {
@@ -315,7 +361,16 @@ impl WritePipeline {
     }
 
     pub async fn shutdown_for_handoff(&self, hold: [u8; 16]) -> Result<super::ReleasedHolding> {
-        self.request(|reply| Command::Shutdown { hold: Some(hold), reply }).await?.ok_or_else(super::handoff::invalid)
+        self.stop(Some(hold)).await?.ok_or_else(super::handoff::invalid)
+    }
+
+    async fn stop(&self, hold: Option<[u8; 16]>) -> Result<Option<super::ReleasedHolding>> {
+        if !self.database.lock().await.needs_cold_recovery() {
+            return self.request(|reply| Command::Shutdown { hold, reply }).await;
+        }
+        let (reply, result) = oneshot::channel();
+        self.lease_control.send(LeaseControl::Shutdown { hold, reply }).await.map_err(|_| pipeline_closed())?;
+        result.await.map_err(|_| pipeline_closed())?
     }
 
     pub async fn export(&self, pin: Uuid, basis: Basis, until: Option<Timestamp>) -> Result<Vec<u8>> {
@@ -375,7 +430,7 @@ pub(super) struct Authority {
 
 pub(super) struct Appended {
     upper: Timestamp,
-    tail: [u8; 32],
+    pub(super) tail: [u8; 32],
     charges: Vec<u64>,
 }
 
@@ -519,28 +574,96 @@ pub(super) enum AttemptError {
     Journal(JournalError),
 }
 
+async fn recover_cold_writer(
+    database: &Mutex<MultiDatabase>, recovery: super::cold_sql::ColdRecovery,
+    controls: &mut mpsc::Receiver<LeaseControl>, pending: &mut Option<LeaseControl>,
+) -> Result<()> {
+    let epoch = recovery.epoch;
+    let mut tasks = JoinSet::new();
+    let captured = recovery.clone();
+    tasks.spawn(async move { captured.replay().await });
+    let result = loop {
+        tokio::select! {
+            result = tasks.join_next() => {
+                match result.expect("one cold recovery task") {
+                    Ok(result) => break database.lock().await.install_cold_recovery(&recovery, result).await,
+                    Err(error) => break Err(Anomaly::fault("rtdb/checkpoint-recovery", error.to_string())),
+                }
+            }
+            control = controls.recv() => match control {
+                Some(LeaseControl::Tick { assignment, reply }) => {
+                    let mut database = database.lock().await;
+                    let result = database.tick_during_cold_recovery(epoch, &assignment).await;
+                    let active = database.role() == Role::Writer(epoch);
+                    let _ = reply.send(result);
+                    if !active { break Err(no_writer()); }
+                }
+                Some(control @ LeaseControl::Shutdown { .. }) => {
+                    *pending = Some(control);
+                    break Err(no_writer());
+                }
+                None => break Err(pipeline_closed()),
+            }
+        }
+    };
+    if result.is_err() { database.lock().await.cancel_cold_recovery(epoch); }
+    result
+}
+
 async fn run(
     database: Arc<Mutex<MultiDatabase>>,
     mut input: mpsc::Receiver<Command>,
     announcements: mpsc::WeakSender<Command>,
+    mut controls: mpsc::Receiver<LeaseControl>,
 ) {
     let mut barrier = None;
+    let mut pending = None;
     let mut build = JoinSet::new();
     loop {
-        let command = match barrier.take() {
-            Some(command) => command,
-            None => match input.recv().await {
-                Some(command) => command,
-                None => return,
-            },
+        let command = if let Some(control) = pending.take() {
+            match control {
+                LeaseControl::Tick { assignment, reply } => {
+                    let result = database.lock().await.tick(&assignment).await;
+                    let _ = reply.send(result);
+                    continue;
+                }
+                LeaseControl::Shutdown { hold, reply } => Command::Shutdown { hold, reply },
+            }
+        } else if let Some(command) = barrier.take() {
+            command
+        } else {
+            tokio::select! {
+                command = input.recv() => match command {
+                    Some(command) => command,
+                    None => return,
+                },
+                control = controls.recv() => {
+                    if control.is_none() { return; }
+                    pending = control;
+                    continue;
+                }
+            }
         };
+        if !matches!(command, Command::ConfirmRead(_) | Command::Shutdown { .. }) {
+            let limit = match &command {
+                Command::BoundJournal { limit, .. } => Some(*limit),
+                _ => None,
+            };
+            let recovery = database.lock().await.capture_cold_recovery(limit);
+            if let Some(recovery) = recovery
+                && let Err(error) = recover_cold_writer(&database, recovery, &mut controls, &mut pending).await
+            {
+                command.reject(error);
+                continue;
+            }
+        }
         match command {
             Command::TimedStore(request, reply) => {
                 let result = Box::pin(async { database.lock().await.append_timed_store_serial(*request).await }).await;
                 let _ = reply.send(result);
             }
             Command::Transact(work) if work.batchable() => {
-                Box::pin(burst(&database, &mut input, &mut barrier, work)).await;
+                Box::pin(burst(&database, &mut input, &mut barrier, &mut controls, &mut pending, work)).await;
             }
             Command::Transact(work) => {
                 let result = Box::pin(async {
@@ -565,9 +688,8 @@ async fn run(
                 }).await;
                 let _ = reply.send(result);
             }
-            Command::Tick(assigned, reply) => {
-                let result = Box::pin(async { database.lock().await.tick(&assigned).await }).await;
-                let _ = reply.send(result);
+            Command::PrepareState(reply) => {
+                let _ = reply.send(Ok(()));
             }
             Command::ConfirmRead(reply) => {
                 let result = Box::pin(async { database.lock().await.confirm_linearizable().await.map(|_| ()) }).await;
@@ -710,6 +832,8 @@ async fn burst(
     database: &Mutex<MultiDatabase>,
     input: &mut mpsc::Receiver<Command>,
     barrier: &mut Option<Command>,
+    controls: &mut mpsc::Receiver<LeaseControl>,
+    pending: &mut Option<LeaseControl>,
     first: Work,
 ) {
     let mut queued = vec![first];
@@ -717,6 +841,7 @@ async fn burst(
     let mut staged = VecDeque::new();
     stage_batch(&mut *database.lock().await, &mut staged, queued).await;
     let mut input_open = true;
+    let mut controls_open = true;
     while let Some(front) = staged.front() {
         let authority = database
             .lock()
@@ -760,7 +885,11 @@ async fn burst(
                 let occupied = staged.len() + writes.len();
                 tokio::select! {
                     result = &mut append => break result,
-                    command = input.recv(), if input_open && barrier.is_none() && occupied < CAPACITY => {
+                    control = controls.recv(), if controls_open && pending.is_none() => {
+                        controls_open = control.is_some();
+                        *pending = control;
+                    }
+                    command = input.recv(), if input_open && pending.is_none() && barrier.is_none() && occupied < CAPACITY => {
                         match command {
                             Some(Command::Transact(work)) if work.batchable() => {
                                 let mut group = vec![work];
@@ -1069,12 +1198,8 @@ impl MultiDatabase {
 
     pub(super) fn new_pipeline(&self) -> Result<TransactPipeline> {
         let state = self.state();
-        let durable = &state.transactions;
-        let copy = TransactState::decode_checkpoint(
-            &durable.encode_checkpoint()?,
-            durable.index().head(),
-        )?;
-        TransactPipeline::new(copy, state.coordinates.position(next(state.head)?)?, CAPACITY)
+        let durable = state.transactions.pipeline_seed()?;
+        TransactPipeline::new(durable, state.coordinates.position(next(state.head)?)?, CAPACITY)
     }
 
     pub(super) async fn decide_one(

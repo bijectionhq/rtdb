@@ -1032,6 +1032,14 @@ impl TransactState {
         self.encode_checkpoint_index(&self.index)
     }
 
+    /// Seeds a write pipeline at the checkpoint cut using the persistent index in memory.
+    pub fn pipeline_seed(&self) -> Result<Self> {
+        if self.pending.is_some() { return Err(pending_error()); }
+        let (version, receipts) = self.checkpoint_receipts(&self.index);
+        let receipts = receipts.into_iter().map(std::borrow::Cow::into_owned).collect();
+        Self::from_checkpoint(version, self.index.checkpoint_clone(), receipts, self.index.head())
+    }
+
     /// Export the selected cut while retaining its branch ancestry and prior receipts.
     pub fn encode_checkpoint_at(&self, basis: Basis) -> Result<Bytes> {
         if self.pending.is_some() { return Err(pending_error()); }
@@ -1218,18 +1226,30 @@ impl TransactState {
     /// The checkpoint of [`Self::encode_checkpoint`] in CBOR instead of JSON:
     /// the same fields, with byte arrays and integers in binary.
     pub fn encode_binary_checkpoint(&self) -> Result<Bytes> {
+        self.encode_binary_checkpoint_with_index(&self.index)
+    }
+
+    /// Encodes the index supplied by a checkpoint writer, with the receipts at the same cut.
+    pub fn encode_binary_checkpoint_with_index(&self, index: &BranchIndex) -> Result<Bytes> {
         if self.pending.is_some() { return Err(pending_error()); }
-        let (version, receipts) = self.checkpoint_receipts(&self.index);
+        let (version, receipts) = self.checkpoint_receipts(index);
         let mut bytes = Vec::new();
-        ciborium::into_writer(&(version, &self.index, receipts), &mut bytes)
+        ciborium::into_writer(&(version, index, receipts), &mut bytes)
             .map_err(|error| Anomaly::fault("rtdb/transaction-checkpoint", error.to_string()))?;
         Ok(Bytes::from(bytes))
     }
 
     pub fn decode_binary_checkpoint(bytes: &[u8], expected: BranchCut) -> Result<Self> {
+        Self::decode_binary_checkpoint_with_index(bytes, expected, Ok)
+    }
+
+    /// Reassembles any external row images before validating and returning the checkpoint state.
+    pub fn decode_binary_checkpoint_with_index(
+        bytes: &[u8], expected: BranchCut, assemble: impl FnOnce(BranchIndex) -> Result<BranchIndex>,
+    ) -> Result<Self> {
         let (version, index, receipts): (u8, BranchIndex, Vec<StoredReceipt>) = ciborium::from_reader(bytes)
             .map_err(|error| Anomaly::fault("rtdb/transaction-checkpoint", error.to_string()))?;
-        Self::from_checkpoint(version, index, receipts, expected)
+        Self::from_checkpoint(version, assemble(index)?, receipts, expected)
     }
 
     pub fn decode_checkpoint(bytes: &[u8], expected: BranchCut) -> Result<Self> {

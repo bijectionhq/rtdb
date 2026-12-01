@@ -12,7 +12,7 @@ use parking_lot::Mutex;
 use rtdb_directory::{DeploymentRecord, Directory, MemberId, MemberRecord, MemberState, ReplaceOutcome, Version, claim, effective_holder, now_ms, park, suspend_holding};
 use rtdb_node::{Database, Node, PlacedOpenPermit};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
-use tokio_util::sync::CancellationToken;
+use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use crate::application::{ApplicationResidence, CellApplication, DirectoryAssignment, HoldingPlacement};
 use crate::writer_quiescence::{OwnedWriterClose, QuiescedWriter};
@@ -70,6 +70,7 @@ struct LocalHolding {
     application: Arc<ApplicationResidence>,
     claimed_version: Version,
     placement: tokio::sync::watch::Receiver<Option<DeploymentRecord>>,
+    maintenance: Option<AbortOnDropHandle<()>>,
 }
 
 struct HoldingCall {
@@ -377,7 +378,7 @@ impl NodeAgent {
             id: record.id.clone(), epoch: record.epoch, active_calls: 0, last_touch: opened, opened,
             database: Arc::downgrade(&database),
             application: residence,
-            claimed_version: record.version, placement,
+            claimed_version: record.version, placement, maintenance: None,
         });
         tracing::debug!(target: "rtdb_multi::failover", deployment = %record.id, member = %self.member(), directory_epoch = record.epoch,
             prepare_ms = (prepared - started).as_secs_f64()*1000.0,
@@ -500,7 +501,7 @@ impl NodeAgent {
         let _admitted = self.work_permit()?;
         let application = self.application.as_ref();
         let turn = self.turn(name);
-        let _turn = turn.lock().await;
+        let placement_turn = turn.lock().await;
         let record = self.record(name).await?;
         if let Some(expected) = &parked {
             if record.storage_namespaces != Some(self.storage_namespaces)
@@ -516,6 +517,7 @@ impl NodeAgent {
             if parked.is_some() { return Err(crate::application::not_held()); }
             self.application_assignment(&attached).await?;
             application.release_published_recovery_hold(name, &attached.driver).await?;
+            drop(placement_turn);
             let manifest = attached.driver.checkpoint_journal(minimum_retained).await?.map(|id| id.to_string());
             return Ok(Response::ApplicationMaintained { manifest });
         }
@@ -1130,7 +1132,7 @@ impl NodeAgent {
                 Ok(assignment) => matches!(application.driver.tick(&assignment).await, Ok(rtdb_db::Role::Writer(_))),
                 Err(_) => false,
             };
-            let Ok(_admitted) = self.work_permit() else { continue };
+            let Ok(admitted) = self.work_permit() else { continue };
             if !active {
                 if self.work_gate.is_some() && match self.directory.deployment(&id).await {
                     Ok(current) => current.is_some_and(|record| record.has_current_writer_handoff_pin()),
@@ -1166,11 +1168,20 @@ impl NodeAgent {
                 suspended += 1;
                 let _ = self.suspend_if_idle(&name, record, last_touch, &application).await;
             } else {
-                if let Err(error) = self.application.release_published_recovery_hold(&name, &application.driver).await {
-                    tracing::warn!(database = name, code = %error.code, "Recovery custody release deferred");
-                }
-                if let Err(error) = application.driver.maintain_journal_bound().await {
-                    tracing::warn!(database = name, code = %error.code, "The application checkpoint was deferred");
+                let mut holdings = self.holdings.lock();
+                let holding = holdings.get_mut(&name).expect("the placement turn protects the holding");
+                if holding.maintenance.as_ref().is_none_or(AbortOnDropHandle::is_finished) {
+                    let cell = Arc::clone(&self.application);
+                    let name = name.clone();
+                    holding.maintenance = Some(AbortOnDropHandle::new(tokio::spawn(async move {
+                        let _admitted = admitted;
+                        if let Err(error) = cell.release_published_recovery_hold(&name, &application.driver).await {
+                            tracing::warn!(database = name, code = %error.code, "Recovery custody release deferred");
+                        }
+                        if let Err(error) = application.driver.maintain_journal_bound().await {
+                            tracing::warn!(database = name, code = %error.code, "The application checkpoint was deferred");
+                        }
+                    })));
                 }
             }
         }

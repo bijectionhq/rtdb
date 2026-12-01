@@ -98,20 +98,25 @@ impl CheckpointBuilder {
         let (transactions, until, coordinates, store_purge_floor) =
             (capture.transactions, capture.lease.until, capture.coordinates, capture.store_purge_floor);
         let store_history_floor = transactions.index().store_history_floor();
-        let run_pack = match &capture.sql {
+        let mut run_pack = match &capture.sql {
             Some(sql) => match RunPack::build(transactions.index(), until, &sql.memory).await {
                 Err(error) if error.is(AnomalyKind::ResourceExhausted) => None,
                 result => result?,
             },
             None => None,
         };
+        let recovery_index = run_pack.as_mut().and_then(|pack| pack.recovery_index.take());
         let payload = tokio::task::spawn_blocking(move || {
-            Committed::checkpoint_payload_in(&transactions, until, false, coordinates, store_purge_floor)
+            if let Some(index) = recovery_index {
+                Committed::checkpoint_payload_with_shared_rows(&transactions, &index, until, coordinates, store_purge_floor)
+            } else {
+                Committed::checkpoint_payload_in(&transactions, until, false, coordinates, store_purge_floor)
+            }
         })
         .await
         .map_err(|error| Anomaly::fault("rtdb/checkpoint-build", error.to_string()))??;
         let (sql, payload) = if let (Some(pack), Some(sql)) = (run_pack, capture.sql) {
-            let RunPack { metadata, ciphertext, charges: _charges } = pack;
+            let RunPack { metadata, ciphertext, charges: _charges, .. } = pack;
             let runs = sql.runs.seal_run_pack(ciphertext);
             let state = sql.state.seal(self.stream.kms.as_ref(), capture.generation, &payload).await?;
             tokio::try_join!(runs.put(self.store.as_ref()), state.put(self.store.as_ref()))?;

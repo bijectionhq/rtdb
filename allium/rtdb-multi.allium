@@ -229,7 +229,14 @@ contract HostedMulti {
         -- An eligible checkpoint announces a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
         -- Each retained checkpoint protects its read and recovery objects.
         -- A holder can acquire its ordered writer lease and serve the current clear main cut from the authenticated read catalog at the retained floor, selected ranges and eligible journal effects.
-        -- Transactions that require the writer fold load the exact recovery state and replay its retained suffix before resolving any new effects.
+        -- A clear row image that the primary run represents exactly can be stored in that run alone.
+        -- Recovery authenticates every referenced run and restores each shared image to its original event before applying the suffix.
+        -- The first operation that requires the writer fold starts one recovery at the writer's acknowledged checkpoint and cut.
+        -- During recovery the same writer can renew its lease and confirm eligible SQL reads at its acknowledged prefix.
+        -- The writer verifies that it still holds the captured epoch and that recovery covers its current acknowledged head before resolving new effects.
+        -- The write queue remains bounded while recovery runs, and lease renewal has independent admission.
+        -- Hosted maintenance waits for the writer independently of the placement agent’s lease ticks.
+        -- Losing the epoch makes the recovered state ineligible for installation.
         -- A catalog or erasure change after the checkpoint makes the read use the selected branch history.
         -- Protected reads use their existing custody authority.
         -- Delivery checks the captured generation and the attachment that opened the view.
