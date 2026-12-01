@@ -320,8 +320,14 @@ impl MultiDatabase {
     /// Bounds the retained journal funded by this residence before loading its checkpoint or replaying its suffix.
     pub async fn with_residence_journal_limit(mut self, bytes: u64) -> Result<Self> {
         let limit = self.stream.stream_quota_bytes.map_or(bytes, |quota| quota.min(bytes));
-        let retained = self.stream.retained_prefix().await.map_err(crate::journal::journal_error)?
-            .and_then(|prefix| prefix.retained_bytes);
+        let prefix = match self.stream.retained_prefix().await {
+            Ok(prefix) => prefix,
+            Err(JournalError::Unavailable) if !self.startup_only && self.handoff_fence.is_none() => {
+                self.stream.published_prefix().await.map_err(crate::journal::journal_error)?
+            }
+            Err(error) => return Err(crate::journal::journal_error(error)),
+        };
+        let retained = prefix.and_then(|prefix| prefix.retained_bytes);
         if retained.is_none_or(|retained| retained > limit) {
             return Err(Anomaly::incorrect("rtdb/replay-capacity", "The signed retained journal does not fit the residence budget")
                 .with_kind(rtdb_types::AnomalyKind::ResourceExhausted));

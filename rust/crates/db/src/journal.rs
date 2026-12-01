@@ -396,6 +396,15 @@ impl Stream {
         Ok(None)
     }
 
+    pub(crate) async fn published_prefix(&self) -> JournalResult<Option<RetainedPrefix>> {
+        if let Some(journal) = &self.history
+            && self.verified_archive.is_none()
+        {
+            return journal.published_prefix(self.id).await.map(Some);
+        }
+        Ok(None)
+    }
+
     pub(crate) async fn read_checkpoint_record(&self, announced: Lsn) -> JournalResult<Page> {
         self.page(announced, 1, Duration::ZERO).await
     }

@@ -23,7 +23,7 @@ use rtdb_server::{
     },
 };
 use rtdb_storage::{IoClass, IoLane, IoRegion, ObjectKey, ObjectStore, disk_cache::DiskCache};
-use rtdb_stream_journal::{Journal, StreamId, StreamJournal};
+use rtdb_stream_journal::{Journal, JournalError, StreamId, StreamJournal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
@@ -296,9 +296,16 @@ impl CellApplication {
         selected.require_commissioned_namespaces(namespaces.objects, namespaces.keys)?;
         let scope = ActivationScope::for_cell(self.authority.identity(), name, selected.custody_cell)?;
         let stream = selected.stream;
-        let head = self.journal.head(stream).await.map_err(|error| {
-            Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, error.to_string())
-        })?;
+        let cold_writer = !warm && selected.starting.is_none() && selected.handoff_fence.is_none();
+        let head = match self.journal.head(stream).await {
+            Ok(head) => head,
+            Err(JournalError::Unavailable) if cold_writer => self.journal.published_prefix(stream).await
+                .map(|prefix| prefix.head)
+                .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, error.to_string()))?,
+            Err(error) => {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, error.to_string()));
+            }
+        };
         if head < selected.minimum_head { return Err(not_held()); }
         let io = IoRegion::new();
         let opened = IoRegion::in_class(IoClass::Replay, async {

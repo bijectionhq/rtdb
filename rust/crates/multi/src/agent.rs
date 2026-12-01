@@ -604,17 +604,25 @@ impl NodeAgent {
         tokio::time::timeout(self.options.activation_timeout, async {
             let started = Instant::now();
             let mut attempts = 0;
+            let mut journal_retries = 0u32;
             let mut waiting = Duration::ZERO;
             loop {
                 let assignment = assignment().await?;
                 attempts += 1;
-                if matches!(residence.tick(&assignment).await?, rtdb_db::Role::Writer(_)) {
-                    let elapsed = started.elapsed();
-                    tracing::debug!(target: "rtdb_multi::failover", incarnation = %residence.incarnation(), attempts,
-                        grant_wait_ms = waiting.as_secs_f64()*1000.0,
-                        replay_and_grant_ms = elapsed.saturating_sub(waiting).as_secs_f64()*1000.0,
-                        "Acquired the signed application writer grant");
-                    return Ok(());
+                match residence.tick(&assignment).await {
+                    Ok(rtdb_db::Role::Writer(_)) => {
+                        let elapsed = started.elapsed();
+                        tracing::debug!(target: "rtdb_multi::failover", incarnation = %residence.incarnation(), attempts,
+                            grant_wait_ms = waiting.as_secs_f64()*1000.0,
+                            replay_and_grant_ms = elapsed.saturating_sub(waiting).as_secs_f64()*1000.0,
+                            "Acquired the signed application writer grant");
+                        return Ok(());
+                    }
+                    Ok(rtdb_db::Role::Follower) => journal_retries = 0,
+                    Err(error) if error.code == "rtdb/journal-unavailable" && journal_retries < 2 => {
+                        journal_retries += 1;
+                    }
+                    Err(error) => return Err(error),
                 }
                 let delay = residence.driver.next_deadline(&assignment).await
                     .unwrap_or(self.options.watch_interval).min(self.options.watch_interval);
