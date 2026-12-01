@@ -2307,15 +2307,33 @@ mod tests {
         let files = manifest.contents().sql.unwrap();
         let seed = ObjectKey::new(files.state.to_string()).unwrap();
         let ciphertext = store.get(&seed).await.unwrap();
-        store.delete(&seed).await.unwrap();
         let successor = MultiServing::new(open(Identity::from_static("urn:rtdb:test:3")), Arc::clone(&driver.memory));
         assert!(matches!(successor.tick(&BTreeSet::from([node])).await.unwrap(), rtdb_db::Role::Writer(_)));
+        let intermediate = successor.transact(write(4, "successor row", None), &cancel).await.unwrap();
+        clock.store(18, Ordering::Relaxed);
+        let newest = successor.transact(write(5, "newest row", None), &cancel).await.unwrap();
+        let pinned = Timestamp(newest.system_time.0 - 1);
+        assert!(pinned > intermediate.system_time);
+        store.delete(&seed).await.unwrap();
         clock.store(61, Ordering::Relaxed);
         assert!(matches!(successor.tick(&BTreeSet::from([node])).await.unwrap(), rtdb_db::Role::Writer(_)));
-        let (cold, backing) = successor.query_sql(source(), Timestamp(20), &cancel).await.unwrap();
-        assert_eq!(cold.cut.basis, next.basis);
-        assert_eq!(read(cold, backing.unwrap(), "SELECT title FROM notes WHERE _id = 1").await,
-            [Value::Utf8("suffix row".into())]);
+
+        for (at, expected, title) in [
+            (At::AsOf(first.system_time), first.basis, "checkpoint row"),
+            (At::AsOf(next.system_time), next.basis, "suffix row"),
+            (At::AsOf(pinned), intermediate.basis, "successor row"),
+            (At::Exactly(intermediate.basis), intermediate.basis, "successor row"),
+            (At::Latest, newest.basis, "newest row"),
+        ] {
+            let (cold, backing) = successor.query_sql(QuerySource { at, ..source() }, Timestamp(20), &cancel).await.unwrap();
+            assert_eq!(cold.cut.basis, expected);
+            assert_eq!(read(cold, backing.unwrap(), "SELECT title FROM notes WHERE _id = 1").await,
+                [Value::Utf8(title.into())]);
+        }
+        let older = QuerySource { at: At::AsOf(Timestamp(first.system_time.0 - 1)), ..source() };
+        assert!(successor.query_sql(older, Timestamp(20), &cancel).await.err().unwrap()
+            .is(rtdb_types::AnomalyKind::MissingObject));
+        assert!(successor.database.lock().await.needs_cold_recovery());
 
         let mut catalog_change = write(3, "new table", None);
         let Op::Put { table, .. } = &mut catalog_change.ops[0] else { panic!("expected a put") };

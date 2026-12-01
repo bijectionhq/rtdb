@@ -492,17 +492,20 @@ impl MultiDatabase {
         if self.confirm_cold_sql().await?.is_none() { return Ok(None); }
         let cold = self.cold_sql.as_ref().expect("confirmed cold writer");
         let prefix = &cold.prefix;
-        let head = prefix.suffix.index().head();
+        let checkpoint = prefix.runs.catalog.head();
+        let index = prefix.suffix.index();
+        let head = index.head();
         let at = match at {
             At::Latest | At::Linearizable => At::Latest,
-            At::AsOf(time) if time >= head.system_time => At::Latest,
+            At::AsOf(time) if time >= checkpoint.system_time => at,
             At::AtLeast(basis) if basis.incarnation() == self.incarnation() && basis <= head.basis => At::Latest,
-            At::Exactly(basis) if basis == head.basis => At::Latest,
+            At::Exactly(basis) if basis.incarnation() == self.incarnation()
+                && (checkpoint.basis..=head.basis).contains(&basis) => at,
             _ => return Ok(None),
         };
-        let view = prefix.suffix.index().view(MAIN_BRANCH, at, Layer::Merged, now)?;
-        let suffix = rtdb_query::branch_sql_suffix(&view, memory, prefix.runs.catalog.head().basis, &prefix.changed)?;
-        Ok(Some((suffix.with_primary_base(&prefix.runs.base), Arc::clone(&prefix.runs.storage), head, prefix.generation)))
+        let view = index.view(MAIN_BRANCH, at, Layer::Merged, now)?;
+        let suffix = rtdb_query::branch_sql_suffix(&view, memory, checkpoint.basis, &prefix.changed)?;
+        Ok(Some((suffix.with_primary_base(&prefix.runs.base), Arc::clone(&prefix.runs.storage), view.cut(), prefix.generation)))
     }
 
     pub(super) async fn hydrate_cold_checkpoint_if_due(&mut self, limit: u64) -> Result<()> {

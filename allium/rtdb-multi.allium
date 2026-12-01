@@ -254,7 +254,8 @@ contract HostedMulti {
     @invariant NativeSqlCheckpointReads
         -- An eligible checkpoint announces a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
         -- Each retained checkpoint protects its read and recovery objects.
-        -- A holder can acquire its ordered writer lease and serve the current clear main cut from the authenticated read catalog at the retained floor, selected ranges and eligible journal effects.
+        -- A holder can acquire its ordered writer lease and serve any covered clear main cut from the authenticated checkpoint and acknowledged journal suffix.
+        -- For a covered time ceiling the holder selects the last cut at or before that time and applies effects only through the selected cut.
         -- A clear row image that the primary run represents exactly can be stored in that run alone.
         -- The writer checkpoint proves the presence or absence of receipts, entity histories, and historical cut times at its cut.
         -- A receipt lookup combines that proof with the acknowledged suffix and preserves the original receipt and request binding.

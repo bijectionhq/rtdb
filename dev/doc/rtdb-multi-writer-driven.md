@@ -492,6 +492,9 @@ The manifest binds all three to the retained checkpoint and key generation.
 A cold holder can acquire and confirm its normal writer lease using the catalog and an eligible retained suffix.
 The eligible suffix carries ordinary clear writes within established main-branch tables and control records that preserve the selected table catalog and key generation.
 Pgwire uses the primary run index to choose data ranges and merges the resulting rows with the applied suffix.
+The cold holder can open an exact or time-capped snapshot between the checkpoint cut and its verified head.
+It selects the cut and includes suffix effects through that cut, so subsequent writes cannot enter a pinned snapshot.
+A selector earlier than the checkpoint uses the full history path.
 The catalog authenticates the extent and frame header of each run, so a point read can open selected frames without fetching their header separately.
 A clear main-branch image is stored in the primary run alone when its cells round-trip exactly through Arrow and its event is uniquely identified by the table, row ID, cut and visible valid interval.
 The writer checkpoint is a single immutable pack containing control state and sorted pages for transaction receipts, entity histories, and historical cut times.
