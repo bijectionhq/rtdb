@@ -148,6 +148,7 @@ impl HostedCell<'_> {
         require(SUFFIX_LAW, retained.floor == first_retained && retained.head >= position);
         let after = observer.inclusion(stream, position, position).await.unwrap().verify(observer.anchor()).unwrap();
         assert_eq!(after, proof);
+        let (mut client, bearer) = store_session(self.flight, self.installation).await;
         assert_eq!(append_store(&mut client, &bearer, append).await.unwrap().outcome, original.outcome);
         let retry = v1::TxStatusRequest { key: probe.key };
         let observed = flight_receipt(self.flight, self.installation, "rtdb.v1.TxStatus", retry).await;
