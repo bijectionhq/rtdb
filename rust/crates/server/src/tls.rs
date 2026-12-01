@@ -36,6 +36,27 @@ pub fn from_pem_identity_with_clients(certificate: &[u8], private_key: &[u8], cl
     pem_server(certificate, private_key, Some(client_ca))
 }
 
+pub fn with_optional_client_ca(tls: &rustls::ServerConfig, client_ca: &[u8]) -> Result<rustls::ServerConfig> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let verifier = client_verifier(client_ca, provider.clone(), true)?;
+    Ok(rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions().map_err(invalid)?
+        .with_client_cert_verifier(verifier)
+        .with_cert_resolver(tls.cert_resolver.clone()))
+}
+
+fn client_verifier(
+    client_ca: &[u8], provider: Arc<rustls::crypto::CryptoProvider>, allow_anonymous: bool,
+) -> Result<Arc<dyn rustls::server::danger::ClientCertVerifier>> {
+    let mut roots = rustls::RootCertStore::empty();
+    for anchor in CertificateDer::pem_slice_iter(client_ca) {
+        roots.add(anchor.map_err(invalid)?).map_err(invalid)?;
+    }
+    let mut verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider);
+    if allow_anonymous { verifier = verifier.allow_unauthenticated(); }
+    Ok(verifier.build().map_err(invalid)?)
+}
+
 fn pem_server(certificate: &[u8], private_key: &[u8], client_ca: Option<&[u8]>) -> Result<rustls::ServerConfig> {
     let invalid = |message| Anomaly::incorrect("rtdb.server/invalid-tls-identity", message);
     let chain = CertificateDer::pem_slice_iter(certificate)
@@ -48,14 +69,7 @@ fn pem_server(certificate: &[u8], private_key: &[u8], client_ca: Option<&[u8]>) 
         .with_safe_default_protocol_versions()
         .map_err(|error| invalid(error.to_string()))?;
     let builder = if let Some(client_ca) = client_ca {
-        let mut roots = rustls::RootCertStore::empty();
-        for anchor in CertificateDer::pem_slice_iter(client_ca) {
-            roots.add(anchor.map_err(|error| invalid(error.to_string()))?)
-                .map_err(|error| invalid(error.to_string()))?;
-        }
-        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
-            .build().map_err(|error| invalid(error.to_string()))?;
-        builder.with_client_cert_verifier(verifier)
+        builder.with_client_cert_verifier(client_verifier(client_ca, provider, false)?)
     } else {
         builder.with_no_client_auth()
     };

@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{
-    ATTEMPTS, CONTENTION_BACKOFF, ActivationAuthority, Binding, ConnectedShard, HostedDurability, HostedReservation, State, conflict,
+    ATTEMPTS, CONTENTION_BACKOFF, ActivationAuthority, Binding, ConnectedShard, HostedDurability, HostedReservation, HostedWakeOrder, State, conflict,
     corrupt, index::{self, Index, Indexed, Key}, journal_error, recovery::{HostedRecoverySource, Intent, Operation, Status, recovery_intent_update}, unavailable,
 };
 
@@ -65,6 +65,16 @@ pub struct HostedSourceDrainWork {
     pub source: HostedRecoverySource,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostedMoveWork {
+    pub database: String,
+    pub deployment_id: Uuid,
+    pub org: String,
+    pub order: HostedWakeOrder,
+    pub capacity: u64,
+}
+
 fn work_key<T: Serialize>(work: &T) -> Result<Key> {
     Ok(Sha256::digest(serde_json::to_vec(work).map_err(|_| corrupt())?).into())
 }
@@ -101,6 +111,44 @@ enum WorkDecision {
 }
 
 impl ActivationAuthority {
+    pub async fn queue_hosted_move(&self, work: &HostedMoveWork) -> Result<()> {
+        self.change_hosted_move_work(work, true).await
+    }
+
+    pub async fn acknowledge_hosted_move(&self, work: &HostedMoveWork) -> Result<()> {
+        self.change_hosted_move_work(work, false).await
+    }
+
+    pub async fn hosted_move_work(&self, cursor: &mut HostedRecoveryCursor) -> Result<Vec<HostedMoveWork>> {
+        self.access.require_operator()?;
+        let Some(cell) = self.serving_cell else { return Ok(Vec::new()); };
+        let items = self.queued_work(cursor, |index| self.move_work_key(cell, index), |work: &HostedMoveWork| {
+            (work.order.cell == cell).then_some(work.database.as_str())
+        }).await?;
+        Ok(items.into_iter().map(|(_, work)| work).collect())
+    }
+
+    async fn change_hosted_move_work(&self, work: &HostedMoveWork, reserve: bool) -> Result<()> {
+        self.access.require_operator()?;
+        let order = work.order;
+        if self.serving_cell != Some(order.cell) || order.cell.is_nil() || order.cell == order.park.cell
+            || order.operation_id.is_nil() || work.deployment_id.is_nil() || work.capacity == 0
+        {
+            return Err(conflict());
+        }
+        let index = self.shard_number(&work.database)?;
+        self.change_queued_work(index, self.move_work_key(order.cell, index)?, work, reserve).await?;
+        Ok(())
+    }
+
+    fn move_work_key(&self, cell: Uuid, shard: usize) -> Result<StreamKey> {
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.activation.hosted-move/v1\0");
+        hash.update(self.identity.as_bytes());
+        hash.update(cell.as_bytes());
+        self.shards[shard].key(hash.finalize().into())
+    }
+
     pub(super) async fn reserve_hosted_recovery(
         &self, database: &str, state: &State, intent: Intent, preparation: RecoveryPreparation,
     ) -> Result<()> {

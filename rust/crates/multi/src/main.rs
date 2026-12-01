@@ -97,7 +97,7 @@ impl Arguments {
                 "directory", "listen", "config", "flight-listen", "load-listen", "cell-secret",
                 "max-connections", "max-connections-per-deployment", "max-buffered-bytes",
                 "shutdown-grace", "install-listen", "install-token-file", "install-org",
-                "storage-root", "install-capacity", "disposal-token-file",
+                "storage-root", "install-capacity", "disposal-token-file", "flight-proxy-ca-file",
             ],
             "controller" => &[
                 "directory", "rebalance", "rebalance-write-bytes-per-second", "rebalance-tail-bytes",
@@ -334,7 +334,15 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             };
             let flight = async {
                 match flight {
-                    Some(flight) => rtdb_multi::flight_gateway::serve(flight, Arc::clone(&directory), options.clone(), cancellation.clone()).await,
+                    Some(flight) => {
+                        let mut options = options.clone();
+                        if let Some(path) = arguments.optional("flight-proxy-ca-file") {
+                            options.tls = Some(Arc::new(rtdb_server::tls::with_optional_client_ca(
+                                &tls, &std::fs::read(path).map_err(io)?,
+                            )?));
+                        }
+                        rtdb_multi::flight_gateway::serve(flight, Arc::clone(&directory), options, cancellation.clone()).await
+                    },
                     None => Ok(()),
                 }
             };
@@ -360,7 +368,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 )).await?;
                 if let Some(load) = load { installer = installer.with_gateway_load(load, has_flight); }
                 let installs = tokio::net::TcpListener::bind(arguments.address("install-listen", "127.0.0.1:0")?).await.map_err(io)?;
-                let installation = rtdb_multi::install::serve(installs, tls, directory.clone(), Arc::new(installer), cancellation.clone());
+                let installation = rtdb_multi::install::serve(installs, tls.clone(), directory.clone(), Arc::new(installer), cancellation.clone());
                 tokio::try_join!(serving, flight, installation, serving_load)?;
             } else {
                 tokio::try_join!(serving, flight, serving_load)?;

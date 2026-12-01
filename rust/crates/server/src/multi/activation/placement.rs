@@ -332,6 +332,29 @@ impl ActivationAuthority {
         Ok(Some((reservation, application)))
     }
 
+    /// Verifies whether the exact destination command can still run, including after a crash.
+    pub async fn hosted_move_pending(
+        &self, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, journal: &StreamJournal,
+        media: HostedDurability,
+    ) -> Result<bool> {
+        self.require_wake_cell(order)?;
+        order.park.next_epoch()?;
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        state.hosted_reservation(installation, org)?;
+        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+        if state.binding != order.park.binding || self.indexed_predecessor_retirement(name, order.cell, head).await?.is_some() {
+            return Ok(false);
+        }
+        self.require_placement_media(&state, installation, org, journal, media)?;
+        if let Some(placement) = state.placement.filter(|placement| placement.park() == order.park) {
+            return Ok(placement.is_unassigned() &&
+                placement.selected_wake().map_or(order.attempt == NonZeroU64::MIN, |selected| selected == order));
+        }
+        Ok(state.matches_park(order.park)
+            && state.prepared_wake.map_or(order.attempt == NonZeroU64::MIN, |selected| selected == order))
+    }
+
     pub(super) async fn prepare_hosted_wake(
         &self, name: &str, installation: Uuid, org: &str, order: HostedWakeOrder, journal: &StreamJournal,
         media: HostedDurability,

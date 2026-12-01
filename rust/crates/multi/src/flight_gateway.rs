@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::{admin, capability::CellSecret, cipher::Cipher, control, gateway::{DeploymentConnection, DeploymentConnections, GatewayOptions, database_selector}};
 
 const DATABASE_HEADER: &str = "x-xtdb-database";
+const REGIONAL_CLIENT_IP: &str = "x-rtdb-regional-client-ip";
 const COOKIE: &str = "arrow_flight_session_id";
 const ROUTE_CONTEXT: &str = "rtdb.multi/flight-session/v7";
 const DRAIN_CONTEXT: &str = "rtdb.multi/flight-store-drain/v3";
@@ -167,10 +168,11 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
                 match tls {
                     Some(tls) => {
                         if let Ok(Ok(stream)) = tokio::time::timeout(router.timeout, tls.accept(stream)).await {
-                            serving(stream, remote.ip(), router, egress, shutdown).await;
+                            let regional_proxy = stream.get_ref().1.peer_certificates().is_some_and(|certificates| !certificates.is_empty());
+                            serving(stream, remote.ip(), regional_proxy, router, egress, shutdown).await;
                         }
                     }
-                    None => serving(stream, remote.ip(), router, egress, shutdown).await,
+                    None => serving(stream, remote.ip(), false, router, egress, shutdown).await,
                 }
             };
             let _ = session.run_until_cancelled(io).await;
@@ -188,13 +190,18 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
 
 async fn serving(
     stream: impl AsyncRead + AsyncWrite + Send + Unpin + 'static,
-    remote: IpAddr, router: Arc<Router>, egress: Arc<FlightEgress>, shutdown: CancellationToken,
+    remote: IpAddr, regional_proxy: bool, router: Arc<Router>, egress: Arc<FlightEgress>, shutdown: CancellationToken,
 ) {
-    let service = service_fn(move |request| {
+    let service = service_fn(move |mut request: Request<Incoming>| {
         let router = Arc::clone(&router);
         let egress = Arc::clone(&egress);
         async move {
-            let response = match router.proxy(request, remote, &egress).await {
+            let peer = verified_peer(request.headers_mut(), remote, regional_proxy);
+            let result = match peer {
+                Ok(peer) => router.proxy(request, peer, &egress).await,
+                Err(status) => Err(status),
+            };
+            let response = match result {
                 Ok(response) => response,
                 Err(status) => status.into_http::<Empty<Bytes>>().map(Either::Left),
             };
@@ -212,6 +219,13 @@ async fn serving(
             let _ = connection.await;
         }
     }
+}
+
+fn verified_peer(headers: &mut HeaderMap, remote: IpAddr, regional_proxy: bool) -> std::result::Result<IpAddr, Status> {
+    let forwarded = headers.remove(REGIONAL_CLIENT_IP);
+    if !regional_proxy { return Ok(remote); }
+    forwarded.as_ref().and_then(|value| value.to_str().ok()).and_then(|value| value.parse().ok())
+        .ok_or_else(|| Status::invalid_argument("The authenticated regional proxy must identify its client IP"))
 }
 
 impl Router {
@@ -513,6 +527,18 @@ fn moved() -> Status {
     let mut status = Status::unavailable("The Flight SQL placement changed. Establish a new session.");
     status.metadata_mut().insert("x-rtdb-placement-stale", "1".parse().expect("static metadata is valid"));
     status
+}
+
+#[test]
+fn flight_accepts_client_ip_only_from_an_authenticated_regional_proxy() {
+    let remote = "192.0.2.1".parse().unwrap();
+    let mut headers = HeaderMap::new();
+    headers.insert(REGIONAL_CLIENT_IP, HeaderValue::from_static("198.51.100.10"));
+    assert_eq!(verified_peer(&mut headers, remote, false).unwrap(), remote);
+    assert!(!headers.contains_key(REGIONAL_CLIENT_IP));
+    headers.insert(REGIONAL_CLIENT_IP, HeaderValue::from_static("198.51.100.10"));
+    assert_eq!(verified_peer(&mut headers, remote, true).unwrap(), "198.51.100.10".parse::<IpAddr>().unwrap());
+    assert!(verified_peer(&mut headers, remote, true).is_err());
 }
 #[cfg(test)]
 #[test]

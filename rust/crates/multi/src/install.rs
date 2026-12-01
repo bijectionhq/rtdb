@@ -83,6 +83,7 @@ enum Operation {
     ParkState,
     WakeRegional,
     MoveRegional,
+    AuthorizeRegionalMove,
     ReleaseRecoveredPlacement,
     ReplaceRegionalWake,
     ReleaseRegionalWake,
@@ -135,6 +136,9 @@ enum Reply {
     RegionalAwake {
         order: HostedWakeOrder,
         serving_epoch: u64,
+    },
+    RegionalMoveAccepted {
+        order: HostedWakeOrder,
     },
     RegionalWakeReplaced {
         replacement: HostedWakeReplacement,
@@ -315,7 +319,7 @@ impl Installer {
     async fn dispatch(&self, directory: &dyn Directory, request: Request) -> Result<Reply> {
         let token = match request.operation {
             Operation::Install | Operation::AdmitInstall | Operation::ActiveBinding | Operation::GatewayLoad | Operation::PrepareRecovery | Operation::ReleaseRecovery | Operation::DrainRecoverySource
-            | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional
+            | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional | Operation::AuthorizeRegionalMove
             | Operation::ReleaseRecoveredPlacement | Operation::ReplaceRegionalWake | Operation::ReleaseRegionalWake => Some(&self.install),
             Operation::ScheduleDisposal | Operation::InspectDisposal
             | Operation::SettlePredecessor | Operation::InspectPredecessor
@@ -328,7 +332,7 @@ impl Installer {
             || request.observation.is_some() != matches!(request.operation, Operation::ConfirmRecoveryArchive)
             || request.recovery.is_some() != matches!(request.operation, Operation::PrepareRecovery | Operation::ReleaseRecovery | Operation::DrainRecoverySource)
             || request.park.is_some() != matches!(request.operation, Operation::ParkRegional)
-            || request.wake.is_some() != matches!(request.operation, Operation::WakeRegional | Operation::MoveRegional | Operation::ReleaseRegionalWake)
+            || request.wake.is_some() != matches!(request.operation, Operation::WakeRegional | Operation::MoveRegional | Operation::AuthorizeRegionalMove | Operation::ReleaseRegionalWake)
             || request.replacement.is_some() != matches!(request.operation, Operation::ReplaceRegionalWake)
             || request.handoff.is_some() != matches!(request.operation,
                 Operation::ReleaseRecoveredPlacement | Operation::SettlePredecessor | Operation::InspectPredecessor)
@@ -338,7 +342,7 @@ impl Installer {
         if request.incarnation != 1 { return Ok(Reply::Refused); }
         let regional = matches!(request.operation, Operation::AdmitInstall | Operation::ActiveBinding | Operation::GatewayLoad | Operation::PrepareRecovery | Operation::ReleaseRecovery | Operation::DrainRecoverySource
             | Operation::ReleaseRecoveredPlacement | Operation::SettlePredecessor | Operation::InspectPredecessor
-            | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional
+            | Operation::ParkRegional | Operation::ParkState | Operation::WakeRegional | Operation::MoveRegional | Operation::AuthorizeRegionalMove
             | Operation::ReplaceRegionalWake | Operation::ReleaseRegionalWake);
         if regional {
             if self.install_capacity.is_none() || request.org.as_deref() != Some(self.org.as_str()) {
@@ -414,6 +418,16 @@ impl Installer {
                     Some(park) => Reply::RegionalParkState(park),
                     None => Reply::Inactive { name: request.name, authority: request.authority, org: self.org.clone() },
                 })
+            }
+            Operation::AuthorizeRegionalMove => {
+                let (Some(cell), Some(order), Some(capacity)) = (request.cell, request.wake, self.install_capacity)
+                else { return Ok(Reply::Refused); };
+                if request.attempt.is_some() || order.cell != cell { return Ok(Reply::Refused); }
+                let work = rtdb_server::multi::HostedMoveWork {
+                    database: request.name, deployment_id: request.authority, org: self.org.clone(), order, capacity,
+                };
+                self.application.authorize_regional_move(&work).await?;
+                Ok(Reply::RegionalMoveAccepted { order })
             }
             Operation::WakeRegional | Operation::MoveRegional => {
                 let (Some(cell), Some(order), Some(capacity)) = (request.cell, request.wake, self.install_capacity)

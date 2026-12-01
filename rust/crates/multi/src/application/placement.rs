@@ -2,6 +2,7 @@ use std::{future::pending, num::NonZeroU64, sync::Arc, time::{Duration, Instant}
 
 use rtdb_db::{ActivationScope, MultiDatabase};
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, RegionalPlacement, ReplaceOutcome, StorageNamespaces};
+use rtdb_server::multi::HostedMoveWork;
 use rtdb_server::multi::activation::{Binding, HostedDurability, HostedParkOrder, HostedParkState, HostedPredecessorHandoff, HostedWakeOrder, HostedWakeReplacement};
 use rtdb_storage::{IoClass, IoRegion};
 use rtdb_stream_journal::{Epoch, Journal, Lsn, StreamId};
@@ -12,6 +13,41 @@ use super::{CellApplication, install_conflict, same_installation};
 use crate::control::{self, ControlKey, RegionalSource, RegionalWriterRequest, Request, Response};
 
 impl CellApplication {
+    pub(crate) async fn authorize_regional_move(&self, work: &HostedMoveWork) -> Result<()> {
+        let namespaces = self.retirement_namespaces().await?;
+        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
+        if self.authority.hosted_move_pending(
+            &work.database, work.deployment_id, &work.org, work.order, &self.journal, media,
+        ).await? {
+            self.authority.queue_hosted_move(work).await?;
+        } else {
+            let binding = self.authority.active_hosted_binding(&work.database, work.deployment_id, &work.org).await?;
+            if !binding.is_some_and(|binding| binding.cell == work.order.cell &&
+                binding.serving_operation == Some(work.order.operation_id) && binding.ready_writer_epoch.is_some())
+            {
+                return Err(install_conflict());
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn resume_regional_move(
+        &self, directory: &dyn Directory, work: &HostedMoveWork, control: &ControlKey,
+    ) -> Result<()> {
+        let namespaces = self.retirement_namespaces().await?;
+        let media = HostedDurability::new(self.journal.anchor(), namespaces.objects, namespaces.keys)?;
+        if self.authority.hosted_move_pending(
+            &work.database, work.deployment_id, &work.org, work.order, &self.journal, media,
+        ).await? {
+            self.move_regional(
+                directory, &work.database, work.deployment_id, &work.org, work.order, work.capacity, control,
+            ).await?;
+        } else {
+            self.release_losing_wake(directory, &work.database, work.deployment_id, &work.org, work.order, namespaces).await?;
+        }
+        self.authority.acknowledge_hosted_move(work).await
+    }
+
     pub(crate) async fn regional_park_state(&self, name: &str, installation: Uuid, org: &str) -> Result<Option<HostedParkState>> {
         self.authority.hosted_park_state(name, installation, org).await
     }

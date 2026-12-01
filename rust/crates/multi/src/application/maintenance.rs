@@ -4,7 +4,8 @@ use rtdb_db::{JOURNAL_CHECKPOINT_RECORDS, RETAINED_RECORD_CHARGE_UPPER_BOUND};
 use rtdb_directory::{ApplicationCheckpointProbe, DeploymentRecord, Directory, Lifecycle, MemberRecord, StorageNamespaces, now_ms};
 use rtdb_node::MultiServing;
 #[cfg(unix)]
-use rtdb_server::multi::{HostedRecovery, HostedRecoveryCursor, HostedRecoveryPass};
+use rtdb_server::multi::{HostedRecovery, HostedRecoveryPass};
+use rtdb_server::multi::HostedRecoveryCursor;
 use rtdb_server::multi::activation::Binding;
 use rtdb_stream_journal::Lsn;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -30,6 +31,7 @@ impl CellApplication {
         }
         let namespaces = self.storage_namespaces().await?;
         let maintenance = self.reap_maintenance(directory.as_ref(), namespaces, &control, &cancellation);
+        let moves = self.reap_regional_moves(directory.as_ref(), &control, &cancellation);
         #[cfg(unix)]
         {
             let recoveries = async {
@@ -38,11 +40,38 @@ impl CellApplication {
                 }
             };
             let source_drains = self.reap_source_drains(directory.as_ref(), namespaces, &cancellation);
-            tokio::join!(maintenance, recoveries, source_drains);
+            tokio::join!(maintenance, recoveries, source_drains, moves);
         }
         #[cfg(not(unix))]
-        maintenance.await;
+        tokio::join!(maintenance, moves);
         Ok(())
+    }
+
+    async fn reap_regional_moves(&self, directory: &dyn Directory, control: &ControlKey, cancellation: &CancellationToken) {
+        use futures::StreamExt as _;
+
+        let mut cursor = HostedRecoveryCursor::default();
+        loop {
+            let pass = async {
+                match self.authority.hosted_move_work(&mut cursor).await {
+                    Ok(items) => futures::stream::iter(items).for_each_concurrent(8, |work| async move {
+                        match tokio::time::timeout(Duration::from_secs(90),
+                            Box::pin(self.resume_regional_move(directory, &work, control)),
+                        ).await {
+                            Ok(Ok(())) => (),
+                            Ok(Err(error)) => tracing::debug!(operation = %work.order.operation_id, code = %error.code, "Regional move deferred"),
+                            Err(_) => tracing::debug!(operation = %work.order.operation_id, "Regional move will resume on the next pass"),
+                        }
+                    }).await,
+                    Err(error) => tracing::warn!(code = %error.code, "Regional move queue unavailable"),
+                }
+            };
+            if cancellation.run_until_cancelled(Box::pin(pass)).await.is_none() ||
+                cancellation.run_until_cancelled(tokio::time::sleep(Duration::from_secs(1))).await.is_none()
+            {
+                return;
+            }
+        }
     }
 
     async fn reap_maintenance(
