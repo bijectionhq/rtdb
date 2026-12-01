@@ -1041,6 +1041,6 @@ fn unknown_receipt() -> Status {
     error::anomaly(rtdb_types::Anomaly::new(
         rtdb_types::AnomalyCategory::NotFound,
         "rtdb/unknown-transaction",
-        "No transaction has committed with this key",
+        "No transaction outcome is recorded for this key in the selected history",
     ))
 }

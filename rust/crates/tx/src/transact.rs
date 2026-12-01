@@ -1394,8 +1394,8 @@ impl TransactState {
         self.find_receipt(key, namespace)?.ok_or_else(unknown_receipt)
     }
 
-    /// The committed receipt under `key`, or None where no transaction has committed with it.
-    /// A key whose transaction is still pending is an error, not an absence.
+    /// The committed receipt under `key` in this history.
+    /// A key whose transaction is still pending yields a pending error.
     fn find_receipt(&self, key: &[u8], namespace: Option<[u8; 32]>) -> Result<Option<&StoredReceipt>> {
         validate_key(key)?;
         if self.pending.as_ref().is_some_and(|pending| {
@@ -2233,7 +2233,11 @@ fn erasure_pending() -> Anomaly {
 }
 
 fn unknown_receipt() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-transaction", "No transaction has committed with this key")
+    Anomaly::new(
+        AnomalyCategory::NotFound,
+        "rtdb/unknown-transaction",
+        "No transaction outcome is recorded for this key in the selected history",
+    )
 }
 
 fn conflicting_key() -> Anomaly {

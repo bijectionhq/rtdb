@@ -632,7 +632,12 @@ mod tests {
         assert_eq!(pipeline.tx_status(&key(2)).unwrap_err().code, "rtdb/transaction-pending");
         assert_eq!(keys(pipeline.withdraw()), vec![key(2)]);
         pipeline.resume(2).unwrap();
-        assert_eq!(pipeline.tx_status(&key(2)).unwrap_err().code, "rtdb/unknown-transaction");
+        let error = pipeline.tx_status(&key(2)).unwrap_err();
+        assert_eq!(error.code, "rtdb/unknown-transaction");
+        assert_eq!(
+            error.message.as_deref(),
+            Some("No transaction outcome is recorded for this key in the selected history"),
+        );
         let durable = pipeline.durable().index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(20)).unwrap();
         assert!(durable.row(&table(), &EntityId::Integer(2), Timestamp(20)).is_none());
         let again = append(&mut pipeline, &put(2, 2, false), 12);

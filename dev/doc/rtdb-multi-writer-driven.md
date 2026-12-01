@@ -801,6 +801,9 @@ It keeps no signed history, so it proves nothing.
 | Two members of one ensemble lost (quorum loss) | `seal`, `append`, `head` and `trim` return `Unavailable`. A survivor still serves its retained records and its stored certified head (A8). | Writes fail closed. Followers keep serving their applied cut until grants lapse. **Never** writes on a minority. |
 | Operator declares the source lost | — | Activation recovery, `LossPolicy::AcceptUnknownTail`: select the greatest restorable certified cut |
 
+After an unknown-tail recovery, a transaction status miss means the successor has no recorded outcome for the key in its selected history.
+Clients must treat the outcome in the lost tail as unknown.
+
 **What makes salvage provable** (endgame sections 4.4 and 9):
 - Each keeper signs one root per WAL round, and the shares ride on acknowledgements.
 - The writer piggybacks the newest certified head on its next request, at most every `certify_interval` (10 ms, D6). Every keeper durably keeps the newest certified head it has seen.
