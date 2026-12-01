@@ -1,7 +1,7 @@
 {
-  "summary": "The ordered writer closure retains its exact predecessor. The production Store page collector returns every matching candidate up to its limit and reports continuation exactly when one more candidate succeeds. The native winner scan selects the first applicable event and treats a masked image as terminal.",
+  "summary": "The ordered writer closure retains its exact predecessor. The production Store range-bound logic validates nonempty ranges and partitions ascending and descending continuations without overlap or gap. The Store page collector returns every matching candidate up to its limit and reports continuation exactly when one more candidate succeeds. The native winner scan selects the first applicable event and treats a masked image as terminal.",
   "flags": ["--no-external-by-default", "--triggers-mode", "silent", "--crate-type=lib"],
-  "min_verified_functions": 7,
+  "min_verified_functions": 13,
   "controls": {
     "drop_a_matching_candidate": {
       "mutate": [{
@@ -13,7 +13,8 @@
         "file": "rust/crates/index/src/branches/store/page.rs",
         "function": "collect_page",
         "category": "invariant not satisfied at end of loop body"
-      }]
+      }],
+      "min_verified_functions": 12
     },
     "hide_a_successful_lookahead": {
       "mutate": [{
@@ -25,7 +26,8 @@
         "file": "rust/crates/index/src/branches/store/page.rs",
         "function": "collect_page",
         "category": "postcondition not satisfied"
-      }]
+      }],
+      "min_verified_functions": 12
     },
     "treat_a_full_final_page_as_continued": {
       "mutate": [{
@@ -37,7 +39,8 @@
         "file": "rust/crates/index/src/branches/store/page.rs",
         "function": "collect_page",
         "category": "postcondition not satisfied"
-      }]
+      }],
+      "min_verified_functions": 12
     },
     "substitute_same_clock_predecessor": {
       "mutate": [{
@@ -49,7 +52,8 @@
         "file": "rust/crates/tx/src/transact/store_writer/close_cut.rs",
         "function": "retains_ordered_predecessor",
         "category": "postcondition not satisfied"
-      }]
+      }],
+      "min_verified_functions": 12
     },
     "ignore_the_physical_basis": {
       "mutate": [
@@ -65,7 +69,8 @@
           "function": "first_at",
           "category": "postcondition not satisfied"
         }
-      ]
+      ],
+      "min_verified_functions": 12
     },
     "skip_a_winning_tombstone": {
       "mutate": [
@@ -81,7 +86,8 @@
           "function": "first_at",
           "category": "invariant not satisfied at end of loop body"
         }
-      ]
+      ],
+      "min_verified_functions": 12
     },
     "admit_the_exclusive_upper_time": {
       "mutate": [
@@ -97,7 +103,42 @@
           "function": "first_at",
           "category": "postcondition not satisfied"
         }
-      ]
+      ],
+      "min_verified_functions": 12
+    },
+    "ascending_continuation_includes_resume_key": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/range.rs",
+          "find": "        let lower = match resume {\n            Some(key) => LowerBound::Excluded(key),",
+          "replace": "        let lower = match resume {\n            Some(key) => LowerBound::Included(key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/range.rs",
+          "function": "continuation_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 12
+    },
+    "reverse_continuation_ignores_resume_key": {
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/range.rs",
+          "find": "        let upper = match resume {\n            Some(key) => UpperBound::Excluded(key),",
+          "replace": "        let upper = match resume {\n            Some(_) => UpperBound::Unbounded,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/range.rs",
+          "function": "continuation_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 12
     }
   }
 }

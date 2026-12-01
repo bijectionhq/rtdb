@@ -14,6 +14,8 @@ use tokio_util::sync::CancellationToken;
 use tonic::{body::Body, codegen::{Service as HttpService, http}, server::NamedService, transport::server::{Connected, TcpConnectInfo}};
 use crate::{FlightConfig, service::Service};
 
+mod egress_gate;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServerStatus { pub active_calls: usize, pub sessions: usize, pub transactions: usize, pub prepared_statements: usize, pub stopped: bool }
 #[derive(Clone)]
@@ -261,9 +263,9 @@ impl FlightEgress {
         reader: Option<Arc<crate::state::StoreReadLease>>,
     ) -> io::Result<()> {
         let mut state = self.state.lock().expect("Flight egress state");
-        if state.closed || state.cutoff.is_some_and(|cutoff| !cutoff.is_live())
-            || state.grants.iter().any(|grant| grant.check().is_err())
-        {
+        let cutoff_live = state.cutoff.is_none_or(|cutoff| cutoff.is_live());
+        let grants_live = state.grants.iter().all(|grant| grant.check().is_ok());
+        if !egress_gate::admits_egress(state.closed, cutoff_live, grants_live) {
             return Err(expired());
         }
         state.store_replies.push((guard, reader));
@@ -273,8 +275,9 @@ impl FlightEgress {
     fn cutoff(&self, cx: &mut Context<'_>) -> io::Result<Option<DeliveryDeadline>> {
         self.socket.register(cx.waker());
         let state = self.state.lock().expect("Flight egress state");
-        if state.closed || state.cutoff.is_some_and(|cutoff| !cutoff.is_live())
-            || state.grants.iter().any(|grant| grant.check().is_err()) { return Err(expired()); }
+        let cutoff_live = state.cutoff.is_none_or(|cutoff| cutoff.is_live());
+        let grants_live = state.grants.iter().all(|grant| grant.check().is_ok());
+        if !egress_gate::admits_egress(state.closed, cutoff_live, grants_live) { return Err(expired()); }
         Ok(state.cutoff)
     }
 
@@ -293,7 +296,8 @@ impl FlightEgress {
 
 impl EgressState {
     fn restrict(&mut self, cutoff: DeliveryDeadline) -> io::Result<()> {
-        if self.closed || !cutoff.is_live() || self.cutoff.is_some_and(|prior| !prior.is_live()) {
+        let prior_live = self.cutoff.is_none_or(|prior| prior.is_live());
+        if !egress_gate::admits_restrict(self.closed, cutoff.is_live(), prior_live) {
             return Err(expired());
         }
         self.cutoff = Some(self.cutoff.map_or(cutoff, |prior| prior.earlier(cutoff)));

@@ -1,12 +1,12 @@
 {
-  "summary": "The native Multi retained Store read admission binds exact and window versions to their hold, keeps the oldest version above the ordered floor and refuses delivery of a superseded or unregistered turn.",
+  "summary": "The native Multi retained Store read admission binds exact and window versions to their hold, keeps the oldest version above the ordered floor, refuses delivery of a superseded or unregistered turn, and fences Flight egress admission and deadline tightening on open sockets with live deadlines and grants.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
     "silent",
     "--crate-type=lib"
   ],
-  "min_verified_functions": 6,
+  "min_verified_functions": 10,
   "controls": {
     "exact_read_accepts_later_version": {
       "mutate": [
@@ -22,7 +22,8 @@
           "function": "admits_request",
           "category": "postcondition not satisfied"
         }
-      ]
+      ],
+      "min_verified_functions": 9
     },
     "floor_checks_only_selected_version": {
       "mutate": [
@@ -38,7 +39,8 @@
           "function": "admits_retained_span",
           "category": "postcondition not satisfied"
         }
-      ]
+      ],
+      "min_verified_functions": 9
     },
     "ignore_application_writer_fence": {
       "mutate": [
@@ -54,7 +56,8 @@
           "function": "admits_delivery",
           "category": "postcondition not satisfied"
         }
-      ]
+      ],
+      "min_verified_functions": 9
     },
     "ignore_ordered_turn": {
       "mutate": [
@@ -70,7 +73,42 @@
           "function": "admits_delivery",
           "category": "postcondition not satisfied"
         }
-      ]
+      ],
+      "min_verified_functions": 9
+    },
+    "egress_ignores_closed_socket": {
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/server/egress_gate.rs",
+          "find": "    !closed && cutoff_live && grants_live",
+          "replace": "    cutoff_live && grants_live"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/server/egress_gate.rs",
+          "function": "admits_egress",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 9
+    },
+    "restrict_ignores_expired_prior_cutoff": {
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/server/egress_gate.rs",
+          "find": "    !closed && new_live && prior_live",
+          "replace": "    !closed && new_live"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/server/egress_gate.rs",
+          "function": "admits_restrict",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 9
     }
   }
 }

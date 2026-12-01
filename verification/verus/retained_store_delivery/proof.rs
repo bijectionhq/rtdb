@@ -2,6 +2,8 @@
 
 #[path = "../../../rust/crates/db/src/multi/store_hold/admission.rs"]
 mod admission;
+#[path = "../../../rust/crates/flight-sql/src/server/egress_gate.rs"]
+mod egress_gate;
 
 use admission::HeldReadMode;
 use vstd::prelude::*;
@@ -29,6 +31,22 @@ fn delivery_requires_same_writer_and_registered_turn(
 {
     admission::admits_delivery(basis, epoch, admitted_epoch, generation, admitted_generation,
         fence, admitted_fence, ordered, registered)
+}
+
+fn egress_requires_open_socket_live_cutoff_and_grants(
+    closed: bool, cutoff_live: bool, grants_live: bool,
+) -> (admitted: bool)
+    ensures admitted == (!closed && cutoff_live && grants_live),
+{
+    egress_gate::admits_egress(closed, cutoff_live, grants_live)
+}
+
+fn restrict_requires_open_socket_and_live_deadlines(
+    closed: bool, new_live: bool, prior_live: bool,
+) -> (admitted: bool)
+    ensures admitted == (!closed && new_live && prior_live),
+{
+    egress_gate::admits_restrict(closed, new_live, prior_live)
 }
 
 }

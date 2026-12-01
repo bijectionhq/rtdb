@@ -18,6 +18,7 @@ use super::{BranchCut, BranchEvent, BranchView};
 
 mod effect_key;
 mod page;
+mod range;
 pub mod sizes;
 pub mod watch;
 mod writer;
@@ -40,29 +41,38 @@ pub struct KeyRange {
 
 impl KeyRange {
     pub fn check(&self) -> Result<()> {
-        if self.end.as_ref().is_some_and(|end| *end <= self.start) {
+        let end_le_start = self.end.as_ref().is_some_and(|end| *end <= self.start);
+        if !range::range_nonempty(end_le_start) {
             return Err(Anomaly::incorrect("rtdb.store/empty-range", "A key range must be nonempty"));
         }
         Ok(())
     }
 
     pub fn contains(&self, key: &[u8]) -> bool {
-        key >= self.start.as_slice() && self.end.as_ref().is_none_or(|end| key < end.as_slice())
+        let ge_start = key >= self.start.as_slice();
+        let lt_end = self.end.as_ref().is_none_or(|end| key < end.as_slice());
+        range::key_in_range(ge_start, lt_end)
     }
 
     /// The ids of this range past `after` in the read's direction: above it
     /// ascending, below it descending.
     fn ids(&self, after: Option<&[u8]>, reverse: bool) -> (Bound<EntityId>, Bound<EntityId>) {
-        let after = after.filter(|after| self.contains(after)).map(|after| Bound::Excluded(EntityId::Binary(after.to_vec())));
-        let lower = match after.clone().filter(|_| !reverse) {
-            Some(after) => after,
-            None => Bound::Included(EntityId::Binary(self.start.clone())),
+        let after_in_range = after.is_some_and(|after| self.contains(after));
+        let (lower, upper) = range::continuation_bounds(
+            EntityId::Binary(self.start.clone()),
+            self.end.as_ref().map(|end| EntityId::Binary(end.clone())),
+            after.map(|after| EntityId::Binary(after.to_vec())),
+            after_in_range,
+            reverse,
+        );
+        let lower = match lower {
+            range::LowerBound::Included(id) => Bound::Included(id),
+            range::LowerBound::Excluded(id) => Bound::Excluded(id),
         };
-        let upper = match (after.filter(|_| reverse), &self.end) {
-            (Some(after), _) => after,
-            (None, Some(end)) => Bound::Excluded(EntityId::Binary(end.clone())),
+        let upper = match upper {
+            range::UpperBound::Excluded(id) => Bound::Excluded(id),
             // Binary sorts last among id kinds, so every key lies below this bound.
-            (None, None) => Bound::Unbounded,
+            range::UpperBound::Unbounded => Bound::Unbounded,
         };
         (lower, upper)
     }
