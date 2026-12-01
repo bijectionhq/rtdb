@@ -9,7 +9,8 @@ It serves the `xtdb` attachment over password-authenticated Flight on IPv4 loopb
 
 ## Start RTDB
 
-Set `RTDB`, `BIJECTION_BACKEND` and `LOGKEEPER` to the absolute paths of the binaries. Use the pinned Logkeeper revision with the `stream` and `testing` features for its development command.
+Set `RTDB`, `BIJECTION_BACKEND` and `LOGKEEPER` to the absolute paths of the binaries.
+Use a Logkeeper CLI with the `stream` and `testing` features and support for `dev --timed`, so its enrolled keepers can attest the serving writer's clock.
 Run the following in a disposable shell with OpenSSL, Python and `jq`.
 
 ```bash
@@ -21,7 +22,7 @@ mkdir "$tls" "$work/bijection" "$work/bijection-keys"
 id=$(python3 -c 'import uuid; print(uuid.uuid4())')
 assignment=$(python3 -c 'import uuid; print(uuid.uuid4())')
 
-"$LOGKEEPER" dev --keepers 3 --dir "$work/keepers" --principal urn:logkeeper:client:rtdb \
+"$LOGKEEPER" dev --timed --keepers 3 --dir "$work/keepers" --principal urn:logkeeper:client:rtdb \
   >"$work/journal.url" 2>"$work/logkeeper.log" &
 keepers_pid=$!
 for attempt in $(seq 1 100); do

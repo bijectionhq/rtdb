@@ -19,7 +19,7 @@ const PRINCIPAL: &str = "urn:logkeeper:client:rtdb-dev";
 
 /// A development cluster: three keepers and one spare over loopback TLS.
 async fn development_cluster() -> Cluster {
-    Cluster::start(Options::new([PRINCIPAL]).spares(1)).await.unwrap()
+    Cluster::start(Options::new([PRINCIPAL]).spares(1).timed()).await.unwrap()
 }
 
 /// The binding file `logkeeper dev` leaves next to the cluster's anchor and
