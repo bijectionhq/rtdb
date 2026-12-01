@@ -178,7 +178,7 @@ def interrupt_reaper_directory(connection, destination, database, after, observe
             return
 
 
-def reaper_event(process, log, message, operation):
+def reaper_event(process, log, message, operation, **context):
     if process.poll() is not None:
         raise RuntimeError(f"The reaper exited. See {log}")
     for line in log.read_text().splitlines():
@@ -190,7 +190,8 @@ def reaper_event(process, log, message, operation):
             continue
         fields = event.get("context", {})
         if (event.get("logger") == "xtdb.recovery" and event.get("message") == message
-                and fields.get("operation_id") == operation):
+                and fields.get("operation_id") == operation
+                and all(fields.get(key) == value for key, value in context.items())):
             return event
     return None
 

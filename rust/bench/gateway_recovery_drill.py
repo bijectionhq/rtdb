@@ -150,25 +150,37 @@ class Gateway:
             raise
 
     def put(self, connection, worker, sequence):
+        acknowledged = self.transact(connection, worker, sequence)
+        if acknowledged["replayed"]:
+            raise RuntimeError("Expected a new successful transaction receipt")
+        return {field: acknowledged[field] for field in ("row", "incarnation", "position")}
+
+    def transact(self, connection, worker, sequence):
         client, options = connection
         row = worker << 40 | sequence
         key = key_for(self.run_id, worker, sequence)
         reply = receipt(action(client, options, "rtdb.v1.Transact", transact_request(key, self.table, row)))
-        if reply["key"] != key or reply["outcome"] != "then" or reply["replayed"]:
-            raise RuntimeError("Expected a new successful transaction receipt")
+        if reply["key"] != key or reply["outcome"] != "then":
+            raise RuntimeError("Expected a successful receipt for the exact request key")
         incarnation, position = decode_basis(reply["basis"])
-        return {"row": row, "incarnation": incarnation, "position": position}
+        return {"row": row, "incarnation": incarnation, "position": position, "key": key.hex(),
+                "system_time": reply["system_time"], "replayed": reply["replayed"]}
+
+    def query(self, connection, sql, *, after=None):
+        client, options = connection
+        source = string(1, "main")
+        if after is not None:
+            basis = uuid.UUID(after["incarnation"]).bytes + after["position"].to_bytes(8, "big")
+            source += length_delimited(2, length_delimited(2, length_delimited(1, basis)))
+        query = length_delimited(1, source) + string(2, sql)
+        ticket = string(1, "type.googleapis.com/rtdb.v1.QueryRequest") + length_delimited(2, query)
+        return client.do_get(flight.Ticket(ticket), options).read_all().to_pylist()
 
     def read_rows(self, after):
         client, options = self.connect()
         try:
-            basis = uuid.UUID(after["incarnation"]).bytes + after["position"].to_bytes(8, "big")
-            at_least = length_delimited(2, length_delimited(1, basis))
-            source = string(1, "main") + length_delimited(2, at_least)
-            query = length_delimited(1, source) + string(2, f"SELECT _id, v FROM public.{self.table}")
-            ticket = string(1, "type.googleapis.com/rtdb.v1.QueryRequest") + length_delimited(2, query)
             rows = {}
-            for row in client.do_get(flight.Ticket(ticket), options).read_all().to_pylist():
+            for row in self.query((client, options), f"SELECT _id, v FROM public.{self.table}", after=after):
                 if row["_id"] in rows:
                     raise RuntimeError("Duplicate row in successor readback")
                 rows[row["_id"]] = row["v"]

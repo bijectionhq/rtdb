@@ -19,6 +19,7 @@ from gateway_recovery_drill import (
 from local_gateway_recovery import (
     LoopbackLink, address, broker_frame, interrupt_reaper_directory, listener, lose_publish_reply, summarize, wait_until,
 )
+from planned_move_load import WINDOW, verify_history, write_latency
 from v1_transact_commits import fields, length_delimited
 
 
@@ -82,6 +83,29 @@ class LoopbackFlight(flight.FlightServerBase):
 
 
 class GatewayRecoveryDrillTest(unittest.TestCase):
+    def test_move_history_rejects_repeated_effects_and_source_acks_beyond_the_seal(self):
+        acknowledged = {"row": 1, "incarnation": SOURCE, "position": 7}
+        row = {"_id": 1, "v": 1 ^ 0x5A5A}
+        self.assertEqual(verify_history([row], [acknowledged], {1}, SOURCE, DESTINATION, 7), 1)
+        with self.assertRaisesRegex(RuntimeError, "duplicate write effects"):
+            verify_history([row, row], [acknowledged], {1}, SOURCE, DESTINATION, 7)
+        with self.assertRaisesRegex(RuntimeError, "missing acknowledged rows"):
+            verify_history([], [acknowledged], {1}, SOURCE, DESTINATION, 7)
+        with self.assertRaisesRegex(RuntimeError, "crossed the certified source cut"):
+            verify_history([row], [acknowledged], {1}, SOURCE, DESTINATION, 6)
+
+    def test_move_latency_keeps_ack_gap_distinct_from_warm_latency(self):
+        pre_move = [{"start": tick - 0.125, "end": tick, "cell": "source"}
+                    for tick in range(1, WINDOW + 1)]
+        post_move = [{"start": tick - 0.125, "end": tick, "cell": "destination", "receipt": {"replayed": False}}
+                     for tick in range(WINDOW + 5, WINDOW * 2 + 5)]
+        post_move[0]["start"] -= 1
+        report = write_latency(pre_move + post_move, WINDOW + 1)
+        self.assertEqual(report["longest_write_ack_gap_seconds"], 5)
+        self.assertEqual(report["pre_move_p95_seconds"], 0.125)
+        self.assertEqual(report["post_move_p95_seconds"], 0.125)
+        self.assertEqual(report["freeze_to_pre_move_p95_seconds"], WINDOW + 3)
+
     def test_gateway_redirect_disconnects_old_sessions_and_routes_new_ones(self):
         def respond(connection, reply):
             while connection.recv(1):

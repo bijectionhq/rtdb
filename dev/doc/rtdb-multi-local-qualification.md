@@ -413,7 +413,18 @@ They record the time from queuing the notification to fencing source enrollment 
 The same-domain cases race the source park with the destination move and record the signed census and drain timings.
 One case keeps the source holder reachable and the other stops it before the move.
 Select an individual case with `--case`.
-The unattended cases are `unattended-source-release`, `unattended-source-restart` and `unattended-source-expiry`.
+The fixed-write-count unattended cases are `unattended-source-release`, `unattended-source-restart` and `unattended-source-expiry`.
+
+The `unattended-load` and `unattended-load-broker-restart` cases keep Flight readers and keyed writers running from before pre-stage until after the destination is serving.
+They checkpoint the live source after pre-stage and confirm more source writes before freeze.
+The live checkpoint drops the seed attachment, and the final installation must exclude its staged provider version from custody.
+The other unattended cases retain the pre-staged attachment and verify that the final custody uses its original provider version alongside the late file and relocation index.
+The restart case gates the destination reaper before final installation, restarts the operator broker after the source seal, and resumes the same reaper.
+The client follows the signed binding and records each read, write and retry in `client-ledger.jsonl`.
+The drill discards one committed source reply and checks that retrying that key in the successor returns the original receipt, with a rebased incarnation.
+The final read checks transaction-time history for missing acknowledgments and duplicate effects.
+The comparison reports the longest gap between write acknowledgments, the first correct read of the lost-reply row at the destination, and the first new successor write.
+Warm latency uses the pre-freeze p95 of 24 writes and reports the first destination window of 24 new writes that matches it, or null if no window matches.
 
 ## Gateway recovery under write load
 

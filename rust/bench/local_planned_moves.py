@@ -7,8 +7,11 @@ from contextlib import ExitStack
 import json
 import os
 import signal
+import socketserver
+import subprocess
 from pathlib import Path
 import tempfile
+import threading
 import time
 import uuid
 
@@ -16,11 +19,14 @@ from gateway_recovery_drill import (
     Commands, Gateway, assess_recovery, node_arguments, published_result, recovery_phases, retryable_gateway_error,
 )
 from local_gateway_recovery import (
-    REGION, LocalCase, directory, endpoint, reaper_event, reaper_event_time, start_minio, stop, wait_until, write_document,
+    REGION, LocalCase, directory, endpoint, interrupt_reaper_directory, listener, reaper_event, reaper_event_time,
+    start_minio, stop, wait_until, write_document,
 )
+from planned_move_load import WINDOW, planned_load
 
 
-UNATTENDED_CASES = ("unattended-source-release", "unattended-source-restart", "unattended-source-expiry")
+LOAD_CASES = ("unattended-load", "unattended-load-broker-restart")
+UNATTENDED_CASES = ("unattended-source-release", "unattended-source-restart", "unattended-source-expiry", *LOAD_CASES)
 INDEPENDENT_CASES = (
     "independent-custody", "independent-custody-source-expiry", "independent-custody-broker-restart", *UNATTENDED_CASES,
 )
@@ -99,16 +105,56 @@ def versions(fixture, candidate, label):
     return {(entry["Key"], entry["VersionId"]) for entry in listing.get("Versions", [])}
 
 
+def holds(fixture, file_versions):
+    held = set()
+    for index, (key, version) in enumerate(sorted(file_versions)):
+        args = ["aws", "--no-cli-pager", "--endpoint-url", fixture.object_endpoint, "--region", REGION,
+                "s3api", "get-object-legal-hold", "--bucket", fixture.cells["destination"]["bucket"],
+                "--key", key, "--version-id", version]
+        reply = subprocess.run(args, env=fixture.environment, capture_output=True, timeout=30)
+        if reply.returncode == 254 and b"(NoSuchObjectLockConfiguration)" in reply.stderr:
+            status = "absent"
+        else:
+            reply.check_returncode()
+            status = json.loads(reply.stdout)["LegalHold"]["Status"]
+            if status not in ("ON", "OFF"):
+                raise RuntimeError(f"Unknown status for the exact object hold: {status}")
+        write_document(fixture.output / f"legal-hold-{index}.json", {"key": key, "version": version, "status": status})
+        if status == "ON":
+            held.add((key, version))
+    return held
+
+
 def source_slot(fixture):
     return directory(fixture.cells["source"]["directory"], {
         "deployment_by_name": {"name": fixture.name},
     })["optional_deployment"]
 
 
+def restart_broker(fixture):
+    fixture.broker_process.kill()
+    if fixture.broker_process.wait(timeout=10) != -signal.SIGKILL:
+        raise RuntimeError("The original activation broker did not crash at the requested boundary")
+    fixture.broker.unlink(missing_ok=True)
+    fixture.start_broker("broker-after-crash")
+
+
 def unattended_cutover(fixture, operation, source_node, control, case, write_successor):
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
     expiry = case == "unattended-source-expiry"
     restart = case == "unattended-source-restart"
+    broker_restart = case == "unattended-load-broker-restart"
+    destination_directory = destination["directory"]
+    if broker_restart:
+        can_install = threading.Event()
+        observed = fixture.output / "destination-installation-gated.json"
+        host, port = listener(
+            fixture.stack, socketserver.ThreadingTCPServer, ("127.0.0.1", 0),
+            lambda connection: interrupt_reaper_directory(
+                connection, destination["directory"], fixture.name, "warm-reaper", observed, can_install,
+            ),
+        )
+        destination_directory = f"{host}:{port}"
     fixture.configure_hosted_recovery()
     initial_slot = source_slot(fixture)
     if initial_slot["holder"] is None or len(initial_slot["serving_residences"]) != 1:
@@ -119,7 +165,7 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
         source_node.wait(timeout=10)
     else:
         source_reaper, source_log = fixture.start_reaper("source-reaper", source["directory"], "source")
-    destination_reaper, destination_log = fixture.start_reaper("destination-reaper", destination["directory"])
+    destination_reaper, destination_log = fixture.start_reaper("destination-reaper", destination_directory)
 
     started = time.monotonic()
     if restart:
@@ -138,9 +184,26 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
             source_reaper.kill()
             source_reaper.wait(timeout=10)
             source_reaper, resumed_log = fixture.start_reaper("source-reaper-restarted", source["directory"], "source")
+        if broker_restart:
+            wait_until(observed.exists, "the destination reaper's gated installation check")
+            wait_until(lambda: reaper_event(destination_reaper, destination_log, "recovery phase", operation,
+                                            phase="record_source_seal", succeeded="true"),
+                       "the permanent source seal before broker crash")
+            pending = control("before-crash", "recovery-status")
+            standby = fixture.require_regional_placement("restoring")
+            if (pending["stage"] != "pending" or not pending["grants_closed"]
+                    or pending["installation"] is not None or not pending["sealed_source"]):
+                raise RuntimeError("The broker crash requires a durable seal and a pending installation")
+            restart_broker(fixture)
+            if (control("restarted-status", "recovery-status") != pending
+                    or fixture.require_regional_placement("restoring") != standby
+                    or directory(destination["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
+                raise RuntimeError("Broker restart changed the sealed cut, candidate, or charged standby")
     finally:
         if restart:
             source_node.send_signal(signal.SIGCONT)
+        if broker_restart:
+            can_install.set()
 
     wait_until(lambda: reaper_event(destination_reaper, destination_log, "Hosted recovery work acknowledged", operation),
                "unattended publication and destination installation")
@@ -160,6 +223,8 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
         raise RuntimeError(f"The source slot did not preserve custody and the exact enrollment result: {final_slot}")
 
     report = {"source_reaper_restarted": restart}
+    if case in LOAD_CASES:
+        report.update(broker_restarted=broker_restart, freeze_at_monotonic=started)
     queued = reaper_event(destination_reaper, destination_log, "Source drain queued", operation)
     if queued is None or queued["context"]["serving_cell"] != source["id"]:
         raise RuntimeError("The destination did not queue a drain at the signed serving cell")
@@ -180,6 +245,7 @@ def independent_move(fixture, helper, case):
     broker_restart = case == "independent-custody-broker-restart"
     expiry = case.endswith("-expiry") or broker_restart
     unattended = case in UNATTENDED_CASES
+    loaded = case in LOAD_CASES
     source_node, _, _ = prepare_cells(fixture, shared=False)
     source, destination = (fixture.cells[name] for name in ("source", "destination"))
     broker = json.loads(fixture.broker_config.read_bytes())
@@ -218,25 +284,37 @@ def independent_move(fixture, helper, case):
         return commands.operator(label, "multi-activation", command, fixture.name,
                                  "--authority-socket", fixture.broker, *exact, *args, **kwargs)
 
+    if loaded:
+        source_gateway.timeout = target_gateway.timeout = 2
+        workload = fixture.stack.enter_context(planned_load(fixture, operation, (source_gateway, target_gateway), writes[0]))
     control("begin", "begin-recovery", "--loss-policy", "lossless", "--cell-id", destination["id"])
     archive = fixture.root / "early.backup"
     commands.operator("export", "multi-backup", "export-hosted", "--database", fixture.name,
                       "--archive", archive, "--incarnation", fixture.incarnation, "--authority-id", fixture.authority,
                       "--authority-journal", fixture.activation_profile, *node_arguments(plan["source"]), "--cell-id", source["id"])
-    acknowledgements = []
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        staging = pool.submit(commands.operator, "prestage", "multi-backup", "prestage",
-                              *stage_args, "--archive", archive, cell=destination["id"])
-        for sequence in range(2, 18):
-            if staging.done():
-                break
-            writes.append(put(source_gateway, sequence))
-            acknowledgements.append(commands.now())
-        early = staging.result()
+    if loaded:
+        workload.wait_warm("source", WINDOW)
+        prestage_started = time.monotonic()
+        early = commands.operator("prestage", "multi-backup", "prestage",
+                                  *stage_args, "--archive", archive, cell=destination["id"])
+        prestage_finished = time.monotonic()
+        concurrent = sum(prestage_started <= event["end"] <= prestage_finished
+                         for event in workload.successes("write", "source"))
+    else:
+        acknowledgements = []
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            staging = pool.submit(commands.operator, "prestage", "multi-backup", "prestage",
+                                  *stage_args, "--archive", archive, cell=destination["id"])
+            for sequence in range(2, 18):
+                if staging.done():
+                    break
+                writes.append(put(source_gateway, sequence))
+                acknowledgements.append(commands.now())
+            early = staging.result()
+        start, end = commands.timings["prestage"]
+        concurrent = sum(start <= at <= end for at in acknowledgements)
     selected = control("prestage-status", "recovery-status")
     candidate = selected["candidate"]
-    start, end = commands.timings["prestage"]
-    concurrent = sum(start <= at <= end for at in acknowledgements)
     if selected["grants_closed"] or early["staged_files"] != 1 or concurrent == 0:
         raise RuntimeError(f"Expected a pre-staged file and continued source writes, got {early}")
     staged_versions = versions(fixture, candidate, "prestage-versions")
@@ -255,8 +333,13 @@ def independent_move(fixture, helper, case):
     if deferred["outcome"] != "deferred" or fixture.destination_record() is not None:
         raise RuntimeError(f"A full destination unexpectedly admitted the standby, got {deferred}")
     control("freeze-refused", "freeze-recovery", expected_error="rtdb/recovery-standby-required")
-    writes.append(put(source_gateway, len(writes) + 1))
-    if unattended:
+    if loaded:
+        checkpoint = fixture.hook({"hook": "checkpoint", "incarnation": fixture.incarnation})["manifest"]
+        if not checkpoint:
+            raise RuntimeError("Maintenance did not advance the live source checkpoint after pre-staging")
+        workload.wait_warm("source", 4, after=time.monotonic())
+    elif unattended:
+        writes.append(put(source_gateway, len(writes) + 1))
         source_node.terminate()
         if source_node.wait(timeout=55) != 0:
             raise RuntimeError("The initial source node did not shut down cleanly")
@@ -264,10 +347,12 @@ def independent_move(fixture, helper, case):
         if parked_source["holder"] is not None or parked_source["serving_residences"] != []:
             raise RuntimeError(f"The initial source node did not release its residence: {parked_source}")
     else:
+        writes.append(put(source_gateway, len(writes) + 1))
         stop(source_node)
-    seed_attachment(fixture, helper, "late-attachment", [first])
-    source["control"] = endpoint()
-    source_node, _ = fixture.start_node("source", fixture.writer_binding, label="source-restarted")
+    if not loaded:
+        seed_attachment(fixture, helper, "late-attachment", [first])
+        source["control"] = endpoint()
+        source_node, _ = fixture.start_node("source", fixture.writer_binding, label="source-restarted")
 
     busy_binding = fixture.regional_request("destination", "active_binding", name=busy_name, authority=busy_id)
     parked = fixture.regional_request("destination", "park_regional", name=busy_name, authority=busy_id,
@@ -284,18 +369,33 @@ def independent_move(fixture, helper, case):
             or directory(destination["directory"], "deployment_occupancy")["deployment_occupancy"] != 1):
         raise RuntimeError("The exact holderless standby was not charged once")
 
-    writes.append(put(source_gateway, len(writes) + 1))
+    if loaded:
+        source_probe = workload.probe("source")
+    else:
+        writes.append(put(source_gateway, len(writes) + 1))
+
+    def write_successor():
+        if loaded:
+            return workload.wait_warm("destination", 1)[0]["receipt"]
+        return put(target_gateway, len(writes) + 1)
+
     if unattended:
         published, successor, cutover_seconds, timings, report = unattended_cutover(
-            fixture, operation, source_node, control, case, lambda: put(target_gateway, len(writes) + 1),
+            fixture, operation, source_node, control, case, write_successor,
         )
         staged = None
-        held_files = versions(fixture, candidate, "sealed-versions")
+        final_versions = versions(fixture, candidate, "sealed-versions")
         installation = published["installation"]
         cut = installation["source_cut"]["lsn"]
         if (cut <= early["source_cut"]["through"] or cut != published["sealed_segment_end"]
-                or not installation["key_hold"] or not installation["hold"] or not installation["objects_sha256"]
-                or not staged_versions < held_files or len(held_files - staged_versions) != 2):
+                or not installation["key_hold"] or not installation["hold"] or not installation["objects_sha256"]):
+            raise RuntimeError("The unattended installer did not publish custody of the exact final cut")
+        held_files = holds(fixture, final_versions)
+        if loaded:
+            if held_files or final_versions != staged_versions:
+                raise RuntimeError(f"The live checkpoint dropped the seed attachment but final staging used {held_files}")
+            report["excluded_stale_file_versions"] = sorted(staged_versions)
+        elif not staged_versions < held_files or len(held_files - staged_versions) != 2 or final_versions != held_files:
             raise RuntimeError("Unattended staging must reuse the pre-staged version and copy the exact final delta")
     else:
         enrolled = source_slot(fixture)
@@ -338,11 +438,7 @@ def independent_move(fixture, helper, case):
                         or pending["sealed_source"] != sealed or pending["candidate"] != candidate):
                     raise RuntimeError("The broker crash must occur after the permanent seal and before installation is recorded")
                 before_restart = commands.now()
-                fixture.broker_process.kill()
-                if fixture.broker_process.wait(timeout=10) != -signal.SIGKILL:
-                    raise RuntimeError("The original activation broker did not crash at the requested boundary")
-                fixture.broker.unlink(missing_ok=True)
-                fixture.start_broker("broker-after-crash")
+                restart_broker(fixture)
                 commands.timings["restart_broker"] = [before_restart, commands.now()]
                 if (control("restarted-status", "recovery-status") != pending
                         or control("seal-retry", "seal-source") != pending
@@ -384,8 +480,21 @@ def independent_move(fixture, helper, case):
         cutover_seconds = first_write - cutover_started
     if any(ack["incarnation"] != fixture.incarnation for ack in writes):
         raise RuntimeError("The live writes did not name the original source incarnation")
-    recovered = assess_recovery([*writes, successor], fixture.incarnation, result["restored_source_position"],
-                                target_gateway.read_rows(successor))
+    if loaded:
+        recovered = workload.finish(writes, source_probe, report["freeze_at_monotonic"], result)
+        cutover_seconds = recovered.pop("freeze_to_successor_write_seconds")
+        report["post_prestage_source_checkpoint"] = checkpoint
+        predecessor = commands.operator(
+            "sealed-source-head", "multi-backup", "recovery-lag", "--journal", fixture.bindings["source"],
+            "--incarnation", fixture.incarnation, "--cell-id", source["id"], "--authority-id", fixture.authority,
+            "--authority-journal", fixture.activation_profile, "--database", fixture.name,
+        )
+        if predecessor["published_head_lsn"] != result["restored_source_lsn"]:
+            raise RuntimeError("The source journal head changed after its certified close")
+        report["final_source_head_lsn"] = predecessor["published_head_lsn"]
+    else:
+        recovered = assess_recovery([*writes, successor], fixture.incarnation, result["restored_source_position"],
+                                    target_gateway.read_rows(successor))
     if not unattended:
         report["freeze_to_verified_readback_seconds"] = commands.now() - cutover_started
         report["cutover_timeline_seconds"] = {
