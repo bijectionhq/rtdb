@@ -58,6 +58,10 @@ contract HostedMulti {
         -- The node checks the selected stream, storage namespace and a live serving grant.
         -- Serving grant renewal compares the incarnation, activation revision, serving cell and serving epoch of its original binding.
 
+    @invariant CancellableWriterHeadVerification
+        -- Verification of an unchanged journal head keeps the writer's applied prefix while waiting for the journal.
+        -- A cancelled verification preserves the writer's eligibility under its existing lease.
+
     @invariant RegionalPlacementAuthority
         -- A regional park closes serving grants for the exact current binding, cell and serving epoch.
         -- Activation records the application seal epoch before advancing the journal fence after grant drain.

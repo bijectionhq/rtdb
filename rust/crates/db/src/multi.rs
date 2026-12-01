@@ -496,8 +496,14 @@ impl MultiDatabase {
         let current = self.authority()?;
         let until = self.lease_end();
         if until > current.until {
-            self.append_control(current, Record::Lease { until })
-                .await?;
+            let started = std::time::Instant::now();
+            let head = self.state().head;
+            let renewed = self.append_control(current, Record::Lease { until }).await;
+            tracing::debug!(database = %self.options.database, epoch = ?current.epoch, ?head,
+                previous_until_micros = current.until, next_until_micros = until,
+                elapsed_micros = started.elapsed().as_micros(), refusal = renewed.as_ref().err().map(|error| error.code.as_str()),
+                "Ordered journal writer lease renewal");
+            renewed?;
             self.writer.as_mut().ok_or_else(no_writer)?.lease.until = until;
         }
         Ok(())
@@ -1503,11 +1509,12 @@ impl MultiDatabase {
             self.hydrate_cold_sql().await?;
             return Ok(());
         }
-        if self
-            .writer
-            .as_ref()
-            .is_some_and(|writer| !self.before(writer.lease.until))
+        if let Some(writer) = &self.writer
+            && !self.before(writer.lease.until)
         {
+            tracing::debug!(database = %self.options.database, epoch = ?writer.lease.epoch,
+                until_micros = writer.lease.until, upper_micros = self.upper(),
+                "Journal writer lease elapsed before replay");
             self.withdraw_writer();
         }
         self.replay(None, project).await?;
@@ -1553,6 +1560,17 @@ impl MultiDatabase {
         Box::pin(async move {
         if let Some(regressed) = &self.regressed {
             return Err(regressed.clone());
+        }
+        if end.is_none()
+            && self.writer.as_ref().is_some_and(|writer| !writer.recovering)
+            && let Some(state) = &self.committed
+        {
+            match IoRegion::in_class(IoClass::Foreground, state.verify_unchanged_head(&self.stream)).await {
+                Ok(true) => return Ok(()),
+                Ok(false) => (),
+                Err(error) if error.code == "rtdb/journal-regressed" => return Err(self.fail_regressed(error)),
+                Err(error) => return Err(error),
+            }
         }
         let previous = self.committed.take();
         let (previous, projection) = if !project && previous.as_ref().is_some_and(|state| state.projected) {
@@ -1629,13 +1647,23 @@ impl MultiDatabase {
             .unwrap_or(replay)
     }
 
+    #[track_caller]
     fn authority(&self) -> Result<Lease> {
         self.require_active()?;
-        self.writer
+        if let Some(writer) = self
+            .writer
             .as_ref()
             .filter(|writer| !writer.recovering && self.before(writer.lease.until))
-            .map(|writer| writer.lease)
-            .ok_or_else(no_writer)
+        {
+            return Ok(writer.lease);
+        }
+        tracing::debug!(database = %self.options.database, caller = %std::panic::Location::caller(),
+            local_epoch = ?self.writer.as_ref().map(|writer| writer.lease.epoch),
+            journal_epoch = ?self.committed.as_ref().map(|state| state.epoch),
+            until_micros = self.writer.as_ref().map(|writer| writer.lease.until),
+            recovering = self.writer.as_ref().is_some_and(|writer| writer.recovering),
+            upper_micros = self.upper(), "Journal writer refused authority");
+        Err(no_writer())
     }
 
     fn require_active(&self) -> Result<()> {
@@ -1647,6 +1675,9 @@ impl MultiDatabase {
 
     fn require_authority(&mut self, lease: Lease) -> Result<()> {
         if !self.before(lease.until) {
+            tracing::debug!(database = %self.options.database, epoch = ?lease.epoch,
+                until_micros = lease.until, upper_micros = self.upper(),
+                "Journal writer lease elapsed during an admitted operation");
             self.withdraw_writer();
             return Err(no_writer());
         }

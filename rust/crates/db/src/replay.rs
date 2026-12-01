@@ -292,6 +292,39 @@ pub(crate) struct Committed {
 }
 
 impl Committed {
+    /// Certify an unchanged complete prefix without moving it into replay.
+    pub(crate) async fn verify_unchanged_head(&self, stream: &Stream) -> Result<bool> {
+        if self.projected || !self.retained_bytes_complete || self.tail.is_none() {
+            return Ok(false);
+        }
+        let head = stream.head().await?;
+        if head < self.head {
+            return Err(journal_head_regressed(head, self.head));
+        }
+        if head > self.head {
+            return Ok(false);
+        }
+        let page = match stream.read(self.head).await {
+            Ok(page) => page,
+            Err(JournalError::Trimmed { .. }) => return Ok(false),
+            Err(error) => return Err(journal_error(error)),
+        };
+        if page.head < self.head {
+            return Err(journal_head_regressed(page.head, self.head));
+        }
+        if page.head != self.head || page.floor != self.journal_floor {
+            return Ok(false);
+        }
+        let [(at, bytes)] = page.records.as_slice() else { return Ok(false); };
+        if *at != self.head {
+            return Ok(false);
+        }
+        if !self.replayed(stream, *at, bytes).await? {
+            return Err(journal_record_regressed(*at));
+        }
+        Ok(true)
+    }
+
     fn empty(stream: &Stream, floor: Lsn) -> Self {
         Self {
             transactions: TransactState::new(*stream.database.as_bytes()),

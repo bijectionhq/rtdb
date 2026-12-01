@@ -1980,6 +1980,23 @@ async fn multi_driver_refuses_a_journal_whose_head_moves_below_the_applied_head(
 }
 
 #[tokio::test]
+async fn multi_driver_refuses_a_journal_rewriting_the_current_writer_head() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let regressing = Regressing::new(Arc::new(journal.handle(NODE_1_IDENTITY)));
+    let mut writer = cluster.node(1, regressing.clone());
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    writer.transact(&put(1, 1, "kept")).await.unwrap();
+    let head = writer.state().head;
+
+    regressing.rewrite.store(head.0, Ordering::SeqCst);
+    assert_eq!(writer.stream.head().await.unwrap(), head);
+    assert_eq!(writer.refresh().await.unwrap_err().code, "rtdb/journal-regressed");
+    assert_eq!(writer.role(), Role::Follower);
+}
+
+#[tokio::test]
 async fn multi_driver_refuses_a_journal_that_holds_another_record_at_an_applied_position() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
@@ -2420,6 +2437,32 @@ async fn failed_journal_read_without_a_prefix_withdraws_writer_before_shutdown()
 }
 
 #[tokio::test]
+async fn cancelled_store_head_verification_keeps_the_applied_writer() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let gate = Arc::new(GateJournal::new(Arc::new(journal.handle(NODE_1_IDENTITY))));
+    let mut writer = cluster.node(1, gate.clone());
+    writer.create().await.unwrap();
+    assert_eq!(writer.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let receipt = writer.transact(&put(1, 1, "committed")).await.unwrap();
+    let basis = receipt.basis;
+    let head = writer.state().head;
+
+    gate.block_read.store(true, Ordering::SeqCst);
+    let mut read = Box::pin(writer.enter_local_store_read(At::Exactly(basis)));
+    tokio::select! {
+        result = &mut read => panic!("Store read completed before cancellation: {:?}", result.err()),
+        reached = tokio::time::timeout(Duration::from_secs(2), gate.entered.notified()) => reached.unwrap(),
+    }
+    drop(read);
+
+    assert_eq!(writer.role(), Role::Writer(Epoch(1)));
+    assert_eq!(writer.state().head, head);
+    let turn = writer.enter_local_store_read(At::Exactly(basis)).await.unwrap();
+    writer.check_local_store_basis(basis, Some(&turn)).await.unwrap();
+}
+
+#[tokio::test]
 async fn cancelled_journal_replay_withdraws_writer_before_shutdown() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
@@ -2431,7 +2474,7 @@ async fn cancelled_journal_replay_withdraws_writer_before_shutdown() {
     let head = writer.state().head;
 
     gate.block_read.store(true, Ordering::SeqCst);
-    let mut replay = Box::pin(writer.refresh());
+    let mut replay = Box::pin(writer.catch_up(head));
     tokio::select! {
         result = &mut replay => panic!("replay completed before cancellation: {result:?}"),
         reached = tokio::time::timeout(Duration::from_secs(2), gate.entered.notified()) => reached.unwrap(),

@@ -1491,6 +1491,8 @@ impl MultiDatabase {
             self.note_checkpoint_pressure();
         }
         if let Some(writer) = &mut self.writer {
+            tracing::debug!(database = %self.options.database, epoch = ?writer.lease.epoch,
+                refusal = %anomaly.code, "Recovering the journal writer after an interrupted write");
             writer.pipeline.withdraw();
             writer.recovering = true;
         }
