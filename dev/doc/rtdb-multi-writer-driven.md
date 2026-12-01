@@ -489,6 +489,9 @@ Hosted writes pass recovery before acquiring the serving grant used for decision
 An orderly handoff can release a settled cold writer using its verified prefix and retain the same signed release proof as a fully recovered writer.
 Eligible SQL reads continue to use the cold catalog while recovery runs.
 Their read fence confirms the acknowledged cold prefix without entering the queued transaction work.
+The scan planner excludes empty live leaves before it selects pages.
+For scans over selected adjacent pages, the encrypted store opens one bounded contiguous range and returns authenticated page slices in scan order.
+If a combined read cannot supply the requested page, the reader can retry that page on its own.
 A point lookup uses its directly selected index and page ranges.
 A later erasure or catalog change selects the branch-history path until a compatible checkpoint installs.
 Protected views use the custody-aware branch-history reader.

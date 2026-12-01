@@ -25,7 +25,7 @@ use rtdb_types::{Anomaly, Result};
 
 use crate::{
     Error, ObjectKey, ObjectObservation, ObjectReadAllocation, ObjectStore, ReadReservation,
-    RetainedBytes, StoredObject, object_store::IndexPageLifecycle,
+    RetainedBytes, StoredObject, cache::reserve_read, object_store::{IndexPageLifecycle, ScanRange, ScanRead},
 };
 use cipher::{
     Cipher,
@@ -381,6 +381,32 @@ impl EncryptingStore {
             return written;
         }
         if with_publication { self.inner.retirement_publication(key).await } else { Ok(None) }
+    }
+
+    fn coalesces_scan_ranges(&self, key: &ObjectKey) -> bool {
+        matches!(self.keys, ObjectKeys::Deployment { delivery: None, .. })
+            && self.publication(key).is_none()
+            && object::primary_data(key.as_str())
+            && self.supports_scan_ranges(key)
+    }
+
+    async fn read_scan_group(
+        &self, key: &ObjectKey, length: u64, priority: crate::ReadPriority,
+        memory: &Arc<rtdb_types::MemoryBudget>, pages: &[ScanRange],
+    ) -> crate::Result<RetainedBytes> {
+        let start = pages.first().expect("nonempty scan group").range.start;
+        let end = pages.last().expect("nonempty scan group").range.end;
+        for page in pages { page.reservation.check_range(&page.range)?; }
+        let bytes = usize::try_from(end - start)
+            .map_err(|_| Error::Task("Scan group exceeds addressable memory".into()))?;
+        let allocation = self.scan_range_allocation(key, bytes)?;
+        let reservation = reserve_read(bytes, allocation, |requested| {
+            memory.reserve(requested).map_err(|_| Error::MemoryLimit {
+                requested, limit: memory.limit_bytes(), retained: memory.used_bytes(),
+            })
+        })?;
+        tracing::trace!(target: "rtdb_storage::scan", pages = pages.len(), bytes, "Reading adjacent encrypted pages");
+        self.read_published_frames(key, length, None, start..end, reservation, priority).await
     }
 
     async fn read_published_frames(
@@ -894,6 +920,66 @@ impl ObjectStore for EncryptingStore {
         }
         reservation.finish(observed.value)
     }
+    fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool {
+        self.coalesces_scan_ranges(key) && self.inner.keeps_scan_ranges(key)
+    }
+
+    fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead)
+        -> futures::stream::BoxStream<'static, crate::Result<RetainedBytes>> {
+        use futures::{StreamExt, TryStreamExt};
+        let ScanRead { priority, key, length, version, ranges, query_memory } = read;
+        let memory = query_memory.filter(|_| priority == crate::ReadPriority::Scan && version.is_none()
+            && self.coalesces_scan_ranges(&key));
+        let mut groups: Vec<Vec<ScanRange>> = Vec::new();
+        const MAX_GROUP_BYTES: u64 = 2 << 20;
+        for page in ranges {
+            let adjacent = memory.is_some() && groups.last().is_some_and(|group| {
+                let first = &group[0].range;
+                let last = &group.last().expect("nonempty scan group").range;
+                last.end == page.range.start
+                    && page.range.end.checked_sub(first.start).is_some_and(|size| size <= MAX_GROUP_BYTES)
+            });
+            if adjacent {
+                groups.last_mut().expect("adjacent scan group").push(page);
+            } else {
+                groups.push(vec![page]);
+            }
+        }
+        futures::stream::iter(groups).then(move |pages| {
+            let store = Arc::clone(&self);
+            let key = key.clone();
+            let version = version.clone();
+            let memory = memory.clone();
+            async move {
+                let mut merged = None;
+                if let Some(memory) = memory.filter(|_| pages.len() > 1) {
+                    match store.read_scan_group(&key, length, priority, &memory, &pages).await {
+                        Ok(bytes) => merged = Some((pages[0].range.start, bytes)),
+                        Err(Error::MemoryLimit { .. } | Error::ReadTransferLimit { .. }
+                            | Error::ConflictingObject(_) | Error::Task(_)) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+                Ok(futures::stream::iter(pages).then(move |page| {
+                    let store = Arc::clone(&store);
+                    let key = key.clone();
+                    let version = version.clone();
+                    let slice = merged.as_ref().map(|(start, bytes)| {
+                        bytes.slice((page.range.start - start) as usize..(page.range.end - start) as usize)
+                    });
+                    async move {
+                        match slice {
+                            Some(bytes) => Ok(bytes),
+                            None => store.get_reserved_exact_scan_range(
+                                &key, length, version.as_ref(), page.range, page.reservation, priority,
+                            ).await,
+                        }
+                    }
+                }))
+            }
+        }).try_flatten().boxed()
+    }
+
     async fn get_reserved_exact_scan_range(
         &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
         range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
@@ -1055,6 +1141,74 @@ mod tests {
             }
             Ok(result)
         }
+    }
+
+    #[tokio::test]
+    async fn encrypted_scan_coalesces_adjacent_pages_and_preserves_sparse_reads() -> Result<()> {
+        use futures::TryStreamExt;
+        let raw = Arc::new(MeasuredStore::default());
+        let store = Arc::new(EncryptingStore::new(raw.clone(), &[7; 32])?);
+        let key = ObjectKey::new("tables/orders/data/l00-rc-b00.arrow")?;
+        let frame = object::FRAME_BYTES as u64;
+        let length = 4 * frame;
+        let body = Bytes::from((0..length).map(|position| (position / frame) as u8).collect::<Vec<_>>());
+        store.put(&key, body.clone()).await?;
+        let memory = rtdb_types::MemoryBudget::new(24 << 20);
+        for (ranges, expected) in [(vec![frame..2*frame, 2*frame..3*frame, 3*frame..4*frame], 2),
+                                   (vec![frame..2*frame, 3*frame..4*frame], 4)] {
+            raw.ranges.lock().unwrap().clear();
+            let requests = ranges.iter().map(|range| {
+                let bytes = (range.end - range.start) as usize;
+                let allocation = store.scan_range_allocation(&key, bytes)?;
+                let reservation = reserve_read(bytes, allocation, |bytes| memory.reserve(bytes)
+                    .map_err(|error| Error::Task(error.to_string())))?;
+                Ok(ScanRange { range: range.clone(), reservation, digest: None })
+            }).collect::<crate::Result<Vec<_>>>()?;
+            let pages = Arc::clone(&store).get_reserved_scan_ranges(ScanRead {
+                priority: crate::ReadPriority::Scan, key: key.clone(), length, version: None, ranges: requests,
+                query_memory: Some(Arc::clone(&memory)),
+            }).try_collect::<Vec<_>>().await?;
+            assert_eq!(raw.ranges.lock().unwrap().len(), expected);
+            for (page, range) in pages.iter().zip(ranges) {
+                assert_eq!(page.as_slice(), &body[range.start as usize..range.end as usize]);
+            }
+            drop(pages);
+            assert_eq!(memory.used_bytes(), 0);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn encrypted_scan_returns_the_requested_page_before_a_later_ciphertext_fault() -> Result<()> {
+        use futures::StreamExt;
+        let raw = Arc::new(MemoryStore::default());
+        let store = Arc::new(EncryptingStore::new(raw.clone(), &[7; 32])?);
+        let key = ObjectKey::new("tables/orders/data/l00-rc-b00.arrow")?;
+        let frame = object::FRAME_BYTES;
+        let body = Bytes::from(vec![5; 3 * frame]);
+        store.put(&key, body).await?;
+        let mut ciphertext = raw.get(&key).await?.to_vec();
+        let corrupt = object::SEALED_HEADER_BYTES + 2 * (frame + cipher::SEALED_OVERHEAD) + 32;
+        ciphertext[corrupt] ^= 1;
+        raw.delete(&key).await?;
+        raw.put(&key, ciphertext.into()).await?;
+
+        let memory = rtdb_types::MemoryBudget::new(8 << 20);
+        let mut ranges = Vec::new();
+        for index in 1..3 {
+            let allocation = store.scan_range_allocation(&key, frame)?;
+            let reservation = reserve_read(frame, allocation, |bytes| memory.reserve(bytes)
+                .map_err(|error| Error::Task(error.to_string())))?;
+            ranges.push(ScanRange { range: (index * frame) as u64..((index + 1) * frame) as u64,
+                reservation, digest: None });
+        }
+        let mut pages = store.get_reserved_scan_ranges(ScanRead {
+            priority: crate::ReadPriority::Scan, key, length: (3 * frame) as u64, version: None, ranges,
+            query_memory: Some(memory),
+        });
+        assert_eq!(pages.next().await.unwrap()?.as_slice(), vec![5; frame]);
+        assert!(pages.next().await.unwrap().is_err());
+        Ok(())
     }
 
     #[tokio::test]

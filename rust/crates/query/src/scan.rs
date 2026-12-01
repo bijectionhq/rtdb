@@ -2999,6 +2999,7 @@ impl PartitionScan {
             let priority = live_segment_count;
             live_segment_count += 1;
             segment.trie().try_visit_leaves(|leaf| {
+                if leaf.is_empty() { return Ok(()); }
                 let (lower, upper) = path_range(leaf.path().as_slice())?;
                 if !self.path_matches(lower, upper) { return Ok(()); }
                 let rows = if let Some(iids) = self.scan.iids.as_ref()
@@ -5522,6 +5523,12 @@ mod tests {
         let (state, table, _, inner, _) = persisted_pages_with_directory(false, true).await;
         let key = inner.list(None).await.unwrap().into_iter()
             .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
+        let base = state.value().snapshot();
+        let mut overlay = TransactionBuffer::new(base,
+            TransactionKey { tx_id: TxId(1), system_time: Timestamp(200) }, MemoryBudget::new(1 << 20)).unwrap();
+        overlay.declare_table(table.clone(), ["v".to_owned()]).unwrap();
+        let snapshot = overlay.snapshot().unwrap();
+        assert!(snapshot.iter_segments(&table).any(|segment| segment.row_count() == 0));
         let bytes = inner.get(&key).await.unwrap();
         let tail = bytes.len() - 10;
         let footer = tail - arrow_footer_length(&bytes[tail..]).unwrap();
@@ -5543,7 +5550,7 @@ mod tests {
             let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20)).unwrap();
             let scoped = cache.scope(ObjectKey::new("db").unwrap(), observed.clone()).unwrap();
             let storage = Arc::new(BufferPool::new(scoped, 8 << 20));
-            let (scan, execution, _) = descriptor_scan(state.value().snapshot(), table.clone(), storage);
+            let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);
             let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
             let page = cursor.next_batch().await.unwrap().unwrap();
             assert_eq!(page.len, 1);

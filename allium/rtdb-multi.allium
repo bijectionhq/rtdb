@@ -237,6 +237,7 @@ contract HostedMulti {
         -- The write queue remains bounded while recovery runs, and lease renewal has independent admission.
         -- Hosted maintenance waits for the writer independently of the placement agent’s lease ticks.
         -- Losing the epoch makes the recovered state ineligible for installation.
+        -- Cold scans can fetch adjacent authenticated page ranges together within a bounded provider and memory allocation.
         -- A catalog or erasure change after the checkpoint makes the read use the selected branch history.
         -- Protected reads use their existing custody authority.
         -- Delivery checks the captured generation and the attachment that opened the view.
