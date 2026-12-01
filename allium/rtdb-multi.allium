@@ -391,6 +391,7 @@ contract HostedMulti {
         -- Recovery opens the restore root using destination objects and keys after source retirement.
         -- The restore hold retains the root and its exact base while that checkpoint is retained.
         -- For a staged prepared root, custody verifies the signed adjacent records, the restore manifest and the exact pre-verified provider versions.
+        -- After upload admission closes, an installer retry can recover a completed prepared installation from the signed destination journal, the saved staging order, and the exact destination versions and key custody.
         -- The installed custody receipt binds the prepared prefix version and its certified suffix, and publication requires both versions held.
         -- The destination uses those versions to prove any position at or below the published cut after the source journal is retired.
         -- The retained floor and supported tail records must preserve the base's file reachability and replay assumptions.

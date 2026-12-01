@@ -243,6 +243,46 @@ impl Stage {
                 return Err(stage_source());
             }
             let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
+            if let Some(order) = read_saved_order(store.as_ref(), authority.identity(), candidate.incarnation).await?
+                && let Some(prefix) = &order.prefix
+                && uploads.is_closed().await?
+            {
+                if order.intent != candidate.intent || order.destination_journal_sha256 != target.journal_sha256
+                    || order.vault_identity != target.vault_identity || order.source != InstallationSource::Backup
+                {
+                    return Err(stage_source());
+                }
+                let hold = order.key_hold;
+                super::held_objects::require_staging_open(store.as_ref(), hold).await?;
+                let (mut database, _) = self.destination.open(candidate.incarnation, candidate.scope, store.clone(), keys.clone())?;
+                if let Some(checked) = database.inspect_prepared_backup_custody(None, None).await? {
+                    let installed = checked.installation;
+                    let source = installed.signed_source_cut();
+                    candidate.check_cut(source)?;
+                    if checked.hold.is_none_or(|journal_hold| journal_hold.id != self.operation.operation_id
+                        || installed.signed_installation_anchor().is_none_or(|anchor| anchor.position != journal_hold.checkpoint.at))
+                        || checked.generation != hold.generation
+                        || candidate.intent.installed_key_hold(&installed, evidence)? != hold
+                    {
+                        return Err(stage_source());
+                    }
+                    let (_, lineage) = order.lineage.read(candidate.incarnation, installed.manifest_sha256(), store.as_ref(), None).await?;
+                    let (metadata, suffix) = PreparedRecoveryBackup::read_lineage(&lineage)?;
+                    let application = ApplicationStream { anchor: &self.source.journal.anchor, stream: source.stream };
+                    suffix.verify(application.anchor).map_err(|_| stage_source())?;
+                    if metadata != prefix.metadata()? || SignedApplicationCut::verify(suffix.cut(), application)? != source
+                        || prefix.cut.journal != source.journal || prefix.cut.stream != source.stream
+                        || prefix.cut.through != suffix.prefix().end()
+                        || prefix.cut.root != suffix.prefix().root().map_err(|_| stage_source())?
+                    {
+                        return Err(stage_source());
+                    }
+                    prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
+                    keys.require_recovery_key(hold).await?;
+                    Candidate::pending(authority, &self.destination.name, self.operation, source).await?;
+                    return Ok((candidate, installed, hold, order.source));
+                }
+            }
             let prepared = PreparedBackupFiles {
                 store: store.as_ref(), keys: keys.as_ref(),
                 generation: Generation { database: candidate.incarnation, number: evidence.generation },

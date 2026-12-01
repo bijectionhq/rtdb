@@ -1,5 +1,5 @@
 use rtdb_store::read_versioned_manifest;
-use rtdb_stream_journal::Lsn;
+use rtdb_stream_journal::{JournalError, Lsn};
 use rtdb_types::Result;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -14,17 +14,28 @@ use super::{
 impl MultiDatabase {
     /// Reads the compact restore and provider receipts on the unpublished staging path.
     pub async fn inspect_prepared_backup_custody(
-        &mut self, archive_sha256: [u8; 32], holds: Option<&dyn ObjectVersionHold>,
-    ) -> Result<BackupObjectReadback> {
+        &mut self, archive_sha256: Option<[u8; 32]>, holds: Option<&dyn ObjectVersionHold>,
+    ) -> Result<Option<BackupObjectReadback>> {
         let stream = &self.stream;
-        let observed = stream.retained_prefix().await.map_err(journal_error)?.ok_or_else(invalid_backup)?;
-        if observed.floor <= Lsn(1) || observed.head < observed.floor {
+        let observed = match stream.retained_prefix().await {
+            Ok(Some(observed)) => observed,
+            Err(JournalError::NotFound) => return Ok(None),
+            Ok(None) => return Err(invalid_backup()),
+            Err(error) => return Err(journal_error(error)),
+        };
+        if observed.floor <= Lsn(1) || observed.head == observed.floor {
+            return Ok(None);
+        }
+        if observed.head < observed.floor {
             return Err(invalid_backup());
         }
         let page = stream.read(observed.floor).await.map_err(journal_error)?;
         if page.floor != observed.floor || page.head != observed.head { return Err(invalid_backup()); }
         if page.records.last().map(|(at, _)| *at) != Some(observed.head) {
-            return self.read_installed_backup_objects(archive_sha256, holds).await;
+            return match archive_sha256 {
+                Some(archive) => self.read_installed_backup_objects(archive, holds).await.map(Some),
+                None => Ok(None),
+            };
         }
         let [(at, bytes), (hold_at, hold_bytes), rest @ ..] = page.records.as_slice() else {
             return Err(invalid_backup());
@@ -69,7 +80,9 @@ impl MultiDatabase {
         )?;
         let origin = control.coordinates.origin.ok_or_else(invalid_backup)?;
         let source = origin.backup.ok_or_else(invalid_backup)?;
-        if !control.bytes.is_empty() || origin.digest != archive_sha256 || stream.activation_scope.is_none() {
+        if !control.bytes.is_empty() || archive_sha256.is_some_and(|archive| archive != origin.digest)
+            || stream.activation_scope.is_none()
+        {
             return Err(invalid_backup());
         }
         let hold = HoldRef {
@@ -96,8 +109,8 @@ impl MultiDatabase {
         let current = stream.retained_prefix().await.map_err(journal_error)?.ok_or_else(invalid_backup)?;
         if current.head != observed.head || current.floor != observed.floor { return Err(invalid_backup()); }
         tracing::info!(target: "rtdb::recovery", checkpoint = %id, "Verified prepared restore custody from metadata");
-        Ok(BackupObjectReadback {
+        Ok(Some(BackupObjectReadback {
             installation, journal_head: observed.head, hold: Some(hold), checkpoint: id, generation, versions,
-        })
+        }))
     }
 }

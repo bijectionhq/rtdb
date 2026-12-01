@@ -127,10 +127,14 @@ impl StagingUploads {
     }
 
     pub async fn require_closed(&self) -> Result<()> {
-        if matches!(self.read().await?, Some((Ledger { owner: None, active: None }, _))) {
+        if self.is_closed().await? {
             return Ok(());
         }
         Err(invalid())
+    }
+
+    pub async fn is_closed(&self) -> Result<bool> {
+        Ok(matches!(self.read().await?, Some((Ledger { owner: None, active: None }, _))))
     }
 
     pub async fn purge_abandoned(&self) -> Result<()> {
