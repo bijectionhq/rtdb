@@ -9,6 +9,8 @@ use rtdb_format::journal::{ObjectId, ObjectKind};
 use rtdb_store::{LocalStore, ObjectStore};
 use tokio::sync::oneshot;
 
+mod guided;
+
 const TEST: &str = "multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes";
 const CHILD_TRACE: &str = "RTDB_DST_CHECKPOINT_HANDOFF_CHILD_TRACE";
 const CHILD_MUTATION: &str = "RTDB_DST_CHECKPOINT_HANDOFF_CHILD_MUTATION";

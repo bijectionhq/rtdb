@@ -1460,6 +1460,9 @@ Use `RTDB_DST_SEED` to generate a schedule, or `RTDB_DST_SCHEDULE` and `RTDB_DST
 With `RTDB_DST_REDUCE=1` and `RTDB_DST_ARTIFACTS` set, the runner tries deleting mutations from a failing schedule and retains a smaller case when the same named safety check still fails.
 A reduction uses at most 32 fresh process runs.
 The overtrim control sends a real extra trim to the disposable signed quorum and requires the same cut violation before and after reduction.
+The feedback-guided checkpoint campaign mutates schedules retained for new actor and event transitions, excluding seed values, timestamps and object IDs from the coverage decision.
+Set `RTDB_DST_EXPLORE_CASES` to bound the number of trials and `RTDB_DST_CORPUS` to resume from an archived `rtdb-checkpoint-corpus.json`.
+Every retained entry contains its replayable schedule and the observed transition edges.
 Run it with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db --lib multi::tests::dst::checkpoint_handoff::late_checkpoint_and_commit_replay_across_processes -- --exact`.
 
 `signed_cell_crash_replay_is_stable` runs the hosted cell with two native node processes, independent activation, a TCP directory, a shared object directory, and application Logkeeper over loopback TLS.

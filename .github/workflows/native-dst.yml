@@ -97,6 +97,8 @@ jobs:
               done
               cargo_test -p rtdb-db --lib \
                 multi::tests::dst::checkpoint_handoff::checkpoint_handoff_detects_and_reduces_a_committed_overtrim -- --exact --nocapture
+              RTDB_DST_SEED="$first" RTDB_DST_EXPLORE_CASES="$cases" cargo_test -p rtdb-db --lib \
+                multi::tests::dst::checkpoint_handoff::guided::checkpoint_handoff_guided_corpus_keeps_new_protocol_edges -- --exact --nocapture
               ;;
             hosted-cell)
               RTDB_DST_SEED="$((first % 3))" cargo_test -p rtdb-multi --test cell \
