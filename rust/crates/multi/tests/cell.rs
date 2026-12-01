@@ -1730,6 +1730,21 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
         samples[(samples.len() * 99).div_ceil(100) - 1]
     };
 
+    if let Some(drained) = drained {
+        let worker = &members[&addresses[drained]];
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let capacity = directory.capacity_state().await.unwrap();
+                if !capacity.workers.contains_key(worker) {
+                    assert!(!capacity.draining.contains(worker));
+                    assert!(!capacity.uses(worker));
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.expect("the controller kept the stopped worker's unused capacity enrollment");
+    }
+
     if !dynamic {
         nodes[0] = spawn_worker(0);
         let restarted = tokio::time::timeout(Duration::from_secs(15), async {
