@@ -24,7 +24,7 @@ pub trait SessionService: Send + Sync {
     fn query_instant(&self) -> Instant { self.now().into() }
     async fn fresh_query_instant(&self) -> Result<Instant> { Ok(self.query_instant()) }
     fn snapshot_basis(&self) -> Result<TimeBasis>;
-    async fn fresh_snapshot_basis(&self, _cancellation: &CancellationToken) -> Result<(TimeBasis, Option<ReplicaQueryCapture>)> {
+    async fn fresh_snapshot_basis(&self, _default_sql_clock: Option<Instant>, _cancellation: &CancellationToken) -> Result<(TimeBasis, Option<QueryCapture>)> {
         Ok((self.snapshot_basis()?, None))
     }
     async fn await_basis(&self, basis: Option<TxBasis>, timeout: Duration, cancellation: &CancellationToken) -> Result<()>;
@@ -74,10 +74,45 @@ impl PartialEq for ReplicaQueryCapture {
 
 impl Eq for ReplicaQueryCapture {}
 
+#[cfg(feature = "multi")]
+pub struct JournalQueryCapture {
+    pub(crate) attachment: std::sync::Weak<crate::Database>,
+    pub(crate) view: crate::serving::QueryView,
+    pub(crate) storage: Option<Arc<rtdb_storage::cache::BufferPool>>,
+}
+
+#[cfg(feature = "multi")]
+impl std::fmt::Debug for JournalQueryCapture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JournalQueryCapture").field("cut", &self.view.cut).finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum QueryCapture {
+    Replica(ReplicaQueryCapture),
+    #[cfg(feature = "multi")]
+    Journal(Arc<JournalQueryCapture>),
+}
+
+impl PartialEq for QueryCapture {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Replica(left), Self::Replica(right)) => left == right,
+            #[cfg(feature = "multi")]
+            (Self::Journal(left), Self::Journal(right)) => Arc::ptr_eq(left, right),
+            #[cfg(feature = "multi")]
+            _ => false,
+        }
+    }
+}
+
+impl Eq for QueryCapture {}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryBasis {
     pub snapshot: TimeBasis,
-    pub replica_capture: Option<ReplicaQueryCapture>,
+    pub capture: Option<QueryCapture>,
     pub resume_token: Option<String>,
     pub has_await_floor: bool,
     pub snapshot_time: Option<Timestamp>,
@@ -641,19 +676,26 @@ impl Session {
             return Err(crate::sql_snapshots::unretained());
         }
         let applied = self.service.await_client_token(token, Duration::from_secs(60), &self.cancellation).await?;
-        let current_time = match world_time.or(options.clock_time) {
+        let explicit_clock = world_time.or(options.clock_time);
+        let current_time = match explicit_clock {
             Some(time) => time,
             None => self.cancellation.run_until_cancelled(self.service.fresh_query_instant()).await
                 .ok_or_else(|| Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "rtdb/cancelled", "Snapshot admission was cancelled"))??,
         };
-        let (snapshot, replica_capture, resume_token) = match &options.snapshot_token {
+        let (snapshot, capture, resume_token) = match &options.snapshot_token {
             Some(snapshot_token) => (TimeBasis::default(), None, Some(snapshot_token.to_string())),
             None => {
-                let (basis, capture) = self.service.fresh_snapshot_basis(&self.cancellation).await?;
+                let default_sql_clock = (explicit_clock.is_none() && options.snapshot_time.is_none()).then_some(current_time);
+                let (basis, capture) = self.service.fresh_snapshot_basis(default_sql_clock, &self.cancellation).await?;
                 (basis, capture, None)
             }
         };
-        Ok((QueryBasis { snapshot, replica_capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() }, applied))
+        #[cfg(feature = "multi")]
+        let current_time = match &capture {
+            Some(QueryCapture::Journal(journal)) => current_time.max(journal.view.cut.system_time.into()),
+            _ => current_time,
+        };
+        Ok((QueryBasis { snapshot, capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() }, applied))
     }
     pub async fn read_basis(&mut self) -> Result<QueryBasis> {
         self.revalidate().await?;
@@ -712,7 +754,7 @@ impl Session {
         }
         let current_time = self.parameter("bijection.at").map(world_clock).transpose()?
             .unwrap_or_else(|| self.service.query_instant());
-        Ok(QueryBasis { snapshot: self.service.snapshot_basis()?, replica_capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time, timezone: self.effective_timezone().to_owned() })
+        Ok(QueryBasis { snapshot: self.service.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time, timezone: self.effective_timezone().to_owned() })
     }
     pub(crate) fn require_open_world(&self) -> Result<()> {
         if self.parameter("bijection.at").is_some() {

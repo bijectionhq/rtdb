@@ -1,6 +1,6 @@
 //! Exercises the signed hosted cell through its node, installer, and Pgwire entry points.
 
-use std::{io::Write, num::NonZeroU64, path::{Path, PathBuf}, process::Stdio, sync::Arc, time::Duration};
+use std::{io::Write, net::SocketAddr, num::NonZeroU64, path::{Path, PathBuf}, process::Stdio, sync::Arc, time::Duration};
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_flight::{Action, HandshakeRequest, flight_service_client::FlightServiceClient};
@@ -216,15 +216,41 @@ async fn query_labels(client: &Client, sql: &str) -> Vec<String> {
         }).collect()
 }
 
-async fn await_sql_clock(client: &Client, receipt: &v1::Receipt) {
-    let sql = "SELECT CAST(EXTRACT(EPOCH FROM CURRENT_TIMESTAMP) * 1000000 AS BIGINT)";
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            let clock = query_labels(client, sql).await[0].parse::<i64>().unwrap();
-            if clock >= receipt.system_time_micros { break; }
-            tokio::time::sleep(Duration::from_millis(25)).await;
+async fn lag_receiver_clock(listener: TcpListener, directory: SocketAddr, stop: CancellationToken) {
+    let mut connections = tokio::task::JoinSet::<std::io::Result<()>>::new();
+    loop {
+        tokio::select! {
+            _ = stop.cancelled() => return,
+            Some(result) = connections.join_next(), if !connections.is_empty() => {
+                if let Err(error) = result.unwrap() {
+                    assert!(matches!(error.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe), "{error}");
+                }
+            }
+            accepted = listener.accept() => {
+                let (client, _) = accepted.unwrap();
+                connections.spawn(async move {
+                    let server = TcpStream::connect(directory).await?;
+                    client.set_nodelay(true)?;
+                    server.set_nodelay(true)?;
+                    let (requests, mut replies) = client.into_split();
+                    let (mut responses, mut server) = server.into_split();
+                    let forward = async {
+                        let mut requests = BufReader::new(requests).lines();
+                        while let Some(line) = requests.next_line().await? {
+                            let mut request: serde_json::Value = serde_json::from_str(&line)?;
+                            if let Some(clock) = request.pointer_mut("/op/publish_receiver_clock/observation") {
+                                *clock = json!(clock.as_i64().unwrap() - 1_000_000);
+                            }
+                            server.write_all(format!("{request}\n").as_bytes()).await?;
+                        }
+                        server.shutdown().await
+                    };
+                    tokio::try_join!(forward, tokio::io::copy(&mut responses, &mut replies))?;
+                    Ok::<_, std::io::Error>(())
+                });
+            }
         }
-    }).await.expect("SQL clock reaches the Flight transaction's system time");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -260,6 +286,7 @@ async fn signed_regional_move_replaces_a_full_destination_before_fencing_the_sou
 enum Handoff { Local, Owned, ClosedWriter, ClosedIdleWriter, RegionalPark, RegionalMove }
 
 async fn signed_regional_holding(handoff: Handoff) {
+    let delayed_clock = matches!(handoff, Handoff::Local);
     let close_writer = matches!(handoff, Handoff::ClosedWriter | Handoff::ClosedIdleWriter);
     let owned = close_writer || matches!(handoff, Handoff::Owned);
     let resident_idle = matches!(handoff, Handoff::ClosedIdleWriter);
@@ -268,8 +295,15 @@ async fn signed_regional_holding(handoff: Handoff) {
     let stop = CancellationToken::new();
     let _stop = stop.clone().drop_guard();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let directory_address = listener.local_addr().unwrap().to_string();
+    let directory_address = listener.local_addr().unwrap();
     let directory_task = tokio::spawn(rtdb_directory::serve(listener, directory.clone(), stop.clone()));
+    let (directory_address, clock_proxy) = if delayed_clock {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        (address, Some(tokio::spawn(lag_receiver_clock(listener, directory_address, stop.clone()))))
+    } else {
+        (directory_address, None)
+    };
 
     let mut application = Cluster::start(Options::new([PRINCIPAL]).timed()).await.unwrap();
     let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
@@ -290,7 +324,7 @@ async fn signed_regional_holding(handoff: Handoff) {
     let cell_capabilities = Arc::new(rtdb_multi::capability::CellSecret::from_file(&cell_secret).unwrap());
     let control_key = ControlKey(cell_capabilities.clone());
     let environment = Environment {
-        directory: directory_address,
+        directory: directory_address.to_string(),
         objects: std::env::var_os("RTDB_TEST_CELL_STORAGE_ROOT").map(PathBuf::from)
             .unwrap_or_else(|| root.path().join("objects")),
         vault,
@@ -378,11 +412,9 @@ async fn signed_regional_holding(handoff: Handoff) {
         name: DATABASE.into(), parked: None,
     }, Duration::from_secs(30), &control_key).await.unwrap();
     assert!(matches!(response, Response::ApplicationMaintained { manifest: Some(_) }), "{response:?}");
-    await_sql_clock(&client, &checkpointed).await;
     assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 1").await, ["checkpoint"]);
 
     let suffix = write_item(flight, authority, 2, "suffix").await;
-    await_sql_clock(&client, &suffix).await;
     assert_eq!(query_labels(&client, "SELECT label FROM items ORDER BY _id").await, ["checkpoint", "suffix"]);
     if matches!(handoff, Handoff::RegionalPark | Handoff::RegionalMove) {
         drop(client);
@@ -551,16 +583,36 @@ async fn signed_regional_holding(handoff: Handoff) {
     let moved = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
     assert_eq!(moved.holder.as_ref(), Some(destination));
     assert!(moved.epoch > placed.epoch);
-    await_sql_clock(&client, &suffix).await;
     assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 2").await, ["suffix"]);
     assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 1").await, ["checkpoint"]);
     let successor = write_item(flight, authority, 3, "successor").await;
-    await_sql_clock(&client, &successor).await;
+    assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 3").await, ["successor"]);
     let mut labels = vec!["checkpoint".to_owned(), "suffix".to_owned(), "successor".to_owned()];
     labels.extend(overlapping_writes.iter().map(|(_, label, _)| label.clone()));
-    let greatest = overlapping_writes.last().map(|(_, _, receipt)| receipt).unwrap_or(&successor);
-    await_sql_clock(&client, greatest).await;
     assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id < 10 ORDER BY _id").await, labels[..3]);
+    if delayed_clock {
+        let domain = moved.storage_namespaces.unwrap().objects;
+        let receiver = directory.receiver_clock(domain).await.unwrap().unwrap();
+        assert!(receiver.instant.0 < successor.system_time_micros);
+        let clock_sql = "SELECT CAST(CURRENT_TIMESTAMP AS VARCHAR)";
+        let clock_micros = |clock: &str| {
+            rtdb_types::parse_sql_timestamp_instant(clock, "UTC").unwrap().as_micros().unwrap().0
+        };
+        client.batch_execute("BEGIN READ ONLY").await.unwrap();
+        let pinned = query_labels(&client, clock_sql).await;
+        assert_eq!(clock_micros(&pinned[0]), successor.system_time_micros);
+        let historical = &pinned[0];
+        let update = write_item(flight, authority, 3, "updated").await;
+        assert!(update.system_time_micros > successor.system_time_micros);
+        assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 3").await, ["successor"]);
+        assert_eq!(query_labels(&client, clock_sql).await, pinned);
+        client.batch_execute("COMMIT").await.unwrap();
+        assert_eq!(query_labels(&client, "SELECT label FROM items WHERE _id = 3").await, ["updated"]);
+        client.batch_execute(&format!("BEGIN READ ONLY WITH (SNAPSHOT_TIME = TIMESTAMP WITH TIME ZONE '{historical}', CLOCK_TIME = TIMESTAMP WITH TIME ZONE '2000-01-01T00:00:00Z')")).await.unwrap();
+        assert_eq!(query_labels(&client, "SELECT label FROM items FOR ALL VALID_TIME WHERE _id = 3").await, ["successor"]);
+        assert_eq!(clock_micros(&query_labels(&client, clock_sql).await[0]), 946_684_800_000_000);
+        client.batch_execute("COMMIT").await.unwrap();
+    }
     let acknowledged_ids = overlapping_writes.iter().map(|(id, _, _)| id.to_string()).collect::<Vec<_>>();
     if !acknowledged_ids.is_empty() {
         let sql = format!("SELECT label FROM items WHERE _id IN ({}) ORDER BY _id", acknowledged_ids.join(","));
@@ -580,6 +632,7 @@ async fn signed_regional_holding(handoff: Handoff) {
     installer.kill().await.unwrap();
     for node in &mut nodes { node.kill().await.unwrap(); }
     stop.cancel();
+    if let Some(clock_proxy) = clock_proxy { clock_proxy.await.unwrap(); }
     flight_task.await.unwrap().unwrap();
     gateway_task.await.unwrap().unwrap();
     directory_task.await.unwrap().unwrap();

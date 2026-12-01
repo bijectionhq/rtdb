@@ -570,7 +570,7 @@ impl Node {
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         let mut basis = QueryBasis {
-            snapshot: TimeBasis::default(), replica_capture: None, resume_token: None,
+            snapshot: TimeBasis::default(), capture: None, resume_token: None,
             has_await_floor: false, snapshot_time: None, current_time: self.query_instant(),
             timezone: self.factory.options.default_timezone.clone(),
         };
@@ -580,9 +580,9 @@ impl Node {
             self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
             if local.has_replica_read_index() {
                 let capture = local.capture_replica_snapshot(cancellation).await?;
-                basis.replica_capture = Some(crate::session::ReplicaQueryCapture {
+                basis.capture = Some(crate::QueryCapture::Replica(crate::ReplicaQueryCapture {
                     attachment: placement.clone(), snapshot: Arc::new(capture),
-                });
+                }));
             } else {
                 self.await_durable_source(database, identity, false, Some(&placement), cancellation).await?;
             }
@@ -605,7 +605,10 @@ impl Node {
         let admitted = self.admit_attached(database, DatabaseAccess::Read, identity, cancellation).await?;
         let placed = self.catalog.is_placed();
         let held = (placed || !matches!(cut, CatalogReadCut::Current)).then(|| self.admitted_database(admitted, database, placement)).transpose()?;
-        let replica_capture = basis.replica_capture.as_ref();
+        let replica_capture = match &basis.capture {
+            Some(crate::QueryCapture::Replica(capture)) => Some(capture),
+            _ => None,
+        };
         if let Some(capture) = replica_capture {
             let same_attachment = held.as_ref().is_some_and(|database| {
                 std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(database))
@@ -714,7 +717,7 @@ impl Node {
         }
         let applied_basis = applied.map(|selected| QueryBasis {
             snapshot: TimeBasis { databases: BTreeMap::from([(database.to_owned(), vec![Some(selected.system_time.into())])]) },
-            replica_capture: None,
+            capture: None,
             resume_token: None,
             has_await_floor: false,
             snapshot_time: Some(selected.system_time),
@@ -930,7 +933,7 @@ impl Node {
 
     /// The committed outcome visible to the retry when its duplicate guard ran.
     async fn historical_keyed_transaction(&self, database: &str, key: &str, retry_time: Timestamp, submitted_at: Timestamp, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<Option<TransactionKey>> {
-        let basis = QueryBasis { snapshot: self.snapshot_basis()?, replica_capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
+        let basis = QueryBasis { snapshot: self.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
         let context = self.query_context_in_placement(database, &basis, identity, placement, CatalogReadCut::CurrentWriter, cancellation).await?;
         let timestamp = |time: Timestamp| Value::Timestamp { value: time.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) };
         let arguments = vec![timestamp(retry_time), timestamp(submitted_at), Value::Utf8(key.to_owned())];
@@ -951,7 +954,7 @@ impl Node {
         Ok(None)
     }
     async fn placed_outcome(&self, database: &str, attempt: PlacedAttempt, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<Option<PlacedDecision>> {
-        let basis = QueryBasis { snapshot: TimeBasis::default(), replica_capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
+        let basis = QueryBasis { snapshot: TimeBasis::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
         let context = self.query_context_in_placement(database, &basis, identity, placement, CatalogReadCut::CurrentWriter, cancellation).await?;
         let arguments = vec![Value::Utf8(attempt.outcome_key())];
         let prepared = match self.outcome_query(OutcomeQuery::Placed, &context, &arguments) {
@@ -976,7 +979,7 @@ impl Node {
     }
 
     async fn check_placed_receipt_window(&self, database: &str, submitted_at: Timestamp, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<()> {
-        let basis = QueryBasis { snapshot: TimeBasis::default(), replica_capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
+        let basis = QueryBasis { snapshot: TimeBasis::default(), capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
         let cut = if self.factory.decision_clock.is_some() { CatalogReadCut::Current } else { CatalogReadCut::CurrentWriter };
         let context = self.query_context_in_placement(database, &basis, identity, placement, cut, cancellation).await?;
         let installed_time = match &self.factory.decision_clock {
@@ -1069,7 +1072,7 @@ impl Node {
             }
             return Ok(if db.external_source() { result.as_ref().clone() } else { answer_duplicate(result.as_ref().clone()) });
         }
-        let basis = QueryBasis { snapshot: self.snapshot_basis()?, replica_capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
+        let basis = QueryBasis { snapshot: self.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
         let cut = if expected.is_some() {
             CatalogReadCut::CurrentWriter
         } else if placement.is_some() && !self.catalog.is_placed() {
@@ -1140,7 +1143,7 @@ impl Node {
     async fn read_bounded_outcome(&self, database: &str, retry: TxId, original: TransactionKey, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<TransactionResult> {
         let invalid = || Anomaly::fault("rtdb.node/bounded-retry-outcome", "The bounded retry has no matching original outcome");
         if original.tx_id >= retry { return Err(invalid()); }
-        let basis = QueryBasis { snapshot: self.snapshot_basis()?, replica_capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
+        let basis = QueryBasis { snapshot: self.snapshot_basis()?, capture: None, resume_token: None, has_await_floor: false, snapshot_time: None, current_time: self.query_instant(), timezone: self.factory.options.default_timezone.clone() };
         let context = self.query_context_in_placement(database, &basis, identity, placement, CatalogReadCut::CurrentWriter, cancellation).await?;
         let arguments = vec![Value::I64(original.tx_id.0)];
         let mut cursor = self.outcome_query(OutcomeQuery::Bounded, &context, &arguments)?.execute(context, arguments).await?;
@@ -3757,9 +3760,9 @@ impl NativeSession {
         let current_time = transaction.system_time()?.into();
         let basis = QueryBasis {
             snapshot: TimeBasis { databases: BTreeMap::from([(database.to_owned(), vec![Some(current_time)])]) },
-            replica_capture: Some(crate::session::ReplicaQueryCapture {
+            capture: Some(crate::QueryCapture::Replica(crate::ReplicaQueryCapture {
                 attachment: placement.clone(), snapshot: Arc::new(transaction.snapshot()?),
-            }),
+            })),
             resume_token: None, has_await_floor: false, snapshot_time: None,
             current_time, timezone,
         };
@@ -4344,7 +4347,7 @@ impl NativeSession {
         }));
         let basis = QueryBasis {
             snapshot: TimeBasis { databases: BTreeMap::from([(database.clone(), vec![selected.map(Into::into)])]) },
-            replica_capture,
+            capture: replica_capture.map(crate::QueryCapture::Replica),
             resume_token: None,
             has_await_floor: false,
             snapshot_time: selected,
@@ -4399,7 +4402,7 @@ impl NativeSession {
     pub async fn owned_commit_observation(&self, key: TransactionKey) -> Result<Option<rtdb_tx::OrderedClockEvidence>> {
         let node = &self.service.node;
         if node.factory.decision_clock.is_none() { return Ok(None); }
-        let basis = QueryBasis { snapshot: TimeBasis::default(), replica_capture: None, resume_token: None,
+        let basis = QueryBasis { snapshot: TimeBasis::default(), capture: None, resume_token: None,
             has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: self.state.session_timezone().to_owned() };
         let context = node.query_context_in_placement(self.state.database(), &basis, self.service.identity.as_ref(),
             self.service.placement.as_ref(), CatalogReadCut::Current, self.state.cancellation()).await?;
@@ -4577,7 +4580,7 @@ impl NativeSessionService {
     }
 
     pub(crate) async fn inspection_context(&self, database: &str, basis: &QueryBasis, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        let cut = if basis.replica_capture.is_none() && basis.resume_token.is_none() {
+        let cut = if basis.capture.is_none() && basis.resume_token.is_none() {
             CatalogReadCut::CurrentWriter
         } else {
             CatalogReadCut::Current
@@ -4595,19 +4598,33 @@ impl NativeSessionService {
             database, basis, self.identity.as_ref(), self.placement.as_ref(), cut, cancellation,
         ).await?;
         #[cfg(feature = "multi")]
-        if let Ok(attachment) = self.node.catalog().database(database)
-            && attachment.journal_native_sql
         {
-            let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a journal attachment"))?;
-            let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
-            let (view, storage) = driver.query_sql(crate::serving::QuerySource {
-                branch: "main".into(), at: rtdb_types::rtdb_v1::At::AsOf(time), layer: rtdb_types::rtdb_v1::Layer::Merged,
-            }, time, cancellation).await?;
-            let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
-                catalog: Arc::clone(self.node.catalog()), attachment: Arc::downgrade(&attachment),
-                generation: view.key_generation, groups: view.custody_groups,
-            });
-            return Ok(context.with_wire_snapshot_store(view.snapshot, storage, view.cut.system_time, basis.current_time)?.with_delivery_guard(guard));
+            use rtdb_types::rtdb_v1::At;
+            let opened;
+            let capture = match &basis.capture {
+                Some(crate::QueryCapture::Journal(capture)) => {
+                    self.node.attached_database(database, Some(&capture.attachment))?;
+                    Some(capture.as_ref())
+                }
+                _ => match self.node.catalog().database(database) {
+                    Ok(attachment) if attachment.journal_native_sql => {
+                        let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
+                        opened = open_journal_sql(&attachment, At::AsOf(time), time, cancellation).await?;
+                        Some(&opened)
+                    }
+                    _ => None,
+                },
+            };
+            if let Some(capture) = capture {
+                let view = &capture.view;
+                let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
+                    catalog: Arc::clone(self.node.catalog()), attachment: capture.attachment.clone(),
+                    generation: view.key_generation, groups: view.custody_groups.clone(),
+                });
+                return Ok(context.with_wire_snapshot_store(
+                    view.snapshot.clone(), capture.storage.clone(), view.cut.system_time, basis.current_time,
+                )?.with_delivery_guard(guard));
+            }
         }
         let context = if let Some(token) = &basis.resume_token {
             let view = admission.restore(token, &context, cancellation).await?;
@@ -4637,6 +4654,19 @@ impl NativeSessionService {
         }
     }
 }
+
+#[cfg(feature = "multi")]
+async fn open_journal_sql(
+    attachment: &Arc<Database>, at: rtdb_types::rtdb_v1::At, now: Timestamp, cancellation: &CancellationToken,
+) -> Result<crate::JournalQueryCapture> {
+    use rtdb_types::rtdb_v1::{Layer, MAIN_BRANCH};
+    let driver = attachment.serving_driver().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "Multi SQL requires a journal attachment"))?;
+    let (view, storage) = driver.query_sql(crate::serving::QuerySource {
+        branch: MAIN_BRANCH.into(), at, layer: Layer::Merged,
+    }, now, cancellation).await?;
+    Ok(crate::JournalQueryCapture { attachment: Arc::downgrade(attachment), view, storage })
+}
+
 #[async_trait]
 impl SessionService for NativeSessionService {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
@@ -4671,12 +4701,20 @@ impl SessionService for NativeSessionService {
         }
     }
 
-    async fn fresh_snapshot_basis(&self, cancellation: &CancellationToken)
-        -> Result<(TimeBasis, Option<crate::ReplicaQueryCapture>)>
+    async fn fresh_snapshot_basis(&self, _default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
+        -> Result<(TimeBasis, Option<crate::QueryCapture>)>
     {
         if !self.node.catalog.is_placed() { return Ok((self.snapshot_basis()?, None)); }
         self.node.ensure_open()?;
         let database = self.database()?;
+        #[cfg(feature = "multi")]
+        if database.journal_native_sql && let Some(clock) = _default_sql_clock {
+            let admitted = self.node.admit_attached(&self.database, DatabaseAccess::Read, self.identity.as_ref(), cancellation).await?;
+            let attachment = self.node.admitted_database(admitted, &self.database, Some(&Arc::downgrade(&database)))?;
+            let capture = open_journal_sql(&attachment, rtdb_types::rtdb_v1::At::Latest, clock.as_micros()?, cancellation).await?;
+            self.node.attached_database(&self.database, Some(&capture.attachment))?;
+            return Ok((TimeBasis::default(), Some(crate::QueryCapture::Journal(Arc::new(capture)))));
+        }
         if !database.has_replica_read_index() { return Ok((self.snapshot_basis()?, None)); }
         let snapshot = if self.node.read_fence.as_ref().is_some_and(|fence| fence.archive_history(&self.database)) {
             database.capture_replica_snapshot(cancellation).await?
@@ -4689,9 +4727,9 @@ impl SessionService for NativeSessionService {
         }
         let time = snapshot.tx_basis().map(|key| key.system_time.into());
         let basis = TimeBasis { databases: BTreeMap::from([(self.database.clone(), vec![time])]) };
-        Ok((basis, Some(crate::ReplicaQueryCapture {
+        Ok((basis, Some(crate::QueryCapture::Replica(crate::ReplicaQueryCapture {
             attachment: Arc::downgrade(&database), snapshot: Arc::new(snapshot),
-        })))
+        }))))
     }
     async fn await_basis(&self, basis: Option<TxBasis>, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
         if !self.node.catalog.is_placed() { return self.node.await_basis(basis, timeout, cancellation).await; }

@@ -121,7 +121,7 @@ impl NativeSession {
         }
         let basis = QueryBasis {
             snapshot: TimeBasis::default(),
-            replica_capture: None,
+            capture: None,
             resume_token: None,
             has_await_floor: false,
             snapshot_time: Some(sampled.system_time),
@@ -331,7 +331,7 @@ impl OwnedReadSession {
         }
         let basis = QueryBasis {
             snapshot: TimeBasis::default(),
-            replica_capture: None,
+            capture: None,
             resume_token: None,
             has_await_floor: false,
             snapshot_time: None,
@@ -420,7 +420,7 @@ impl OwnedReadSession {
         }
         let basis = QueryBasis {
             snapshot: TimeBasis::default(),
-            replica_capture: None,
+            capture: None,
             resume_token: None,
             has_await_floor: false,
             snapshot_time: None,

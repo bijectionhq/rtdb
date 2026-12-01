@@ -492,6 +492,11 @@ The manifest binds all three to the retained checkpoint and key generation.
 A cold holder can acquire and confirm its normal writer lease using the catalog and an eligible retained suffix.
 The eligible suffix carries ordinary clear writes within established main-branch tables and control records that preserve the selected table catalog and key generation.
 Pgwire uses the primary run index to choose data ranges and merges the resulting rows with the applied suffix.
+An ordinary hosted SQL read captures the verified acknowledged head and evaluates SQL at the later of the sampled receiver clock and the cut's system time.
+The first read in a read-only transaction pins both the cut and the evaluation clock for subsequent statements.
+This lets SQL observe an acknowledged write while the receiver's next clock sample is still pending.
+Explicit clock and historical snapshot settings retain their requested semantics.
+Timed journal operations continue to use the receiver's own clock observation.
 The cold holder can open an exact or time-capped snapshot between the checkpoint cut and its verified head.
 It selects the cut and includes suffix effects through that cut, so subsequent writes cannot enter a pinned snapshot.
 A selector earlier than the checkpoint uses the full history path.

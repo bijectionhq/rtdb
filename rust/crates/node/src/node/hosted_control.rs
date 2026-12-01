@@ -391,7 +391,7 @@ impl OriginalAssertionFamilyReader {
             return Err(unavailable());
         }
         let basis = QueryBasis {
-            snapshot: TimeBasis::default(), replica_capture: None, resume_token: None,
+            snapshot: TimeBasis::default(), capture: None, resume_token: None,
             has_await_floor: false, snapshot_time: None, current_time: self.node.query_instant(),
             timezone: self.node.factory.options.default_timezone.clone(),
         };

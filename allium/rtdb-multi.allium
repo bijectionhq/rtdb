@@ -255,6 +255,9 @@ contract HostedMulti {
         -- An eligible checkpoint announces a read catalog, sealed primary runs and ordered writer recovery state at one cut and generation.
         -- Each retained checkpoint protects its read and recovery objects.
         -- A holder can acquire its ordered writer lease and serve any covered clear main cut from the authenticated checkpoint and acknowledged journal suffix.
+        -- Default hosted SQL captures the verified acknowledged head and floors its evaluation clock at that cut's system time.
+        -- A read-only transaction retains the captured journal cut and evaluation clock and checks the attachment again at delivery.
+        -- An explicit clock or snapshot selection supplies the requested temporal read basis.
         -- For a covered time ceiling the holder selects the last cut at or before that time and applies effects only through the selected cut.
         -- A clear row image that the primary run represents exactly can be stored in that run alone.
         -- The writer checkpoint proves the presence or absence of receipts, entity histories, and historical cut times at its cut.
