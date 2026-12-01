@@ -1265,13 +1265,17 @@ Current hosted tests commission a stream in independent activation before attach
 The native RTDB deterministic simulation fixture uses the same keepers over a socketless transport and the real Multi write pipeline.
 It pauses one append reply and independently verifies the signed inclusion proof against the retained bytes before delivering or dropping the reply.
 The scenario then replaces the writer, tests the old epoch, retries the chosen write, reads the old and current cuts, and compares the checkpoint trim with the retained record interval.
-The seed selects reply disposition, keeper repair, hold release order, and virtual takeover time.
-The default 16 seeds exercise each combination of reply disposition, repair, and release order.
+The seed resolves reply disposition, control of the keeper quorum, hold release order, takeover time, Store mutations, and separate layouts for historical, current, and reopened reads.
+The default 16 seeds cross each reply disposition with a healthy keeper ensemble, one erased keeper replaced by a spare, a full WAL restart, and one keeper that stays stopped through recovery.
+Some runs first isolate the successor from its keeper quorum and check that it refuses authority with the chosen prefix intact.
 A successor that observes a repairer's competing seal gets one further attempt after the governing lease interval and clock drift have elapsed.
+The checker applies admitted mutations to an independent ordered map and compares receipts, versioned paginated reads, and journal retention against the expected cuts.
+The adjacent oracle test mutates each of those observations and checks the first invariant that fails.
 
 Run `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-db multi::tests::dst::seeded_takeover_and_trim -- --exact --nocapture`.
-Set `RTDB_DST_SEED` to replay a seed, `RTDB_DST_SEEDS` to run a range starting at that seed, or `RTDB_DST_SCHEDULE` to replay a saved schedule.
+Set `RTDB_DST_SEED` to replay a seed, `RTDB_DST_SEEDS` to run a range starting at that seed, or `RTDB_DST_SCHEDULE` to replay a saved version 2 schedule.
 Set `RTDB_DST_ARTIFACTS` to a directory to save each JSON schedule and its JSON Lines observations.
+Set `RTDB_DST_EXPECT_TRACE` for a single-seed or single-schedule replay to fail at the first event that differs from saved observations.
 The trace records causal ordering at the scripted journal and service boundaries while the real keeper still performs native WAL I/O.
 
 A native `rtdb` process started with `RTDB_DST_TRACE=1` emits `RTDB_DST ` followed by a JSON observation on stderr.
