@@ -335,9 +335,12 @@ contract HostedMulti {
         -- Pre-staging may choose one replay base that recovers transaction state and file reachability from the verified source prefix.
         -- The base is encrypted by the selected destination generation and bound to the exact recovery intent.
         -- Its transaction image also requires the readable source generation that produced it.
-        -- An installer using that base proves that the sealed history extends its prefix and verifies every record it applies through the seal.
+        -- Pre-staging saves the verified history prefix at an exact destination object version and binds that version and its frontier to the replay base.
+        -- For an ordinary write tail, the installer extends the saved frontier with exact record digests and verifies the result against the certified source seal before applying records.
+        -- The installed custody receipt binds the prepared prefix version and its certified suffix, and publication requires both versions held.
+        -- The destination uses those versions to prove any position at or below the published cut after the source journal is retired.
         -- The retained floor and supported tail records must preserve the base's file reachability and replay assumptions.
-        -- Final staging uses the authenticated retained checkpoint when history changes invalidate the prepared replay base.
+        -- Final staging uses normal authenticated source selection when history changes invalidate the prepared replay base.
         -- The final installer establishes reachable files at the certified sealed source cut.
         -- It reuses the recorded destination version for an exact match and copies each remaining file from that cut.
         -- The restore records every file relocation in the same index, with the verified provider version digest on entries reused from pre-staging.

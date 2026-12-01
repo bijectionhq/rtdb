@@ -7,7 +7,7 @@ mod replay;
 
 pub use journal::{RETAINED_RECORD_CHARGE_UPPER_BOUND, TimedOriginal, TimedOriginalProof};
 pub use multi::{
-    AppliedWatch, BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, DeploymentRetirement, InstalledBackup, MultiDatabase, MultiOptions, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, PortableBackup, PreparedBackupFiles, RankedBuild, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, RankedFiles, RankedPublication, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, VerifiedBackup, WritePipeline,
+    AppliedWatch, BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, DeploymentRetirement, InstalledBackup, MultiDatabase, MultiOptions, NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport, PortableBackup, PreparedBackupFiles, PreparedRecoveryBackup, RankedBuild, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, RankedFiles, RankedPublication, Role, RotationReceipt, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, VerifiedBackup, WritePipeline,
 };
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use multi::{JOURNAL_CHECKPOINT_RECORDS, KeeperClock, KeeperTime, ReleasedHolding, RetirementReadback};

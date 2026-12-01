@@ -4,19 +4,22 @@ use bytes::Bytes;
 use rtdb_crypt::{Context, Generation};
 use rtdb_format::journal::{ObjectKind, Record};
 use rtdb_index::branches::BranchCut;
-use rtdb_lineage::SignedApplicationCut;
-use rtdb_stream_journal::{Epoch, HistoryArchive, Journal, JournalError, Lsn};
-use rtdb_tx::transact::TransactState;
+use rtdb_lineage::{ApplicationStream, SignedApplicationCut};
+use rtdb_stream_journal::{AuthenticatedCut, Epoch, HistoryArchive, HistoryFrontier, HistorySuffix, Journal, JournalError, Lsn};
+use rtdb_tx::transact::{TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
 use crate::{
-    journal::{Stream, journal_error, next},
+    journal::{Stream, journal_error, next, retained_charge},
     replay::Committed,
 };
 
 use super::{
-    PortableBackup, PreparedBackupFiles, RecoveryBackup, SalvageSource, invalid_backup, signed_cut,
+    BackupHeader, PortableBackup, PreparedBackupFiles, RecoveryBackup, SalvageSource, VerifiedBackup,
+    invalid_backup, require_durable_custody, signed_cut,
     salvage::{Retained, backup_at, portable_source_files},
 };
 
@@ -24,6 +27,7 @@ use super::{
 #[serde(deny_unknown_fields)]
 struct ReplayPrefix {
     cut: SignedApplicationCut,
+    frontier: HistoryFrontier,
     state_cut: BranchCut,
     retained_floor: Lsn,
     epoch: Epoch,
@@ -77,7 +81,8 @@ impl RecoveryBackup {
             return Ok(None);
         }
         let prefix = ReplayPrefix {
-            cut, state_cut, retained_floor: floor, epoch: state.epoch, generation: state.generation,
+            cut, frontier: self.archive().frontier().map_err(|_| invalid_backup())?,
+            state_cut, retained_floor: floor, epoch: state.epoch, generation: state.generation,
             lease: state.lease, released: state.released, position_offset: state.coordinates.offset,
             store_purge_floor: state.store_purge_floor, files: files.into_iter().map(|id| id.to_string()).collect(),
         };
@@ -100,6 +105,59 @@ impl RecoveryBackup {
     }
 }
 
+pub struct PreparedRecoveryBackup {
+    suffix: HistorySuffix,
+    backup: VerifiedBackup,
+}
+
+impl PreparedRecoveryBackup {
+    pub fn cut(&self) -> &AuthenticatedCut { self.suffix.cut() }
+
+    pub fn into_backup(self) -> VerifiedBackup { self.backup }
+
+    pub async fn portable_package(&self, prefix_metadata: &[u8]) -> Result<PortableBackup> {
+        let suffix = self.suffix.to_bytes().map_err(|_| invalid_backup())?;
+        let size = u32::try_from(prefix_metadata.len()).map_err(|_| invalid_backup())?;
+        let mut proof = Vec::with_capacity(4 + prefix_metadata.len() + suffix.len());
+        proof.extend_from_slice(&size.to_be_bytes());
+        proof.extend_from_slice(prefix_metadata);
+        proof.extend_from_slice(&suffix);
+        self.backup.package_checkpoint(&proof).await
+    }
+
+    pub fn read_lineage(proof: &[u8]) -> Result<(&[u8], HistorySuffix)> {
+        let (length, rest) = proof.split_first_chunk::<4>().ok_or_else(invalid_backup)?;
+        let (prefix, suffix) = rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(invalid_backup)?;
+        Ok((prefix, HistorySuffix::from_bytes(suffix).map_err(|_| invalid_backup())?))
+    }
+
+    pub async fn verify_package(
+        bytes: &[u8], database: Uuid, application: ApplicationStream<'_>, kms: Arc<dyn rtdb_crypt::Kms>,
+        expected_prefix: &[u8],
+    ) -> Result<Self> {
+        require_durable_custody(kms.as_ref())?;
+        let header = BackupHeader::parse(bytes)?;
+        let (prefix, suffix) = Self::read_lineage(header.proof)?;
+        let cut = suffix.cut();
+        if prefix != expected_prefix || header.cut.basis.incarnation() != *database.as_bytes()
+            || cut.stream() != application.stream || cut.journal() != application.anchor.journal() || cut.end() != header.through_lsn
+        {
+            return Err(invalid_backup());
+        }
+        suffix.verify(application.anchor).map_err(|_| invalid_backup())?;
+        let backup = PortableBackup::open_at_cut(bytes, header, cut, kms).await?;
+        Ok(Self { suffix, backup })
+    }
+
+    pub fn prefix_cut(&self) -> Result<SignedApplicationCut> {
+        let cut = self.cut();
+        Ok(SignedApplicationCut {
+            journal: cut.journal().0, stream: cut.stream(), through: self.suffix.prefix().end(),
+            root: self.suffix.prefix().root().map_err(|_| invalid_backup())?,
+        })
+    }
+}
+
 impl PreparedBackupFiles<'_> {
     async fn open_replay_base(&self, binding: [u8; 32], bytes: &[u8]) -> Result<rtdb_crypt::Plaintext> {
         if bytes.len() > PortableBackup::MAX_BYTES { return Err(invalid_backup()); }
@@ -115,7 +173,7 @@ impl PreparedBackupFiles<'_> {
 
     pub async fn replay_sealed_tail(
         &self, binding: [u8; 32], bytes: &[u8], source: &SalvageSource<'_>, sealed: SignedApplicationCut,
-    ) -> Result<Option<RecoveryBackup>> {
+    ) -> Result<Option<PreparedRecoveryBackup>> {
         let base = self.open_replay_base(binding, bytes).await?;
         let (prefix, checkpoint) = ReplayPrefix::decode(&base.bytes)?;
         if sealed.journal != source.journal.anchor().journal().0 || sealed.stream != source.stream
@@ -129,22 +187,18 @@ impl PreparedBackupFiles<'_> {
             Ok(_) | Err(JournalError::Unavailable | JournalError::NotFound) => return Ok(None),
             Err(error) => return Err(journal_error(error)),
         }
-        let archive = match source.journal.archive(source.stream, sealed.through).await {
-            Ok(archive) => Arc::new(archive),
+        let cut = match source.journal.cut(source.stream, sealed.through).await {
+            Ok(cut) => cut,
             Err(JournalError::Unavailable | JournalError::NotFound) => return Ok(None),
             Err(error) => return Err(journal_error(error)),
         };
-        let cut = archive.cut();
-        if signed_cut(&cut) != sealed || archive.prefix_root(prefix.cut.through) != Ok(prefix.cut.root) {
-            return Err(Anomaly::fault("rtdb/recovery-source-conflict", "The sealed source does not extend the prepared replay base"));
-        }
+        if signed_cut(&cut) != sealed { return Err(source_conflict()); }
         let from = next(prefix.cut.through)?;
-        let Some(suffix) = read_certified_range(source, &archive, prefix.retained_floor, from, sealed.through).await? else {
+        let Some(tail) = read_range(source, prefix.retained_floor, from, sealed.through).await? else {
             return Ok(None);
         };
         let mut stream = Stream::new(source.database, source.stream, Arc::new(source.journal.clone()), source.kms.clone());
         stream.activation_scope = source.activation_scope;
-        stream.verified_archive = Some(archive.clone());
         let checkpoint = match rtdb_crypt::open(source.kms.as_ref(), source.database, Context::CustodyValue { binding }, checkpoint).await {
             Err(error) if generation_unavailable(&error) => return Ok(None),
             result => result?,
@@ -158,23 +212,32 @@ impl PreparedBackupFiles<'_> {
         state.released = prefix.released;
         state.coordinates.offset = prefix.position_offset;
         state.store_purge_floor = prefix.store_purge_floor;
-        let records = suffix.records.len();
-        for (at, bytes) in suffix.records {
-            let (entry, charge) = match stream.decode_charged(at, &bytes).await {
+        let mut digests = Vec::with_capacity(tail.records.len());
+        let mut entries = Vec::with_capacity(tail.records.len());
+        for (at, bytes) in tail.records {
+            let entry = match stream.decode_unproven(at, &bytes).await {
                 Err(error) if generation_unavailable(&error) => return Ok(None),
                 result => result?,
             };
-            if !replays_over_prepared_base(&entry.record) { return Ok(None); }
+            if !replays_over_prepared_base(&entry.record)? { return Ok(None); }
+            digests.push((entry.epoch, Sha256::digest(&bytes).into()));
+            entries.push((at, entry, retained_charge(bytes.len(), false)));
+        }
+        let records = entries.len();
+        let suffix = HistorySuffix::new(cut, prefix.frontier, digests);
+        suffix.verify(source.journal.anchor()).map_err(|_| source_conflict())?;
+        for (at, entry, charge) in entries {
             state.apply(at, entry, charge)?;
         }
         let files = prefix.files.iter().map(|id| id.parse()).collect::<Result<Vec<rtdb_format::journal::ObjectId>>>()?;
         if files.iter().any(|id| id.database != source.database || id.kind != ObjectKind::File) {
             return Err(invalid_backup());
         }
-        let backup = backup_at(source, &state, &cut, files, Some(self)).await?;
+        let backup = backup_at(source, &state, suffix.cut(), files, Some(self)).await?;
         tracing::info!(target: "rtdb::recovery", stream = ?source.stream, base_lsn = prefix.cut.through.0,
-            sealed_lsn = sealed.through.0, replayed_records = records, "Replayed prepared recovery tail");
-        Ok(Some(RecoveryBackup::portable(backup, cut, archive)))
+            sealed_lsn = sealed.through.0, replayed_records = records, certificate_bytes = suffix.certificate_bytes(),
+            "Replayed prepared recovery tail");
+        Ok(Some(PreparedRecoveryBackup { suffix, backup }))
     }
 }
 
@@ -185,6 +248,7 @@ impl ReplayPrefix {
         let prefix: Self = serde_json::from_slice(metadata).map_err(|_| invalid_backup())?;
         if !prefix.cut.valid() || prefix.retained_floor == Lsn(0) || prefix.retained_floor > prefix.cut.through
             || prefix.generation == 0 || checkpoint.is_empty()
+            || prefix.frontier.end() != prefix.cut.through || prefix.frontier.root() != Ok(prefix.cut.root)
         {
             return Err(invalid_backup());
         }
@@ -196,18 +260,28 @@ fn generation_unavailable(error: &Anomaly) -> bool {
     matches!(error.code.as_str(), "rtdb/erased-under-view" | "rtdb.crypt/unknown-generation")
 }
 
-fn replays_over_prepared_base(record: &Record) -> bool {
-    match record {
-        Record::Tx { objects, .. } => objects.is_empty(),
+fn source_conflict() -> Anomaly {
+    Anomaly::fault("rtdb/recovery-source-conflict", "The sealed source does not extend the prepared replay base")
+}
+
+fn replays_over_prepared_base(record: &Record) -> Result<bool> {
+    Ok(match record {
+        Record::Tx { objects, payload } => objects.is_empty() && TransactionRecord::timed_journal_cutoff(payload)?.is_none(),
         Record::Lease { .. } | Record::WriterRelease { .. } | Record::RankedCatalog(_)
         | Record::Settle { .. } | Record::Refuse { .. } => true,
         _ => false,
-    }
+    })
 }
 
 async fn read_certified_range(
     source: &SalvageSource<'_>, archive: &HistoryArchive, floor: Lsn, start: Lsn, end: Lsn,
 ) -> Result<Option<Retained>> {
+    let Some(retained) = read_range(source, floor, start, end).await? else { return Ok(None); };
+    retained.check_leaves(archive)?;
+    Ok(Some(retained))
+}
+
+async fn read_range(source: &SalvageSource<'_>, floor: Lsn, start: Lsn, end: Lsn) -> Result<Option<Retained>> {
     let mut retained = Retained { floor: start, records: Vec::new() };
     let mut from = start;
     while from <= end {
@@ -220,6 +294,5 @@ async fn read_certified_range(
         retained.extend(start, end, page.records, end)?;
         from = Lsn(start.0.checked_add(retained.records.len() as u64).ok_or_else(invalid_backup)?);
     }
-    retained.check_leaves(archive)?;
     Ok(Some(retained))
 }

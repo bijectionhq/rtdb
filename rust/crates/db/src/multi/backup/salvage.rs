@@ -114,15 +114,9 @@ impl RecoveryBackup {
     /// Seals the selected material as one portable backup so staging can
     /// resume from the same cut after the live source changes or disappears.
     pub async fn portable_package(&self) -> Result<PortableBackup> {
-        let checkpoint;
-        let body = match &self.backup.files {
-            Some(files) => files.as_bytes(),
-            None => {
-                checkpoint = self.backup.transactions.encode_authenticated_portable_checkpoint()?;
-                &checkpoint
-            }
-        };
-        self.package(body, self.backup.files.is_some()).await
+        let mut history = Vec::new();
+        self.archive.write_to(&mut history).map_err(|_| invalid_backup())?;
+        self.backup.package_checkpoint(&history).await
     }
 
     pub async fn package_with_prepared_files(&self, prepared: &super::PreparedBackupFiles<'_>) -> Result<Option<PortableBackup>> {
@@ -969,7 +963,15 @@ mod tests {
             assert!(prepared.replay_sealed_tail(binding, &staged, &source, unrelated).await.is_err());
             let installed = prepared.replay_sealed_tail(binding, &staged, &source, final_cut).await.unwrap().unwrap();
             assert!(installed.cut().same_prefix(&cut));
-            let exact = installed.into_backup();
+            let metadata = b"the exact staged provider version";
+            let package = installed.portable_package(metadata).await.unwrap().into_bytes();
+            let application = rtdb_lineage::ApplicationStream { stream, anchor: journal.anchor() };
+            assert!(super::super::PreparedRecoveryBackup::verify_package(
+                &package, DATABASE, application, source.kms.clone(), b"a replacement version",
+            ).await.is_err());
+            let exact = super::super::PreparedRecoveryBackup::verify_package(
+                &package, DATABASE, application, source.kms.clone(), metadata,
+            ).await.unwrap().into_backup();
             assert_eq!(exact.source_lsn(), cut.end());
             first.replayed = true;
             second.replayed = true;

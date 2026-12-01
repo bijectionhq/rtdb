@@ -1,7 +1,9 @@
 use bytes::Bytes;
+use rtdb_lineage::SignedApplicationCut;
 use rtdb_stream_journal::Lsn;
 use rtdb_storage::{ObjectKey, ObjectVersionHold};
 use rtdb_types::PhysicalObjectVersion;
+use rtdb_db::PreparedRecoveryBackup;
 use rtdb_stream_journal::HistoryArchive;
 
 use crate::multi::activation::{ActivationAuthority, Binding, recovery::Status};
@@ -21,6 +23,67 @@ pub(super) struct HeldLineage {
     pub(super) object: LineageObject,
     pub(super) manifest: [u8; 32],
     pub(super) version: PhysicalObjectVersion,
+    pub(super) prefix: Option<PreparedLineage>,
+}
+
+impl HeldLineage {
+    pub(super) fn versions(&self) -> impl Iterator<Item = &PhysicalObjectVersion> {
+        std::iter::once(&self.version).chain(self.prefix.iter().map(|prefix| &prefix.version))
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PreparedLineage {
+    object: LineageObject,
+    pub(super) cut: SignedApplicationCut,
+    pub(super) floor: Option<SignedApplicationCut>,
+    pub(super) version: PhysicalObjectVersion,
+}
+
+impl PreparedLineage {
+    pub(super) async fn stage(
+        candidate: Uuid, archive: &HistoryArchive, cut: SignedApplicationCut, floor: Option<SignedApplicationCut>,
+        writes: &dyn ObjectStore, reads: &dyn ObjectStore,
+    ) -> Result<Self> {
+        let mut bytes = Vec::new();
+        archive.write_to(&mut bytes).map_err(|_| invalid())?;
+        let object = LineageObject::describe(&bytes);
+        let key = object.prefix_key(candidate)?;
+        writes.put(&key, Bytes::from(bytes)).await?;
+        let observed = reads.observe_fresh_exact(&key, object.bytes).await?;
+        if LineageObject::describe(&observed.value) != object { return Err(invalid()); }
+        let version = observed.version.ok_or_else(invalid)?;
+        Ok(Self { object, cut, floor, version })
+    }
+
+    pub(super) fn key(&self, candidate: Uuid) -> Result<ObjectKey> { self.object.prefix_key(candidate) }
+
+    pub(super) fn metadata(&self) -> Result<Vec<u8>> {
+        serde_json::to_vec(self).map_err(|_| invalid())
+    }
+
+    pub(super) async fn require_version(
+        &self, candidate: Uuid, store: &dyn ObjectStore, holds: Option<&dyn ObjectVersionHold>,
+    ) -> Result<()> {
+        let key = self.key(candidate)?;
+        let observed = store.observe_head(&key).await?;
+        if observed.version.as_ref() != Some(&self.version) || observed.value.size != self.object.bytes as u64 {
+            return Err(invalid());
+        }
+        if let Some(holds) = holds { holds.require_held(&key, &self.version).await?; }
+        Ok(())
+    }
+
+    async fn read(&self, candidate: Uuid, store: &dyn ObjectStore, holds: &dyn ObjectVersionHold) -> Result<HistoryArchive> {
+        let key = self.key(candidate)?;
+        holds.require_held(&key, &self.version).await?;
+        let observed = store.observe_fresh_exact(&key, self.object.bytes).await?;
+        if observed.version.as_ref() != Some(&self.version) || LineageObject::describe(&observed.value) != self.object {
+            return Err(invalid());
+        }
+        HistoryArchive::read_from(&mut observed.value.as_ref()).map_err(|_| invalid())
+    }
 }
 
 impl LineageObject {
@@ -28,22 +91,33 @@ impl LineageObject {
         Self { sha256: Sha256::digest(bytes).into(), bytes: bytes.len() }
     }
 
-    pub(super) fn key(self, candidate: Uuid, manifest: [u8; 32]) -> Result<ObjectKey> {
-        if self.bytes == 0 || self.bytes > PortableBackup::MAX_BYTES || self.sha256 == [0; 32] || manifest == [0; 32] {
+    fn require_description(self) -> Result<()> {
+        if self.bytes == 0 || self.bytes > PortableBackup::MAX_BYTES || self.sha256 == [0; 32] {
             return Err(invalid());
         }
+        Ok(())
+    }
+
+    pub(super) fn key(self, candidate: Uuid, manifest: [u8; 32]) -> Result<ObjectKey> {
+        self.require_description()?;
+        if manifest == [0; 32] { return Err(invalid()); }
         Ok(ObjectKey::new(format!("db/{candidate}/lineage/{}/{}", digest_hex(&manifest), digest_hex(&self.sha256)))?)
+    }
+
+    fn prefix_key(self, candidate: Uuid) -> Result<ObjectKey> {
+        self.require_description()?;
+        Ok(ObjectKey::new(format!("db/{candidate}/lineage-prefix/{}", digest_hex(&self.sha256)))?)
     }
 
     pub(super) async fn read(
         self, candidate: Uuid, manifest: [u8; 32], store: &dyn ObjectStore, holds: Option<&dyn ObjectVersionHold>,
-    ) -> Result<(HeldLineage, Bytes)> {
+    ) -> Result<(PhysicalObjectVersion, Bytes)> {
         let key = self.key(candidate, manifest)?;
         let observed = store.observe_fresh_exact(&key, self.bytes).await?;
         let version = observed.version.ok_or_else(invalid)?;
         if Self::describe(&observed.value) != self { return Err(invalid()); }
         if let Some(holds) = holds { holds.require_held(&key, &version).await?; }
-        Ok((HeldLineage { object: self, manifest, version }, observed.value))
+        Ok((version, observed.value))
     }
 }
 
@@ -110,9 +184,17 @@ impl HeldInclusion {
         let result = async {
             let store = self.objects.open(&root, &remotes, Arc::clone(&io)).await?;
             let held = read_published_lineage(store.as_ref(), &intent, manifest, key_hold, objects_sha256).await?;
-            let pinned = inventory.pinned_read_store(std::slice::from_ref(&held.version))?;
-            let (observed, bytes) = held.object.read(binding.incarnation, manifest, pinned.as_ref(), Some(&inventory)).await?;
-            if observed != held { return Err(invalid()); }
+            let versions: Vec<_> = held.versions().cloned().collect();
+            let pinned = inventory.pinned_read_store(&versions)?;
+            let (version, bytes) = held.object.read(binding.incarnation, manifest, pinned.as_ref(), Some(&inventory)).await?;
+            if version != held.version { return Err(invalid()); }
+            if let Some(prefix) = held.prefix {
+                let (metadata, suffix) = PreparedRecoveryBackup::read_lineage(&bytes)?;
+                if metadata != prefix.metadata()? { return Err(invalid()); }
+                let archive = prefix.read(binding.incarnation, pinned.as_ref(), &inventory).await?;
+                let archive = archive.extend_with(&suffix, &self.source.anchor).map_err(|_| invalid())?;
+                return signed_inclusion(archive, source, &self.source.anchor, self.position);
+            }
             checked_signed_inclusion(&bytes, source, &self.source.anchor, self.position)
         }.await;
         io.close_and_wait().await;
@@ -124,8 +206,15 @@ fn checked_signed_inclusion(
     mut bytes: &[u8], source: rtdb_lineage::SignedApplicationCut, anchor: &JournalTrustAnchor, position: Lsn,
 ) -> Result<Value> {
     let archive = HistoryArchive::read_from(&mut bytes).map_err(|_| invalid())?;
+    if !bytes.is_empty() { return Err(invalid()); }
+    signed_inclusion(archive, source, anchor, position)
+}
+
+fn signed_inclusion(
+    archive: HistoryArchive, source: SignedApplicationCut, anchor: &JournalTrustAnchor, position: Lsn,
+) -> Result<Value> {
     let cut = archive.cut();
-    if !bytes.is_empty() || cut.journal().0 != source.journal || cut.stream() != source.stream
+    if cut.journal().0 != source.journal || cut.stream() != source.stream
         || cut.end() != source.through || cut.root() != source.root
     {
         return Err(invalid());

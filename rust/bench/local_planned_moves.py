@@ -19,7 +19,8 @@ from gateway_recovery_drill import (
     Commands, Gateway, assess_recovery, node_arguments, published_result, recovery_phases, retryable_gateway_error,
 )
 from local_gateway_recovery import (
-    REGION, LocalCase, directory, endpoint, interrupt_reaper_directory, listener, reaper_event, reaper_event_time,
+    REGION, LocalCase, directory, endpoint, interrupt_reaper_directory, listener, read_keeper_reply, reaper_event,
+    reaper_event_time,
     start_minio, stop, wait_until, write_document,
 )
 from planned_move_load import WINDOW, planned_load
@@ -100,16 +101,20 @@ def seed_attachment(fixture, helper, label, retained=()):
     ).decode().strip()
 
 
-def versions(fixture, candidate, label):
+def provider_versions(fixture, candidate, label, prefix):
     listing = json.loads(fixture.command(
         label, "aws", "--no-cli-pager", "--endpoint-url", fixture.object_endpoint,
         "--region", REGION, "s3api", "list-object-versions", "--bucket", fixture.cells["destination"]["bucket"],
-        "--prefix", f"multi/db/{candidate}/file/",
+        "--prefix", f"multi/db/{candidate}/{prefix}",
     ))
-    return {(entry["Key"], entry["VersionId"]) for entry in listing.get("Versions", [])}
+    return {(entry["Key"], entry["VersionId"]): entry["Size"] for entry in listing.get("Versions", [])}
 
 
-def holds(fixture, file_versions):
+def versions(fixture, candidate, label):
+    return set(provider_versions(fixture, candidate, label, "file/"))
+
+
+def holds(fixture, file_versions, label="legal-hold"):
     held = set()
     for index, (key, version) in enumerate(sorted(file_versions)):
         args = ["aws", "--no-cli-pager", "--endpoint-url", fixture.object_endpoint, "--region", REGION,
@@ -123,7 +128,7 @@ def holds(fixture, file_versions):
             status = json.loads(reply.stdout)["LegalHold"]["Status"]
             if status not in ("ON", "OFF"):
                 raise RuntimeError(f"Unknown status for the exact object hold: {status}")
-        write_document(fixture.output / f"legal-hold-{index}.json", {"key": key, "version": version, "status": status})
+        write_document(fixture.output / f"{label}-{index}.json", {"key": key, "version": version, "status": status})
         if status == "ON":
             held.add((key, version))
     return held
@@ -263,7 +268,42 @@ def unattended_cutover(fixture, operation, source_node, control, case, write_suc
     if replayed:
         [replay] = replayed
         report["prepared_replay"] = {name: int(replay[name]) for name in ("base_lsn", "sealed_lsn", "replayed_records")}
+        report["seal_certificate_bytes"] = int(replay["certificate_bytes"])
     return published, successor, cutover_seconds, previous_phases + recovery_phases(destination_log, operation), report
+
+
+def verify_held_history(fixture, commands, candidate, prefix, base, sealed, report):
+    after = provider_versions(fixture, candidate, "published-lineage-prefix", "lineage-prefix/")
+    suffix = provider_versions(fixture, candidate, "published-lineage-suffix", "lineage/")
+    if after != prefix or len(suffix) != 1 or holds(fixture, prefix.keys() | suffix.keys(), "lineage-hold") != prefix.keys() | suffix.keys():
+        raise RuntimeError("Publication must hold the original prefix version and one sealed suffix version")
+    [prefix_bytes] = prefix.values()
+    [suffix_bytes] = suffix.values()
+    variable = 40 * (sealed - base) + 32 * base.bit_count()
+    receipt_bytes = suffix_bytes - report["seal_certificate_bytes"] - variable
+    if not 0 < receipt_bytes <= 2048:
+        raise RuntimeError(f"The sealed lineage includes unexpected bytes beyond its seal, frontier and tail: {suffix_bytes}")
+    report.update(prepared_prefix_bytes=prefix_bytes, sealed_lineage_bytes=suffix_bytes,
+                  lineage_receipt_bytes=receipt_bytes)
+
+    fixture.keepers.stdin.write(b"lose-quorum\n")
+    fixture.keepers.stdin.flush()
+    if read_keeper_reply(fixture.keepers) != b"ok\n":
+        raise RuntimeError("The fixture did not remove the source journal quorum")
+    fixture.link.set_paused(True)
+    source = json.loads(fixture.bindings["source"].read_text())
+    target = fixture.cells["destination"]
+    for label, position in (("prefix", 1), ("suffix", sealed)):
+        proof = commands.operator(
+            f"held-{label}-inclusion", "multi-backup", "lineage-inclusion-held", "--database", fixture.name,
+            "--authority-id", fixture.authority, "--authority-journal", fixture.activation_profile,
+            "--expected-incarnation", fixture.incarnation, "--expected-revision", "1",
+            "--application-anchor", source["anchor"], "--application-stream", fixture.incarnation.replace("-", ""),
+            "--position", str(position), "--bucket", target["bucket"], "--region", REGION, "--s3-endpoint", fixture.object_endpoint,
+        )
+        if not isinstance(proof, str) or not proof:
+            raise RuntimeError(f"The held lineage did not prove position {position}")
+    report["lineage_verified_without_source_quorum"] = True
 
 
 def independent_move(fixture, helper, case):
@@ -350,6 +390,11 @@ def independent_move(fixture, helper, case):
                                *stage_args, "--archive", archive, cell=destination["id"])
     if early != resumed or len(staged_versions) != 1 or versions(fixture, candidate, "retry-versions") != staged_versions:
         raise RuntimeError("Pre-stage retry changed the durable provider version")
+
+    if base_writes:
+        lineage_prefix = provider_versions(fixture, candidate, "prestage-lineage-prefix", "lineage-prefix/")
+        if len(lineage_prefix) != 1:
+            raise RuntimeError("Pre-stage must choose one exact lineage prefix version")
 
     busy_name, busy_id = "occupied-slot", str(uuid.uuid4())
     busy = fixture.regional_request("destination", "admit_install", name=busy_name, authority=busy_id,
@@ -568,6 +613,8 @@ def independent_move(fixture, helper, case):
     if (not {"fence_application_prefix", "record_source_seal"} <= phases
             or ("wait_out_recovery_grants" in phases) != expiry):
         raise RuntimeError(f"The lossless move used the wrong grant-drain path, got {timings}")
+    if base_writes:
+        verify_held_history(fixture, commands, candidate, lineage_prefix, base, cut, report)
     return {
         **result, **recovered, **report, "standby_occupancy": occupancy, "staged_file_versions": sorted(staged_versions),
         "final_file_versions": sorted(held_files), "freeze_to_successor_write_seconds": cutover_seconds,
@@ -667,6 +714,11 @@ def main():
                           else source_drain(fixture, case == "grant-expiry"))
                 write_document(path / "result.json", result)
                 report[case] = result
+    if PREPARED_REPLAY_CASES.keys() <= report.keys():
+        small, large = (report[case] for case in PREPARED_REPLAY_CASES)
+        if (large["prepared_prefix_bytes"] <= small["prepared_prefix_bytes"]
+                or abs(large["lineage_receipt_bytes"] - small["lineage_receipt_bytes"]) > 256):
+            raise RuntimeError("The lineage proof must grow with the suffix and frontier while the prepared prefix grows")
     write_document(output / "comparison.json", report)
     print(json.dumps(report, indent=2))
 

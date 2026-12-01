@@ -98,7 +98,6 @@ impl Acquirer {
         let key_hold = receipt.key_hold;
         let order = staged.staging_order(store.as_ref()).await?;
         inventory.staging_uploads(key_hold.authority, key_hold.generation.database)?.require_closed().await?;
-        let lineage = order.lineage;
         let plan_key = acquisition_key(key_hold.authority, key_hold.generation.database)?;
         let saved = match read_acquisition(store.as_ref(), &plan_key).await? {
             Some(Acquisition::Planned(plan)) => Some(plan),
@@ -115,7 +114,7 @@ impl Acquirer {
         };
         let operation = key_hold.operation;
         let (observed_lineage, observed, observed_key) = phase(operation, "inspect_destination_for_holds", async {
-            let lineage = staged.held_lineage(self.0.incarnation, lineage, selected.as_ref(), None).await?;
+            let lineage = staged.held_lineage(self.0.incarnation, &order, selected.as_ref(), None).await?;
             let (observed, key) = self.0.inspect(staged, selected, None).await?;
             Ok((lineage, observed, key))
         }).await?;
@@ -163,7 +162,7 @@ impl Acquirer {
         }).await?;
         phase(operation, "verify_object_holds", async {
             let pinned = inventory.pinned_read_store(&plan.pinned_versions())?;
-            let checked_lineage = staged.held_lineage(self.0.incarnation, lineage, pinned.as_ref(), Some(inventory)).await?;
+            let checked_lineage = staged.held_lineage(self.0.incarnation, &order, pinned.as_ref(), Some(inventory)).await?;
             let (checked, checked_key) = self.0.inspect(staged, pinned, Some(inventory)).await?;
             if checked_key != plan.key_hold || checked.journal_head.0 != plan.journal_head
                 || checked.hold != Some(plan.hold)
@@ -180,7 +179,7 @@ impl Acquirer {
 
 impl HoldPlan {
     fn pinned_versions(&self) -> Vec<PhysicalObjectVersion> {
-        self.versions.iter().chain(std::iter::once(&self.lineage.version)).cloned().collect()
+        self.versions.iter().chain(self.lineage.versions()).cloned().collect()
     }
 
     fn targets(&self, inventory: &VersionedInventory) -> Result<Vec<(ObjectKey, &PhysicalObjectVersion)>> {
@@ -214,6 +213,11 @@ impl HoldPlan {
         let key = self.lineage.object.key(generation.database, self.lineage.manifest)?;
         inventory.check_legal_hold_target(&key, &self.lineage.version)?;
         targets.push((key, &self.lineage.version));
+        if let Some(prefix) = &self.lineage.prefix {
+            let key = prefix.key(generation.database)?;
+            inventory.check_legal_hold_target(&key, &prefix.version)?;
+            targets.push((key, &prefix.version));
+        }
         Ok(targets)
     }
 }
@@ -299,7 +303,7 @@ mod tests {
         let manifest = [3; 32];
         let object = LineageObject::describe(b"detached proof");
         let held = HeldLineage {
-            object, manifest,
+            object, manifest, prefix: None,
             version: PhysicalObjectVersion {
                 namespace: rtdb_types::S3ObjectNamespace { bucket: "custody".into(), endpoint: None, region: None },
                 key: format!("multi/{}", object.key(candidate, manifest).unwrap()), version: "exact-version".into(),

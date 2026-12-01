@@ -290,11 +290,14 @@ Freeze and seal the source only after the installer acknowledges its charged sta
 The recovery broker logs the grant-drain wait, journal fencing and proof verification, and the control write that records the seal.
 A full destination leaves the source grants open.
 Retry the same prepare after capacity becomes available, or cancel the open operation and release the abandoned standby before selecting another destination.
+The prepared path saves the verified history prefix at an exact destination object version before freeze.
 Final staging authenticates the exact sealed history and its reachable files.
-For a stable retained floor and ordinary write tail, it opens the durable replay base, proves that the seal covers its exact prefix and applies only the later certified records.
-A trim, generation change or dependency-changing tail uses the authenticated retained checkpoint and normal source selection.
-The final portable archive still carries the full signed history proof and checkpoint.
-It adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
+For a stable retained floor and ordinary write tail, it verifies the source seal certificate by extending the prepared Merkle frontier with the exact record digests, then applies the certified tail.
+Custody binds and holds the original prefix version and a small suffix proof.
+The held lineage command can prove positions on either side of that boundary after the predecessor journal is gone.
+A trim, generation change, dependency-changing record or transaction with a keeper-timed original uses normal authenticated source selection and the full signed source archive.
+Final staging still reads and writes a full transaction checkpoint.
+The installer adds references to the verified pre-staged versions for matching file identities and transfers the remaining payloads.
 The installed checkpoint binds each reused provider version, and custody acquisition checks that binding before taking the holds.
 The installer restores the exact sealed checkpoint, records key custody, and verifies complete object custody before signed publication can grant serving to the successor.
 The normal source-selection path remains available for a lossless move without a pre-stage and for recovery from quorum loss.

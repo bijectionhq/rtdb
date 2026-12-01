@@ -3,7 +3,7 @@ use crate::multi::activation::operator::attestation::Intent;
 use crate::multi::activation::operator::attestation::KeyEvidence;
 
 use super::*;
-use super::lineage::{HeldLineage, LineageObject};
+use super::lineage::HeldLineage;
 use rtdb_crypt::RecoveryKeyHold;
 use rtdb_db::{BackupObjectReadback, HoldRef};
 use rtdb_storage::ObjectVersionHold;
@@ -58,7 +58,7 @@ impl Readback {
     }
 
     fn pinned_versions(&self) -> Vec<PhysicalObjectVersion> {
-        self.held_versions.iter().chain(self.lineage.iter().map(|proof| &proof.version)).cloned().collect()
+        self.held_versions.iter().chain(self.lineage.iter().flat_map(HeldLineage::versions)).cloned().collect()
     }
 }
 
@@ -91,10 +91,16 @@ impl StagedBackup {
     }
 
     async fn held_lineage(
-        &self, incarnation: Uuid, lineage: LineageObject, store: &dyn ObjectStore, holds: Option<&dyn ObjectVersionHold>,
+        &self, incarnation: Uuid, order: &staged::StagingOrder, store: &dyn ObjectStore, holds: Option<&dyn ObjectVersionHold>,
     ) -> Result<HeldLineage> {
-        let (proof, _) = lineage.read(incarnation, self.archive_sha256, store, holds).await?;
-        Ok(proof)
+        let object = order.lineage;
+        let (version, bytes) = object.read(incarnation, self.archive_sha256, store, holds).await?;
+        if let Some(prefix) = &order.prefix {
+            let (metadata, _) = rtdb_db::PreparedRecoveryBackup::read_lineage(&bytes)?;
+            if metadata != prefix.metadata()? { return Err(invalid_readback()); }
+            prefix.require_version(incarnation, store, holds).await?;
+        }
+        Ok(HeldLineage { object, manifest: self.archive_sha256, version, prefix: order.prefix.clone() })
     }
 }
 
@@ -257,7 +263,7 @@ impl Verifier {
                 let readback = requested.as_ref().ok_or_else(invalid_readback)?;
                 acquire::require_attestation_plan(store.as_ref(), &staged.receipt, readback).await?;
             }
-            let held_lineage = staged.held_lineage(self.incarnation, order.lineage, store.as_ref(), Some(&inventory)).await?;
+            let held_lineage = staged.held_lineage(self.incarnation, &order, store.as_ref(), Some(&inventory)).await?;
             let (checked, key_hold) = self.inspect(&staged, store, Some(&inventory)).await?;
             Ok::<_, Anomaly>((checked, key_hold, held_lineage, durability))
         }.await;

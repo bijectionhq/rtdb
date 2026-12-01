@@ -22,6 +22,7 @@ const HEADER_BYTES: usize = HISTORY_BACKUP_HEADER.len() + Basis::WIDTH + 8 + 8;
 mod files;
 mod prestage;
 mod prepared_replay;
+pub use prepared_replay::PreparedRecoveryBackup;
 pub use prestage::PreparedBackupFiles;
 pub use files::BackupFileRelocation;
 use files::{ArchivedFiles, RelocationIndex};
@@ -161,16 +162,19 @@ impl PortableBackup {
         }
         let archive = header.history_archive(application)?;
         let cut = archive.cut();
+        let backup = Self::open_at_cut(bytes, header, &cut, kms).await?;
+        Ok(RecoveryBackup::portable(backup, cut, Arc::new(archive)))
+    }
+
+    async fn open_at_cut(
+        bytes: &[u8], header: BackupHeader<'_>, cut: &AuthenticatedCut, kms: Arc<dyn Kms>,
+    ) -> Result<VerifiedBackup> {
         let (transactions, files, generation) = header.open(kms.as_ref()).await?;
         let restore = BackupSource {
-            cut: header.cut,
-            through_lsn: header.through_lsn,
-            authentication: BackupAuthentication { signed_source: signed_cut(&cut), signed_installation: None },
+            cut: header.cut, through_lsn: header.through_lsn,
+            authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None },
         };
-        let backup = VerifiedBackup::assemble(
-            restore, Sha256::digest(bytes).into(), transactions, files, kms, generation,
-        ).await?;
-        Ok(RecoveryBackup::portable(backup, cut, Arc::new(archive)))
+        VerifiedBackup::assemble(restore, Sha256::digest(bytes).into(), transactions, files, kms, generation).await
     }
 
     fn header_len(proof: &[u8]) -> usize {
@@ -224,6 +228,21 @@ impl VerifiedBackup {
         transactions.require_authenticated_portable_checkpoint()?;
         source_kms.check_readable(source_generation).await?;
         Ok(Self { source, manifest_sha256, transactions, files, source_kms, source_generation })
+    }
+
+    async fn package_checkpoint(&self, proof: &[u8]) -> Result<PortableBackup> {
+        let checkpoint;
+        let body = match &self.files {
+            Some(files) => files.as_bytes(),
+            None => {
+                checkpoint = self.transactions.encode_authenticated_portable_checkpoint()?;
+                &checkpoint
+            }
+        };
+        PortableBackup::seal(
+            self.source_kms.as_ref(), self.source_generation, self.source.cut, self.source.through_lsn,
+            proof, self.files.is_some(), body,
+        ).await
     }
 
     pub fn signed_source_cut(&self) -> SignedApplicationCut {

@@ -417,6 +417,8 @@ Select an individual case with `--case`.
 The fixed-write-count unattended cases are `unattended-source-release`, `unattended-source-restart` and `unattended-source-expiry`.
 The `unattended-prepared-replay` and `unattended-prepared-replay-restart` cases hold the write tail small while growing the prepared base from one to 65 acknowledged writes.
 They assert the exact number of records applied after the base and verify retention of the prepared provider version.
+They measure pre-staged history bytes, the encoded seal certificate and the final suffix proof separately.
+Both verify historical inclusions on either side of the prepared cut using the two held versions after the original journal loses quorum.
 The restart case kills the destination reaper after the source seal and before final staging.
 The source release case adds a late attachment and trims the source journal, exercising recovery from the newer retained checkpoint.
 

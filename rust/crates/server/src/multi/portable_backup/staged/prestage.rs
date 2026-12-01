@@ -1,14 +1,19 @@
 use std::{collections::BTreeMap, sync::Arc};
 
+use bytes::Bytes;
+use rtdb_crypt::Context;
+
 use rtdb_lineage::SignedApplicationCut;
 use rtdb_node::Clock;
 use rtdb_storage::{IoRegion, ObjectKey};
 use rtdb_types::Result;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::{
-    ActivationAuthority, ApplicationStream, Candidate, FileKms, LossPolicy, PortableBackup, Stage,
-    SystemClock, acquire_writer, phase, read_replay_base, root_stream, stage_closed, stage_source,
+    ActivationAuthority, ApplicationStream, Candidate, FileKms, LossPolicy, MAX_STAGING_ORDER,
+    PortableBackup, PreparedBackupFiles, PreparedLineage, Stage,
+    SystemClock, acquire_writer, order_size, phase, read_replay_base, root_stream, stage_closed, stage_source,
 };
 use crate::multi::activation::{self, HostedDurability};
 
@@ -58,7 +63,7 @@ impl Stage {
             Arc::get_mut(&mut writer_io).expect("the staging region is private").track_publications(writer);
             if Candidate::load(authority, name, self.operation).await?.grants_closed { return Err(stage_source()); }
             let writes = self.destination.objects.open_cell(&root, &remotes, writer_io.clone()).await?;
-            let (database, _) = self.destination.open(candidate.incarnation, candidate.scope, writes, keys.clone())?;
+            let (database, _) = self.destination.open(candidate.incarnation, candidate.scope, writes.clone(), keys.clone())?;
             let mut database = database.with_stream_genesis(target.stream.genesis)?;
             database.create().await?;
             acquire_writer(&mut database).await?;
@@ -84,7 +89,11 @@ impl Stage {
                 };
                 if let Some(base) = backup.prepare_replay_base(&source, &prepared, binding).await? {
                     if Candidate::load(authority, name, self.operation).await?.grants_closed { return Err(stage_source()); }
-                    let written = uploads.choose_replay_base(base).await;
+                    let prefix = PreparedLineage::stage(
+                        candidate.incarnation, backup.archive(), cut, floor, writes.as_ref(), store.as_ref(),
+                    ).await?;
+                    let bundle = seal_prepared_base(&prepared, binding, &prefix, base).await?;
+                    let written = uploads.choose_replay_base(bundle).await;
                     selected = read_replay_base(prepared.store, uploads.replay_base_key()).await?;
                     if selected.is_none() {
                         written?;
@@ -93,7 +102,13 @@ impl Stage {
                 }
             }
             let replay_base = match selected {
-                Some(base) => Some(prepared.replay_base_cut(binding, &base).await?),
+                Some(bundle) => {
+                    let (prefix, image) = open_prepared_base(&bundle, &prepared, binding).await?;
+                    let base = prepared.replay_base_cut(binding, image).await?;
+                    if prefix.cut != base { return Err(stage_source()); }
+                    prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
+                    Some(base)
+                }
                 None => None,
             };
             if Candidate::load(authority, name, self.operation).await?.grants_closed { return Err(stage_source()); }
@@ -103,4 +118,38 @@ impl Stage {
         io.close_and_wait().await;
         staged
     }
+}
+
+fn prefix_context(binding: [u8; 32], image: &[u8]) -> Context {
+    Context::CustodyValue {
+        binding: Sha256::new().chain_update(b"rtdb.recovery.lineage-prefix/v1\0")
+            .chain_update(binding).chain_update(Sha256::digest(image)).finalize().into(),
+    }
+}
+
+async fn seal_prepared_base(
+    prepared: &PreparedBackupFiles<'_>, binding: [u8; 32], prefix: &PreparedLineage, image: Bytes,
+) -> Result<Bytes> {
+    let descriptor = rtdb_crypt::seal(
+        prepared.keys, prepared.generation, prefix_context(binding, &image), &prefix.metadata()?,
+    ).await?;
+    if descriptor.len() > MAX_STAGING_ORDER { return Err(stage_source()); }
+    let mut bundle = Vec::with_capacity(4 + descriptor.len() + image.len());
+    bundle.extend_from_slice(&(descriptor.len() as u32).to_be_bytes());
+    bundle.extend_from_slice(&descriptor);
+    bundle.extend_from_slice(&image);
+    Ok(Bytes::from(bundle))
+}
+
+pub(super) async fn open_prepared_base<'a>(
+    bundle: &'a [u8], prepared: &PreparedBackupFiles<'_>, binding: [u8; 32],
+) -> Result<(PreparedLineage, &'a [u8])> {
+    let size = order_size(bundle.get(..4).ok_or_else(stage_source)?)?;
+    let (descriptor, image) = bundle[4..].split_at_checked(size).ok_or_else(stage_source)?;
+    let opened = rtdb_crypt::open(
+        prepared.keys, prepared.generation.database, prefix_context(binding, image), descriptor,
+    ).await?;
+    if opened.generation != prepared.generation { return Err(stage_source()); }
+    let prefix = serde_json::from_slice(&opened.bytes).map_err(|_| stage_source())?;
+    Ok((prefix, image))
 }
