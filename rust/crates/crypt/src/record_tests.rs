@@ -1,0 +1,62 @@
+use super::{Context, Generation, Kms, LocalKms, open, seal_record, stored_frame_digest};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+#[tokio::test]
+async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
+    let kms = LocalKms::new(|| 0);
+    let generation = Generation {
+        database: Uuid::from_u128(17),
+        number: 2,
+    };
+    kms.create(generation).await.unwrap();
+    let contexts = [
+        Context::Journal { lsn: 1 },
+        Context::Manifest { epoch: 0, seq: 1 },
+        Context::KeyTable { epoch: 0, seq: 1 },
+        Context::KeyTable { epoch: 1, seq: 1 },
+        Context::KeyTable { epoch: 0, seq: 2 },
+        Context::Source { position: 1 },
+        Context::Source { position: 2 },
+        Context::Kafka {
+            term: 0,
+            sequence: 1,
+        },
+        Context::Kafka {
+            term: 1,
+            sequence: 1,
+        },
+        Context::Kafka {
+            term: 0,
+            sequence: 2,
+        },
+        Context::Crash {
+            object_digest: [1; 32],
+        },
+        Context::Crash {
+            object_digest: [2; 32],
+        },
+        Context::PortableBackup {
+            header_digest: [1; 32],
+        },
+        Context::SourceAdmission { id: [1; 16] },
+        Context::SourceAdmission { id: [2; 16] },
+    ];
+
+    for (index, context) in contexts.iter().copied().enumerate() {
+        let frame = seal_record(&kms, generation, context, b"row")
+            .await
+            .unwrap();
+        let frame = frame.as_bytes();
+        let clear = open(&kms, generation.database, context, frame)
+            .await
+            .unwrap();
+        assert_eq!(clear.generation, generation);
+        assert_eq!(&*clear.bytes, b"row");
+        let expected_digest: [u8; 32] = Sha256::digest(frame).into();
+        assert_eq!(stored_frame_digest(frame), expected_digest);
+        for &other in contexts.iter().take(index) {
+            assert!(open(&kms, generation.database, other, frame).await.is_err());
+        }
+    }
+}

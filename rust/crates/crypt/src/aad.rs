@@ -27,8 +27,14 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == big_endian(word)))]
 fn encode(word: u64) -> [u8; 8] {
     let bytes = [
-        (word >> 56u64) as u8, (word >> 48u64) as u8, (word >> 40u64) as u8, (word >> 32u64) as u8,
-        (word >> 24u64) as u8, (word >> 16u64) as u8, (word >> 8u64) as u8, word as u8,
+        (word >> 56u64) as u8,
+        (word >> 48u64) as u8,
+        (word >> 40u64) as u8,
+        (word >> 32u64) as u8,
+        (word >> 24u64) as u8,
+        (word >> 16u64) as u8,
+        (word >> 8u64) as u8,
+        word as u8,
     ];
     #[cfg(verus_keep_ghost)]
     proof! { assert(bytes@ =~= big_endian(word)); };
@@ -52,4 +58,28 @@ pub(super) fn prefix(database: &[u8; 16], generation: u64) -> Vec<u8> {
 pub(super) fn bind_journal(bytes: &mut Vec<u8>, lsn: u64) {
     bytes.push(3);
     bytes.extend_from_slice(&encode(lsn));
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(bytes)@ == old(bytes)@.push(domain) + big_endian(position),
+))]
+pub(super) fn bind_position(bytes: &mut Vec<u8>, domain: u8, position: u64) {
+    bytes.push(domain);
+    bytes.extend_from_slice(&encode(position));
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(bytes)@ == old(bytes)@.push(domain) + big_endian(first) + big_endian(second),
+))]
+pub(super) fn bind_coordinate(bytes: &mut Vec<u8>, domain: u8, first: u64, second: u64) {
+    bind_position(bytes, domain, first);
+    bytes.extend_from_slice(&encode(second));
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(bytes)@ == old(bytes)@.push(domain) + identity@,
+))]
+pub(super) fn bind_identity(bytes: &mut Vec<u8>, domain: u8, identity: &[u8]) {
+    bytes.push(domain);
+    bytes.extend_from_slice(identity);
 }

@@ -13,6 +13,7 @@ pub mod tokens;
 
 use async_trait::async_trait;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -88,6 +89,12 @@ pub enum Context {
     Journal { lsn: u64 },
     CustodyValue { binding: [u8; 32] },
     PortableBackup { header_digest: [u8; 32] },
+    KeyTable { epoch: u64, seq: u64 },
+    Source { position: u64 },
+    Kafka { term: u64, sequence: u64 },
+    Crash { object_digest: [u8; 32] },
+    /// The caller assigns this identity before the broker assigns an offset.
+    SourceAdmission { id: [u8; 16] },
 }
 
 mod aad;
@@ -117,6 +124,11 @@ impl Context {
                 bytes.push(5);
                 bytes.extend_from_slice(&header_digest);
             }
+            Self::KeyTable { epoch, seq } => aad::bind_coordinate(&mut bytes, 6, epoch, seq),
+            Self::Source { position } => aad::bind_position(&mut bytes, 7, position),
+            Self::Kafka { term, sequence } => aad::bind_coordinate(&mut bytes, 8, term, sequence),
+            Self::Crash { object_digest } => aad::bind_identity(&mut bytes, 9, &object_digest),
+            Self::SourceAdmission { id } => aad::bind_identity(&mut bytes, 10, &id),
         }
         bytes
     }
@@ -142,6 +154,32 @@ pub async fn seal(
     bytes.extend_from_slice(&wrapped);
     bytes.extend_from_slice(&ciphertext);
     Ok(bytes)
+}
+
+pub struct SealedRecord(Vec<u8>);
+
+impl SealedRecord {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+pub async fn seal_record(
+    kms: &dyn Kms,
+    generation: Generation,
+    context: Context,
+    plaintext: &[u8],
+) -> Result<SealedRecord> {
+    seal(kms, generation, context, plaintext).await.map(SealedRecord)
+}
+
+/// Hashes the stored bytes, including both the envelope header and ciphertext.
+pub fn stored_frame_digest(bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(bytes).into()
 }
 
 pub struct Plaintext {
@@ -205,3 +243,5 @@ pub fn erased_under_view() -> Anomaly {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod record_tests;
