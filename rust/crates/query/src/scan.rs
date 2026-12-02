@@ -1,6 +1,12 @@
+mod basis;
+pub(crate) mod erase_gate;
+mod heap_key;
 mod retained_metadata;
+mod visibility;
 
-use std::cmp::Ordering;
+use self::{basis::bounds, heap_key::Head, visibility::covers_history};
+pub(super) use self::visibility::AsOfResolver;
+
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
 use std::io::Cursor;
 use std::ops::ControlFlow;
@@ -1164,73 +1170,6 @@ impl ActiveRows {
         Ok(low)
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Head { header: EventHeader, active: usize, priority: usize, ordinal: usize }
-impl Ord for Head {
-    fn cmp(&self, other: &Self) -> Ordering {
-        other.header.iid.cmp(&self.header.iid).then_with(|| self.header.precedence().cmp(&other.header.precedence()))
-            .then_with(|| other.priority.cmp(&self.priority)).then_with(|| other.ordinal.cmp(&self.ordinal))
-            .then_with(|| other.active.cmp(&self.active))
-    }
-}
-impl PartialOrd for Head { fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) } }
-
-fn covers_history(header: EventHeader, bounds: TemporalBounds) -> bool {
-    header.op == EventOp::Erase
-        || (header.system_from <= bounds.system_time.lower()
-            && header.valid_time.lower() <= bounds.valid_time.lower()
-            && header.valid_time.upper() >= bounds.valid_time.upper())
-}
-
-pub(super) struct AsOfResolver {
-    bounds: TemporalBounds,
-    clamp_valid_time: bool,
-    iid: Option<Iid>,
-    left: Timestamp,
-    right: Timestamp,
-}
-
-impl AsOfResolver {
-    pub(super) fn new(bounds: TemporalBounds, clamp_valid_time: bool) -> Option<Self> {
-        (bounds.valid_time.is_point() && bounds.system_time.is_point()).then_some(Self {
-            bounds, clamp_valid_time, iid: None, left: Timestamp::MIN, right: Timestamp::MAX,
-        })
-    }
-
-    pub(super) fn resolve(&mut self, header: EventHeader) -> Result<ControlFlow<Option<TemporalBounds>>> {
-        if self.iid != Some(header.iid) {
-            self.iid = Some(header.iid);
-            self.left = Timestamp::MIN;
-            self.right = Timestamp::MAX;
-        }
-        if header.op == EventOp::Erase { return Ok(ControlFlow::Break(None)); }
-        if header.system_from >= self.bounds.system_time.upper() { return Ok(ControlFlow::Continue(())); }
-
-        let point = self.bounds.valid_time.lower();
-        let valid = header.valid_time;
-        if valid.contains(point) {
-            let fragment = match header.op {
-                EventOp::Put => Some(TemporalBounds {
-                    valid_time: if self.clamp_valid_time { self.bounds.valid_time }
-                        else { Interval::new(valid.lower().max(self.left), valid.upper().min(self.right))? },
-                    system_time: Interval::new(header.system_from, Timestamp::MAX)?,
-                }),
-                EventOp::Redacted => return Err(Anomaly::incorrect(
-                    "rtdb.temporal/erased-assertion", "A selected assertion was erased",
-                )),
-                EventOp::Delete | EventOp::Erase => None,
-            };
-            return Ok(ControlFlow::Break(fragment));
-        }
-        // Until an event covers the point, the ceiling there is open and only its nearest breakpoints matter.
-        if !valid.is_empty() {
-            if valid.upper() <= point { self.left = self.left.max(valid.upper()); }
-            else { self.right = self.right.min(valid.lower()); }
-        }
-        Ok(ControlFlow::Continue(()))
-    }
-}
-
 fn skip_entity(mut next: Option<Head>, heads: &mut BinaryHeap<Head>, active: &[&ActiveRows], iid: Iid, upper: Iid) -> Result<Option<Head>> {
     while let Some(pending) = next.filter(|pending| pending.header.iid == iid) {
         if let Some(following) = active[pending.active].after_iid(pending, upper)? {
@@ -4131,42 +4070,6 @@ fn resolved_text<'a>(name: &str, row: &ResolvedRow<(u32, u32)>, batches: &'a [Ar
     })
 }
 
-async fn bounds(scan: &Scan, snapshot: &Snapshot, execution: &Execution) -> Result<TemporalBounds> {
-    let valid_time = dimension(&scan.valid_time, execution.context.current_time, execution).await?;
-    let basis = snapshot.system_time_cap();
-    let system = if basis.is_none() && matches!(scan.system_time, TemporalFilter::Default) { Interval::ALL }
-        else { dimension(&scan.system_time, basis.map(Into::into).unwrap_or(execution.context.current_time), execution).await? };
-    let cap = basis.map(|basis| basis.0.saturating_add(1)).map(Timestamp).unwrap_or(Timestamp::MAX);
-    // Any non-empty system-time range starting after the basis sees the state current at the basis.
-    let system = match basis {
-        Some(basis) if !system.is_empty() && system.lower() > basis => Interval::new(basis, cap)?,
-        _ => system,
-    };
-    let upper = cap.min(system.upper());
-    let system_time = Interval::new(system.lower().min(upper), upper)?;
-    Ok(TemporalBounds { valid_time, system_time })
-}
-async fn dimension(filter: &TemporalFilter, default: rtdb_types::Instant, execution: &Execution) -> Result<Interval> {
-    let scope = execution.scope()?;
-    async fn value(expression: &rtdb_plan::Expr, fallback: rtdb_types::Instant, execution: &Execution, scope: &rtdb_expr::EvaluationScope) -> Result<Timestamp> {
-        let value = execution.evaluate(scope, expression, &Schema::default(), &[]).await?;
-        if matches!(value, Value::Null | Value::Undefined) { fallback.as_micros() } else { rtdb_expr::timestamp_micros(&value, &execution.context.timezone) }
-    }
-    let point = |time: Timestamp| Interval::new(time, Timestamp(time.0.saturating_add(1)));
-    match filter {
-        TemporalFilter::Default => point(default.as_micros()?), TemporalFilter::All => Ok(Interval::ALL),
-        TemporalFilter::At(at) => point(value(at, execution.context.current_time, execution, &scope).await?),
-        TemporalFilter::FromTo { from, to } => {
-            let from = value(from, Timestamp::MIN.into(), execution, &scope).await?;
-            Interval::new(from, value(to, Timestamp::MAX.into(), execution, &scope).await?.max(from))
-        }
-        TemporalFilter::Between { from, to } => {
-            let from = value(from, Timestamp::MIN.into(), execution, &scope).await?;
-            let to = value(to, Timestamp::MAX.into(), execution, &scope).await?;
-            if to < from { Interval::new(from, from) } else { Interval::between(from, to) }
-        }
-    }
-}
 /// Decoded trie metadata, shared by every scan of a storage: a trie file never changes once written, and a point
 /// lookup otherwise spends most of its time decoding the same files again. A query still admits the decoded size of
 /// every file it reads. Bounded by file count and decoded size.

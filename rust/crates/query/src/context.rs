@@ -152,13 +152,7 @@ impl CatalogSnapshot {
 
     pub(crate) async fn held_view(&self) -> Result<Arc<rtdb_storage::HeldView>> {
         self.check_view_lease()?;
-        for database in self.databases.values().filter(|database| database.storage.object_store().local_erasure_custody().is_some()) {
-            for snapshot in &database.partitions {
-                if snapshot.catalog_cut().is_some() || snapshot.read_custody_deadline().is_none() {
-                    database.storage.object_store().require_erasure_catalog(snapshot.catalog_cut()).await?;
-                }
-            }
-        }
+        crate::scan::erase_gate::require_erasure_catalogs(self.databases.values()).await?;
         self.read_view.get_or_try_init(|| async {
             let mut admissions = Vec::new();
             for database in self.databases.values() {
