@@ -133,10 +133,14 @@ structure State (Value : Type) where
   ledger : Option Ledger
 
 /-- Inert Kafka slots advance the cursor without contributing to the fold. -/
+def foldedAt {Value Output : Type} (state : State Value) (through : Core.Pos)
+    (fold : Core.Machine Output (Core.Batch Value)) : Output :=
+  Core.fold fold ((state.journal.view.history.take through).filterMap fun slot =>
+    slot.map fun record => record.stored.entry)
+
 def applied {Value Output : Type} (state : State Value) (session : Writer.Session.State)
     (fold : Core.Machine Output (Core.Batch Value)) : Output :=
-  Core.fold fold ((state.journal.view.history.take session.applied).filterMap fun slot =>
-    slot.map fun record => record.stored.entry)
+  foldedAt state session.applied fold
 
 inductive Action where
   | idle
@@ -181,7 +185,7 @@ theorem applied_stable {Value Output : Type} {s t : State Value} (session : Writ
     (fold : Core.Machine Output (Core.Batch Value)) (growth : s.journal.view.Grows t.journal.view)
     (appliedBefore : session.applied ≤ s.journal.view.head) : applied s session fold = applied t session fold := by
   obtain ⟨suffix, extendsLog⟩ := growth.1
-  unfold applied
+  unfold applied foldedAt
   rw [← extendsLog, List.take_append_of_le_length appliedBefore]
 
 end Database
