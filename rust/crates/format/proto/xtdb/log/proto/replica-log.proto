@@ -145,6 +145,7 @@ message SequencedKernelRecord {
         CheckpointAnnounce announce = 3;
         DefaultControlBatch control = 4;
         bytes claim_nonce = 5;
+        Publication publication = 6;
     }
 }
 

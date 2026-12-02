@@ -57,6 +57,7 @@ pub enum ChainedBody {
     Announce(Announce),
     Control(ControlBatch),
     Claim([u8; 16]),
+    Publication(proto::Publication),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,6 +102,10 @@ impl ChainedReplicaFrame {
                 require_claim_sequence(term, Some(sequence))?;
                 Record::ClaimNonce(nonce.to_vec())
             }
+            ChainedBody::Publication(publication) => {
+                require_writer_sequence(Some(sequence))?;
+                Record::Publication(publication)
+            }
         };
         let record = proto::SequencedKernelRecord {
             term_id: Some(term.0),
@@ -139,6 +144,10 @@ impl ChainedReplicaFrame {
                         ChainedBody::Claim(nonce.try_into().map_err(|_| {
                             super::invalid("Chained claim has an invalid nonce width")
                         })?),
+                    ),
+                    Some(Record::Publication(publication)) => (
+                        require_writer_sequence(sequence)?,
+                        ChainedBody::Publication(publication),
                     ),
                     None => return Err(super::invalid("Chained kernel frame is missing its body")),
                 };
@@ -254,6 +263,53 @@ fn keys_out_of_order() -> rtdb_types::Anomaly {
 mod tests {
     use super::*;
     use crate::envelope::ReplicaEnvelope;
+
+    #[test]
+    fn envelope_chained_publication_requires_a_writer_sequence() {
+        let publication = proto::Publication {
+            table: Some(proto::publication::Table {
+                schema: Some("public".into()),
+                name: Some("inventory".into()),
+            }),
+            base: Some(12),
+            ..Default::default()
+        };
+        let frame = ChainedReplicaFrame {
+            header: Header {
+                prev: [7; DIGEST_LENGTH],
+                replay_from: Some(Pos(9)),
+            },
+            term: Term(2),
+            sequence: TermSequence(1),
+            body: ChainedBody::Publication(publication.clone()),
+        };
+        let encoded = frame.clone().encode().unwrap();
+        assert_eq!(
+            ChainedReplicaFrame::decode(Bytes::from(encoded)).unwrap(),
+            frame
+        );
+        let mut encoded = Vec::new();
+        encode_header(frame.header, &mut encoded).unwrap();
+        encoded.push(KERNEL_TAG);
+        proto::SequencedKernelRecord {
+            term_id: Some(frame.term.0),
+            term_seq: Some(0),
+            record: Some(proto::sequenced_kernel_record::Record::Publication(
+                publication,
+            )),
+        }
+        .encode(&mut encoded)
+        .unwrap();
+        assert!(ChainedReplicaFrame::decode(Bytes::from(encoded)).is_err());
+        assert!(
+            ChainedReplicaFrame {
+                sequence: TermSequence(0),
+                ..frame
+            }
+            .encode()
+            .is_err()
+        );
+    }
 
     #[test]
     fn envelope_chained_announcement_binds_the_empty_cut_and_all_three_digests() {
