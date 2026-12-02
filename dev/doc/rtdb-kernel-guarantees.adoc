@@ -94,6 +94,9 @@ G15 Database noninterference::
 For fixed identities, grants, bases and statement context, a database's answers, history, outcomes and recovery are invariant under another database's activity or faults, subject to declared shared budgets.
 Erasure inherited by a same-tenant sharing fork is the cross-database exception.
 The child's own writer commits the inherited erasure in the child's history.
+The link:../../verification/rtdb/RTDB/System/Execution/Isolation.lean[composition lemmas] preserve a database's journal, replicas, ledger, objects and pending queue across foreign steps.
+Kafka discharges the journal and request premises for operations on another partition.
+Multi still needs the corresponding Logkeeper premises and the same-tenant fork erasure composition.
 
 G16 Name binding and lineage::
 At each control position a name resolves to at most one active incarnation.
