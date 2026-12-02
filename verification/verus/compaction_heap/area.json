@@ -1,7 +1,17 @@
 {
   "summary": "The compaction heap initializes one head per ordered page, extracts the minimum occurrence and retains exactly the remaining cursors.",
   "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws", "--rlimit", "90"],
-  "min_verified_functions": 21,
+  "required_functions": {
+    "proof::production::precedes": "rust/crates/maintenance/src/merge/row_heap.rs",
+    "proof::production::from_pages": "rust/crates/maintenance/src/merge/row_heap.rs",
+    "proof::production::take_minimum": "rust/crates/maintenance/src/merge/row_heap.rs",
+    "proof::laws::an_equal_iid_prefers_the_later_system_time": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::equal_commit_times_prefer_the_later_assertion": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::equal_assertions_prefer_the_earlier_scan_source": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::every_nonempty_page_contributes_exactly_one_head": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::extraction_reports_the_selected_occurrence": "verification/verus/compaction_heap/laws.rs",
+    "proof::laws::every_remaining_head_is_at_or_after_the_minimum": "verification/verus/compaction_heap/laws.rs"
+  },
   "controls": {
     "reverse_system_time": {
       "mutate": [{
@@ -13,8 +23,7 @@
         "file": "rust/crates/maintenance/src/merge/row_heap.rs",
         "function": "precedes",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 19
+      }]
     },
     "choose_later_child": {
       "mutate": [{
@@ -26,8 +35,7 @@
         "file": "rust/crates/maintenance/src/merge/row_heap.rs",
         "function": "sift",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 19
+      }]
     },
     "reverse_source_precedence": {
       "mutate": [{
@@ -39,8 +47,7 @@
         "file": "rust/crates/maintenance/src/merge/row_heap.rs",
         "function": "precedes",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 20
+      }]
     },
     "skip_page_order_validation": {
       "mutate": [{
@@ -52,8 +59,7 @@
         "file": "rust/crates/maintenance/src/merge/row_heap.rs",
         "function": "from_pages",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 19
+      }]
     },
     "return_first_coordinate": {
       "mutate": [{
@@ -65,8 +71,7 @@
         "file": "rust/crates/maintenance/src/merge/row_heap.rs",
         "function": "take_minimum",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 19
+      }]
     },
     "return_first_coordinate_with_weakened_contract": {
       "mutate": [{
@@ -86,8 +91,7 @@
         "file": "verification/verus/compaction_heap/laws.rs",
         "function": "every_remaining_head_is_at_or_after_the_minimum",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 18
+      }]
     }
   }
 }

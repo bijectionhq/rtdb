@@ -7,7 +7,13 @@
     "--verify-module",
     "laws"
   ],
-  "min_verified_functions": 6,
+  "required_functions": {
+    "proof::production::can_publish": "rust/crates/index/src/tiered_publication.rs",
+    "proof::laws::an_absent_bucket_keeps_the_parent": "verification/verus/tiered_publication/laws.rs",
+    "proof::laws::another_generation_keeps_the_parent": "verification/verus/tiered_publication/laws.rs",
+    "proof::laws::a_garbage_member_keeps_the_parent": "verification/verus/tiered_publication/laws.rs",
+    "proof::laws::all_four_usable_members_can_replace_the_parent": "verification/verus/tiered_publication/laws.rs"
+  },
   "controls": {
     "skip_last_bucket": {
       "defect": "Count three buckets as a complete group.",
@@ -24,8 +30,7 @@
           "function": "can_publish",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "skip_last_bucket_with_weakened_contract": {
       "defect": "The published group and its specification both omit bucket three.",
@@ -47,8 +52,7 @@
           "function": "an_absent_bucket_keeps_the_parent",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "accept_later_generation": {
       "defect": "Use a usable output from a later block.",
@@ -65,8 +69,7 @@
           "function": "is_usable",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "accept_later_generation_with_weakened_contract": {
       "defect": "Both membership checks admit a usable output from a later block.",
@@ -88,8 +91,7 @@
           "function": "another_generation_keeps_the_parent",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "accept_garbage_member": {
       "defect": "Count a garbage trie as a serving member.",
@@ -106,8 +108,7 @@
           "function": "is_usable",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "accept_garbage_member_with_weakened_contract": {
       "defect": "Both checks count garbage tries as serving members.",
@@ -129,8 +130,7 @@
           "function": "a_garbage_member_keeps_the_parent",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     }
   }
 }
