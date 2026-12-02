@@ -340,3 +340,29 @@ async fn read_only_log_reads_batches_written_with_every_java_producer_codec() {
         assert_eq!(record.payload.as_ref(), payload.as_slice(), "{codec}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn kafka_barrier_reads_back_after_the_previous_acknowledged_record() {
+    use rtdb_format::envelope::barrier::Barrier;
+    use rtdb_types::Term;
+
+    let cluster = MockCluster::new(1).unwrap();
+    cluster.create_topic("barrier-log", 1, 1).unwrap();
+    let configuration = KafkaClusterConfig::new(cluster.bootstrap_servers());
+    let mut options = KafkaLogOptions::new("barrier-log");
+    options.auto_create_topic = false;
+    let opened = KafkaLog::open(
+        &configuration, options, Arc::new(Warnings::default()), MemoryBudget::new(64 << 20),
+    ).await.unwrap();
+    let cancellation = CancellationToken::new();
+    let driver = tokio::spawn(opened.driver.unwrap().run(cancellation.clone()));
+    let earlier = opened.log.enqueue(Bytes::from_static(b"acknowledged"), Timestamp(0)).await.unwrap()
+        .durable().await.unwrap();
+    let barrier = Barrier::new(Term(0), [2; 16]).unwrap();
+    let observed = opened.log.shared().unwrap().read_back_barrier(barrier).await.unwrap();
+    assert_eq!(observed.offset, LogOffset(earlier.offset.0 + 1));
+    let read = opened.log.read_range(observed.offset, LogOffset(observed.offset.0 + 1)).await.unwrap();
+    assert_eq!(Barrier::decode(&read[0].payload).unwrap(), Some(barrier));
+    cancellation.cancel();
+    driver.await.unwrap().unwrap();
+}

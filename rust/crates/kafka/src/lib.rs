@@ -1,3 +1,4 @@
+mod barrier;
 mod config;
 mod client;
 mod driver;
@@ -333,6 +334,10 @@ impl rtdb_storage::log::SharedLog for KafkaLog {
 
     async fn read_after(&self, after: LogOffset) -> StorageResult<Box<dyn LogReplayTail>> {
         Ok(Box::new(self.open_tail(after)?))
+    }
+
+    async fn read_back_barrier(&self, barrier: rtdb_format::envelope::barrier::Barrier) -> Result<LogMetadata> {
+        self.read_back_barrier_record(barrier).await
     }
 }
 

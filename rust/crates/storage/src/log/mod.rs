@@ -273,6 +273,17 @@ pub trait SharedLog: Send + Sync {
     /// Opens ordered replay strictly after a record position or the start sentinel.
     /// Replay reports a missing retained prefix as an error.
     async fn read_after(&self, after: LogOffset) -> Result<Box<dyn LogReplayTail>>;
+
+    /// Appends a barrier and reads its exact frame at the provider-assigned position.
+    async fn read_back_barrier(
+        &self,
+        _barrier: rtdb_format::envelope::barrier::Barrier,
+    ) -> rtdb_types::Result<LogMetadata> {
+        Err(rtdb_types::Anomaly::unsupported(
+            "rtdb.storage/barrier-unsupported",
+            "The log provider cannot linearize a replica head with a barrier",
+        ))
+    }
 }
 
 pub enum AppendMode<'a> {
