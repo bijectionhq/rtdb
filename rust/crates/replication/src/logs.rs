@@ -224,6 +224,28 @@ impl PartitionLogs {
         })
     }
 
+    pub(crate) async fn read_kafka_replica_at(
+        &self,
+        at: rtdb_types::kernel::Pos,
+        timeout: std::time::Duration,
+    ) -> Result<rtdb_storage::log::StoredLogRecord> {
+        let requested = at.0.checked_sub(1).and_then(|offset| i64::try_from(offset).ok())
+            .ok_or_else(|| Anomaly::incorrect("rtdb.replication/replay-position", "Invalid Kafka replica position"))?;
+        let shared = self.replica.shared().ok_or_else(|| Anomaly::unsupported(
+            "rtdb.storage/stored-replay-unsupported",
+            "The replica log provider does not attest replayed frame bytes",
+        ))?;
+        let mut tail = shared.read_after(LogOffset(requested - 1)).await?;
+        let head = tail.poll_head(timeout).await?.filter(|head| head.metadata.offset.0 == requested)
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.replication/missing-replay-frame", "Kafka did not return the exact replica position"))?;
+        let allocation = self.memory.reserve(head.allocation_bound)?;
+        let record = tail.read_stored_head(head, ReadReservation::new(head.allocation_bound, allocation)).await?;
+        if record.record.metadata != head.metadata {
+            return Err(Anomaly::fault("rtdb/journal-regressed", "Kafka replaced the prepared replica frame"));
+        }
+        Ok(record)
+    }
+
     pub(crate) async fn fresh_replica_target(
         &self,
         seen: Term,

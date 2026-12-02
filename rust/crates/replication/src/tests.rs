@@ -5003,3 +5003,19 @@ async fn admission_claim_receipt_binds_the_stored_replica_slot_and_nonce() {
     assert_eq!(expected.stored, replay.stored);
     assert_eq!(replay.write_stamp(), Some(WriteStamp::Claim { term: Term(1), nonce }));
 }
+
+#[tokio::test]
+async fn recovery_reads_a_bookmark_at_its_exact_stored_replica_position() {
+    use rtdb_storage::log::stored_frame_digest;
+    use rtdb_types::kernel::Pos;
+
+    let f = fixture(ReplicationConfig::default(), 1 << 20).await;
+    for payload in [b"first", b"later"] {
+        f.replica.enqueue(Bytes::copy_from_slice(payload), Timestamp(10)).await.unwrap().durable().await.unwrap();
+    }
+    let reread = f.logs.read_kafka_replica_at(Pos(1), Duration::ZERO).await.unwrap();
+    assert_eq!(reread.record.metadata.offset, LogOffset(0));
+    assert_eq!(reread.digest, stored_frame_digest(b"first"));
+    let not_present = f.logs.read_kafka_replica_at(Pos(3), Duration::ZERO).await.err().unwrap();
+    assert_eq!(not_present.code, "rtdb.replication/missing-replay-frame");
+}
