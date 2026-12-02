@@ -1,0 +1,558 @@
+{
+  "defaults": {
+    "tool": "residence",
+    "files": [
+      "verification/tla/ResidenceComposition.tla",
+      "verification/tla/ResidenceCompositionReplay.tla"
+    ],
+    "source": "verification/tla/ResidenceCompositionReplay.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-residence-trace-model-baseline",
+      "order": 1029,
+      "trace_file": "verification/traces/residence-composition.json"
+    },
+    {
+      "name": "tlc-residence-trace-model-wrong-publication",
+      "order": 1030,
+      "operations": [
+        {
+          "event": "remove-version",
+          "field": 1,
+          "value": -1
+        },
+        {
+          "event": "remove-version",
+          "field": 2,
+          "value": "new"
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-composition.json"
+    },
+    {
+      "name": "tlc-residence-trace-model-no-settlement",
+      "order": 1031,
+      "operations": [
+        {
+          "drop_last": true
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-composition.json"
+    },
+    {
+      "name": "tlc-residence-trace-model-fork-copy-missing",
+      "order": 1032,
+      "operations": [
+        {
+          "swap": [
+            "copy-fork",
+            "erase-residence"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-composition.json"
+    },
+    {
+      "name": "tlc-residence-trace-model-provider-read-undrained",
+      "order": 1033,
+      "operations": [
+        {
+          "swap": [
+            "drain-provider-read",
+            "authorize-version"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-composition.json"
+    },
+    {
+      "name": "tlc-residence-trace-model-recovery-trimmed",
+      "order": 1034,
+      "operations": [
+        {
+          "swap": [
+            "finish-recovery",
+            "trim"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-composition.json"
+    },
+    {
+      "name": "tlc-residence-authorities-trace",
+      "order": 1035,
+      "projection_controls": [
+        {
+          "event": "capture-fresh",
+          "field": "loglet",
+          "value": "unknown-ensemble"
+        },
+        {
+          "event": "capture-fresh",
+          "field": "decision",
+          "value": "other-prefix"
+        },
+        {
+          "event": "authorize-version",
+          "field": "recovery_root",
+          "value": "other-closure"
+        },
+        {
+          "event": "revoke-key",
+          "field": "key_slot",
+          "value": "different-key"
+        },
+        {
+          "event": "remove-version",
+          "field": "publication",
+          "value": {
+            "key": "outside",
+            "version": "replacement",
+            "epoch": 0
+          }
+        },
+        {
+          "event": "copy-fork",
+          "field": "destination",
+          "value": "another-fork"
+        },
+        {
+          "event": "collect-receipt",
+          "field": "attempt",
+          "value": "other-attempt"
+        }
+      ],
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-uncovered-acknowledgement",
+      "order": 1036,
+      "operations": [
+        {
+          "swap": [
+            "acknowledge",
+            "publish-checkpoint"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-ack-before-publication",
+      "order": 1037,
+      "operations": [
+        {
+          "swap": [
+            "ack-commit",
+            "publish-decision"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-delete-before-recovery-fence",
+      "order": 1038,
+      "operations": [
+        {
+          "swap": [
+            "authorize-version",
+            "install-recovery-fence"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-successor-missing",
+      "order": 1039,
+      "operations": [
+        {
+          "swap": [
+            "arm-erasure",
+            "publish-checkpoint"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-retained-catalog",
+      "order": 1040,
+      "operations": [
+        {
+          "swap": [
+            "advance-floor",
+            "drain-provider-read"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-retained-suffix",
+      "order": 1041,
+      "operations": [
+        {
+          "swap": [
+            "trim",
+            "finish-recovery"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-uncopied-fork",
+      "order": 1042,
+      "operations": [
+        {
+          "swap": [
+            "erase-residence",
+            "copy-fork"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-detached-body-still-reading",
+      "order": 1043,
+      "operations": [
+        {
+          "swap": [
+            "grant-detached-body",
+            "drain-body-read"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-detached-body-key-still-live",
+      "order": 1044,
+      "operations": [
+        {
+          "swap": [
+            "remove-detached-body",
+            "withdraw-body-key"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-fork-inventory-unverified",
+      "order": 1045,
+      "operations": [
+        {
+          "swap": [
+            "publish-fork",
+            "verify-fork-inventory"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-fork-edge-not-replaced",
+      "order": 1046,
+      "operations": [
+        {
+          "swap": [
+            "withdraw-fork-edge",
+            "verify-fork-replacement"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-unverified-primary",
+      "order": 1047,
+      "operations": [
+        {
+          "swap": [
+            "replay-repair-inventory",
+            "verify-repair-inventory"
+          ]
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-future-time",
+      "order": 1048,
+      "operations": [
+        {
+          "event": "attempt-outcome",
+          "field": 1,
+          "value": 3
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-rewound-receipt-clock",
+      "order": 1049,
+      "operations": [
+        {
+          "event": "receipt-clock",
+          "field": 3,
+          "value": 2
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-reused-naming-epoch",
+      "order": 1050,
+      "operations": [
+        {
+          "event": "install",
+          "field": 3,
+          "value": 0
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-early-receipt-collection",
+      "order": 1051,
+      "operations": [
+        {
+          "event": "collect-receipt",
+          "field": 1,
+          "value": 2
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-changed-receipt",
+      "order": 1052,
+      "operations": [
+        {
+          "event": "redeem-receipt",
+          "field": 4,
+          "value": "accepted"
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-stale-loglet",
+      "order": 1053,
+      "operations": [
+        {
+          "event": "capture-fresh",
+          "field": 3,
+          "value": 0
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-revoked-cache",
+      "order": 1054,
+      "operations": [
+        {
+          "event": "read-old-cache",
+          "field": 4,
+          "value": "page"
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-wrong-retirement",
+      "order": 1055,
+      "operations": [
+        {
+          "event": "remove-version",
+          "field": 2,
+          "value": "new"
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-detached-publication-replaced",
+      "order": 1056,
+      "operations": [
+        {
+          "event": "remove-detached-body",
+          "field": 2,
+          "value": "other"
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-incomplete-fork",
+      "order": 1057,
+      "operations": [
+        {
+          "event": "verify-fork-inventory",
+          "field": 2,
+          "value": "subset"
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-substituted-primary",
+      "order": 1058,
+      "operations": [
+        {
+          "event": "verify-repair-inventory",
+          "field": 2,
+          "value": "other"
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-detached-upload",
+      "order": 1059,
+      "operations": [
+        {
+          "splice": {
+            "range": [
+              "finish-body-upload",
+              "grant-detached-body"
+            ],
+            "events": [
+              "drain-body-read",
+              "grant-detached-body",
+              "finish-body-upload"
+            ]
+          }
+        }
+      ],
+      "refusal_offset": 1,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-write-after-deadline",
+      "order": 1060,
+      "operations": [
+        {
+          "copy_row": [
+            "refuse-transport-answer",
+            "handoff-transport-answer"
+          ]
+        },
+        {
+          "event": "refuse-transport-answer",
+          "field": 1,
+          "source_event": "advance-transport-time"
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-external-clamp",
+      "order": 1061,
+      "operations": [
+        {
+          "event": "attempt-outcome",
+          "field": 1,
+          "value": 3
+        },
+        {
+          "event": "attempt-outcome",
+          "field": 2,
+          "value": "external"
+        },
+        {
+          "event": "attempt-outcome",
+          "field": 5,
+          "value": 2
+        }
+      ],
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    },
+    {
+      "name": "tlc-residence-authorities-unclamped",
+      "order": 1062,
+      "operations": [
+        {
+          "event": "attempt-outcome",
+          "field": 1,
+          "value": 3
+        },
+        {
+          "event": "attempt-outcome",
+          "field": 2,
+          "value": "external"
+        },
+        {
+          "event": "attempt-outcome",
+          "field": 5,
+          "value": 3
+        }
+      ],
+      "refusal_offset": 0,
+      "trace_file": "verification/traces/residence-authorities.json",
+      "project_trace": true
+    }
+  ]
+}

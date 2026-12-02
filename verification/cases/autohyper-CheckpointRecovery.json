@@ -1,0 +1,46 @@
+{
+  "defaults": {
+    "tool": "autohyper",
+    "source": "verification/hyperltl/CheckpointRecovery.smv"
+  },
+  "cases": [
+    {
+      "name": "hyperltl-checkpoint-baseline",
+      "formula": "verification/hyperltl/CheckpointRecovery.hltl",
+      "verdict": "SAT",
+      "witness": false
+    },
+    {
+      "name": "hyperltl-checkpoint-reachable",
+      "formula": "verification/hyperltl/CheckpointRecoveryReachable.hltl",
+      "verdict": "SAT",
+      "witness": true
+    },
+    {
+      "name": "hyperltl-checkpoint-fail-fast",
+      "formula": "verification/hyperltl/CheckpointRecovery.hltl",
+      "verdict": "UNSAT",
+      "witness": true,
+      "mutations": [
+        {
+          "file": "verification/hyperltl/CheckpointRecovery.smv",
+          "find": "phase = refresh                                               : read_root;",
+          "replace": "phase = refresh                                               : failed;"
+        }
+      ]
+    },
+    {
+      "name": "hyperltl-checkpoint-stale-refresh",
+      "formula": "verification/hyperltl/CheckpointRecovery.hltl",
+      "verdict": "UNSAT",
+      "witness": true,
+      "mutations": [
+        {
+          "file": "verification/hyperltl/CheckpointRecovery.smv",
+          "find": "phase = refresh               : stable_head;",
+          "replace": "phase = refresh               : candidate;"
+        }
+      ]
+    }
+  ]
+}

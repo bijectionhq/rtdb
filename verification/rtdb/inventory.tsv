@@ -215,7 +215,7 @@ verification/lean/PrivateReplay.lean	-	lean	move	r-w9-retire-docs	Bijection fund
 verification/lean/ProgressWait.lean	-	lean	keep	r-w4-query	RTDB.Query	design	active
 verification/lean/PublishedCheckpoint.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/lean/QueuedReadBack.lean	-	lean	port	r-w1-log-link	RTDB.Core.Resolve	design	active
-verification/lean/ReadBackIdentity.lean	-	lean	port	r-w1-log-link	RTDB.Core.Resolve	design	active
+verification/lean/ReadBackIdentity.lean	-	lean	port	r-w2-fold	RTDB.Recovery / RTDB.Read.Ack	design	active
 verification/lean/ReadBackInterleaving.lean	-	lean	port	r-w1-log-link	RTDB.Core.Resolve	design	active
 verification/lean/ReadCurrencyAnchor.lean	-	lean	port	r-w2-fold	RTDB.Read.Fresh	inferred	active
 verification/lean/ReadIndexFrontiers.lean	-	lean	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Core.Temporal / RTDB.Trace.Temporal	design	active
@@ -469,8 +469,8 @@ verification/tla/ForkPublication.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.
 verification/tla/ForkPublication.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/tla/FragmentResidence.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/FragmentResidence.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
-verification/tla/FrozenReceiptCut.cfg	-	tla	port	r-w1-log-link	RTDB.Core.Resolve	design	active
-verification/tla/FrozenReceiptCut.tla	-	tla	port	r-w1-log-link	RTDB.Core.Resolve	design	active
+verification/tla/FrozenReceiptCut.cfg	-	tla	port	r-w2-fold	RTDB.Recovery receipt laws	design	active
+verification/tla/FrozenReceiptCut.tla	-	tla	port	r-w2-fold	RTDB.Recovery receipt laws	design	active
 verification/tla/FundedRecoveryEndgame.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
 verification/tla/FundedRecoveryEndgame.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
 verification/tla/HostedExactRetirement.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active

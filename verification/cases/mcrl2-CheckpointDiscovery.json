@@ -1,0 +1,75 @@
+{
+  "defaults": {
+    "tool": "mcrl2",
+    "source": "verification/mcrl2/CheckpointDiscovery.mcrl2"
+  },
+  "cases": [
+    {
+      "name": "mcrl2-checkpoint-contract",
+      "order": 1063,
+      "mutations": [
+        {
+          "file": "verification/mcrl2/CheckpointDiscovery.mcrl2",
+          "find": "init hide({select_candidate, read_root, read_table}, Discover(no_block));",
+          "replace": "init Contract(no_block);"
+        }
+      ]
+    },
+    {
+      "name": "mcrl2-checkpoint-baseline",
+      "order": 1064,
+      "mutations": [],
+      "contract": "mcrl2-checkpoint-contract",
+      "equivalent": true
+    },
+    {
+      "name": "mcrl2-checkpoint-fail-fast",
+      "order": 1065,
+      "mutations": [
+        {
+          "file": "verification/mcrl2/CheckpointDiscovery.mcrl2",
+          "find": "Refresh(previous: Candidate) = Discover(previous);",
+          "replace": "Refresh(previous: Candidate) = unavailable . delta;"
+        }
+      ],
+      "contract": "mcrl2-checkpoint-contract",
+      "equivalent": false
+    },
+    {
+      "name": "mcrl2-checkpoint-retry-same",
+      "order": 1066,
+      "mutations": [
+        {
+          "file": "verification/mcrl2/CheckpointDiscovery.mcrl2",
+          "find": "advertised(offer) != no_block && position(advertised(offer)) > position(previous)",
+          "replace": "advertised(offer) != no_block && position(advertised(offer)) >= position(previous)"
+        },
+        {
+          "file": "verification/mcrl2/CheckpointDiscovery.mcrl2",
+          "find": "previous != no_block && position(advertised(offer)) <= position(previous)",
+          "replace": "previous != no_block && (advertised(offer) == no_block || position(advertised(offer)) < position(previous))"
+        }
+      ],
+      "contract": "mcrl2-checkpoint-contract",
+      "equivalent": false
+    },
+    {
+      "name": "mcrl2-checkpoint-reset-on-empty",
+      "order": 1067,
+      "mutations": [
+        {
+          "file": "verification/mcrl2/CheckpointDiscovery.mcrl2",
+          "find": "previous == no_block && advertised(offer) == no_block",
+          "replace": "advertised(offer) == no_block"
+        },
+        {
+          "file": "verification/mcrl2/CheckpointDiscovery.mcrl2",
+          "find": "previous != no_block && position(advertised(offer)) <= position(previous)",
+          "replace": "previous != no_block && advertised(offer) != no_block && position(advertised(offer)) <= position(previous)"
+        }
+      ],
+      "contract": "mcrl2-checkpoint-contract",
+      "equivalent": false
+    }
+  ]
+}

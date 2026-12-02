@@ -1,0 +1,16 @@
+{
+  "defaults": {
+    "tool": "smt",
+    "source": "verification/smt/residence-clock-margin.smt2"
+  },
+  "cases": [
+    {
+      "name": "smt-residence-clock-margin",
+      "outcomes": [
+        "unsat",
+        "sat",
+        "sat"
+      ]
+    }
+  ]
+}

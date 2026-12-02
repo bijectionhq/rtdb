@@ -1,0 +1,16 @@
+{
+  "defaults": {
+    "tool": "alloy",
+    "source": "verification/alloy/Reclamation.als"
+  },
+  "cases": [
+    {
+      "name": "alloy",
+      "outcomes": {
+        "SurvivingReferences": false,
+        "FirstRemovalIsEnough": true,
+        "SharedFileSurvives": true
+      }
+    }
+  ]
+}

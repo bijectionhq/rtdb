@@ -16,6 +16,8 @@ from residence_trace import REPAIR_INVENTORY, project, verify_joined
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PARITY_TOOLS = {"lean", "tlc", "apalache", "residence"}
+PERIPHERAL_TOOLS = {"alloy", "maude", "mcrl2", "autohyper", "smt"}
 
 
 def replace_once(path, find, replacement):
@@ -256,16 +258,6 @@ def verify_jvm_leaf_merge(args, scratch):
         print(f"{case}: {'negative control rejected' if mutation else 'proved'}")
 
 
-def verify_residence_clock_margin(args, scratch):
-    path = Path("verification/smt/residence-clock-margin.smt2")
-    directory = scratch / "smt-residence-clock-margin"
-    clone_file(path, directory)
-    checked = run_case([args.z3, str(path)], directory, args.evidence, "smt-residence-clock-margin")
-    if checked.returncode or checked.stdout.split() != ["unsat", "sat", "sat"]:
-        raise ValueError("Clock and I/O margin must exclude overlap, and omitting either bound must admit it")
-    print("smt-residence-clock-margin: sufficient margin and two counterexamples checked")
-
-
 def verify_rank_bound(args, scratch):
     path = Path("verification/smt/rank-bound.smt2")
     baseline = {
@@ -342,7 +334,7 @@ def registered_cases():
             name = case["name"]
             if not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or name in names:
                 raise ValueError(f"{path.name}: invalid or duplicate case name {name}")
-            if case["tool"] not in {"lean", "tlc", "apalache"}:
+            if case["tool"] not in PARITY_TOOLS | PERIPHERAL_TOOLS:
                 raise ValueError(f"{path.name}: unknown tool {case['tool']}")
             names.add(name)
             cases.append(case)
@@ -352,13 +344,17 @@ def registered_cases():
 def case_inputs(case):
     if case["tool"] == "lean":
         return case["files"]
+    if case["tool"] == "residence":
+        return [case["source"], case["trace_file"], *case["files"]]
+    if case["tool"] in PERIPHERAL_TOOLS:
+        return [case["source"], *([case["formula"]] if "formula" in case else [])]
     return [case["source"], case["config"], *case.get("files", [])]
 
 
 def check_case_list(cases):
     original = ROOT / "verification/cases/original-list.txt"
     expected = [line for line in original.read_text().splitlines() if not line.startswith("#")]
-    observed = sorted(case["name"] for case in cases)
+    observed = sorted(case["name"] for case in cases if case["tool"] in PARITY_TOOLS)
     if observed != expected:
         raise ValueError(f"case list changed: missing {sorted(set(expected) - set(observed))}; "
                          f"added {sorted(set(observed) - set(expected))}")
@@ -483,7 +479,12 @@ def verify_apalache_case(args, scratch, case):
 
 
 def verify_registered(args, scratch, cases, *tools):
-    runners = {"lean": verify_lean_case, "tlc": verify_tlc_case, "apalache": verify_apalache_case}
+    runners = {
+        "lean": verify_lean_case, "tlc": verify_tlc_case,
+        "apalache": verify_apalache_case, "residence": verify_residence_case,
+        "alloy": verify_alloy_case, "maude": verify_maude_case, "mcrl2": verify_mcrl2_case,
+        "autohyper": verify_autohyper_case, "smt": verify_smt_case,
+    }
     for case in cases:
         if case["tool"] in tools:
             runners[case["tool"]](args, scratch, case)
@@ -533,28 +534,6 @@ def write_generated_temporal_trace(path):
     return observations
 
 
-RESIDENCE_AUTHORITY_CONTROLS = (
-    ("accept_future_time", "BoundedAppend"),
-    ("unclamped_external", "ExternalClamp"),
-    ("reuse_names", "DistinctNamingEpoch"),
-    ("ignore_floor_readers", "FloorKeepsHeldCatalogs"),
-    ("rewind_receipt_clock", "ReceiptExpiry"),
-    ("collect_live_receipt", "ReceiptExpiry"),
-    ("replace_receipt_outcome", "ReceiptReplay"),
-    ("use_stale_index", "FreshCapture"),
-    ("ack_before_closure", "AcknowledgedClosure"),
-    ("arm_before_successor", "ErasureHasSuccessor"),
-    ("use_revoked_cache", "RevokedCacheClosed"),
-    ("skip_transport_deadline", "OnlyLiveTransportWrites"),
-    ("dispose_ignores_answer", "ClosedAfterDrain"),
-    ("ack_payload_quorum", "AcknowledgedDecision"),
-    ("read_unpublished_decision", "FreshIndexHasPublication"),
-    ("lose_decision_on_activation", "DecisionSurvivesActivation"),
-    ("grant_without_fence", "RecoveryFenceProtectsDeletion"),
-    ("trim_without_fence", "RecoveryFenceProtectsDeletion"),
-)
-
-
 def replay_bounded_worker_stack(args, source):
     test = "a_thousand_unpushable_conjuncts_plan_and_run_on_a_worker_stack"
     env = os.environ | {
@@ -567,18 +546,18 @@ def replay_bounded_worker_stack(args, source):
         raise ValueError("the deep statement did not execute through cursor disposal on the worker stack")
 
 
-def check_residence_trace(args, scratch, case, trace, refusal=None, disposal_effects_only=False, *, extended=False):
-    directory = scratch / case
-    for module in ("ResidenceComposition", "ResidenceCompositionReplay"):
-        clone_file(Path(f"verification/tla/{module}.tla"), directory)
-    source = directory / "verification/tla/ResidenceCompositionReplay.tla"
+def check_residence_trace(args, scratch, case, trace, refusal, *, extended):
+    name = case["name"]
+    directory = scratch / name
+    for file in case["files"]:
+        clone_file(Path(file), directory)
+    source = directory / case["source"]
     if not extended:
         trace = [[kind, cut, publication, -1, "", -1] for kind, cut, publication in trace]
     encoded = ", ".join("<<" + ", ".join(json.dumps(field) for field in event) + ">>" for event in trace)
-    mode = "TRUE" if disposal_effects_only else "FALSE"
     source.with_name("ResidenceCompositionEvents.tla").write_text(
         "---- MODULE ResidenceCompositionEvents ----\nEXTENDS Integers\n"
-        f"Events == <<{encoded}>>\nDisposalEffectsOnly == {mode}\n====\n"
+        f"Events == <<{encoded}>>\nDisposalEffectsOnly == FALSE\n====\n"
     )
     config = source.with_suffix(".cfg")
     authorities = "TRUE" if extended else "FALSE"
@@ -589,256 +568,158 @@ def check_residence_trace(args, scratch, case, trace, refusal=None, disposal_eff
             [args.java, "-XX:+UseParallelGC", "-Xmx1g", "-cp", args.tlc, "tlc2.TLC",
              "-workers", "1", "-metadir", metadir, "-noGenerateSpecTE",
              "-config", config.name, source.name],
-            source.parent, args.evidence, case,
+            source.parent, args.evidence, name,
         )
     if refusal is None:
         if checked.returncode or "No error has been found." not in checked.stdout:
-            raise ValueError(f"{case}: accepted trace did not reach its terminal state")
-        print(f"{case}: actions match the composed transition system")
+            raise ValueError(f"{name}: accepted trace did not reach its terminal state")
+        print(f"{name}: actions match the composed transition system")
     else:
         cursors = re.findall(r"^/\\ cursor = (\d+)$", checked.stdout, re.M)
         if not checked.returncode or "Deadlock reached" not in checked.stdout or not cursors or int(cursors[-1]) != refusal:
-            raise ValueError(f"{case}: expected first refusal at cursor {refusal}")
-        print(f"{case}: trace refused at cursor {refusal}")
+            raise ValueError(f"{name}: expected first refusal at cursor {refusal}")
+        print(f"{name}: trace refused at cursor {refusal}")
 
 
-def verify_residence_trace(args, scratch, events, disposal_effects_only=False):
-    phase = "native-disposal" if disposal_effects_only else "model"
-    prefix = f"tlc-residence-trace-{phase}"
-    check_residence_trace(args, scratch, f"{prefix}-baseline", events, disposal_effects_only=disposal_effects_only)
-    positions = {}
-    for index, (kind, _, _) in enumerate(events):
-        positions.setdefault(kind, index)
-    swaps = {"fork-copy-missing": ("copy-fork", "erase-residence")}
-    if not disposal_effects_only:
-        swaps.update({
-            "provider-read-undrained": ("drain-provider-read", "authorize-version"),
-            "recovery-trimmed": ("finish-recovery", "trim"),
-        })
-        remove = positions["remove-version"]
-        wrong_publication = list(events)
-        wrong_publication[remove] = ["remove-version", -1, "new"]
-        check_residence_trace(args, scratch, f"{prefix}-wrong-publication", wrong_publication, remove)
-        check_residence_trace(args, scratch, f"{prefix}-no-settlement", events[:-1], len(events) - 1)
-    for name, (first, second) in swaps.items():
-        left, right = positions[first], positions[second]
-        reordered = list(events)
-        reordered[left], reordered[right] = reordered[right], reordered[left]
-        check_residence_trace(args, scratch, f"{prefix}-{name}", reordered, min(left, right), disposal_effects_only)
-
-
-def verify_composed_residence_trace(args, scratch):
+def verify_residence_case(args, scratch, case):
     from copy import deepcopy
 
-    observed = json.loads((ROOT / "verification/traces/residence-authorities.json").read_text())
-    events = project(observed)
-    check_residence_trace(args, scratch, "tlc-residence-authorities-trace", events, extended=True)
+    observed = json.loads((ROOT / case["trace_file"]).read_text())
+    extended = case.get("project_trace", False)
+    events = project(observed) if extended else observed
     positions = {}
     for index, event in enumerate(events):
         positions.setdefault(event[0], index)
-    swaps = {
-        "uncovered-acknowledgement": ("acknowledge", "publish-checkpoint"),
-        "ack-before-publication": ("ack-commit", "publish-decision"),
-        "delete-before-recovery-fence": ("authorize-version", "install-recovery-fence"),
-        "successor-missing": ("arm-erasure", "publish-checkpoint"),
-        "retained-catalog": ("advance-floor", "drain-provider-read"),
-        "retained-suffix": ("trim", "finish-recovery"),
-        "uncopied-fork": ("erase-residence", "copy-fork"),
-        "detached-body-still-reading": ("grant-detached-body", "drain-body-read"),
-        "detached-body-key-still-live": ("remove-detached-body", "withdraw-body-key"),
-        "fork-inventory-unverified": ("publish-fork", "verify-fork-inventory"),
-        "fork-edge-not-replaced": ("withdraw-fork-edge", "verify-fork-replacement"),
-        "unverified-primary": ("replay-repair-inventory", "verify-repair-inventory"),
-    }
-    for name, (first, second) in swaps.items():
-        left, right = positions[first], positions[second]
-        reordered = list(events)
-        reordered[left], reordered[right] = reordered[right], reordered[left]
-        check_residence_trace(args, scratch, f"tlc-residence-authorities-{name}", reordered, min(left, right), extended=True)
-
-    replacements = {
-        "future-time": ("attempt-outcome", 1, 3),
-        "rewound-receipt-clock": ("receipt-clock", 3, 2),
-        "reused-naming-epoch": ("install", 3, 0),
-        "early-receipt-collection": ("collect-receipt", 1, 2),
-        "changed-receipt": ("redeem-receipt", 4, "accepted"),
-        "stale-loglet": ("capture-fresh", 3, 0),
-        "revoked-cache": ("read-old-cache", 4, "page"),
-        "wrong-retirement": ("remove-version", 2, "new"),
-        "detached-publication-replaced": ("remove-detached-body", 2, "other"),
-        "incomplete-fork": ("verify-fork-inventory", 2, "subset"),
-        "substituted-primary": ("verify-repair-inventory", 2, "other"),
-    }
-    for name, (kind, field, value) in replacements.items():
-        altered = [event.copy() for event in events]
-        index = positions[kind]
-        altered[index][field] = value
-        check_residence_trace(args, scratch, f"tlc-residence-authorities-{name}", altered, index, extended=True)
-
-    live_upload = [event.copy() for event in events]
-    upload = positions["finish-body-upload"]
-    grant = positions["grant-detached-body"]
-    live_upload[upload:grant + 1] = [events[positions["drain-body-read"]], events[grant], events[upload]]
-    check_residence_trace(args, scratch, "tlc-residence-detached-upload", live_upload, upload + 1, extended=True)
-
-    late_write = [event.copy() for event in events]
-    index = positions["refuse-transport-answer"]
-    late_write[index] = events[positions["handoff-transport-answer"]].copy()
-    late_write[index][1] = events[positions["advance-transport-time"]][1]
-    check_residence_trace(args, scratch, "tlc-residence-authorities-write-after-deadline", late_write, index, extended=True)
-
-    external = [event.copy() for event in events]
-    index = positions["attempt-outcome"]
-    external[index][1:3] = [3, "external"]
-    external[index][5] = 2
-    check_residence_trace(args, scratch, "tlc-residence-authorities-external-clamp", external, extended=True)
-    external[index][5] = 3
-    check_residence_trace(args, scratch, "tlc-residence-authorities-unclamped", external, index, extended=True)
-
-    for kind, field, value in (
-        ("capture-fresh", "loglet", "unknown-ensemble"),
-        ("capture-fresh", "decision", "other-prefix"),
-        ("authorize-version", "recovery_root", "other-closure"),
-        ("revoke-key", "key_slot", "different-key"),
-        ("remove-version", "publication", {"key": "outside", "version": "replacement", "epoch": 0}),
-        ("copy-fork", "destination", "another-fork"),
-        ("collect-receipt", "attempt", "other-attempt"),
-    ):
+    changes = []
+    replay = deepcopy(events)
+    for operation in case.get("operations", []):
+        if swap := operation.get("swap"):
+            left, right = (positions[kind] for kind in swap)
+            replay[left], replay[right] = replay[right], replay[left]
+            changes.extend((left, right))
+        elif "drop_last" in operation:
+            replay.pop()
+            changes.append(len(replay))
+        elif splice := operation.get("splice"):
+            first, last = (positions[kind] for kind in splice["range"])
+            replay[first:last + 1] = [events[positions[kind]].copy() for kind in splice["events"]]
+            changes.append(first)
+        elif copy_row := operation.get("copy_row"):
+            destination, source = (positions[kind] for kind in copy_row)
+            replay[destination] = events[source].copy()
+            changes.append(destination)
+        else:
+            index = positions[operation["event"]]
+            if "source_event" in operation:
+                value = events[positions[operation["source_event"]]][operation["field"]]
+            else:
+                value = operation["value"]
+            replay[index][operation["field"]] = value
+            changes.append(index)
+    refusal = min(changes) + case["refusal_offset"] if "refusal_offset" in case else None
+    check_residence_trace(args, scratch, case, replay, refusal, extended=extended)
+    for control in case.get("projection_controls", []):
+        index = positions[control["event"]]
         altered = deepcopy(observed)
-        altered["events"][positions[kind]][field] = value
+        altered["events"][index][control["field"]] = control["value"]
         try:
             project(altered)
         except ValueError as error:
-            if f"observation {positions[kind] + 1}:" not in str(error):
+            if f"observation {index + 1}:" not in str(error):
                 raise
         else:
-            raise ValueError(f"the trace projection accepted a substituted {field}")
+            raise ValueError(f"{case['name']}: projection accepted a substituted {control['field']}")
 
 
-def verify_alloy(args, scratch):
-    path = Path("verification/alloy/Reclamation.als")
-    source = clone_file(path, scratch)
-    out = args.evidence / "alloy"
+def model_copy(scratch, case):
+    directory = scratch / case["name"]
+    source = clone_file(Path(case["source"]), directory)
+    for mutation in case.get("mutations", []):
+        replace_once(directory / mutation["file"], mutation["find"], mutation["replace"])
+    return source, directory
+
+
+def verify_alloy_case(args, scratch, case):
+    source, _ = model_copy(scratch, case)
+    name = case["name"]
+    out = args.evidence / name
     log = run_case(
         [args.java, "-jar", args.alloy, "exec", "-o", str(out), "-c", "*", "-t", "json", source.name],
-        source.parent, args.evidence, "alloy",
+        source.parent, args.evidence, name,
     )
     if log.returncode:
-        raise ValueError("Alloy failed to run")
+        raise ValueError(f"{name}: Alloy failed to run")
     commands = json.loads((out / "receipt.json").read_text())["commands"]
-    witnessed = {name: bool(command.get("solution")) for name, command in commands.items()}
-    if witnessed != {"SurvivingReferences": False, "FirstRemovalIsEnough": True, "SharedFileSurvives": True}:
-        raise ValueError(f"Unexpected Alloy search outcomes: {witnessed}")
-    print("alloy: last-reference invariant holds in scope 4, control and shared-file witness found")
+    witnessed = {label: bool(command.get("solution")) for label, command in commands.items()}
+    if witnessed != case["outcomes"]:
+        raise ValueError(f"{name}: unexpected Alloy search outcomes: {witnessed}")
+    print(f"{name}: expected Alloy outcomes observed")
 
 
-def verify_maude(args, scratch):
-    model = clone_file(Path("verification/maude/Resolution.maude"), scratch)
-    log = run_case(
-        [args.maude, "-no-banner", "-no-advise", str(model)], model.parent, args.evidence, "maude",
-    )
+def verify_maude_case(args, scratch, case):
+    model, _ = model_copy(scratch, case)
+    name = case["name"]
+    log = run_case([args.maude, "-no-banner", "-no-advise", str(model)], model.parent, args.evidence, name)
     outcomes = re.findall(r"^(No solution\.|Solution 1 \(state \d+\))", log.stdout, re.M)
-    if (
-        log.returncode or "Warning:" in log.stderr
-        or outcomes[:2] != ["No solution.", "No solution."]
-        or len(outcomes) != 3 or not outcomes[-1].startswith("Solution 1")
-    ):
-        raise ValueError(f"Unexpected Maude search outcomes: {outcomes}")
-    print("maude: serialized and validated models hold, blind model has a counterexample")
+    if log.returncode or "Warning:" in log.stderr or [result.startswith("Solution 1") for result in outcomes] != case["outcomes"]:
+        raise ValueError(f"{name}: unexpected Maude search outcomes: {outcomes}")
+    print(f"{name}: expected Maude outcomes observed")
 
 
-def verify_mcrl2(args, scratch):
-    model = Path("verification/mcrl2/CheckpointDiscovery.mcrl2")
-    impl = "init hide({select_candidate, read_root, read_table}, Discover(no_block));"
-    usable = "advertised(offer) != no_block && position(advertised(offer)) > position(previous)"
-    stays = "previous != no_block && position(advertised(offer)) <= position(previous)"
-    variants = {
-        "contract": [(impl, "init Contract(no_block);")],
-        "baseline": [],
-        "fail-fast": [
-            ("Refresh(previous: Candidate) = Discover(previous);",
-             "Refresh(previous: Candidate) = unavailable . delta;"),
-        ],
-        "retry-same": [
-            (usable, usable.replace(" > ", " >= ")),
-            (stays, "previous != no_block && "
-             "(advertised(offer) == no_block || position(advertised(offer)) < position(previous))"),
-        ],
-        "reset-on-empty": [
-            ("previous == no_block && advertised(offer) == no_block", "advertised(offer) == no_block"),
-            (stays, "previous != no_block && advertised(offer) != no_block && "
-             "position(advertised(offer)) <= position(previous)"),
-        ],
-    }
-    systems = {}
-    for name, mutations in variants.items():
-        case = f"mcrl2-checkpoint-{name}"
-        directory = scratch / case
-        source = clone_file(model, directory)
-        for find, replacement in mutations:
-            replace_once(source, find, replacement)
-        linear = run_case([args.mcrl22lps, str(source), "checkpoint.lps"],
-                          directory, args.evidence, f"{case}-linear")
-        if linear.returncode:
-            raise ValueError(f"{case}: linearization failed")
-        automaton = args.evidence / f"{case}.aut"
-        generated = run_case([args.lps2lts, "checkpoint.lps", str(automaton)],
-                              directory, args.evidence, f"{case}-states")
-        if generated.returncode or not automaton.is_file():
-            raise ValueError(f"{case}: state-space generation failed")
-        systems[name] = automaton
-        if name == "contract":
-            continue
-        comparison = [args.ltscompare]
-        counterexample = args.evidence / f"{case}.mcf"
-        if name == "baseline":
-            comparison.append("--equivalence=dpbranching-bisim")
-        else:
-            comparison.extend(["--equivalence=branching-bisim", "--counter-example",
-                               f"--counter-example-file={counterexample}"])
-        checked = run_case(
-            [*comparison, str(systems["contract"]), str(automaton)],
-            directory, args.evidence, f"{case}-compare",
-        )
-        expected = "true" if name == "baseline" else "false"
-        if checked.returncode or checked.stdout.strip() != expected:
-            raise ValueError(f"{case}: expected {expected}, observed {checked.stdout.strip()}")
-        if name != "baseline" and (not counterexample.is_file() or "observed(" not in counterexample.read_text()):
-            raise ValueError(f"{case}: expected a distinguishing formula over observations")
-        print(f"{case}: {'equivalent to the checkpoint contract' if name == 'baseline' else 'negative control distinguished'}")
+def verify_smt_case(args, scratch, case):
+    source, directory = model_copy(scratch, case)
+    name = case["name"]
+    checked = run_case([args.z3, str(source.relative_to(directory))], directory, args.evidence, name)
+    if checked.returncode or checked.stdout.split() != case["outcomes"]:
+        raise ValueError(f"{name}: expected SMT results {case['outcomes']}")
+    print(f"{name}: expected SMT results observed")
 
 
-def verify_hyperltl(args, scratch):
-    model = Path("verification/hyperltl/CheckpointRecovery.smv")
-    property_path = Path("verification/hyperltl/CheckpointRecovery.hltl")
-    reachable = Path("verification/hyperltl/CheckpointRecoveryReachable.hltl")
-    cases = (
-        ("baseline", property_path, None, "SAT", False),
-        ("reachable", reachable, None, "SAT", True),
-        ("fail-fast", property_path, (
-            "phase = refresh                                               : read_root;",
-            "phase = refresh                                               : failed;",
-        ), "UNSAT", True),
-        ("stale-refresh", property_path, (
-            "phase = refresh               : stable_head;",
-            "phase = refresh               : candidate;",
-        ), "UNSAT", True),
-    )
-    for name, law, mutation, expected, needs_witness in cases:
-        case = f"hyperltl-checkpoint-{name}"
-        directory = scratch / case
-        source = clone_file(model, directory)
-        formula = clone_file(law, directory)
-        if mutation:
-            replace_once(source, *mutation)
-        checked = run_case([args.autohyper, "--nusmv", "--witness", str(source), str(formula)],
-                           directory, args.evidence, case)
-        verdicts = [line for line in checked.stdout.splitlines() if line in {"SAT", "UNSAT"}]
-        if checked.returncode or verdicts != [expected]:
-            raise ValueError(f"{case}: expected {expected}, observed {verdicts}")
-        if needs_witness and not all(marker in checked.stdout for marker in ("Witnesses", "\nA: ", "\nB: ")):
-            raise ValueError(f"{case}: no two-run witness")
-        print(f"{case}: {expected}")
+def verify_mcrl2_case(args, scratch, case):
+    if not args.mcrl2_bin:
+        return
+    name = case["name"]
+    source, directory = model_copy(scratch, case)
+    linear = run_case([args.mcrl22lps, str(source), "checkpoint.lps"], directory, args.evidence, f"{name}-linear")
+    if linear.returncode:
+        raise ValueError(f"{name}: linearization failed")
+    automaton = args.evidence / f"{name}.aut"
+    generated = run_case([args.lps2lts, "checkpoint.lps", str(automaton)], directory, args.evidence, f"{name}-states")
+    if generated.returncode or not automaton.is_file():
+        raise ValueError(f"{name}: state-space generation failed")
+    if "contract" not in case:
+        return
+    comparison = [args.ltscompare]
+    counterexample = args.evidence / f"{name}.mcf"
+    if case["equivalent"]:
+        comparison.append("--equivalence=dpbranching-bisim")
+    else:
+        comparison.extend(["--equivalence=branching-bisim", "--counter-example",
+                           f"--counter-example-file={counterexample}"])
+    contract = args.evidence / f"{case['contract']}.aut"
+    checked = run_case([*comparison, str(contract), str(automaton)], directory, args.evidence, f"{name}-compare")
+    expected = str(case["equivalent"]).lower()
+    if checked.returncode or checked.stdout.strip() != expected:
+        raise ValueError(f"{name}: expected {expected}, observed {checked.stdout.strip()}")
+    if not case["equivalent"] and (not counterexample.is_file() or "observed(" not in counterexample.read_text()):
+        raise ValueError(f"{name}: expected a distinguishing formula over observations")
+    print(f"{name}: {'equivalent to the checkpoint contract' if case['equivalent'] else 'negative control distinguished'}")
+
+
+def verify_autohyper_case(args, scratch, case):
+    if not args.autohyper:
+        return
+    name = case["name"]
+    source, directory = model_copy(scratch, case)
+    formula = clone_file(Path(case["formula"]), directory)
+    checked = run_case([args.autohyper, "--nusmv", "--witness", str(source), str(formula)],
+                       directory, args.evidence, name)
+    verdicts = [line for line in checked.stdout.splitlines() if line in {"SAT", "UNSAT"}]
+    if checked.returncode or verdicts != [case["verdict"]]:
+        raise ValueError(f"{name}: expected {case['verdict']}, observed {verdicts}")
+    if case["witness"] and not all(marker in checked.stdout for marker in ("Witnesses", "\nA: ", "\nB: ")):
+        raise ValueError(f"{name}: no two-run witness")
+    print(f"{name}: {case['verdict']}")
 
 
 def capture_production(source):
@@ -1859,18 +1740,23 @@ def replay_rank_witness(args, scratch):
 
 
 def main():
+    cases = registered_cases()
+    tools = {case["tool"] for case in cases}
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lean")
+    model_tools = {"lean", "tlc", "alloy", "apalache", "maude", "mcrl2", "autohyper"}
+    for tool in sorted(model_tools):
+        if tool == "mcrl2":
+            argument, dest = "--mcrl2-bin", "mcrl2_bin"
+        else:
+            argument, dest = f"--{tool}", tool
+        if tool in tools or (tool == "tlc" and "residence" in tools):
+            parser.add_argument(argument, type=Path if tool == "mcrl2" else str)
+        else:
+            parser.set_defaults(**{dest: None})
     parser.add_argument("--verus")
     parser.add_argument("--z3", default=os.environ.get("VERUS_Z3_PATH"))
     parser.add_argument("--java")
-    parser.add_argument("--tlc")
-    parser.add_argument("--alloy")
-    parser.add_argument("--apalache")
-    parser.add_argument("--maude")
-    parser.add_argument("--mcrl2-bin", type=Path)
     parser.add_argument("--openjml")
-    parser.add_argument("--autohyper")
     parser.add_argument("--rust-boundary", action="store_true")
     parser.add_argument("--native-replay", action="store_true")
     parser.add_argument("--evidence", type=Path)
@@ -1878,16 +1764,18 @@ def main():
     listing.add_argument("--list", action="store_true", help="list registered Lean, TLC and Apalache cases")
     listing.add_argument("--check-case-list", action="store_true", help="verify the initial registry conversion")
     args = parser.parse_args()
-    cases = registered_cases()
     if args.list:
-        print("\n".join(sorted(case["name"] for case in cases)))
+        print("\n".join(sorted(case["name"] for case in cases if case["tool"] in PARITY_TOOLS)))
         return
     if args.check_case_list:
         check_case_list(cases)
         return
-    required = ["verus", "z3", "java", "tlc", "alloy", "maude", "evidence"]
-    required.extend(tool for tool in ("lean", "apalache") if any(case["tool"] == tool for case in cases))
-    if missing := [f"--{name}" for name in required if getattr(args, name) is None]:
+    required = {"verus", "z3", "evidence"} | tools & {"lean", "tlc", "alloy", "apalache", "maude"}
+    if "residence" in tools:
+        required.add("tlc")
+    if required & {"tlc", "alloy", "apalache"}:
+        required.add("java")
+    if missing := [f"--{name}" for name in sorted(required) if getattr(args, name) is None]:
         parser.error(f"the following arguments are required: {', '.join(missing)}")
     if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
         parser.error("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
@@ -2032,22 +1920,15 @@ def main():
     (args.evidence / "inputs.json").write_text(json.dumps(inputs, indent=2) + "\n")
     with tempfile.TemporaryDirectory(prefix="rtdb-proof-") as scratch:
         directory = Path(scratch)
-        verify_registered(args, directory, cases, "lean", "tlc")
-        verify_residence_trace(args, directory, json.loads((ROOT / "verification/traces/residence-composition.json").read_text()))
-        verify_composed_residence_trace(args, directory)
+        verify_registered(args, directory, cases, "lean", "tlc", "residence")
         verify_verus(args, directory)
         if args.openjml:
             verify_jvm_leaf_merge(args, directory)
         verify_rank_bound(args, directory)
-        verify_residence_clock_margin(args, directory)
+        verify_registered(args, directory, cases, "smt")
         verify_rank_cutoff_order(args, directory)
-        verify_alloy(args, directory)
-        verify_registered(args, directory, cases, "apalache")
-        verify_maude(args, directory)
-        if args.mcrl2_bin:
-            verify_mcrl2(args, directory)
-        if args.autohyper:
-            verify_hyperltl(args, directory)
+        for tool in ("alloy", "apalache", "maude", "mcrl2", "autohyper"):
+            verify_registered(args, directory, cases, tool)
         if args.rust_boundary or args.native_replay:
             source = directory / "production"
             capture_production(source)
