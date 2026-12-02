@@ -7,6 +7,19 @@ package rtdb where
 @[default_target]
 lean_lib RTDB
 
+lean_lib RTDB.Writer where
+  globs := #[
+    .one `RTDB.Writer.Controls,
+    .one `RTDB.Writer.Policy,
+    .one `RTDB.Writer.Replay,
+  ]
+
+lean_lib RTDB.Serve where
+  globs := #[.one `RTDB.Serve.Lease]
+
+lean_lib RTDB.Liveness where
+  globs := #[.one `RTDB.Liveness.Default]
+
 lean_lib RTDB.Core where
   globs := #[
     .one `RTDB.Core.History,
