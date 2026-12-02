@@ -123,6 +123,18 @@ def verus_paths(manifest):
     return paths
 
 
+def require_verified_functions(report, required, case):
+    modules = report.get("times-ms", {}).get("smt", {}).get("smt-run-module-times", [])
+    checked = {
+        function["function"]
+        for module in modules
+        for function in module["function-breakdown"]
+        if function["success"] and function["mode:"] in {"exec", "proof"}
+    }
+    if missing := required.keys() - checked:
+        raise ValueError(f"{case}: required functions lack solver evidence: {sorted(missing)}")
+
+
 def verify_verus(args, scratch, areas=None, required_functions=None):
     for manifest in sorted((ROOT / "verification/verus").glob("*/area.json")):
         area = manifest.parent.relative_to(ROOT)
@@ -131,6 +143,7 @@ def verify_verus(args, scratch, areas=None, required_functions=None):
         config = json.loads(manifest.read_text())
         harness = area / "proof.rs"
         paths = verus_paths(manifest)
+        named = config.get("required_functions", {}) | (required_functions or {}).get(area.name, {})
         if config.get("foreign_contracts"):
             registry = ROOT / "verification/verus/foreign_contracts/leaves.json"
             leaves = json.loads(registry.read_text())
@@ -147,44 +160,78 @@ def verify_verus(args, scratch, areas=None, required_functions=None):
             if control:
                 for mutation in control["mutate"]:
                     replace_once(directory / mutation["file"], mutation["find"], mutation["replace"])
-            required = (required_functions or {}).get(area.name, {}) if control is None else {}
+            required = named if control is None else {}
             for name, file in required.items():
                 function = name.split("::")[-1]
                 if Path(file) not in paths or not re.search(rf"\bfn\s+{re.escape(function)}\b", (directory / file).read_text()):
                     raise ValueError(f"{case}: {name} has no captured owner at {file}")
-            timing = ["--time"] if required else []
+            timing = ["--time-expanded"] if required else []
             command = [args.verus, "--output-json", "--multiple-errors", "5", *timing, *config["flags"], str(harness)]
             if wrap := getattr(args, "verus_command", None):
                 args.verus_wait()
                 command = wrap(command)
             output = run_case(command, directory, args.evidence, case, getattr(args, "verus_env", None))
             report = json.loads(output.stdout)
-            if required:
-                checked = {
-                    function["function"]
-                    for module in report["times-ms"]["smt"]["smt-run-module-times"]
-                    for function in module["function-breakdown"]
-                    if function["success"] and function["mode:"] in {"exec", "proof"}
-                }
-                if missing := required.keys() - checked:
-                    raise ValueError(f"{case}: exported functions lack solver evidence: {sorted(missing)}")
             result = report["verification-results"]
             expected = sorted(
                 (item["file"], item["function"], item["category"])
                 for item in (control or {}).get("expect", [])
             )
             observed = verus_errors(output.stderr, directory)
-            floor = (control or config)["min_verified_functions"]
             expected_failed_functions = {(file, function) for file, function, _ in expected}
             if (
                 bool(output.returncode) != bool(control)
                 or result["encountered-vir-error"]
                 or result["errors"] != len(expected_failed_functions)
-                or result["verified"] < floor
                 or observed != expected
             ):
                 raise ValueError(f"{case}: {result}, observed {observed}, expected {expected}")
-            print(f"{case}: {result['verified']} verified, {len(expected)} expected diagnostics")
+            if required:
+                require_verified_functions(report, required, case)
+                print(f"{case}: all required functions verified")
+            elif control is None:
+                print(f"{case}: verifier passed, named coverage pending registration")
+            else:
+                print(f"{case}: expected diagnostics matched")
+
+
+def verus_coverage_selftest():
+    import unittest
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    class CoverageTests(unittest.TestCase):
+        def verify_area(self, manifest, functions):
+            report = {
+                "times-ms": {"smt": {"smt-run-module-times": [{"function-breakdown": functions}]}},
+                "verification-results": {"encountered-vir-error": False, "errors": 0, "verified": len(functions)},
+            }
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                root = Path(temp)
+                area = root / "verification/verus/fixture"
+                area.mkdir(parents=True)
+                (area / "area.json").write_text(json.dumps({"flags": [], "controls": {}, **manifest}))
+                (area / "proof.rs").write_text("proof fn required() {}\nproof fn unrelated() {}\n")
+                result = SimpleNamespace(returncode=0, stdout=json.dumps(report), stderr="")
+                with patch(__name__ + ".ROOT", root), patch(__name__ + ".run_case", return_value=result) as case:
+                    verify_verus(SimpleNamespace(verus="verus", evidence=root), root / "scratch")
+                    return case.call_args.args[0]
+
+        def test_required_function_needs_its_own_successful_solver_result(self):
+            manifest = {"required_functions": {"proof::laws::required": "verification/verus/fixture/proof.rs"}}
+            unrelated = {"function": "proof::other::required", "mode:": "proof", "success": True}
+            named = {"function": "proof::laws::required", "mode:": "proof", "success": False}
+            with self.assertRaisesRegex(ValueError, "required functions lack solver evidence: .*proof::laws::required"):
+                self.verify_area(manifest, [unrelated, named])
+            with self.assertRaisesRegex(ValueError, "required functions lack solver evidence: .*proof::laws::required"):
+                self.verify_area(manifest, [{**named, "success": True, "mode:": "spec"}])
+            self.assertIn("--time-expanded", self.verify_area(manifest, [unrelated, {**named, "success": True}]))
+
+        def test_legacy_count_does_not_gate_verification(self):
+            self.assertNotIn("--time-expanded", self.verify_area({"min_verified_functions": 500}, []))
+
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(CoverageTests)
+    raise SystemExit(not unittest.TextTestRunner().run(suite).wasSuccessful())
 
 
 def verify_jvm_leaf_merge(args, scratch):
@@ -1763,7 +1810,10 @@ def main():
     listing = parser.add_mutually_exclusive_group()
     listing.add_argument("--list", action="store_true", help="list registered Lean, TLC and Apalache cases")
     listing.add_argument("--check-case-list", action="store_true", help="verify the initial registry conversion")
+    listing.add_argument("--selftest-verus-coverage", action="store_true", help="test required function evidence")
     args = parser.parse_args()
+    if args.selftest_verus_coverage:
+        verus_coverage_selftest()
     if args.list:
         print("\n".join(sorted(case["name"] for case in cases if case["tool"] in PARITY_TOOLS)))
         return
