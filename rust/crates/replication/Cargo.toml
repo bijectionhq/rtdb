@@ -21,6 +21,7 @@ rtdb-query.workspace = true
 rtdb-storage.workspace = true
 rtdb-crypt = { path = "../crypt" }
 rtdb-store = { path = "../store" }
+rtdb-tenure = { path = "../tenure" }
 rtdb-trie.workspace = true
 rtdb-tx.workspace = true
 async-trait.workspace = true

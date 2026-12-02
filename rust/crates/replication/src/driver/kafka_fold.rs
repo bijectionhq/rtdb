@@ -305,6 +305,58 @@ mod tests {
     }
 
     #[test]
+    fn admission_exact_claim_requests_ledger_install_before_serving() {
+        use super::super::writer_session::KafkaWriter;
+        use rtdb_tenure::{
+            port::{Epoch, Guard, Plan},
+            session::Effect,
+        };
+
+        let fold = KafkaFold::start(
+            Incarnation([1; 32]),
+            AppliedCounter {
+                count: 0,
+                available: Rc::new(Cell::new(true)),
+            },
+        );
+        let writer = KafkaWriter::<()>::follower(fold.anchor(), None);
+        let (writer, effects) = writer.plan(Plan::Claim {
+            guard: Guard::None,
+            expect: None,
+        });
+        assert_eq!(
+            effects,
+            [Effect::Claim {
+                epoch: Epoch(1),
+                guard: Guard::None
+            }]
+        );
+        let nonce = [2; 16];
+        let claim = record(&fold, 0, 0, ChainedBody::Claim(nonce));
+        let own = DurableWrite {
+            raw: Pos(1),
+            stamp: WriteStamp::Claim {
+                term: Term(1),
+                nonce,
+            },
+            stored: claim.digest,
+        };
+        let (fold, applied) = fold.apply(&claim, project).ok().unwrap();
+        let applied = applied.unwrap();
+        let (writer, effects) = writer.confirm_claim(
+            &applied,
+            DurableWrite {
+                stored: [9; 32],
+                ..own
+            },
+        );
+        assert!(effects.is_empty());
+        let (writer, effects) = writer.confirm_claim(&applied, own);
+        assert_eq!(effects, [Effect::LedgerInstall { epoch: Epoch(1) }]);
+        assert_eq!(writer.installed_writer(fold.anchor()), None);
+    }
+
+    #[test]
     fn fold_kafka_barrier_preserves_the_dense_effective_position() {
         let fold = start();
         let barrier = Barrier::new(Term(7), [3; 16]).unwrap().encode();
