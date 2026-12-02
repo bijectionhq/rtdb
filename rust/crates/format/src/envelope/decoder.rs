@@ -21,7 +21,7 @@ pub(crate) const UNSEQUENCED_TERM_SEQUENCE: i64 = -1;
     ensures match out {
         Ok((decoded_term, decoded_sequence)) =>
             term == Some(decoded_term.0) && decoded_term.0 >= 0
-            && (match decoded_sequence { Some(value) => sequence == Some(value.0) && value.0 >= 0, None => sequence == Some(-1) }),
+            && (match decoded_sequence { Some(value) => sequence == Some(value.0) && value.0 >= 0, None => sequence == Some(-1i64) }),
         Err(_) => !((term matches Some(value) && value >= 0) && (sequence matches Some(position) && position >= -1)),
     }
 ))]
@@ -106,8 +106,8 @@ fn replica_payload(bytes: &[u8]) -> Result<&[u8]> {
         Some(body) => {
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(bytes@.subrange(1, 1 + XTDB_REFUSAL_PREFIX@.len()) =~= payload@.take(XTDB_REFUSAL_PREFIX@.len() as int));
-                assert(body@ =~= bytes@.skip(1 + XTDB_REFUSAL_PREFIX@.len()));
+                assert(bytes@.subrange(1, 1 + XTDB_REFUSAL_PREFIX@.len() as int) =~= payload@.take(XTDB_REFUSAL_PREFIX@.len() as int));
+                assert(body@ =~= bytes@.skip(1 + XTDB_REFUSAL_PREFIX@.len() as int));
             }
             Ok(body)
         }
@@ -115,7 +115,7 @@ fn replica_payload(bytes: &[u8]) -> Result<&[u8]> {
             #[cfg(verus_keep_ghost)]
             proof! {
                 if payload@.len() >= XTDB_REFUSAL_PREFIX@.len() {
-                    assert(bytes@.subrange(1, 1 + XTDB_REFUSAL_PREFIX@.len()) =~= payload@.take(XTDB_REFUSAL_PREFIX@.len() as int));
+                    assert(bytes@.subrange(1, 1 + XTDB_REFUSAL_PREFIX@.len() as int) =~= payload@.take(XTDB_REFUSAL_PREFIX@.len() as int));
                 }
             }
             Err(invalid("RTDB extension replica record is missing its XTDB refusal prefix"))
@@ -129,7 +129,7 @@ fn replica_payload(bytes: &[u8]) -> Result<&[u8]> {
             && (replica_from_bytes(body) matches Some((term, sequence, message))
             && valid_stage(message)
             && term == Some(frame.term.0) && frame.term.0 >= 0
-            && (match frame.term_sequence { Some(value) => sequence == Some(value.0) && value.0 >= 0, None => sequence == Some(-1) })
+            && (match frame.term_sequence { Some(value) => sequence == Some(value.0) && value.0 >= 0, None => sequence == Some(-1i64) })
             && frame.message == message),
         out is Err ==> match replica_wire_body(bytes@) {
             None => true,
@@ -155,7 +155,7 @@ pub(super) fn decode_replica_frame(bytes: &[u8]) -> Result<ReplicaFrame> {
             && (envelope is None <==> message is None)
             && (envelope matches Some(value) ==> message == Some(value.message)
                 && term == Some(value.term.0) && value.term.0 >= 0
-                && (match value.term_sequence { Some(value) => sequence == Some(value.0) && value.0 >= 0, None => sequence == Some(-1) }))),
+                && (match value.term_sequence { Some(value) => sequence == Some(value.0) && value.0 >= 0, None => sequence == Some(-1i64) }))),
         out is Err ==> match replica_wire_body(bytes@) {
             None => true,
             Some(body) => replica_from_bytes(body).is_none()
@@ -195,7 +195,7 @@ pub(super) fn has_external_payload(bytes: &[u8]) -> Result<bool> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == replica_framed(envelope.term.0,
-        match envelope.term_sequence { Some(sequence) => Some(sequence.0), None => Some(-1) }, envelope.message),
+        match envelope.term_sequence { Some(sequence) => Some(sequence.0), None => Some(-1i64) }, envelope.message),
 ))]
 pub(super) fn encode_replica_envelope(envelope: &ReplicaEnvelope) -> Vec<u8> {
     let sequence = match envelope.term_sequence { Some(sequence) => Some(sequence.0), None => Some(-1) };
