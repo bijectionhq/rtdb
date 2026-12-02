@@ -1,5 +1,5 @@
 import RTDB.Recovery.Cursor
-import RTDB.System.Default.History
+import RTDB.System.Default.ReplayHeader
 
 set_option autoImplicit false
 
@@ -96,5 +96,118 @@ theorem changing_the_header_of_a_retained_duplicate_is_refused :
       Recovery.Cursor.stepCut 1 1 true (retainedKafkaOverlap live 1 (some changed)) = .error .regressed ∧
       retainedKafkaOverlap trimmed 1 (some changed) = none := by
   exact ⟨rfl, rfl, rfl⟩
+
+private def makeKafkaReplayFrame {Value : Type} (part : Kafka.Partition Value) (codec : Core.ChainCodec)
+    (db : DatabaseId) (item : Database.Slot Value × Nat) : Recovery.Cursor.Frame (Database.Slot Value) :=
+  let (slot, index) := item
+  ⟨index + 1, slot, slot.elim true (fun frame => decide (frame.header = expectedReplayHeader part codec db index)), none⟩
+
+/-- Enumerate a retained page’s decoded slots and record whether each effective header matches. -/
+def kafkaPageFrames {Value : Type} {part : Kafka.Partition Value} (page : Log.Page part.view)
+    (codec : Core.ChainCodec) (db : DatabaseId) : List (Recovery.Cursor.Frame (Database.Slot Value)) :=
+  (page.records.zipIdx page.after).map (makeKafkaReplayFrame part codec db)
+
+private theorem kafka_page_frames_match_the_journal {Value : Type} {part : Kafka.Partition Value}
+    (page : Log.Page part.view) (codec : Core.ChainCodec) (db : DatabaseId)
+    {frame : Recovery.Cursor.Frame (Database.Slot Value)} (inPage : frame ∈ kafkaPageFrames page codec db) :
+    part.view.history[frame.atPosition - 1]? = some frame.entry := by
+  obtain ⟨⟨slot, index⟩, included, rfl⟩ := List.mem_map.mp inPage
+  obtain ⟨lt, found⟩ := List.mk_mem_zipIdx_iff_le_and_getElem?_sub.mp included
+  simp only [Log.Page.records, List.getElem?_take, List.getElem?_drop] at found
+  split at found
+  · simpa [makeKafkaReplayFrame, Nat.add_sub_of_le lt] using found
+  · contradiction
+
+private theorem indexed_kafka_replay_classifies {Value Output : Type} (part : Kafka.Partition Value)
+    (codec : Core.ChainCodec) (db : DatabaseId) (fold : Core.Machine Output (Core.Batch Value))
+    (slots : List (Database.Slot Value)) (start : Nat) (before : Recovery.Cursor.Folded Output)
+    (atStart : before.cut = start) :
+    let frames := (slots.zipIdx start).map (makeKafkaReplayFrame part codec db)
+    let result := Recovery.Cursor.replay (applyKafkaSlot fold) before frames
+    if frames.all (·.extendsTip) then
+      ∃ after, result = .ok after ∧ after.cut = start + slots.length
+    else result = .error .regressed := by
+  induction slots generalizing start before with
+  | nil => exact ⟨before, rfl, by simpa using atStart⟩
+  | cons slot remaining ih =>
+    let input := makeKafkaReplayFrame part codec db (slot, start)
+    let tail := (remaining.zipIdx (start + 1)).map (makeKafkaReplayFrame part codec db)
+    let next : Recovery.Cursor.Folded Output := ⟨start + 1, applyKafkaSlot fold before.value slot⟩
+    change if (input :: tail).all (·.extendsTip) then
+        ∃ after, Recovery.Cursor.replay (applyKafkaSlot fold) before (input :: tail) = .ok after ∧
+          after.cut = start + (slot :: remaining).length
+      else Recovery.Cursor.replay (applyKafkaSlot fold) before (input :: tail) = .error .regressed
+    have verdict : Recovery.Cursor.decide before.cut input.atPosition input.extendsTip input.matchesOverlap =
+        (if input.extendsTip then .apply else .regressed) := by
+      simp [input, makeKafkaReplayFrame, Recovery.Cursor.decide, atStart, Nat.not_succ_le_self]
+    by_cases ready : input.extendsTip = true
+    · have advanced : Recovery.Cursor.step (applyKafkaSlot fold) before input = .ok next := by
+        rw [Recovery.Cursor.step, verdict, ite_eq_left ready]
+        rfl
+      have remainder := ih (start + 1) next rfl
+      have lengthEq : start + 1 + remaining.length = start + (slot :: remaining).length := by
+        simp only [List.length_cons]
+        omega
+      simpa only [List.all_cons, ready, Bool.true_and, Recovery.Cursor.replay, List.foldlM_cons, Bind.bind,
+        Except.bind, advanced, lengthEq] using remainder
+    · have refused : Recovery.Cursor.step (applyKafkaSlot fold) before input = .error .regressed := by
+        rw [Recovery.Cursor.step, verdict, ite_eq_right ready]
+      simp [List.all_cons, ready, Recovery.Cursor.replay, List.foldlM_cons, Bind.bind, Except.bind, refused]
+
+def replayKafkaPage {Value Output : Type} {part : Kafka.Partition Value} (page : Log.Page part.view)
+    (codec : Core.ChainCodec) (db : DatabaseId) (fold : Core.Machine Output (Core.Batch Value))
+    (before : Recovery.Cursor.Folded Output) : Except Recovery.Cursor.Decision (Recovery.Cursor.Folded Output) :=
+  Recovery.Cursor.replay (applyKafkaSlot fold) before (kafkaPageFrames page codec db)
+
+/-- From a certified state at the page’s starting cut, matching headers install its exact reference prefix.
+A mismatched header refuses the page. -/
+theorem kafka_retained_page_replay_refines_reference {Value Output : Type} {part : Kafka.Partition Value}
+    (page : Log.Page part.view) (codec : Core.ChainCodec) (db : DatabaseId)
+    (fold : Core.Machine Output (Core.Batch Value)) (before : Recovery.Cursor.Folded Output)
+    (atStart : before.cut = page.after)
+    (certified : before.value = Core.fold fold ((part.view.history.take page.after).filterMap
+      fun slot => slot.map (·.stored.entry))) :
+    let result := replayKafkaPage page codec db fold before
+    if (kafkaPageFrames page codec db).all (·.extendsTip) then
+      ∃ after, result = .ok after ∧ after.cut = page.through ∧
+        after.value = Core.fold fold ((part.view.history.take page.through).filterMap
+          fun slot => slot.map (·.stored.entry))
+    else result = .error .regressed := by
+  have classified := indexed_kafka_replay_classifies part codec db fold page.records page.after before atStart
+  change (if (kafkaPageFrames page codec db).all (·.extendsTip) then
+    ∃ final, replayKafkaPage page codec db fold before = .ok final ∧ final.cut = page.after + page.records.length
+    else replayKafkaPage page codec db fold before = .error .regressed) at classified
+  rw [Log.page_length, Nat.add_sub_of_le page.ordered] at classified
+  dsimp only
+  split
+  next ready =>
+    rw [ite_eq_left ready] at classified
+    obtain ⟨after, installed, atEnd⟩ := classified
+    have available : before.cut ≤ part.view.head := atStart ▸ (Nat.le_trans page.ordered page.available)
+    have exactReplay := kafka_cursor_replay_agrees_at_its_physical_cut part fold available (atStart ▸ certified)
+      (kafkaPageFrames page codec db) (fun _ inPage => kafka_page_frames_match_the_journal page codec db inPage) installed
+    exact ⟨after, installed, atEnd, atEnd ▸ exactReplay.2⟩
+  next corrupt =>
+    rw [ite_eq_right corrupt] at classified
+    exact classified
+
+theorem retained_page_checks_the_header_after_an_inert_slot :
+    let caller : SessionId := ⟨1, 1⟩
+    let db : DatabaseId := ⟨Vector.replicate 32 0⟩
+    let digest : Core.Digest := Vector.replicate 32 0
+    let codec : Core.ChainCodec := ⟨fun _ => digest, fun _ stored => stored⟩
+    let claim : Core.Framed Unit := ⟨1, ⟨digest, none⟩, ⟨.claim ⟨1, .writer⟩, digest⟩⟩
+    let first : Core.Framed Unit := ⟨2, ⟨digest, none⟩, ⟨.batch ⟨1, [], none, none⟩, digest⟩⟩
+    let last : Core.Framed Unit := ⟨4, ⟨digest, none⟩, ⟨.batch ⟨2, [], none, none⟩, digest⟩⟩
+    let changed := { last with header := ⟨digest, some 3⟩ }
+    let makePartition (record : Core.Framed Unit) : Kafka.Partition Unit :=
+      ⟨[.claim caller 1 .none 0 claim, .write caller 1 0 0 first, .barrier caller 1 2 0,
+        .write caller 1 1 0 record], 0, Nat.zero_le _⟩
+    let makePage (record : Core.Framed Unit) : Log.Page (makePartition record).view :=
+      ⟨1, 4, Nat.zero_le _, by decide, Nat.le_refl 4⟩
+    let fold : Core.Machine Nat (Core.Batch Unit) := ⟨0, fun count _ => count + 1⟩
+    replayKafkaPage (makePage last) codec db fold ⟨1, 0⟩ = .ok ⟨4, 2⟩ ∧
+      replayKafkaPage (makePage changed) codec db fold ⟨1, 0⟩ = .error .regressed := by
+  exact ⟨rfl, rfl⟩
 
 end RTDB.System.Default
