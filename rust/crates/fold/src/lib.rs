@@ -1,6 +1,7 @@
 //! Decision functions for folding the database log.
 
 #![forbid(unsafe_code)]
+#![deny(clippy::disallowed_methods)]
 
 #[allow(unexpected_cfgs)]
 pub mod ack;
