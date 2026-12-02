@@ -8,6 +8,7 @@ G4 Reference answers::
 For any representation, a read at a chosen cut returns the reference answer over the label-projected fold at that cut or issues the applicable typed refusal.
 A touching historical view can refuse with `rtdb/erased-under-view`, and a basis below the history floor can refuse with `rtdb/basis-retired{cause}`.
 At an admissible cut and cap, changes of representation preserve the reference rows and their exposed temporal bounds.
+A recorded history floor is scoped to its table and bounds both the cut and an explicit time cap for reads of that table.
 
 The U2 proof rule reserves clock accuracy and rate assumptions for beyond-model fencing of stale service and deadline clauses, including G16.5 and G11.2's timed refusal.
 In-model safety follows from the ordered history and its recorded evidence.
@@ -21,13 +22,16 @@ Recovery resumes each feed from the intake watermark in the installed fold.
 A source acknowledgement confirms intake, while a transaction acknowledgement confirms the resolved batch and its outcome.
 
 G5.8 Change pages::
-For a database and a range `(after, through]`, Changes returns exactly the committed batches in that range in history order, with each projected batch kept whole.
-It refuses with `cursor-expired` if `after` lies below the greater of the journal trim floor and the logical history floor.
+For a database and a range `(after, through]`, Changes projects committed history in order and keeps each projected batch whole.
+A page records the covered interval even when it contains no visible changes.
+For a table selection, it refuses with `cursor-expired` if `after` lies below the greater of the journal trim floor and that table's logical history floor.
 A page is a read at cut `through` admitted with `seen` set to the applied head.
 It uses the same label projection and erasure rules as Query.
 An erasure at or below `through` hides the erased events at every page position.
 An erasure in `(through, seen]` causes a touching page to refuse with `rtdb/erased-under-view`.
-A consumer can request an explicit hold to keep a starting cut available beyond its session.
+An explicit feed hold keeps a starting cut available beyond the consumer's session.
+Its deadline is recorded history time and the first applied history time at or above the deadline expires it.
+See link:../../verification/rtdb/RTDB/Read/Changes.lean[change-feed laws] and link:../../verification/rtdb/RTDB/Reclaim/Policy.lean[hold and floor laws].
 
 == Recovery and availability
 
