@@ -219,15 +219,15 @@ mod tests {
         })
     }
 
-    fn sourced(commit: i64, epoch: i64, ord: u64) -> Entry<()> {
+    fn sourced(commit: i64, src: Src, time: i64, ord: u64) -> Entry<()> {
         Entry::Batch(Batch {
             t: Timestamp(commit),
             ops: vec![],
             key: None,
             intake: Some(Intake {
-                src: Src::Source,
+                src,
                 coord: Coord {
-                    t: Timestamp(epoch),
+                    t: Timestamp(time),
                     ord,
                 },
             }),
@@ -252,10 +252,25 @@ mod tests {
         let child = Incarnation([2; 32]);
         let stream = [3; 32];
         let parent_start = Folded::start(parent, Applied(0));
-        let parent_batch = delivery(&parent_start, Pos(1), sourced(5, 5, 8192), [4; 32]);
-        let (snapshot, _) = history::step(parent_start, &parent_batch).ok().unwrap();
+        let parent_batch = delivery(
+            &parent_start,
+            Pos(1),
+            sourced(5, Src::Source, 5, 8192),
+            [4; 32],
+        );
+        let (parent_with_source, _) = history::step(parent_start, &parent_batch).ok().unwrap();
+        let external = Src::External("pg-slot".into());
+        let external_batch = delivery(
+            &parent_with_source,
+            Pos(2),
+            sourced(6, external.clone(), 42, 0),
+            [5; 32],
+        );
+        let (snapshot, _) = history::step(parent_with_source, &external_batch)
+            .ok()
+            .unwrap();
         let announced = Announce {
-            through: Pos(1),
+            through: Pos(2),
             root: [6; 32],
             codec: 1,
             keys: vec![],
@@ -269,10 +284,10 @@ mod tests {
                     evidence: Some(Evidence {
                         kind: EvidenceKind::Fork,
                         incarnation: parent,
-                        floor: 2,
-                        head: 2,
+                        floor: 3,
+                        head: 3,
                     }),
-                    announce_at: 2,
+                    announce_at: 3,
                     announced: ImageHeader {
                         incarnation: parent,
                         through: announced.through.0,
@@ -283,11 +298,11 @@ mod tests {
                         fold: announced.fold,
                     },
                     current_codec: 1,
-                    target: 2,
+                    target: 3,
                     target_chain: parent_chain,
                     suffix: vec![delivery(
                         &snapshot,
-                        Pos(2),
+                        Pos(3),
                         Entry::Announce(announced.clone()),
                         [8; 32],
                     )],
@@ -307,7 +322,7 @@ mod tests {
         let lineage = Lineage {
             predecessor: Cut {
                 incarnation: parent,
-                through: Pos(2),
+                through: Pos(3),
             },
             evidence: [9; 32],
         };
@@ -328,8 +343,9 @@ mod tests {
             head.cursor().chain(),
             chain_link(chain_seed(child), first.digest)
         );
-        assert_eq!(head.machine().0, 1);
+        assert_eq!(head.machine().0, 2);
         assert_eq!(head.intake().hw(&Src::Source), None);
+        assert_eq!(head.intake().hw(&external), None);
         let genesis = fresh.anchor();
         assert_eq!(genesis.origin, KafkaOrigin::SharingFork);
         assert_eq!(
@@ -385,11 +401,11 @@ mod tests {
             ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
         );
         let (fresh, applied) = fresh
-            .apply(&transaction, |_| Ok(sourced(11, 0, 0)))
+            .apply(&transaction, |_| Ok(sourced(11, Src::Source, 0, 0)))
             .ok()
             .unwrap();
         assert_eq!(applied.unwrap().stamp, Some(Timestamp(11)));
-        assert_eq!(fresh.history().machine().0, 2);
+        assert_eq!(fresh.history().machine().0, 3);
         assert_eq!(fresh.anchor().origin, KafkaOrigin::SharingFork);
     }
 }
