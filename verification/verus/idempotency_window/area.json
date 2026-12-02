@@ -11,7 +11,20 @@
     "--verify-module",
     "link_projection"
   ],
-  "min_verified_functions": 12,
+  "required_functions": {
+    "proof::production::classify_retry_body": "rust/crates/tx/src/idempotency_window.rs",
+    "proof::production::advance_retry_clock": "rust/crates/tx/src/idempotency_window.rs",
+    "proof::production::bounded_window": "rust/crates/tx/src/idempotency_window.rs",
+    "proof::production::replay_window": "rust/crates/tx/src/idempotency_window.rs",
+    "proof::production::expiration": "rust/crates/tx/src/idempotency_window.rs",
+    "proof::laws::redacted_retry_is_a_definite_refusal": "verification/verus/idempotency_window/laws.rs",
+    "proof::laws::regressed_append_cannot_reopen_a_bounded_identity": "verification/verus/idempotency_window/laws.rs",
+    "proof::laws::admitted_retry_precedes_marker_expiration": "verification/verus/idempotency_window/laws.rs",
+    "proof::laws::the_bounded_retry_cutoff_is_exclusive": "verification/verus/idempotency_window/laws.rs",
+    "proof::link_projection::unverifiable_projects_to_a_missing_comparison": "verification/verus/idempotency_window/link_projection.rs",
+    "proof::link_projection::retry_clock_projects_to_the_link": "verification/verus/idempotency_window/link_projection.rs",
+    "proof::guard_attribution::guard_time_at": "rust/crates/tx/src/guard_attribution.rs"
+  },
   "controls": {
     "expire_one_microsecond_early": {
       "mutate": [
@@ -27,8 +40,7 @@
           "function": "expiration",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "admit_the_infinite_endpoint": {
       "mutate": [
@@ -44,8 +56,7 @@
           "function": "expiration",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "attribute_user_assertion_after_guard": {
       "mutate": [
@@ -61,8 +72,7 @@
           "function": "guard_time_at",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "erase_bootstrap_offset": {
       "mutate": [
@@ -78,8 +88,7 @@
           "function": "guard_time_at",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "admit_cutoff_equality": {
       "mutate": [
@@ -100,8 +109,7 @@
           "function": "replay_window",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "forget_cutoff_coverage": {
       "mutate": [
@@ -117,8 +125,7 @@
           "function": "replay_window",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "regress_bounded_admission_clock": {
       "mutate": [
@@ -134,8 +141,7 @@
           "function": "advance_retry_clock",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 9
+      ]
     },
     "admit_bounded_cutoff_equality": {
       "mutate": [
@@ -156,8 +162,7 @@
           "function": "bounded_window",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 9
+      ]
     },
     "redacted_retry_claims_success": {
       "mutate": [

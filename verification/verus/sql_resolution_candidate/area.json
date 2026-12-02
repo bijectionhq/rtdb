@@ -1,7 +1,12 @@
 {
   "summary": "Resolver finalization transfers the original accumulated and prepared writes only on successful evaluation. A SQL assertion error returns the original refusal without transferring the candidate. Configured query evaluation and ordered publication remain separate.",
   "flags": ["--edition=2024", "--no-external-by-default"],
-  "min_verified_functions": 3,
+  "required_functions": {
+    "proof::production::resolve_candidate": "rust/crates/tx/src/resolver/resolution_candidate.rs",
+    "proof::linked_candidate_projection": "verification/verus/sql_resolution_candidate/proof.rs",
+    "proof::failed_assertion_cannot_return_candidate_writes": "verification/verus/sql_resolution_candidate/proof.rs",
+    "proof::success_preserves_the_complete_candidate": "verification/verus/sql_resolution_candidate/proof.rs"
+  },
   "controls": {
     "refusal_keeps_original_candidate": {
       "defect": "A failed operation allows the same candidate and its prepared writes to reach publication.",
@@ -14,8 +19,7 @@
         "file": "rust/crates/tx/src/resolver/resolution_candidate.rs",
         "function": "resolve_candidate",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 2
+      }]
     },
     "success_loses_prepared_writes": {
       "defect": "A successful resolution drops the exact prepared writes before staging.",
@@ -28,8 +32,7 @@
         "file": "rust/crates/tx/src/resolver/resolution_candidate.rs",
         "function": "resolve_candidate",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 2
+      }]
     }
   }
 }

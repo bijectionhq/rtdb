@@ -1,7 +1,19 @@
 {
   "summary": "Checks the production ceiling mutation, clipping window and cell geometry against half-open pointwise semantics.",
   "flags": ["--no-external-by-default", "--no-cheating"],
-  "min_verified_functions": 18,
+  "required_functions": {
+    "proof::production::boundary_index": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::production::cell_window": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::production::clip_cell": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::production::discard_span": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::production::split_at": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::production::overwrite": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::production::merge_equal_boundary": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::production::normalize_overwrite": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::production::disjoint_cells": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::laws::applying_a_write_sets_the_ceiling_at_every_covered_point": "verification/verus/ceiling/laws.rs",
+    "proof::laws::clipping_never_skips_a_queried_point": "verification/verus/ceiling/laws.rs"
+  },
   "controls": {
     "split-uses-unbounded-ceiling": {
       "mutate": [{
@@ -13,8 +25,7 @@
         "file": "rust/crates/temporal/src/ceiling_step.rs",
         "function": "split_at",
         "category": "precondition not satisfied"
-      }],
-      "min_verified_functions": 17
+      }]
     },
     "discard-stale-suffix": {
       "mutate": [{
@@ -26,8 +37,7 @@
         "file": "rust/crates/temporal/src/ceiling_step.rs",
         "function": "discard_span",
         "category": "invariant not satisfied at end of loop body"
-      }],
-      "min_verified_functions": 17
+      }]
     },
     "skip-write-with-weakened-contract": {
       "mutate": [{
@@ -43,8 +53,7 @@
         "file": "verification/verus/ceiling/laws.rs",
         "function": "applying_a_write_sets_the_ceiling_at_every_covered_point",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 17
+      }]
     },
     "include-upper-cell": {
       "mutate": [{
@@ -60,8 +69,7 @@
         "file": "rust/crates/temporal/src/ceiling_step.rs",
         "function": "cell_window",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 17
+      }]
     },
     "clip-widens-cell": {
       "mutate": [{
@@ -77,8 +85,7 @@
         "file": "rust/crates/temporal/src/ceiling_step.rs",
         "function": "clip_cell",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 17
+      }]
     }
   }
 }

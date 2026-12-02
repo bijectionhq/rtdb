@@ -27,6 +27,8 @@
     "proof::ceiling::overwrite": "rust/crates/temporal/src/ceiling_step.rs",
     "proof::ceiling::cell_window": "rust/crates/temporal/src/ceiling_step.rs",
     "proof::ceiling::clip_cell": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::representation::retain_uncovered": "rust/crates/temporal/src/repr/steps.rs",
+    "proof::representation::join_connected": "rust/crates/temporal/src/repr/steps.rs",
     "proof::laws::later_erasure_is_a_refusal_only_through_the_admission_head": "verification/verus/temporal/laws.rs",
     "proof::laws::the_exclusive_cap_filters_writes_and_preserves_cut_erasure": "verification/verus/temporal/laws.rs",
     "proof::laws::a_repeated_coordinate_cannot_follow_itself": "verification/verus/temporal/laws.rs",
@@ -35,9 +37,16 @@
     "proof::link_projection::admission_refusal_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::link_projection::coordinate_step_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::link_projection::window_cap_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
+    "proof::link_projection::query_clock_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
+    "proof::link_projection::recency_bound_step_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::events::applies": "rust/crates/temporal/src/event_step.rs",
+    "proof::events::position_visible": "rust/crates/temporal/src/event_step.rs",
     "proof::ceiling::boundary_index": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::ceiling::normalize_overwrite": "rust/crates/temporal/src/ceiling_step.rs"
+    "proof::ceiling::normalize_overwrite": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::representation::separated": "rust/crates/temporal/src/repr/steps.rs",
+    "proof::laws::three_cell_recency_agrees_with_the_direct_maximum": "verification/verus/temporal/laws.rs",
+    "proof::link_projection::point_cell_clip_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
+    "proof::link_projection::joined_coverage_projects_to_the_link": "verification/verus/temporal/link_projection.rs"
   },
   "controls": {
     "ignore_later_erase": {

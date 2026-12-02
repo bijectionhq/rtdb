@@ -1,7 +1,16 @@
 {
   "summary": "Shared half-open interval intersection and rectangle admission preserve validity at every point in the query.",
   "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws", "--verify-module", "link_projection"],
-  "min_verified_functions": 8,
+  "required_functions": {
+    "proof::production::intersect": "rust/crates/types/src/interval_step.rs",
+    "proof::production::admit_fragment": "rust/crates/types/src/interval_step.rs",
+    "proof::laws::intersection_preserves_point_membership": "verification/verus/interval_intersection/laws.rs",
+    "proof::laws::adjacent_validity_ranges_never_intersect": "verification/verus/interval_intersection/laws.rs",
+    "proof::laws::admission_preserves_the_answer_inside_the_query": "verification/verus/interval_intersection/laws.rs",
+    "proof::laws::a_disjoint_system_span_cannot_emit_a_fragment": "verification/verus/interval_intersection/laws.rs",
+    "proof::link_projection::intersection_projects_to_the_link": "verification/verus/interval_intersection/link_projection.rs",
+    "proof::link_projection::projection_projects_to_the_link": "verification/verus/interval_intersection/link_projection.rs"
+  },
   "controls": {
     "admit_touching_ranges": {
       "defect": "A zero-width overlap is returned as an intersection.",
@@ -14,8 +23,7 @@
         "file": "rust/crates/types/src/interval_step.rs",
         "function": "intersect",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "admit_touching_ranges_with_weakened_contract": {
       "defect": "Both the implementation and local contract admit an empty overlap.",
@@ -36,8 +44,7 @@
         "file": "verification/verus/interval_intersection/laws.rs",
         "function": "a_disjoint_system_span_cannot_emit_a_fragment",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 4
+      }]
     },
     "use_lesser_lower_endpoint": {
       "defect": "A result can include points from just one input interval.",
@@ -66,8 +73,7 @@
         "file": "verification/verus/interval_intersection/laws.rs",
         "function": "admission_preserves_the_answer_inside_the_query",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 2
+      }]
     },
     "ignore-system-with-weakened-contract": {
       "defect": "The implementation and local contract admit a fragment solely on valid-time overlap.",
@@ -88,8 +94,7 @@
         "file": "verification/verus/interval_intersection/laws.rs",
         "function": "a_disjoint_system_span_cannot_emit_a_fragment",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     }
   }
 }

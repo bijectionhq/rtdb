@@ -11,7 +11,13 @@
     "--verify-module",
     "link_projection"
   ],
-  "min_verified_functions": 9,
+  "required_functions": {
+    "proof::publication::publish": "rust/crates/tx/src/transact/publication.rs",
+    "proof::publication::apply_effects": "rust/crates/tx/src/transact/publication.rs",
+    "proof::accepted_publication_keeps_the_receipt_and_full_effect_order": "verification/verus/apply_before_observe/proof.rs",
+    "proof::ordered_effects_replace_the_same_entry_in_order": "verification/verus/apply_before_observe/proof.rs",
+    "proof::link_projection::publication_verdict_follows_apply": "verification/verus/apply_before_observe/link_projection.rs"
+  },
   "controls": {
     "skip_the_first_effect": {
       "mutate": [
@@ -27,8 +33,7 @@
           "function": "apply_effects",
           "category": "invariant not satisfied before loop"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "reverse_the_effect_order": {
       "mutate": [
@@ -49,8 +54,7 @@
           "function": "apply_effects",
           "category": "invariant not satisfied at end of loop body"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "capture_a_different_effect_group": {
       "mutate": [
@@ -71,8 +75,7 @@
           "function": "publish",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "apply_a_different_effect_group": {
       "mutate": [
@@ -93,8 +96,7 @@
           "function": "publish",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     }
   }
 }
