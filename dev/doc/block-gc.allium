@@ -368,6 +368,7 @@ contract LedgerBackedRecoveryRetention {
         -- A replica or source trim uses an inclusive floor observed in that database's authenticated ledger.
         -- The installed writer commits the floor against the applied history and its recoverable coverage.
         -- A fresh authenticated read can recover a floor whose comparison reply was lost.
+        -- Each committed trim observation carries its exact floor and the unchanged applied head.
         -- The replica baseline represents an empty trimmed prefix.
         -- The provider caller binds the receipt to the exact database and source stream and obtains current tenure authorization before trimming.
 

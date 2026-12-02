@@ -16,7 +16,7 @@ use crate::{
         deletion::ConfirmedDeletion,
         image,
         names::{ObjectCoordinate, legacy_incarnation},
-        trace::{CasObservation, observe_grant},
+        trace::{CasChange, CasObservation, observe_grant},
     },
     sealing::cipher::Cipher,
 };
@@ -600,7 +600,10 @@ impl ReclamationSnapshot {
         }
         let (state, grant) =
             rtdb_reclaim::grant_trim(installed, edges, through).map_err(refused)?;
-        let Some(revision) = self.commit_trim(state, "trim_replica").await? else {
+        let Some(revision) = self
+            .commit_trim(state, CasChange::TrimReplica(grant.through()))
+            .await?
+        else {
             return Ok(ReplicaTrimOutcome::Conflict);
         };
         Ok(ReplicaTrimOutcome::Committed(CommittedReplicaTrim {
@@ -623,7 +626,13 @@ impl ReclamationSnapshot {
         let (state, grant) =
             rtdb_reclaim::grant_trim_src(installed, edges, source, through).map_err(refused)?;
         Ok(self
-            .commit_trim(state, "trim_source")
+            .commit_trim(
+                state,
+                CasChange::TrimSource {
+                    source: grant.source().clone(),
+                    through: grant.through(),
+                },
+            )
             .await?
             .map(|revision| CommittedSourceTrim {
                 database: grant.database(),
@@ -633,7 +642,7 @@ impl ReclamationSnapshot {
             }))
     }
 
-    async fn commit_trim(self, state: State, change: &'static str) -> Result<Option<u64>> {
+    async fn commit_trim(self, state: State, change: CasChange) -> Result<Option<u64>> {
         if state == self.state {
             return Ok(Some(self.revision()));
         }
@@ -672,7 +681,12 @@ impl ReclamationSnapshot {
         self.cas(state, "settle", std::slice::from_ref(grant)).await
     }
 
-    async fn cas(self, state: State, change: &'static str, grants: &[Grant]) -> Result<CasOutcome> {
+    async fn cas(
+        self,
+        state: State,
+        change: impl Into<CasChange>,
+        grants: &[Grant],
+    ) -> Result<CasOutcome> {
         let database = self.state.database();
         let revision = self.storage.next_revision()?;
         let binding = associated(database, revision);
@@ -682,7 +696,7 @@ impl ReclamationSnapshot {
             database,
             epoch: state.epoch(),
             head: state.head(),
-            change,
+            change: change.into(),
             grants: grants.to_vec(),
         });
         self.storage.cas_observed(sealed, observation).await
@@ -1259,11 +1273,15 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn delete_granted_retires_late_bytes_without_deleting_an_equal_allocation() {
+    fn capture_native_trace() {
         if std::env::var_os("RTDB_CAPTURE_RECLAMATION_TRACE").is_some() {
             rtdb_types::dst_trace::enable();
         }
+    }
+
+    #[tokio::test]
+    async fn delete_granted_retires_late_bytes_without_deleting_an_equal_allocation() {
+        capture_native_trace();
         let directory = tempfile::tempdir().unwrap();
         let local = Arc::new(LocalStore::open(directory.path()).unwrap());
         let ledger = Arc::new(ReclamationLedger::new(
@@ -1602,6 +1620,7 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_trim_witnesses_require_a_committed_cover_and_the_exact_source() {
+        capture_native_trace();
         let database = Incarnation([4; 32]);
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
