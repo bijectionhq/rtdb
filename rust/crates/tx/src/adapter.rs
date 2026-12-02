@@ -188,15 +188,10 @@ pub enum ChangeError {
 /// The immutable authorized view of one confirmed predecessor.
 /// `changes` certifies complete coverage of `(after, head]` for the table or returns an error.
 /// The result includes every selected erase scope, including scopes that retired matching keys.
-/// The receipt view applies the retention window at `observed`.
+/// The receipt view applies retention at the last assigned batch time of this predecessor.
 pub trait Predecessor {
     fn head(&self) -> Head;
-    fn receipt(
-        &self,
-        principal: &Digest,
-        key: &[u8],
-        observed: Timestamp,
-    ) -> Result<Option<RetainedReceipt>, Refusal>;
+    fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal>;
     fn changes(&self, table: &TableRef, after: Pos) -> Result<&[Change], ChangeError>;
     fn value(&self, key: &Key) -> Result<Option<&Value>, Refusal>;
 }
@@ -455,7 +450,7 @@ pub fn resolve(
     if !(16..=64).contains(&submit.retry_key.len()) {
         return Err(Refusal::InvalidKey);
     }
-    match view.receipt(&principal, &submit.retry_key, observed)? {
+    match view.receipt(&principal, &submit.retry_key)? {
         None => {}
         Some(RetainedReceipt::Redacted { position }) => {
             return Err(Refusal::RetryUnverifiable { position });

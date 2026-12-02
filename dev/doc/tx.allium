@@ -2282,3 +2282,5 @@ open question "Which Flight SQL sessions may use a transaction or prepared-state
 -- A resend revalidates at the current confirmed predecessor and returns that position.
 -- A writing adapter batch uses its exact requested time when it advances the predecessor and lies within the authorized lead.
 -- A non-advancing request reports the predecessor's recorded time.
+
+-- The adapter checks receipt expiry at the last assigned history time of the confirmed predecessor.

@@ -13,6 +13,7 @@ struct View {
     changes: BTreeMap<TableRef, Vec<Change>>,
     floor: Pos,
     receipt: Option<RetainedReceipt>,
+    receipt_expires_at: Option<Timestamp>,
     unavailable: Option<Key>,
     value_reads: Cell<usize>,
     change_reads: Cell<usize>,
@@ -26,6 +27,7 @@ impl Default for View {
             changes: BTreeMap::new(),
             floor: Pos(0),
             receipt: None,
+            receipt_expires_at: None,
             unavailable: None,
             value_reads: Cell::new(0),
             change_reads: Cell::new(0),
@@ -38,15 +40,20 @@ impl Predecessor for View {
         self.head
     }
 
-    fn receipt(
-        &self,
-        principal: &Digest,
-        key: &[u8],
-        _: Timestamp,
-    ) -> Result<Option<RetainedReceipt>, Refusal> {
+    fn receipt(&self, principal: &Digest, key: &[u8]) -> Result<Option<RetainedReceipt>, Refusal> {
         assert_eq!(*principal, PRINCIPAL);
         assert_eq!(key, [9; 16]);
-        Ok(self.receipt)
+        let expired = self
+            .receipt_expires_at
+            .zip(self.head.time)
+            .is_some_and(|(expiry, history_time)| history_time >= expiry);
+        Ok(self.receipt.map(|receipt| {
+            if expired {
+                RetainedReceipt::Expired
+            } else {
+                receipt
+            }
+        }))
     }
 
     fn changes(&self, table: &TableRef, after: Pos) -> Result<&[Change], ChangeError> {
@@ -509,5 +516,33 @@ fn shared_bytes_and_streaming_preserve_the_canonical_receipt_fingerprint() {
     assert_eq!(
         *append(decide(&View::default(), &request)).fingerprint(),
         expected
+    );
+}
+
+#[test]
+fn a_retry_expires_only_at_the_confirmed_history_time() {
+    let mut request = submit();
+    request.ops.push(put(b"body"));
+    let mut view = View::default();
+    let prepared = append(decide(&view, &request));
+    let recorded = Recorded::Applied {
+        head: head(6, Some(110)),
+        branch: Branch::Primary,
+        batch_digest: [4; 32],
+    };
+    view.head = head(6, Some(110));
+    view.receipt = Some(RetainedReceipt::Comparable {
+        fingerprint: prepared.fingerprint,
+        recorded,
+    });
+    view.receipt_expires_at = Some(Timestamp(200));
+    assert_eq!(
+        resolve(&view, PRINCIPAL, &request, Timestamp::MAX, 0),
+        Ok(Resolution::Replay(recorded))
+    );
+    view.head = head(7, Some(200));
+    assert_eq!(
+        resolve(&view, PRINCIPAL, &request, Timestamp(99), 0),
+        Err(Refusal::KeyExpired)
     );
 }
