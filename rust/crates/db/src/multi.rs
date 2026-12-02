@@ -156,10 +156,21 @@ struct VerifiedExactState {
     index: BranchIndex,
     generation: u64,
     committed_head: u64,
+    has_checkpoint_base: bool,
+}
+
+/// Passive snapshot returned by `ExactQuorumMirror::probe`.
+pub struct ExactMirrorView {
+    pub index: BranchIndex,
+    pub generation: u64,
+    pub committed_head: u64,
+    pub has_checkpoint_base: bool,
+    pub probe: ExactQuorumHeadProbe,
 }
 
 /// Monitor Object mirroring the latest verified in-memory `BranchIndex` for
-/// lock-free `At::Exactly(basis)` probes without contending on `MultiDatabase`.
+/// lock-free `At::Exactly(basis)` and unchanged-head `At::AtLeast(basis)` probes
+/// without contending on `MultiDatabase`.
 #[derive(Clone)]
 pub struct ExactQuorumMirror {
     stream: Stream,
@@ -167,18 +178,19 @@ pub struct ExactQuorumMirror {
 }
 
 impl ExactQuorumMirror {
-    pub fn probe(&self, basis: Basis) -> Option<(BranchIndex, u64, u64, ExactQuorumHeadProbe)> {
+    pub fn probe(&self, basis: Basis) -> Option<ExactMirrorView> {
         let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
         let state = guard.as_ref()?;
         if basis.incarnation() != state.incarnation || basis > state.index.head().basis {
             return None;
         }
-        Some((
-            state.index.clone(),
-            state.generation,
-            state.committed_head,
-            ExactQuorumHeadProbe { stream: self.stream.clone() },
-        ))
+        Some(ExactMirrorView {
+            index: state.index.clone(),
+            generation: state.generation,
+            committed_head: state.committed_head,
+            has_checkpoint_base: state.has_checkpoint_base,
+            probe: ExactQuorumHeadProbe { stream: self.stream.clone() },
+        })
     }
 }
 
@@ -1059,7 +1071,7 @@ impl MultiDatabase {
     }
 
     fn publish_exact_mirror(&self) {
-        let next = if self.cold_sql.is_some() {
+        let next = if self.cold_sql.is_some() || !self.stream.ordered_writer_grants {
             None
         } else {
             self.committed.as_ref().and_then(|state| {
@@ -1075,6 +1087,7 @@ impl MultiDatabase {
                     index: index.clone(),
                     generation: state.generation,
                     committed_head: state.head.0,
+                    has_checkpoint_base: state.base.is_some(),
                 })
             })
         };
@@ -1084,8 +1097,8 @@ impl MultiDatabase {
     /// Returns an already-verified in-memory view covering `basis` together with a
     /// lock-free quorum head probe, so exact historical cuts do not need to replay
     /// newer writes past `basis` while still verifying live journal quorum.
-    pub fn exact_quorum_probe(&self, basis: Basis) -> Option<(BranchIndex, u64, u64, ExactQuorumHeadProbe)> {
-        if self.cold_sql.is_some() {
+    pub fn exact_quorum_probe(&self, basis: Basis) -> Option<ExactMirrorView> {
+        if self.cold_sql.is_some() || !self.stream.ordered_writer_grants {
             return None;
         }
         let state = self.committed.as_ref()?;
@@ -1099,12 +1112,13 @@ impl MultiDatabase {
         if basis.incarnation() != self.incarnation() || basis > index.head().basis {
             return None;
         }
-        Some((
-            index.clone(),
-            state.generation,
-            state.head.0,
-            ExactQuorumHeadProbe { stream: self.stream.clone() },
-        ))
+        Some(ExactMirrorView {
+            index: index.clone(),
+            generation: state.generation,
+            committed_head: state.head.0,
+            has_checkpoint_base: state.base.is_some(),
+            probe: ExactQuorumHeadProbe { stream: self.stream.clone() },
+        })
     }
 
     pub fn sql_checkpoint(&self, memory: &Arc<MemoryBudget>) -> Result<Option<SqlCheckpoint>> {

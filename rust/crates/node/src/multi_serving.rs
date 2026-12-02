@@ -813,19 +813,34 @@ impl MultiServing {
         }
         self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
+                let mut bypassed_checkpoint = false;
                 let reply = if sql && source.at == At::Linearizable {
                     let (index, generation, checkpoint) = self.writes.confirmed_sql_view(&self.memory).await?;
                     Arc::new(FreshViewReply { index, generation, checkpoint: checkpoint.map(Arc::new) })
                 } else if matches!(self.access, ServingAccess::Activated(_))
-                    && let At::Exactly(basis) = source.at
-                    && let Some((index, generation, committed_head, probe)) = self.exact_mirror.probe(basis)
+                    && let Some((basis, exact_only)) = match source.at {
+                        At::Exactly(basis) => Some((basis, true)),
+                        At::AtLeast(basis) => Some((basis, false)),
+                        _ => None,
+                    }
+                    && let Some(mirrored) = self.exact_mirror.probe(basis)
+                    && (exact_only || !mirrored.has_checkpoint_base)
                 {
                     let live_head = self.quorum_head.run(false, |_| {
-                        let probe = probe.clone();
+                        let probe = mirrored.probe.clone();
                         async move { probe.head().await }
                     }).await?;
-                    rtdb_db::ExactQuorumHeadProbe::require_at_least(live_head, committed_head)?;
-                    Arc::new(FreshViewReply { index, generation, checkpoint: None })
+                    rtdb_db::ExactQuorumHeadProbe::require_at_least(live_head, mirrored.committed_head)?;
+                    if exact_only || live_head == mirrored.committed_head {
+                        bypassed_checkpoint = true;
+                        Arc::new(FreshViewReply {
+                            index: mirrored.index,
+                            generation: mirrored.generation,
+                            checkpoint: None,
+                        })
+                    } else {
+                        self.fresh_view_coalesced(sql).await?
+                    }
                 } else {
                     if source.at == At::Linearizable { self.confirm_linearizable().await?; }
                     self.fresh_view_coalesced(sql).await?
@@ -843,7 +858,7 @@ impl MultiServing {
                     let view = index.view(&source.branch, at, source.layer, now)?;
                     crate::serving::custody::snapshot(&view, &self.memory, &self.tokens.custody_vault()).await?
                 } else {
-                    if sql && reply.checkpoint.is_none() { self.sql_runs.invalidate().await; }
+                    if sql && !bypassed_checkpoint && reply.checkpoint.is_none() { self.sql_runs.invalidate().await; }
                     let mounted = if let Some(checkpoint) = &reply.checkpoint
                         && cut == index.head() && source.branch == MAIN_BRANCH && source.layer == Layer::Merged
                     {

@@ -5778,11 +5778,17 @@ async fn ordered_writer_grants_exact_quorum_probe_confirms_without_replaying_tai
     assert!(follower.exact_quorum_probe(later).is_none());
     assert!(mirror.probe(later).is_none());
 
-    let (cached_index, cached_gen, committed_head, probe) = mirror.probe(seed).unwrap();
-    assert_eq!(cached_gen, gen1);
-    assert_eq!(cached_index.head().basis, seed);
-    let live_head = probe.head().await.unwrap();
-    assert!(live_head > committed_head);
-    crate::ExactQuorumHeadProbe::require_at_least(live_head, committed_head).unwrap();
-    assert!(crate::ExactQuorumHeadProbe::require_at_least(0, committed_head).is_err());
+    let view = mirror.probe(seed).unwrap();
+    assert_eq!(view.generation, gen1);
+    assert_eq!(view.index.head().basis, seed);
+    assert!(!view.has_checkpoint_base);
+    let live_head = view.probe.head().await.unwrap();
+    assert!(live_head > view.committed_head);
+    crate::ExactQuorumHeadProbe::require_at_least(live_head, view.committed_head).unwrap();
+    assert!(crate::ExactQuorumHeadProbe::require_at_least(0, view.committed_head).is_err());
+
+    let (index2, _) = follower.fresh_view().await.unwrap();
+    assert_eq!(index2.head().basis, later);
+    let caught_up = mirror.probe(later).unwrap();
+    assert_eq!(caught_up.probe.head().await.unwrap(), caught_up.committed_head);
 }
