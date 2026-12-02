@@ -696,6 +696,8 @@ fn log_controller_error<T>(task: &str, result: Result<T>) {
     }
 }
 
+const CAPACITY_WATCH_INTERVAL: Duration = Duration::from_millis(100);
+
 pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOptions, cancellation: CancellationToken) {
     let membership_changed = tokio::sync::Notify::new();
     let liveness = async {
@@ -713,14 +715,44 @@ pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOp
     };
     let placement = async {
         if options.rebalance_moves == 0 && !options.protected_placement { return; }
-        while cancellation.run_until_cancelled(async {
-            tokio::select! {
-                _ = membership_changed.notified() => {}
-                _ = tokio::time::sleep(options.interval) => {}
-            }
-        }).await.is_some() {
+        let mut last_revision = if options.protected_placement {
+            directory.capacity_state().await.ok().map(|state| state.revision)
+        } else {
+            None
+        };
+        let mut last_reconcile = tokio::time::Instant::now();
+        loop {
+            let sleep_for = if options.protected_placement {
+                options.interval.min(CAPACITY_WATCH_INTERVAL)
+            } else {
+                options.interval
+            };
+            let woken_by_membership = match cancellation.run_until_cancelled(async {
+                tokio::select! {
+                    _ = membership_changed.notified() => true,
+                    _ = tokio::time::sleep(sleep_for) => false,
+                }
+            }).await {
+                Some(woken) => woken,
+                None => break,
+            };
             if options.protected_placement {
+                let due = woken_by_membership
+                    || last_reconcile.elapsed() >= options.interval
+                    || match directory.capacity_state().await {
+                        Ok(state) => {
+                            last_revision != Some(state.revision)
+                                || state.pending.is_some()
+                                || state.draining.iter().any(|member| state.uses(member))
+                        }
+                        Err(_) => false,
+                    };
+                if !due { continue; }
+                last_reconcile = tokio::time::Instant::now();
                 log_controller_error("protected_placement", crate::protected_placement::reconcile(directory.as_ref(), &options).await);
+                if let Ok(state) = directory.capacity_state().await {
+                    last_revision = Some(state.revision);
+                }
             } else if options.load_limits.enabled() {
                 log_controller_error("load_rebalance", crate::load::rebalance(directory.as_ref(), options.rebalance_moves, options.load_limits, &options.control).await);
             } else {
@@ -735,7 +767,10 @@ pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOp
 mod tests {
     use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
-    use rtdb_directory::{Directory, MemberId, MemberPool, MemberRecord, MemberRole, MemberState, MemoryDirectory, now_ms};
+    use rtdb_directory::{
+        CapacityChange, DeploymentRecord, Directory, MemberId, MemberPool, MemberRecord, MemberRole, MemberState,
+        MemoryDirectory, PlacementResources, now_ms,
+    };
     use tokio::{net::TcpListener, sync::Notify};
     use tokio_util::sync::CancellationToken;
 
@@ -792,6 +827,140 @@ mod tests {
         };
         tokio::join!(run_controller(directory.clone(), options, stop.clone()), observe_reaping);
         server.await.unwrap().unwrap();
+    }
+
+    struct MoveWorker {
+        directory: Arc<MemoryDirectory>,
+        member: MemberId,
+        address: String,
+    }
+
+    #[async_trait::async_trait]
+    impl Handler for MoveWorker {
+        async fn handle(&self, request: Request) -> Response {
+            match request {
+                Request::CapacityDemand { .. } => Response::CapacityDemand { usage: PlacementResources::default() },
+                Request::ReserveForMove { .. } => Response::Done,
+                Request::ParkForMove { name, .. } => {
+                    let mut record = self.directory.deployment_by_name(&name).await.unwrap().unwrap();
+                    let version = record.version;
+                    record.holder = None;
+                    assert!(matches!(
+                        self.directory.replace_deployment(record, version).await,
+                        rtdb_directory::ReplaceOutcome::Applied(_)
+                    ));
+                    Response::Done
+                }
+                Request::ActivateForMove { name, .. } | Request::Activate { name } => {
+                    let record = self.directory.deployment_by_name(&name).await.unwrap().unwrap();
+                    let version = record.version;
+                    let state = self.directory.capacity_state().await.unwrap();
+                    let members: std::collections::BTreeMap<_, _> = self.directory.members().await.unwrap()
+                        .into_iter().map(|m| (m.id.clone(), m)).collect();
+                    let mut claimed = rtdb_directory::claim(&record, &self.member, &members, now_ms()).unwrap();
+                    claimed.storage_namespaces = members[&self.member].storage_namespaces;
+                    let epoch = claimed.epoch;
+                    assert!(matches!(
+                        self.directory.claim_with_capacity(claimed, version, state.revision).await,
+                        rtdb_directory::ReplaceOutcome::Applied(_)
+                    ));
+                    Response::Held { epoch, address: self.address.clone() }
+                }
+                other => panic!("unexpected control request: {other:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn protected_placement_drains_in_one_pass_and_wakes_before_interval() {
+        let directory = MemoryDirectory::new();
+        let control = ControlKey(CellSecret::generate().unwrap().into());
+        let demand = PlacementResources { memory_bytes: 10, cpu_millis_per_second: 10, replay_bytes: 10 };
+        let capacity = PlacementResources { memory_bytes: 100, cpu_millis_per_second: 100, replay_bytes: 100 };
+        directory.change_capacity(CapacityChange::Initialize { demand }).await.unwrap();
+
+        let stop = CancellationToken::new();
+        let _stop = stop.clone().drop_guard();
+        let mut servers = Vec::new();
+        let namespaces = rtdb_directory::StorageNamespaces { objects: uuid::Uuid::nil(), keys: [1; 32] };
+        let make_worker = |id: &str, az: &str| {
+            let directory = directory.clone();
+            let control = control.clone();
+            let stop = stop.clone();
+            let id = id.to_owned();
+            let az = az.to_owned();
+            async move {
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap().to_string();
+                let member = MemberId(id);
+                directory.register_member(MemberRecord {
+                    id: member.clone(), role: MemberRole::Node, state: MemberState::Eligible,
+                    availability_zone: az, address: addr.clone(), control_address: Some(addr.clone()),
+                    lease_expires_at_ms: now_ms() + 60_000, pool: MemberPool::General, assigned_writer: None,
+                    drain_target_engine: None, engine_version: String::new(), storage_namespaces: Some(namespaces), version: 1,
+                }).await.unwrap();
+                directory.change_capacity(CapacityChange::Enroll { member: member.clone(), capacity }).await.unwrap();
+                let handler = Arc::new(MoveWorker { directory, member: member.clone(), address: addr });
+                let task = tokio::spawn(control::serve(listener, handler, control, stop));
+                (member, task)
+            }
+        };
+        let (w1, s1) = make_worker("w1", "az-a").await;
+        let (w2, s2) = make_worker("w2", "az-b").await;
+        let (w3, s3) = make_worker("w3", "az-c").await;
+        servers.extend([s1, s2, s3]);
+
+        let mut record = DeploymentRecord::new("shop", "acme", 0);
+        record.storage_namespaces = Some(namespaces);
+        let record = directory.create_deployment(record).await.unwrap();
+        let state = directory.capacity_state().await.unwrap();
+        let pair = rtdb_directory::PlacementPair {
+            incarnation: record.slot_generation, primary: w1.clone(), backup: w2.clone(), demand,
+        };
+        assert!(directory.change_capacity(CapacityChange::Propose {
+            revision: state.revision, deployment: record.id.clone(), pair, operation: uuid::Uuid::new_v4(),
+        }).await.unwrap());
+        let state = directory.capacity_state().await.unwrap();
+        let members: std::collections::BTreeMap<_, _> = directory.members().await.unwrap()
+            .into_iter().map(|m| (m.id.clone(), m)).collect();
+        let mut claimed = rtdb_directory::claim(&record, &w1, &members, now_ms()).unwrap();
+        claimed.storage_namespaces = Some(namespaces);
+        assert!(matches!(
+            directory.claim_with_capacity(claimed, record.version, state.revision).await,
+            rtdb_directory::ReplaceOutcome::Applied(_)
+        ));
+
+        let options = ControllerOptions {
+            interval: Duration::from_secs(5), grace: Duration::from_secs(5), suspicion_probes: 0,
+            rebalance_moves: 1, protected_placement: true, ..ControllerOptions::new(control)
+        };
+        let observe_drain = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let started = tokio::time::Instant::now();
+            directory.change_capacity(CapacityChange::Drain { member: w1.clone() }).await.unwrap();
+            tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    let current = directory.deployment(&record.id).await.unwrap().unwrap();
+                    let member = directory.member(&w1).await.unwrap().unwrap();
+                    let capacity = directory.capacity_state().await.unwrap();
+                    if current.holder.as_ref().is_some_and(|holder| holder != &w1)
+                        && member.state == MemberState::Draining
+                        && capacity.pending.is_none()
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.unwrap();
+            assert!(started.elapsed() < Duration::from_secs(1));
+            let current = directory.deployment(&record.id).await.unwrap().unwrap();
+            assert!(matches!(current.holder.as_ref(), Some(holder) if holder == &w2 || holder == &w3));
+            stop.cancel();
+        };
+        tokio::join!(run_controller(directory.clone(), options, stop.clone()), observe_drain);
+        for server in servers {
+            server.await.unwrap().unwrap();
+        }
     }
 }
 

@@ -12,11 +12,14 @@ use crate::admin::{self, ControllerOptions};
 use crate::control::{self, Request, Response};
 
 const MAX_PER_PASS: usize = 8;
+const MAX_STEPS_PER_PASS: usize = MAX_PER_PASS * 4;
 const MEASUREMENT_TIMEOUT: Duration = Duration::from_millis(300);
 const MIN_SCALE_OUT_IMPROVEMENT: f64 = 0.10;
 
 pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOptions) -> Result<()> {
-    for _ in 0..options.rebalance_moves.clamp(1, MAX_PER_PASS) {
+    let max_moves = options.rebalance_moves.clamp(1, MAX_PER_PASS);
+    let mut completed_moves = 0usize;
+    for _ in 0..MAX_STEPS_PER_PASS {
         let state = directory.capacity_state().await?;
         let Some(default) = state.default_demand else { return Ok(()); };
         let members: BTreeMap<_, _> = directory.members().await?.into_iter().map(|member| (member.id.clone(), member)).collect();
@@ -32,6 +35,7 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
             let epoch = admin::move_protected(directory, record.as_ref().expect("checked above"),
                 &pending.next.primary, pending.operation, &options.control).await?;
             directory.change_capacity(CapacityChange::Confirm { revision: state.revision, epoch }).await?;
+            completed_moves += 1;
             continue;
         }
 
@@ -49,6 +53,10 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
         }) {
             admin::mark_draining(directory, member, None, false).await?;
             continue;
+        }
+
+        if completed_moves >= max_moves {
+            return Ok(());
         }
 
         let missing_zone = state.routes.values().flat_map(|pair| [&pair.primary, &pair.backup])
