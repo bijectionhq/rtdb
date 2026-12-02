@@ -1,8 +1,9 @@
-use std::{collections::BTreeSet, num::NonZeroU64};
-
 use bytes::{BufMut, Bytes};
 use prost::Message;
-use rtdb_types::{Result, Term, TermSequence};
+use rtdb_types::{
+    Result, Term, TermSequence,
+    kernel::{Announce, Header, Incarnation, KeyName, Pos},
+};
 
 use super::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, decoder::replica_coordinates};
 use crate::{RTDB_EXTENSION_LOG_HEADER, log::proto};
@@ -14,57 +15,52 @@ const KERNEL_TAG: u8 = 0;
 const DIGEST_LENGTH: usize = 32;
 const HEADER_LENGTH: usize = PREFIX.len() + DIGEST_LENGTH + size_of::<u64>();
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ReplayHeader {
-    pub prev: [u8; DIGEST_LENGTH],
-    pub replay_from: Option<NonZeroU64>,
+pub(super) fn encode_header(header: Header, output: &mut impl BufMut) -> Result<()> {
+    if header.replay_from == Some(Pos(0)) {
+        return Err(super::invalid(
+            "Chained replica announce pointer names the empty prefix",
+        ));
+    }
+    output.put_slice(&PREFIX);
+    output.put_slice(&header.prev);
+    output.put_u64(header.replay_from.map_or(0, |position| position.0));
+    Ok(())
 }
 
-impl ReplayHeader {
-    pub const ENCODED_LEN: usize = HEADER_LENGTH;
-
-    pub fn encode(self, output: &mut impl BufMut) {
-        output.put_slice(&PREFIX);
-        output.put_slice(&self.prev);
-        output.put_u64(self.replay_from.map_or(0, NonZeroU64::get));
+/// Reads the chain header without decoding or copying the replica body.
+pub fn decode_header(frame: &[u8]) -> Result<(Header, &[u8])> {
+    let fields = frame
+        .strip_prefix(&PREFIX)
+        .ok_or_else(|| super::invalid("Invalid chained replica frame version"))?;
+    let (prev, fields) = fields
+        .split_first_chunk::<DIGEST_LENGTH>()
+        .ok_or_else(|| super::invalid("Chained replica frame is missing its predecessor digest"))?;
+    let (replay_from, body) = fields
+        .split_first_chunk::<{ size_of::<u64>() }>()
+        .ok_or_else(|| super::invalid("Chained replica frame is missing its announce pointer"))?;
+    if body.is_empty() {
+        return Err(super::invalid("Chained replica frame is missing its body"));
     }
-
-    /// Reads the chain header without decoding or copying the replica body.
-    pub fn decode(frame: &[u8]) -> Result<(Self, &[u8])> {
-        let fields = frame
-            .strip_prefix(&PREFIX)
-            .ok_or_else(|| super::invalid("Invalid chained replica frame version"))?;
-        let (prev, fields) = fields.split_first_chunk::<DIGEST_LENGTH>().ok_or_else(|| {
-            super::invalid("Chained replica frame is missing its predecessor digest")
-        })?;
-        let (replay_from, body) = fields
-            .split_first_chunk::<{ size_of::<u64>() }>()
-            .ok_or_else(|| {
-                super::invalid("Chained replica frame is missing its announce pointer")
-            })?;
-        if body.is_empty() {
-            return Err(super::invalid("Chained replica frame is missing its body"));
-        }
-        Ok((
-            Self {
-                prev: *prev,
-                replay_from: NonZeroU64::new(u64::from_be_bytes(*replay_from)),
-            },
-            body,
-        ))
-    }
+    let pointer = u64::from_be_bytes(*replay_from);
+    Ok((
+        Header {
+            prev: *prev,
+            replay_from: (pointer != 0).then_some(Pos(pointer)),
+        },
+        body,
+    ))
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ChainedBody {
     Replica(ReplicaBody),
-    Announce(CheckpointAnnounce),
+    Announce(Announce),
     Control(ControlBatch),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChainedReplicaFrame {
-    pub header: ReplayHeader,
+    pub header: Header,
     pub term: Term,
     pub sequence: TermSequence,
     pub body: ChainedBody,
@@ -87,11 +83,11 @@ impl ChainedReplicaFrame {
                 require_ordinary_body(&body)?;
                 let length = ReplicaEnvelope::encoded_body_len(term, Some(sequence), &body);
                 let mut output = Vec::with_capacity(HEADER_LENGTH + length);
-                header.encode(&mut output);
+                encode_header(header, &mut output)?;
                 ReplicaEnvelope::encode_body(term, Some(sequence), &body, &mut output);
                 return Ok(output);
             }
-            ChainedBody::Announce(announce) => Record::Announce(announce.into()),
+            ChainedBody::Announce(announce) => Record::Announce(announce.try_into()?),
             ChainedBody::Control(control) => Record::Control(control.into()),
         };
         require_writer_sequence(Some(sequence))?;
@@ -101,7 +97,7 @@ impl ChainedReplicaFrame {
             record: Some(record),
         };
         let mut output = Vec::with_capacity(HEADER_LENGTH + 1 + record.encoded_len());
-        header.encode(&mut output);
+        encode_header(header, &mut output)?;
         output.push(KERNEL_TAG);
         record
             .encode(&mut output)
@@ -111,7 +107,7 @@ impl ChainedReplicaFrame {
 
     pub fn decode(bytes: Bytes) -> Result<Self> {
         use proto::sequenced_kernel_record::Record;
-        let (header, _) = ReplayHeader::decode(&bytes)?;
+        let (header, _) = decode_header(&bytes)?;
         let payload = bytes.slice(HEADER_LENGTH..);
         if payload[0] == KERNEL_TAG {
             let frame = proto::SequencedKernelRecord::decode(payload.slice(1..))
@@ -164,37 +160,32 @@ fn require_writer_sequence(sequence: Option<TermSequence>) -> Result<TermSequenc
         .ok_or_else(|| super::invalid("Chained kernel frame requires a writer sequence"))
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CheckpointAnnounce {
-    pub through: u64,
-    pub root: [u8; DIGEST_LENGTH],
-    pub codec: u64,
-    pub keys: BTreeSet<([u8; DIGEST_LENGTH], u64)>,
-    pub chain: [u8; DIGEST_LENGTH],
-    pub fold: [u8; DIGEST_LENGTH],
-}
+impl TryFrom<Announce> for proto::CheckpointAnnounce {
+    type Error = rtdb_types::Anomaly;
 
-impl From<CheckpointAnnounce> for proto::CheckpointAnnounce {
-    fn from(announce: CheckpointAnnounce) -> Self {
-        Self {
-            through: Some(announce.through),
+    fn try_from(announce: Announce) -> Result<Self> {
+        if announce.keys.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(keys_out_of_order());
+        }
+        Ok(Self {
+            through: Some(announce.through.0),
             root: Some(announce.root.to_vec()),
             codec: Some(announce.codec),
             keys: announce
                 .keys
                 .into_iter()
-                .map(|(domain, generation)| proto::CheckpointKeyGeneration {
-                    domain: Some(domain.to_vec()),
-                    generation: Some(generation),
+                .map(|key| proto::CheckpointKeyGeneration {
+                    domain: Some(key.domain.0.to_vec()),
+                    generation: Some(key.generation),
                 })
                 .collect(),
             chain: Some(announce.chain.to_vec()),
             fold: Some(announce.fold.to_vec()),
-        }
+        })
     }
 }
 
-impl TryFrom<proto::CheckpointAnnounce> for CheckpointAnnounce {
+impl TryFrom<proto::CheckpointAnnounce> for Announce {
     type Error = rtdb_types::Anomaly;
 
     fn try_from(wire: proto::CheckpointAnnounce) -> Result<Self> {
@@ -205,20 +196,19 @@ impl TryFrom<proto::CheckpointAnnounce> for CheckpointAnnounce {
                 .try_into()
                 .map_err(|_| super::invalid("Checkpoint announcement has an invalid digest"))
         };
-        let mut keys = BTreeSet::new();
+        let mut keys = Vec::with_capacity(wire.keys.len());
         for key in wire.keys {
-            let domain = digest(key.domain)?;
-            let generation = key.generation.ok_or_else(missing)?;
-            let key = (domain, generation);
+            let key = KeyName {
+                domain: Incarnation(digest(key.domain)?),
+                generation: key.generation.ok_or_else(missing)?,
+            };
             if keys.last().is_some_and(|last| last >= &key) {
-                return Err(super::invalid(
-                    "Checkpoint announcement keys are not in strict order",
-                ));
+                return Err(keys_out_of_order());
             }
-            keys.insert(key);
+            keys.push(key);
         }
         Ok(Self {
-            through: wire.through.ok_or_else(missing)?,
+            through: Pos(wire.through.ok_or_else(missing)?),
             root: digest(wire.root)?,
             codec: wire.codec.ok_or_else(missing)?,
             keys,
@@ -228,6 +218,10 @@ impl TryFrom<proto::CheckpointAnnounce> for CheckpointAnnounce {
     }
 }
 
+fn keys_out_of_order() -> rtdb_types::Anomaly {
+    super::invalid("Checkpoint announcement keys are not in strict order")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -235,21 +229,29 @@ mod tests {
 
     #[test]
     fn envelope_chained_announcement_binds_the_empty_cut_and_all_three_digests() {
-        let announce = CheckpointAnnounce {
-            through: 0,
+        let announce = Announce {
+            through: Pos(0),
             root: [1; DIGEST_LENGTH],
             codec: u64::MAX,
-            keys: BTreeSet::from([([1; DIGEST_LENGTH], 2), ([1; DIGEST_LENGTH], 3)]),
+            keys: [2, 3]
+                .map(|generation| KeyName {
+                    domain: Incarnation([1; DIGEST_LENGTH]),
+                    generation,
+                })
+                .to_vec(),
             chain: [4; DIGEST_LENGTH],
             fold: [5; DIGEST_LENGTH],
         };
-        let wire = proto::CheckpointAnnounce::from(announce.clone());
+        let wire = proto::CheckpointAnnounce::try_from(announce.clone()).unwrap();
+        let mut out_of_order = announce.clone();
+        out_of_order.keys.reverse();
+        assert!(proto::CheckpointAnnounce::try_from(out_of_order).is_err());
         let decoded = proto::CheckpointAnnounce::decode(wire.encode_to_vec().as_slice()).unwrap();
-        assert_eq!(CheckpointAnnounce::try_from(decoded).unwrap(), announce);
+        assert_eq!(Announce::try_from(decoded).unwrap(), announce);
         let frame = ChainedReplicaFrame {
-            header: ReplayHeader {
+            header: Header {
                 prev: [7; DIGEST_LENGTH],
-                replay_from: NonZeroU64::new(1),
+                replay_from: Some(Pos(1)),
             },
             term: Term(2),
             sequence: TermSequence(3),
@@ -270,16 +272,16 @@ mod tests {
         );
         let mut duplicate = wire.clone();
         duplicate.keys.push(wire.keys[1].clone());
-        assert!(CheckpointAnnounce::try_from(duplicate).is_err());
+        assert!(Announce::try_from(duplicate).is_err());
         assert!(
-            CheckpointAnnounce::try_from(proto::CheckpointAnnounce {
+            Announce::try_from(proto::CheckpointAnnounce {
                 through: None,
                 ..wire.clone()
             })
             .is_err()
         );
         assert!(
-            CheckpointAnnounce::try_from(proto::CheckpointAnnounce {
+            Announce::try_from(proto::CheckpointAnnounce {
                 chain: Some(vec![0; 31]),
                 ..wire
             })
@@ -295,8 +297,8 @@ mod tests {
             message: ReplicaBody::NoOp(Default::default()),
         };
         let payload = envelope.encode();
-        for replay_from in [None, NonZeroU64::new(u64::MAX)] {
-            let header = ReplayHeader {
+        for replay_from in [None, Some(Pos(u64::MAX))] {
+            let header = Header {
                 prev: [0xa5; DIGEST_LENGTH],
                 replay_from,
             };
@@ -307,7 +309,7 @@ mod tests {
                 body: ChainedBody::Replica(envelope.message.clone()),
             };
             let stored = frame.clone().encode().unwrap();
-            let (decoded_header, decoded_body) = ReplayHeader::decode(&stored).unwrap();
+            let (decoded_header, decoded_body) = decode_header(&stored).unwrap();
             assert_eq!(decoded_header, header);
             assert_eq!(decoded_body, payload);
             assert!(ReplicaEnvelope::decode(&stored).is_err());
@@ -319,13 +321,23 @@ mod tests {
     #[test]
     fn envelope_chained_header_refuses_every_truncated_prefix() {
         let mut frame = Vec::new();
-        ReplayHeader {
+        let header = Header {
             prev: [0; DIGEST_LENGTH],
             replay_from: None,
-        }
-        .encode(&mut frame);
-        for bytes in 0..=ReplayHeader::ENCODED_LEN {
-            assert!(ReplayHeader::decode(&frame[..bytes]).is_err());
+        };
+        assert!(
+            encode_header(
+                Header {
+                    replay_from: Some(Pos(0)),
+                    ..header
+                },
+                &mut frame
+            )
+            .is_err()
+        );
+        encode_header(header, &mut frame).unwrap();
+        for bytes in 0..=HEADER_LENGTH {
+            assert!(decode_header(&frame[..bytes]).is_err());
         }
         let mut unsequenced = frame.clone();
         unsequenced.extend(

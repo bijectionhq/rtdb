@@ -1,4 +1,7 @@
-use rtdb_types::Result;
+use rtdb_types::{
+    Result,
+    kernel::{Incarnation, Op},
+};
 
 use crate::log::proto;
 
@@ -6,7 +9,7 @@ use crate::log::proto;
 pub enum ControlOp {
     Attach {
         database: proto::AttachDatabase,
-        incarnation: [u8; 32],
+        incarnation: Incarnation,
         log: String,
     },
     Detach(proto::DetachDatabase),
@@ -53,6 +56,23 @@ impl ControlBatch {
         &self.operation
     }
 
+    pub fn history_op<V>(&self) -> Op<V> {
+        match &self.operation {
+            ControlOp::Attach {
+                database,
+                incarnation,
+                log,
+            } => Op::Attach {
+                name: database.db_name.clone().expect("checked attach name"),
+                incarnation: *incarnation,
+                log: log.clone(),
+            },
+            ControlOp::Detach(database) => Op::Detach {
+                name: database.db_name.clone().expect("checked detach name"),
+            },
+        }
+    }
+
     pub fn into_legacy_effect(self) -> proto::ResolvedTx {
         use proto::resolved_tx::DbOp;
         let Self {
@@ -77,7 +97,7 @@ impl From<ControlBatch> for proto::DefaultControlBatch {
                 log,
             } => Operation::Attach(proto::AttachControl {
                 database: Some(database),
-                incarnation: Some(incarnation.to_vec()),
+                incarnation: Some(incarnation.0.to_vec()),
                 log: Some(log),
             }),
             ControlOp::Detach(database) => Operation::Detach(database),
@@ -98,11 +118,13 @@ impl TryFrom<proto::DefaultControlBatch> for ControlBatch {
         let operation = match wire.operation.ok_or_else(missing)? {
             Operation::Attach(attach) => ControlOp::Attach {
                 database: attach.database.ok_or_else(missing)?,
-                incarnation: attach
-                    .incarnation
-                    .ok_or_else(missing)?
-                    .try_into()
-                    .map_err(|_| super::invalid("Invalid database incarnation width"))?,
+                incarnation: Incarnation(
+                    attach
+                        .incarnation
+                        .ok_or_else(missing)?
+                        .try_into()
+                        .map_err(|_| super::invalid("Invalid database incarnation width"))?,
+                ),
                 log: attach.log.ok_or_else(missing)?,
             },
             Operation::Detach(database) => ControlOp::Detach(database),
@@ -114,17 +136,17 @@ impl TryFrom<proto::DefaultControlBatch> for ControlBatch {
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use rtdb_types::{Term, TermSequence};
+    use rtdb_types::{Term, TermSequence, kernel::Header};
 
     use super::*;
     use crate::envelope::{
         ReplicaBody, ReplicaEnvelope,
-        chained::{ChainedBody, ChainedReplicaFrame, ReplayHeader},
+        chained::{ChainedBody, ChainedReplicaFrame, encode_header},
     };
 
     #[test]
     fn envelope_chained_db_op_binds_the_effect_and_outcome_in_one_frame() {
-        let header = ReplayHeader {
+        let header = Header {
             prev: [3; 32],
             replay_from: None,
         };
@@ -142,18 +164,26 @@ mod tests {
         let detachment = proto::DetachDatabase {
             db_name: attachment.db_name.clone(),
         };
-        for (operation, legacy) in [
+        for (operation, legacy, expected) in [
             (
                 ControlOp::Attach {
                     database: attachment.clone(),
-                    incarnation: [7; 32],
+                    incarnation: Incarnation([7; 32]),
                     log: "inventory-epoch-7".into(),
                 },
                 proto::resolved_tx::DbOp::AttachDatabase(attachment),
+                Op::<()>::Attach {
+                    name: "inventory".into(),
+                    incarnation: Incarnation([7; 32]),
+                    log: "inventory-epoch-7".into(),
+                },
             ),
             (
                 ControlOp::Detach(detachment.clone()),
                 proto::resolved_tx::DbOp::DetachDatabase(detachment),
+                Op::Detach {
+                    name: "inventory".into(),
+                },
             ),
         ] {
             let batch = ControlBatch::new(outcome.clone(), operation.clone()).unwrap();
@@ -170,6 +200,7 @@ mod tests {
                 panic!("expected database control record");
             };
             assert_eq!(decoded.operation(), &operation);
+            assert_eq!(decoded.history_op(), expected);
             let observed = decoded.into_legacy_effect();
             assert_eq!(observed.db_op, Some(legacy));
             assert_eq!(observed.tx_id, outcome.tx_id);
@@ -195,12 +226,12 @@ mod tests {
             term_sequence: Some(TermSequence(2)),
             message: ReplicaBody::ResolvedTx(outcome),
         };
-        let header = ReplayHeader {
+        let header = Header {
             prev: [3; 32],
             replay_from: None,
         };
         let mut encoded = Vec::new();
-        header.encode(&mut encoded);
+        encode_header(header, &mut encoded).unwrap();
         encoded.extend(ordinary.encode());
         assert!(ChainedReplicaFrame::decode(Bytes::from(encoded)).is_err());
         assert!(
