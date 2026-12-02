@@ -434,7 +434,7 @@ fn application_keys(settings: &NodeConfiguration, storage: &CellStorage) -> Resu
 }
 
 impl ApplicationResidence {
-    pub(crate) async fn tick(&self, assignment: &DirectoryAssignment) -> Result<rtdb_db::Role> {
+    pub(crate) async fn tick(&self, assignment: &dyn WriterAssignment) -> Result<rtdb_db::Role> {
         if self.starting {
             self.driver.tick_starting_writer(assignment).await
         } else {
@@ -490,6 +490,11 @@ impl HoldingPlacement {
         self.assignment_for_record(application, record, member, now)
     }
 
+    pub(crate) fn permits_unobserved_renewal(&self, observed: Option<&DeploymentRecord>, member: &MemberRecord, now: i64) -> bool {
+        member.may_hold(now) && observed.filter(|record| record.version >= self.version)
+            .is_none_or(|record| self.assigned_to(record, member, now) && !record.is_resident_idle())
+    }
+
     pub(crate) fn assignment_for_detached_handoff(
         &self, application: Uuid, record: &DeploymentRecord, member: &MemberRecord,
         holding: &crate::holder_handoff_evidence::HoldingMove, closing: &crate::writer_quiescence::OwnedWriterClose, now: i64,
@@ -503,12 +508,15 @@ impl HoldingPlacement {
     }
 
     fn assignment_for_record(&self, application: Uuid, record: &DeploymentRecord, member: &MemberRecord, now: i64) -> Option<DirectoryAssignment> {
-        (self.same_holding(record)
+        self.assigned_to(record, member, now).then_some(DirectoryAssignment { application })
+    }
+
+    fn assigned_to(&self, record: &DeploymentRecord, member: &MemberRecord, now: i64) -> bool {
+        self.same_holding(record)
             && record.version >= self.version
             && record.holder.as_ref() == Some(&member.id)
             && record.may_hold_on(member, now)
-            && record.storage_namespaces.is_none_or(|namespaces| member.storage_namespaces == Some(namespaces)))
-            .then_some(DirectoryAssignment { application })
+            && record.storage_namespaces.is_none_or(|namespaces| member.storage_namespaces == Some(namespaces))
     }
 }
 
@@ -607,9 +615,14 @@ mod tests {
         assert!(placement.assignment(application, None, &member, now).is_none());
         assert!(placement.assignment(application, Some(&record), &member, now + 10).is_none());
 
+        assert!(placement.permits_unobserved_renewal(None, &member, now));
+        assert!(placement.permits_unobserved_renewal(Some(&record), &member, now));
+        assert!(!placement.permits_unobserved_renewal(None, &member, now + 10));
+
         let mut changed = record.clone();
         changed.version -= 1;
         assert!(placement.assignment(application, Some(&changed), &member, now).is_none());
+        assert!(placement.permits_unobserved_renewal(Some(&changed), &member, now));
         changed.version = record.version + 1;
         assert!(placement.assignment(application, Some(&changed), &member, now).is_some());
         changed.slot_generation += 1;
@@ -617,5 +630,6 @@ mod tests {
         changed.slot_generation = record.slot_generation;
         changed.epoch += 1;
         assert!(placement.assignment(application, Some(&changed), &member, now).is_none());
+        assert!(!placement.permits_unobserved_renewal(Some(&changed), &member, now));
     }
 }
