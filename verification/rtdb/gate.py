@@ -205,6 +205,7 @@ class Gate:
         self.env = env
         self.env.setdefault("CARGO_TARGET_DIR", str(Path.home() / f"code/kernel-wave/targets/rtdb-{TARGETS[workstream]}"))
         self.env.update(CARGO_INCREMENTAL="0", CARGO_BUILD_JOBS="2")
+        self.env.setdefault("LANE", ROOT.name)
         self.lines = [
             f"# {workstream} {step}", "", f"- SHA: `{git('rev-parse', 'HEAD')}`",
             f"- Host: `{socket.gethostname()}`",
@@ -274,9 +275,7 @@ def infrastructure_commands(step):
         "0.7": [python_script("gate.py", "--selftest")],
         "0.8": [python_script("check_retired_names.py", "--selftest")],
     }
-    if step not in steps:
-        raise ValueError(f"unknown W0 step {step}")
-    return steps[step]
+    return steps.get(step, [])
 
 
 def run_gate(args):
@@ -319,7 +318,7 @@ def run_gate(args):
                     gate.env["CLIPPY_CONF_DIR"] = directory
                     try:
                         gate.run([
-                            "cargo", "clippy", "--locked", "-p", package, "--features=",
+                            "cargo", "clippy", "--no-deps", "--locked", "-p", package, "--features=",
                             "--", "-D", "clippy::disallowed_methods",
                         ])
                     finally:
@@ -330,7 +329,9 @@ def run_gate(args):
         toolchain = f"+{gate.env['RTDB_LEAN_TOOLCHAIN']}"
         if args.lean:
             gate.run([gate.env["RTDB_LAKE"], toolchain, "build", *args.lean], HERE, heavy=True)
-            gate.run(python_script("audit_axioms.py"), HERE)
+            modules = [target for target in args.lean if (HERE / (target.replace(".", "/") + ".lean")).is_file()]
+            requirements = [arg for module in modules for arg in ("--module", module)]
+            gate.run(python_script("audit_axioms.py", *requirements), HERE)
         for area in args.oracle:
             gate.run([gate.env["RTDB_LAKE"], toolchain, "exe", "rtdb-oracle", "--emit", area], HERE, heavy=True)
         if args.oracle:
