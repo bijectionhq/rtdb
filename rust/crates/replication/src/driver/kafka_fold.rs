@@ -1,5 +1,6 @@
 use rtdb_fold::{
     ack::may_acknowledge,
+    cursor::Cursor,
     history::{self, Folded, Machine, StepError, Stepped},
     kafka::{TermFence, TermPosition},
 };
@@ -25,6 +26,28 @@ const REPLAY_ANCHOR_VERSION: u8 = 1;
 const REPLAY_ANCHOR_LEN: usize = 1 + 32 + 4 * size_of::<u64>();
 
 impl KafkaReplayAnchor {
+    pub(super) fn capture(cursor: &Cursor, fence: &TermFence, effective: Pos) -> Self {
+        Self {
+            incarnation: cursor.incarnation(),
+            raw: Pos(cursor.cut()),
+            effective,
+            term: fence.highest_term(),
+            sequence: fence.position(),
+        }
+    }
+
+    pub(super) fn reopen(self, cursor: &Cursor) -> Result<TermFence> {
+        if self.incarnation != cursor.incarnation()
+            || self.raw.0 != cursor.cut()
+            || self.effective > self.raw
+            || (self.raw.0 == 0 && self.term != Term(0))
+            || (self.effective.0 > 0 && self.term == Term(0))
+        {
+            return Err(invalid_anchor());
+        }
+        TermFence::from_boundary(self.term, self.sequence)
+    }
+
     pub(super) fn encode(self) -> [u8; REPLAY_ANCHOR_LEN] {
         let mut bytes = [0; REPLAY_ANCHOR_LEN];
         let next = match self.sequence {
@@ -125,29 +148,16 @@ impl<M: Machine> KafkaFold<M> {
     }
 
     pub(super) fn restore(history: Folded<M>, anchor: KafkaReplayAnchor) -> Result<Self> {
-        if anchor.incarnation != history.cursor().incarnation()
-            || anchor.raw.0 != history.cursor().cut()
-            || anchor.effective > anchor.raw
-            || (anchor.raw.0 == 0 && anchor.term != Term(0))
-            || (anchor.effective.0 > 0 && anchor.term == Term(0))
-        {
-            return Err(invalid_anchor());
-        }
+        let fence = anchor.reopen(history.cursor())?;
         Ok(Self {
             history,
-            fence: TermFence::from_boundary(anchor.term, anchor.sequence)?,
+            fence,
             effective: anchor.effective,
         })
     }
 
     pub(super) fn anchor(&self) -> KafkaReplayAnchor {
-        KafkaReplayAnchor {
-            incarnation: self.history.cursor().incarnation(),
-            raw: Pos(self.history.cursor().cut()),
-            effective: self.effective,
-            term: self.fence.highest_term(),
-            sequence: self.fence.position(),
-        }
+        KafkaReplayAnchor::capture(self.history.cursor(), &self.fence, self.effective)
     }
 
     pub(super) fn history(&self) -> &Folded<M> {
@@ -177,16 +187,8 @@ impl<M: Machine> KafkaFold<M> {
             _ => None,
         };
         let identity = identity.filter(|_| delivery.entry().is_some());
-        let effective = if identity.is_some() {
-            Pos(self.effective.0.checked_add(1).ok_or_else(|| {
-                KafkaStepError::Fault(Anomaly::fault(
-                    "rtdb.replication/effective-position-overflow",
-                    "Kafka effective position exhausted",
-                ))
-            })?)
-        } else {
-            self.effective
-        };
+        let effective =
+            next_effective(self.effective, identity.is_some()).map_err(KafkaStepError::Fault)?;
         match history::step(self.history, &delivery) {
             Ok((history, stepped)) => {
                 let folded = Self {
@@ -217,6 +219,19 @@ impl<M: Machine> KafkaFold<M> {
                 )))
             }
         }
+    }
+}
+
+pub(super) fn next_effective(position: Pos, admitted: bool) -> Result<Pos> {
+    if admitted {
+        position.0.checked_add(1).map(Pos).ok_or_else(|| {
+            Anomaly::fault(
+                "rtdb.replication/effective-position-overflow",
+                "Kafka effective position exhausted",
+            )
+        })
+    } else {
+        Ok(position)
     }
 }
 
@@ -439,6 +454,103 @@ mod tests {
             .unwrap();
         assert!(applied.is_none());
         assert_eq!(fold.anchor(), anchor);
+    }
+
+    fn restart_from(
+        base: &KafkaFold<AppliedCounter>,
+        head: u64,
+        announcement: rtdb_types::kernel::Announce,
+    ) -> super::super::recovery::KafkaRestart<AppliedCounter> {
+        use super::super::recovery::KafkaRestart;
+        use rtdb_fold::{
+            codec::Decoded,
+            install::{Evidence, EvidenceKind, capture},
+            intake::Watermarks,
+        };
+
+        let cursor = base.history().cursor();
+        let image = Decoded {
+            capture: capture(cursor).into_anchor(),
+            machine: AppliedCounter {
+                count: 0,
+                available: Rc::new(Cell::new(true)),
+            },
+            intake: Watermarks::default(),
+            version: announcement.codec,
+            keys: announcement.keys.clone(),
+            root: announcement.root,
+            fold: announcement.fold,
+        };
+        let evidence = Evidence {
+            kind: EvidenceKind::Restart,
+            incarnation: cursor.incarnation(),
+            floor: 2,
+            head,
+        };
+        KafkaRestart::open(evidence, Pos(2), announcement, 1, image, base.anchor())
+            .ok()
+            .unwrap()
+    }
+
+    fn announcement(base: &KafkaFold<AppliedCounter>) -> rtdb_types::kernel::Announce {
+        rtdb_types::kernel::Announce {
+            through: Pos(1),
+            chain: base.history().cursor().chain(),
+            root: [4; 32],
+            codec: 1,
+            keys: vec![],
+            fold: [5; 32],
+        }
+    }
+
+    #[test]
+    fn recovery_kafka_installs_the_exact_suffix_through_an_inert_barrier() {
+        let base = start();
+        let announcement = announcement(&base);
+        let mut restart = restart_from(&base, 4, announcement.clone());
+        let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        let announce = record(&base, 1, 1, ChainedBody::Announce(announcement));
+        restart.push(&announce, &memory, project).ok().unwrap();
+        let (live, _) = base.apply(&announce, project).ok().unwrap();
+        let write = record(
+            &live,
+            2,
+            2,
+            ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
+        );
+        restart.push(&write, &memory, project).ok().unwrap();
+        let (live, _) = live.apply(&write, project).ok().unwrap();
+        let barrier = Barrier::new(Term(7), [3; 16]).unwrap().encode();
+        let barrier = stored(3, Bytes::copy_from_slice(&barrier));
+        restart.push(&barrier, &memory, project).ok().unwrap();
+        let (live, _) = live.apply(&barrier, project).ok().unwrap();
+
+        let installed = restart.install().ok().unwrap();
+        assert_eq!(installed.history().cursor(), live.history().cursor());
+        assert_eq!(installed.history().machine().count, 1);
+        assert_eq!(installed.anchor(), live.anchor());
+        assert_eq!(
+            (installed.anchor().raw, installed.anchor().effective),
+            (Pos(4), Pos(3))
+        );
+    }
+
+    #[test]
+    fn recovery_kafka_refuses_an_image_without_its_own_in_band_announcement() {
+        use super::super::recovery::RecoveryError;
+        use rtdb_fold::install::Refusal;
+
+        let base = start();
+        let mut announced = announcement(&base);
+        let mut restart = restart_from(&base, 2, announced.clone());
+        let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        announced.root = [9; 32];
+        let substituted = record(&base, 1, 1, ChainedBody::Announce(announced));
+        restart.push(&substituted, &memory, project).ok().unwrap();
+        assert!(matches!(
+            restart.install(),
+            Err(RecoveryError::Refused(Refusal::Unannounced))
+        ));
     }
 
     #[test]

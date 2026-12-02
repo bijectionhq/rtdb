@@ -45,6 +45,7 @@ mod db_op;
 mod erasure;
 mod intake;
 mod kafka_fold;
+mod recovery;
 mod source_cursor;
 mod replay_frame;
 mod writer_session;
