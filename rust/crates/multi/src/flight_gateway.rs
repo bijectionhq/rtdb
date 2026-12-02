@@ -38,8 +38,10 @@ const MAXIMUM_ROUTE_BYTES: usize = 4096;
 const MAXIMUM_FAILOVER_BODY_BYTES: usize = 256 * 1024;
 const MAXIMUM_FAILOVER_ALIASES: usize = 4096;
 const EXACT_REPLICA_REBALANCE_INTERVAL: Duration = Duration::from_millis(500);
+const VALIDATION_CACHE_TTL: Duration = Duration::from_millis(200);
+const MAXIMUM_VALIDATION_CACHE_ENTRIES: usize = 4096;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum TargetRoute {
     Holder,
@@ -169,6 +171,89 @@ struct DrainRoute {
     proof: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct ValidationKey {
+    deployment: String,
+    name: String,
+    holder: MemberId,
+    epoch: u64,
+    route: TargetRoute,
+}
+
+impl From<&Target> for ValidationKey {
+    fn from(target: &Target) -> Self {
+        Self {
+            deployment: target.deployment.clone(),
+            name: target.name.clone(),
+            holder: target.holder.clone(),
+            epoch: target.epoch,
+            route: target.route,
+        }
+    }
+}
+
+struct CachedValidation {
+    expires_at: tokio::time::Instant,
+    valid_until_ms: i64,
+}
+
+/// Monitor Object caching recently validated `(deployment, member)` routes
+/// bounded by both wall-clock TTL and `placement_clock` lease expiry, and
+/// invalidated immediately on directory change broadcasts or upstream errors.
+#[derive(Default)]
+struct ValidationCache {
+    entries: Mutex<HashMap<ValidationKey, CachedValidation>>,
+}
+
+impl ValidationCache {
+    fn is_valid(&self, target: &Target, now_instant: tokio::time::Instant, now_ms: i64) -> bool {
+        let key = ValidationKey::from(target);
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        match entries.get(&key) {
+            Some(entry) if now_instant < entry.expires_at && now_ms < entry.valid_until_ms => true,
+            Some(_) => {
+                entries.remove(&key);
+                false
+            }
+            None => false,
+        }
+    }
+
+    fn record(&self, target: &Target, now_instant: tokio::time::Instant, now_ms: i64, lease_expires_at_ms: i64) {
+        let valid_until_ms = now_ms
+            .saturating_add(VALIDATION_CACHE_TTL.as_millis() as i64)
+            .min(lease_expires_at_ms);
+        if valid_until_ms <= now_ms {
+            return;
+        }
+        let key = ValidationKey::from(target);
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if entries.len() >= MAXIMUM_VALIDATION_CACHE_ENTRIES && !entries.contains_key(&key)
+            && let Some(evict) = entries.keys().next().cloned()
+        {
+            entries.remove(&evict);
+        }
+        entries.insert(key, CachedValidation {
+            expires_at: now_instant + VALIDATION_CACHE_TTL,
+            valid_until_ms,
+        });
+    }
+
+    fn invalidate_deployment(&self, deployment: &str) {
+        self.entries.lock().unwrap_or_else(|e| e.into_inner())
+            .retain(|key, _| key.deployment != deployment);
+    }
+
+    fn invalidate_target(&self, target: &Target) {
+        let key = ValidationKey::from(target);
+        self.entries.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+    }
+
+    fn clear(&self) {
+        self.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
+
 struct Router {
     directory: Arc<dyn Directory>,
     control: control::ControlKey,
@@ -182,6 +267,7 @@ struct Router {
     placement_clock: crate::lease::PlacementClock,
     failover_aliases: FailoverAliases,
     exact_replica_cursor: AtomicUsize,
+    validation_cache: ValidationCache,
 }
 
 /// Owns the dedicated upstream HTTP/2 socket for one isolated Store reply
@@ -287,7 +373,8 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
         deployments: Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment)),
         timeout: options.startup_timeout, placement_clock: options.placement_clock.clone(),
         failover_aliases: FailoverAliases::default(),
-        exact_replica_cursor: AtomicUsize::new(0) });
+        exact_replica_cursor: AtomicUsize::new(0),
+        validation_cache: ValidationCache::default() });
     if let Some(load) = &options.load {
         load.observe_flight(limit, router.calls.clone())?;
     }
@@ -295,6 +382,19 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
     let tasks = TaskTracker::new();
     let sessions = CancellationToken::new();
     let _cancel_sessions = sessions.clone().drop_guard();
+    if let Some(mut changes) = router.directory.deployment_changes() {
+        let watch_router = Arc::clone(&router);
+        let watch_cancel = cancellation.child_token();
+        tasks.spawn(async move {
+            loop {
+                match watch_cancel.run_until_cancelled(changes.recv()).await {
+                    Some(Ok(record)) => watch_router.validation_cache.invalidate_deployment(&record.id),
+                    Some(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => watch_router.validation_cache.clear(),
+                    Some(Err(tokio::sync::broadcast::error::RecvError::Closed)) | None => break,
+                }
+            }
+        });
+    }
     loop {
         let (stream, remote) = tokio::select! {
             biased;
@@ -522,7 +622,7 @@ impl Router {
             self.directory.deployment(&target.deployment), self.directory.member(&target.holder),
         ).map_err(directory_error)?;
         let now = self.placement_clock.now_ms();
-        record.zip(member).filter(|(record, member)| match target.route {
+        let (_, member) = record.zip(member).filter(|(record, member)| match target.route {
             TargetRoute::ExactReplica { instance } => {
                 record.name == target.name && record.lifecycle == Lifecycle::Live
                     && record.may_place_on(member, now)
@@ -536,8 +636,21 @@ impl Router {
             TargetRoute::Holder | TargetRoute::FreshHolder | TargetRoute::ExactHolder => {
                 record.name == target.name && record.epoch == target.epoch && holder_is_current(record, member, now)
             }
-        }).ok_or_else(moved)?;
+        }).ok_or_else(|| {
+            self.validation_cache.invalidate_target(target);
+            moved()
+        })?;
+        self.validation_cache.record(target, tokio::time::Instant::now(), now, member.lease_expires_at_ms);
         Ok(())
+    }
+
+    async fn validate_cached(&self, target: &Target) -> std::result::Result<(), Status> {
+        let now_instant = tokio::time::Instant::now();
+        let now_ms = self.placement_clock.now_ms();
+        if self.validation_cache.is_valid(target, now_instant, now_ms) {
+            return Ok(());
+        }
+        self.validate(target).await
     }
 
     /// Route only a close to the original receiver named by the ticket.
@@ -648,7 +761,7 @@ impl Router {
                     if draining {
                         self.validate_drain_target(&route.target).await?;
                     } else {
-                        self.validate(&route.target).await?;
+                        self.validate_cached(&route.target).await?;
                     }
                     Ok((route.target, Some(route.session)))
                 }
@@ -696,12 +809,24 @@ impl Router {
         };
         let request = Request::from_parts(parts, body);
         let (mut response, upstream) = if isolated_watch {
-            let (response, upstream) = self.send_isolated(&target.address, request).await?;
+            let (response, upstream) = match self.send_isolated(&target.address, request).await {
+                Ok(ok) => ok,
+                Err(status) => {
+                    self.validation_cache.invalidate_target(&target);
+                    return Err(status);
+                }
+            };
             (response, Some(Arc::new(upstream)))
         } else {
-            let response = self.transport.request(request).await.map_err(|_| Status::unavailable("The Flight SQL attachment disconnected"))?;
+            let response = self.transport.request(request).await.map_err(|_| {
+                self.validation_cache.invalidate_target(&target);
+                Status::unavailable("The Flight SQL attachment disconnected")
+            })?;
             (response, None)
         };
+        if is_failover_status(response.headers()) {
+            self.validation_cache.invalidate_target(&target);
+        }
         let deadline = single_header(response.headers(), GATEWAY_ANSWER_DEADLINE_HEADER)?
             .map(|header| header.parse::<u64>().ok().and_then(DeliveryDeadline::from_wire_nanos)
                 .ok_or_else(|| Status::unavailable("The Flight holder's answer deadline expired"))).transpose()?;
@@ -784,17 +909,18 @@ impl Router {
             }
         }
 
-        if tokio::time::timeout(self.timeout, self.validate(&active_target)).await.ok().and_then(std::result::Result::ok).is_some() {
+        if tokio::time::timeout(self.timeout, self.validate_cached(&active_target)).await.ok().and_then(std::result::Result::ok).is_some() {
             let upstream_req = build_exact_request(&parts, &path, &body_bytes, &active_target, Some(active_session), None, has_bearer)?;
-            if let Ok(mut response) = self.transport.request(upstream_req).await
-                && !is_failover_status(response.headers())
-            {
-                let deadline = self.apply_response_deadline(&mut response, egress)?;
-                self.rewrite_response(response.headers_mut(), active_target.clone(), false, false, Some(failover_principal), has_bearer)?;
-                if response.headers().get("grpc-status").is_none_or(|status| status == "0") {
-                    active_target.acknowledge_route(response.headers_mut());
+            match self.transport.request(upstream_req).await {
+                Ok(mut response) if !is_failover_status(response.headers()) => {
+                    let deadline = self.apply_response_deadline(&mut response, egress)?;
+                    self.rewrite_response(response.headers_mut(), active_target.clone(), false, false, Some(failover_principal), has_bearer)?;
+                    if response.headers().get("grpc-status").is_none_or(|status| status == "0") {
+                        active_target.acknowledge_route(response.headers_mut());
+                    }
+                    return Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline, close_only: false })));
                 }
-                return Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline, close_only: false })));
+                _ => self.validation_cache.invalidate_target(&active_target),
             }
         }
 
@@ -1208,4 +1334,38 @@ fn exact_replica_probe_order_fans_out_round_robin() {
     assert_eq!(rotated_probe_order(3, &cursor).collect::<Vec<_>>(), vec![1, 2, 0]);
     assert_eq!(rotated_probe_order(3, &cursor).collect::<Vec<_>>(), vec![2, 0, 1]);
     assert_eq!(rotated_probe_order(3, &cursor).collect::<Vec<_>>(), vec![0, 1, 2]);
+}
+
+#[cfg(test)]
+#[test]
+fn validation_cache_respects_ttl_lease_bounds_and_deployment_invalidation() {
+    let cache = ValidationCache::default();
+    let t0 = tokio::time::Instant::now();
+    let now_ms = 10_000i64;
+    let target = Target {
+        name: "db".into(), deployment: "dep-1".into(), holder: MemberId("w1".into()),
+        epoch: 1, address: "127.0.0.1:4001".into(), route: TargetRoute::ExactReplica { instance: Uuid::new_v4() },
+    };
+    let other = Target {
+        name: "db2".into(), deployment: "dep-2".into(), holder: MemberId("w2".into()),
+        epoch: 1, address: "127.0.0.1:4002".into(), route: TargetRoute::Holder,
+    };
+
+    assert!(!cache.is_valid(&target, t0, now_ms));
+    cache.record(&target, t0, now_ms, now_ms + 50);
+    assert!(cache.is_valid(&target, t0 + Duration::from_millis(10), now_ms + 49));
+    assert!(!cache.is_valid(&target, t0 + Duration::from_millis(10), now_ms + 50));
+
+    cache.record(&target, t0, now_ms, now_ms + 60_000);
+    cache.record(&other, t0, now_ms, now_ms + 60_000);
+    assert!(cache.is_valid(&target, t0 + Duration::from_millis(100), now_ms + 100));
+    assert!(!cache.is_valid(&target, t0 + VALIDATION_CACHE_TTL, now_ms + 100));
+
+    cache.record(&target, t0, now_ms, now_ms + 60_000);
+    cache.invalidate_deployment("dep-1");
+    assert!(!cache.is_valid(&target, t0, now_ms));
+    assert!(cache.is_valid(&other, t0, now_ms));
+
+    cache.invalidate_target(&other);
+    assert!(!cache.is_valid(&other, t0, now_ms));
 }
