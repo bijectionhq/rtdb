@@ -644,6 +644,161 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn recovery_native_trace_certifies_acknowledgement_and_the_retained_suffix() {
+        use std::time::Duration;
+
+        use rtdb_columnar::MemoryBudget;
+        use rtdb_fold::ready::{Readiness, readiness};
+        use rtdb_storage::{
+            log::{LogReplayTail, MemoryLog, SharedLog},
+            object_store::ReadReservation,
+        };
+        use serde_json::json;
+
+        async fn read(
+            tail: &mut dyn LogReplayTail,
+            memory: &std::sync::Arc<MemoryBudget>,
+        ) -> StoredLogRecord {
+            let head = tail.poll_head(Duration::ZERO).await.unwrap().unwrap();
+            let allocation = memory.reserve(head.allocation_bound).unwrap();
+            tail.read_stored_head(
+                head,
+                ReadReservation::new(head.allocation_bound, allocation),
+            )
+            .await
+            .unwrap()
+        }
+
+        let log = MemoryLog::new(1 << 20);
+        let memory = MemoryBudget::new(1 << 20);
+        let mut tail = log.read_after(LogOffset(-1)).await.unwrap();
+        let empty = KafkaFold::start(
+            Incarnation([1; 32]),
+            AppliedCounter {
+                count: 0,
+                available: Rc::new(Cell::new(true)),
+            },
+        );
+        let mut events = Vec::new();
+        let claim = record(&empty, 0, 0, ChainedBody::Claim([2; 16]));
+        let receipt = log
+            .append_stored(claim.record.payload, Timestamp(20))
+            .await
+            .unwrap();
+        let claimed = Pos::from_zero_based_offset(receipt.metadata.offset.0)
+            .unwrap()
+            .0;
+        events.push(json!({"append": {"atPosition": claimed}}));
+        let (claimed_fold, claim) = empty
+            .apply(&read(tail.as_mut(), &memory).await, project)
+            .ok()
+            .unwrap();
+        let cut = claim.unwrap().at.raw.0;
+        assert_eq!(cut, claimed);
+        events.push(json!({"apply": {"atPosition": cut}}));
+
+        let batch = record(
+            &claimed_fold,
+            1,
+            1,
+            ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
+        );
+        let receipt = log
+            .append_stored(batch.record.payload, Timestamp(21))
+            .await
+            .unwrap();
+        let raw = Pos::from_zero_based_offset(receipt.metadata.offset.0).unwrap();
+        let head = Pos::from_zero_based_offset(SharedLog::latest(&log).unwrap().0)
+            .unwrap()
+            .0;
+        events.push(json!({"append": {"atPosition": raw.0}}));
+        assert_eq!(
+            readiness(cut, head, true, Some(raw.0), raw.0, true),
+            Readiness::Replaying { cut, target: raw.0 }
+        );
+        events.push(
+            json!({"ready": {"reported": "replaying", "head": head, "target": raw.0,
+            "linearizable": true, "writer": true, "sealedMine": raw.0}}),
+        );
+        let exact = DurableWrite {
+            raw,
+            stamp: WriteStamp::Sequenced {
+                term: Term(1),
+                sequence: TermSequence(1),
+            },
+            stored: receipt.digest,
+        };
+        let (base, applied) = claimed_fold
+            .apply(&read(tail.as_mut(), &memory).await, project)
+            .ok()
+            .unwrap();
+        let applied = applied.unwrap();
+        assert_eq!(applied.confirm(exact), Some(raw));
+        events.push(json!({"apply": {"atPosition": applied.at.raw.0}}));
+        events
+            .push(json!({"ack": {"atPosition": raw.0, "durable": raw.0, "readbackMatches": true}}));
+
+        let announce = announcement(&base);
+        let frame = record(&base, 2, 2, ChainedBody::Announce(announce.clone()));
+        let receipt = log
+            .append_stored(frame.record.payload, Timestamp(22))
+            .await
+            .unwrap();
+        let announce_at = Pos::from_zero_based_offset(receipt.metadata.offset.0)
+            .unwrap()
+            .0;
+        events
+            .push(json!({"announce": {"atPosition": announce_at, "through": announce.through.0}}));
+        log.truncate_before(receipt.metadata.offset).unwrap();
+        let floor = Pos::from_zero_based_offset(log.first_retained().0)
+            .unwrap()
+            .0;
+        events.push(json!({"trim": {"newFloor": floor}}));
+
+        let head = Pos::from_zero_based_offset(SharedLog::latest(&log).unwrap().0)
+            .unwrap()
+            .0;
+        let mut restart = restart_from(&base, head, announce);
+        let (live, applied) = base
+            .apply(&read(tail.as_mut(), &memory).await, project)
+            .ok()
+            .unwrap();
+        events.push(json!({"apply": {"atPosition": applied.unwrap().at.raw.0}}));
+        let mut suffix = log
+            .read_after(LogOffset(receipt.metadata.offset.0 - 1))
+            .await
+            .unwrap();
+        restart
+            .push(&read(suffix.as_mut(), &memory).await, &memory, project)
+            .ok()
+            .unwrap();
+        let reopened = restart.install().ok().unwrap();
+        assert_eq!(live.anchor(), reopened.anchor());
+        assert_eq!(
+            live.history().machine().count,
+            reopened.history().machine().count
+        );
+        let installed = reopened.anchor().raw.0;
+        events.push(json!({"install": {"announceAt": announce_at, "target": installed}}));
+        assert_eq!(
+            readiness(installed, head, true, None, floor, false),
+            Readiness::Fresh(head)
+        );
+        events.push(
+            json!({"ready": {"reported": "fresh", "head": head, "target": floor,
+            "linearizable": true, "writer": false, "sealedMine": null}}),
+        );
+
+        if let Some(path) = std::env::var_os("RTDB_NATIVE_RECOVERY_TRACE") {
+            use std::io::Write;
+            let mut file = std::fs::File::create(path).unwrap();
+            for event in events {
+                writeln!(file, "{event}").unwrap();
+            }
+        }
+    }
+
     #[test]
     fn recovery_kafka_certifies_external_resume_and_preserves_the_first_token_at_each_coordinate() {
         use super::super::recovery::{RecoveryError, kafka_image_root};
