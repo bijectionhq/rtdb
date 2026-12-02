@@ -5627,3 +5627,105 @@ async fn a_cold_writer_samples_the_keepers_only_to_renew_and_is_withdrawn_when_t
     assert_eq!(successor.tick(&live(2)).await.unwrap_err().code, "rtdb/writer-clock-skewed");
     assert_eq!(successor.role(), Role::Follower);
 }
+
+#[tokio::test]
+async fn ordered_writer_grants_advance_rtdb_after_an_abandoned_legacy_promise() {
+    let (mut keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut holder = cluster.signed_node(&keepers, stream, 1);
+    holder.create().await.unwrap();
+    assert_eq!(holder.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let saved = put(1, 1, "before abandoned promise");
+    let receipt = holder.transact(&saved).await.unwrap();
+    let through = holder.state().head;
+    let [a, b, offline] = keepers.keepers().try_into().unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let mut settled = true;
+            for keeper in [a, b, offline] {
+                settled &= keepers.keeper_frontiers(keeper, stream).await.is_ok_and(|frontier| frontier == (through, through));
+            }
+            if settled { break; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    drop(holder);
+    cluster.at(2 * LEASE);
+    keepers.stop(offline).await.unwrap();
+    keepers.partition(SIGNED_PRINCIPALS[1], b);
+    let orphan = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[1]).unwrap();
+    assert_eq!(orphan.seal(stream, Epoch(2)).await, Err(JournalError::Unavailable));
+    drop(orphan);
+    keepers.stop(a).await.unwrap();
+    keepers.restart(a).await.unwrap();
+
+    let mut successor = cluster.signed_node(&keepers, stream, 3).with_ordered_writer_grants();
+    assert_eq!(successor.tick(&live(3)).await.unwrap(), Role::Writer(Epoch(2)));
+    assert_eq!(successor.tx_status(&saved.key).await.unwrap().basis, receipt.basis);
+    let request = put(2, 2, "new logical writer");
+    let new_receipt = successor.transact(&request).await.unwrap();
+    let old_until = successor.state().lease.unwrap().1;
+    cluster.at(old_until - LEASE / 4);
+    assert_eq!(successor.tick(&live(3)).await.unwrap(), Role::Writer(Epoch(2)));
+    assert!(successor.state().lease.unwrap().1 > old_until);
+    let mut follower = cluster.signed_node(&keepers, stream, 1).with_ordered_writer_grants();
+    assert_eq!(follower.tick(&live(3)).await.unwrap(), Role::Follower);
+    assert_eq!(follower.state().transactions.tx_status(&request.key).unwrap().basis, new_receipt.basis);
+}
+
+#[tokio::test]
+async fn ordered_writer_grants_keep_a_renewed_incumbent_live_after_a_refused_takeover() {
+    use rtdb_stream_journal::{GrantChange, GrantOutcome};
+
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut holder = cluster.signed_node(&keepers, stream, 1).with_ordered_writer_grants();
+    holder.create().await.unwrap();
+    assert_eq!(holder.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let first_until = holder.state().lease.unwrap().1;
+    cluster.at(first_until - LEASE / 4);
+    assert_eq!(holder.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let renewed_until = holder.state().lease.unwrap().1;
+    let after_old_lease = first_until + DRIFT + 1;
+    assert!(renewed_until > after_old_lease);
+    cluster.at(after_old_lease);
+
+    let contender = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[1]).unwrap();
+    let cut = contender.stabilize_writer_grant(stream).await.unwrap();
+    let change = GrantChange::Acquire { elapsed: after_old_lease, expires: renewed_until + LEASE, handoff: None };
+    assert_eq!(contender.change_writer_grant(&cut, 42, change).await.unwrap(), GrantOutcome::Changed);
+    assert_eq!(holder.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    assert_eq!(holder.transact(&put(1, 1, "incumbent resumed")).await.unwrap().outcome, Outcome::Then);
+}
+
+#[tokio::test]
+async fn ordered_writer_grants_only_let_the_named_rtdb_candidate_claim_a_release() {
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut holder = cluster.signed_node(&keepers, stream, 1).with_ordered_writer_grants();
+    let mut target = cluster.signed_node(&keepers, stream, 2).with_ordered_writer_grants().with_ordered_writer_handoff(14);
+    let mut other = cluster.signed_node(&keepers, stream, 3).with_ordered_writer_grants().with_ordered_writer_handoff(14);
+    holder.create().await.unwrap();
+    assert_eq!(holder.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let original = put(1, 1, "handed off");
+    let receipt = holder.transact(&original).await.unwrap();
+    holder.release_ordered_writer_to(target.ordered_writer_actor().unwrap(), 14).await.unwrap();
+    cluster.at(2 * LEASE);
+    assert_eq!(other.tick(&live(3)).await.unwrap(), Role::Follower);
+    assert_eq!(target.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(2)));
+    assert_eq!(target.tx_status(&original.key).await.unwrap().basis, receipt.basis);
+}
+
+#[tokio::test]
+async fn ordered_writer_grants_can_reacquire_with_a_new_proposer_after_expiry() {
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut holder = cluster.signed_node(&keepers, stream, 1).with_ordered_writer_grants();
+    holder.create().await.unwrap();
+    assert_eq!(holder.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let first = holder.ordered_writer_actor().unwrap();
+    cluster.at(2 * LEASE);
+    assert_eq!(holder.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(2)));
+    assert_ne!(holder.ordered_writer_actor().unwrap(), first);
+    assert_eq!(holder.transact(&put(1, 1, "fresh proposer")).await.unwrap().outcome, Outcome::Then);
+}

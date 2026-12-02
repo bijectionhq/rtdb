@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use bytes::Bytes;
 use rtdb_crypt::{Context, Generation, Kms};
 use rtdb_format::journal::Record;
-use rtdb_stream_journal::{Epoch, Genesis, HistoryArchive, HistoryInclusion, Journal, JournalError, Lsn, Page, Result as JournalResult, RetainedPrefix, StreamId, StreamJournal, VerifiedLeaf};
+use rtdb_stream_journal::{Epoch, Genesis, HistoryArchive, HistoryInclusion, Journal, JournalError, Lsn, OrderedWriterCut, Page, Result as JournalResult, RetainedPrefix, StreamId, StreamJournal, VerifiedLeaf, GrantChange, GrantOutcome};
 use rtdb_tx::transact::TransactionRecord;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
 use sha2::{Digest, Sha256};
@@ -127,6 +127,7 @@ pub(crate) struct Stream {
     journal: Arc<dyn Journal>,
     genesis: Option<Genesis>,
     pub(crate) history: Option<Arc<StreamJournal>>,
+    pub(crate) ordered_writer_grants: bool,
     protected_journal: Arc<tokio::sync::OnceCell<()>>,
     pub(crate) stream_quota_bytes: Option<u64>,
     /// Verified history supplied by offline salvage for replay.
@@ -192,6 +193,7 @@ impl Stream {
             journal,
             genesis: None,
             history: None,
+            ordered_writer_grants: false,
             protected_journal: Arc::default(),
             stream_quota_bytes: None,
             verified_archive: None,
@@ -360,6 +362,22 @@ impl Stream {
     pub(crate) async fn seal(&self, epoch: Epoch) -> JournalResult<Lsn> {
         self.authorize_mutation().await?;
         self.journal.seal(self.id, epoch).await
+    }
+
+    pub(crate) async fn stabilize_writer_grant(&self) -> JournalResult<OrderedWriterCut> {
+        let permit = self.mutation_permit().await?;
+        let history = self.history.as_ref().ok_or(JournalError::Unavailable)?;
+        let cut = history.stabilize_writer_grant(self.id).await?;
+        if let Some(permit) = permit { permit.check().map_err(|_| JournalError::Unavailable)?; }
+        Ok(cut)
+    }
+
+    pub(crate) async fn change_writer_grant(&self, cut: &OrderedWriterCut, operation: u128, change: GrantChange) -> JournalResult<GrantOutcome> {
+        let permit = self.mutation_permit().await?;
+        let history = self.history.as_ref().ok_or(JournalError::Unavailable)?;
+        let outcome = history.change_writer_grant(cut, operation, change).await?;
+        if let Some(permit) = permit { permit.check().map_err(|_| JournalError::Unavailable)?; }
+        Ok(outcome)
     }
 
     pub(crate) async fn confirm_writer_head(&self, epoch: Epoch) -> JournalResult<Lsn> {

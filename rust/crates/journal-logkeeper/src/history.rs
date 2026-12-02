@@ -139,6 +139,14 @@ impl AuthenticatedCut {
         self.0.verified(&anchor.0).map(|chain| chain.checkpoint().epoch).map_err(|_| InvalidProof)
     }
 
+    pub fn verified_grant_history(&self, anchor: &JournalTrustAnchor) -> std::result::Result<GrantHistory, InvalidProof> {
+        let chain = self.0.verified(&anchor.0).map_err(|_| InvalidProof)?;
+        let head = self.0.head.statement.head().ok_or(InvalidProof)?;
+        let tip = chain.checkpoint();
+        if tip.index != head.link { return Err(InvalidProof); }
+        Ok(GrantHistory { chain, grant: tip.grant })
+    }
+
     pub fn journal(&self) -> JournalId {
         self.0.journal().into()
     }
@@ -160,6 +168,16 @@ impl AuthenticatedCut {
     pub fn same_prefix(&self, other: &Self) -> bool {
         self.0.same_prefix(&other.0)
     }
+}
+
+pub struct GrantHistory {
+    chain: journal_history::Chain,
+    grant: Option<journal_history::WriterGrant>,
+}
+
+impl GrantHistory {
+    pub fn before(&self, at: Lsn) -> Option<journal_history::WriterGrant> { self.chain.grant_before(at) }
+    pub fn tip(&self) -> Option<journal_history::WriterGrant> { self.grant }
 }
 
 /// A leaf opened by a verified inclusion proof.

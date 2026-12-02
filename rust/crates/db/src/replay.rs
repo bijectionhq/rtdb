@@ -8,7 +8,7 @@ use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
 use rtdb_index::branches::store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}};
 use rtdb_index::branches::store::watch::{StoreEffectScope, StoreWatchIndex, store_key};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
-use rtdb_stream_journal::{Epoch, HistoricalPublishedCut, JournalError, Lsn, Page, ReplayBookmark, RetainedPrefix, history::HistorySuffixVerifier};
+use rtdb_stream_journal::{Epoch, HistoricalPublishedCut, JournalError, Lsn, Page, ReplayBookmark, RetainedPrefix, WriterGrant, history::{GrantHistory, HistorySuffixVerifier}};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
@@ -572,11 +572,12 @@ pub(crate) struct Committed {
 struct ReplaySource<'a> {
     stream: &'a Stream,
     historical: Option<&'a HistoricalPublishedCut>,
+    grants: Option<&'a GrantHistory>,
 }
 
 impl<'a> ReplaySource<'a> {
     fn live(stream: &'a Stream) -> Self {
-        Self { stream, historical: None }
+        Self { stream, historical: None, grants: None }
     }
 
     async fn retained_prefix(self) -> rtdb_stream_journal::Result<Option<RetainedPrefix>> {
@@ -696,6 +697,10 @@ impl Committed {
         end: Lsn,
         previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
+        if stream.ordered_writer_grants {
+            let (cut, previous) = Self::current_grant_history(stream, end, previous).await?;
+            return Self::read_historical_to(stream, store, &cut, end, previous).await;
+        }
         Self::read_through_retained(stream, store, end, previous, None).await
     }
 
@@ -709,16 +714,60 @@ impl Committed {
     pub(crate) async fn read_historical(
         stream: &Stream, store: &dyn ObjectStore, cut: &HistoricalPublishedCut, previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
+        Self::read_historical_to(stream, store, cut, cut.prefix.head, previous).await
+    }
+
+    async fn read_historical_to(
+        stream: &Stream, store: &dyn ObjectStore, cut: &HistoricalPublishedCut, end: Lsn, previous: Option<Self>,
+    ) -> std::result::Result<Self, ReplayError> {
         if cut.proof.stream() != stream.id || cut.proof.end() != cut.prefix.head {
             return Err(ReplayError::failed(journal_error(JournalError::Corrupted), previous));
         }
-        let source = ReplaySource { stream, historical: Some(cut) };
-        Self::replay_source(source, store, cut.prefix.head, previous, None).await
+        let Some(journal) = &stream.history else {
+            return Err(ReplayError::failed(journal_error(JournalError::Unavailable), previous));
+        };
+        let grants = match cut.proof.verified_grant_history(journal.anchor()) {
+            Ok(grants) => grants,
+            Err(_) => return Err(ReplayError::failed(journal_error(JournalError::Corrupted), previous)),
+        };
+        let source = ReplaySource { stream, historical: Some(cut), grants: Some(&grants) };
+        Self::replay_source(source, store, end, previous, None).await
+    }
+
+    async fn current_grant_history(stream: &Stream, minimum: Lsn, previous: Option<Self>)
+        -> std::result::Result<(HistoricalPublishedCut, Option<Self>), ReplayError>
+    {
+        let Some(journal) = &stream.history else {
+            return Err(ReplayError::failed(journal_error(JournalError::Unavailable), previous));
+        };
+        let cut = match journal.historical_published_cut(stream.id).await {
+            Ok(cut) if cut.prefix.head >= minimum => cut,
+            Ok(_) => return Err(ReplayError::failed(journal_error(JournalError::Unavailable), previous)),
+            Err(error) => return Err(ReplayError::failed(journal_error(error), previous)),
+        };
+        Ok((cut, previous))
+    }
+
+    pub(crate) fn apply_writer_grant(&mut self, grant: WriterGrant) {
+        if let Some(expires) = grant.expires {
+            self.lease = Some((grant.generation, expires));
+            self.released = grant.release.map(|_| grant.generation);
+        } else if grant.release.is_some() {
+            self.released = Some(grant.generation);
+        }
     }
 
     pub(crate) async fn read_head(
         stream: &Stream, store: &dyn ObjectStore, previous: Option<Self>, project: bool,
     ) -> std::result::Result<Self, ReplayError> {
+        if stream.ordered_writer_grants {
+            let end = match stream.head().await {
+                Ok(end) => end,
+                Err(error) => return Err(ReplayError::failed(error, previous)),
+            };
+            let (cut, previous) = Self::current_grant_history(stream, end, previous).await?;
+            return Self::read_historical(stream, store, &cut, previous).await;
+        }
         let retained = if previous.is_none() {
             stream.retained_prefix().await.map_err(|error| ReplayError::failed(journal_error(error), None))?
         } else {
@@ -936,6 +985,9 @@ impl Committed {
                     Ok(entry) => entry,
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
                 };
+                if let Some(grant) = source.grants.and_then(|history| history.before(lsn)) {
+                    state.apply_writer_grant(grant);
+                }
                 // A failed entry may have applied part of itself, so the state
                 // is no longer a prefix of the journal.
                 state
@@ -949,6 +1001,9 @@ impl Committed {
             match replay_order::after_page(from.0, state.head.0, end.0) {
                 replay_order::PageProgress::Complete => {
                     if page.head == end {
+                        if let Some(grant) = source.grants.and_then(GrantHistory::tip) {
+                            state.apply_writer_grant(grant);
+                        }
                         state.holds.discard_trimmed(state.journal_floor);
                     }
                     return Ok(state);

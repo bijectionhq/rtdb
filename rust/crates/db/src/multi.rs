@@ -27,6 +27,7 @@ use crate::{
 mod backup;
 mod checkpoint_view;
 mod cold_sql;
+mod ordered_writer;
 mod deferred;
 mod handoff;
 pub(crate) mod hold;
@@ -224,6 +225,7 @@ pub struct MultiDatabase {
     cold_sql: Option<cold_sql::ColdWriter>,
     committed: Option<Committed>,
     historical_retry_at: Option<i64>,
+    ordered_handoff: Option<u128>,
     applied: tokio::sync::watch::Sender<u64>,
     writer: Option<Writer>,
     candidate: Option<Lease>,
@@ -273,6 +275,7 @@ impl MultiDatabase {
             ranked_admission: None,
             committed: None,
             historical_retry_at: None,
+            ordered_handoff: None,
             applied: tokio::sync::watch::channel(0).0,
             writer: None,
             candidate: None,
@@ -325,6 +328,10 @@ impl MultiDatabase {
         let limit = self.stream.stream_quota_bytes.map_or(bytes, |quota| quota.min(bytes));
         let prefix = match self.stream.retained_prefix().await {
             Ok(prefix) => prefix,
+            Err(JournalError::Unavailable) if self.stream.ordered_writer_grants => {
+                let history = self.stream.history.as_ref().ok_or_else(no_writer)?;
+                Some(history.historical_published_cut(self.stream.id).await.map_err(journal_error)?.prefix)
+            }
             Err(JournalError::Unavailable) if !self.startup_only && self.handoff_fence.is_none() => {
                 self.stream.published_prefix().await.map_err(crate::journal::journal_error)?
             }
@@ -432,6 +439,9 @@ impl MultiDatabase {
             }
             return Ok(Role::Follower);
         }
+        if self.stream.ordered_writer_grants {
+            return self.tick_ordered_writer(assignment).await;
+        }
         let selected = assignment.preferred(self.options.database) == Some(self.options.node);
         if !self.startup_only && self.handoff_fence.is_none()
             && let Some(role) = self.try_activate_cold_sql(selected, assignment.is_known()).await? { return Ok(role); }
@@ -516,11 +526,6 @@ impl MultiDatabase {
     async fn replay_published(&mut self, published: RetainedPrefix) -> Result<()> {
         let protected = self.store.protects_replay();
         if protected { self.stream.require_protected_journal().await?; }
-        let admission = protected.then(|| replay_protection::decision::RetainedCut {
-            head: published.head.0,
-            floor: published.floor.0,
-            checkpoint: published.checkpoint.map(|at| at.0),
-        });
         let previous = self.committed.take();
         if let Some(state) = previous.as_ref().filter(|state| state.head > published.head) {
             return Err(self.fail_regressed(journal_head_regressed(published.head, state.head)));
@@ -532,6 +537,18 @@ impl MultiDatabase {
                 ReplayError::Failed { error, .. } if protected => error,
                 error => self.keep_replayed(error),
             })?;
+        self.require_published_replay(published, &replayed).await?;
+        self.install_committed(replayed);
+        Ok(())
+    }
+
+    async fn require_published_replay(&self, published: RetainedPrefix, replayed: &Committed) -> Result<()> {
+        let protected = self.store.protects_replay();
+        let admission = protected.then(|| replay_protection::decision::RetainedCut {
+            head: published.head.0,
+            floor: published.floor.0,
+            checkpoint: published.checkpoint.map(|at| at.0),
+        });
         if protected {
             if replayed.floor != replayed.journal_floor {
                 return Err(journal_error(JournalError::Unavailable));
@@ -551,7 +568,6 @@ impl MultiDatabase {
                 replay_protection::checkpoint(self.store.as_ref(), self.stream.kms.as_ref(), &base.checkpoint).await?;
             }
         }
-        self.install_committed(replayed);
         Ok(())
     }
 
@@ -698,7 +714,7 @@ impl MultiDatabase {
 
     /// Seals a commissioned candidate for a single restore under the selected operation.
     pub async fn begin_staged_restore(&mut self, operation: Uuid) -> Result<()> {
-        if operation.is_nil() || !self.stream.staging_prepared_restore
+        if self.stream.ordered_writer_grants || operation.is_nil() || !self.stream.staging_prepared_restore
             || self.stream.activation_scope.is_none() || self.stream.serving_authority.is_some()
         {
             return Err(no_writer());
@@ -1713,6 +1729,9 @@ impl MultiDatabase {
     }
 
     async fn shutdown_writer_inner(&mut self, hold: Option<[u8; 16]>) -> Result<Option<ReleasedHolding>> {
+        if self.stream.ordered_writer_grants && hold.is_some() {
+            return Err(no_writer());
+        }
         if let Some(writer) = self.writer.as_ref().filter(|writer| writer.restore_operation.is_some()) {
             if hold.is_some() { return Err(no_writer()); }
             let epoch = writer.lease.epoch;
@@ -1755,6 +1774,9 @@ impl MultiDatabase {
     }
 
     async fn append_writer_release(&mut self, lease: Lease) -> Result<()> {
+        if self.stream.ordered_writer_grants {
+            return self.release_ordered_writer(lease).await;
+        }
         self.append_control(lease, Record::WriterRelease { lease_until: lease.until }).await?;
         self.release_finished_proposer(lease.epoch, self.state().head).await;
         Ok(())

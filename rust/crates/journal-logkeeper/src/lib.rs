@@ -8,10 +8,11 @@ pub use journal_contract::{
 use signed_logkeeper::stream::{
     transport::{self, TcpTransport},
     wire::KeeperId,
-    writer::{ObservedHead, Writer},
+    writer::{GrantCut, ObservedHead, Writer},
 };
 
-pub use signed_logkeeper::stream::{transport::Credentials, wire::ReplayBookmark};
+pub use journal_history::{GrantChange, ReleasedGrant, WriterGrant};
+pub use signed_logkeeper::stream::{transport::Credentials, wire::ReplayBookmark, writer::GrantOutcome};
 
 /// Upper bound on a keeper's record payload on the installed transport.
 pub const RECORD_FRAME_BYTES: u64 = signed_logkeeper::stream::codec::MAX_FRAME_BYTES as u64;
@@ -58,6 +59,20 @@ pub struct HistoricalPublishedCut {
     pub proof: AuthenticatedCut,
     pub prefix: RetainedPrefix,
     pub highest_observed_promise: Option<Epoch>,
+}
+
+pub struct OrderedWriterCut(GrantCut);
+
+impl OrderedWriterCut {
+    pub fn historical(&self) -> HistoricalPublishedCut {
+        HistoricalPublishedCut {
+            proof: AuthenticatedCut(self.0.proof().clone()),
+            prefix: self.0.prefix().into(),
+            highest_observed_promise: None,
+        }
+    }
+
+    pub fn grant(&self) -> WriterGrant { self.0.grant() }
 }
 
 impl StreamJournal {
@@ -123,6 +138,29 @@ impl StreamJournal {
             anchor: JournalTrustAnchor(cluster.anchor().clone()),
             stream_quota_bytes: signed_logkeeper::stream::keeper::Limits::default().stream_quota_bytes,
         })
+    }
+
+    /// Create a new journal proposer for a distinct application residence.
+    pub fn new_proposer(&self) -> Result<Self> {
+        Ok(Self { writer: self.writer.new_proposer()?, ..self.clone() })
+    }
+
+    pub fn grant_actor(&self) -> [u8; 32] { self.writer.grant_actor() }
+
+    pub async fn stabilize_writer_grant(&self, stream: StreamId) -> Result<OrderedWriterCut> {
+        self.writer.stabilize(stream).await.map(OrderedWriterCut)
+    }
+
+    pub async fn ordered_writer_cut(&self, stream: StreamId) -> Result<OrderedWriterCut> {
+        self.writer.grant_cut(stream).await.map(OrderedWriterCut)
+    }
+
+    pub async fn change_writer_grant(&self, cut: &OrderedWriterCut, operation: u128, change: GrantChange) -> Result<GrantOutcome> {
+        self.writer.change_grant(&cut.0, operation, change).await
+    }
+
+    pub async fn verified_writer_grant(&self, stream: StreamId) -> Result<Option<WriterGrant>> {
+        self.writer.verified_grant(stream).await
     }
 
     pub fn stream_quota_bytes(&self) -> u64 { self.stream_quota_bytes }
