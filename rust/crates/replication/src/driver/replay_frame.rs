@@ -201,6 +201,21 @@ fn project_entry<V>(
             tenure: TenureKind::Writer,
         })),
         ChainedBody::Announce(announce) => Ok(Entry::Announce(announce)),
+        ChainedBody::External(ref batch) => {
+            let intake = batch.intake();
+            let Entry::Batch(mut projected) = project(frame)? else {
+                return Err(regressed());
+            };
+            if projected
+                .intake
+                .as_ref()
+                .is_some_and(|offered| offered != &intake)
+            {
+                return Err(regressed());
+            }
+            projected.intake = Some(intake);
+            Ok(Entry::Batch(projected))
+        }
         _ => match project(frame)? {
             Entry::Claim(_) | Entry::Announce(_) => Err(regressed()),
             entry => Ok(entry),

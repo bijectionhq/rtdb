@@ -464,6 +464,43 @@ mod tests {
         assert_eq!(fold.anchor(), anchor);
     }
 
+    #[test]
+    fn intake_resume_applies_an_external_coordinate_only_once() {
+        use rtdb_format::{envelope::intake::ExternalBatch, log::proto};
+        use rtdb_types::kernel::{Coord, Src};
+
+        let fold = start();
+        let source = Src::External("pg-slot".into());
+        let coordinate = Coord {
+            t: Timestamp(i64::MIN + 50),
+            ord: u64::MAX,
+        };
+        let external = ExternalBatch::new(
+            "pg-slot".into(),
+            coordinate,
+            proto::ResolvedTx {
+                tx_id: Some(12),
+                system_time_micros: Some(42),
+                committed: Some(true),
+                src_msg_id: Some(-1),
+                external_source_token: Some(vec![1, 2, 3]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let body = ChainedBody::External(external);
+        let original = record(&fold, 1, 1, body.clone());
+        let (fold, applied) = fold.apply(&original, project).ok().unwrap();
+        assert_eq!(applied.unwrap().stamp, Some(Timestamp(42)));
+        assert_eq!(fold.history().intake().hw(&source), Some(&coordinate));
+
+        let retry = record(&fold, 2, 2, body);
+        let (fold, retried) = fold.apply(&retry, project).ok().unwrap();
+        assert_eq!(retried.unwrap().stamp, None);
+        assert_eq!(fold.history().machine().count, 1);
+        assert_eq!(fold.history().intake().hw(&source), Some(&coordinate));
+    }
+
     const BASE_IMAGE_ROOT: [u8; 32] = [4; 32];
 
     fn open_restart(
