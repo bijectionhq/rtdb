@@ -163,6 +163,12 @@ impl super::SharedLog for MemoryLog {
         self.append_record(payload, timestamp)
     }
 
+    async fn append_stored(&self, payload: Bytes, timestamp: Timestamp) -> rtdb_types::Result<super::StoredAppend> {
+        let digest = super::stored_frame_digest(&payload);
+        let metadata = self.append_record(payload, timestamp)?.durable().await?;
+        Ok(super::StoredAppend { metadata, digest })
+    }
+
     fn latest(&self) -> Result<LogOffset> { self.shared.progress.latest() }
 
     async fn read_after(&self, after: LogOffset) -> Result<Box<dyn LogReplayTail>> {

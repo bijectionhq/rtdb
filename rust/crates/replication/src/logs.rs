@@ -224,6 +224,18 @@ impl PartitionLogs {
         })
     }
 
+    pub(crate) async fn append_replica_claim(&self, header: rtdb_types::kernel::Header, term: Term, nonce: [u8; 16], now: Timestamp) -> Result<rtdb_storage::log::StoredAppend> {
+        use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
+
+        let shared = self.replica.shared().ok_or_else(|| Anomaly::unsupported(
+            "rtdb.storage/stored-append-unsupported",
+            "The replica log provider does not attest appended frame bytes",
+        ))?;
+        let frame = ChainedReplicaFrame { header, term, sequence: TermSequence(0), body: ChainedBody::Claim(nonce) };
+        let payload = EncodedPayload::encode(128, &self.memory, || frame.encode())?;
+        shared.append_stored(payload, now).await
+    }
+
     /// An empty epoch has no replica position that startup must wait to read.
     pub fn startup_replica_target(&self) -> Result<Option<ReplicaPosition>> {
         let offset = latest(self.replica.as_ref())?.0;

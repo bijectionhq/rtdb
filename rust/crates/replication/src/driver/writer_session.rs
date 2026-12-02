@@ -1,8 +1,12 @@
-use rtdb_fold::kafka::TermPosition;
+use rtdb_fold::{cursor::Cursor, kafka::TermPosition};
 use rtdb_tenure::{
-    port::{Epoch, Plan, Time},
+    port::{Epoch, Plan, Pos, Time},
     session::{self, Effect, Event, Session},
 };
+
+use rtdb_types::{Anomaly, Result, Term, kernel::Header};
+
+use crate::PartitionLogs;
 
 use super::{
     kafka_fold::{AppliedDelivery, DurableWrite, KafkaReplayAnchor},
@@ -60,4 +64,35 @@ impl<A> KafkaWriter<A> {
 
 fn epoch(anchor: KafkaReplayAnchor) -> Epoch {
     Epoch(anchor.term.0.cast_unsigned())
+}
+
+pub(super) async fn append_claim(
+    logs: &PartitionLogs,
+    basis: &Cursor,
+    epoch: Epoch,
+    nonce: [u8; 16],
+    now: Time,
+) -> Result<DurableWrite> {
+    let term = i64::try_from(epoch.0).map(Term).map_err(|_| {
+        Anomaly::fault(
+            "rtdb.replication/term-overflow",
+            "Kafka leader term exhausted",
+        )
+    })?;
+    let header = Header {
+        prev: basis.chain(),
+        replay_from: basis.replay_from().map(Pos),
+    };
+    let stored = logs.append_replica_claim(header, term, nonce, now).await?;
+    let raw = Pos::from_zero_based_offset(stored.metadata.offset.0).ok_or_else(|| {
+        Anomaly::fault(
+            "rtdb/journal-regressed",
+            "Kafka claim has no assigned position",
+        )
+    })?;
+    Ok(DurableWrite {
+        raw,
+        stamp: WriteStamp::Claim { term, nonce },
+        stored: stored.digest,
+    })
 }
