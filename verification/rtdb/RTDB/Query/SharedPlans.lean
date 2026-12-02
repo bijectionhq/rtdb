@@ -188,7 +188,7 @@ theorem findKey_unique (l : List (Entry K Q A P)) (e : Entry K Q A P)
     | tail _ he =>
       have hne : ¬ x.key = e.key := fun h => hd.1 e he h.symm
       show (if x.key = e.key then some x else findKey e.key rest) = some e
-      rw [if_neg hne]
+      rw [ite_eq_right hne]
       exact ih hd.2 he
 
 theorem used_append (l : List (Entry K Q A P)) (e : Entry K Q A P) : used (l ++ [e]) = used l + e.bytes := by
@@ -243,7 +243,7 @@ theorem removeFirst_distinct (k : K) (l : List (Entry K Q A P)) (hd : Distinct l
     by_cases he : e.key = k
     · simpa [removeFirst, he] using hd.2
     · show Distinct (if e.key = k then rest else e :: removeFirst k rest)
-      rw [if_neg he]
+      rw [ite_eq_right he]
       exact ⟨fun x hx => hd.1 x (removeFirst_mem k rest x hx), ih hd.2⟩
 
 theorem removeFirst_bytes (k : K) (l : List (Entry K Q A P)) :
@@ -252,8 +252,8 @@ theorem removeFirst_bytes (k : K) (l : List (Entry K Q A P)) :
   | nil => rfl
   | cons e rest ih =>
     by_cases he : e.key = k
-    · simp only [removeFirst, removedBytes, he, if_true, used]; omega
-    · simp only [removeFirst, removedBytes, he, if_false, used]; omega
+    · simp only [removeFirst, removedBytes, he, ite_true, used]; omega
+    · simp only [removeFirst, removedBytes, he, ite_false, used]; omega
 
 theorem removeFirst_length (k : K) (l : List (Entry K Q A P)) :
     (removeFirst k l).length ≤ l.length := by
@@ -261,8 +261,8 @@ theorem removeFirst_length (k : K) (l : List (Entry K Q A P)) :
   | nil => exact Nat.le_refl _
   | cons e rest ih =>
     by_cases he : e.key = k
-    · simp only [removeFirst, he, if_true, List.length_cons]; omega
-    · simp only [removeFirst, he, if_false, List.length_cons]; omega
+    · simp only [removeFirst, he, ite_true, List.length_cons]; omega
+    · simp only [removeFirst, he, ite_false, List.length_cons]; omega
 
 /-- A plan served from the cache was planned from an equal key and from catalog answers the current catalog gives. -/
 theorem a_cached_plan_had_the_same_inputs (entries : List (Entry K Q A P)) (k : K) (cat : Q → A) (p : P)
@@ -272,10 +272,10 @@ theorem a_cached_plan_had_the_same_inputs (entries : List (Entry K Q A P)) (k : 
   split at h
   · rename_i e found
     by_cases hr : replays cat e.trace = true
-    · rw [if_pos hr] at h
+    · rw [ite_eq_left hr] at h
       cases h
       exact ⟨e, (findKey_found k entries e found).1, (findKey_found k entries e found).2, replays_sound cat e.trace hr, rfl⟩
-    · rw [if_neg hr] at h
+    · rw [ite_eq_right hr] at h
       cases h
   · cases h
 
@@ -431,13 +431,13 @@ theorem a_repeated_query_is_served_from_the_cache (k : K) (cat : Q → A) (bytes
   have admitted : admit planner budget capacity k cat bytes (removeKey k (⟨[], 0⟩ : Cache K Q A P))
       = ⟨[⟨k, (run (planner k) cat).1, (run (planner k) cat).2, bytes⟩], 0 + bytes⟩ := by
     unfold admit removeKey
-    rw [if_pos ⟨by simpa [removedBytes] using fits, by simpa [removeFirst] using room, fun x hx => by cases hx⟩]
+    rw [ite_eq_left ⟨by simpa [removedBytes] using fits, by simpa [removeFirst] using room, fun x hx => by cases hx⟩]
     rfl
   have missed : lookup ([] : List (Entry K Q A P)) k cat = none := rfl
   unfold serve
   simp only [missed, admitted]
   unfold lookup findKey
-  simp only [if_true, replays_complete cat _ (a_planning_replays_against_its_own_catalog (planner k) cat)]
+  simp only [ite_true, replays_complete cat _ (a_planning_replays_against_its_own_catalog (planner k) cat)]
   rfl
 
 end Cache
