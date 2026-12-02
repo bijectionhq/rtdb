@@ -1,7 +1,9 @@
 {
   "summary": "The winning version enters the label-scoped result exactly when the scope can read it.",
   "flags": ["--edition=2024", "--no-external-by-default", "--verify-module", "production"],
-  "min_verified_functions": 1,
+  "required_functions": {
+    "proof::production::project": "rust/crates/index/src/branches/visibility.rs"
+  },
   "controls": {
     "pass_hidden_winner_to_evaluation": {
       "defect": "A hidden winner enters the result supplied to query and change evaluation.",
@@ -14,8 +16,7 @@
         "file": "rust/crates/index/src/branches/visibility.rs",
         "function": "project",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 0
+      }]
     }
   }
 }

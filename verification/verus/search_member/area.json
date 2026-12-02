@@ -7,7 +7,10 @@
     "--verify-module",
     "laws"
   ],
-  "min_verified_functions": 4,
+  "required_functions": {
+    "proof::production::document_member": "rust/crates/search/src/member_bounds.rs",
+    "proof::laws::document_uses_the_member_covering_its_offset": "verification/verus/search_member/laws.rs"
+  },
   "controls": {
     "exclude_the_starting_ordinal": {
       "defect": "An exact boundary goes to a preceding member.",
@@ -24,8 +27,7 @@
           "function": "document_member",
           "category": "invariant not satisfied at end of loop body"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     },
     "select_first_member_with_weakened_contract": {
       "defect": "The lookup and its contract accept an earlier eligible boundary even when another member owns the document.",
@@ -47,8 +49,7 @@
           "function": "document_uses_the_member_covering_its_offset",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     }
   }
 }

@@ -1,7 +1,16 @@
 {
   "summary": "RTDB's production valid-time rectangle merge retains the system-time origin and preserves pointwise membership under the declared one-event cut.",
   "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws"],
-  "min_verified_functions": 7,
+  "required_functions": {
+    "proof::production::merge_adjacent_valid_time": "rust/crates/search/src/rectangle.rs",
+    "proof::production::can_shadow": "rust/crates/search/src/rectangle.rs",
+    "proof::production::cut_rectangle": "rust/crates/search/src/rectangle.rs",
+    "proof::laws::can_shadow_matches_rule": "verification/verus/search_visibility/laws.rs",
+    "proof::laws::merge_preserves_event_origin": "verification/verus/search_visibility/laws.rs",
+    "proof::laws::merge_preserves_visibility_after_a_cut": "verification/verus/search_visibility/laws.rs",
+    "proof::laws::an_erase_can_shadow_a_closed_historical_rectangle": "verification/verus/search_visibility/laws.rs",
+    "proof::laws::a_cut_matches_the_reference_at_every_point": "verification/verus/search_visibility/laws.rs"
+  },
   "controls": {
     "merge_across_system_origins": {
       "defect": "The merge accepts a right rectangle with a different system-time origin.",
@@ -14,8 +23,7 @@
         "file": "rust/crates/search/src/rectangle.rs",
         "function": "merge_adjacent_valid_time",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 6
+      }]
     },
     "merge_across_system_origins_with_weakened_contract": {
       "defect": "Both the implementation and the local contract allow merging different system-time origins.",
@@ -36,8 +44,7 @@
         "file": "verification/verus/search_visibility/laws.rs",
         "function": "merge_preserves_visibility_after_a_cut",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "expire_erasure_at_rectangle_end": {
       "defect": "ERASE only affects rectangles that were still open when it ran.",
@@ -50,8 +57,7 @@
         "file": "rust/crates/search/src/rectangle.rs",
         "function": "can_shadow",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 6
+      }]
     },
     "lose_unaffected_valid_span": {
       "defect": "An overlapping put or delete also removes the unaffected valid span to its left.",
@@ -64,8 +70,7 @@
         "file": "rust/crates/search/src/rectangle.rs",
         "function": "cut_rectangle",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 6
+      }]
     }
   }
 }

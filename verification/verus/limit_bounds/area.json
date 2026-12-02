@@ -5,7 +5,10 @@
     "--verify-module",
     "bounds"
   ],
-  "min_verified_functions": 2,
+  "required_functions": {
+    "proof::bounds::checked_row_count": "rust/crates/query/src/limit_bounds.rs",
+    "proof::bounds::sort_prefix_len": "rust/crates/query/src/limit_bounds.rs"
+  },
   "controls": {
     "admit_negative_count": {
       "mutate": [
@@ -26,8 +29,7 @@
           "function": "checked_row_count",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 1
+      ]
     },
     "reject_maximum_count": {
       "mutate": [
@@ -43,8 +45,7 @@
           "function": "checked_row_count",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 1
+      ]
     },
     "forget_offset_in_prefix": {
       "mutate": [
@@ -60,8 +61,7 @@
           "function": "sort_prefix_len",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 1
+      ]
     }
   }
 }

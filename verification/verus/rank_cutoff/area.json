@@ -1,7 +1,19 @@
 {
   "summary": "Ranked search stops only when the kth verified key strictly beats both frontier bounds.",
   "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws"],
-  "min_verified_functions": 13,
+  "required_functions": {
+    "proof::production::rank_key": "rust/crates/query/src/rank_cutoff.rs",
+    "proof::production::strictly_below": "rust/crates/query/src/rank_cutoff.rs",
+    "proof::production::can_stop": "rust/crates/query/src/rank_cutoff.rs",
+    "proof::production::worse_than_uuid": "rust/crates/query/src/rank_cutoff.rs",
+    "proof::production::can_stop_with_uuid": "rust/crates/query/src/rank_cutoff.rs",
+    "proof::laws::pending_tie_blocks_cutoff": "verification/verus/rank_cutoff/laws.rs",
+    "proof::laws::unread_tie_blocks_cutoff": "verification/verus/rank_cutoff/laws.rs",
+    "proof::laws::known_uuid_ties_can_stop": "verification/verus/rank_cutoff/laws.rs",
+    "proof::laws::unknown_or_earlier_uuid_ties_block_cutoff": "verification/verus/rank_cutoff/laws.rs",
+    "proof::laws::a_conservative_uuid_floor_excludes_every_row_in_the_range": "verification/verus/rank_cutoff/laws.rs",
+    "proof::laws::exhausted_frontiers_permit_cutoff": "verification/verus/rank_cutoff/laws.rs"
+  },
   "controls": {
     "unknown_uuid_is_later": {
       "mutate": [{
@@ -13,8 +25,7 @@
         "file": "rust/crates/query/src/rank_cutoff.rs",
         "function": "worse_than_uuid",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 11
+      }]
     },
     "equal_uuid_is_later": {
       "defect": "An unread range beginning at the chosen UUID is treated as strictly later.",
@@ -27,8 +38,7 @@
         "file": "rust/crates/query/src/rank_cutoff.rs",
         "function": "worse_than_uuid",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 12
+      }]
     },
     "allows_rank_ties": {
       "defect": "An equal score is treated as a lower bound.",
@@ -41,8 +51,7 @@
         "file": "rust/crates/query/src/rank_cutoff.rs",
         "function": "strictly_below",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 7
+      }]
     },
     "allows_rank_ties_with_weakened_contract": {
       "defect": "The decision and its contract both allow cutoff at an equal score.",
@@ -63,8 +72,7 @@
         "file": "verification/verus/rank_cutoff/laws.rs",
         "function": "unread_tie_blocks_cutoff",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 6
+      }]
     },
     "ignores_unread_windows": {
       "defect": "The decision considers only the already-scored candidates.",
@@ -77,8 +85,7 @@
         "file": "rust/crates/query/src/rank_cutoff.rs",
         "function": "can_stop",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 7
+      }]
     },
     "ignores_unread_windows_with_weakened_contract": {
       "defect": "The decision and its contract both omit unread windows.",
@@ -95,8 +102,7 @@
         "file": "verification/verus/rank_cutoff/laws.rs",
         "function": "unread_tie_blocks_cutoff",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 7
+      }]
     }
   }
 }

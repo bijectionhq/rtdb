@@ -7,7 +7,13 @@
     "--verify-module",
     "laws"
   ],
-  "min_verified_functions": 6,
+  "required_functions": {
+    "proof::production::window_of": "rust/crates/search/src/rank_windows.rs",
+    "proof::production::document_range": "rust/crates/search/src/rank_windows.rs",
+    "proof::production::extend_impact": "rust/crates/search/src/rank_windows.rs",
+    "proof::laws::exactly_the_assigned_window_reads_the_document": "verification/verus/search_windows/laws.rs",
+    "proof::laws::impact_covers_both_postings": "verification/verus/search_windows/laws.rs"
+  },
   "controls": {
     "assign_to_next_window": {
       "defect": "The posting is summarized in the next window.",
@@ -24,8 +30,7 @@
           "function": "window_of",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "assign_to_next_window_with_weakened_contract": {
       "defect": "The assignment and its contract both shift the posting to the next window.",
@@ -47,8 +52,7 @@
           "function": "exactly_the_assigned_window_reads_the_document",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "empty_scan_range": {
       "defect": "The scan stops at the start of the same window.",
@@ -65,8 +69,7 @@
           "function": "document_range",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "empty_scan_range_with_weakened_contract": {
       "defect": "The range and its contract both set its upper endpoint to its start.",
@@ -88,8 +91,7 @@
           "function": "exactly_the_assigned_window_reads_the_document",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "choose_longer_length": {
       "defect": "The combined impact keeps the longer document length.",
@@ -106,8 +108,7 @@
           "function": "extend_impact",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "choose_longer_length_with_weakened_contract": {
       "defect": "The implementation and its contract both keep the longer document length.",
@@ -129,8 +130,7 @@
           "function": "impact_covers_both_postings",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     }
   }
 }

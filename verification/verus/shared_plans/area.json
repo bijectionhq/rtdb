@@ -9,7 +9,18 @@
     "--verify-module",
     "laws"
   ],
-  "min_verified_functions": 12,
+  "required_functions": {
+    "proof::production::find": "rust/crates/query/src/shared_plan_entries.rs",
+    "proof::production::touch": "rust/crates/query/src/shared_plan_entries.rs",
+    "proof::production::evict_oldest": "rust/crates/query/src/shared_plan_entries.rs",
+    "proof::production::admit": "rust/crates/query/src/shared_plan_entries.rs",
+    "proof::replay::replays_every": "rust/crates/plan/src/lookup_replay.rs",
+    "proof::laws::a_hit_is_the_entry_of_an_equal_key": "verification/verus/shared_plans/laws.rs",
+    "proof::laws::a_replayed_plan_saw_every_recorded_answer": "verification/verus/shared_plans/laws.rs",
+    "proof::laws::admitting_keeps_one_bounded_entry_per_key": "verification/verus/shared_plans/laws.rs",
+    "proof::laws::eviction_releases_the_oldest_entry": "verification/verus/shared_plans/laws.rs",
+    "proof::laws::using_a_plan_keeps_every_entry": "verification/verus/shared_plans/laws.rs"
+  },
   "controls": {
     "hit-on-another-key": {
       "defect": "A lookup returns the first entry whose key differs.",
@@ -31,8 +42,7 @@
           "function": "find",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 11
+      ]
     },
     "accept-a-changed-answer": {
       "defect": "Replay treats a lookup whose answer changed as answered the same.",
@@ -49,8 +59,7 @@
           "function": "replays_every",
           "category": "invariant not satisfied at end of loop body"
         }
-      ],
-      "min_verified_functions": 11
+      ]
     },
     "keep-the-equal-key": {
       "defect": "Admission keeps the stale entry of an equal key.",
@@ -67,8 +76,7 @@
           "function": "admit",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 11
+      ]
     },
     "admit-past-capacity": {
       "defect": "Admission keeps every entry when the cache is full.",
@@ -85,8 +93,7 @@
           "function": "admit",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 11
+      ]
     },
     "drop-the-used-entry": {
       "defect": "Using a plan drops it from the cache.",
@@ -103,8 +110,7 @@
           "function": "touch",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 11
+      ]
     }
   }
 }
