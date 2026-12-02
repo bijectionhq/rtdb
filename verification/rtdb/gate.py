@@ -288,8 +288,8 @@ def infrastructure_commands(step):
             ["cargo", "test", "--locked", "-p", "rtdb-reclaim", "--features=", "deps"],
             ["cargo", "test", "--locked", "-p", "rtdb-fold", "--features=", "deps"],
         ],
-        "0.7": [python_script("gate.py", "--selftest")],
-        "0.8": [python_script("check_retired_names.py", "--selftest")],
+        "0.8": [python_script("check_retired_names.py", "--selftest"), python_script("check_retired_names.py")],
+        "shells": [python_script("shell_gate.py", "--selftest")],
     }
     return steps.get(step, [])
 
@@ -351,6 +351,8 @@ def run_gate(args):
         if rust or args.area:
             area_args = ["--affected", args.range or "worktree"] if rust else []
             gate.run(python_script("run_area.py", *area_args, *args.area))
+        if rust or any(path.startswith("verification/rtdb/shells/") for path in paths):
+            gate.run(python_script("shell_gate.py"))
         if args.lean:
             gate.run([gate.env["RTDB_LAKE"], toolchain, "build", *args.lean], HERE, heavy=True)
             modules = [target for target in args.lean if (HERE / (target.replace(".", "/") + ".lean")).is_file()]
