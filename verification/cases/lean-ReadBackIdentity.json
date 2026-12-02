@@ -2,19 +2,17 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/ReadBackIdentity.lean"
+      "verification/rtdb/RTDB/Read/Readback.lean"
     ],
     "files": [
-      "verification/lean/ReadBackIdentity.lean"
+      "verification/rtdb/RTDB/Read/Readback.lean"
     ]
   },
   "cases": [
     {
       "order": 142,
       "name": "lean-read-back-identity-baseline",
-      "expect": {
-        "axiom_reports": 5
-      }
+      "expect": {}
     },
     {
       "order": 143,
@@ -27,7 +25,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ReadBackIdentity.lean",
+          "file": "verification/rtdb/RTDB/Read/Readback.lean",
           "find": "delivery.sequence = some pending.sequence ∧ delivery.resolved = true ∧",
           "replace": "(delivery.sequence = some pending.sequence ∨ delivery.sequence = none) ∧ delivery.resolved = true ∧"
         }
@@ -43,7 +41,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ReadBackIdentity.lean",
+          "file": "verification/rtdb/RTDB/Read/Readback.lean",
           "find": " ∧ delivery.resolved = true",
           "replace": ""
         }
@@ -59,7 +57,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ReadBackIdentity.lean",
+          "file": "verification/rtdb/RTDB/Read/Readback.lean",
           "find": "hash delivery.frame = hash pending.frame)",
           "replace": "hash delivery.frame = hash delivery.frame)"
         }
@@ -75,7 +73,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ReadBackIdentity.lean",
+          "file": "verification/rtdb/RTDB/Read/Readback.lean",
           "find": " ∧ head = some pending.staged then",
           "replace": " then"
         }

@@ -1,58 +1,101 @@
 {
   "defaults": {
-    "tool": "tlc",
-    "config": "verification/tla/FrozenReceiptCut.cfg",
-    "source": "verification/tla/FrozenReceiptCut.tla"
+    "tool": "lean",
+    "args": [
+      "verification/rtdb/RTDB/Read/FrozenReceipt.lean"
+    ],
+    "files": [
+      "verification/rtdb/RTDB/Read/FrozenReceipt.lean"
+    ]
   },
   "cases": [
     {
       "order": 368,
-      "name": "tlc-frozen-receipt-cut"
+      "name": "tlc-frozen-receipt-cut",
+      "expect": {}
     },
     {
       "order": 369,
       "name": "tlc-frozen-receipt-trusts-matching-position",
-      "violation": "ConfirmedAgainstSelectedRoot",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"trust_same_position\""
-      }
+      "expect": {
+        "failed_theorems": [
+          "confirmed_against_selected_root",
+          "confirmed_pending_iff"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Read/FrozenReceipt.lean",
+          "find": "if selected ≠ installed then .wrongRoot",
+          "replace": "if selected.cut ≠ installed.cut then .wrongRoot"
+        }
+      ]
     },
     {
       "order": 370,
       "name": "tlc-frozen-receipt-ignores-journal",
-      "violation": "ConfirmedWithinCut",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_journal\""
-      }
+      "expect": {
+        "failed_theorems": [
+          "confirmed_against_selected_root",
+          "confirmed_applied_within_cut"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Read/FrozenReceipt.lean",
+          "find": "incarnation = installed.incarnation ∧ cut ≤ installed.cut then",
+          "replace": "cut ≤ installed.cut then"
+        }
+      ]
     },
     {
       "order": 371,
       "name": "tlc-frozen-receipt-ignores-bound",
-      "violation": "ConfirmedWithinCut",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_bound\""
-      }
+      "expect": {
+        "failed_theorems": [
+          "confirmed_against_selected_root",
+          "confirmed_applied_within_cut"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Read/FrozenReceipt.lean",
+          "find": "incarnation = installed.incarnation ∧ cut ≤ installed.cut then",
+          "replace": "incarnation = installed.incarnation then"
+        }
+      ]
     },
     {
       "order": 372,
       "name": "tlc-frozen-receipt-answers-absence",
-      "violation": "FrozenAbsenceIsRetryable",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"absence_is_final\""
-      }
+      "expect": {
+        "failed_theorems": [
+          "frozen_absence_is_retryable"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Read/FrozenReceipt.lean",
+          "find": "if installed.witness = some attempt then .confirmed installed.cut else .behind",
+          "replace": "if installed.witness = some attempt then .confirmed installed.cut else .wrongRoot"
+        }
+      ]
     },
     {
       "order": 373,
       "name": "tlc-frozen-receipt-confirms-witness",
-      "violation": "NeverConfirms",
-      "mutation": {
-        "find": "INVARIANTS ConfirmedAgainstSelectedRoot ConfirmedWithinCut FrozenAbsenceIsRetryable",
-        "replace": "INVARIANT NeverConfirms"
-      }
+      "expect": {
+        "failed_theorems": [
+          "confirmed_pending_iff"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/rtdb/RTDB/Read/FrozenReceipt.lean",
+          "find": "if installed.witness = some attempt then .confirmed installed.cut else .behind",
+          "replace": ".behind"
+        }
+      ]
     }
   ]
 }
