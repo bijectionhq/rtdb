@@ -39,6 +39,10 @@ impl Control {
         Self { cluster: Cluster::in_memory(Options::new([OPERATOR, PEER]).timed()).await.unwrap() }
     }
 
+    pub(super) async fn stop(&mut self) {
+        self.cluster.shutdown().await.unwrap();
+    }
+
     pub(super) fn shift_clock(&self, micros: i64) {
         self.cluster.shift_timed_clock(micros);
     }

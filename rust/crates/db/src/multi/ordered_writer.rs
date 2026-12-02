@@ -88,6 +88,9 @@ impl MultiDatabase {
         {
             return Err(no_writer());
         }
+        if let Some(authority) = self.stream.serving_authority.as_ref() {
+            authority.prepare_lineage().await?;
+        }
         self.stream.writer_funding = Some(Arc::new(WriterFunding::new(funding)));
         self.funded_serving().ok_or_else(no_writer)?.require_open().await?;
         Ok(self)

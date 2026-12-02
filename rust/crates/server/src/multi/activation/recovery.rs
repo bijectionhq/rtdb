@@ -273,7 +273,11 @@ struct PendingRecord {
 
 impl Publication {
     pub(super) fn retains_read_floor(&self, position: u64) -> bool {
-        position <= self.recovery.source_cut.position
+        position <= self.retained_through()
+    }
+
+    pub(super) fn retained_through(&self) -> u64 {
+        self.recovery.source_cut.position
     }
 
     pub(super) fn has_hosted_custody(&self) -> bool {
@@ -2578,7 +2582,7 @@ mod tests {
 
         const NAME: &str = "lineagetest";
         const PRINCIPAL: &str = "urn:logkeeper:client:signed-recovery";
-        let control = testing::Control::start().await;
+        let mut control = testing::Control::start().await;
         let identity = Uuid::new_v4();
         let fingerprint = [30; 32];
         let authority = testing::connected(testing::fast(control.authority(identity).await), fingerprint);
@@ -2667,7 +2671,7 @@ mod tests {
 
         let (control_stream, proof) = authority.lineage_publication_proof(NAME, predecessor).await.unwrap();
         let control_anchor = control.anchor();
-        let control = ControlStream { stream: control_stream, anchor: &control_anchor };
+        let control_stream = ControlStream { stream: control_stream, anchor: &control_anchor };
         let application = ApplicationStream { stream, anchor: journal.anchor() };
         let authorization = SignedAuthorization {
             journal: source.journal, stream, writer_epoch: Epoch(1), at: Lsn(3), payload_sha256: [7; 32],
@@ -2675,7 +2679,7 @@ mod tests {
         };
         let selected = SettlementCut { predecessor, successor, end: through };
         assert_eq!(rtdb_lineage::verify_signed_settlement(
-            identity, NAME, control, application, predecessor, authorization, Some(&proof), None, Some(selected),
+            identity, NAME, control_stream, application, predecessor, authorization, Some(&proof), None, Some(selected),
         ).unwrap(), Settlement::Release);
 
         journal.seal(successor_stream, Epoch(1)).await.unwrap();
@@ -2698,6 +2702,16 @@ mod tests {
         let Status::Published { binding: third, .. } = authority.publish_recovery(NAME, next).await.unwrap()
         else { panic!("expected the second lossless publication"); };
         assert_eq!(reopened.history_id(NAME, third).await.unwrap().uuid(), predecessor.incarnation);
+        let serving = reopened.serving_authority_at(NAME, third, 0).unwrap();
+        serving.prepare_lineage().await.unwrap();
+        let position = next_source.through.0;
+        let original = rtdb_types::rtdb_v1::Basis::new(*predecessor.incarnation.as_bytes(), position);
+        let too_recent = rtdb_types::rtdb_v1::Basis::new(*predecessor.incarnation.as_bytes(), position + 1);
+        let expected = rtdb_types::rtdb_v1::Basis::new(*third.incarnation.as_bytes(), position);
+        control.stop().await;
+        assert_eq!(serving.translate_exact_basis(original).await.unwrap(), expected);
+        assert_eq!(serving.translate_read_floor(original).await.unwrap(), expected);
+        assert_eq!(serving.translate_exact_basis(too_recent).await.unwrap_err().code, "rtdb/basis-unavailable");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

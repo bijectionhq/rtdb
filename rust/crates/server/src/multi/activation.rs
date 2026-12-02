@@ -13,7 +13,7 @@ use rtdb_stream_journal::{BoxFuture, Epoch, Genesis, JournalError, JournalTrustA
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 use uuid::Uuid;
 
 mod funding;
@@ -830,6 +830,7 @@ impl ActivationAuthority {
             mode,
             grant: RwLock::new(None),
             renewal: Arc::new(Mutex::new(None)),
+            lineage: OnceCell::new(),
         }))))
     }
 
@@ -1048,6 +1049,7 @@ struct BoundAuthority {
     mode: GrantMode,
     grant: RwLock<Option<ServingPermit>>,
     renewal: Arc<Mutex<Option<VerifiedGrantState>>>,
+    lineage: OnceCell<history::CertifiedLineage>,
 }
 
 #[derive(Clone, Copy)]
@@ -1141,12 +1143,28 @@ impl BoundAuthority {
 struct ServingBinding(Arc<BoundAuthority>);
 
 impl ServingAuthority for ServingBinding {
+    fn prepare_lineage(&self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async {
+            self.0.lineage.get_or_try_init(|| self.0.authority.certified_lineage(&self.0.name, self.0.binding)).await.map(drop)
+        })
+    }
+
     fn translate_read_floor(&self, basis: Basis) -> BoxFuture<'_, Result<Basis>> {
-        Box::pin(self.0.authority.translate_read_floor(&self.0.name, self.0.binding, basis))
+        Box::pin(async move {
+            match self.0.lineage.get() {
+                Some(lineage) => lineage.translate(basis, history::PredecessorBasis::Floor),
+                None => self.0.authority.translate_read_floor(&self.0.name, self.0.binding, basis).await,
+            }
+        })
     }
 
     fn translate_exact_basis(&self, basis: Basis) -> BoxFuture<'_, Result<Basis>> {
-        Box::pin(self.0.authority.translate_exact_basis(&self.0.name, self.0.binding, basis))
+        Box::pin(async move {
+            match self.0.lineage.get() {
+                Some(lineage) => lineage.translate(basis, history::PredecessorBasis::Exact),
+                None => self.0.authority.translate_exact_basis(&self.0.name, self.0.binding, basis).await,
+            }
+        })
     }
 
     fn acquire(&self) -> BoxFuture<'_, Result<ServingPermit>> {
