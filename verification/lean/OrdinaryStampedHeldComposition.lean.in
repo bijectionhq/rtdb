@@ -1,0 +1,214 @@
+namespace OrdinaryStampedHeldComposition
+
+abbrev Bytes := List Nat
+abbrev Candidate := OrdinaryStampedEffectComposition.Candidate
+abbrev RawWrite := OrdinaryStampedEffectComposition.Write
+abbrev Effect := OrdinaryStoreSelection.Effect
+abbrev Receipt := OrdinaryStampedEffectComposition.Receipt
+abbrev HeldState := OrderedEffectComposition.HeldState
+abbrev HeldWrite := OrderedEffectComposition.Write
+abbrev HeldEvent := OrderedEffectComposition.Event
+abbrev Captured := OrderedEffectPublication.Publication Receipt Effect
+
+structure Incarnation where
+  bytes : Bytes
+  tag : Nat
+
+-- insert source projections
+
+def adaptCut (scope : Incarnation) (cut : OrdinaryStoreSelection.Cut) : OrderedEffectComposition.Cut :=
+  ⟨scope.tag, ⟨cut.position, cut.systemTime⟩⟩
+
+def adaptReceipt (scope : Incarnation) (receipt : Receipt) : OrderedEffectComposition.Receipt :=
+  ⟨receipt.address.1, receipt.address.2, adaptCut scope receipt.cut⟩
+
+def adaptEffect (scope : Incarnation) (effect : Effect) : HeldWrite :=
+  ⟨⟨effect.branch, effect.relation, effect.key⟩, adaptCut scope effect.cut, validStart effect.cut, validEnd, effect.image⟩
+
+def adaptGroup (scope : Incarnation) (receipt : Receipt) (effects : List Effect) : OrderedEffectComposition.Group :=
+  ⟨adaptReceipt scope receipt, effects.map (adaptEffect scope)⟩
+
+def observeHeld (scope : Incarnation) (state : HeldState) (receipt : Receipt) (key : Bytes) :
+    Option (Option HeldEvent × Option Bytes) :=
+  if inIncarnation scope receipt.cut then
+    OrderedEffectComposition.heldPoint state (adaptCut scope receipt.cut) (lookupKey key)
+  else none
+
+def resolvedWrite (scope : Incarnation) (candidate : Candidate) (write : RawWrite) : HeldWrite :=
+  let stamp := OrdinaryStoreStamp.encode ⟨candidate.order.sample, candidate.order.position⟩
+  adaptEffect scope (OrdinaryStoreSelection.expected (OrdinaryStampedEffectComposition.originalCut candidate)
+    (OrdinaryStampedEffectComposition.asSelectedWrite (OrdinaryStoreStamp.stampWrite stamp write)))
+
+structure Occurrence (scope : Incarnation) (candidate : Candidate) (key : Bytes) where
+  before : List RawWrite
+  write : RawWrite
+  after : List RawWrite
+  targets : (resolvedWrite scope candidate write).address = OrderedEffectComposition.storeAddress key
+  othersDistinct : ∀ other ∈ before ++ after,
+    (resolvedWrite scope candidate other).address ≠ OrderedEffectComposition.storeAddress key
+
+def Occurrence.writes {scope : Incarnation} {candidate : Candidate} {key : Bytes}
+    (occurrence : Occurrence scope candidate key) : List RawWrite := occurrence.before ++ occurrence.write :: occurrence.after
+
+def projectedEvent (key : Bytes) (generation : Nat) (write : HeldWrite) : Option HeldEvent :=
+  if write.address = OrderedEffectComposition.storeAddress key then
+    some (OrderedEffectComposition.bindEvent write generation)
+  else none
+
+structure Successful (scope : Incarnation) (candidate : Candidate) (writes : List RawWrite) where
+  receipt : Receipt
+  receiptCut : receipt.cut = OrdinaryStampedEffectComposition.originalCut candidate
+  admittedIncarnation : receipt.cut.incarnation = scope.bytes
+  encode : OrderedEffectSupplier.Record Effect → Option OrderedEffectSupplier.Payload
+  decode : OrderedEffectSupplier.Payload → Option (OrderedEffectSupplier.Record Effect)
+  payload : OrderedEffectSupplier.Payload
+  encoded : encode (.tx (OrdinaryStampedEffectComposition.selectedGroup candidate writes)) = some payload
+  decoded : decode payload = some (.tx (OrdinaryStampedEffectComposition.selectedGroup candidate writes))
+  advance : HeldState → Receipt → Except Unit HeldState
+  recordReading : HeldState → Receipt → Except Unit HeldState
+  dispatch : HeldState → List Effect → Except Unit HeldState
+  live : OrderedEffectPublication.LiveState HeldState Receipt
+  advanced : HeldState
+  prepared : HeldState
+  terminal : HeldState
+  advancedExact : advance live.index receipt = .ok advanced
+  preparedExact : recordReading advanced receipt = .ok prepared
+  complete : dispatch prepared (OrdinaryStampedEffectComposition.originalGroup candidate writes).effects = .ok terminal
+  terminalCut : terminal.head = adaptCut scope receipt.cut
+
+def Successful.original {scope : Incarnation} {candidate : Candidate} {writes : List RawWrite}
+    (stage : Successful scope candidate writes) : OrderedEffectComposition.Group :=
+  adaptGroup scope stage.receipt (OrdinaryStampedEffectComposition.originalGroup candidate writes).effects
+
+def Successful.observation {scope : Incarnation} {candidate : Candidate} {writes : List RawWrite}
+    (stage : Successful scope candidate writes) : Option (HeldState × Option Receipt × Except Unit Captured) :=
+  (OrdinaryStampedEffectComposition.supplyAndPublish stage.encode stage.decode stage.advance stage.recordReading
+    stage.dispatch candidate writes stage.live stage.receipt).map fun (state, published) =>
+      (state.index, state.receipts stage.receipt.address, published)
+
+def adaptPublication (scope : Incarnation) (state : HeldState) (stored : Option Receipt)
+    (captured : Captured) : OrderedEffectComposition.Published :=
+  let receipts := fun slot =>
+    if slot = captured.receipt.address then stored.map (adaptReceipt scope) else state.receipts slot
+  ⟨adaptGroup scope captured.receipt captured.effects, { state with receipts := receipts }⟩
+
+def Successful.held {scope : Incarnation} {candidate : Candidate} {writes : List RawWrite}
+    (stage : Successful scope candidate writes) : OrderedEffectComposition.Published :=
+  adaptPublication scope stage.terminal (some stage.receipt)
+    ⟨stage.receipt, (OrdinaryStampedEffectComposition.originalGroup candidate writes).effects⟩
+
+def Successful.heldFromCapture {scope : Incarnation} {candidate : Candidate} {writes : List RawWrite}
+    (stage : Successful scope candidate writes) : Option OrderedEffectComposition.Published := do
+  let (state, stored, result) ← stage.observation
+  match result with
+  | .error _ => none
+  | .ok captured => some (adaptPublication scope state stored captured)
+
+-- begin universal theorems
+
+theorem the_held_snapshot_comes_from_the_observed_publication {scope : Incarnation} {candidate : Candidate}
+    {writes : List RawWrite} (stage : Successful scope candidate writes) :
+    stage.observation = some (stage.terminal, some stage.receipt,
+      .ok ⟨stage.receipt, (OrdinaryStampedEffectComposition.originalGroup candidate writes).effects⟩) ∧
+    OrderedEffectComposition.Boundary stage.original stage.original candidate.order.position stage.held := by
+  have published := OrdinaryStampedEffectComposition.the_live_publication_keeps_the_original_stamped_vector_and_receipt
+    candidate writes stage.receipt stage.encode stage.decode stage.payload stage.encoded stage.decoded
+    stage.advance stage.recordReading stage.dispatch stage.live stage.advanced stage.prepared stage.terminal
+    stage.advancedExact stage.preparedExact stage.complete stage.receiptCut
+  refine ⟨published.1, ⟨rfl, ?_, ?_, stage.terminalCut, ?_⟩⟩
+  · have ordered : candidate.order.position = stage.receipt.cut.position := by
+      simpa [OrdinaryStampedEffectComposition.originalGroup] using published.2.1
+    have same := published.2.2
+    simp [Successful.original, adaptGroup, adaptReceipt, adaptEffect, adaptCut, OrderedEffectComposition.groupAligned,
+      OrderedEffectComposition.originalPosition, OrderedEffectComposition.exactWriteCut, List.all_eq_true, ordered]
+    intro effect member
+    simp [same effect member]
+  · rfl
+  · simp [Successful.held, Successful.original, adaptPublication, adaptGroup, adaptReceipt, OrderedEffectComposition.receiptSlot]
+
+theorem the_successful_capture_supplies_the_exact_held_snapshot {scope : Incarnation} {candidate : Candidate}
+    {writes : List RawWrite} (stage : Successful scope candidate writes) : stage.heldFromCapture = some stage.held := by
+  simp [Successful.heldFromCapture, (the_held_snapshot_comes_from_the_observed_publication stage).1, Successful.held]
+
+theorem the_original_input_index_identifies_the_exact_held_write {scope : Incarnation} {candidate : Candidate}
+    {key : Bytes} (occurrence : Occurrence scope candidate key) (receipt : Receipt) :
+    (adaptGroup scope receipt (OrdinaryStampedEffectComposition.originalGroup candidate occurrence.writes).effects).effects[
+      occurrence.before.length]? = some (resolvedWrite scope candidate occurrence.write) := by
+  simp only [adaptGroup, OrdinaryStampedEffectComposition.originalGroup, Occurrence.writes, List.getElem?_map]
+  rw [List.getElem?_append_right (Nat.le_refl occurrence.before.length)]
+  simp [resolvedWrite]
+
+theorem the_published_vector_yields_exactly_the_original_target_event {scope : Incarnation} {candidate : Candidate}
+    {key : Bytes} (occurrence : Occurrence scope candidate key) (receipt : Receipt) (generation : Nat) :
+    (adaptGroup scope receipt (OrdinaryStampedEffectComposition.originalGroup candidate occurrence.writes).effects).effects.filterMap
+      (projectedEvent key generation) = [OrderedEffectComposition.bindEvent (resolvedWrite scope candidate occurrence.write) generation] := by
+  have frame : ∀ other ∈ occurrence.before ++ occurrence.after,
+      projectedEvent key generation (resolvedWrite scope candidate other) = none := by
+    intro other member
+    simp [projectedEvent, occurrence.othersDistinct other member]
+  simp only [adaptGroup, OrdinaryStampedEffectComposition.originalGroup, List.map_map, List.filterMap_map, Function.comp_def]
+  change occurrence.writes.filterMap (fun write => projectedEvent key generation (resolvedWrite scope candidate write)) = _
+  have left : occurrence.before.filterMap (fun write => projectedEvent key generation (resolvedWrite scope candidate write)) = [] :=
+    List.filterMap_eq_nil_iff.mpr fun other member => frame other (List.mem_append_left _ member)
+  have right : occurrence.after.filterMap (fun write => projectedEvent key generation (resolvedWrite scope candidate write)) = [] :=
+    List.filterMap_eq_nil_iff.mpr fun other member => frame other (List.mem_append_right _ member)
+  rw [Occurrence.writes, List.filterMap_append, List.filterMap_cons, left, right]
+  simp [projectedEvent, occurrence.targets]
+
+theorem two_original_stamped_groups_reach_their_held_put_and_tombstone
+    (scope : Incarnation) (putCandidate deleteCandidate : Candidate) (key value : Bytes) (generation : Nat)
+    (put : Occurrence scope putCandidate key) (deleted : Occurrence scope deleteCandidate key)
+    (first : Successful scope putCandidate put.writes) (last : Successful scope deleteCandidate deleted.writes)
+    (reopened : HeldState) (changed : OrderedEffectComposition.Relation) (other : OrderedEffectComposition.storeRelation ≠ changed)
+    (change : OrderedEffectComposition.RelationChange first.held.state reopened changed)
+    (sameSuccessor : last.live.index = reopened)
+    (putAppend : first.held.state.history (OrderedEffectComposition.storeAddress key) =
+      first.live.index.history (OrderedEffectComposition.storeAddress key) ++ first.held.group.effects.filterMap (projectedEvent key generation))
+    (deleteAppend : last.held.state.history (OrderedEffectComposition.storeAddress key) =
+      last.live.index.history (OrderedEffectComposition.storeAddress key) ++ last.held.group.effects.filterMap (projectedEvent key generation))
+    (ordered : putCandidate.order.position < deleteCandidate.order.position)
+    (putGeneration : last.held.state.generationAt (adaptCut scope first.receipt.cut) OrderedEffectComposition.storeRelation = some generation)
+    (deleteGeneration : last.held.state.generationAt (adaptCut scope last.receipt.cut) OrderedEffectComposition.storeRelation = some generation)
+    (putValid : putCandidate.systemTime < validEnd) (deleteValid : deleteCandidate.systemTime < validEnd)
+    (putImage : (resolvedWrite scope putCandidate put.write).image = some value)
+    (deleteImage : (resolvedWrite scope deleteCandidate deleted.write).image = none) :
+    (last.heldFromCapture.bind fun installed => observeHeld scope installed.state first.receipt key) =
+        some (some (OrderedEffectComposition.bindEvent (resolvedWrite scope putCandidate put.write) generation), some value) ∧
+    (last.heldFromCapture.bind fun installed => observeHeld scope installed.state last.receipt key) =
+        some (some (OrderedEffectComposition.bindEvent (resolvedWrite scope deleteCandidate deleted.write) generation), none) := by
+  have firstBoundary := (the_held_snapshot_comes_from_the_observed_publication first).2
+  have lastBoundary := (the_held_snapshot_comes_from_the_observed_publication last).2
+  have firstSlot := the_original_input_index_identifies_the_exact_held_write put first.receipt
+  have lastSlot := the_original_input_index_identifies_the_exact_held_write deleted last.receipt
+  have putMember : resolvedWrite scope putCandidate put.write ∈ first.original.effects :=
+    List.mem_of_getElem? firstSlot
+  have deleteMember : resolvedWrite scope deleteCandidate deleted.write ∈ last.original.effects :=
+    List.mem_of_getElem? lastSlot
+  change _ = _ ++ first.original.effects.filterMap (projectedEvent key generation) at putAppend
+  change _ = _ ++ last.original.effects.filterMap (projectedEvent key generation) at deleteAppend
+  rw [sameSuccessor] at deleteAppend
+  have putEvents : first.original.effects.filterMap (projectedEvent key generation) = _ :=
+    the_published_vector_yields_exactly_the_original_target_event put first.receipt generation
+  have deleteEvents : last.original.effects.filterMap (projectedEvent key generation) = _ :=
+    the_published_vector_yields_exactly_the_original_target_event deleted last.receipt generation
+  rw [putEvents, ← put.targets] at putAppend
+  rw [deleteEvents, ← deleted.targets] at deleteAppend
+  have putTime : (resolvedWrite scope putCandidate put.write).lower ≤ (resolvedWrite scope putCandidate put.write).cut.point.time ∧
+      (resolvedWrite scope putCandidate put.write).cut.point.time < (resolvedWrite scope putCandidate put.write).upper :=
+    ⟨Int.le_refl _, putValid⟩
+  have deleteTime : (resolvedWrite scope deleteCandidate deleted.write).lower ≤ (resolvedWrite scope deleteCandidate deleted.write).cut.point.time ∧
+      (resolvedWrite scope deleteCandidate deleted.write).cut.point.time < (resolvedWrite scope deleteCandidate deleted.write).upper :=
+    ⟨Int.le_refl _, deleteValid⟩
+  have points := OrderedEffectComposition.original_put_and_delete_are_observable_after_another_relation_reopens
+    first.live.index reopened changed other key value generation putCandidate.order.position deleteCandidate.order.position
+    first.original first.original last.original last.original first.held last.held
+    (resolvedWrite scope putCandidate put.write) (resolvedWrite scope deleteCandidate deleted.write)
+    firstBoundary lastBoundary putMember deleteMember put.targets deleted.targets change putAppend deleteAppend
+    ordered rfl putGeneration deleteGeneration putTime deleteTime putImage deleteImage
+  simpa [the_successful_capture_supplies_the_exact_held_snapshot last, observeHeld,
+    inIncarnation, first.admittedIncarnation, last.admittedIncarnation, lookupKey,
+    Successful.original, adaptGroup, adaptReceipt] using points
+
+-- insert witness assertions
+
+end OrdinaryStampedHeldComposition
