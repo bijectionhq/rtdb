@@ -1,9 +1,12 @@
 use std::future::Future;
 
 use bytes::Bytes;
-use rtdb_crypt::{Context, Generation, Kms};
+use rtdb_crypt::{Context, Generation, Kms, stored_frame_digest};
 use rtdb_format::journal::{Checkpoint, Manifest, OrderedStoreHold, Pin, Record};
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::{
+    Anomaly, Result,
+    kernel::{Digest, KeyName, ObjectName},
+};
 
 use crate::{ObjectStore, PreparedObject, WriterObjects};
 
@@ -226,3 +229,77 @@ fn invalid_plan() -> Anomaly {
 
 #[cfg(test)]
 mod tests;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyTableReference {
+    pub manifest: ObjectName,
+    pub sealing_key: KeyName,
+    pub stored_digest: Digest,
+}
+
+pub struct VerifiedKeyTableBytes<'a> {
+    reference: KeyTableReference,
+    stored: &'a [u8],
+}
+
+impl VerifiedKeyTableBytes<'_> {
+    pub fn reference(&self) -> KeyTableReference {
+        self.reference
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        self.stored
+    }
+}
+
+impl KeyTableReference {
+    /// Check the table against its authenticated manifest reference before opening its envelope.
+    pub fn verify<'a>(
+        &self,
+        manifest: ObjectName,
+        stored: &'a [u8],
+    ) -> Result<VerifiedKeyTableBytes<'a>> {
+        if self.manifest != manifest || self.stored_digest != stored_frame_digest(stored) {
+            return Err(Anomaly::fault(
+                "rtdb.store/erasure-key-table",
+                "The stored key table disagrees with its authenticated manifest reference",
+            ));
+        }
+        Ok(VerifiedKeyTableBytes {
+            reference: *self,
+            stored,
+        })
+    }
+}
+
+#[cfg(test)]
+mod key_table_reference_tests {
+    use rtdb_types::kernel::Incarnation;
+
+    use super::*;
+
+    #[test]
+    fn erasure_table_reference_binds_the_full_manifest_name_and_stored_bytes() {
+        let manifest = ObjectName {
+            incarnation: Incarnation([5; 32]),
+            seq: 2,
+        };
+        let sealing_key = KeyName {
+            domain: Incarnation([7; 32]),
+            generation: 1,
+        };
+        let bytes = b"sealed key table";
+        let reference = KeyTableReference {
+            manifest,
+            sealing_key,
+            stored_digest: stored_frame_digest(bytes),
+        };
+        let verified = reference.verify(manifest, bytes).unwrap();
+        assert_eq!(verified.reference(), reference);
+        assert_eq!(verified.bytes(), bytes);
+        let mut other = manifest;
+        other.incarnation.0[0] ^= 1;
+        assert!(reference.verify(other, bytes).is_err());
+        assert!(reference.verify(manifest, b"other sealed table").is_err());
+    }
+}
