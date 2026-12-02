@@ -14,21 +14,48 @@ def physicalPieces {Value Image : Type} (decode : Nat → Core.Batch Value → L
     | some (Core.Entry.batch batch) => decode position batch
     | _ => []
 
+private theorem physical_piece_source {Value Image : Type}
+    {decode : Nat → Core.Batch Value → List (Piece Image)}
+    {first : Nat} {slots : List (Database.Slot Value)} {piece : Piece Image}
+    (present : piece ∈ physicalPieces decode first slots) :
+    ∃ position frame batch, first ≤ position ∧ slots[position - first]? = some (some frame) ∧
+      frame.stored.entry = .batch batch ∧ piece ∈ decode position batch := by
+  obtain ⟨⟨slot, position⟩, indexed, included⟩ := List.mem_flatMap.mp present
+  obtain ⟨within, stored⟩ := List.mem_zipIdx_iff_le_and_getElem?_sub.mp indexed
+  cases slot with
+  | none =>
+    change piece ∈ [] at included
+    simp at included
+  | some frame =>
+    change piece ∈ (match some frame.stored.entry with
+      | some (Core.Entry.batch batch) => decode position batch | _ => []) at included
+    split at included
+    · rename_i batch entry
+      exact ⟨position, frame, batch, within, stored, Option.some.inj entry, included⟩
+    · simp at included
+
 theorem projected_pieces_have_physical_positions {Value Image : Type}
     {decode : Nat → Core.Batch Value → List (Piece Image)}
     (positioned : ∀ position batch, ∀ piece ∈ decode position batch, piece.event.pos = position)
     {first : Nat} {slots : List (Database.Slot Value)} {piece : Piece Image}
     (present : piece ∈ physicalPieces decode first slots) :
     first ≤ piece.event.pos ∧ piece.event.pos < first + slots.length := by
-  obtain ⟨⟨slot, position⟩, indexed, included⟩ := List.mem_flatMap.mp present
-  have atSlot : piece.event.pos = position := by
-    change piece ∈ (match slot.map (fun (frame : Core.Framed Value) => frame.stored.entry) with
-      | some (Core.Entry.batch batch) => decode position batch | _ => []) at included
-    split at included
-    · exact positioned _ _ _ included
-    · simp at included
-  rw [atSlot]
-  exact ⟨List.le_snd_of_mem_zipIdx indexed, List.snd_lt_add_of_mem_zipIdx indexed⟩
+  obtain ⟨position, _, batch, within, stored, _, included⟩ := physical_piece_source present
+  rw [positioned position batch piece included]
+  have offset := (List.getElem?_eq_some_iff.mp stored).1
+  omega
+
+theorem compaction_event_uses_recorded_commit {Value Image : Type}
+    {decode : Nat → Core.Batch Value → List (Piece Image)}
+    (coordinates : ∀ position batch, ∀ piece ∈ decode position batch,
+      piece.event.pos = position ∧ piece.event.prec.system = batch.t_c)
+    {first : Nat} {slots : List (Database.Slot Value)} {piece : Piece Image}
+    (present : piece ∈ physicalPieces decode first slots) :
+    ∃ frame batch, first ≤ piece.event.pos ∧ slots[piece.event.pos - first]? = some (some frame) ∧
+      frame.stored.entry = .batch batch ∧ piece.event.prec.system = batch.t_c := by
+  obtain ⟨position, frame, batch, within, stored, entry, included⟩ := physical_piece_source present
+  obtain ⟨aligned, recorded⟩ := coordinates position batch piece included
+  exact ⟨frame, batch, aligned.symm ▸ within, aligned.symm ▸ stored, entry, recorded⟩
 
 private theorem physicalPieces_append {Value Image : Type}
     (decode : Nat → Core.Batch Value → List (Piece Image)) (first : Nat)
@@ -120,11 +147,12 @@ private def fixturePieces (position : Nat) (batch : Core.Batch Unit) : List (Pie
   [⟨⟨0, position, ⟨batch.t_c, 0⟩, ⟨0, 1⟩, .put ()⟩, ⟨0, 1⟩,
     fun _ => ⟨Int.le_refl _, Int.le_refl _⟩, by simp [Repr.Op.isErase]⟩]
 
-theorem inert_slot_keeps_compaction_commit_position :
+theorem inert_slot_keeps_compaction_commit_coordinates :
     let digest : Core.Digest := Vector.replicate 32 0
     let iid : Core.Iid := Vector.replicate 16 0
     let batch : Core.Batch Unit := ⟨7, [.put ⟨"public", "events"⟩ iid ⟨0, 1⟩ ()], none, none⟩
     let frame : Core.Framed Unit := ⟨2, ⟨digest, none⟩, ⟨.batch batch, digest⟩⟩
-    (physicalPieces fixturePieces 1 [none, some frame]).map (fun piece => piece.event.pos) = [2] := rfl
+    (physicalPieces fixturePieces 1 [none, some frame]).map
+      (fun piece => (piece.event.pos, piece.event.prec.system)) = [(2, 7)] := rfl
 
 end RTDB.System.Execution
