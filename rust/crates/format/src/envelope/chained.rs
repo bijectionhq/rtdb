@@ -56,6 +56,7 @@ pub enum ChainedBody {
     Replica(ReplicaBody),
     Announce(Announce),
     Control(ControlBatch),
+    Claim([u8; 16]),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -80,6 +81,7 @@ impl ChainedReplicaFrame {
         use proto::sequenced_kernel_record::Record;
         let record = match body {
             ChainedBody::Replica(body) => {
+                require_writer_sequence(Some(sequence))?;
                 require_ordinary_body(&body)?;
                 let length = ReplicaEnvelope::encoded_body_len(term, Some(sequence), &body);
                 let mut output = Vec::with_capacity(HEADER_LENGTH + length);
@@ -87,10 +89,19 @@ impl ChainedReplicaFrame {
                 ReplicaEnvelope::encode_body(term, Some(sequence), &body, &mut output);
                 return Ok(output);
             }
-            ChainedBody::Announce(announce) => Record::Announce(announce.try_into()?),
-            ChainedBody::Control(control) => Record::Control(control.into()),
+            ChainedBody::Announce(announce) => {
+                require_writer_sequence(Some(sequence))?;
+                Record::Announce(announce.try_into()?)
+            }
+            ChainedBody::Control(control) => {
+                require_writer_sequence(Some(sequence))?;
+                Record::Control(control.into())
+            }
+            ChainedBody::Claim(nonce) => {
+                require_claim_sequence(term, Some(sequence))?;
+                Record::ClaimNonce(nonce.to_vec())
+            }
         };
-        require_writer_sequence(Some(sequence))?;
         let record = proto::SequencedKernelRecord {
             term_id: Some(term.0),
             term_seq: Some(sequence.0),
@@ -113,12 +124,24 @@ impl ChainedReplicaFrame {
             let frame = proto::SequencedKernelRecord::decode(payload.slice(1..))
                 .map_err(|error| super::invalid(error.to_string()))?;
             let (term, sequence) = replica_coordinates(frame.term_id, frame.term_seq)?;
-            let sequence = require_writer_sequence(sequence)?;
-            let body = match frame.record {
-                Some(Record::Announce(announce)) => ChainedBody::Announce(announce.try_into()?),
-                Some(Record::Control(control)) => ChainedBody::Control(control.try_into()?),
-                None => return Err(super::invalid("Chained kernel frame is missing its body")),
-            };
+            let (sequence, body) =
+                match frame.record {
+                    Some(Record::Announce(announce)) => (
+                        require_writer_sequence(sequence)?,
+                        ChainedBody::Announce(announce.try_into()?),
+                    ),
+                    Some(Record::Control(control)) => (
+                        require_writer_sequence(sequence)?,
+                        ChainedBody::Control(control.try_into()?),
+                    ),
+                    Some(Record::ClaimNonce(nonce)) => (
+                        require_claim_sequence(term, sequence)?,
+                        ChainedBody::Claim(nonce.try_into().map_err(|_| {
+                            super::invalid("Chained claim has an invalid nonce width")
+                        })?),
+                    ),
+                    None => return Err(super::invalid("Chained kernel frame is missing its body")),
+                };
             return Ok(Self {
                 header,
                 term,
@@ -131,8 +154,7 @@ impl ChainedReplicaFrame {
             term_sequence,
             message,
         } = ReplicaFrame::decode_bytes(payload)?;
-        let sequence =
-            term_sequence.ok_or_else(|| super::invalid("Chained replica frame is unsequenced"))?;
+        let sequence = require_writer_sequence(term_sequence)?;
         let body =
             message.ok_or_else(|| super::invalid("Chained replica frame has an unknown body"))?;
         require_ordinary_body(&body)?;
@@ -216,6 +238,12 @@ impl TryFrom<proto::CheckpointAnnounce> for Announce {
             fold: digest(wire.fold)?,
         })
     }
+}
+
+fn require_claim_sequence(term: Term, sequence: Option<TermSequence>) -> Result<TermSequence> {
+    sequence
+        .filter(|sequence| term.0 > 0 && sequence.0 == 0)
+        .ok_or_else(|| super::invalid("Chained claim requires a positive term and sequence zero"))
 }
 
 fn keys_out_of_order() -> rtdb_types::Anomaly {
@@ -316,6 +344,49 @@ mod tests {
             let decoded = ChainedReplicaFrame::decode(Bytes::from(stored)).unwrap();
             assert_eq!(decoded, frame);
         }
+    }
+
+    #[test]
+    fn envelope_chained_claim_has_its_own_sequence_zero_frame() {
+        let header = Header {
+            prev: [7; DIGEST_LENGTH],
+            replay_from: Some(Pos(2)),
+        };
+        let claim = ChainedReplicaFrame {
+            header,
+            term: Term(2),
+            sequence: TermSequence(0),
+            body: ChainedBody::Claim([4; 16]),
+        };
+        let encoded = claim.clone().encode().unwrap();
+        assert_eq!(
+            ChainedReplicaFrame::decode(Bytes::from(encoded)).unwrap(),
+            claim
+        );
+        assert!(
+            ChainedReplicaFrame {
+                sequence: TermSequence(1),
+                ..claim.clone()
+            }
+            .encode()
+            .is_err()
+        );
+        assert!(
+            ChainedReplicaFrame {
+                term: Term(0),
+                ..claim.clone()
+            }
+            .encode()
+            .is_err()
+        );
+        assert!(
+            ChainedReplicaFrame {
+                body: ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
+                ..claim
+            }
+            .encode()
+            .is_err()
+        );
     }
 
     #[test]
