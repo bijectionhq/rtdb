@@ -1,0 +1,234 @@
+import Lean
+
+set_option autoImplicit false
+
+namespace MixedOriginalReceipt
+
+structure Route where
+  place : Nat
+  relation : Nat
+  deriving DecidableEq
+
+structure Stamp where
+  micros : Int
+  version : Nat
+  deriving DecidableEq
+
+structure Position where
+  stamp : Stamp
+  ordinal : Nat
+  deriving DecidableEq
+
+inductive Target where
+  | epoch (token : Nat)
+  | fact (id policyCommitment : Nat)
+  deriving DecidableEq
+
+structure Close where
+  source : Route
+  target : Target
+  routes : List Route
+  deriving DecidableEq
+
+inductive Subject where
+  | epoch (token previous : Nat)
+  | fact (id : Nat)
+  deriving DecidableEq
+
+structure QueueRow where
+  route : Route
+  source : Route
+  position : Position
+  written : Nat
+  subject : Subject
+  deriving DecidableEq
+
+structure MarkerRow where
+  place : Nat
+  id : Nat
+  position : Position
+  written : Nat
+  empty : Bool
+  deriving DecidableEq
+
+structure PolicyRow where
+  source : Route
+  id : Nat
+  position : Position
+  written : Nat
+  commitment : Nat
+  canonical : Bool
+  admittedLabel : Bool
+  deriving DecidableEq
+
+structure Seal where
+  position : Stamp
+  written : Nat
+  reservation : Nat
+  batch : List Close
+  primary : Bool
+
+inductive Recovered where
+  | epoch (token previous : Nat)
+  | fact (id : Nat) (first : Position) (policy : Nat)
+  deriving DecidableEq
+
+def precedesBool (left right : Position) : Bool :=
+  if left.stamp.micros < right.stamp.micros then true
+  else if left.stamp.micros = right.stamp.micros then
+    if left.stamp.version < right.stamp.version then true
+    else if left.stamp.version = right.stamp.version then decide (left.ordinal ≤ right.ordinal)
+    else false
+  else false
+
+-- insert source projections
+
+def nativePosition (stamp : Stamp) (index : Nat) : Position := ⟨stamp, nativeOrdinal index⟩
+
+def worldPosition (stamp : Stamp) (index : Nat) : Position := ⟨stamp, worldOrdinal index⟩
+
+def nativeQueue (stamp : Stamp) (index previous : Nat) (close : Close) (route : Route) : QueueRow :=
+  let subject := match close.target with
+    | .epoch token => .epoch token previous
+    | .fact id _ => .fact id
+  ⟨route, close.source, nativePosition stamp index, stamp.version, subject⟩
+
+def closedEpochMarker (stamp : Stamp) (close : Close) (previous : Nat) : Option (Route × Nat × Nat × Stamp) :=
+  match close.target with
+  | .epoch token => some (close.source, token, previous, stamp)
+  | .fact _ _ => none
+
+def nativeFactMarker (stamp : Stamp) (index : Nat) (source : Route) (id : Nat) : MarkerRow :=
+  ⟨source.place, id, nativePosition stamp index, stamp.version, true⟩
+
+def nativePolicy (stamp : Stamp) (index : Nat) (source : Route) (id commitment : Nat) : PolicyRow :=
+  ⟨source, id, nativePosition stamp index, stamp.version, commitment, true, true⟩
+
+def targetMatches (target : Target) (subject : Subject) : Bool :=
+  match target, subject with
+  | .epoch family, .epoch exact _ => decide (family = exact)
+  | .fact id _, .fact exact => decide (id = exact)
+  | _, _ => false
+
+def admitsQueue (stamp : Stamp) (index : Nat) (close : Close) (row : QueueRow) : Bool :=
+  decide (row.route = close.source ∧ row.source = close.source ∧ row.position = worldPosition stamp index) &&
+    originalQueueWrite row && targetMatches close.target row.subject
+
+/-- This selector represents one complete ascending forward prefix page cut the held cut. -/
+def firstMarker (cut : Nat) (source : Route) (id : Nat) (rows : List MarkerRow) : Option MarkerRow :=
+  rows.find? (fun row => decide (row.place = source.place ∧ row.id = id ∧ row.written ≤ cut))
+
+def admitsMarker (cut : Nat) (row : MarkerRow) : Bool :=
+  decide (row.position.stamp.version ≠ 0 ∧ row.position.stamp.version = row.written ∧
+    row.written ≤ cut ∧ worldOrdinal 0 ≤ row.position.ordinal) && row.empty
+
+def readPolicy (cut : Nat) (source : Route) (id : Nat) (position : Position)
+    (rows : List PolicyRow) : Option PolicyRow := do
+  let row ← rows.find? (fun row => decide (row.source = source ∧ row.id = id ∧ row.position = position))
+  if decide (row.written = position.stamp.version ∧ row.written ≤ cut) && row.canonical && row.admittedLabel
+  then some row else none
+
+def recoverOne (cut : Nat) (stamp : Stamp) (index : Nat) (close : Close)
+    (queue : QueueRow) (markers : List MarkerRow) (policies : List PolicyRow) : Option Recovered := do
+  if !admitsQueue stamp index close queue then none else
+    match close.target, queue.subject with
+    | .epoch _, .epoch token previous => some (.epoch token previous)
+    | .fact _ expected, .fact id => do
+      let row ← firstMarker cut close.source id markers
+      let through := worldPosition stamp index
+      if !admitsMarker cut row || !noLater row.position through then none else
+        let policy ← readPolicy cut close.source id (policyPosition row.position through) policies
+        if bindsFirstPolicy row.position through expected policy.commitment
+        then some (.fact id row.position policy.commitment) else none
+    | _, _ => none
+
+def exactSeal (stamp : Stamp) (hold : Nat) (batch : List Close) (receiptSeal : Seal) : Bool :=
+  receiptSeal.primary && decide (receiptSeal.position = stamp ∧ receiptSeal.written = stamp.version ∧ receiptSeal.reservation = hold ∧ receiptSeal.batch = batch)
+
+def recoverList (cut : Nat) (stamp : Stamp) (markers : List MarkerRow) (policies : List PolicyRow) :
+    Nat → List Close → List QueueRow → Option (List Recovered)
+  | _, [], [] => some []
+  | index, close :: closes, row :: rows => do
+    let restored ← recoverOne cut stamp index close row markers policies
+    let tail ← recoverList cut stamp markers policies (index + 1) closes rows
+    pure (restored :: tail)
+  | _, _, _ => none
+
+def recover (sameIncarnation : Bool) (cut : Nat) (stamp : Stamp) (hold : Nat) (receiptSeal : Seal)
+    (batch : List Close) (queues : List QueueRow) (markers : List MarkerRow) (policies : List PolicyRow) :
+    Option (List Recovered) :=
+  if sameIncarnation && decide (stamp.version ≤ cut) && exactSeal stamp hold batch receiptSeal
+  then recoverList cut stamp markers policies 0 batch queues else none
+
+-- begin universal theorems
+
+theorem staging_and_lookup_use_the_same_global_ordinal (stamp : Stamp) (index : Nat) :
+    nativePosition stamp index = worldPosition stamp index := by rfl
+
+theorem epoch_receipt_recovers_the_original_predecessor_epoch_and_closed_stamp
+    (cut : Nat) (stamp : Stamp) (source : Route) (index token previous : Nat) (routes : List Route)
+    (markers : List MarkerRow) (policies : List PolicyRow) :
+    let close : Close := ⟨source, .epoch token, routes⟩
+    recoverOne cut stamp index close (nativeQueue stamp index previous close source) markers policies =
+      some (.epoch token previous) ∧
+    closedEpochMarker stamp close previous = some (source, token, previous, stamp) := by
+  simp [recoverOne, admitsQueue, nativeQueue, originalQueueWrite, targetMatches, closedEpochMarker,
+    staging_and_lookup_use_the_same_global_ordinal, worldPosition]
+
+theorem fresh_fact_recovers_the_policy_written_by_its_exact_original_occurrence
+    (cut : Nat) (stamp : Stamp) (source : Route) (index id commitment : Nat) (routes : List Route)
+    (nonzero : stamp.version ≠ 0) (held : stamp.version ≤ cut) :
+    let close : Close := ⟨source, .fact id commitment, routes⟩
+    recoverOne cut stamp index close (nativeQueue stamp index 0 close source)
+      [nativeFactMarker stamp index source id] [nativePolicy stamp index source id commitment] =
+      some (.fact id (worldPosition stamp index) commitment) := by
+  simp [recoverOne, admitsQueue, nativeQueue, originalQueueWrite, targetMatches, firstMarker,
+    nativeFactMarker, admitsMarker, nativePolicy, readPolicy, noLater, precedesBool, policyPosition,
+    bindsFirstPolicy, worldPosition, nativePosition, worldOrdinal, nativeOrdinal, nonzero, held]
+
+theorem a_repeat_uses_the_earlier_fact_policy_at_the_original_first_marker
+    (cut : Nat) (stamp first : Stamp) (source : Route) (index firstIndex id originalPolicy newPolicy : Nat)
+    (routes : List Route)
+    (earlier : first.micros < stamp.micros ∨ (first.micros = stamp.micros ∧ first.version < stamp.version))
+    (nonzero : first.version ≠ 0) (held : first.version ≤ cut) :
+    let close : Close := ⟨source, .fact id newPolicy, routes⟩
+    recoverOne cut stamp index close (nativeQueue stamp index 0 close source)
+      [nativeFactMarker first firstIndex source id, nativeFactMarker stamp index source id]
+      [nativePolicy first firstIndex source id originalPolicy, nativePolicy stamp index source id newPolicy] =
+      some (.fact id (worldPosition first firstIndex) originalPolicy) := by
+  have different : first ≠ stamp := by
+    intro same
+    simp [same] at earlier
+  rcases earlier with earlierClock | ⟨sameClock, earlierVersion⟩
+  all_goals
+    simp [recoverOne, admitsQueue, nativeQueue, originalQueueWrite, targetMatches, firstMarker,
+      nativeFactMarker, admitsMarker, nativePolicy, readPolicy, noLater, precedesBool, policyPosition,
+      bindsFirstPolicy, worldPosition, nativePosition, worldOrdinal, nativeOrdinal, *]
+
+theorem rewritten_queue_cannot_bind_an_original_position
+    (stamp : Stamp) (index : Nat) (close : Close) (row : QueueRow)
+    (different : row.written ≠ row.position.stamp.version) :
+    admitsQueue stamp index close row = false := by
+  simp [admitsQueue, originalQueueWrite, different]
+
+theorem wrong_store_incarnation_refuses_the_whole_recovery
+    (cut hold : Nat) (stamp : Stamp) (receiptSeal : Seal) (batch : List Close) (queues : List QueueRow)
+    (markers : List MarkerRow) (policies : List PolicyRow) :
+    recover false cut stamp hold receiptSeal batch queues markers policies = none := by
+  simp [recover]
+
+theorem a_different_batch_cannot_recover_the_original_receipt
+    (incarnation : Bool) (cut hold : Nat) (stamp : Stamp) (receiptSeal : Seal) (batch : List Close)
+    (queues : List QueueRow) (markers : List MarkerRow) (policies : List PolicyRow)
+    (different : receiptSeal.batch ≠ batch) :
+    recover incarnation cut stamp hold receiptSeal batch queues markers policies = none := by
+  simp [recover, exactSeal, different]
+
+theorem a_later_marker_cannot_replace_the_original
+    (first through : Position) (later : precedesBool first through = false) :
+    noLater first through = false := by
+  simpa [noLater] using later
+
+-- insert witness assertions
+
+end MixedOriginalReceipt
