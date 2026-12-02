@@ -258,7 +258,7 @@ impl ActivationAuthority {
         let base = prepared.watermark.cut;
         if source.anchor().journal().0 != base.journal { return Err(conflict()); }
         let floor = state.floor.map(|floor| floor.source);
-        self.fence_application_prefix(source, base.stream, floor, SourceFence::WriterEpoch).await
+        Ok(self.fence_application_prefix(source, base.stream, floor, SourceFence::WriterEpoch).await?.cut)
     }
 
     async fn record_delta_grant_expiry(&self, name: &str, operation: Operation, attempt: Uuid) -> Result<Option<GrantExpiry>> {

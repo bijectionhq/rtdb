@@ -13,6 +13,7 @@ use rtdb_lineage::{SignedApplicationCut, SignedInstallationAnchor, SignedLineage
 use rtdb_node::{Clock, MultiServing, SystemClock, serving::ServingDriver};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 mod delta;
@@ -35,7 +36,13 @@ pub(in crate::multi) enum PredecessorStream {
 #[derive(Clone, Copy)]
 enum SourceFence {
     WriterEpoch,
-    PermanentClose { expected: Option<(SignedApplicationCut, Lsn)> },
+    PermanentClose { expected: Option<(SignedApplicationCut, Lsn)>, destination: Option<[u8; 32]> },
+}
+
+#[derive(Clone, Copy)]
+struct FencedApplicationCut {
+    cut: SignedApplicationCut,
+    closed_for: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -171,10 +178,30 @@ enum SourceClose {
     None,
     Required,
     Pinned,
+    Bound([u8; 32]),
 }
 
 impl SourceClose {
     fn is_required(self) -> bool { self != Self::None }
+
+    fn is_pinned(self) -> bool { matches!(self, Self::Pinned | Self::Bound(_)) }
+
+    fn destination(self) -> Option<[u8; 32]> {
+        match self { Self::Bound(destination) => Some(destination), _ => None }
+    }
+}
+
+fn close_destination(intent: Intent, target: &HostedApplication) -> Option<[u8; 32]> {
+    let cell = intent.destination_cell?;
+    let mut bytes = b"rtdb.multi/close-destination/v1\0".to_vec();
+    bytes.extend_from_slice(intent.operation.predecessor.incarnation.as_bytes());
+    bytes.extend_from_slice(&intent.operation.predecessor.revision.to_be_bytes());
+    bytes.extend_from_slice(intent.operation.operation_id.as_bytes());
+    bytes.extend_from_slice(cell.as_bytes());
+    bytes.extend_from_slice(target.stream.journal.as_bytes());
+    bytes.extend_from_slice(target.incarnation().as_bytes());
+    target.durability.append_identity(&mut bytes);
+    Some(Sha256::digest(bytes).into())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -225,6 +252,8 @@ struct PendingRecord {
     source_close_required: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     source_close_pinned: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_close_destination: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     standby_reserved: bool,
 }
@@ -255,10 +284,11 @@ impl TryFrom<PendingRecord> for Pending {
         if record.grant_expiry.is_some_and(|expiry| !expiry.valid()) {
             return Err("a grant expiry must be a positive clock deadline");
         }
-        let source_close = match (record.source_close_required, record.source_close_pinned, record.standby_reserved) {
-            (true, true, true) => SourceClose::Pinned,
-            (true, false, _) => SourceClose::Required,
-            (false, false, _) => SourceClose::None,
+        let source_close = match (record.source_close_required, record.source_close_pinned, record.standby_reserved, record.source_close_destination) {
+            (true, true, true, Some(destination)) => SourceClose::Bound(destination),
+            (true, true, true, None) => SourceClose::Pinned,
+            (true, false, _, None) => SourceClose::Required,
+            (false, false, _, None) => SourceClose::None,
             _ => return Err("a pinned source close requires a funded standby"),
         };
         Ok(Self { intent: record.intent, planned: record.planned, target: RecoveryTarget::new(record.sealed_source, record.installation),
@@ -278,7 +308,8 @@ impl From<Pending> for PendingRecord {
             grants_drained: pending.source_exclusion.is_some(),
             grant_expiry: pending.grant_expiry,
             source_close_required: pending.source_close.is_required(),
-            source_close_pinned: pending.source_close == SourceClose::Pinned,
+            source_close_pinned: pending.source_close.is_pinned(),
+            source_close_destination: pending.source_close.destination(),
             standby_reserved: pending.standby_reserved,
         }
     }
@@ -438,7 +469,10 @@ impl State {
                     && pending.intent.loss_policy == LossPolicy::Lossless
                     && pending.intent.destination_cell.is_some()
                     && self.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()))
-                && (pending.source_close != SourceClose::Pinned || pending.standby_reserved)
+                && (!pending.source_close.is_pinned() || pending.standby_reserved)
+                && pending.source_close.destination().is_none_or(|destination| {
+                    self.recovery_target.as_ref().and_then(|target| close_destination(pending.intent, target)) == Some(destination)
+                })
                 && (!pending.standby_reserved || self.recovery_target.is_some()
                     && self.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()))
                 && pending
@@ -890,9 +924,14 @@ impl ActivationAuthority {
     }
 
     pub(crate) async fn recovery_status(&self, name: &str, operation: Operation) -> Result<Status> {
-        let (_, state) = self.read(name).await?;
-        let state = state.ok_or_else(unavailable)?;
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
         if state.binding.revision <= operation.predecessor.revision {
+            if state.recovery.is_some_and(|pending| pending.intent.operation == operation
+                && pending.source_close.destination().is_some() && pending.target.seal().is_some())
+            {
+                self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+            }
             return self.recovery_status_at(name, &state, operation);
         }
         match self.recovery_status_for_predecessor(name, operation.predecessor).await? {
@@ -1041,7 +1080,9 @@ impl ActivationAuthority {
                         && state.custody_cell().zip(pending.intent.destination_cell)
                             .is_some_and(|(source, destination)| source != destination)
                     {
-                        SourceClose::Pinned
+                        let destination = state.recovery_target.as_ref().and_then(|target| close_destination(pending.intent, target))
+                            .ok_or_else(conflict)?;
+                        SourceClose::Bound(destination)
                     } else {
                         SourceClose::None
                     };
@@ -1195,8 +1236,8 @@ impl ActivationAuthority {
         predecessor: PredecessorStream, wait_for_exclusion: bool,
     ) -> Result<Option<Status>> {
         self.access.require_operator()?;
-        let (_, state) = self.read(name).await?;
-        let mut state = state.ok_or_else(unavailable)?;
+        let (mut head, record) = self.read_record(name).await?;
+        let (mut state, mut record) = record.ok_or_else(unavailable)?;
         if let Some(status) = state.publication_status(operation)? {
             return Ok(Some(status));
         }
@@ -1224,17 +1265,20 @@ impl ActivationAuthority {
         };
         if pending.source_close == SourceClose::Required {
             self.freeze_recovery(name, operation).await?;
-            state = self.read(name).await?.1.ok_or_else(unavailable)?;
+            let (current_head, current_record) = self.read_record(name).await?;
+            head = current_head;
+            (state, record) = current_record.ok_or_else(unavailable)?;
             if let Some(status) = state.publication_status(operation)? {
                 return Ok(Some(status));
             }
             pending = state.pending(operation)?;
-            if pending.source_close != SourceClose::Pinned { return Err(conflict()); }
+            if !pending.source_close.is_pinned() { return Err(conflict()); }
         }
         if pending.target.seal().is_some() {
             return self.recovery_status_at(name, &state, operation).map(Some);
         }
         let state = if pending.source_close.is_required() {
+            self.control_proof(name, self.control_stream(name)?, head, &record).await?;
             self.recovery_grant_windows.observe_closed(name, operation, self.clock.as_ref());
             state
         } else if wait_for_exclusion {
@@ -1249,21 +1293,24 @@ impl ActivationAuthority {
         }
         let floor = state.floor.as_ref().map(|floor| floor.source);
         let started = Instant::now();
-        let fence = if pending.source_close == SourceClose::Pinned {
-            SourceFence::PermanentClose { expected: state.prepared_move.as_ref().and_then(PreparedMove::reserved) }
+        let fence = if pending.source_close.is_pinned() {
+            SourceFence::PermanentClose {
+                expected: state.prepared_move.as_ref().and_then(PreparedMove::reserved),
+                destination: pending.source_close.destination(),
+            }
         } else {
             SourceFence::WriterEpoch
         };
-        let cut = self.fence_application_prefix(source, stream, floor, fence).await;
+        let fenced = self.fence_application_prefix(source, stream, floor, fence).await;
         tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
             phase = "fence_application_prefix", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
-            succeeded = cut.is_ok(), "recovery phase");
-        let cut = cut?;
-        if selected.is_some_and(|application| cut.through < application.minimum_head) {
+            succeeded = fenced.is_ok(), "recovery phase");
+        let fenced = fenced?;
+        if selected.is_some_and(|application| fenced.cut.through < application.minimum_head) {
             return Err(below_lineage_floor());
         }
         let started = Instant::now();
-        let sealed = self.record_source_seal(name, operation, source_cell, cut).await;
+        let sealed = self.record_source_seal(name, operation, source_cell, fenced).await;
         tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
             phase = "record_source_seal", elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
             succeeded = sealed.is_ok(), "recovery phase");
@@ -1275,20 +1322,21 @@ impl ActivationAuthority {
         floor: Option<SignedApplicationCut>,
     ) -> Result<SignedApplicationCut> {
         clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
-        self.fence_application_prefix(source, stream, floor, SourceFence::WriterEpoch).await
+        Ok(self.fence_application_prefix(source, stream, floor, SourceFence::WriterEpoch).await?.cut)
     }
 
     pub(super) async fn close_application_stream(
         &self, source: &StreamJournal, floor: SignedApplicationCut,
     ) -> Result<SignedApplicationCut> {
-        self.fence_application_prefix(source, floor.stream, Some(floor), SourceFence::PermanentClose { expected: None }).await
+        Ok(self.fence_application_prefix(source, floor.stream, Some(floor),
+            SourceFence::PermanentClose { expected: None, destination: None }).await?.cut)
     }
 
     async fn fence_application_prefix(
         &self, source: &rtdb_stream_journal::StreamJournal, stream: StreamId,
         floor: Option<SignedApplicationCut>,
         fence: SourceFence,
-    ) -> Result<SignedApplicationCut> {
+    ) -> Result<FencedApplicationCut> {
         use rtdb_stream_journal::Journal as _;
 
         let application = rtdb_lineage::ApplicationStream { stream, anchor: source.anchor() };
@@ -1308,19 +1356,23 @@ impl ActivationAuthority {
                 return Err(conflict());
             }
         }
-        if let SourceFence::PermanentClose { expected } = fence {
-            let closed = match expected {
-                Some((cut, floor)) => {
-                    if SignedApplicationCut::verify(&current, application)? != cut { return Err(conflict()); }
-                    source.close_at(stream, cut.through, floor).await
-                }
-                None => source.close(stream).await,
+        if let SourceFence::PermanentClose { expected, destination } = fence {
+            if let Some((cut, _)) = expected
+                && SignedApplicationCut::verify(&current, application)? != cut
+            {
+                return Err(conflict());
+            }
+            let at = expected.map(|(cut, floor)| (cut.through, floor));
+            let closed = match (at, destination) {
+                (at, Some(destination)) => source.close_for(stream, at, destination).await,
+                (Some((head, floor)), None) => source.close_at(stream, head, floor).await,
+                (None, None) => source.close(stream).await,
             }.map_err(super::journal_error)?;
             let cut = SignedApplicationCut::verify(&closed, application)?;
             if cut.through < observed || expected.is_some_and(|(expected, _)| expected != cut) {
                 return Err(conflict());
             }
-            return Ok(cut);
+            return Ok(FencedApplicationCut { cut, closed_for: destination });
         }
         let mut epoch = Epoch(current_epoch.0.checked_add(1).ok_or_else(conflict)?);
         for _ in 0..super::ATTEMPTS {
@@ -1331,7 +1383,7 @@ impl ActivationAuthority {
                     if cut.through != head || head < observed {
                         return Err(conflict());
                     }
-                    return Ok(cut);
+                    return Ok(FencedApplicationCut { cut, closed_for: None });
                 }
                 Err(rtdb_stream_journal::JournalError::Fenced { current }) => {
                     epoch = Epoch(current.0.checked_add(1).ok_or_else(conflict)?);
@@ -1342,7 +1394,8 @@ impl ActivationAuthority {
         Err(unavailable())
     }
 
-    async fn record_source_seal(&self, name: &str, operation: Operation, source_cell: Option<Uuid>, sealed: SignedApplicationCut) -> Result<Status> {
+    async fn record_source_seal(&self, name: &str, operation: Operation, source_cell: Option<Uuid>, fenced: FencedApplicationCut) -> Result<Status> {
+        let sealed = fenced.cut;
         let state = self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             if let Some(Status::Published { installation, .. }) = state.publication_status(operation)? {
@@ -1350,7 +1403,7 @@ impl ActivationAuthority {
             }
             let mut pending = state.pending(operation)?;
             if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
-                || state.custody_cell() != source_cell
+                || state.custody_cell() != source_cell || pending.source_close.destination() != fenced.closed_for
             {
                 return Err(conflict());
             }
@@ -1540,7 +1593,7 @@ pub(super) fn recovery_intent_update(
         if !state.grants_closed && state.prepared_move.as_ref().is_some_and(PreparedMove::admission_paused)
             || supersedes != Some(pending.intent.operation.operation_id)
             || operation.operation_id == pending.intent.operation.operation_id
-            || pending.source_close == SourceClose::Pinned
+            || pending.source_close.is_pinned()
             || ((pending.target.seal().is_some() || pending.source_close.is_required()) && intent.loss_policy != LossPolicy::Lossless)
         {
             return Err(conflict());
@@ -1673,6 +1726,12 @@ mod tests {
         let pinned: Pending = serde_json::from_value(recorded.clone()).unwrap();
         assert_eq!(pinned.source_close, SourceClose::Pinned);
         assert_eq!(serde_json::to_value(pinned).unwrap(), recorded);
+
+        let destination = [5u8; 32];
+        recorded["source_close_destination"] = serde_json::to_value(destination).unwrap();
+        let bound: Pending = serde_json::from_value(recorded.clone()).unwrap();
+        assert_eq!(bound.source_close, SourceClose::Bound(destination));
+        assert_eq!(serde_json::to_value(bound).unwrap(), recorded);
     }
 
     #[tokio::test]
@@ -1895,7 +1954,12 @@ mod tests {
             "rtdb/activation-conflict");
         let mut legacy = restarted.read(NAME).await.unwrap().1.unwrap();
         let pending = legacy.pending(operation).unwrap();
-        assert_eq!(pending.source_close, SourceClose::Pinned);
+        let SourceClose::Bound(commitment) = pending.source_close else { panic!("expected a destination-bound close"); };
+        let proof = journal.close_for(stream, None, commitment).await.unwrap();
+        let closed = proof.verified_closure(journal.anchor()).unwrap().unwrap();
+        assert_eq!(closed.destination, Some(commitment));
+        assert!(matches!(restarted.recovery_status(NAME, operation).await.unwrap(),
+            Status::Pending { sealed_source: Some(recorded), .. } if recorded == cut));
         legacy.recovery = Some(Pending {
             source_close: SourceClose::Required, standby_reserved: false, ..pending
         });

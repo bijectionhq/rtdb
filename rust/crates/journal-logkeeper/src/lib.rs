@@ -20,7 +20,7 @@ pub mod history;
 pub mod text;
 pub use history::{
     AuthenticatedCut, ClockBound, HistoryArchive, HistoryFrontier, HistoryInclusion, HistorySuffix, InvalidProof, JournalBinding, JournalId,
-    JournalTrustAnchor, KeeperRef, QuorumClock, Survivor, Timing, VerifiedLeaf,
+    JournalTrustAnchor, KeeperRef, QuorumClock, Survivor, Timing, VerifiedClosure, VerifiedLeaf,
 };
 
 pub fn validate_named_url(url: &str) -> io::Result<()> {
