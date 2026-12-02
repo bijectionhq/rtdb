@@ -464,6 +464,7 @@ impl CellApplication {
             };
             let cut = evidence.cut.filter(|cut| evidence.stream == Some(stream) && cut.stream == stream && cut.through == terminal)
                 .ok_or_else(identity)?;
+            self.authority.seal_bound_retirement(&record.name, deployment, scheduled, &self.journal).await?;
             return Ok((cut, generation));
         }
         let stream = evidence.stream.ok_or_else(uncommissioned)?;
@@ -483,6 +484,7 @@ impl CellApplication {
         self.authority
             .authorize_hosted_disposal(&record.name, deployment, scheduled, readback)
             .await?;
+        self.authority.seal_bound_retirement(&record.name, deployment, scheduled, &self.journal).await?;
         Ok((readback.cut(), readback.generation().number))
     }
 
