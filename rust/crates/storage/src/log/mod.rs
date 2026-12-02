@@ -107,6 +107,19 @@ pub struct LogRecord {
     pub timed_original: Option<rtdb_types::TimedJournalCutoff>,
 }
 
+pub struct StoredLogRecord {
+    pub record: LogRecord,
+    pub digest: [u8; 32],
+}
+
+/// Hashes the payload as stored, before a provider opens its encryption envelope.
+pub fn stored_frame_digest(stored: &[u8]) -> [u8; 32] {
+    ring::digest::digest(&ring::digest::SHA256, stored)
+        .as_ref()
+        .try_into()
+        .expect("SHA-256 length")
+}
+
 const LOG_RECORD_OVERHEAD_BYTES: usize = 256;
 
 impl LogRecord {
@@ -211,6 +224,18 @@ pub trait LogReplayTail: Send {
     /// An insufficient reservation returns an error. Failure or cancellation leaves the cursor at its current position.
     /// Offloaded work keeps the reservation through the read and disposal of an undelivered result.
     async fn read_head(&mut self, head: ReplayHead, reservation: ReadReservation) -> Result<LogRecord>;
+
+    /// Reads the prepared head and its stored-frame digest.
+    /// A provider that cannot observe stored bytes refuses before advancing the cursor.
+    async fn read_stored_head(
+        &mut self,
+        _head: ReplayHead,
+        _reservation: ReadReservation,
+    ) -> Result<StoredLogRecord> {
+        Err(Error::Task(
+            "The replay provider does not expose stored frame bytes".into(),
+        ))
+    }
 
     /// Delivers a precharged attachment from a process-local queue.
     /// A head without an attachment remains at its original position for ordinary replay.

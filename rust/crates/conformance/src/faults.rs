@@ -1,12 +1,19 @@
 use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_storage::{Error, ObjectKey, ObjectStore, Result,
+use rtdb_storage::{
+    Error, ObjectKey, ObjectStore, Result,
+    log::{
+        AppendReceipt, Log, LogOffset, LogRange, LogRecord, LogReplayTail, LogTail, ReplayHead,
+        StoredLogRecord,
+    },
     object_store::{ReadReservation, RetainedBytes, StoredObject},
-    log::{AppendReceipt, Log, LogOffset, LogRange, LogRecord, LogReplayTail, LogTail, ReplayHead}};
+};
 use rtdb_types::Timestamp;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, future::Future, ops::Range, path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap, future::Future, ops::Range, path::Path, sync::Arc, time::Duration,
+};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -430,6 +437,19 @@ impl LogReplayTail for FaultTail {
         // A failed checkpoint after delivery would leave the caller behind the advanced cursor.
         self.owner.schedule.hit(self.owner.point(Operation::ReplayDelivery, None)).await?;
         self.inner.read_head(head, reservation).await
+    }
+
+    async fn read_stored_head(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+    ) -> Result<StoredLogRecord> {
+        let _call = self.owner.schedule.begin_call()?;
+        self.owner
+            .schedule
+            .hit(self.owner.point(Operation::ReplayDelivery, None))
+            .await?;
+        self.inner.read_stored_head(head, reservation).await
     }
 
     fn read_local_attachment(&mut self, head: ReplayHead) -> Result<Option<LogRecord>> {

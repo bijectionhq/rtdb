@@ -1,15 +1,24 @@
+use super::journal_file::JournalFile;
+use super::local::{
+    corrupt, inspect_record, inspect_record_body, is_record_separator, physical_maximum,
+    read_record, read_record_header_at, read_stored_record_body,
+};
+use super::{
+    AppendReceipt, Log, LogOffset, LogRecord, LogReplayTail, LogTail, ReplayHead, StoredLogRecord,
+};
+use crate::{
+    Error, IoRegion, Result,
+    object_store::ReadReservation,
+    sealing::{ClassicKeyVault, ClassicObjectKeys},
+};
+use async_trait::async_trait;
+use bytes::Bytes;
+use rtdb_types::Timestamp;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use async_trait::async_trait;
-use bytes::Bytes;
-use rtdb_types::Timestamp;
 use uuid::Uuid;
-use super::{AppendReceipt, Log, LogOffset, LogRecord, LogReplayTail, LogTail, ReplayHead};
-use super::journal_file::JournalFile;
-use super::local::{corrupt, inspect_record, inspect_record_body, is_record_separator, physical_maximum, read_record, read_record_body, read_record_header_at};
-use crate::{Error, IoRegion, Result, object_store::ReadReservation, sealing::{ClassicKeyVault, ClassicObjectKeys}};
 
 #[derive(Clone, Debug)]
 pub struct ReadOnlyLocalLogOptions {
@@ -291,18 +300,31 @@ impl ReadOnlyCursor {
     }
 
     fn prepare_head(self, path: &Path, maximum: usize) -> Result<(Option<ReplayHead>, u64)> {
-        let Some((mut file, latest, end)) = self.observe(path, maximum)? else { return Ok((None, 0)); };
-        if latest == self.after { return Ok((None, end)); }
+        let Some((mut file, latest, end)) = self.observe(path, maximum)? else {
+            return Ok((None, 0));
+        };
+        if latest == self.after {
+            return Ok((None, end));
+        }
         if self.next > latest.0 as u64 { return Err(corrupt(path, self.next, "complete tip yielded no record")); }
         let header = read_record_header_at(&mut file, path, maximum, self.next, end)?;
         Ok((Some(header.replay_head()), end))
     }
 
-    fn materialize_head(self, path: &Path, maximum: usize, head: ReplayHead, reservation: ReadReservation, keys: Option<&ClassicObjectKeys>) -> Result<(LogRecord, u64)> {
+    fn materialize_head<R>(
+        self,
+        path: &Path,
+        maximum: usize,
+        head: ReplayHead,
+        reservation: ReadReservation,
+        keys: Option<&ClassicObjectKeys>,
+        inspect: fn(&[u8]) -> R,
+    ) -> Result<(LogRecord, R, u64)> {
         if head.metadata.offset.0 != self.next as i64 {
             return Err(Error::Task("log replay head does not match the next position".into()));
         }
-        let mut file = JournalFile::open(path, self.lineage)?.ok_or_else(|| corrupt(path, self.next, "observed log disappeared"))?;
+        let mut file = JournalFile::open(path, self.lineage)?
+            .ok_or_else(|| corrupt(path, self.next, "observed log disappeared"))?;
         let length = file.records_len().map_err(|error| Error::io(path, error))?;
         if length < self.observed_length { return Err(corrupt(path, length, "observed log was truncated")); }
         let latest = latest_at_length(&mut file, path, maximum, self.observed_length, TipInspection::CapturedPrefix)?;
@@ -314,9 +336,9 @@ impl ReadOnlyCursor {
         if reservation.length() < head.allocation_bound {
             return Err(Error::Task("log read reservation is too small".into()));
         }
-        let record = read_record_body(&mut file, path, header, keys)?.retain(reservation)?;
+        let (record, evidence) = read_stored_record_body(&mut file, path, header, keys, inspect)?;
         let next = file.stream_position().map_err(|error| Error::io(path, error))?;
-        Ok((record, next))
+        Ok((record.retain(reservation)?, evidence, next))
     }
 }
 
@@ -371,23 +393,61 @@ impl LogReplayTail for ReadOnlyTail {
         let deadline = poll_deadline(timeout)?;
         loop {
             let maximum = self.options.maximum_message_bytes;
-            let (head, observed_length) = self.reads.read(self.path.clone(), self.cursor, move |path, cursor| {
-                cursor.prepare_head(path, maximum)
-            }).await?;
+            let (head, observed_length) = self
+                .reads
+                .read(self.path.clone(), self.cursor, move |path, cursor| {
+                    cursor.prepare_head(path, maximum)
+                })
+                .await?;
             self.cursor.observed_length = observed_length;
-            if head.is_some() { return Ok(head); }
-            if !self.wait_to_poll(deadline).await { return Ok(None); }
+            if head.is_some() {
+                return Ok(head);
+            }
+            if !self.wait_to_poll(deadline).await {
+                return Ok(None);
+            }
         }
     }
 
-    async fn read_head(&mut self, head: ReplayHead, reservation: ReadReservation) -> Result<LogRecord> {
+    async fn read_head(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+    ) -> Result<LogRecord> {
+        self.deliver_head(head, reservation, |_| ())
+            .await
+            .map(|(record, ())| record)
+    }
+
+    async fn read_stored_head(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+    ) -> Result<StoredLogRecord> {
+        let (record, digest) = self
+            .deliver_head(head, reservation, super::stored_frame_digest)
+            .await?;
+        Ok(StoredLogRecord { record, digest })
+    }
+}
+
+impl ReadOnlyTail {
+    async fn deliver_head<R: Send + 'static>(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+        inspect: fn(&[u8]) -> R,
+    ) -> Result<(LogRecord, R)> {
         let maximum = self.options.maximum_message_bytes;
         let keys = self.keys.clone();
-        let (record, next) = self.reads.read(self.path.clone(), self.cursor, move |path, cursor| {
-            cursor.materialize_head(path, maximum, head, reservation, keys.as_deref())
-        }).await?;
+        let (record, evidence, next) = self
+            .reads
+            .read(self.path.clone(), self.cursor, move |path, cursor| {
+                cursor.materialize_head(path, maximum, head, reservation, keys.as_deref(), inspect)
+        })
+            .await?;
         self.cursor.after = record.metadata.offset;
         self.cursor.next = next;
-        Ok(record)
+        Ok((record, evidence))
     }
 }

@@ -222,17 +222,33 @@ pub(super) fn read_record(file: &mut JournalFile, path: &Path, maximum: usize, k
     read_record_body(file, path, header, keys)
 }
 
-pub(super) fn read_record_body(file: &mut JournalFile, path: &Path, header: RecordHeader, keys: Option<&ClassicObjectKeys>) -> Result<LogRecord> {
+pub(super) fn read_record_body(
+    file: &mut JournalFile,
+    path: &Path,
+    header: RecordHeader,
+    keys: Option<&ClassicObjectKeys>,
+) -> Result<LogRecord> {
+    read_stored_record_body(file, path, header, keys, |_| ()).map(|(record, ())| record)
+}
+
+pub(super) fn read_stored_record_body<R>(
+    file: &mut JournalFile,
+    path: &Path,
+    header: RecordHeader,
+    keys: Option<&ClassicObjectKeys>,
+    inspect: fn(&[u8]) -> R,
+) -> Result<(LogRecord, R)> {
     header.require_live()?;
     let mut payload = vec![0; header.payload_size];
     file.read_exact(&mut payload).map_err(|error| Error::io(path, error))?;
     read_record_trailer(file, path, header.metadata.offset)?;
+    let evidence = inspect(&payload);
     let payload = match (header.sealed, keys) {
         (true, Some(keys)) => keys.open_record(header.metadata.offset.0, header.metadata.timestamp.0, &payload)?,
         (false, None) => Bytes::from(payload),
         _ => return Err(corrupt(path, header.metadata.offset.0 as u64, "the log frame uses a different custody profile")),
     };
-    Ok(LogRecord::new(header.metadata, payload))
+    Ok((LogRecord::new(header.metadata, payload), evidence))
 }
 
 pub(super) fn inspect_record(file: &mut JournalFile, path: &Path, maximum: usize) -> Result<LogMetadata> {
@@ -995,7 +1011,35 @@ impl LogReplayTail for LocalTail {
         Ok(Some(head))
     }
 
-    async fn read_head(&mut self, head: ReplayHead, reservation: ReadReservation) -> Result<LogRecord> {
+    async fn read_head(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+    ) -> Result<LogRecord> {
+        self.deliver_head(head, reservation, |_| ())
+            .await
+            .map(|(record, ())| record)
+    }
+
+    async fn read_stored_head(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+    ) -> Result<super::StoredLogRecord> {
+        let (record, digest) = self
+            .deliver_head(head, reservation, super::stored_frame_digest)
+            .await?;
+        Ok(super::StoredLogRecord { record, digest })
+    }
+}
+
+impl LocalTail {
+    async fn deliver_head<R: Send + 'static>(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+        inspect: fn(&[u8]) -> R,
+    ) -> Result<(LogRecord, R)> {
         let tip = self.progress.latest()?;
         if head.metadata.offset.0 != self.next as i64 {
             return Err(Error::Task("log replay head does not match the next position".into()));
@@ -1008,13 +1052,14 @@ impl LogReplayTail for LocalTail {
         let held = self.held.take();
         let recent_plain = self.recent.get(self.next)
             .filter(|frame| self.keys.is_none() && !frame.sealed && frame.payload_size <= INLINE_READ_BYTES);
-        let (record, held) = if let Some(frame) = recent_plain {
+        let (record, evidence, held) = if let Some(frame) = recent_plain {
             self.reads.read_inline(|| {
                 check_replay_head(&self.path, frame, head, &reservation)?;
                 let mut held = HeldJournal::at(held, &self.path, lineage, self.next)?;
                 let record = read_recent_plain(&mut held.file, &self.path, maximum, frame)?.retain(reservation)?;
                 held.position = frame.end();
-                Ok((record, held))
+                let evidence = inspect(&record.payload);
+                Ok((record, evidence, held))
             })?
         } else {
             let keys = self.keys.clone();
@@ -1022,15 +1067,16 @@ impl LogReplayTail for LocalTail {
                 let mut held = HeldJournal::at(held, path, lineage, next)?;
                 let header = held.read_header(path, maximum)?;
                 check_replay_head(path, header, head, &reservation)?;
-                let record = read_record_body(&mut held.file, path, header, keys.as_deref())?.retain(reservation)?;
+                let (record, evidence) = read_stored_record_body(&mut held.file, path, header, keys.as_deref(), inspect)?;
+                let record = record.retain(reservation)?;
                 held.position = header.end();
-                Ok((record, held))
+                Ok((record, evidence, held))
             }).await?
         };
         self.after = record.metadata.offset;
         self.next = held.position;
         self.held = Some(held);
-        Ok(record)
+        Ok((record, evidence))
     }
 }
 
@@ -1130,7 +1176,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sealing_byte_path_replays_local_frames_with_the_original_lineage() -> rtdb_types::Result<()> {
+    async fn sealing_byte_path_replays_local_frames_with_the_stored_frame_digest()
+    -> rtdb_types::Result<()> {
         let keys = tempfile::tempdir().unwrap();
         let files = tempfile::tempdir().unwrap();
         #[cfg(unix)]
@@ -1143,13 +1190,23 @@ mod tests {
         let io = IoRegion::new();
         let slots = vault.log_keys(&path, true, Arc::clone(&io))?;
         let (log, driver) = LocalLog::open_with_key_slots(
-            &path, LocalLogOptions { maximum_message_bytes: 1024, queue_capacity: 2 },
-            Arc::new(SuppliedTimestamp), Arc::clone(&io), Some(slots),
+            &path,
+            LocalLogOptions {
+                maximum_message_bytes: 1024,
+                queue_capacity: 2,
+            },
+            Arc::new(SuppliedTimestamp),
+            Arc::clone(&io),
+            Some(slots),
         )?;
         let shutdown = CancellationToken::new();
         let writer = tokio::spawn(driver.run(shutdown.clone()));
         let body = Bytes::from_static(b"sealed application payload");
-        let chosen = log.enqueue(body.clone(), Timestamp(7)).await?.durable().await?;
+        let chosen = log
+            .enqueue(body.clone(), Timestamp(7))
+            .await?
+            .durable()
+            .await?;
         let raw = fs::read(&path).unwrap();
         assert!(!raw.windows(body.len()).any(|window| window == body.as_ref()));
         let length = body.len() + LOG_SEAL_OVERHEAD;
@@ -1161,6 +1218,20 @@ mod tests {
         let reader = super::super::ReadOnlyLocalLog::open_with_key_slots(&path, Default::default(), io, slots)?;
         let records = reader.read_range(chosen.offset, LogOffset(chosen.offset.0 + 1)).await?;
         assert_eq!(records[0].payload, body);
+        let expected = super::super::stored_frame_digest(
+            &raw[HEADER_BYTES as usize..HEADER_BYTES as usize + length],
+        );
+        assert_ne!(expected, super::super::stored_frame_digest(&body));
+        for log in [&*log as &dyn Log, &*reader as &dyn Log] {
+            let mut tail = log.tail(LogOffset(-1)).await?;
+            let head = tail.poll_head(Duration::ZERO).await?.unwrap();
+            let stored = tail
+                .read_stored_head(head, ReadReservation::new(head.allocation_bound, ()))
+                .await?;
+            assert_eq!(stored.record.metadata, chosen);
+            assert_eq!(stored.record.payload, body);
+            assert_eq!(stored.digest, expected);
+        }
         shutdown.cancel();
         writer.await.unwrap()?;
         Ok(())

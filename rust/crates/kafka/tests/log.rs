@@ -74,7 +74,8 @@ async fn log_property_file_requires_admission_before_client_creation() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn shared_log_kafka_durable_delivery_is_read_back_by_offset_and_read_only_handles_have_no_driver() {
+async fn shared_log_kafka_durable_delivery_is_read_back_by_offset_and_read_only_handles_have_no_driver()
+ {
     let cluster = MockCluster::new(1).unwrap();
     cluster.create_topic("log", 1, 1).unwrap();
     let configuration = KafkaClusterConfig::new(cluster.bootstrap_servers());
@@ -114,8 +115,15 @@ async fn shared_log_kafka_durable_delivery_is_read_back_by_offset_and_read_only_
     let mut cursor = shared_reader.read_after(first.offset).await.unwrap();
     let head = cursor.poll_head(Duration::from_secs(5)).await.unwrap().unwrap();
     assert_eq!(head.metadata, records[1].metadata);
-    let record = cursor.read_head(head, ReadReservation::new(head.allocation_bound, ())).await.unwrap();
-    assert_eq!(record.payload, Bytes::from_static(b"second"));
+    let stored = cursor
+        .read_stored_head(head, ReadReservation::new(head.allocation_bound, ()))
+        .await
+        .unwrap();
+    assert_eq!(stored.record.payload, Bytes::from_static(b"second"));
+    assert_eq!(
+        stored.digest,
+        rtdb_storage::log::stored_frame_digest(b"second")
+    );
     assert_eq!(cursor.poll_head(Duration::from_millis(20)).await.unwrap(), None);
     let mut tail = reader.log.tail(second.offset).await.unwrap();
     assert!(tail.poll(Duration::from_millis(20)).await.unwrap().is_empty());

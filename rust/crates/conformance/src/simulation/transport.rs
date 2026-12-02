@@ -2,8 +2,18 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_format::{envelope::{ReplicaBody, ReplicaEnvelope}, log::proto::NoOp};
-use rtdb_storage::{Error, Result, log::{AppendReceipt, Log, LogMetadata, LogOffset, LogRange, LogRecord, LogReplayTail, LogTail, MemoryLog, ReplayHead}, object_store::ReadReservation};
+use rtdb_format::{
+    envelope::{ReplicaBody, ReplicaEnvelope},
+    log::proto::NoOp,
+};
+use rtdb_storage::{
+    Error, Result,
+    log::{
+        AppendReceipt, Log, LogMetadata, LogOffset, LogRange, LogRecord, LogReplayTail, LogTail,
+        MemoryLog, ReplayHead, StoredLogRecord,
+    },
+    object_store::ReadReservation,
+};
 use rtdb_types::{Term, TermSequence, Timestamp};
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -150,16 +160,42 @@ impl LogReplayTail for BootTail {
         self.tail.poll_head(timeout).await
     }
 
-    async fn read_head(&mut self, head: ReplayHead, reservation: ReadReservation) -> Result<LogRecord> {
+    async fn read_head(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+    ) -> Result<LogRecord> {
+        self.check_initial_delivery(head)?;
+        let record = self.tail.read_head(head, reservation).await?;
+        self.record_initial_delivery();
+        Ok(record)
+    }
+
+    async fn read_stored_head(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+    ) -> Result<StoredLogRecord> {
+        self.check_initial_delivery(head)?;
+        let stored = self.tail.read_stored_head(head, reservation).await?;
+        self.record_initial_delivery();
+        Ok(stored)
+    }
+}
+
+impl BootTail {
+    fn check_initial_delivery(&self, head: ReplayHead) -> Result<()> {
         if self.first && head.metadata.offset != LogOffset(0) {
             return Err(invalid("initial grant must deliver provider offset zero"));
         }
-        let record = self.tail.read_head(head, reservation).await?;
+        Ok(())
+    }
+
+    fn record_initial_delivery(&mut self) {
         if self.first {
             self.first = false;
             self.boot.state.send_modify(|state| state.delivered[self.actor] = true);
         }
-        Ok(record)
     }
 }
 

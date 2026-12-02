@@ -1,10 +1,23 @@
-use std::sync::{Arc, atomic::Ordering};
-use std::time::Duration;
+use crate::{ConfiguredLogClient, KafkaLogOptions, Progress, metadata, transport_error};
 use async_trait::async_trait;
 use bytes::Bytes;
-use rdkafka::{Message, Offset, TopicPartitionList, consumer::{BaseConsumer, Consumer}, error::KafkaError, message::RetainedConsumerMessage};
-use rtdb_storage::{Error, Result, log::{LogOffset, LogRecord, LogReplayTail, LogTail, ReplayHead}, object_store::ReadReservation, sealing::{KafkaFrameKeys, KAFKA_LOG_SEAL_OVERHEAD}};
-use crate::{ConfiguredLogClient, KafkaLogOptions, Progress, metadata, transport_error};
+use rdkafka::{
+    Message, Offset, TopicPartitionList,
+    consumer::{BaseConsumer, Consumer},
+    error::KafkaError,
+    message::RetainedConsumerMessage,
+};
+use rtdb_storage::{
+    Error, Result,
+    log::{
+        LogOffset, LogRecord, LogReplayTail, LogTail, ReplayHead, StoredLogRecord,
+        stored_frame_digest,
+    },
+    object_store::ReadReservation,
+    sealing::{KAFKA_LOG_SEAL_OVERHEAD, KafkaFrameKeys},
+};
+use std::sync::{Arc, atomic::Ordering};
+use std::time::Duration;
 
 const DELIVERY_OVERHEAD_BYTES: usize = 256;
 
@@ -102,11 +115,19 @@ impl KafkaTail {
         Error::Remote { key: self.options.topic.clone(), message: "Kafka log contains a tombstone".into() }
     }
 
-    async fn deliver_head(&mut self, head: ReplayHead, reservation: Option<ReadReservation>) -> Result<LogRecord> {
+    async fn deliver_head<R: Send + 'static>(
+        &mut self,
+        head: ReplayHead,
+        reservation: Option<ReadReservation>,
+        inspect: fn(&[u8]) -> R,
+    ) -> Result<(LogRecord, R)> {
         if reservation.as_ref().is_some_and(|reservation| reservation.length() < head.allocation_bound) {
             return Err(Error::Task("log read reservation is too small".into()));
         }
-        let payload = Bytes::copy_from_slice(self.pending_message()?.as_borrowed().payload().ok_or_else(|| self.tombstone())?);
+        let pending = self.pending_message()?.as_borrowed();
+        let stored = pending.payload().ok_or_else(|| self.tombstone())?;
+        let evidence = inspect(stored);
+        let payload = Bytes::copy_from_slice(stored);
         let payload = match &self.keys {
             Some(keys) => {
                 let open = keys.open_kafka_publication_with_references(head.metadata.offset.0, payload, self.replica_references);
@@ -122,7 +143,7 @@ impl KafkaTail {
         self.pending = None;
         self.next = record.metadata.offset.0 + 1;
         self.progress.advance(record.metadata.offset.0);
-        Ok(record)
+        Ok((record, evidence))
     }
 
     fn confirm_tip(&self) -> Result<()> {
@@ -142,7 +163,8 @@ impl LogTail for KafkaTail {
             self.progress.check()?;
             if records.len() == self.options.maximum_poll_records || bytes.checked_add(self.options.maximum_message_bytes).is_none_or(|bytes| bytes > self.options.maximum_poll_bytes) { return Ok(records); }
             if let Some(head) = self.available_head()? {
-                records.push(self.deliver_head(head, None).await?);
+                let (record, ()) = self.deliver_head(head, None, |_| ()).await?;
+                records.push(record);
                 bytes += head.payload_len;
                 continue;
             }
@@ -173,11 +195,34 @@ impl LogReplayTail for KafkaTail {
         }
     }
 
-    async fn read_head(&mut self, head: ReplayHead, reservation: ReadReservation) -> Result<LogRecord> {
+    async fn read_head(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+    ) -> Result<LogRecord> {
         self.progress.check()?;
         if self.pending_head()? != head {
             return Err(Error::Task("Kafka replay head does not match the pending record".into()));
         }
-        self.deliver_head(head, Some(reservation)).await
+        self.deliver_head(head, Some(reservation), |_| ())
+            .await
+            .map(|(record, ())| record)
+    }
+
+    async fn read_stored_head(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+    ) -> Result<StoredLogRecord> {
+        self.progress.check()?;
+        if self.pending_head()? != head {
+            return Err(Error::Task(
+                "Kafka replay head does not match the pending record".into(),
+            ));
+        }
+        let (record, digest) = self
+            .deliver_head(head, Some(reservation), stored_frame_digest)
+            .await?;
+        Ok(StoredLogRecord { record, digest })
     }
 }

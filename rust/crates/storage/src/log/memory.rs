@@ -317,6 +317,16 @@ impl LogReplayTail for MemoryTail {
         Ok(record)
     }
 
+    async fn read_stored_head(
+        &mut self,
+        head: ReplayHead,
+        reservation: ReadReservation,
+    ) -> Result<super::StoredLogRecord> {
+        let record = self.read_head(head, reservation).await?;
+        let digest = super::stored_frame_digest(&record.payload);
+        Ok(super::StoredLogRecord { record, digest })
+    }
+
     fn read_local_attachment(&mut self, head: ReplayHead) -> Result<Option<LogRecord>> {
         let records = self.shared.records.lock();
         self.shared.progress.latest()?;
