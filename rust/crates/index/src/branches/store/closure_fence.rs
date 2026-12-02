@@ -4,6 +4,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, rtdb_v1::{At, Basis
 use super::{BranchEffect, BranchIndex, BranchView, KeyRange, Projection, StoreRead, StoreStamp, store_table};
 
 pub const EPOCH: &[u8] = b"owned.address-epoch.v1";
+pub const EPOCH_SEED: &[u8] = b"owned.address-epoch-seed.v1";
 pub const CLOSED: &[u8] = b"owned.address-closure.v1";
 pub const FACT_CLOSED: &[u8] = b"owned.fact-closure.v1";
 pub const FACT_CLOSE_POLICY: &[u8] = b"owned.fact-closure-policy.v1";
@@ -23,7 +24,7 @@ const PARTITIONS_END: &[u8] = &[0, 17];
 const STORE: u8 = 32;
 const PENDING: &[u8] = b"\x00\x04hostowned.closure-pending.v1\x00\x01";
 const PRIVATE_ROWS: &[&[u8]] = &[PENDING, SCAN_ROUTES, SCAN_PROGRESS, SCANNED];
-const ORDERS: &[&[u8]] = &[EPOCH, CLOSED, FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE, MARKER_PUBLICATION];
+const ORDERS: &[&[u8]] = &[EPOCH, EPOCH_SEED, CLOSED, FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE, MARKER_PUBLICATION];
 const INVENTORY: &[&[u8]] = &[CONTRIBUTION, FACT_CONTRIBUTION];
 
 /// A durable input to closure progress. It contains no claim of completion.
@@ -106,7 +107,7 @@ pub(super) fn derives_closure_state(derive: &::store::derive::Derive) -> bool {
 }
 
 fn control_read(range: &KeyRange) -> bool {
-    control_prefix(&range.start, &[EPOCH, CLOSED, FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, RECEIPT, JOURNAL, RELATION, PATH]).is_some_and(|prefix| {
+    control_prefix(&range.start, &[EPOCH, EPOCH_SEED, CLOSED, FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, RECEIPT, JOURNAL, RELATION, PATH]).is_some_and(|prefix| {
         prefix_successor(prefix).is_some_and(|upper| range.end.as_ref().is_some_and(|end| *end <= upper))
     })
 }

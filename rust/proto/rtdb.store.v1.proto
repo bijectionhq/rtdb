@@ -191,6 +191,29 @@ message AppendRequest {
   // The receiver orders these only on primary acceptance, under the exact
   // live writer generation, under the separately negotiated capability for each kind.
   repeated AddressClose address_closes = 13;
+  // Requires the negotiated x-rtdb-store-readmission-epoch-seeds capability.
+  // The enclosing incarnation is the successor and each part is at its original Root partition.
+  ReadmissionEpochSeeds readmission_epoch_seeds = 14;
+}
+
+message ReadmissionEpochSeeds {
+  bytes restore_request_sha256 = 1;
+  bytes archive_manifest_sha256 = 2;
+  repeated ReadmissionEpochPart parts = 3;
+}
+
+message ReadmissionEpochPart {
+  bytes partition = 1;
+  bytes manifest_sha256 = 2;
+  bytes source_cut = 3;
+  repeated ReadmissionEpochSeed epochs = 4;
+}
+
+message ReadmissionEpochSeed {
+  bytes relation = 1;
+  bytes family_token = 2;
+  bytes original_store = 3;
+  uint64 next_epoch = 4;
 }
 
 message AddressClose {

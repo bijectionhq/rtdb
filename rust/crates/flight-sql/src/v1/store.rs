@@ -597,6 +597,9 @@ struct StoreAppendInput {
 
 impl StoreAppendInput {
     fn parse(mut request: proto::AppendRequest) -> Result<Self, Status> {
+        if request.readmission_epoch_seeds.is_some() {
+            return Err(error::unsupported("x-rtdb-store-readmission-epoch-seeds"));
+        }
         check_key(&request.key)?;
         if request.incarnation.is_empty() {
             return Err(error::incorrect("An append states its incarnation"));
@@ -1081,6 +1084,18 @@ impl Service {
 #[cfg(test)]
 mod close_decode_tests {
     use super::*;
+
+    #[test]
+    fn an_unavailable_epoch_seed_batch_is_never_an_ordinary_append() {
+        let request = proto::AppendRequest {
+            key: vec![1; 16],
+            incarnation: vec![2; 16],
+            readmission_epoch_seeds: Some(proto::ReadmissionEpochSeeds::default()),
+            ..Default::default()
+        };
+        let Err(refusal) = StoreAppendInput::parse(request) else { panic!("the receiver has no seed admission") };
+        assert_eq!(refusal.code(), error::unsupported("x-rtdb-store-readmission-epoch-seeds").code());
+    }
 
     fn wire(family_token: Vec<u8>, logical_fact_id: &str, policy: &[u8]) -> proto::AddressClose {
         let route = proto::ClosureRoute { partition: vec![1; 16], world: vec![0; 16], relation: vec![2; 16] };

@@ -245,7 +245,7 @@ fn excluded_predecessor_epoch_retains_an_exact_no_effect_decision() {
 #[test]
 fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     use ::store::derive::{Derive, DeriveMode};
-    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE}};
+    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{EPOCH_SEED, FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE}};
 
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
@@ -356,15 +356,17 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
         assert!(OriginalFactClose::authenticate(state.index(), foreign).unwrap().is_none());
     }
 
-    let key = markers[0].key.clone();
-    let overwrite = admit(store_append(8, 4, vec![], vec![StoreWrite { key: key.clone(), value: None, key_stamp: None, value_stamp: None }], Window::default()));
-    assert_eq!(refused(&state, &overwrite, 5, 50), "rtdb.store/address-close-overlap");
-    let counter = admit(store_append_with_bounds(8, 4, vec![], vec![], vec![StoreBound { key: key.clone(), delta: 1, min: 0, max: 10 }], Window::default()));
-    assert_eq!(refused(&state, &counter, 5, 50), "rtdb.store/address-close-overlap");
-    let disguised = Derive { manifest_prefix: route.place_prefix(16), levels: vec![],
-        mode: DeriveMode::Backfill { writes: vec![(key, vec![1])] } };
-    let derive = admit(request(8, vec![Op::Store(StoreAppend { derives: vec![disguised.encode()], ..empty })]));
-    assert_eq!(refused(&state, &derive, 5, 50), "rtdb.store/invalid-derive");
+    let seed = [route.place_prefix(32).as_slice(), EPOCH_SEED, &[0, 1], &[8; 32]].concat();
+    for key in [markers[0].key.clone(), seed] {
+        let overwrite = admit(store_append(8, 4, vec![], vec![StoreWrite { key: key.clone(), value: None, key_stamp: None, value_stamp: None }], Window::default()));
+        assert_eq!(refused(&state, &overwrite, 5, 50), "rtdb.store/address-close-overlap");
+        let counter = admit(store_append_with_bounds(8, 4, vec![], vec![], vec![StoreBound { key: key.clone(), delta: 1, min: 0, max: 10 }], Window::default()));
+        assert_eq!(refused(&state, &counter, 5, 50), "rtdb.store/address-close-overlap");
+        let disguised = Derive { manifest_prefix: route.place_prefix(16), levels: vec![],
+            mode: DeriveMode::Backfill { writes: vec![(key, vec![1])] } };
+        let derive = admit(request(8, vec![Op::Store(StoreAppend { derives: vec![disguised.encode()], ..empty.clone() })]));
+        assert_eq!(refused(&state, &derive, 5, 50), "rtdb.store/invalid-derive");
+    }
     assert!(state.index().require_classic_write(&store_table()).is_err());
 
     let mut scanner = TransactPipeline::new(state, 5, 1).unwrap();
