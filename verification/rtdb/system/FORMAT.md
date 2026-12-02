@@ -164,6 +164,43 @@ For object-backend appends, the fixture records the conditional commit and its r
 {"kind":"copies","seq":13,"stream":10,"reply":12,"records":[{"position":1,"members":[{"keeper":0,"zone":"a"},{"keeper":1,"zone":"b"}]}]}
 ```
 
+### Legacy scheduled keeper projection
+
+`contract` identifies the observed journal interface on a declared stream.
+It is `legacy` for the phase-1a legacy Journal and defaults to `next`.
+The legacy projection takes `members` and `n` from the parsed genesis ensemble and obtains byte `limits` from the scheduled deployment.
+Its declaration uses `authorization: legacy_identity` and a zero segment base.
+Its call records the authenticated process identity, with `session.authorized: null` when the legacy interface supplies no separate authorization outcome.
+`session.proposal` labels the individual handle, so calls through separate handles retain distinct labels even when they share an authenticated process identity.
+Fencing results record the epoch supplied by the legacy interface.
+
+Common operations retain their v1 tags, and legacy `delete` uses `{"kind":"delete"}` with a `unit` result on success.
+Legacy `head` is linearizable and returns `position` with `lsn`.
+Legacy `seal` supplies an epoch with no guard, and its success is also `position`.
+A legacy `page` carries `head`, `floor`, and `records`.
+The legacy `fenced` result carries `current`, `full` carries `floor`, and `deleted` records the permanent deletion result.
+
+```jsonl
+{"kind":"call","seq":17,"stream":11,"identity":"process-0","principal":null,"session":{"proposal":8,"tenure":"writer","authorized":null},"request":null,"op":{"kind":"head","mode":"linearizable"}}
+{"kind":"reply","seq":18,"call":17,"result":{"kind":"position","lsn":2}}
+```
+
+A legacy `claimed` records the successful seal reply from the same claim handle, which establishes the epoch and exact cover at the seal.
+A legacy `viewed` records the returned head position as a cut observation.
+A legacy `confirmed` carries the linearizable head position followed by the successful read pages used to confirm the submitted bytes.
+The head must cover the group's last position and the pages must match every submitted record to establish full commitment, including when an observer supplies the head after a writer takeover.
+A matching prefix ending at the observed head can inform a resend of the remaining suffix.
+A resend under the legacy contract is an append attempt using the epoch and handle of the original claim.
+Replay checks its outcome against the journal fence, including a refusal after takeover.
+
+### Outstanding calls in version 2
+
+If the scheduler observes the caller cancelling or losing an outstanding operation, its reply row carries `{"kind":"no_reply","reason":"cancelled"}` or `{"kind":"no_reply","reason":"process_lost"}`.
+For `finish` every version 2 call has a returned result or a recorded scheduler resolution.
+The history checker treats a `no_reply` marker as a pending journal outcome and keeps the caller's resolution time as a separate observation.
+RTDB callbacks use returned results that carry the inputs to the callback.
+A returned `Unavailable` retains its ordinary reply encoding.
+
 ### Scheduled phases and faults
 
 A `phase` row marks entry into a named workload phase.
