@@ -14,7 +14,7 @@ path = "src/main.rs"
 default = []
 checkpoint-bench = ["rtdb-node/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
 multi = ["rtdb-node/multi", "rtdb-flight-sql/multi", "dep:lru", "dep:rtdb-db", "dep:rtdb-stream-journal", "dep:rtdb-lineage", "dep:sha2", "dep:tonic", "serde_json/arbitrary_precision"]
-backup-object-holds = ["multi", "rtdb-s3/versioning"]
+backup-object-holds = ["multi", "rtdb-s3/versioning", "dep:rtdb-store"]
 kafka = ["rtdb-node/kafka", "dep:rtdb-kafka", "rtdb-metrics/kafka"]
 kafka-connect = ["kafka", "rtdb-node/kafka-connect"]
 s3 = ["rtdb-node/s3", "dep:rtdb-s3", "dep:base64", "dep:x509-parser"]
@@ -40,6 +40,7 @@ arrow-schema.workspace = true
 serde.workspace = true
 rtdb-node.workspace = true
 rtdb-crypt.workspace = true
+rtdb-store = { path = "../store", optional = true }
 rtdb-db = { path = "../db", optional = true }
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", optional = true }
 rtdb-lineage = { workspace = true, optional = true }

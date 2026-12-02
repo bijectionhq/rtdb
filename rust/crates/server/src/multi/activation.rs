@@ -116,6 +116,7 @@ pub struct ServingApplication {
     pub handoff_fence: Option<rtdb_lineage::HandoffFence>,
     pub starting: Option<HostedWakeOrder>,
     pub funding_authority: Option<[u8; 32]>,
+    pub portable_pages: bool,
     durability: Option<HostedDurability>,
 }
 
@@ -189,6 +190,7 @@ struct State {
     grants_closed: bool,
     funding_authority: Option<[u8; 32]>,
     funding_order: u64,
+    portable_pages_since: Option<NonZeroU64>,
     placement: Option<placement::Placement>,
     prepared_wake: Option<HostedWakeOrder>,
     source_grant_drain: Option<placement::SourceGrantDrain>,
@@ -221,6 +223,8 @@ struct StateRecord {
     funding_authority: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "is_zero")]
     funding_order: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    portable_pages_since: Option<NonZeroU64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     placement: Option<placement::Placement>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -276,6 +280,7 @@ impl TryFrom<StateRecord> for State {
         if record.funding_authority.is_some_and(|authority| authority == [0; 32]
             || record.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).is_none())
             || record.funding_authority.is_none() && record.funding_order != 0
+            || record.portable_pages_since.is_some_and(|revision| revision.get() > record.binding.revision)
         {
             return Err("application funding requires a hosted installation and a funding authority");
         }
@@ -290,6 +295,7 @@ impl TryFrom<StateRecord> for State {
             grants_closed: record.grants_closed,
             funding_authority: record.funding_authority,
             funding_order: record.funding_order,
+            portable_pages_since: record.portable_pages_since,
             placement: record.placement,
             prepared_wake: record.prepared_wake,
             source_grant_drain: record.source_grant_drain,
@@ -320,6 +326,7 @@ impl From<State> for StateRecord {
             grants_closed: state.grants_closed,
             funding_authority: state.funding_authority,
             funding_order: state.funding_order,
+            portable_pages_since: state.portable_pages_since,
             placement: state.placement,
             prepared_wake: state.prepared_wake,
             source_grant_drain: state.source_grant_drain,
@@ -354,6 +361,7 @@ impl State {
             grants_closed: false,
             funding_authority: None,
             funding_order: 0,
+            portable_pages_since: None,
             placement: None,
             prepared_wake: None,
             source_grant_drain: None,
@@ -419,6 +427,7 @@ impl State {
                 .map(|(epoch, cut)| rtdb_lineage::HandoffFence { cut, epoch }),
             starting: None,
             funding_authority: self.funding_authority,
+            portable_pages: self.portable_pages_since.is_some(),
         }))
     }
 
@@ -681,7 +690,7 @@ impl ActivationAuthority {
             }
             selected
         });
-        if selected.is_some_and(|application| application.handoff_fence.is_some()) {
+        if selected.is_some_and(|application| application.handoff_fence.is_some() || application.portable_pages) {
             self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
         }
         Ok(selected)

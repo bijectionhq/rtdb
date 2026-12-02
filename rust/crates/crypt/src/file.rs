@@ -11,7 +11,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{DataKey, Generation, Kms, RecoveryKeyHold, aead, erased_under_view};
+use super::{DataKey, Generation, Kms, RecoveryKeyHold, UnwrappedKey, aead, erased_under_view};
 
 mod replicas;
 
@@ -556,17 +556,17 @@ impl Kms for FileKms {
         wrapped: &[u8],
         context: &[u8],
     ) -> Result<DataKey> {
+        Ok(self.unwrap_with_retirement(generation, wrapped, context).await?.data_key)
+    }
+
+    async fn unwrap_with_retirement(&self, generation: Generation, wrapped: &[u8], context: &[u8]) -> Result<UnwrappedKey> {
         let wrapped = wrapped.to_vec();
         let context = context.to_vec();
         self.access(generation, move |_, state, now| {
             let state = state.ok_or_else(unknown_generation)?;
             let plaintext = aead::open(state.readable(now)?, &context, &wrapped)?;
-            Ok(DataKey::new(
-                plaintext
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| invalid_slot())?,
-            ))
+            let data_key = DataKey::new(plaintext.as_slice().try_into().map_err(|_| invalid_slot())?);
+            Ok(UnwrappedKey { data_key, unreadable_by: state.custody.deadline() })
         })
         .await
     }

@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use super::{DataKey, Generation, Kms, aead, erased_under_view, invalid_envelope};
+use super::{DataKey, Generation, Kms, UnwrappedKey, aead, erased_under_view, invalid_envelope};
 
 struct WrappedGeneration {
     wrapping_key: DataKey,
@@ -101,19 +101,17 @@ impl Kms for LocalKms {
         wrapped: &[u8],
         context: &[u8],
     ) -> Result<DataKey> {
+        Ok(self.unwrap_with_retirement(generation, wrapped, context).await?.data_key)
+    }
+
+    async fn unwrap_with_retirement(&self, generation: Generation, wrapped: &[u8], context: &[u8]) -> Result<UnwrappedKey> {
         let keys = self.keys.lock();
-        let key = keys
-            .get(&generation)
-            .ok_or_else(unknown_generation)?
-            .read((self.now)())?
-            .key()?;
+        let state = keys.get(&generation).ok_or_else(unknown_generation)?;
+        let key = state.read((self.now)())?.key()?;
         let plaintext = aead::open(&key, context, wrapped)?;
-        Ok(DataKey::new(
-            plaintext
-                .as_slice()
-                .try_into()
-                .map_err(|_| invalid_envelope())?,
-        ))
+        let data_key = DataKey::new(plaintext.as_slice().try_into().map_err(|_| invalid_envelope())?);
+        let unreadable_by = match state { State::Retiring { unreadable_by, .. } => Some(*unreadable_by), _ => None };
+        Ok(UnwrappedKey { data_key, unreadable_by })
     }
 
     async fn retire(&self, generation: Generation, unreadable_by: i64) -> Result<()> {

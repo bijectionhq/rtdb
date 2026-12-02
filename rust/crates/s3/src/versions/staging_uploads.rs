@@ -119,6 +119,12 @@ impl StagingUploads {
         Ok(store.get_fresh_exact(&self.reserved_archive, bytes).await?)
     }
 
+    pub async fn read_reserved_archive_prefix(&self, version: &PhysicalObjectVersion, bytes: usize) -> Result<bytes::Bytes> {
+        self.provider.observed_path(&self.reserved_archive, version)?;
+        let store = self.provider.pinned_read_store(std::slice::from_ref(version))?;
+        Ok(store.get_range(&self.reserved_archive, 0..bytes as u64).await?)
+    }
+
     pub fn replay_base_key(&self) -> &ObjectKey {
         &self.replay_base
     }

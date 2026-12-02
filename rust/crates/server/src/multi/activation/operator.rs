@@ -78,6 +78,7 @@ struct Authority {
 #[serde(deny_unknown_fields)]
 enum Action {
     Status,
+    EnablePortablePages { expected: Binding },
     #[cfg(all(unix, feature = "backup-object-holds"))]
     AuthorizeObjectRelease {
         proof: Attestation,
@@ -362,6 +363,7 @@ impl Options {
 
         let action = match operation.as_str() {
             "status" => Action::Status,
+            "enable-portable-pages" => Action::EnablePortablePages { expected: binding(&mut fields)? },
             "bootstrap" => Action::Bootstrap {
                 incarnation: id(take(&mut fields, "--incarnation")?)?,
             },
@@ -597,6 +599,7 @@ impl Request {
         let database = self.database;
         match self.action {
             Action::Status => (),
+            Action::EnablePortablePages { expected } => authority.enable_portable_pages(&database, expected).await?,
             Action::RecoveryStatus { predecessor } => {
                 let status = authority.recovery_status_for_predecessor(&database, predecessor).await?;
                 return recovery_report(authority, &database, status).await;

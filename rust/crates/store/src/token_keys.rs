@@ -1,7 +1,7 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
-use rtdb_crypt::{Generation, Kms, tokens::{TokenKey, TokenKeys}};
+use rtdb_crypt::{Generation, Kms, erased_under_view, tokens::{PageKey, TokenKey, TokenKeys}};
 use rtdb_storage::{Error, ObjectKey, ObjectStore, ObjectVersionHold};
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result};
 use uuid::Uuid;
@@ -12,12 +12,27 @@ pub struct StoredTokenKeys {
     store: Arc<dyn ObjectStore>,
     prefix: String,
     incarnation: Uuid,
+    initial_generation: u64,
     hint: AtomicU64,
 }
 
 impl StoredTokenKeys {
     pub fn new(store: Arc<dyn ObjectStore>, prefix: String, incarnation: Uuid, initial_generation: u64) -> Self {
-        Self { store, prefix, incarnation, hint: AtomicU64::new(initial_generation) }
+        Self { store, prefix, incarnation, initial_generation, hint: AtomicU64::new(initial_generation) }
+    }
+
+    pub async fn readable_page_keys(&self, kms: &dyn Kms, history: Uuid) -> Result<Vec<PageKey>> {
+        let current = self.current().await?.generation().number;
+        let mut keys = Vec::new();
+        for generation in self.initial_generation..=current {
+            let key = self.get(generation).await?.ok_or_else(invalid_metadata)?;
+            match key.page_key(kms, history).await {
+                Ok(key) => keys.push(key),
+                Err(error) if error.code == erased_under_view().code => (),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(keys)
     }
 
     pub async fn rotate(&self, kms: &dyn Kms, next: u64, unreadable_by: i64) -> Result<()> {

@@ -585,6 +585,11 @@ async fn stage_round_trip(source_state: SourceState) {
     .unwrap();
     database.create().await.unwrap();
     commissioner.commission_bound_application(DATABASE, predecessor, &source).await.unwrap();
+    let history_id = authority.history_id(DATABASE, predecessor).await.unwrap();
+    if planned {
+        commissioner.enable_portable_pages(DATABASE, predecessor).await.unwrap();
+        database = database.with_portable_pages(history_id, Duration::from_secs(30 * 60)).unwrap();
+    }
     if budget.is_some() {
         let serving = commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap();
         database = database.with_serving_authority(serving);
@@ -627,6 +632,10 @@ async fn stage_round_trip(source_state: SourceState) {
         };
         let early_write = database.transact(&write(1)).await.unwrap();
         assert_eq!(early_write.outcome, Outcome::Then);
+        let first_page = rtdb_crypt::tokens::PageToken {
+            basis: early_write.basis, clock: early_write.system_time, offset: 2, request: [5; 32],
+        };
+        let continuation = database.token_authority().seal_page(&first_page).await.unwrap();
         let mut history = Vec::new();
         for key in 8..(7 + history_writes) {
             let written = database.transact(&write(key)).await.unwrap();
@@ -1087,6 +1096,22 @@ async fn stage_round_trip(source_state: SourceState) {
         let receipt = resumed;
         assert_eq!(receipt.intent, candidate.intent);
         assert_eq!(receipt.source_lsn, final_cut.through.0);
+        assert_eq!(receipt.page_history, Some(history_id));
+        let mut stripped = receipt.clone();
+        stripped.page_history = None;
+        let verifier = Verifier::from_stage(hosted_destination.clone(), stripped).unwrap();
+        let error = Acquirer::from_stage(verifier).acquire_readback(&reader).await.unwrap_err();
+        assert_eq!(error.code, "rtdb/backup-object-readback");
+        if reserved_archive.is_some() {
+            let path = files.path().join("stripped-page-index.json");
+            fs::write(&path, b"[]").unwrap();
+            let name = format!("multi/db/{}/pages/{}/index", candidate.incarnation, history_id.uuid().simple());
+            let changed = aws(&hosted_destination.objects, "put-object", &["--key", &name, "--body", path.to_str().unwrap()]);
+            let verifier = Verifier::from_stage(hosted_destination.clone(), receipt.clone()).unwrap();
+            let error = Acquirer::from_stage(verifier).acquire_readback(&reader).await.unwrap_err();
+            assert_eq!(error.code, "rtdb/page-key-custody");
+            aws(&hosted_destination.objects, "delete-object", &["--key", &name, "--version-id", changed["VersionId"].as_str().unwrap()]);
+        }
         let installed_head = destination.head(target_stream).await.unwrap();
         if before_append {
             assert_eq!(head_at_interruption, Lsn(1));
@@ -1131,6 +1156,8 @@ async fn stage_round_trip(source_state: SourceState) {
             assert_eq!(hold.checkpoint.record_sha256, digest);
         }
         assert!(report.held_versions.contains(&prepared_version));
+        let page_namespace = format!("/db/{}/pages/{}/", candidate.incarnation, history_id.uuid().simple());
+        assert_eq!(report.held_versions.iter().filter(|version| version.key.contains(&page_namespace)).count(), 2);
         assert!(checkpoint_versions.iter().all(|(_, version, _)| report.held_versions.contains(version) == prepared_resume));
         let publisher = HostedPublisher::read(&broker_config, destination_cell, &hosted_destination.journal, inventory.namespace()).unwrap();
         let attest = || {
@@ -1162,7 +1189,20 @@ async fn stage_round_trip(source_state: SourceState) {
         assert!(commissioner.serving_application(DATABASE, source.anchor()).await.unwrap().is_none());
         let serving = authority.serving_authority_for_cell(DATABASE, published, Some(destination_cell)).unwrap();
         let (current, _) = hosted_destination.open(candidate.incarnation, scope, destination_store.clone(), destination_keys).unwrap();
-        let mut current = current.with_serving_authority(serving);
+        let current_history = authority.history_id(DATABASE, published).await.unwrap();
+        assert_eq!(current_history, history_id);
+        let mut current = current.with_serving_authority(serving)
+            .with_portable_pages(current_history, Duration::from_secs(60 * 60)).unwrap();
+        let tokens = current.token_authority();
+        let (resumed_page, issuer) = tokens.resume_page(&continuation).await.unwrap();
+        let mut next_page = first_page;
+        next_page.basis = rtdb_types::rtdb_v1::Basis::new(*published.incarnation.as_bytes(), first_page.basis.position());
+        assert_eq!(resumed_page, next_page);
+        next_page.offset += 2;
+        let continued = issuer.seal_page(&next_page).await.unwrap();
+        assert_eq!(tokens.open_page(&continued).await.unwrap(), next_page);
+        assert_eq!(rtdb_crypt::tokens::PageKeyId::from_token(&continued).unwrap(),
+            rtdb_crypt::tokens::PageKeyId::from_token(&continuation).unwrap());
         if prepared_resume {
             current = current.with_sql_checkpoints(MemoryBudget::new(64 << 20));
         }

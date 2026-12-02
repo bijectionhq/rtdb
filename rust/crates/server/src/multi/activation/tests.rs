@@ -301,7 +301,7 @@ async fn serving_application_uses_the_commissioned_stream_without_the_applicatio
     let selected = reader.serving_application(NAME, journal.anchor()).await.unwrap().unwrap();
     assert_eq!(selected, ServingApplication {
         binding, stream, minimum_head: Lsn(1), custody_cell: Some(cell), serving_epoch: 0, durability: Some(durability),
-        handoff_fence: None, starting: None, funding_authority: None,
+        handoff_fence: None, starting: None, funding_authority: None, portable_pages: false,
     });
     selected.require_commissioned_namespaces(Uuid::from_u128(1), [1; 32]).unwrap();
     assert!(selected.require_commissioned_namespaces(Uuid::from_u128(2), [1; 32]).is_err());

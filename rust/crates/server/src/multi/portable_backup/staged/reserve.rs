@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::multi::activation::recovery::{PreparedMove, ReservedDelta, SourceAdmission};
 
 use super::{
-    ActivationAuthority, ActivationScope, ApplicationStream, Bytes, Candidate, DESTINATION_GENERATION, FileKms,
+    ActivationAuthority, ActivationScope, ApplicationStream, Candidate, DESTINATION_GENERATION, FileKms,
     Generation, PreparedBackupFiles, SalvageSource, Stage, SystemClock, Clock, phase,
     read_pinned_replay_base, root_stream, stage_journal_error, stage_source,
 };
@@ -104,8 +104,7 @@ impl Stage {
             prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
             let metadata = prefix.metadata()?;
             let replay = async |cut| {
-                Ok::<_, Anomaly>(files.replay_bounded_tail(binding, image, &source, cut, &metadata, Some(prepared.budget), Some(attachments))
-                    .await?.map(|(package, _, usage)| (package, usage)))
+                files.replay_bounded_tail(binding, image, &source, cut, &metadata, Some(prepared.budget), Some(attachments)).await
             };
 
             let observed = if admission.is_none() {
@@ -127,11 +126,16 @@ impl Stage {
             let cut = authority.fence_delta_admission(name, self.operation, attempt, &journal).await?;
             let view = journal.retained_prefix(application.stream).await.map_err(stage_journal_error)?;
             if view.head != cut.through { return Err(delta_unavailable()); }
-            let (package, usage) = match observed {
+            let (package, verified, usage) = match observed {
                 Some((checked, floor, replayed)) if checked == cut && floor == view.floor => replayed,
                 _ => replay(cut).await?.ok_or_else(delta_unavailable)?,
             };
-            let package = Bytes::from(package.into_bytes());
+            let package = match authority.portable_page_history(name, self.operation.predecessor).await? {
+                Some(history) => self.capture_page_keys(
+                    files.keys.as_ref(), candidate.incarnation, verified.into_backup().source_basis().position(), history,
+                ).await?.encode(package.into_bytes())?,
+                None => bytes::Bytes::from(package.into_bytes()),
+            };
             let archive_bytes = package.len();
             let archive = phase(self.operation.operation_id, "persist_reserved_tail", async {
                 let archive = uploads.reserve_source_archive(package.clone()).await?;

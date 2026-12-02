@@ -5661,6 +5661,7 @@ dependencies = [
  "rtdb-replication",
  "rtdb-s3",
  "rtdb-storage",
+ "rtdb-store",
  "rtdb-tls",
  "rtdb-trie",
  "rtdb-tx",

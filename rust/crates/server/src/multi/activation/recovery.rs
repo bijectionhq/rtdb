@@ -991,6 +991,30 @@ impl ActivationAuthority {
         }
     }
 
+    pub(in crate::multi) async fn portable_recovery_custody(
+        &self, name: &str, operation: Operation,
+    ) -> Result<(Option<rtdb_lineage::HistoryId>, Option<ReservedDelta>)> {
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+        let certified = if state.binding == operation.predecessor {
+            self.recovery_status_at(name, &state, operation)?
+        } else {
+            self.recovery_status(name, operation).await?
+        };
+        let (policy, reserved) = match certified {
+            Status::Pending { intent, prepared_move, .. } => (intent.loss_policy, prepared_move.and_then(|prepared| prepared.admission)),
+            Status::Published { intent, .. } => (intent.loss_policy, None),
+            _ => return Err(conflict()),
+        };
+        if policy != LossPolicy::Lossless || state.portable_pages_since.is_none_or(|revision| revision.get() > operation.predecessor.revision) {
+            return Ok((None, None));
+        }
+        let history = self.history_id(name, operation.predecessor).await?;
+        let reserved = match reserved { Some(SourceAdmission::Reserved(reserved)) => Some(reserved), _ => None };
+        Ok((Some(history), reserved))
+    }
+
     pub(in crate::multi) async fn recovery_status_for_predecessor(&self, name: &str, predecessor: Binding) -> Result<Status> {
         let (head, record) = self.read_record(name).await?;
         let (state, bytes) = record.ok_or_else(unavailable)?;
@@ -2521,7 +2545,7 @@ mod tests {
             Some(ServingApplication {
                 binding: successor, stream: successor_stream, minimum_head: anchor.position,
                 custody_cell: None, serving_epoch: 0, durability: None,
-                handoff_fence: None, starting: None, funding_authority: None,
+                handoff_fence: None, starting: None, funding_authority: None, portable_pages: false,
             }),
         );
         assert!(matches!(reopened.require_custody_release(NAME, initial, None, abandoned).await.unwrap(),

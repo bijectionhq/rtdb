@@ -124,6 +124,7 @@ impl Abandon {
                     destination.delete_candidate(&abandoned.target.stream).await?;
                     let hold = prepared_inputs::retire_abandoned(store.as_ref(), &inventory, uninstalled, false).await?;
                     keys.abandon_recovery_key(vault, hold).await?;
+                    keys.abandon_recovery_key(vault, staged::page_key_abandonment(hold)).await?;
                     uploads.purge_abandoned().await?;
                     return Ok(json!({
                         "incarnation": candidate, "operation_id": intent.operation_id,
@@ -184,6 +185,7 @@ impl Abandon {
                 prepared_inputs::retire_held_version(&inventory, &key, version, hold.operation).await?;
             }
             keys.abandon_recovery_key(vault, hold).await?;
+            keys.abandon_recovery_key(vault, staged::page_key_abandonment(hold)).await?;
             uploads.retire_source_archive().await?;
             Ok(json!({
                 "incarnation": candidate, "operation_id": hold.operation,
@@ -223,6 +225,7 @@ impl Abandon {
         destination.delete_candidate(&abandoned.target.stream).await?;
         prepared_inputs::retire_abandoned(store, inventory, hold, true).await?;
         keys.abandon_recovery_key(order.vault_identity, hold).await?;
+        keys.abandon_recovery_key(order.vault_identity, staged::page_key_abandonment(hold)).await?;
         uploads.purge_abandoned().await?;
         Ok(StagingSettlement::Retired)
     }
