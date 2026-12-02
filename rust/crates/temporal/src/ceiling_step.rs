@@ -254,6 +254,8 @@ fn split_at(bounds: &mut Vec<Timestamp>, ceilings: &mut Vec<Timestamp>, at: Time
 }
 
 /// Overwrites the valid-time span and retains the ceilings on either side.
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(80))]
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires valid_ceiling(old(bounds)@, old(ceilings)@), lower.0 <= upper.0,
     ensures
