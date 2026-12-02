@@ -1,6 +1,7 @@
 //! Exercises the signed hosted cell through its node, installer, and Pgwire entry points.
 
-use std::{io::Write, net::SocketAddr, num::NonZeroU64, path::{Path, PathBuf}, process::Stdio, sync::Arc, time::Duration};
+use std::{io::Write, net::SocketAddr, num::NonZeroU64, path::{Path, PathBuf}, process::Stdio,
+    sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_flight::{Action, HandshakeRequest, flight_service_client::FlightServiceClient};
@@ -384,7 +385,7 @@ async fn query_labels(client: &Client, sql: &str) -> Vec<String> {
         }).collect()
 }
 
-async fn lag_receiver_clock(listener: TcpListener, directory: SocketAddr, stop: CancellationToken) {
+async fn proxy_directory(listener: TcpListener, directory: SocketAddr, block_deployment_reads: Arc<AtomicBool>, stop: CancellationToken) {
     let mut connections = tokio::task::JoinSet::<std::io::Result<()>>::new();
     loop {
         tokio::select! {
@@ -396,6 +397,7 @@ async fn lag_receiver_clock(listener: TcpListener, directory: SocketAddr, stop: 
             }
             accepted = listener.accept() => {
                 let (client, _) = accepted.unwrap();
+                let block_deployment_reads = block_deployment_reads.clone();
                 connections.spawn(async move {
                     let server = TcpStream::connect(directory).await?;
                     client.set_nodelay(true)?;
@@ -406,6 +408,9 @@ async fn lag_receiver_clock(listener: TcpListener, directory: SocketAddr, stop: 
                         let mut requests = BufReader::new(requests).lines();
                         while let Some(line) = requests.next_line().await? {
                             let mut request: serde_json::Value = serde_json::from_str(&line)?;
+                            if request.pointer("/op/deployment").is_some() && block_deployment_reads.load(Ordering::Acquire) {
+                                continue;
+                            }
                             if let Some(clock) = request.pointer_mut("/op/publish_receiver_clock/observation") {
                                 *clock = json!(clock.as_i64().unwrap() - 1_000_000);
                             }
@@ -526,10 +531,11 @@ async fn signed_regional_holding(handoff: Handoff) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let directory_address = listener.local_addr().unwrap();
     let directory_task = tokio::spawn(rtdb_directory::serve(listener, directory.clone(), stop.clone()));
+    let block_deployment_reads = Arc::new(AtomicBool::new(false));
     let (directory_address, clock_proxy) = if delayed_clock {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        (address, Some(tokio::spawn(lag_receiver_clock(listener, directory_address, stop.clone()))))
+        (address, Some(tokio::spawn(proxy_directory(listener, directory_address, block_deployment_reads.clone(), stop.clone()))))
     } else {
         (directory_address, None)
     };
@@ -711,6 +717,21 @@ async fn signed_regional_holding(handoff: Handoff) {
 
     let suffix = write_item(flight, authority, 2, "suffix").await;
     assert_eq!(query_labels(&client, "SELECT label FROM items ORDER BY _id").await, ["checkpoint", "suffix"]);
+    if delayed_clock {
+        let (mut client, bearer) = flight_session(flight, authority).await;
+        let journal = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
+        let stream = rtdb_stream_journal::StreamId(active_incarnation.as_u128());
+        let head = journal.head(stream).await.unwrap();
+        let epoch = journal.cut(stream, head).await.unwrap().verified_epoch(journal.anchor()).unwrap();
+        block_deployment_reads.store(true, Ordering::Release);
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        request_receipt(&mut client, &bearer, "rtdb.v1.Transact", item_transaction(2, "suffix")).await.unwrap();
+        let head = journal.head(stream).await.unwrap();
+        assert_eq!(journal.cut(stream, head).await.unwrap().verified_epoch(journal.anchor()).unwrap(), epoch);
+        let current = directory.deployment_by_name(DATABASE).await.unwrap().unwrap();
+        assert_eq!((current.holder.as_ref(), current.epoch), (Some(&source), placed.epoch));
+        block_deployment_reads.store(false, Ordering::Release);
+    }
     if matches!(handoff, Handoff::RegionalPark | Handoff::RegionalMove) {
         drop(client);
         connection.await.unwrap().unwrap();
