@@ -152,7 +152,7 @@ The contract is aligned with Logkeeper `writer-driven/endgame-spec`, `verificati
 | A4. Timed originals without sessions | section 6.3 (D11) | section 4.9 |
 | A5. Create-once | amended: content-addressed `StreamId = H(genesis)`, idempotent `create(genesis)`, no registry. A deleted stream stays `Deleted`. | Record-then-create through root-stream bindings (section 3). |
 | A6. One opaque anchor | sections 4.1, 4.11, 10.2 | `JournalTrustAnchor` wraps `Anchor`. No key or trust files. |
-| A7. Seal identity, at most one fence per move | sections 5.4, 5.6 | Live writers reconfigure lost keepers themselves after 5 s **with no fence and no new epoch**. The repairer seals only streams idle for 60 s, and it may fence a quiet live writer (D10). Logkeeper has no writer-replacement timeout. RTDB's lease policy alone owns takeover (section 4.2). |
+| A7. Seal identity and keeper movement | Logkeeper takeover contract | Live reconfiguration preserves the writer epoch, and a quiet-stream Custody tenure can be superseded immediately by the preferred writer. |
 | A8. Survivor-certified heads | sections 4.4, 9 | `survivors`, `salvage_read`, `salvage_archive`. Certification cadence describes a caught-up keeper (section 4.8). |
 | A9. Client-computable IDs | amended: `journal_history::stream_id(&genesis)`, idempotent `create(genesis)` | No orphan streams and no reclamation timer (section 3). |
 | H1–H9 | section 13 | section 4.14 |
@@ -509,7 +509,9 @@ The control stream stays plaintext JSON.
 
 ### 4.1 Records
 
-Database stream (`rtdb_format::journal::Record`):
+The kernel writer records a single `Release{to?, retire}` for handoff and uses Logkeeper's conditional `End` for terminal retirement.
+
+Earlier database stream (`rtdb_format::journal::Record`):
 
 | Record | Status | Fields | Meaning |
 | --- | --- | --- | --- |
@@ -533,6 +535,13 @@ Control stream: `ActivationRecord`, the current `StateRecord` JSON, with these c
 - One protocol version (section 4.6).
 
 ### 4.2 Writer sessions and fencing
+
+The kernel claim, catch-up, ledger install and read-back sequence is defined in [Kernel rollout](#kernel-rollout).
+A live writer reconfigures its keeper ensemble under the same epoch.
+If a repairer seals as Custody, the next holder chooses its attempt from the observed epoch and can claim at once.
+Progress follows G14.2, and the unchanged acknowledged prefix during a move follows G17.
+
+#### Earlier session protocol
 
 **Mechanism.** One `StreamJournal` (a Logkeeper `Writer`) per process is that process's session: its proposal ID binds every seal it makes. `Stream::seal(epoch)` calls `journal.seal(stream, epoch)` and returns the sealed head. `Stream::append` and `append_group` are one call, `append(stream, epoch, head + 1, records)`. A group is split only at the 4,096-record and 4 MiB limits. On `Unavailable` any prefix may have committed, so the writer reads `head()` and either resends the identical remainder or withdraws (`begin_write_recovery`, unchanged). The `StreamJournal::append_batch` poll-staging shim is deleted. There is no session ID, fence object or expected-epoch argument in RTDB. `Stream` holds its `StreamId` from a root-stream binding (section 3) and derives nothing.
 
@@ -892,6 +901,12 @@ It verifies the control record and application inclusion against independent jou
 - `custody` (`unused < intent < key < journal < hosted`) is the strongest custody any recovery recorded. It only rises, so once a recovery retained a key, every later one must. `close_grants` is refused once it is above `unused` or the record has `ranked` state, because a recovery freezes grants itself.
 - `ranked` is present or absent. Its per-state protocol number is gone.
 
+For the kernel rollout, a lossless successor verifies the predecessor's conditional `End`.
+A declared-loss successor publishes after the predecessor's single serving lease drains from the observation of committed closure.
+The activation record publishes the verified cut and lineage in either case.
+
+Earlier grant-expiry rollout:
+
 All serving grants use one elapsed-clock contract.
 An operator observes committed closure and can record an expiry deadline for that exact park or recovery operation using the activation quorum's verified clock bounds.
 The deadline uses the latest upper bound sampled after closure plus the full grant window.
@@ -1145,7 +1160,9 @@ Multi development reads the file through `--multi-journal FILE`. Installed Multi
 - The repairer handles streams idle for 60 s.
 - Key rotation and keeper retirement use the same mechanism.
 
-RTDB observes no moves, except a possible `Fenced` when the repairer seals a quiet stream that has a live writer (section 4.2).
+The kernel genesis and startup check the keeper quiet interval against RTDB's claim interval.
+The repairer holds a Custody tenure when it seals a quiet stream.
+The preferred writer can claim from that observed tenure and apply through the returned head immediately.
 
 `PlacementSource`, `reconcile_placement`, `PLACEMENT_INTERVAL`, the consensus `JournalConfig` file and its EFS projection are deleted. `DevelopmentStreamJournal` takes the binding written by `logkeeper dev` (H7).
 
@@ -1274,13 +1291,13 @@ A recovery using catalog evidence cannot replace a signed floor.
 
 The hosted cell uses the same `MultiDatabase` and `MultiServing` engine as server Multi.
 The directory chooses the preferred compute member, the gateway routes clients, and independent activation selects the stream for the installation.
-The journal epoch and RTDB lease govern writes.
+The selected process claims the journal epoch before serving as writer.
 Logkeeper repairs journal placement separately from directory-managed compute placement.
 The directory's holder epoch fences routes and attachments within the cell.
 
 Holder moves reserve the intended member in the directory.
 The incumbent releases the signed writer and parks that residence.
-The target reopens the selected stream, acquires the lease, and returns the exact holder epoch for directory readback.
+The target reopens the selected stream, claims the next journal epoch, and returns the exact holder epoch for directory readback.
 The default RTDB engine continues to serve standalone default deployments.
 
 **Unused owned writer fence.**
@@ -1510,7 +1527,8 @@ The scenario then replaces the writer, tests the old epoch, retries the chosen w
 The seed resolves reply disposition, control of the keeper quorum, hold release order, takeover time, Store mutations, and separate layouts for historical, current, and reopened reads.
 The default 16 seeds cross each reply disposition with a healthy keeper ensemble, one erased keeper replaced by a spare, a full WAL restart, and one keeper that stays stopped through recovery.
 Some runs first isolate the successor from its keeper quorum and check that it refuses authority with the chosen prefix intact.
-A successor that observes a repairer's competing seal gets one further attempt after the governing lease interval and clock drift have elapsed.
+The kernel takeover gate requires a Custody move on a parked database followed by activation.
+The expected trace has the preferred node observe the Custody epoch and claim in one seal round trip before replay.
 The checker applies admitted mutations to an independent ordered map and compares receipts, versioned paginated reads, and journal retention against the expected cuts.
 The adjacent oracle test mutates each of those observations and checks the first invariant that fails.
 
@@ -1640,7 +1658,7 @@ The runner keeps the private provider's compiler diagnostics out of the public j
 | | Writer | Checkpoint | Hold/trim | Reads | Activation | Immutable | Recovery | Timed Store | Placement | Signed history |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | G1 acknowledged writes survive | seal covers acks | trim only behind durable manifest | held never trimmed | — | no trim | I2, I3 | single-zone loss is lossless; beyond that, declared | ack after quorum | move copies history | leaves survive |
-| G2 one writer | fence + lease + permit | writer-only trim | writer-only | — | seal + conditional append | — | new stream | effect only under seal | fence per move | — |
+| G2 one writer | journal epoch fence | writer-only trim | writer-only | — | conditional append at sealed control head | — | fresh successor incarnation | ordinary RTDB batches | preferred-holder policy | — |
 | G3 exact reads | ordered apply | first-match base | replayed holds | immutable + head | head record | one record per position | exact cut | re-proved | — | root |
 | G4 retry returns original | identical append retry | — | duplicate-id refused | — | idempotent operator calls | — | per operation | retained proof | — | — |
 | G5 funded call at most once | refuse after takeover | dedup in checkpoint | — | — | ranked closure | — | settlement at cut | fixed `c + 1`, `Refuse` | — | settlement proof |

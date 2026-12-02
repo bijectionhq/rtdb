@@ -4,6 +4,14 @@ These are the target contracts for the kernel rollout.
 The verification programme tracks which production paths have evidence for each contract.
 See link:../../verification/kernel/README.md[unified design], link:../../verification/kernel/DECISIONS.md[applied decisions] and link:../../verification/PROGRAMME.md[verification programme].
 
+G4 Reference answers::
+For any representation, a read at a chosen cut returns the reference answer over the label-projected fold at that cut or issues the applicable typed refusal.
+A touching historical view can refuse with `rtdb/erased-under-view`, and a basis below the history floor can refuse with `rtdb/basis-retired{cause}`.
+At an admissible cut and cap, changes of representation preserve the reference rows and their exposed temporal bounds.
+
+The U2 proof rule reserves clock accuracy and rate assumptions for beyond-model fencing of stale service and deadline clauses, including G16.5 and G11.2's timed refusal.
+In-model safety follows from the ordered history and its recorded evidence.
+
 == Intake and changes
 
 G3.5 Default-mode intake::
@@ -91,6 +99,12 @@ Default mode orders `Attach` and `Detach` operations in its primary database's h
 A Multi successor or fork starts at exactly the state folded through one verified source cut and records that lineage before serving.
 Once a declared-loss successor is published, the predecessor stops issuing acknowledgements and admitting by-name reads.
 Publication waits for the predecessor's serving lease to have drained.
+
+G17 Location transparency::
+Lossless holder moves, keeper changes and reconfiguration preserve the acknowledged history, the retry outcomes and the meaning of logical read tokens.
+Placement changes can affect latency and cause retryable refusals.
+The journal epoch fences writers, and exact recovery restores the admitted prefix.
+The takeover bound follows G14.2.
 
 G18 Verifiable Multi history::
 Given the configured journal trust anchor and proof, any third party can verify the stored frame digest at an incarnation and position, consistency of two prefixes and lineage to a successor cut.
