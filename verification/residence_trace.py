@@ -8,7 +8,9 @@ from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 from urllib.parse import unquote
 
-from recovery_trace import digest
+
+def digest(value):
+    return isinstance(value, list) and len(value) == 32 and all(type(byte) is int and 0 <= byte <= 255 for byte in value)
 
 
 def require(condition, message):
