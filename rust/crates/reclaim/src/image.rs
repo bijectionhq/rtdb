@@ -77,16 +77,19 @@ impl State {
             clips: image.clips,
         };
         for (id, root) in state.roots() {
-            if crate::step::validate_target(&state, &root.target).is_err() {
+            if crate::step::validate_target(&state, &root.target).is_err()
+                || (matches!(root.owner, Owner::Recovery(_))
+                    && !crate::step::is_recovery_cover(&root.target))
+            {
                 return Err(RestoreError::InvalidRoot(id));
             }
         }
-        if state
-            .roots
-            .values()
-            .any(|root| matches!(root.owner, Owner::Recovery(_)))
-            && !state.has_recovery()
-        {
+        let recovery_expected = state.floor > 0
+            || state
+                .roots
+                .values()
+                .any(|root| matches!(root.owner, Owner::Recovery(_)));
+        if recovery_expected && !state.has_recovery() {
             return Err(RestoreError::MissingRecovery);
         }
         Ok(state)

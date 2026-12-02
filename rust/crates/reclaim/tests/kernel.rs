@@ -278,6 +278,41 @@ fn recovery_covers_the_replica_suffix_and_bounds_source_trim() {
 }
 
 #[test]
+fn restored_trim_floor_requires_a_recovery_root_with_exact_suffix() {
+    let history = History::default();
+    let state = boot(&history, 9);
+    let (state, manifest) = allocate_object(&state, &history, 1);
+    let id = RootId(1);
+    let state = retain_recovery(
+        state.require_installed(EPOCH).unwrap(),
+        &history,
+        1,
+        id,
+        4,
+        &Cover(vec![edge(manifest)]),
+    )
+    .unwrap();
+    let (state, _) = grant_trim(state.require_installed(EPOCH).unwrap(), &history, 4).unwrap();
+    assert_eq!(
+        State::restore(DATABASE, state.to_image()),
+        Ok(state.clone())
+    );
+
+    let mut incomplete = state.to_image();
+    incomplete.roots.get_mut(&id).unwrap().target.from = None;
+    assert_eq!(
+        State::restore(DATABASE, incomplete),
+        Err(RestoreError::InvalidRoot(id))
+    );
+    let mut missing = state.to_image();
+    missing.roots.clear();
+    assert_eq!(
+        State::restore(DATABASE, missing),
+        Err(RestoreError::MissingRecovery)
+    );
+}
+
+#[test]
 fn clipping_follows_rotation_and_requires_clean_fork_retargeting() {
     let history = History::default();
     let state = boot(&history, 9);

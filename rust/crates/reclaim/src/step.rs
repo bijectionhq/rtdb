@@ -165,16 +165,8 @@ fn retain_root(
     }
     validate_target(state, &target)?;
     let recovery = matches!(owner, Owner::Recovery(_));
-    if recovery {
-        let checkpoint = target
-            .cuts
-            .and_then(|cuts| (cuts.last() == Some(cuts.first())).then_some(cuts.first()));
-        if checkpoint.is_none()
-            || target.names.is_empty()
-            || checkpoint.and_then(|cut| cut.checked_add(1)) != target.from
-        {
-            return Err(Refusal::UnknownRecovery);
-        }
+    if recovery && !is_recovery_cover(&target) {
+        return Err(Refusal::UnknownRecovery);
     }
     let reachable = reach(state, edges);
     if recovery || !reachable.known() || !reachable.contains_target(&target, state.head) {
@@ -202,6 +194,18 @@ fn retain_root(
         },
     );
     Ok(next)
+}
+
+pub(crate) fn is_recovery_cover(target: &Target) -> bool {
+    let Some(cut) = target.cuts.filter(|cuts| cuts.last() == Some(cuts.first())) else {
+        return false;
+    };
+    !target.names.is_empty()
+        && target
+            .names
+            .iter()
+            .all(|name| matches!(name, Name::Obj(..) | Name::Key(..)))
+        && cut.first().checked_add(1) == target.from
 }
 
 pub(crate) fn validate_target(state: &State, target: &Target) -> Result<(), Refusal> {
