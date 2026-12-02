@@ -1,0 +1,371 @@
+use std::cell::Cell;
+
+use rtdb_types::kernel::Incarnation;
+
+use super::*;
+
+const INCARNATION: Incarnation = Incarnation([3; 32]);
+const PRINCIPAL: Digest = [8; 32];
+
+struct View {
+    head: Head,
+    values: BTreeMap<Key, Value>,
+    changes: BTreeMap<TableRef, Vec<Change>>,
+    floor: Pos,
+    receipt: Option<RetainedReceipt>,
+    value_reads: Cell<usize>,
+    change_reads: Cell<usize>,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        Self {
+            head: head(5, Some(100)),
+            values: BTreeMap::new(),
+            changes: BTreeMap::new(),
+            floor: Pos(0),
+            receipt: None,
+            value_reads: Cell::new(0),
+            change_reads: Cell::new(0),
+        }
+    }
+}
+
+impl Predecessor for View {
+    fn head(&self) -> Head {
+        self.head
+    }
+
+    fn receipt(
+        &self,
+        principal: &Digest,
+        key: &[u8],
+        _: Timestamp,
+    ) -> Result<Option<RetainedReceipt>, Refusal> {
+        assert_eq!(*principal, PRINCIPAL);
+        assert_eq!(key, [9; 16]);
+        Ok(self.receipt)
+    }
+
+    fn changes(&self, table: &TableRef, after: Pos) -> Result<&[Change], ChangeError> {
+        self.change_reads.set(self.change_reads.get() + 1);
+        if after < self.floor {
+            return Err(ChangeError::Retired { floor: self.floor });
+        }
+        Ok(self.changes.get(table).map_or(&[], Vec::as_slice))
+    }
+
+    fn value(&self, key: &Key) -> Result<Option<&Value>, Refusal> {
+        self.value_reads.set(self.value_reads.get() + 1);
+        Ok(self.values.get(key))
+    }
+}
+
+fn head(position: u64, time: Option<i64>) -> Head {
+    Head {
+        cut: Cut {
+            incarnation: INCARNATION,
+            through: Pos(position),
+        },
+        time: time.map(Timestamp),
+    }
+}
+
+fn key(bytes: &[u8]) -> Key {
+    Key {
+        table: TableRef::new("public", "shared"),
+        bytes: bytes.to_vec(),
+    }
+}
+
+fn range(start: &[u8], end: &[u8]) -> ByteRange {
+    ByteRange::new(start.to_vec(), Some(end.to_vec())).unwrap()
+}
+
+fn unchanged(start: &[u8], end: &[u8], since: u64) -> Guard {
+    Guard::Unchanged {
+        table: key(start).table,
+        range: range(start, end),
+        since,
+    }
+}
+
+fn submit() -> Submit {
+    Submit {
+        incarnation: INCARNATION.0,
+        retry_key: vec![9; 16],
+        requested: Timestamp(110),
+        guards: Vec::new(),
+        ops: Vec::new(),
+        alternative: None,
+    }
+}
+
+fn put(bytes: &[u8]) -> Op {
+    Op::Put {
+        key: key(bytes),
+        value: vec![1, 2, 3],
+    }
+}
+
+fn bounded(delta: i64, min: i64, max: i64) -> BoundedAdd {
+    BoundedAdd {
+        key: key(b"counter"),
+        delta,
+        min,
+        max,
+    }
+}
+
+fn decide(view: &View, submit: &Submit) -> Result<Resolution, Refusal> {
+    resolve(view, PRINCIPAL, submit, Timestamp(120), 0)
+}
+
+fn append(result: Result<Resolution, Refusal>) -> PreparedBatch {
+    let Resolution::Append(batch) = result.unwrap() else {
+        panic!("expected one append");
+    };
+    batch
+}
+
+#[test]
+fn per_guard_basis_counts_erases_and_the_first_conflicting_position() {
+    let mut view = View::default();
+    view.changes.insert(
+        key(b"").table,
+        vec![
+            Change {
+                at: Pos(2),
+                touch: Touch::Key(b"x".to_vec()),
+            },
+            Change {
+                at: Pos(4),
+                touch: Touch::Erase(range(b"a", b"c")),
+            },
+        ],
+    );
+    let mut request = submit();
+    request.guards = vec![unchanged(b"a", b"c", 3), unchanged(b"x", b"y", 1)];
+    assert_eq!(
+        decide(&view, &request),
+        Err(Refusal::AssertFailed { guard: 1 })
+    );
+    request.guards[1] = unchanged(b"x", b"y", 2);
+    assert_eq!(
+        decide(&view, &request),
+        Err(Refusal::AssertFailed { guard: 0 })
+    );
+    request.guards[0] = unchanged(b"c", b"d", 3);
+    assert!(matches!(
+        decide(&view, &request),
+        Ok(Resolution::Validated {
+            head: Head {
+                cut: Cut {
+                    through: Pos(5),
+                    ..
+                },
+                ..
+            },
+            ..
+        })
+    ));
+    view.floor = Pos(3);
+    assert_eq!(
+        decide(&view, &request),
+        Err(Refusal::BasisRetired {
+            guard: 1,
+            floor: Pos(3)
+        })
+    );
+    request.guards[1] = unchanged(b"x", b"y", 6);
+    assert_eq!(
+        decide(&view, &request),
+        Err(Refusal::BasisAfterPredecessor {
+            guard: 1,
+            predecessor: Pos(5)
+        })
+    );
+}
+
+#[test]
+fn failed_assert_selects_only_the_fallback_and_unavailable_evidence_refuses() {
+    let view = View {
+        floor: Pos(2),
+        ..Default::default()
+    };
+    let mut request = submit();
+    request.ops.push(put(b"primary"));
+    request.alternative = Some(Alternative {
+        condition: Condition::Assert(unchanged(b"k", b"m", 1)),
+        on_false: vec![put(b"fallback")],
+    });
+    assert_eq!(
+        decide(&view, &request),
+        Err(Refusal::BasisRetired {
+            guard: 0,
+            floor: Pos(2)
+        })
+    );
+    let mut view = View::default();
+    view.values.insert(key(b"present"), Value::Bytes(vec![]));
+    request.alternative.as_mut().unwrap().condition =
+        Condition::Assert(Guard::Absent(key(b"present")));
+    assert_eq!(
+        append(decide(&view, &request)).outcome,
+        BatchOutcome::Writes {
+            branch: Branch::Alternative,
+            writes: vec![Write {
+                key: key(b"fallback"),
+                value: Some(Value::Bytes(vec![1, 2, 3]))
+            }],
+        }
+    );
+}
+
+#[test]
+fn a_conditional_add_applies_before_primary_adds_and_starts_at_zero() {
+    let mut request = submit();
+    request.ops.push(Op::Add(bounded(2, 0, 9)));
+    request.alternative = Some(Alternative {
+        condition: Condition::Add(bounded(4, 0, 4)),
+        on_false: vec![put(b"fallback")],
+    });
+    let mut view = View::default();
+    let prepared = append(decide(&view, &request));
+    assert_eq!(
+        prepared.outcome,
+        BatchOutcome::Writes {
+            branch: Branch::Primary,
+            writes: vec![4, 6]
+                .into_iter()
+                .map(|value| Write {
+                    key: key(b"counter"),
+                    value: Some(Value::Counter(value))
+                })
+                .collect(),
+        }
+    );
+    view.values
+        .insert(key(b"counter"), Value::Counter(i64::MAX));
+    assert!(matches!(
+        append(decide(&view, &request)).outcome,
+        BatchOutcome::Writes {
+            branch: Branch::Alternative,
+            ..
+        }
+    ));
+    request.alternative = None;
+    assert_eq!(
+        decide(&view, &request),
+        Err(Refusal::CounterBound { mutation: 0 })
+    );
+    view.values
+        .insert(key(b"counter"), Value::Bytes(vec![0; 8]));
+    assert_eq!(
+        decide(&view, &request),
+        Err(Refusal::CounterType { mutation: 0 })
+    );
+}
+
+#[test]
+fn validation_uses_the_confirmed_cut_and_resend_revalidates_without_time_assignment() {
+    let mut view = View {
+        head: head(2, None),
+        ..Default::default()
+    };
+    let mut request = submit();
+    request.requested = Timestamp::MAX;
+    request.ops = vec![put(b"primary")];
+    request.alternative = Some(Alternative {
+        condition: Condition::Assert(unchanged(b"k", b"m", 1)),
+        on_false: vec![],
+    });
+    view.changes.insert(
+        key(b"k").table,
+        vec![Change {
+            at: Pos(2),
+            touch: Touch::Key(b"k".to_vec()),
+        }],
+    );
+    assert_eq!(
+        decide(&view, &request),
+        Ok(Resolution::Validated {
+            head: head(2, None),
+            branch: Branch::Alternative,
+            requested: Timestamp::MAX
+        })
+    );
+    view.head = head(6, Some(200));
+    assert_eq!(
+        decide(&view, &request),
+        Ok(Resolution::Validated {
+            head: head(6, Some(200)),
+            branch: Branch::Alternative,
+            requested: Timestamp::MAX
+        })
+    );
+}
+
+#[test]
+fn an_explicit_time_is_recorded_exactly_and_replays_before_guard_or_clock() {
+    let mut view = View::default();
+    let mut request = submit();
+    request.ops.push(put(b"body"));
+    request.guards.push(Guard::Absent(key(b"body")));
+    let prepared = append(decide(&view, &request));
+    assert_eq!(prepared.position, Pos(6));
+    assert_eq!(prepared.time, Timestamp(110));
+    assert_eq!(prepared.observed, Timestamp(120));
+    let recorded = Recorded::Applied {
+        head: head(6, Some(110)),
+        branch: Branch::Primary,
+        batch_digest: [4; 32],
+    };
+    view.head = head(9, Some(200));
+    view.receipt = Some(RetainedReceipt::Comparable {
+        fingerprint: prepared.fingerprint,
+        recorded,
+    });
+    view.values.insert(key(b"body"), Value::Bytes(vec![]));
+    view.value_reads.set(0);
+    assert_eq!(decide(&view, &request), Ok(Resolution::Replay(recorded)));
+    assert_eq!(view.value_reads.get(), 0);
+    request.requested = Timestamp(999);
+    assert_eq!(decide(&view, &request), Err(Refusal::KeyConflict));
+    view.receipt = Some(RetainedReceipt::Redacted { position: Pos(6) });
+    assert_eq!(
+        decide(&view, &request),
+        Err(Refusal::RetryUnverifiable { position: Pos(6) })
+    );
+    assert_eq!(view.value_reads.get(), 0);
+}
+
+#[test]
+fn nonadvancing_and_excessive_times_refuse_at_the_ordered_fallback() {
+    let mut request = submit();
+    request.ops.push(put(b"body"));
+    let view = View::default();
+    request.requested = Timestamp(100);
+    let refusal = append(decide(&view, &request));
+    assert_eq!(refusal.time, Timestamp(120));
+    assert_eq!(
+        refusal.outcome,
+        BatchOutcome::Refused(Refusal::NotAfterPredecessor {
+            predecessor: Timestamp(100)
+        })
+    );
+    request.requested = Timestamp(121);
+    assert_eq!(
+        append(decide(&view, &request)).outcome,
+        BatchOutcome::Refused(Refusal::LeadsTooFar)
+    );
+    assert_eq!(
+        append(resolve(&view, PRINCIPAL, &request, Timestamp(120), 1)).time,
+        Timestamp(121)
+    );
+    request.requested = Timestamp::MAX;
+    assert_eq!(
+        resolve(&view, PRINCIPAL, &request, Timestamp::MAX, 0),
+        Err(Refusal::ClockExhausted)
+    );
+}

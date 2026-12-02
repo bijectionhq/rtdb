@@ -1,5 +1,6 @@
 mod decision_clock;
 pub mod transact;
+pub mod adapter;
 pub use decision_clock::{DecisionClock, DecisionObservation, FundedCutoff, OrderedClockEvidence};
 
 mod values;

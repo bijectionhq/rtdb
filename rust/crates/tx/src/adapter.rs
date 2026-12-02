@@ -1,0 +1,498 @@
+//! Resolves adapter submissions against one authenticated journal predecessor.
+
+use std::collections::BTreeMap;
+
+use rtdb_types::kernel::{Cut, Digest, Pos};
+use rtdb_types::{TableRef, Timestamp};
+use serde::Serialize;
+use sha2::{Digest as _, Sha256};
+
+use crate::{system_time, transact::encoding};
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+pub struct Key {
+    pub table: TableRef,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ByteRange {
+    start: Vec<u8>,
+    end: Option<Vec<u8>>,
+}
+
+impl ByteRange {
+    pub fn new(start: Vec<u8>, end: Option<Vec<u8>>) -> Option<Self> {
+        end.as_ref()
+            .is_none_or(|end| &start < end)
+            .then_some(Self { start, end })
+    }
+
+    pub fn bounds(&self) -> (&[u8], Option<&[u8]>) {
+        (&self.start, self.end.as_deref())
+    }
+
+    fn includes(&self, key: &[u8]) -> bool {
+        self.start.as_slice() <= key && self.end.as_deref().is_none_or(|end| key < end)
+    }
+
+    fn overlaps(&self, other: &Self) -> bool {
+        self.end.as_ref().is_none_or(|end| &other.start < end)
+            && other.end.as_ref().is_none_or(|end| &self.start < end)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub enum Guard {
+    Unchanged {
+        table: TableRef,
+        range: ByteRange,
+        since: u64,
+    },
+    Absent(Key),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct BoundedAdd {
+    pub key: Key,
+    pub delta: i64,
+    pub min: i64,
+    pub max: i64,
+}
+
+impl BoundedAdd {
+    fn checked(&self, previous: i64) -> Option<i64> {
+        previous
+            .checked_add(self.delta)
+            .filter(|next| self.min <= *next && *next <= self.max)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub enum Op {
+    Put { key: Key, value: Vec<u8> },
+    Delete(Key),
+    Add(BoundedAdd),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub enum Condition {
+    Assert(Guard),
+    Add(BoundedAdd),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Alternative {
+    pub condition: Condition,
+    pub on_false: Vec<Op>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Submit {
+    pub incarnation: [u8; 32],
+    pub retry_key: Vec<u8>,
+    pub requested: Timestamp,
+    pub guards: Vec<Guard>,
+    pub ops: Vec<Op>,
+    pub alternative: Option<Alternative>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Head {
+    pub cut: Cut,
+    pub time: Option<Timestamp>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Branch {
+    Primary,
+    Alternative,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Refusal {
+    NotAfterPredecessor { predecessor: Timestamp },
+    LeadsTooFar,
+    ClockExhausted,
+    BasisRetired { guard: usize, floor: Pos },
+    BasisAfterPredecessor { guard: usize, predecessor: Pos },
+    AssertFailed { guard: usize },
+    CounterBound { mutation: usize },
+    CounterType { mutation: usize },
+    RetryUnverifiable { position: Pos },
+    KeyConflict,
+    KeyExpired,
+    InvalidKey,
+    HistoryRegressed { head: Head },
+    EvidenceUnavailable,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Recorded {
+    Applied {
+        head: Head,
+        branch: Branch,
+        batch_digest: Digest,
+    },
+    Refused(Refusal),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RetainedReceipt {
+    Comparable {
+        fingerprint: Digest,
+        recorded: Recorded,
+    },
+    Redacted {
+        position: Pos,
+    },
+    Expired,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub enum Value {
+    Bytes(Vec<u8>),
+    Counter(i64),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Touch {
+    Key(Vec<u8>),
+    Erase(ByteRange),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Change {
+    pub at: Pos,
+    pub touch: Touch,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChangeError {
+    Retired { floor: Pos },
+    Unavailable,
+}
+
+/// The immutable authorized view of one confirmed predecessor.
+/// `changes` certifies complete coverage of `(after, head]` for the table or returns an error.
+/// The result includes every selected erase scope, including scopes that retired matching keys.
+/// The receipt view applies the retention window at `observed`.
+pub trait Predecessor {
+    fn head(&self) -> Head;
+    fn receipt(
+        &self,
+        principal: &Digest,
+        key: &[u8],
+        observed: Timestamp,
+    ) -> Result<Option<RetainedReceipt>, Refusal>;
+    fn changes(&self, table: &TableRef, after: Pos) -> Result<&[Change], ChangeError>;
+    fn value(&self, key: &Key) -> Result<Option<&Value>, Refusal>;
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct Write {
+    pub key: Key,
+    pub value: Option<Value>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BatchOutcome {
+    Writes { branch: Branch, writes: Vec<Write> },
+    Refused(Refusal),
+}
+
+#[must_use]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PreparedBatch {
+    predecessor: Head,
+    position: Pos,
+    time: Timestamp,
+    observed: Timestamp,
+    principal: Digest,
+    retry_key: Vec<u8>,
+    fingerprint: Digest,
+    outcome: BatchOutcome,
+}
+
+impl PreparedBatch {
+    pub fn predecessor(&self) -> Head {
+        self.predecessor
+    }
+    pub fn position(&self) -> Pos {
+        self.position
+    }
+    pub fn time(&self) -> Timestamp {
+        self.time
+    }
+    pub fn observed(&self) -> Timestamp {
+        self.observed
+    }
+    pub fn principal(&self) -> &Digest {
+        &self.principal
+    }
+    pub fn retry_key(&self) -> &[u8] {
+        &self.retry_key
+    }
+    pub fn fingerprint(&self) -> &Digest {
+        &self.fingerprint
+    }
+    pub fn outcome(&self) -> &BatchOutcome {
+        &self.outcome
+    }
+    pub fn into_outcome(self) -> BatchOutcome {
+        self.outcome
+    }
+}
+
+#[must_use]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Resolution {
+    Replay(Recorded),
+    Validated {
+        head: Head,
+        branch: Branch,
+        requested: Timestamp,
+    },
+    Append(PreparedBatch),
+}
+
+fn assigned_time(
+    previous: Option<Timestamp>,
+    request: Timestamp,
+    observed: Timestamp,
+    lead: u64,
+) -> Result<Timestamp, Refusal> {
+    if let Some(predecessor) = previous.filter(|previous| request <= *previous) {
+        return Err(Refusal::NotAfterPredecessor { predecessor });
+    }
+    if i128::from(request.0) > i128::from(observed.0) + i128::from(lead) {
+        return Err(Refusal::LeadsTooFar);
+    }
+    if request == Timestamp::MAX {
+        return Err(Refusal::ClockExhausted);
+    }
+    Ok(request)
+}
+
+fn guard_conflict(
+    view: &impl Predecessor,
+    head: Head,
+    guard: &Guard,
+    index: usize,
+) -> Result<Option<Pos>, Refusal> {
+    match guard {
+        Guard::Absent(key) => Ok(view.value(key)?.map(|_| head.cut.through)),
+        Guard::Unchanged {
+            table,
+            range,
+            since,
+        } => {
+            let since = Pos(*since);
+            let predecessor = head.cut.through;
+            if predecessor < since {
+                return Err(Refusal::BasisAfterPredecessor {
+                    guard: index,
+                    predecessor,
+                });
+            }
+            let changes = view.changes(table, since).map_err(|error| match error {
+                ChangeError::Retired { floor } => Refusal::BasisRetired {
+                    guard: index,
+                    floor,
+                },
+                ChangeError::Unavailable => Refusal::EvidenceUnavailable,
+            })?;
+            if changes.iter().any(|change| change.at > predecessor) {
+                return Err(Refusal::EvidenceUnavailable);
+            }
+            Ok(changes
+                .iter()
+                .filter(|change| {
+                    since < change.at
+                        && match &change.touch {
+                            Touch::Key(key) => range.includes(key),
+                            Touch::Erase(scope) => range.overlaps(scope),
+                        }
+                })
+                .map(|change| change.at)
+                .min())
+        }
+    }
+}
+
+fn counter(
+    current: Option<&Value>,
+    spec: &BoundedAdd,
+    mutation: usize,
+) -> Result<Option<Write>, Refusal> {
+    if spec.min > spec.max {
+        return Err(Refusal::CounterBound { mutation });
+    }
+    let previous = match current {
+        Some(Value::Counter(current)) => *current,
+        None => 0,
+        Some(Value::Bytes(_)) => return Err(Refusal::CounterType { mutation }),
+    };
+    Ok(spec.checked(previous).map(|next| Write {
+        key: spec.key.clone(),
+        value: Some(Value::Counter(next)),
+    }))
+}
+
+fn selected<'a>(
+    view: &impl Predecessor,
+    head: Head,
+    submit: &'a Submit,
+) -> Result<(Branch, Option<Write>, &'a [Op]), Refusal> {
+    let mut first_conflict = None;
+    for (index, guard) in submit.guards.iter().enumerate() {
+        if let Some(at) = guard_conflict(view, head, guard, index)? {
+            first_conflict =
+                Some(first_conflict.map_or((at, index), |first| (at, index).min(first)));
+        }
+    }
+    if let Some((_, guard)) = first_conflict {
+        return Err(Refusal::AssertFailed { guard });
+    }
+    let Some(alternative) = &submit.alternative else {
+        return Ok((Branch::Primary, None, &submit.ops));
+    };
+    match &alternative.condition {
+        Condition::Assert(guard) => {
+            if guard_conflict(view, head, guard, submit.guards.len())?.is_some() {
+                Ok((Branch::Alternative, None, &alternative.on_false))
+            } else {
+                Ok((Branch::Primary, None, &submit.ops))
+            }
+        }
+        Condition::Add(spec) => match counter(view.value(&spec.key)?, spec, 0)? {
+            Some(write) => Ok((Branch::Primary, Some(write), &submit.ops)),
+            None => Ok((Branch::Alternative, None, &alternative.on_false)),
+        },
+    }
+}
+
+fn materialize(
+    view: &impl Predecessor,
+    first: Option<Write>,
+    ops: &[Op],
+) -> Result<Vec<Write>, Refusal> {
+    let mut writes: Vec<_> = first.into_iter().collect();
+    let mut latest = BTreeMap::new();
+    if let Some(write) = writes.first() {
+        latest.insert(write.key.clone(), 0);
+    }
+    for (mutation, op) in ops.iter().enumerate() {
+        let current = |key| match latest.get(key) {
+            Some(&index) => Ok(writes[index].value.as_ref()),
+            None => view.value(key),
+        };
+        let write = match op {
+            Op::Put { key, value } => {
+                if matches!(current(key)?, Some(Value::Counter(_))) {
+                    return Err(Refusal::CounterType { mutation });
+                }
+                Write {
+                    key: key.clone(),
+                    value: Some(Value::Bytes(value.clone())),
+                }
+            }
+            Op::Delete(key) => Write {
+                key: key.clone(),
+                value: None,
+            },
+            Op::Add(spec) => counter(current(&spec.key)?, spec, mutation)?
+                .ok_or(Refusal::CounterBound { mutation })?,
+        };
+        latest.insert(write.key.clone(), writes.len());
+        writes.push(write);
+    }
+    Ok(writes)
+}
+
+/// Resolve without applying state or sampling a clock.
+/// The journal driver must confirm the same predecessor before appending, and publish an applied receipt only after read-back and application.
+/// A validation answers at this head and leaves its retry key available for revalidation.
+pub fn resolve(
+    view: &impl Predecessor,
+    principal: Digest,
+    submit: &Submit,
+    observed: Timestamp,
+    lead_micros: u64,
+) -> Result<Resolution, Refusal> {
+    let head = view.head();
+    if submit.incarnation != head.cut.incarnation.0 {
+        return Err(Refusal::HistoryRegressed { head });
+    }
+    if !(16..=64).contains(&submit.retry_key.len()) {
+        return Err(Refusal::InvalidKey);
+    }
+    let receipt = view.receipt(&principal, &submit.retry_key, observed)?;
+    match receipt {
+        Some(RetainedReceipt::Redacted { position }) => {
+            return Err(Refusal::RetryUnverifiable { position });
+        }
+        Some(RetainedReceipt::Expired) => return Err(Refusal::KeyExpired),
+        _ => {}
+    }
+    let encoded = encoding::encode(submit).map_err(|_| Refusal::EvidenceUnavailable)?;
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.adapter.v1/submit\0");
+    digest.update(encoded);
+    let fingerprint: Digest = digest.finalize().into();
+    if let Some(RetainedReceipt::Comparable {
+        fingerprint: original,
+        recorded,
+    }) = receipt
+    {
+        return if original == fingerprint {
+            Ok(Resolution::Replay(recorded))
+        } else {
+            Err(Refusal::KeyConflict)
+        };
+    }
+    if head.time == Some(Timestamp::MAX) {
+        return Err(Refusal::EvidenceUnavailable);
+    }
+    let (branch, first, ops) = selected(view, head, submit)?;
+    if first.is_none() && ops.is_empty() {
+        return Ok(Resolution::Validated {
+            head,
+            branch,
+            requested: submit.requested,
+        });
+    }
+    let position = head
+        .cut
+        .through
+        .0
+        .checked_add(1)
+        .map(Pos)
+        .ok_or(Refusal::EvidenceUnavailable)?;
+    let (time, outcome) = match assigned_time(head.time, submit.requested, observed, lead_micros) {
+        Ok(time) => {
+            let writes = materialize(view, first, ops)?;
+            (time, BatchOutcome::Writes { branch, writes })
+        }
+        Err(refusal) => {
+            let automatic = system_time::automatic_time(head.time.map(|time| time.0), observed.0)
+                .map(Timestamp)
+                .filter(|time| *time != Timestamp::MAX)
+                .ok_or(Refusal::ClockExhausted)?;
+            (automatic, BatchOutcome::Refused(refusal))
+        }
+    };
+    Ok(Resolution::Append(PreparedBatch {
+        predecessor: head,
+        position,
+        time,
+        observed,
+        principal,
+        retry_key: submit.retry_key.clone(),
+        fingerprint,
+        outcome,
+    }))
+}
+
+#[cfg(test)]
+mod tests;

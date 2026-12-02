@@ -2231,3 +2231,19 @@ open question "Which Flight SQL sessions may use a transaction or prepared-state
     -- FlightSqlTransaction describes a transaction reachable from any session.
     -- At c84f9334eb060ceb92d28ecdd4a06e6b625932fd, XtdbProducer compares the handle's owner with the calling session's Caller identity.
     -- Authenticated callers are session-specific, while anonymous sessions share one Caller.
+
+-- Adapter submission uses the confirmed predecessor for receipts, guard evidence, and row values.
+-- A retained comparable receipt replays its recorded outcome when the submitted body matches.
+-- A retained redacted receipt refuses with its original position.
+-- Each unchanged guard checks its own table and half-open byte range for touches after its basis through the predecessor.
+-- Put and delete keys and overlapping erase scopes count as touches.
+-- A guard basis below its table floor or after the predecessor refuses the submission.
+-- Common guards must pass before resolving the alternative.
+-- A false alternative condition selects its fallback, and unavailable evidence refuses the submission.
+-- A bounded increment starts at zero when absent and requires an RTDB-owned signed 64-bit counter.
+-- Its result must fit a signed 64-bit integer and lie within the inclusive requested bounds.
+-- A successful bounded alternative applies its checked increment before the primary operations.
+-- An empty selected program returns Validated at the confirmed predecessor and commits no batch or durable receipt.
+-- A resend revalidates at the current confirmed predecessor and returns that position.
+-- A writing adapter batch uses its exact requested time when it advances the predecessor and lies within the authorized lead.
+-- A non-advancing request reports the predecessor's recorded time.
