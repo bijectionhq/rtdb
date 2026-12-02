@@ -42,10 +42,12 @@ theorem staging_keeps_empty_batch_after_the_applied_cut :
 
 private def guardedTable : TableRef := ⟨"public", "cells"⟩
 
-private def guardKey : Resolve.Guard.KeyOf := fun _ iid => [iid[0]]
+private def touches : Resolve.Guard.TouchProjection := ⟨fun _ iid => [iid[0]], fun _ => []⟩
 
 private def pointGuard (key : UInt8) (since : Pos) : Resolve.Guard :=
-  ⟨guardedTable, ⟨.included [key], .included [key]⟩, since⟩
+  ⟨guardedTable, ⟨[key], some [key, 0], by
+    change (compare [key] [key, 0] == .lt) = true
+    simp [compare, List.compareLex, compareOfLessAndEq]⟩, since⟩
 
 private def guardedHistory : List (Option (Entry Unit)) :=
   [none,
@@ -53,18 +55,27 @@ private def guardedHistory : List (Option (Entry Unit)) :=
    some (.batch ⟨2, [.put guardedTable (Vector.replicate 16 9) ⟨0, 1⟩ ()], none, none⟩)]
 
 theorem guard_ranges_use_unsigned_lexicographic_endpoints :
-    let range : Resolve.GuardRange := ⟨.included [0x7f], .excluded [0x80]⟩
+    let range : Resolve.GuardRange := ⟨[0x7f], some [0x80], rfl⟩
     range.contains [0x7f] = true ∧ range.contains [0x7f, 0xff] = true ∧
       range.contains [0x80] = false ∧ range.contains [0x7e, 0xff] = false := by
   exact ⟨rfl, rfl, rfl, rfl⟩
 
 theorem guards_use_their_own_bases_and_count_erase_touches :
-    Resolve.Guard.admit guardKey guardedHistory 1 [pointGuard 7 2, pointGuard 9 3] = .ok () ∧
-      Resolve.Guard.admit guardKey guardedHistory 1 [pointGuard 9 2, pointGuard 7 1] = .error (.touched 1 2) ∧
-      Resolve.Guard.admit guardKey guardedHistory 1 [pointGuard 7 0] = .error (.basisRetired 0 0 1) ∧
-      Resolve.Guard.admit guardKey guardedHistory 1 [pointGuard 9 4] =
+    Resolve.Guard.admitWithEraseRanges touches guardedHistory 1 [pointGuard 7 2, pointGuard 9 3] = .ok () ∧
+      Resolve.Guard.admitWithEraseRanges touches guardedHistory 1 [pointGuard 9 2, pointGuard 7 1] = .error (.touched 1 2) ∧
+      Resolve.Guard.admitWithEraseRanges touches guardedHistory 1 [pointGuard 7 0] = .error (.basisRetired 0 0 1) ∧
+      Resolve.Guard.admitWithEraseRanges touches guardedHistory 1 [pointGuard 9 4] =
         .error (.basisAfterPredecessor 0 4 3) := by
   exact ⟨rfl, rfl, rfl, rfl⟩
+
+theorem erase_touches_the_recorded_range_even_if_no_iid_was_present :
+    let projected : Resolve.Guard.TouchProjection :=
+      { touches with eraseRanges := fun _ => [⟨[7], some [9], rfl⟩] }
+    let history : List (Option (Entry Unit)) :=
+      [some (.batch ⟨1, [.erase ⟨guardedTable, []⟩ 0], none, none⟩)]
+    Resolve.Guard.admitWithEraseRanges projected history 0 [pointGuard 8 0] = .error (.touched 0 1) ∧
+      Resolve.Guard.admitWithEraseRanges projected history 0 [pointGuard 9 0] = .ok () := by
+  exact ⟨rfl, rfl⟩
 
 private def counterStep (current : Int64) : Op Int64 → Int64
   | .put _ _ _ value => value
@@ -112,7 +123,7 @@ private def counterMachine : Machine Int64 (Batch Int64) :=
 private def validationHistory : List (Option (Entry Int64)) := [some (.batch ⟨41, [], none, none⟩), none]
 
 theorem validation_only_returns_the_confirmed_cut_without_a_batch :
-    let candidate := Resolve.prepareSubmission counterPort counterMachine guardKey validationHistory 0 42
+    let candidate := Resolve.prepareSubmissionWithEraseRanges counterPort counterMachine touches validationHistory 0 42
       (some ⟨"principal", "validate"⟩) (.guardsOnly [pointGuard 7 1])
     candidate = .ok (.validated ⟨2, some 41, 42⟩) ∧
       candidate.map Resolve.PreparedSubmission.batch? = .ok none := by
@@ -120,16 +131,16 @@ theorem validation_only_returns_the_confirmed_cut_without_a_batch :
 
 theorem write_free_fallback_preserves_the_unassigned_time :
     let program := Resolve.ProposedOp.assertElse (.assertion stagedDigest) (.write (counterWrite 9)) .empty
-    Resolve.prepareSubmission counterPort counterMachine guardKey [none] 0 42 none (.guardedWrite [] program) =
+    Resolve.prepareSubmissionWithEraseRanges counterPort counterMachine touches [none] 0 42 none (.guardedWrite [] program) =
       .ok (.validated ⟨1, none, 42⟩) := rfl
 
 theorem validation_resend_checks_the_new_confirmed_prefix :
     let submission := Resolve.Submission.guardsOnly (V := Int64) [pointGuard 7 1]
     let retry := some (⟨"principal", "validate"⟩ : RetryKey)
     let changed := validationHistory ++ [some (.batch ⟨43, [counterWrite 9], none, none⟩)]
-    Resolve.prepareSubmission counterPort counterMachine guardKey validationHistory 0 42 retry submission =
+    Resolve.prepareSubmissionWithEraseRanges counterPort counterMachine touches validationHistory 0 42 retry submission =
       .ok (.validated ⟨2, some 41, 42⟩) ∧
-    Resolve.prepareSubmission counterPort counterMachine guardKey changed 0 42 retry submission =
+    Resolve.prepareSubmissionWithEraseRanges counterPort counterMachine touches changed 0 42 retry submission =
       .error (.guard (.touched 0 3)) := by
   exact ⟨rfl, rfl⟩
 

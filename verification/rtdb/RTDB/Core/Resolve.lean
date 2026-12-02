@@ -54,27 +54,18 @@ theorem resolve_serializable (resolver : Resolver S Request V Error) (m : Machin
 
 abbrev GuardKey := List UInt8
 
-inductive GuardEdge where
-  | unbounded
-  | included (key : GuardKey)
-  | excluded (key : GuardKey)
-  deriving DecidableEq, Repr
-
 structure GuardRange where
-  lower : GuardEdge
-  upper : GuardEdge
+  start : GuardKey
+  stop : Option GuardKey
+  ordered : (stop.all fun upper => compare start upper == .lt) = true
   deriving DecidableEq, Repr
 
 def GuardRange.contains (range : GuardRange) (key : GuardKey) : Bool :=
-  let above := match range.lower with
-    | .unbounded => true
-    | .included lower => compare lower key != .gt
-    | .excluded lower => compare lower key == .lt
-  let below := match range.upper with
-    | .unbounded => true
-    | .included upper => compare key upper != .gt
-    | .excluded upper => compare key upper == .lt
-  above && below
+  compare range.start key != .gt && range.stop.all (fun upper => compare key upper == .lt)
+
+def GuardRange.overlaps (left right : GuardRange) : Bool :=
+  left.stop.all (fun upper => compare right.start upper == .lt) &&
+    right.stop.all (fun upper => compare left.start upper == .lt)
 
 structure Guard where
   table : TableRef
@@ -92,33 +83,48 @@ inductive Refusal where
 
 abbrev KeyOf := TableRef → Iid → GuardKey
 
-def opTouches (keyOf : KeyOf) (guard : Guard) : Op V → Bool
+structure TouchProjection where
+  key : KeyOf
+  eraseRanges : EraseScope → List GuardRange
+
+private def TouchProjection.iidsOnly (key : KeyOf) : TouchProjection := ⟨key, fun _ => []⟩
+
+def opTouches (projection : TouchProjection) (guard : Guard) : Op V → Bool
   | .put table iid _ _ | .delete table iid _ =>
-    table == guard.table && guard.range.contains (keyOf table iid)
+    table == guard.table && guard.range.contains (projection.key table iid)
   | .erase scope _ =>
-    scope.table == guard.table && scope.iids.any (fun iid => guard.range.contains (keyOf scope.table iid))
+    scope.table == guard.table &&
+      ((projection.eraseRanges scope).any guard.range.overlaps ||
+        scope.iids.any (fun iid => guard.range.contains (projection.key scope.table iid)))
   | _ => false
 
-def entryTouches (keyOf : KeyOf) (guard : Guard) : Option (Entry V) → Bool
-  | some (.batch batch) => batch.ops.any (opTouches keyOf guard)
+theorem erased_range_touches (projection : TouchProjection) (guard : Guard) (scope : EraseScope)
+    (erased : GuardRange) (table : scope.table = guard.table) (present : erased ∈ projection.eraseRanges scope)
+    (hit : guard.range.overlaps erased = true) : opTouches (V := V) projection guard (.erase scope bound) = true := by
+  have overlaps : (projection.eraseRanges scope).any guard.range.overlaps = true :=
+    List.any_eq_true.mpr ⟨erased, present, hit⟩
+  simp [opTouches, table, overlaps]
+
+def entryTouchesWithEraseRanges (projection : TouchProjection) (guard : Guard) : Option (Entry V) → Bool
+  | some (.batch batch) => batch.ops.any (opTouches projection guard)
   | _ => false
 
 private def unavailable (guards : List Guard) (floor head : Pos) : Option (Guard × Nat) :=
   guards.zipIdx.find? fun (guard, _) => decide (guard.since < floor ∨ head < guard.since)
 
-private def firstConflict (keyOf : KeyOf) (h : List (Option (Entry V))) (guards : List Guard) :
+private def firstConflict (projection : TouchProjection) (h : List (Option (Entry V))) (guards : List Guard) :
     Option (Nat × Pos) :=
   (h.zipIdx 1).findSome? fun (entry, pos) =>
-    (guards.findIdx? fun guard => decide (guard.since < pos) && entryTouches keyOf guard entry).map
+    (guards.findIdx? fun guard => decide (guard.since < pos) && entryTouchesWithEraseRanges projection guard entry).map
       (fun index => (index, pos))
 
-def admit (keyOf : KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) : Except Refusal Unit :=
+def admitWithEraseRanges (projection : TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) : Except Refusal Unit :=
   match unavailable guards floor h.length with
   | some (guard, index) =>
     if guard.since < floor then .error (.basisRetired index guard.since floor)
     else .error (.basisAfterPredecessor index guard.since h.length)
   | none =>
-    match firstConflict keyOf h guards with
+    match firstConflict projection h guards with
     | some (index, pos) => .error (.touched index pos)
     | none => .ok ()
 
@@ -136,28 +142,35 @@ private theorem available_iff (guards : List Guard) (floor head : Pos) :
   · intro retained pair member
     exact retained pair.1 (List.fst_mem_of_mem_zipIdx member)
 
-private theorem no_conflict_iff (keyOf : KeyOf) (h : List (Option (Entry V))) (guards : List Guard) :
-    firstConflict keyOf h guards = none ↔
+private theorem no_conflict_iff (projection : TouchProjection) (h : List (Option (Entry V))) (guards : List Guard) :
+    firstConflict projection h guards = none ↔
     ∀ entry pos, (entry, pos) ∈ h.zipIdx 1 →
-      ∀ guard ∈ guards, guard.since < pos → entryTouches keyOf guard entry = false := by
+      ∀ guard ∈ guards, guard.since < pos → entryTouchesWithEraseRanges projection guard entry = false := by
   simp [firstConflict, List.findIdx?_eq_none_iff]
 
-private theorem admit_iff (keyOf : KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
-    admit keyOf h floor guards = .ok () ↔
-      unavailable guards floor h.length = none ∧ firstConflict keyOf h guards = none := by
+private theorem admit_iff (projection : TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
+    admitWithEraseRanges projection h floor guards = .ok () ↔
+      unavailable guards floor h.length = none ∧ firstConflict projection h guards = none := by
   cases basis : unavailable guards floor h.length with
-  | none => cases conflict : firstConflict keyOf h guards <;> simp [admit, basis, conflict]
+  | none => cases conflict : firstConflict projection h guards <;> simp [admitWithEraseRanges, basis, conflict]
   | some invalid =>
     obtain ⟨guard, index⟩ := invalid
-    by_cases retired : guard.since < floor <;> simp [admit, basis, retired]
+    by_cases retired : guard.since < floor <;> simp [admitWithEraseRanges, basis, retired]
+
+def entryTouches (key : KeyOf) (guard : Guard) (entry : Option (Entry V)) : Bool :=
+  entryTouchesWithEraseRanges (.iidsOnly key) guard entry
+
+def admit (key : KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
+    Except Refusal Unit :=
+  admitWithEraseRanges (.iidsOnly key) h floor guards
 
 end Guard
 
-theorem guard_exact (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
-    Guard.admit keyOf h floor guards = .ok () ↔
+theorem guard_exact_with_erase_ranges (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
+    Guard.admitWithEraseRanges projection h floor guards = .ok () ↔
       (∀ guard ∈ guards, floor ≤ guard.since ∧ guard.since ≤ h.length) ∧
       ∀ guard ∈ guards, ∀ entry pos, h[pos - 1]? = some entry →
-        guard.since < pos → pos < h.length + 1 → Guard.entryTouches keyOf guard entry = false := by
+        guard.since < pos → pos < h.length + 1 → Guard.entryTouchesWithEraseRanges projection guard entry = false := by
   rw [Guard.admit_iff, Guard.available_iff, Guard.no_conflict_iff]
   apply and_congr_right
   intro _
@@ -171,6 +184,13 @@ theorem guard_exact (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor :
     exact safe guard member entry pos (List.mem_zipIdx_iff_le_and_getElem?_sub.mp located).2 after
       (List.snd_lt_of_mem_zipIdx located)
 
+
+theorem guard_exact (key : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
+    Guard.admit key h floor guards = .ok () ↔
+      (∀ guard ∈ guards, floor ≤ guard.since ∧ guard.since ≤ h.length) ∧
+      ∀ guard ∈ guards, ∀ entry pos, h[pos - 1]? = some entry →
+        guard.since < pos → pos < h.length + 1 → Guard.entryTouches key guard entry = false :=
+  guard_exact_with_erase_ranges (.iidsOnly key) h floor guards
 
 structure BoundedAdd where
   delta : Int64
@@ -304,10 +324,10 @@ def PreparedSubmission.batch? : PreparedSubmission V → Option (Batch V)
   | .writes _ batch => some batch.val
   | .validated _ => none
 
-def prepareSubmission (port : ProgramPort S V) (m : Machine S (Batch V))
-    (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
+def prepareSubmissionWithEraseRanges (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
     (key : Option RetryKey) (submission : Submission V) : Except SubmissionRefusal (PreparedSubmission V) := do
-  (Guard.admit keyOf h floor submission.guards).mapError .guard
+  (Guard.admitWithEraseRanges projection h floor submission.guards).mapError .guard
   match submission with
   | .guardsOnly _ => return .validated (validationAt h t)
   | .guardedWrite _ program =>
@@ -316,26 +336,48 @@ def prepareSubmission (port : ProgramPort S V) (m : Machine S (Batch V))
     | [] => return .validated (validationAt h t)
     | first :: rest => return .writes (h.length + 1) ⟨⟨t, first :: rest, key, none⟩, by simp⟩
 
+theorem guards_only_validated_after_range_admission (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
+    (guards : List Guard) :
+    prepareSubmissionWithEraseRanges port m projection h floor t key (.guardsOnly guards) =
+      .ok (.validated ⟨h.length, lastBatchTime h, t⟩) ↔
+      Guard.admitWithEraseRanges projection h floor guards = .ok () := by
+  cases admitted : Guard.admitWithEraseRanges projection h floor guards with
+  | error cause => simp [prepareSubmissionWithEraseRanges, Submission.guards, admitted, Except.mapError, Functor.map, Except.map]
+  | ok done =>
+    cases done
+    simp [prepareSubmissionWithEraseRanges, Submission.guards, admitted, Except.mapError, Functor.map, Except.map, validationAt]
+
+theorem write_free_selection_validates_after_range_admission (port : ProgramPort S V) (m : Machine S (Batch V))
+    (projection : Guard.TouchProjection) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
+    (guards : List Guard) (program : ProposedOp V) (admitted : Guard.admitWithEraseRanges projection h floor guards = .ok ())
+    (writeFree : runProgram port (fold m (h.filterMap id)) program = .ok []) :
+    prepareSubmissionWithEraseRanges port m projection h floor t key (.guardedWrite guards program) =
+      .ok (.validated ⟨h.length, lastBatchTime h, t⟩) := by
+  simp only [prepareSubmissionWithEraseRanges, Submission.guards, admitted, writeFree, Except.mapError, validationAt]
+  rfl
+
+def prepareSubmission (port : ProgramPort S V) (m : Machine S (Batch V))
+    (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
+    (key : Option RetryKey) (submission : Submission V) : Except SubmissionRefusal (PreparedSubmission V) :=
+  prepareSubmissionWithEraseRanges port m (.iidsOnly keyOf) h floor t key submission
+
 theorem guards_only_validated_exactly_when_admitted (port : ProgramPort S V) (m : Machine S (Batch V))
     (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
     (guards : List Guard) :
     prepareSubmission port m keyOf h floor t key (.guardsOnly guards) =
       .ok (.validated ⟨h.length, lastBatchTime h, t⟩) ↔
-      Guard.admit keyOf h floor guards = .ok () := by
-  cases admitted : Guard.admit keyOf h floor guards with
-  | error cause => simp [prepareSubmission, Submission.guards, admitted, Except.mapError, Functor.map, Except.map]
-  | ok done =>
-    cases done
-    simp [prepareSubmission, Submission.guards, admitted, Except.mapError, Functor.map, Except.map, validationAt]
+      Guard.admit keyOf h floor guards = .ok () :=
+  guards_only_validated_after_range_admission port m (.iidsOnly keyOf) h floor t key guards
 
 theorem write_free_selection_validates_at_confirmed_cut (port : ProgramPort S V) (m : Machine S (Batch V))
     (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
     (guards : List Guard) (program : ProposedOp V) (admitted : Guard.admit keyOf h floor guards = .ok ())
     (writeFree : runProgram port (fold m (h.filterMap id)) program = .ok []) :
     prepareSubmission port m keyOf h floor t key (.guardedWrite guards program) =
-      .ok (.validated ⟨h.length, lastBatchTime h, t⟩) := by
-  simp only [prepareSubmission, Submission.guards, admitted, writeFree, Except.mapError, validationAt]
-  rfl
+      .ok (.validated ⟨h.length, lastBatchTime h, t⟩) :=
+  write_free_selection_validates_after_range_admission port m (.iidsOnly keyOf) h floor t key guards program
+    admitted writeFree
 
 theorem validation_has_no_batch (record : Validation) :
     (PreparedSubmission.validated (V := V) record).batch? = none := rfl
