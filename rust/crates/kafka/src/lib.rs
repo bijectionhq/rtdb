@@ -7,6 +7,7 @@ mod sealed;
 mod log_configuration;
 mod tail;
 mod tls;
+mod trim;
 pub mod connect;
 
 pub use config::{KafkaClusterConfig, KafkaLogConfig, KafkaLogOptions, native_properties, parse_properties, producer_properties};
