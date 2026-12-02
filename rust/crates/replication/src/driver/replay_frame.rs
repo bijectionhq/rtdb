@@ -1,4 +1,8 @@
-use rtdb_fold::kafka::TermRecord;
+use rtdb_fold::{
+    cursor::{ClaimDecision, Cursor, Decision, FrameIdentity},
+    history::Delivery,
+    kafka::{TermFence, TermRecord, Verdict},
+};
 use rtdb_format::envelope::{
     barrier::Barrier,
     chained::{ChainedBody, ChainedReplicaFrame},
@@ -6,7 +10,7 @@ use rtdb_format::envelope::{
 use rtdb_storage::log::{LogMetadata, StoredLogRecord};
 use rtdb_types::{
     Anomaly, Result,
-    kernel::{Digest, Pos},
+    kernel::{Digest, Entry, Framed, Pos, StoredEntry},
 };
 
 pub(super) enum KafkaFrame {
@@ -19,6 +23,14 @@ pub(super) struct KafkaReplayFrame {
     pub metadata: LogMetadata,
     pub stored: Digest,
     pub frame: KafkaFrame,
+}
+
+pub(super) enum KafkaReplay<V> {
+    Duplicate,
+    Advance {
+        delivery: Delivery<V>,
+        fence: TermFence,
+    },
 }
 
 impl KafkaReplayFrame {
@@ -42,6 +54,78 @@ impl KafkaReplayFrame {
         })
     }
 
+    pub(super) fn stage<V>(
+        self,
+        cursor: &Cursor,
+        fence: &TermFence,
+        project: impl FnOnce(ChainedReplicaFrame) -> Result<Entry<V>>,
+    ) -> Result<KafkaReplay<V>> {
+        let term_record = self.term_record();
+        let entry = match self.frame {
+            KafkaFrame::Entry(frame) => Some(frame),
+            KafkaFrame::Barrier(_) => None,
+        };
+        let identity = entry.as_ref().map(|frame| FrameIdentity {
+            at: self.at.0,
+            prev: frame.header.prev,
+            replay_from: frame.header.replay_from.map(|at| at.0),
+            stored: self.stored,
+        });
+        let inert = Delivery::Inert {
+            at: self.at,
+            stored: self.stored,
+        };
+        if let (TermRecord::Claim { .. }, Some(identity)) = (term_record, identity) {
+            match cursor.decide_claim(identity) {
+                ClaimDecision::Eligible => {}
+                ClaimDecision::Inert => {
+                    return Ok(KafkaReplay::Advance {
+                        delivery: inert,
+                        fence: fence.clone(),
+                    });
+                }
+                ClaimDecision::Duplicate => return Ok(KafkaReplay::Duplicate),
+                ClaimDecision::Gap => return Err(gap(cursor, self.at)),
+                ClaimDecision::Regressed => return Err(regressed()),
+            }
+        } else {
+            match cursor.decide_raw_position(
+                self.at.0,
+                self.stored,
+                identity.map(|frame| frame.prev),
+            ) {
+                Decision::Apply => {}
+                Decision::Skip => return Ok(KafkaReplay::Duplicate),
+                Decision::Gap => return Err(gap(cursor, self.at)),
+                Decision::Regressed => return Err(regressed()),
+            }
+        }
+
+        let mut next_fence = fence.clone();
+        let admission = next_fence.admit(term_record)?;
+        let delivery = match (admission.verdict, entry, identity) {
+            (Verdict::Apply, Some(frame), Some(identity))
+                if cursor.decide(identity) == Decision::Apply =>
+            {
+                let header = frame.header;
+                Delivery::Admitted(Framed {
+                    at: self.at,
+                    header,
+                    stored: StoredEntry {
+                        entry: project(frame)?,
+                        digest: self.stored,
+                    },
+                })
+            }
+            (Verdict::Apply, _, _) => return Err(regressed()),
+            _ => inert,
+        };
+        Ok(KafkaReplay::Advance {
+            delivery,
+            fence: next_fence,
+        })
+    }
+
     pub(super) fn term_record(&self) -> TermRecord {
         match &self.frame {
             KafkaFrame::Barrier(barrier) => TermRecord::Barrier {
@@ -58,12 +142,37 @@ impl KafkaReplayFrame {
     }
 }
 
+fn gap(cursor: &Cursor, at: Pos) -> Anomaly {
+    Anomaly::fault(
+        "rtdb/journal-gap",
+        format!(
+            "Expected a replica record after {}, received {}",
+            cursor.cut(),
+            at.0
+        ),
+    )
+}
+
+fn regressed() -> Anomaly {
+    Anomaly::fault(
+        "rtdb/journal-regressed",
+        "Replica record disagrees with the verified journal prefix",
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
+    use rtdb_fold::{
+        digest::stored_frame_digest,
+        history::{Folded, Machine, step},
+    };
     use rtdb_format::envelope::ReplicaBody;
     use rtdb_storage::log::{LogOffset, LogRecord};
-    use rtdb_types::{Term, TermSequence, Timestamp, kernel::Header};
+    use rtdb_types::{
+        Term, TermSequence, Timestamp,
+        kernel::{Batch, Claim, Epoch, Header, Incarnation, TenureKind},
+    };
 
     use super::*;
 
@@ -129,5 +238,144 @@ mod tests {
         }
         let sentinel = KafkaReplayFrame::decode(record(-1, Bytes::copy_from_slice(&barrier)));
         assert_eq!(sentinel.err().unwrap().code, "rtdb/journal-regressed");
+    }
+
+    struct ReplayState;
+
+    impl Machine for ReplayState {
+        type Value = ();
+        type Prepared = ();
+        type Retry = ();
+        type Invalid = ();
+
+        fn prepare(&self, _: &Batch<()>) -> std::result::Result<(), ()> {
+            Ok(())
+        }
+
+        fn apply(self, _: Pos, _: ()) -> std::result::Result<Self, ()> {
+            Ok(self)
+        }
+    }
+
+    fn entry_record(at: u64, header: Header, term: i64, sequence: i64) -> StoredLogRecord {
+        let body = if sequence == 0 {
+            ChainedBody::Claim([0x56; 16])
+        } else {
+            ChainedBody::Replica(ReplicaBody::NoOp(Default::default()))
+        };
+        let payload = ChainedReplicaFrame {
+            header,
+            term: Term(term),
+            sequence: TermSequence(sequence),
+            body,
+        }
+        .encode()
+        .unwrap();
+        let digest = stored_frame_digest(&payload);
+        StoredLogRecord {
+            digest,
+            ..record(at as i64 - 1, Bytes::from(payload))
+        }
+    }
+
+    fn header(cursor: &Cursor) -> Header {
+        Header {
+            prev: cursor.chain(),
+            replay_from: cursor.replay_from().map(Pos),
+        }
+    }
+
+    fn project(frame: ChainedReplicaFrame) -> Result<Entry<()>> {
+        match frame.body {
+            ChainedBody::Claim(_) => Ok(Entry::Claim(Claim {
+                epoch: Epoch(frame.term.0 as u64),
+                tenure: TenureKind::Writer,
+            })),
+            _ => Ok(Entry::Batch(Batch {
+                t: Timestamp(42),
+                ops: vec![],
+                key: None,
+                intake: None,
+            })),
+        }
+    }
+
+    fn install(
+        state: Folded<ReplayState>,
+        fence: &TermFence,
+        record: StoredLogRecord,
+    ) -> (Folded<ReplayState>, TermFence) {
+        let replay = KafkaReplayFrame::decode(record).unwrap();
+        let KafkaReplay::Advance { delivery, fence } =
+            replay.stage(state.cursor(), fence, project).unwrap()
+        else {
+            panic!("expected a new slot");
+        };
+        let (state, _) = step(state, &delivery).ok().unwrap();
+        (state, fence)
+    }
+
+    #[test]
+    fn admission_stale_claim_and_barrier_keep_the_incumbent() {
+        let mut state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let mut fence = TermFence::default();
+        let first = entry_record(1, header(state.cursor()), 1, 0);
+        (state, fence) = install(state, &fence, first);
+        let tentative_basis = header(state.cursor());
+        let incumbent_write = entry_record(2, tentative_basis, 1, 1);
+        (state, fence) = install(state, &fence, incumbent_write);
+        let chain = state.cursor().chain();
+        let stale_claim = entry_record(3, tentative_basis, 2, 0);
+        (state, fence) = install(state, &fence, stale_claim);
+        let barrier = Barrier::new(Term(7), [2; 16]).unwrap().encode();
+        (state, fence) = install(state, &fence, record(3, Bytes::copy_from_slice(&barrier)));
+        assert_eq!(state.cursor().cut(), 4);
+        assert_eq!(state.cursor().chain(), chain);
+        assert_eq!(fence.highest_term(), Term(1));
+
+        let new_claim = entry_record(5, header(state.cursor()), 2, 0);
+        (state, fence) = install(state, &fence, new_claim);
+        assert_eq!(fence.highest_term(), Term(2));
+        let old_delivery = || entry_record(2, tentative_basis, 1, 1);
+        assert!(matches!(
+            KafkaReplayFrame::decode(old_delivery()).unwrap().stage(
+                state.cursor(),
+                &fence,
+                project
+            ),
+            Ok(KafkaReplay::Duplicate),
+        ));
+        let different_bytes = StoredLogRecord {
+            digest: [0x34; 32],
+            ..old_delivery()
+        };
+        let verdict = KafkaReplayFrame::decode(different_bytes).unwrap().stage(
+            state.cursor(),
+            &fence,
+            project,
+        );
+        assert_eq!(verdict.err().unwrap().code, "rtdb/journal-regressed");
+    }
+
+    #[test]
+    fn admission_voids_a_higher_term_without_projecting_its_write() {
+        let state = Folded::start(Incarnation([1; 32]), ReplayState);
+        let fence = TermFence::default();
+        let record = entry_record(1, header(state.cursor()), 4, 1);
+        let replay = KafkaReplayFrame::decode(record).unwrap();
+        let KafkaReplay::Advance {
+            delivery,
+            fence: next_fence,
+        } = replay
+            .stage::<()>(state.cursor(), &fence, |_| {
+                panic!("voided writes are never projected")
+            })
+            .unwrap()
+        else {
+            panic!("expected a new slot");
+        };
+        assert!(matches!(delivery, Delivery::Inert { at: Pos(1), .. }));
+        assert_eq!(fence.highest_term(), Term(0));
+        assert_eq!(next_fence.highest_term(), Term(4));
     }
 }
