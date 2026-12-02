@@ -52,6 +52,26 @@ async fn scan_bounds_clamp_future_selectors_to_the_exact_cut() -> Result<()> {
         bounds(&scan, &snapshot, &execution).await?.system_time,
         Interval::new(Timestamp::MIN, cut.next()?)?
     );
+    let upper = cut.next()?;
+    for selection in [
+        TemporalFilter::At(at(i64::MAX)),
+        TemporalFilter::Between {
+            from: at(300),
+            to: at(200),
+        },
+    ] {
+        scan.system_time = selection;
+        assert_eq!(
+            bounds(&scan, &snapshot, &execution).await?.system_time,
+            Interval::new(upper, upper)?
+        );
+    }
+    let uncapped = snapshot.with_system_time_cap(None)?;
+    scan.system_time = TemporalFilter::Default;
+    assert_eq!(
+        bounds(&scan, &uncapped, &execution).await?.system_time,
+        Interval::ALL
+    );
     Ok(())
 }
 

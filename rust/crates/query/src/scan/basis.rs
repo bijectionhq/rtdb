@@ -1,5 +1,6 @@
 use rtdb_index::Snapshot;
 use rtdb_plan::{Scan, Schema, TemporalFilter};
+use rtdb_temporal::basis::{Selector, window};
 use rtdb_types::{Interval, Result, TemporalBounds, Timestamp, Value};
 
 use crate::context::Execution;
@@ -9,44 +10,47 @@ pub(super) async fn bounds(
     snapshot: &Snapshot,
     execution: &Execution,
 ) -> Result<TemporalBounds> {
-    let valid_time = dimension(&scan.valid_time, execution.context.current_time, execution).await?;
-    let system_time_cap = snapshot.system_time_cap();
-    let system = if system_time_cap.is_none() && matches!(scan.system_time, TemporalFilter::Default)
-    {
-        Interval::ALL
+    let valid = selector(&scan.valid_time, execution).await?;
+    let clock = if valid == Selector::Default {
+        execution.context.current_time.as_micros()?
     } else {
-        dimension(
-            &scan.system_time,
-            system_time_cap
-                .map(Into::into)
-                .unwrap_or(execution.context.current_time),
-            execution,
-        )
-        .await?
+        Timestamp::MIN
     };
-    let exclusive_system_cap = system_time_cap
-        .map(|time| time.0.saturating_add(1))
-        .map(Timestamp)
-        .unwrap_or(Timestamp::MAX);
-    // Any non-empty system-time range starting after the basis sees the state current at the basis.
-    let system = match system_time_cap {
-        Some(time) if !system.is_empty() && system.lower() > time => {
-            Interval::new(time, exclusive_system_cap)?
+    let valid = if valid == Selector::Default {
+        point(clock)
+    } else {
+        valid
+    };
+    let valid_time = valid.interval(clock)?;
+    let system_limit = snapshot.system_time_cap();
+    let system = match (system_limit, &scan.system_time) {
+        (None, TemporalFilter::Default) => Selector::All,
+        _ => selector(&scan.system_time, execution).await?,
+    };
+    let system_time = match system_limit {
+        Some(Timestamp::MAX) if system == Selector::Default => {
+            point(Timestamp::MAX).interval(Timestamp::MAX)?
         }
-        _ => system,
+        Some(cut) if cut != Timestamp::MAX => {
+            window(cut, clock, system, Selector::All)?.system_time
+        }
+        _ => system.interval(clock)?,
     };
-    let upper = exclusive_system_cap.min(system.upper());
-    let system_time = Interval::new(system.lower().min(upper), upper)?;
     Ok(TemporalBounds {
         valid_time,
         system_time,
     })
 }
-async fn dimension(
-    filter: &TemporalFilter,
-    default: rtdb_types::Instant,
-    execution: &Execution,
-) -> Result<Interval> {
+
+fn point(at: Timestamp) -> Selector {
+    if at == Timestamp::MAX {
+        Selector::FromTo { from: at, to: at }
+    } else {
+        Selector::At(at)
+    }
+}
+
+async fn selector(filter: &TemporalFilter, execution: &Execution) -> Result<Selector> {
     let scope = execution.scope()?;
     async fn value(
         expression: &rtdb_plan::Expr,
@@ -63,30 +67,19 @@ async fn dimension(
             rtdb_expr::timestamp_micros(&value, &execution.context.timezone)
         }
     }
-    let point = |time: Timestamp| Interval::new(time, Timestamp(time.0.saturating_add(1)));
-    match filter {
-        TemporalFilter::Default => point(default.as_micros()?),
-        TemporalFilter::All => Ok(Interval::ALL),
+    Ok(match filter {
+        TemporalFilter::Default => Selector::Default,
+        TemporalFilter::All => Selector::All,
         TemporalFilter::At(at) => {
             point(value(at, execution.context.current_time, execution, &scope).await?)
         }
-        TemporalFilter::FromTo { from, to } => {
-            let from = value(from, Timestamp::MIN.into(), execution, &scope).await?;
-            Interval::new(
-                from,
-                value(to, Timestamp::MAX.into(), execution, &scope)
-                    .await?
-                    .max(from),
-            )
-        }
-        TemporalFilter::Between { from, to } => {
-            let from = value(from, Timestamp::MIN.into(), execution, &scope).await?;
-            let to = value(to, Timestamp::MAX.into(), execution, &scope).await?;
-            if to < from {
-                Interval::new(from, from)
-            } else {
-                Interval::between(from, to)
-            }
-        }
-    }
+        TemporalFilter::FromTo { from, to } => Selector::FromTo {
+            from: value(from, Timestamp::MIN.into(), execution, &scope).await?,
+            to: value(to, Timestamp::MAX.into(), execution, &scope).await?,
+        },
+        TemporalFilter::Between { from, to } => Selector::Between {
+            from: value(from, Timestamp::MIN.into(), execution, &scope).await?,
+            to: value(to, Timestamp::MAX.into(), execution, &scope).await?,
+        },
+    })
 }

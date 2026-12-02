@@ -1,6 +1,6 @@
 use crate::{ObservationReceipt, Outcome};
 use rtdb_format::envelope::ReplicaEnvelope;
-use rtdb_temporal::{AdmittedPolygonCalculator, Polygon};
+use rtdb_temporal::{Polygon, Resolver};
 use rtdb_types::{EventHeader, EventOp, Iid, Interval, MemoryBudget, TemporalBounds, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -88,7 +88,7 @@ pub async fn observe(bytes: &[u8]) -> Result<Vec<ObservationReceipt>, Error> {
     let result = match fixture {
         Fixture::TemporalCeilings { events, query_bounds, observations } => {
             let memory = MemoryBudget::new(1 << 20);
-            let mut resolver = AdmittedPolygonCalculator::new(query_bounds, memory);
+            let mut resolver = Resolver::new(query_bounds, memory);
             let mut polygons = Vec::with_capacity(events.len());
             for event in events {
                 let iid: [u8; 16] = hex_bytes(&event.iid)?.try_into().map_err(|_| "IID fixture must have 16 bytes")?;
