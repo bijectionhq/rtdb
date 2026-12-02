@@ -57,6 +57,7 @@ These names come from the current area manifests and their matching equivalence 
 | `fold` | `link_may_acknowledge`, `link_announced_in_evidence`, `link_first_suffix_position`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_eligible_position`, `link_readiness_code`, `link_decision_code`, `link_claim_code` |
 | `maintenance_class` | `link_remaining_checkpoint_records` |
 | `readback_identity` | `link_matching_sequence` |
+| `reclaim_kernel` | `link_grantable`, `link_installed`, `link_may_install`, `link_interval_live`, `link_admit`, `link_classify_fault`, `link_clip_first` |
 | `replica_admission` | `link_confirm_barrier`, `link_fences_superseded` |
 | `retained_change_history` | `link_changes_erasure_refused` |
 | `takeover_policy` | `link_member_reachable`, `link_handoff_observed`, `link_clock_sample_accurate`, `link_plan_from_inputs` |
