@@ -711,6 +711,10 @@ contract LedgerBackedObjectCollection {
         -- Repeated openings through a storage wrapper read the same physical ledger.
         -- A ledger opened for a different incarnation cannot authenticate that residence's revisions.
 
+    @invariant RegisteredAllocationProducer
+        -- A session's allocation writers use its registered incarnation and one shared name sequence.
+        -- The session keeps its coverage through publication or abandonment of the admitted writes.
+
     @invariant GrantFromAppliedHead
         -- Each ledger-backed cycle holds the writer publication lock through capture of the applied head, the ledger read and the grant comparison.
         -- The ledger epoch matches the installed writer epoch.

@@ -854,6 +854,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn io_region_session_writers_share_the_registered_producer_and_sequence() {
+        let (ledger, roots) = acknowledged_session().await;
+        let objects: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let first = roots.allocations(Arc::clone(&objects));
+        let second = roots.allocations(objects);
+        let body = Bytes::from_static(b"same bytes");
+        let a = first
+            .put_at(4, &EmptyEdges, &[], body.clone())
+            .await
+            .unwrap();
+        let b = second.put_at(4, &EmptyEdges, &[], body).await.unwrap();
+        assert_eq!(first.producer(), roots.session());
+        assert_eq!(second.producer(), roots.session());
+        assert_eq!(a.name.incarnation, b.name.incarnation);
+        assert_eq!(a.name.sequence + 1, b.name.sequence);
+        let state = ledger.read().await.unwrap().state().to_image();
+        for allocation in [a, b] {
+            let name = ObjectCoordinate::Default(allocation.name).name();
+            assert_eq!(state.allocations[&name].producer, roots.session());
+        }
+    }
+
+    #[tokio::test]
     async fn io_region_refused_coverage_fences_a_delayed_replace() {
         let (ledger, roots) = acknowledged_session().await;
         let delayed = ledger.read().await.unwrap();

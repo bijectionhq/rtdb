@@ -20,7 +20,7 @@ use super::{
 
 /// Writes fresh allocation names within one producer incarnation.
 pub struct AllocationWriter {
-    names: ObjectAllocator,
+    names: Arc<ObjectAllocator>,
     ledger: Arc<ReclamationLedger>,
     objects: Arc<dyn ObjectStore>,
 }
@@ -73,8 +73,16 @@ impl StoredAllocation {
 impl AllocationWriter {
     /// The ledger and object store must belong to the same database residence.
     pub fn new(ledger: Arc<ReclamationLedger>, objects: Arc<dyn ObjectStore>) -> Self {
+        Self::for_registered_names(ledger, objects, Arc::new(ObjectAllocator::fresh()))
+    }
+
+    pub(super) fn for_registered_names(
+        ledger: Arc<ReclamationLedger>,
+        objects: Arc<dyn ObjectStore>,
+        names: Arc<ObjectAllocator>,
+    ) -> Self {
         Self {
-            names: ObjectAllocator::fresh(),
+            names,
             ledger,
             objects,
         }

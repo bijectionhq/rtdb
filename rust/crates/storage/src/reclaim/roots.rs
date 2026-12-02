@@ -8,14 +8,17 @@ use rtdb_reclaim::{
 use rtdb_types::Anomaly;
 use uuid::Uuid;
 
-use crate::{Error, Result};
+use crate::{Error, ObjectStore, Result, allocation::ObjectAllocator};
 
-use super::ledger::{CasOutcome, ReclamationLedger, SessionWrite, refusal};
-use super::names::legacy_incarnation;
+use super::{
+    allocate::AllocationWriter,
+    ledger::{CasOutcome, ReclamationLedger, SessionWrite, refusal},
+    names::legacy_incarnation,
+};
 
 /// The process-local slots protected by one session's committed ledger coverage.
 pub struct SessionRoots {
-    session: Incarnation,
+    names: Arc<ObjectAllocator>,
     ledger: Arc<ReclamationLedger>,
     table: Mutex<RootTable>,
     pending: tokio::sync::Mutex<Option<PendingCoverage>>,
@@ -37,7 +40,7 @@ pub enum CoverageUpdate {
 /// An uncertain reply can leave durable coverage for the session lifecycle owner to resolve.
 pub struct SessionRegistration {
     ledger: Arc<ReclamationLedger>,
-    session: Incarnation,
+    names: Arc<ObjectAllocator>,
     first: Position,
     initial_root: Option<RootId>,
 }
@@ -46,7 +49,7 @@ impl SessionRegistration {
     pub fn new(ledger: Arc<ReclamationLedger>, first: Position) -> Self {
         Self {
             ledger,
-            session: legacy_incarnation(Uuid::new_v4()),
+            names: Arc::new(ObjectAllocator::fresh()),
             first,
             initial_root: Some(RootId(Uuid::new_v4().as_u128())),
         }
@@ -66,12 +69,13 @@ impl SessionRegistration {
                 "The process registration has already issued its root table",
             )
         })?;
+        let session = legacy_incarnation(self.names.incarnation());
         let target = Target {
             cuts: Some(Cuts::suffix(self.first)),
             ..Target::default()
         };
         let mut snapshot = self.ledger.read().await?;
-        if !snapshot.has_session_root(self.session, root, &target) {
+        if !snapshot.has_session_root(session, root, &target) {
             if snapshot.state().head() != applied_head {
                 return Err(Anomaly::new(
                     rtdb_types::AnomalyCategory::Conflict,
@@ -80,7 +84,7 @@ impl SessionRegistration {
                 ));
             }
             match snapshot
-                .register_session(self.session, root, target, edges)
+                .register_session(session, root, target, edges)
                 .await?
             {
                 CasOutcome::Committed { .. } => snapshot = self.ledger.read().await?,
@@ -93,10 +97,10 @@ impl SessionRegistration {
                 }
             }
         }
-        let table = RootTable::new(self.session, self.first, snapshot.state()).map_err(refused)?;
+        let table = RootTable::new(session, self.first, snapshot.state()).map_err(refused)?;
         self.initial_root = None;
         Ok(Arc::new(SessionRoots {
-            session: self.session,
+            names: Arc::clone(&self.names),
             ledger: self.ledger.clone(),
             table: Mutex::new(table),
             pending: tokio::sync::Mutex::new(None),
@@ -107,7 +111,18 @@ impl SessionRegistration {
 impl SessionRoots {
     /// Identifies this process in the ledger for the session owner.
     pub fn session(&self) -> Incarnation {
-        self.session
+        legacy_incarnation(self.names.incarnation())
+    }
+
+    /// Shares the registered producer and sequence across this session's allocation writers.
+    /// The caller supplies the object store for the same database residence and keeps session coverage through publication or abandonment.
+    /// The session owner drains admitted writes before ending its producer.
+    pub fn allocations(&self, objects: Arc<dyn ObjectStore>) -> AllocationWriter {
+        AllocationWriter::for_registered_names(
+            Arc::clone(&self.ledger),
+            objects,
+            Arc::clone(&self.names),
+        )
     }
 
     /// Admits a view at an acknowledged cut or asks the session owner for an exact root.
@@ -153,7 +168,7 @@ impl SessionRoots {
             .expect("there is a pending coverage proposal");
         let targets = attempt.proposal.targets().collect::<Vec<_>>();
         let mut snapshot = self.ledger.read().await?;
-        if !snapshot.has_session_coverage(self.session, &targets) {
+        if !snapshot.has_session_coverage(self.session(), &targets) {
             if snapshot.state().head() != head {
                 return Ok(CoverageUpdate::Conflict);
             }
@@ -162,7 +177,7 @@ impl SessionRoots {
                 revision.max(snapshot.revision())
             }));
             let result = snapshot
-                .replace_session(self.session, edges, &targets)
+                .replace_session(self.session(), edges, &targets)
                 .await?;
             attempt.unconfirmed_revision = earlier;
             match result {
@@ -172,7 +187,7 @@ impl SessionRoots {
                 }
                 SessionWrite::Refused(error) => {
                     snapshot = self.ledger.read().await?;
-                    if !snapshot.has_session_coverage(self.session, &targets) {
+                    if !snapshot.has_session_coverage(self.session(), &targets) {
                         if earlier.is_some_and(|old| snapshot.revision() <= old) {
                             // Fence an earlier cancelled or ambiguous CAS before reopening old-only admissions.
                             if snapshot.fence_session_attempt().await? == CasOutcome::Conflict {
@@ -204,7 +219,7 @@ impl SessionRoots {
             return Ok(None);
         }
         let snapshot = self.ledger.read().await?;
-        snapshot.renew_session(self.session).await.map(Some)
+        snapshot.renew_session(self.session()).await.map(Some)
     }
 
     /// Reports whether a local view or draining operation still needs session coverage.
