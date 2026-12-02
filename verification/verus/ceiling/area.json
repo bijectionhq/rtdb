@@ -45,29 +45,19 @@
       "mutate": [
         {
           "file": "rust/crates/temporal/src/ceiling_step.rs",
-          "find": "    ceilings[start] = system_from;\n",
-          "replace": "    let skipped_value = ceilings[start];\n"
+          "find": "    if lower.0 == upper.0 {\n        return;\n    }\n    overwrite(bounds, ceilings, lower, upper, system_from);\n",
+          "replace": "    if lower.0 <= upper.0 {\n        return;\n    }\n    overwrite(bounds, ceilings, lower, upper, system_from);\n"
         },
         {
           "file": "rust/crates/temporal/src/ceiling_step.rs",
-          "find": "split_ceilings, bounds@, ceilings@, start as int, end as int, system_from,\n",
-          "replace": "split_ceilings, bounds@, ceilings@, start as int, end as int, skipped_value,\n"
-        },
-        {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
-          "find": "                && (final(bounds)@[i].0 < lower.0 || upper.0 < final(bounds)@[i].0),\n        forall|point: i64, j: int| lower.0 <= point < upper.0 && #[trigger] covers(final(bounds)@, j, point)\n            ==> final(ceilings)@[j] == system_from,\n",
-          "replace": "                && (final(bounds)@[i].0 < lower.0 || upper.0 < final(bounds)@[i].0),\n"
+          "find": "        valid_ceiling(final(bounds)@, final(ceilings)@), normal(final(bounds)@, final(ceilings)@),\n        forall|point: i64, j: int| lower.0 <= point < upper.0 && #[trigger] covers(final(bounds)@, j, point)\n            ==> final(ceilings)@[j] == system_from,\n",
+          "replace": "        valid_ceiling(final(bounds)@, final(ceilings)@), normal(final(bounds)@, final(ceilings)@),\n"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/ceiling/laws.rs",
           "function": "applying_a_write_sets_the_ceiling_at_every_covered_point",
-          "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
-          "function": "overwrite_normalized",
           "category": "postcondition not satisfied"
         }
       ]
