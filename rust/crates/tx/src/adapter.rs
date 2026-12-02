@@ -156,7 +156,10 @@ pub enum Recorded {
         branch: Branch,
         batch_digest: Digest,
     },
-    Refused(Refusal),
+    Refused {
+        head: Head,
+        cause: Refusal,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

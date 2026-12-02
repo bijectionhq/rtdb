@@ -583,3 +583,32 @@ fn grouped_assertions_choose_one_branch_from_the_same_predecessor() {
     view.unavailable = Some(second);
     assert_eq!(decide(&view, &request), Err(Refusal::EvidenceUnavailable));
 }
+
+#[test]
+fn a_refused_batch_replays_its_original_cut_after_the_requested_time_becomes_admissible() {
+    let mut request = submit();
+    request.requested = Timestamp(130);
+    request.ops.push(put(b"body"));
+    let mut view = View::default();
+    let prepared = append(decide(&view, &request));
+    assert_eq!(
+        prepared.outcome,
+        BatchOutcome::Refused(Refusal::LeadsTooFar)
+    );
+    let recorded = Recorded::Refused {
+        head: head(prepared.position.0, Some(prepared.time.0)),
+        cause: Refusal::LeadsTooFar,
+    };
+    view.head = head(7, Some(125));
+    let new = append(resolve(&view, PRINCIPAL, &request, Timestamp(135), 0));
+    assert_eq!(new.time, request.requested);
+    assert!(matches!(new.outcome, BatchOutcome::Writes { .. }));
+    view.receipt = Some(RetainedReceipt::Comparable {
+        fingerprint: prepared.fingerprint,
+        recorded,
+    });
+    assert_eq!(
+        resolve(&view, PRINCIPAL, &request, Timestamp(135), 0),
+        Ok(Resolution::Replay(recorded))
+    );
+}

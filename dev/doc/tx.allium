@@ -2285,3 +2285,4 @@ open question "Which Flight SQL sessions may use a transaction or prepared-state
 -- A non-advancing request reports the predecessor's recorded time.
 
 -- The adapter checks receipt expiry at the last assigned history time of the confirmed predecessor.
+-- A comparable receipt for an assigned abort retains its original cut and refusal.
