@@ -9,6 +9,7 @@ import RTDB.Writer.Safety
 import RTDB.Writer.Policy
 import RTDB.Writer.Controls
 import RTDB.Writer.Outcome
+import RTDB.Writer.Kafka
 import RTDB.Multi.Activation
 import RTDB.Serve.Lease
 import RTDB.Liveness.Default
