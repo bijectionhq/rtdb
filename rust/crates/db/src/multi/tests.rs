@@ -5810,6 +5810,70 @@ async fn an_expired_funded_writer_keeps_its_identity_for_an_enrolled_takeover() 
 }
 
 #[tokio::test]
+async fn a_funded_standby_writes_while_both_control_planes_are_unavailable() {
+    use rtdb_stream_journal::WriterRoster;
+
+    struct Activation(Arc<std::sync::atomic::AtomicBool>);
+    impl crate::ServingAuthority for Activation {
+        fn acquire(&self) -> rtdb_stream_journal::BoxFuture<'_, Result<crate::ServingPermit>> {
+            Box::pin(async {
+                if self.0.load(Ordering::SeqCst) {
+                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "test/activation-offline", "Activation unavailable"));
+                }
+                crate::ServingPermit::bounded(Duration::ZERO, Duration::from_secs(30), Arc::new(|| Some(Duration::ZERO)))
+            })
+        }
+    }
+
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let activation_offline = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let activation = Arc::new(Activation(activation_offline.clone()));
+    let mut primary = cluster.signed_node(&keepers, stream, 1)
+        .with_ordered_writer_grants().with_serving_authority(activation.clone());
+    let standby = cluster.signed_node(&keepers, stream, 2)
+        .with_ordered_writer_grants().with_serving_authority(activation.clone());
+    let outsider = cluster.signed_node(&keepers, stream, 3)
+        .with_ordered_writer_grants().with_serving_authority(activation);
+    primary.create().await.unwrap();
+    assert_eq!(primary.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let payload = put(1, 1, "original writer");
+    let receipt = primary.transact(&payload).await.unwrap();
+    let funding = [7; 32];
+    let roster = WriterRoster::new(
+        primary.ordered_writer_actor().unwrap(), standby.ordered_writer_actor().unwrap(), funding, [8; 32],
+    ).unwrap();
+    primary.order_writer_roster(11, roster).await.unwrap();
+    let mut primary = primary.with_funded_application_writer(funding).await.unwrap();
+    let mut standby = standby.with_funded_application_writer(funding).await.unwrap();
+    assert!(outsider.with_funded_application_writer(funding).await.is_err());
+
+    activation_offline.store(true, Ordering::SeqCst);
+    let directory_offline = crate::placement::Assigned { preferred: None, known: false };
+    cluster.at(2 * DRIFT + 1);
+    assert_eq!(standby.tick(&directory_offline).await.unwrap(), Role::Follower);
+    let first_expiry = primary.state().lease.unwrap().1;
+    cluster.at(first_expiry - LEASE / 4);
+    assert_eq!(primary.tick(&directory_offline).await.unwrap(), Role::Writer(Epoch(1)));
+    assert!(primary.state().lease.unwrap().1 > first_expiry);
+    let continued = put(2, 2, "incumbent during outage");
+    let in_outage = primary.transact(&continued).await.unwrap();
+    assert!(primary.order_writer_roster(12, roster).await.is_err());
+    drop(primary);
+
+    cluster.at(2 * LEASE);
+    assert_eq!(standby.tick(&directory_offline).await.unwrap(), Role::Writer(Epoch(2)));
+    assert_eq!(standby.tx_status(&payload.key).await.unwrap().basis, receipt.basis);
+    assert_eq!(standby.tx_status(&continued.key).await.unwrap().basis, in_outage.basis);
+    let successor = standby.transact(&put(3, 3, "standby during outage")).await.unwrap();
+    assert!(successor.system_time > in_outage.system_time);
+
+    let closer = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[2]).unwrap();
+    closer.close_for(stream, None, [9; 32]).await.unwrap();
+    assert!(standby.transact(&put(4, 4, "after permanent close")).await.is_err());
+}
+
+#[tokio::test]
 async fn ordered_writer_grants_keep_a_renewed_incumbent_live_after_a_refused_takeover() {
     use rtdb_stream_journal::{GrantChange, GrantOutcome};
 
