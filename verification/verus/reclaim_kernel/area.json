@@ -1,0 +1,85 @@
+{
+  "summary": "Reclamation grant admission, epoch fencing, interval reachability, process admission and clipping decisions.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws"
+  ],
+  "min_verified_functions": 14,
+  "controls": {
+    "grant_skips_reach": {
+      "defect": "A live name is admitted to collection.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "    born && !reachable && !closed",
+          "replace": "    born && !closed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "grantable",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 6
+    },
+    "no_epoch_fence": {
+      "defect": "The installed epoch no longer fences grants and durable admission.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "        Some(epoch) => epoch == requested,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "installed",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 6
+    },
+    "admit_stale": {
+      "defect": "A cut below the unacknowledged range can admit without an exact root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "    (published <= cut || published_exact)\n        && match pending {\n            Some(first) => first <= cut || pending_exact,\n            None => true,\n        }",
+          "replace": "    published <= cut || published_exact"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 6
+    },
+    "inclusive_retirement": {
+      "defect": "The retirement cut is counted inside the lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "            Some(end) => first < end,\n            None => true,\n        }",
+          "replace": "            Some(end) => first <= end,\n            None => true,\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "interval_live",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 6
+    }
+  }
+}

@@ -1,0 +1,94 @@
+use std::collections::BTreeMap;
+
+use crate::{
+    AllocationRecord, Epoch, Incarnation, Name, Owner, Position, Reason, Root, RootId,
+    SourcePosition, Src, State,
+};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StateImage {
+    pub database: Incarnation,
+    pub epoch: Option<Epoch>,
+    pub head: Position,
+    pub trim_floor: Position,
+    pub source_floors: BTreeMap<Src, SourcePosition>,
+    pub allocations: BTreeMap<Name, AllocationRecord>,
+    pub roots: BTreeMap<RootId, Root>,
+    pub ended: BTreeMap<Owner, Reason>,
+    pub clips: BTreeMap<Position, Reason>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RestoreError {
+    WrongDatabase,
+    InvalidFloor,
+    InvalidClip,
+    InvalidAllocation(Name),
+    InvalidRoot(RootId),
+    MissingRecovery,
+}
+
+impl State {
+    pub fn to_image(&self) -> StateImage {
+        StateImage {
+            database: self.database,
+            epoch: self.epoch,
+            head: self.head,
+            trim_floor: self.floor,
+            source_floors: self.source_floors.clone(),
+            allocations: self.allocations.clone(),
+            roots: self.roots.clone(),
+            ended: self.ended.clone(),
+            clips: self.clips.clone(),
+        }
+    }
+
+    /// Restore the reclamation subrecord of the atomically read ledger.
+    /// The caller authenticates the envelope and verifies its provider CAS revision.
+    pub fn restore(database: Incarnation, image: StateImage) -> Result<Self, RestoreError> {
+        if image.database != database {
+            return Err(RestoreError::WrongDatabase);
+        }
+        if image.trim_floor > image.head {
+            return Err(RestoreError::InvalidFloor);
+        }
+        if image.clips.iter().any(|(&rotation, &reason)| {
+            rotation > image.head || !matches!(reason, Reason::Erased(erased) if erased <= rotation)
+        }) {
+            return Err(RestoreError::InvalidClip);
+        }
+        for (&name, record) in &image.allocations {
+            match name {
+                Name::Obj(producer, _)
+                    if producer == record.producer && record.digest.is_some() => {}
+                Name::Key(domain, _) if domain == database && record.digest.is_none() => {}
+                _ => return Err(RestoreError::InvalidAllocation(name)),
+            }
+        }
+        let state = Self {
+            database,
+            epoch: image.epoch,
+            head: image.head,
+            floor: image.trim_floor,
+            source_floors: image.source_floors,
+            allocations: image.allocations,
+            roots: image.roots,
+            ended: image.ended,
+            clips: image.clips,
+        };
+        for (id, root) in state.roots() {
+            if crate::step::validate_target(&state, &root.target).is_err() {
+                return Err(RestoreError::InvalidRoot(id));
+            }
+        }
+        if state
+            .roots
+            .values()
+            .any(|root| matches!(root.owner, Owner::Recovery(_)))
+            && !state.has_recovery()
+        {
+            return Err(RestoreError::MissingRecovery);
+        }
+        Ok(state)
+    }
+}

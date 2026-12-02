@@ -1,3 +1,33 @@
 //! Reachability and reclamation decisions for database resources.
 
 #![forbid(unsafe_code)]
+
+mod classify;
+mod decision;
+mod edges;
+mod grant;
+mod graph;
+mod image;
+mod name;
+mod process;
+mod state;
+mod step;
+
+pub use classify::{ReadOutcome, classify};
+pub use edges::{CutLife, Edge, EdgeSet, Edges, RecoveryEdges, Scope, SourceWatermarks};
+pub use grant::{
+    Grant, Settled, SourceTrimGrant, TrimGrant, grant, grant_trim, grant_trim_src, plan, settle,
+    trim_bound, trim_bound_src,
+};
+pub use graph::{Explanation, Origin, PathStep, Reach, reach, why};
+pub use image::{RestoreError, StateImage};
+pub use name::{
+    Cuts, Digest, Epoch, Incarnation, Name, Owner, Position, Reason, Refusal, RootId,
+    SourcePosition, Src, Target,
+};
+pub use process::{Age, Dropped, IoPermit, LocalId, Proposal, RootError, RootTable};
+pub use state::{AllocationRecord, AllocationStatus, Installed, Root, State, install};
+pub use step::{
+    advance_head, clip, create, end, release, release_allocation, retain, retain_recovery,
+    retain_session,
+};
