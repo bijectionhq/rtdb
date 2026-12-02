@@ -797,6 +797,18 @@ impl Directory for DynamoDirectory {
         self.warm_placements_page(member, after).await
     }
 
+    async fn capacity_worker_is_draining(&self, member: &MemberId) -> Result<bool> {
+        let (_, state) = self.load_capacity().await?;
+        if state.is_sharded() { return self.sharded_worker_is_draining(member).await; }
+        Ok(state.draining.contains(member))
+    }
+
+    async fn sharded_capacity_signal(&self) -> Result<Option<[u64; crate::CAPACITY_SIGNAL_SHARDS]>> {
+        let (_, state) = self.load_capacity().await?;
+        if !state.is_sharded() { return Ok(None); }
+        self.read_capacity_signals().await.map(Some)
+    }
+
     async fn capacity_state(&self) -> Result<crate::PlacementCapacityState> {
         let (_, state) = self.load_capacity().await?;
         if state.sharded.is_some() { return self.sharded_placement_snapshot(state).await; }

@@ -1,11 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use aws_sdk_dynamodb::types::{AttributeValue, ConditionCheck, Delete, Put, TransactWriteItem};
+use aws_sdk_dynamodb::types::{AttributeValue, ConditionCheck, Delete, KeysAndAttributes, Put, TransactWriteItem};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use super::{CapacityAttemptError, claim_participants, super::{DynamoDirectory, ID, Item, NAME, RECORD, VERSION, blob, build_fault, number, number_attribute, string_attribute}};
-use crate::{CAPACITY_ROUTE_PREFIX, CAPACITY_WORKER_PREFIX, CapacityChange, DeploymentRecord, Directory, MemberId, MemberRecord,
+use super::{CapacityAttemptError, claim_participants, super::{DynamoDirectory, ID, Item, NAME, RECORD, VERSION, blob, build_fault, number, number_attribute, sdk_anomaly, slots, string_attribute}};
+use crate::{CAPACITY_ROUTE_PREFIX, CAPACITY_SIGNAL_SHARDS, CAPACITY_WORKER_PREFIX, CapacityChange, DeploymentRecord, Directory, MemberId, MemberRecord,
     MemberState, PlacementAdmission, PlacementCapacityState, PlacementResources, Version, now_ms,
     placement_capacity::{PlacementRoute, RouteProgress, WorkerDemand, contended}};
 
@@ -50,6 +50,8 @@ impl CapacityRows {
     }
 }
 
+const SIGNAL_PREFIX: &str = "~cell-slot-capacity-signal/";
+
 fn route_key(deployment: &str) -> String { format!("{CAPACITY_ROUTE_PREFIX}{deployment}") }
 
 fn worker_key(member: &MemberId) -> String { format!("{CAPACITY_WORKER_PREFIX}{}", member.as_str()) }
@@ -72,6 +74,30 @@ fn check_row(table: &str, key: &str, value: &str, version: Option<Version>) -> R
 }
 
 impl DynamoDirectory {
+    pub(in crate::dynamo) async fn read_capacity_signals(&self) -> Result<[u64; CAPACITY_SIGNAL_SHARDS]> {
+        let keys = (0..CAPACITY_SIGNAL_SHARDS).map(|shard| Item::from([(NAME.to_owned(), AttributeValue::S(format!("{SIGNAL_PREFIX}{shard}")))])).collect();
+        let keys = KeysAndAttributes::builder().set_keys(Some(keys)).consistent_read(true).build().map_err(build_fault)?;
+        let table = &self.tables.deployment_names;
+        let reply = self.client.batch_get_item().request_items(table, keys).send().await.map_err(|error| sdk_anomaly("BatchGetItem", error))?;
+        if reply.unprocessed_keys().is_some_and(|unprocessed| !unprocessed.is_empty()) { return Err(contended()); }
+        let mut signals = [0; CAPACITY_SIGNAL_SHARDS];
+        for item in reply.responses().and_then(|tables| tables.get(table)).into_iter().flatten() {
+            let shard = string_attribute(item, NAME)?.strip_prefix(SIGNAL_PREFIX).and_then(|value| value.parse::<usize>().ok())
+                .and_then(|shard| signals.get_mut(shard)).ok_or_else(contended)?;
+            *shard = number_attribute(item, VERSION)?;
+        }
+        Ok(signals)
+    }
+
+    async fn signal_capacity_change(&self, key: &str) {
+        let shard = usize::from(slots::home(key)) % CAPACITY_SIGNAL_SHARDS;
+        let update = self.client.update_item().table_name(&self.tables.deployment_names)
+            .key(NAME, AttributeValue::S(format!("{SIGNAL_PREFIX}{shard}")))
+            .update_expression("ADD #v :next").expression_attribute_names("#v", VERSION)
+            .expression_attribute_values(":next", number(1));
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(100), update.send()).await;
+    }
+
     async fn capacity_row<T: DeserializeOwned>(&self, key: &str) -> Result<Option<(Version, T)>> {
         self.get(&self.tables.deployment_names, NAME, key).await?.as_ref().map(decode_row).transpose()
     }
@@ -235,6 +261,10 @@ impl DynamoDirectory {
         Ok(view.warm_demand(record, member, members, now))
     }
 
+    pub(in crate::dynamo) async fn sharded_worker_is_draining(&self, member: &MemberId) -> Result<bool> {
+        Ok(self.point_capacity_worker(member).await?.is_some_and(|(_, account)| account.draining))
+    }
+
     pub(super) async fn sharded_warm_candidates(&self, deployment: &str, incarnation: u64) -> Result<Vec<MemberId>> {
         let Some((_, route)) = self.point_placement_route(deployment).await? else { return Ok(Vec::new()); };
         let view = route.capacity_view(deployment, None, BTreeMap::new(), BTreeSet::new());
@@ -259,7 +289,9 @@ impl DynamoDirectory {
         let Some(items) = self.plan_sharded_worker_change(&id, change).await.map_err(CapacityAttemptError::Other)? else {
             return Ok(false);
         };
-        self.write_capacity(items).await
+        let changed = self.write_capacity(items).await?;
+        if changed { self.signal_capacity_change(id.as_str()).await; }
+        Ok(changed)
     }
 
     async fn plan_sharded_worker_change(&self, id: &MemberId, change: CapacityChange) -> Result<Option<Vec<TransactWriteItem>>> {
@@ -303,7 +335,9 @@ impl DynamoDirectory {
         let Some(items) = self.plan_sharded_route_change(&deployment, change, default).await.map_err(CapacityAttemptError::Other)? else {
             return Ok(false);
         };
-        self.write_capacity(items).await
+        let changed = self.write_capacity(items).await?;
+        if changed { self.signal_capacity_change(&deployment).await; }
+        Ok(changed)
     }
 
     async fn plan_sharded_route_change(
@@ -440,5 +474,13 @@ mod tests {
         assert_eq!(reopened.deployment_by_name(prior_name).await.unwrap().unwrap().id, deployment.id);
         assert_eq!(reopened.warm_candidates(&deployment.id, deployment.slot_generation).await.unwrap(), [b.clone(), c]);
         assert_eq!(reopened.point_capacity_worker(&b).await.unwrap().unwrap().1, accounts[&b]);
+        assert_eq!(reopened.sharded_capacity_signal().await.unwrap(), Some([0; CAPACITY_SIGNAL_SHARDS]));
+        assert!(!reopened.capacity_worker_is_draining(&b).await.unwrap());
+        assert!(reopened.change_capacity(CapacityChange::Drain { member: b.clone() }).await.unwrap());
+        assert!(reopened.capacity_worker_is_draining(&b).await.unwrap());
+        let changed = directory.sharded_capacity_signal().await.unwrap().unwrap();
+        assert_eq!(changed.iter().sum::<u64>(), 1);
+        assert!(!reopened.change_capacity(CapacityChange::Drain { member: b }).await.unwrap());
+        assert_eq!(directory.sharded_capacity_signal().await.unwrap(), Some(changed));
     }
 }

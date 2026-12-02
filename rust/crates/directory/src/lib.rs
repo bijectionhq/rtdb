@@ -410,6 +410,12 @@ pub trait Directory: Send + Sync {
         Ok(self.capacity_state().await?.warm_candidates(deployment, incarnation))
     }
 
+    async fn capacity_worker_is_draining(&self, member: &MemberId) -> Result<bool> {
+        Ok(self.capacity_state().await?.draining.contains(member))
+    }
+
+    async fn sharded_capacity_signal(&self) -> Result<Option<[u64; CAPACITY_SIGNAL_SHARDS]>> { Ok(None) }
+
     async fn capacity_state(&self) -> Result<PlacementCapacityState> { Ok(PlacementCapacityState::default()) }
     async fn committed_placement(&self, _deployment: &str, _incarnation: u64) -> Result<Option<CommittedPlacement>> {
         Ok(None)
@@ -545,6 +551,7 @@ const CAPACITY_KEY: &str = "~placement-capacity";
 const CAPACITY_ROUTE_PREFIX: &str = "~cell-slot-capacity-route/";
 #[cfg(feature = "dynamodb")]
 const CAPACITY_WORKER_PREFIX: &str = "~cell-slot-capacity-worker/";
+const CAPACITY_SIGNAL_SHARDS: usize = 8;
 const WARM_PLACEMENT_PREFIX: &str = "~warm-placement/";
 
 fn reserved_deployment_name(name: &str) -> bool {
@@ -914,6 +921,10 @@ impl Directory for MemoryDirectory {
         }
         if ids.next().is_none() { page.after = None; }
         Ok(page)
+    }
+
+    async fn capacity_worker_is_draining(&self, member: &MemberId) -> Result<bool> {
+        Ok(self.state()?.capacity.draining.contains(member))
     }
 
     async fn capacity_state(&self) -> Result<PlacementCapacityState> {

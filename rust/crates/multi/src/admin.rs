@@ -727,9 +727,10 @@ pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOp
         } else {
             None
         };
+        let mut last_signal = None;
         let mut last_reconcile = tokio::time::Instant::now();
         loop {
-            let sleep_for = if watch_legacy {
+            let sleep_for = if options.protected_placement {
                 options.interval.min(CAPACITY_WATCH_INTERVAL)
             } else {
                 options.interval
@@ -744,7 +745,14 @@ pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOp
                 None => break,
             };
             if options.protected_placement {
-                let due = woken_by_membership
+                let signalled = if watch_legacy {
+                    false
+                } else if let Ok(Some(signal)) = directory.sharded_capacity_signal().await {
+                    last_signal.replace(signal) != Some(signal)
+                } else {
+                    false
+                };
+                let due = woken_by_membership || signalled
                     || last_reconcile.elapsed() >= options.interval
                     || watch_legacy && match directory.capacity_state().await {
                         Ok(state) => {

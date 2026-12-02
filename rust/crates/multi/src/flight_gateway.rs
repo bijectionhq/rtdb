@@ -2,6 +2,7 @@ use std::{collections::HashMap, convert::Infallible, io, net::IpAddr, pin::Pin, 
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::{Bytes, BytesMut};
+use futures::StreamExt;
 use http::{HeaderMap, HeaderValue, Request, Response, Uri, header};
 use http_body_util::{BodyExt, Either, Empty, Full, combinators::UnsyncBoxBody};
 use hyper::{body::{Body, Frame, Incoming, SizeHint}, server::conn::http2, service::service_fn};
@@ -38,6 +39,8 @@ const MAXIMUM_ROUTE_BYTES: usize = 4096;
 const MAXIMUM_FAILOVER_BODY_BYTES: usize = 256 * 1024;
 const MAXIMUM_FAILOVER_ALIASES: usize = 4096;
 const EXACT_REPLICA_REBALANCE_INTERVAL: Duration = Duration::from_millis(500);
+const EXACT_REPLICA_PROBE_TIMEOUT: Duration = Duration::from_millis(250);
+const EXACT_REPLICA_PROBE_WIDTH: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -491,44 +494,68 @@ impl Router {
         let now = self.placement_clock.now_ms();
         let Some(residences) = &record.serving_residences else { return Ok(None); };
         if residences.is_empty() { return Ok(None); }
-        let mut candidates = self.directory.warm_candidates(&record.id, record.slot_generation).await.unwrap_or_default();
-        let state = self.directory.capacity_state().await.ok();
-        if let Ok(members) = self.directory.members().await {
-            for member in members {
-                if candidates.contains(&member.id) { continue; }
-                if let Some(control) = member.control_address.as_deref()
-                    && residences.iter().any(|entry| entry.control_address == control)
-                {
-                    candidates.push(member.id);
-                }
-            }
+        let mut seen = std::collections::HashSet::new();
+        let mut controls = Vec::new();
+        for index in rotated_probe_order(residences.len(), &self.exact_replica_cursor) {
+            let control = residences[index].control_address.as_str();
+            if seen.insert(control) { controls.push(control); }
         }
-        let eligible: Vec<MemberId> = candidates.into_iter().filter(|candidate| {
-            record.holder.as_ref() != Some(candidate)
-                && state.as_ref().is_none_or(|state| !state.draining.contains(candidate))
-        }).collect();
-        for index in rotated_probe_order(eligible.len(), &self.exact_replica_cursor) {
-            let candidate = &eligible[index];
-            let Ok(Some(member)) = self.directory.member(candidate).await else { continue; };
-            if !record.may_place_on(&member, now) || member.storage_namespaces != record.storage_namespaces { continue; }
-            let Some(control) = member.control_address.as_deref() else { continue; };
-            if !residences.iter().any(|entry| entry.control_address == control) { continue; }
-            let request = control::Request::WarmReplicaStatus { name: record.name.clone() };
-            if let Ok(control::Response::WarmReplicaStatus { replica: Some(status) }) =
-                control::call(control, &request, self.timeout, &self.control).await
-                && let Some(address) = status.flight_endpoint
-                && residences.iter().any(|entry| entry.control_address == control && entry.instance == status.instance)
-            {
-                let target = Target {
-                    name: record.name.clone(), deployment: record.id.clone(), holder: member.id, epoch: record.epoch,
-                    address, route: TargetRoute::ExactReplica { instance: status.instance }, funded: None,
-                };
-                if self.validate(&target).await.is_ok() {
-                    return Ok(Some(target));
+        let timeout = self.timeout.min(EXACT_REPLICA_PROBE_TIMEOUT);
+        let request = control::Request::LocateWarmReplica { name: record.name.clone() };
+        let mut controls = controls.into_iter();
+        let mut probes = futures::stream::FuturesOrdered::new();
+        for control in controls.by_ref().take(EXACT_REPLICA_PROBE_WIDTH) {
+            probes.push_back(self.probe_exact_replica(control, &request, timeout));
+        }
+        let mut legacy_candidates = None;
+        while let Some((control, reply)) = probes.next().await {
+            if let Some(control) = controls.next() { probes.push_back(self.probe_exact_replica(control, &request, timeout)); }
+            let (member, status) = match reply {
+                Ok(control::Response::LocatedWarmReplica { member, replica: Some(replica) }) => (member, replica),
+                Ok(control::Response::Refused { code, .. }) if code == "rtdb.multi/control-request" => {
+                    if legacy_candidates.is_none() {
+                        legacy_candidates = Some(self.directory.warm_candidates(&record.id, record.slot_generation).await.unwrap_or_default());
+                    }
+                    let mut member = None;
+                    for candidate in legacy_candidates.iter().flatten() {
+                        if let Ok(Some(worker)) = self.directory.member(candidate).await
+                            && worker.control_address.as_deref() == Some(control)
+                        {
+                            member = Some(worker.id);
+                            break;
+                        }
+                    }
+                    let Some(member) = member else { continue; };
+                    let request = control::Request::WarmReplicaStatus { name: record.name.clone() };
+                    let Ok(control::Response::WarmReplicaStatus { replica: Some(replica) }) =
+                        control::call(control, &request, timeout, &self.control).await else { continue; };
+                    (member, replica)
                 }
+                _ => continue,
+            };
+            if record.holder.as_ref() == Some(&member) { continue; }
+            let Some(address) = status.flight_endpoint else { continue; };
+            if !residences.iter().any(|entry| entry.control_address == control && entry.instance == status.instance) { continue; }
+            let Ok(Some(worker)) = self.directory.member(&member).await else { continue; };
+            if !record.may_place_on(&worker, now) || worker.storage_namespaces != record.storage_namespaces
+                || worker.control_address.as_deref() != Some(control)
+                || !matches!(self.directory.capacity_worker_is_draining(&member).await, Ok(false))
+            {
+                continue;
             }
+            let target = Target {
+                name: record.name.clone(), deployment: record.id.clone(), holder: member, epoch: record.epoch,
+                address, route: TargetRoute::ExactReplica { instance: status.instance }, funded: None,
+            };
+            if self.validate(&target).await.is_ok() { return Ok(Some(target)); }
         }
         Ok(None)
+    }
+
+    async fn probe_exact_replica<'a>(&self, control: &'a str, request: &control::Request, timeout: Duration)
+        -> (&'a str, Result<control::Response>)
+    {
+        (control, control::call(control, request, timeout, &self.control).await)
     }
 
     /// Route exact-basis reads to an enrolled warm replica independently of the writer when available.

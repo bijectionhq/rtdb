@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use rtdb_directory::{
@@ -25,6 +25,7 @@ pub(crate) struct PlacementCursor {
 pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOptions, cursor: &mut PlacementCursor) -> Result<()> {
     let max_moves = options.rebalance_moves.clamp(1, MAX_PER_PASS);
     let mut completed_moves = 0usize;
+    let mut deferred = BTreeSet::new();
     for pass in 0..MAX_STEPS_PER_PASS {
         let state = directory.capacity_state().await?;
         let Some(default) = state.default_demand else { return Ok(()); };
@@ -41,8 +42,9 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
         } else if !state.is_sharded() {
             state.transitions().next()
         } else {
-            state.transitions().find(|pending| cursor.pending.as_ref().is_none_or(|after| pending.deployment > *after))
-                .or_else(|| state.transitions().next())
+            let remaining = || state.transitions().filter(|pending| !deferred.contains(&pending.deployment));
+            remaining().find(|pending| cursor.pending.as_ref().is_none_or(|after| pending.deployment > *after))
+                .or_else(|| remaining().next())
         };
         if let Some(pending) = pending {
             let result = async {
@@ -67,7 +69,11 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
             cursor.pending = Some(pending.deployment.clone());
             match result {
                 Ok(completed) => { completed_moves += usize::from(completed); continue; }
-                Err(error) => tracing::debug!(deployment = %pending.deployment, refusal = %error.code, "Protected route transition deferred"),
+                Err(error) => {
+                    tracing::debug!(deployment = %pending.deployment, refusal = %error.code, "Protected route transition deferred");
+                    deferred.insert(pending.deployment.clone());
+                    continue;
+                }
             }
         }
 

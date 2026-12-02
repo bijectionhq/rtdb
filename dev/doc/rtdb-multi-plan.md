@@ -1137,7 +1137,9 @@ Query CPU is measured at execution-poll boundaries and excess work is refused un
 The writer checks the signed retained-journal charge against the replay allocation before opening and uses that allocation in its subsequent journal admission.
 The controller reads measured usage for a candidate at its holding epoch and preserves its configured allocation floor.
 Both the local directory server and DynamoDB (`DynamoDirectory`) back protected placement capacity and paged worker-to-installation warm placements (`warm-placements` GSI on the deployment-names table).
-The controller currently serializes staged moves and reads a directory inventory for its planning passes.
+The controller uses a directory inventory for planning passes and wakes when a sharded placement or worker allocation changes.
+A deferred deployment remains queued while the controller visits other pending deployments.
+Exact-read gateways route from the enrolled residence census and check each candidate with a point lookup of its worker allocation.
 
 **Tests.**
 Simulation: scale-out moves only the keys that prefer the new member; scale-in retires members only when empty; a poisonous deployment is quarantined after `quarantine_crashes`; the balancer converges without oscillating.

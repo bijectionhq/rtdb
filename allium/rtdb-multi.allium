@@ -203,6 +203,7 @@ contract HostedMulti {
         -- Expiry or cancellation releases an unconsumed reservation.
         -- A directory-managed route also fences writer placement at its capacity revision.
         -- DynamoDB records the revision and pending change for each deployment independently.
+        -- A deferred transition leaves other pending deployments eligible in the same controller pass.
         -- A route change and the resulting reservations of its affected workers commit in one transaction.
         -- Each worker reserves its assigned demand and extra demand for each primary zone it protects.
         -- A registered member retains its enrolled availability zone for its lifetime.
@@ -210,6 +211,7 @@ contract HostedMulti {
         -- A planned change funds the next pair across the normal and failure scenarios while the previous pair remains funded.
         -- When both pairs use the same worker in one scenario, it holds the larger demand in each resource dimension for that installation.
         -- The directory releases the previous route after confirmation of the destination's exact placement epoch.
+        -- A draining worker stops receiving new exact-read connections before it stops serving existing assignments.
         -- An intentional drain takes effect after the directory no longer assigns any primary, backup or held residence to the worker.
         -- The directory can remove a terminal worker's capacity enrollment once no current or pending protected route references it.
         -- Removing an unused enrollment preserves the placement revision of existing routes.

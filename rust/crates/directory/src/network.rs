@@ -47,6 +47,8 @@ impl Default for ServeOptions {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Op {
     CapacityState,
+    CapacityWorkerIsDraining { member: MemberId },
+    ShardedCapacitySignal,
     CommittedPlacement { deployment: String, incarnation: u64 },
     WarmPlacements { member: MemberId, after: Option<String> },
     WarmCandidates { deployment: String, incarnation: u64 },
@@ -81,7 +83,7 @@ enum Op {
 impl Op {
     /// A read may be resent after a lost connection; a write may already have applied.
     fn is_read(&self) -> bool {
-        matches!(self, Self::CapacityState | Self::CommittedPlacement { .. } | Self::WarmPlacements { .. } | Self::WarmCandidates { .. } | Self::CapacityAdmission { .. } | Self::ReceiverClock { .. } | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::FleetCreationClosed { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members)
+        matches!(self, Self::CapacityState | Self::CapacityWorkerIsDraining { .. } | Self::ShardedCapacitySignal | Self::CommittedPlacement { .. } | Self::WarmPlacements { .. } | Self::WarmCandidates { .. } | Self::CapacityAdmission { .. } | Self::ReceiverClock { .. } | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::FleetCreationClosed { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members)
     }
 }
 
@@ -89,6 +91,8 @@ impl Op {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum Reply {
     CapacityState(crate::PlacementCapacityState),
+    CapacityWorkerIsDraining(bool),
+    ShardedCapacitySignal(Option<[u64; crate::CAPACITY_SIGNAL_SHARDS]>),
     CommittedPlacement(Option<crate::CommittedPlacement>),
     WarmPlacements(crate::WarmPlacementPage),
     WarmCandidates(Vec<MemberId>),
@@ -147,6 +151,10 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
         Op::WarmPlacements { member, after } => Reply::WarmPlacements(directory.warm_placements(&member, after.as_deref()).await?),
         Op::WarmCandidates { deployment, incarnation } => Reply::WarmCandidates(directory.warm_candidates(&deployment, incarnation).await?),
         Op::CapacityState => Reply::CapacityState(directory.capacity_state().await?),
+        Op::ShardedCapacitySignal => Reply::ShardedCapacitySignal(directory.sharded_capacity_signal().await?),
+        Op::CapacityWorkerIsDraining { member } => {
+            Reply::CapacityWorkerIsDraining(directory.capacity_worker_is_draining(&member).await?)
+        }
         Op::CommittedPlacement { deployment, incarnation } => {
             Reply::CommittedPlacement(directory.committed_placement(&deployment, incarnation).await?)
         }
@@ -600,6 +608,26 @@ impl Directory for RemoteDirectory {
         match self.call(Op::WarmPlacements { member: member.clone(), after: after.map(str::to_owned) }).await? {
             Reply::WarmPlacements(page) => Ok(page),
             other => Err(protocol(other)),
+        }
+    }
+
+    async fn capacity_worker_is_draining(&self, member: &MemberId) -> Result<bool> {
+        match self.call(Op::CapacityWorkerIsDraining { member: member.clone() }).await {
+            Ok(Reply::CapacityWorkerIsDraining(draining)) => Ok(draining),
+            Ok(other) => Err(protocol(other)),
+            Err(error) if error.code == "rtdb.directory/malformed-request" => {
+                Ok(self.capacity_state().await?.draining.contains(member))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn sharded_capacity_signal(&self) -> Result<Option<[u64; crate::CAPACITY_SIGNAL_SHARDS]>> {
+        match self.call(Op::ShardedCapacitySignal).await {
+            Ok(Reply::ShardedCapacitySignal(signal)) => Ok(signal),
+            Ok(other) => Err(protocol(other)),
+            Err(error) if error.code == "rtdb.directory/malformed-request" => Ok(None),
+            Err(error) => Err(error),
         }
     }
 

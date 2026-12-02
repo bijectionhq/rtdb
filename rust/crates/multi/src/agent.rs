@@ -1749,6 +1749,10 @@ impl Handler for NodeAgent {
                 let replica = self.warm.as_ref().and_then(|warm| warm.status(&name, self.flight_endpoint.clone()));
                 Ok(Response::WarmReplicaStatus { replica })
             }
+            Request::LocateWarmReplica { name } => {
+                let replica = self.warm.as_ref().and_then(|warm| warm.status(&name, self.flight_endpoint.clone()));
+                Ok(Response::LocatedWarmReplica { member: self.member(), replica })
+            }
             Request::ApplicationFundingCandidate { name, installation, directory_epoch } => {
                 self.inspect_funding_candidate(&name, installation, directory_epoch).await
             }
