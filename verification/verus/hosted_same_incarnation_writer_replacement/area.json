@@ -1,0 +1,6 @@
+{
+  "summary": "For one successful same-incarnation ordinary Store replacement, the native ordered handoff publication keeps its exact application predecessor cut and old claim. The selected successor uses the closed epoch and acquires the exact ordered claim position as its generation. Native writer admission recognizes that same assignment/attempt and the prior admitted Root receipt continues to use its original BranchIndex history and held cut. Physical production order, placement authority, authentic receipts, durability and installed correspondence stay supplied.",
+  "flags": ["--no-external-by-default", "--triggers-mode", "silent"],
+  "min_verified_functions": 47,
+  "controls": {}
+}
