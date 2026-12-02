@@ -120,7 +120,17 @@ impl ControlCatalog {
         Ok(Self { slots, allocated })
     }
 
-    pub(super) fn apply<V>(&mut self, operation: &Op<V>) -> Result<()> {
+    pub(super) fn stage_batch<V>(&self, operations: &[Op<V>]) -> Result<Option<Self>> {
+        let mut next = None;
+        for operation in operations {
+            if matches!(operation, Op::Attach { .. } | Op::Detach { .. }) {
+                next.get_or_insert_with(|| self.clone()).apply(operation)?;
+            }
+        }
+        Ok(next)
+    }
+
+    fn apply<V>(&mut self, operation: &Op<V>) -> Result<()> {
         match operation {
             Op::Attach {
                 name,
@@ -318,5 +328,32 @@ mod tests {
         checkpoint.allocated.push(([1; 32], "secondary".into()));
         let changed = serde_json::to_vec(&checkpoint).unwrap();
         assert!(ControlCatalog::decode_checkpoint(&changed).is_err());
+    }
+
+    #[test]
+    fn db_op_batch_stages_all_bindings_or_leaves_the_previous_catalog() {
+        let catalog = ControlCatalog::default();
+        let attach = attach("secondary", [1; 32]);
+        let detach = Op::Detach {
+            name: "secondary".into(),
+        };
+        assert!(
+            catalog
+                .stage_batch(&[attach.clone(), attach.clone()])
+                .is_err()
+        );
+        assert!(catalog.resolve("secondary").is_none());
+
+        let staged = catalog.stage_batch(&[attach, detach]).unwrap().unwrap();
+        assert!(staged.terminal("secondary", Incarnation([1; 32])));
+        assert!(!catalog.terminal("secondary", Incarnation([1; 32])));
+        assert!(
+            catalog
+                .stage_batch(&[Op::<()>::Floor {
+                    through: rtdb_types::kernel::Pos(1)
+                }])
+                .unwrap()
+                .is_none()
+        );
     }
 }
