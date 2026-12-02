@@ -461,6 +461,9 @@ contract HostedMulti {
         -- A restarted coordinator resumes that operation at the selected destination.
         -- The source keepers recover the exact committed prefix and certify a close that prevents further appends under every writer epoch.
         -- A permanent close proof verifies the cut and retained floor under the same certified authority chain, including the terminal close at that cut.
+        -- For a new funded permanent close, the source keepers also certify the digest of the pinned recovery operation, successor stream and mounted durability.
+        -- Activation records the source cut only after verifying the destination named by the terminal certificate.
+        -- The final installer verifies activation's signed seal state and the backup's authenticated prefix at the same cut.
         -- The close preserves the retained recovery records until independent predecessor disposal.
         -- The final installer can use the certified close while previously issued serving grants expire.
         -- The destination reaper attempts to queue a drain for the exact operation and signed source serving assignment while the final installation proceeds.
