@@ -112,6 +112,8 @@ structure Batch (V : Type) where
   intake : Option Intake
   deriving DecidableEq, Repr
 
+def Batch.t_c (batch : Batch V) : Time := batch.t
+
 structure Announce where
   through : Pos
   root : Digest
@@ -225,7 +227,7 @@ def Op.wellFormed : Op V → Prop
   | _ => True
 
 def WF (h : List (Entry V)) : Prop :=
-  (batches h).Pairwise (fun a b => a.t < b.t) ∧
-  ∀ b ∈ batches h, Addressable b.t ∧ ∀ op ∈ b.ops, op.wellFormed
+  (batches h).Pairwise (fun a b => a.t_c < b.t_c) ∧
+  ∀ b ∈ batches h, Addressable b.t_c ∧ ∀ op ∈ b.ops, op.wellFormed
 
 end RTDB.Core

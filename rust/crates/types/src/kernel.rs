@@ -144,6 +144,12 @@ pub struct Batch<V> {
     pub intake: Option<Intake>,
 }
 
+impl<V> Batch<V> {
+    pub fn t_c(&self) -> Time {
+        self.t
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Announce {
     pub through: Pos,
@@ -277,6 +283,17 @@ mod tests {
         });
         assert!(entry.is_batch());
         assert!(!entry.is_announce());
+    }
+
+    #[test]
+    fn kernel_empty_batch_records_system_time() {
+        let batch = Batch::<()> {
+            t: Timestamp(-1),
+            ops: Vec::new(),
+            key: None,
+            intake: None,
+        };
+        assert_eq!(batch.t_c(), Timestamp(-1));
     }
 
     #[test]
