@@ -1,0 +1,9 @@
+[
+  {
+    "name": "read_next_windows_first_document",
+    "file": "verification/verus/search_windows/laws.rs",
+    "find": "    start <= doc && doc < end",
+    "replace": "    start <= doc && doc <= end",
+    "theorem": "link_scans_document"
+  }
+]

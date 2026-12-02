@@ -179,5 +179,30 @@
     "rust/crates/index/src/branches/visibility.rs": {
       "project": "RTDB.Read.Visibility.project"
     }
+  },
+  "rank_cutoff": {
+    "rust/crates/query/src/rank_cutoff.rs": {
+      "score_key": null,
+      "bound_is_lower": null,
+      "uuid_bound_loses": null,
+      "can_stop": "RTDB.Query.RankCutoff.canStop",
+      "can_stop_with_uuid": "RTDB.Query.RankCutoff.canStopWithUuid"
+    }
+  },
+  "search_member": {
+    "verification/verus/search_member/laws.rs": {
+      "begins_by": "RTDB.Query.SearchMemberBounds.beginsBy"
+    }
+  },
+  "search_visibility": {
+    "verification/verus/search_visibility/laws.rs": {
+      "can_merge_rule": "RTDB.Query.SearchVisibility.canMerge",
+      "can_shadow_rule": "RTDB.Query.SearchVisibility.canShadow"
+    }
+  },
+  "search_windows": {
+    "verification/verus/search_windows/laws.rs": {
+      "scans_document": "RTDB.Query.SearchWindows.scansDocument"
+    }
   }
 }

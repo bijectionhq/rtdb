@@ -3,13 +3,17 @@ use vstd::prelude::*;
 
 verus! {
 
+pub open spec fn scans_document(start: u32, end: u32, doc: u32) -> bool {
+    start <= doc && doc < end
+}
+
 // LAW FTS-2-WINDOW-ASSIGNMENT.
 pub fn exactly_the_assigned_window_reads_the_document(doc: u32, window: u32)
     requires doc < u32::MAX,
 {
     let assigned = window_of(doc);
     let (start, end) = document_range(window);
-    assert((assigned == window) == (start <= doc && doc < end));
+    assert((assigned == window) == scans_document(start, end, doc));
 }
 
 // LAW FTS-2-POSTING-IMPACT.

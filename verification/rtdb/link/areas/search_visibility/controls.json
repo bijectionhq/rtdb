@@ -1,0 +1,42 @@
+[
+  {
+    "name": "merge_nonadjacent_valid_spans",
+    "file": "verification/verus/search_visibility/laws.rs",
+    "find": "left_to == right_from && left_system_from",
+    "replace": "left_to != right_from && left_system_from",
+    "theorem": "link_can_merge_rule"
+  },
+  {
+    "name": "merge_across_system_ends",
+    "file": "verification/verus/search_visibility/laws.rs",
+    "find": " && left_system_to == right_system_to",
+    "replace": "",
+    "theorem": "link_can_merge_rule"
+  },
+  {
+    "name": "lean_merge_requires_same_valid_endpoint_twice",
+    "find": "RTDB.Query.SearchVisibility.canMerge leftTo rightFrom leftSystemFrom rightSystemFrom leftSystemTo rightSystemTo",
+    "replace": "RTDB.Query.SearchVisibility.canMerge leftTo leftTo leftSystemFrom rightSystemFrom leftSystemTo rightSystemTo",
+    "theorem": "link_can_merge_rule"
+  },
+  {
+    "name": "shadow_at_or_after_its_own_time",
+    "file": "verification/verus/search_visibility/laws.rs",
+    "find": "system_start < event_system && (erase || event_system < system_end)",
+    "replace": "system_start <= event_system && (erase || event_system < system_end)",
+    "theorem": "link_can_shadow_rule"
+  },
+  {
+    "name": "erase_only_an_open_rectangle",
+    "file": "verification/verus/search_visibility/laws.rs",
+    "find": "system_start < event_system && (erase || event_system < system_end)",
+    "replace": "system_start < event_system && event_system < system_end",
+    "theorem": "link_can_shadow_rule"
+  },
+  {
+    "name": "lean_shadow_treats_erase_as_delete",
+    "find": "RTDB.Query.SearchVisibility.canShadow systemStart systemEnd eventTime erase",
+    "replace": "RTDB.Query.SearchVisibility.canShadow systemStart systemEnd eventTime false",
+    "theorem": "link_can_shadow_rule"
+  }
+]

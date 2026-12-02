@@ -9,8 +9,8 @@ const POSITIVE_INFINITY: u64 = 0x7ff0_0000_0000_0000;
 #[cfg(verus_keep_ghost)]
 verus! {
     pub open spec fn score_key(bits: u64) -> Option<u64> {
-        if bits == 0x8000_0000_0000_0000 { Some(0) }
-        else if bits <= 0x7ff0_0000_0000_0000 { Some(bits) }
+        if bits == 9_223_372_036_854_775_808 { Some(0) }
+        else if bits <= 9_218_868_437_227_405_312 { Some(bits) }
         else { None }
     }
 

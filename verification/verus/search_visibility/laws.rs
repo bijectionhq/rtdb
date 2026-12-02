@@ -2,6 +2,27 @@ use crate::production::{can_shadow, cut_has_point, cut_rectangle, merge_adjacent
 use vstd::prelude::*;
 
 verus! {
+    pub open spec fn can_merge_rule(
+        left_to: int, right_from: int, left_system_from: int, right_system_from: int,
+        left_system_to: int, right_system_to: int,
+    ) -> bool {
+        left_to == right_from && left_system_from == right_system_from && left_system_to == right_system_to
+    }
+
+    pub open spec fn can_shadow_rule(
+        system_start: int, system_end: int, event_system: int, erase: bool,
+    ) -> bool {
+        system_start < event_system && (erase || event_system < system_end)
+    }
+
+    pub fn can_shadow_matches_rule(
+        system_start: i64, system_end: i64, event_system: i64, erase: bool,
+    ) -> (out: bool)
+        ensures out == can_shadow_rule(system_start as int, system_end as int, event_system as int, erase),
+    {
+        can_shadow(system_start, system_end, event_system, erase)
+    }
+
     spec fn visible_after_event(
         rectangle: Seq<i64>,
         valid_at: i64,
@@ -22,7 +43,10 @@ verus! {
 // LAW RTDB-FTS-01.
 #[verus_spec(out =>
     ensures
-        left@[2] != right@[2] ==> out is None,
+        (out is Some) == can_merge_rule(
+            left@[1] as int, right@[0] as int, left@[2] as int, right@[2] as int,
+            left@[3] as int, right@[3] as int,
+        ),
 )]
 fn merge_preserves_event_origin(left: [i64; 4], right: [i64; 4]) -> Option<[i64; 4]> {
     merge_adjacent_valid_time(left, right)

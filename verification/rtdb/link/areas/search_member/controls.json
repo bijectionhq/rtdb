@@ -1,0 +1,9 @@
+[
+  {
+    "name": "skip_document_at_member_start",
+    "file": "verification/verus/search_member/laws.rs",
+    "find": "    member_start <= document",
+    "replace": "    member_start < document",
+    "theorem": "link_begins_by"
+  }
+]
