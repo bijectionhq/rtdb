@@ -14,6 +14,9 @@ def chunkStart (chunks : List (List Row)) (index : Nat) : Nat :=
 def startsAreOrdered (chunks : List (Nat × Row)) : Prop :=
   chunks.Pairwise fun left right => left.1 ≤ right.1
 
+def addressesCell (start count row : Nat) (offset : Int) : Prop :=
+  0 ≤ offset ∧ offset.toNat < count ∧ start + offset.toNat = row
+
 theorem chunk_start_monotone (chunks : List (List Row)) {first last : Nat} (ordered : first ≤ last) :
     chunkStart chunks first ≤ chunkStart chunks last := by
   let retained := chunks.take last
