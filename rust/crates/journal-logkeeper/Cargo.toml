@@ -11,7 +11,7 @@ bytes.workspace = true
 journal-contract.workspace = true
 serde.workspace = true
 journal-history.workspace = true
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "e232a0032515426774ae4aeeb8b00af930832cdd", features = ["stream"] }
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "ffb9d54baaf024fa108b6ff83380716d8b7f16da", features = ["stream"] }
 uuid.workspace = true
 
 [features]
@@ -21,7 +21,7 @@ dst = ["testing"]
 
 [dev-dependencies]
 journal-contract = { workspace = true, features = ["conformance"] }
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "e232a0032515426774ae4aeeb8b00af930832cdd", features = ["testing"] }
+signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "ffb9d54baaf024fa108b6ff83380716d8b7f16da", features = ["testing"] }
 serde_json.workspace = true
 sha2.workspace = true
 tokio.workspace = true

@@ -234,6 +234,45 @@ async fn ordered_basis_reads_replay_the_signed_prefix_when_a_fresh_head_is_unava
     assert_basis_reads_replay_published_prefix(true).await;
 }
 
+#[tokio::test]
+async fn ordered_basis_reads_exclude_a_later_accepted_tail() {
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut writer = cluster.signed_node(&keepers, stream, 1).with_ordered_writer_grants();
+    writer.create().await.unwrap();
+    assert!(matches!(writer.tick(&live(1)).await.unwrap(), Role::Writer(_)));
+    let receipt = writer.transact(&put(1, 1, "published")).await.unwrap();
+    let through = writer.state().head;
+    let governing = keepers.keepers();
+    for keeper in &governing {
+        keepers.hold_publication(SIGNED_PRINCIPALS[0], *keeper, stream, through);
+    }
+    let pending = tokio::spawn(async move { writer.transact(&put(2, 2, "accepted")).await });
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let mut matching = 0;
+            for keeper in &governing {
+                if keepers.keeper_frontiers(*keeper, stream).await.is_ok_and(|(tail, head)| tail > through && head == through) {
+                    matching += 1;
+                }
+            }
+            if matching >= 2 { break; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+
+    let history = Arc::new(StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[1]).unwrap());
+    let faults = Arc::new(FaultJournal::new(history.clone()));
+    let mut replica = cluster.node_on(DATABASE, stream, 2, faults.clone()).with_ordered_writer_grants();
+    replica.stream.stream_quota_bytes = Some(history.stream_quota_bytes());
+    replica.stream.history = Some(history);
+    faults.inject(Call::Head, Fault::Unavailable);
+    let (index, _) = replica.view_for(At::Exactly(receipt.basis)).await.unwrap();
+    assert_eq!(index.head().basis, receipt.basis);
+    assert_eq!(index.exact(receipt.basis).unwrap().basis, receipt.basis);
+    pending.abort();
+}
+
 async fn assert_basis_reads_replay_published_prefix(ordered_writer_grants: bool) {
     let (keepers, stream) = signed_keepers().await;
     let cluster = Cluster::new();
