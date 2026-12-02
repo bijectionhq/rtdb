@@ -162,8 +162,8 @@ structure WriterProjection {Value : Type} (run : Run (machine (Kafka.backend Val
   delivered : Nat → Writer.Session.Event
   ordered : ∀ step, atStep step < atStep (step + 1)
   live : ∀ step, ((run.state (atStep step)).database db).replicas node = .running boot (replica step)
-  afterDelivery : ∀ step, ((run.state (atStep step + 1)).database db).replicas node =
-    .running boot (replica (step + 1))
+  afterDelivery : ∀ step, (((run.state (atStep step + 1)).database db).replicas node).map Database.Replica.writer =
+    .running boot (replica (step + 1)).writer
   delivery : ∀ step, ∃ command, run.action (atStep step) = .replica db node command ∧
     command.event = some (delivered step)
 
@@ -190,8 +190,9 @@ theorem WriterProjection.transition {Value : Type} {run : Run (machine (Kafka.ba
   simp only [Action.database, ite_true] at actual
   have advanced := replica_advances actual (writer.live step)
   change ((run.state (writer.atStep step + 1)).database db).replicas writer.node = _ at advanced
-  rw [writer.afterDelivery step] at advanced
-  have agrees := congrArg Database.Replica.writer (Node.running.inj advanced).2
+  have writerAdvanced := congrArg (fun (localState : Node Database.Replica) => localState.map Database.Replica.writer) advanced
+  rw [writer.afterDelivery step] at writerAdvanced
+  have agrees := (Node.running.inj writerAdvanced).2
   rw [agrees]
   unfold Database.Command.step
   rw [event]
