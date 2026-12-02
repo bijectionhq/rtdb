@@ -1,0 +1,163 @@
+namespace OrderedEffectComposition
+
+abbrev Bytes := List Nat
+abbrev Relation := String × String
+abbrev Event := BranchIndexStorePutDelete.Event
+
+structure Cut where
+  incarnation : Nat
+  point : BranchIndexStorePutDelete.Cut
+  deriving DecidableEq
+
+structure Address where
+  branch : String
+  relation : Relation
+  key : Bytes
+  deriving DecidableEq
+
+structure Receipt where
+  namespaceKey : Option Bytes
+  key : Bytes
+  cut : Cut
+  deriving DecidableEq
+
+structure Write where
+  address : Address
+  cut : Cut
+  lower : Int
+  upper : Int
+  image : Option Bytes
+  deriving DecidableEq
+
+structure Group where
+  receipt : Receipt
+  effects : List Write
+  deriving DecidableEq
+
+abbrev ReceiptSlot := Option Bytes × Bytes
+
+structure HeldState where
+  head : Cut
+  receipts : ReceiptSlot → Option Receipt
+  history : Address → List Event
+  generationAt : Cut → Relation → Option Nat
+
+structure Published where
+  group : Group
+  state : HeldState
+
+-- insert source projections
+
+def storeAddress (key : Bytes) : Address := ⟨rootBranch, storeRelation, key⟩
+
+def groupAligned (ordered : Nat) (group : Group) : Bool :=
+  originalPosition ordered group.receipt &&
+    group.effects.all (fun effect => exactWriteCut group.receipt.cut effect.cut)
+
+def bindEvent (write : Write) (generation : Nat) : Event :=
+  ⟨write.cut.point, generation, write.lower, write.upper, write.image⟩
+
+def capturedGroup (group : Group) : Group := { group with effects := captureEffects group.effects }
+
+def heldPoint (state : HeldState) (cut : Cut) (key : Bytes) : Option (Option Event × Option Bytes) :=
+  if cut.incarnation ≠ state.head.incarnation then none else do
+    let address := storeAddress key
+    let generation ← state.generationAt cut (selectedRelation address.relation)
+    let history := state.history address
+    return (BranchIndexStorePutDelete.rawWinner history cut.point generation,
+      BranchIndexStorePutDelete.liveValue history cut.point generation)
+
+structure Boundary (selected decoded : Group) (ordered : Nat) (published : Published) : Prop where
+  supplier : decoded = selected
+  admitted : groupAligned ordered decoded = true
+  publishedGroup : published.group = capturedGroup decoded
+  candidateCut : published.state.head = decoded.receipt.cut
+  storedReceipt : published.state.receipts (receiptSlot decoded.receipt) = some decoded.receipt
+
+structure RelationChange (before after : HeldState) (changed : Relation) : Prop where
+  preservesIncarnation : after.head.incarnation = before.head.incarnation
+  preservesHistory : ∀ address, address.relation ≠ changed → after.history address = before.history address
+  preservesGeneration : ∀ cut relation, relation ≠ changed →
+    after.generationAt cut relation = before.generationAt cut relation
+
+-- begin universal theorems
+
+theorem exact_installed_receipt_and_vector (selected decoded : Group) (ordered : Nat) (published : Published)
+    (boundary : Boundary selected decoded ordered published) :
+    published.group = selected ∧ published.state.head = selected.receipt.cut ∧
+      published.state.receipts (selected.receipt.namespaceKey, selected.receipt.key) = some selected.receipt := by
+  rcases boundary with ⟨rfl, _, group, head, receipt⟩
+  exact ⟨by simpa [capturedGroup, captureEffects] using group, head, receipt⟩
+
+theorem selected_effect_has_the_original_receipt_cut (selected decoded : Group) (ordered : Nat)
+    (published : Published) (write : Write) (boundary : Boundary selected decoded ordered published)
+    (member : write ∈ selected.effects) :
+    ordered = selected.receipt.cut.point.position ∧ write.cut = selected.receipt.cut := by
+  rcases boundary with ⟨rfl, admitted, _, _, _⟩
+  simp only [groupAligned, Bool.and_eq_true, List.all_eq_true] at admitted
+  have position := admitted.1
+  have effect := admitted.2 write member
+  simp [originalPosition] at position
+  simp [exactWriteCut] at effect
+  exact ⟨position, effect⟩
+
+theorem another_relation_preserves_the_root_point (before after : HeldState) (changed : Relation)
+    (change : RelationChange before after changed) (other : storeRelation ≠ changed) (cut : Cut) (key : Bytes) :
+    heldPoint after cut key = heldPoint before cut key := by
+  have history := change.preservesHistory (storeAddress key) other
+  have generation := change.preservesGeneration cut storeRelation other
+  simp [heldPoint, change.preservesIncarnation, history, selectedRelation,
+    show (storeAddress key).relation = storeRelation from rfl, generation]
+
+theorem original_put_and_delete_are_observable_after_another_relation_reopens
+    (initial reopened : HeldState) (changed : Relation) (other : storeRelation ≠ changed)
+    (key value : Bytes) (generation putPosition deletePosition : Nat)
+    (putSelected putDecoded deleteSelected deleteDecoded : Group)
+    (putPublication deletePublication : Published) (put deleted : Write)
+    (putBoundary : Boundary putSelected putDecoded putPosition putPublication)
+    (deleteBoundary : Boundary deleteSelected deleteDecoded deletePosition deletePublication)
+    (putMember : put ∈ putSelected.effects) (deleteMember : deleted ∈ deleteSelected.effects)
+    (putAddress : put.address = storeAddress key) (deleteAddress : deleted.address = storeAddress key)
+    (change : RelationChange putPublication.state reopened changed)
+    (putAppend : putPublication.state.history put.address =
+      initial.history put.address ++ [bindEvent put generation])
+    (deleteAppend : deletePublication.state.history deleted.address =
+      reopened.history deleted.address ++ [bindEvent deleted generation])
+    (ordered : putPosition < deletePosition)
+    (sameIncarnation : putSelected.receipt.cut.incarnation = deleteSelected.receipt.cut.incarnation)
+    (putGeneration : deletePublication.state.generationAt putSelected.receipt.cut storeRelation = some generation)
+    (deleteGeneration : deletePublication.state.generationAt deleteSelected.receipt.cut storeRelation = some generation)
+    (putValid : put.lower ≤ put.cut.point.time ∧ put.cut.point.time < put.upper)
+    (deleteValid : deleted.lower ≤ deleted.cut.point.time ∧ deleted.cut.point.time < deleted.upper)
+    (putImage : put.image = some value) (deleteImage : deleted.image = none) :
+    heldPoint deletePublication.state putSelected.receipt.cut key = some (some (bindEvent put generation), some value) ∧
+    heldPoint deletePublication.state deleteSelected.receipt.cut key = some (some (bindEvent deleted generation), none) := by
+  obtain ⟨putOrdered, putCut⟩ :=
+    selected_effect_has_the_original_receipt_cut putSelected putDecoded putPosition putPublication put putBoundary putMember
+  obtain ⟨deleteOrdered, deleteCut⟩ :=
+    selected_effect_has_the_original_receipt_cut deleteSelected deleteDecoded deletePosition deletePublication deleted
+      deleteBoundary deleteMember
+  have current := (exact_installed_receipt_and_vector deleteSelected deleteDecoded deletePosition
+    deletePublication deleteBoundary).2.1
+  have earlier : put.cut.point.position < deleted.cut.point.position := by
+    simpa [putOrdered, deleteOrdered, putCut, deleteCut] using ordered
+  rw [putAddress] at putAppend
+  rw [deleteAddress] at deleteAppend
+  have sameHistory := change.preservesHistory (storeAddress key) other
+  have history : deletePublication.state.history (storeAddress key) =
+      initial.history (storeAddress key) ++ [bindEvent put generation, bindEvent deleted generation] := by
+    rw [deleteAppend, sameHistory, putAppend, List.append_assoc]
+    rfl
+  obtain ⟨putRaw, putLive⟩ := BranchIndexStorePutDelete.put_wins_between_the_two_positions
+    (initial.history (storeAddress key)) (bindEvent put generation) (bindEvent deleted generation)
+    put.cut.point generation value (Nat.le_refl _) earlier rfl putValid putImage
+  obtain ⟨deleteRaw, deleteLive⟩ := BranchIndexStorePutDelete.delete_wins_at_and_after_its_position
+    (initial.history (storeAddress key)) (bindEvent put generation) (bindEvent deleted generation)
+    deleted.cut.point generation (Nat.le_refl _) rfl deleteValid deleteImage
+  simp only [← putCut, ← deleteCut] at putGeneration deleteGeneration sameIncarnation current ⊢
+  simp [heldPoint, selectedRelation, show (storeAddress key).relation = storeRelation from rfl,
+    history, current, sameIncarnation, putGeneration, deleteGeneration, putRaw, putLive, deleteRaw, deleteLive]
+
+-- insert witness assertions
+
+end OrderedEffectComposition
