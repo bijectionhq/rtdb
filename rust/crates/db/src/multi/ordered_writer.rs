@@ -6,14 +6,53 @@ use rtdb_stream_journal::{
 };
 use rtdb_types::Result;
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
+use rtdb_storage::read_lease::continuous_now;
 
-use crate::journal::WriterFunding;
+use crate::{ServingPermit, journal::WriterFunding};
 
 use super::{
     Committed, IoClass, IoRegion, Lease, MultiDatabase, Role, WriterAssignment, journal_error,
     no_writer,
 };
+
+const MAX_FUNDED_SERVING_WINDOW: Duration = Duration::from_secs(3);
+
+#[derive(Clone)]
+pub struct FundedServing {
+    funding: Arc<WriterFunding>,
+    journal: Arc<rtdb_stream_journal::StreamJournal>,
+    stream: rtdb_stream_journal::StreamId,
+    window: Duration,
+}
+
+impl FundedServing {
+    pub async fn acquire(&self) -> Result<ServingPermit> {
+        let started = continuous_now().ok_or_else(no_writer)?;
+        self.require_open().await?;
+        let funding = Arc::clone(&self.funding);
+        ServingPermit::bounded(started, self.window, Arc::new(move || {
+            (!funding.is_closed()).then(continuous_now).flatten()
+        }))
+    }
+
+    async fn require_open(&self) -> Result<()> {
+        if self.funding.is_closed() { return Err(no_writer()); }
+        let observed = self.journal.grant_admission_cut(self.stream).await.map_err(journal_error)?;
+        let grants = observed.proof.verified_grant_history(self.journal.anchor())
+            .map_err(|_| journal_error(JournalError::Corrupted))?;
+        if grants.is_closed() { self.funding.observe_close(); }
+        if !self.funding.admits(grants.tip(), self.journal.grant_actor()) { return Err(no_writer()); }
+        Ok(())
+    }
+}
+
+impl WriterFunding {
+    fn admits(&self, grant: Option<WriterGrant>, actor: [u8; 32]) -> bool {
+        !self.is_closed() && grant.is_some_and(|grant| grant.pause.is_none() && grant.roster
+            .is_some_and(|roster| roster.funding() == self.commitment && roster.contains(actor)))
+    }
+}
 
 impl MultiDatabase {
     /// Enables ordered grants for this signed application stream. All serving
@@ -49,17 +88,18 @@ impl MultiDatabase {
         {
             return Err(no_writer());
         }
-        let history = self.stream.history.as_ref().ok_or_else(no_writer)?;
-        let cut = history.historical_published_cut(self.stream.id).await.map_err(journal_error)?;
-        let grant = cut.proof.verified_grant_history(history.anchor())
-            .map_err(|_| journal_error(JournalError::Corrupted))?.tip();
         self.stream.writer_funding = Some(Arc::new(WriterFunding::new(funding)));
-        if !self.matches_writer_funding(grant, history.grant_actor())
-            || cut.proof.verified_closure(history.anchor()).map_err(|_| journal_error(JournalError::Corrupted))?.is_some()
-        {
-            return Err(no_writer());
-        }
+        self.funded_serving().ok_or_else(no_writer)?.require_open().await?;
         Ok(self)
+    }
+
+    pub fn funded_serving(&self) -> Option<FundedServing> {
+        Some(FundedServing {
+            funding: self.stream.writer_funding.as_ref()?.clone(), journal: self.stream.history.as_ref()?.clone(),
+            stream: self.stream.id,
+            window: Duration::from_micros((self.options.lease_micros - 2 * self.options.drift_micros) as u64)
+                .min(MAX_FUNDED_SERVING_WINDOW),
+        })
     }
 
     /// Commits the exact funded candidates under the incumbent's live writer grant.
@@ -254,10 +294,7 @@ impl MultiDatabase {
     }
 
     fn matches_writer_funding(&self, grant: Option<WriterGrant>, actor: [u8; 32]) -> bool {
-        self.stream.writer_funding.as_ref().is_none_or(|funding| {
-            !funding.is_closed() && grant.is_some_and(|grant| grant.pause.is_none() && grant.roster
-                .is_some_and(|roster| roster.funding() == funding.commitment && roster.contains(actor)))
-        })
+        self.stream.writer_funding.as_ref().is_none_or(|funding| funding.admits(grant, actor))
     }
 
     fn cannot_consume_release(&self, grant: Option<WriterGrant>, actor: [u8; 32]) -> bool {
@@ -296,7 +333,7 @@ impl MultiDatabase {
         Ok(self.role())
     }
 
-    async fn owned_grant_cut(&mut self, epoch: Epoch) -> Result<OrderedWriterCut> {
+    pub(super) async fn owned_grant_cut(&mut self, epoch: Epoch) -> Result<OrderedWriterCut> {
         let history = self.stream.history.as_ref().ok_or_else(no_writer)?.clone();
         let cut = match history.ordered_writer_cut(self.stream.id).await {
             Ok(cut) => cut,

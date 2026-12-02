@@ -4,6 +4,7 @@ use rtdb_types::{Anomaly, Result};
 use rtdb_stream_journal::QuorumClock;
 
 use super::ActivationAuthority;
+pub(super) use rtdb_storage::read_lease::continuous_now;
 
 pub(super) type ElapsedClock = dyn Fn() -> Option<Duration> + Send + Sync;
 
@@ -61,28 +62,6 @@ pub(super) async fn wait_from(clock: &ElapsedClock, started: Duration, window: D
         // again shortly after resume.
         tokio::time::sleep(remaining.min(Duration::from_millis(100))).await;
     }
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub(super) fn continuous_now() -> Option<Duration> {
-    #[cfg(target_os = "linux")]
-    let clock = libc::CLOCK_BOOTTIME;
-    #[cfg(target_os = "macos")]
-    let clock = libc::CLOCK_MONOTONIC_RAW;
-
-    let mut sample = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // clock_gettime writes only to the live, uniquely borrowed timespec.
-    if unsafe { libc::clock_gettime(clock, &mut sample) } != 0 {
-        return None;
-    }
-    let seconds = u64::try_from(sample.tv_sec).ok()?;
-    let nanos = u32::try_from(sample.tv_nsec).ok()?;
-    (nanos < 1_000_000_000).then(|| Duration::new(seconds, nanos))
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) fn continuous_now() -> Option<Duration> {
-    None
 }
 
 pub(super) fn unavailable() -> Anomaly {

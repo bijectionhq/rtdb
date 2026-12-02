@@ -22,7 +22,7 @@ use tokio::{
 
 use crate::replay::JournalCoordinates;
 use crate::acknowledged::{self, Acknowledged};
-use crate::journal::{JournalAck, PreparedTimedAppend, TimedOriginal, TimedOriginalProof, retained_charge};
+use crate::journal::{AppendAdmission, JournalAck, PreparedTimedAppend, TimedOriginal, TimedOriginalProof, retained_charge};
 use crate::ServingPermit;
 
 use super::{
@@ -655,9 +655,10 @@ impl Authority {
             })
         });
         hold_store_gate(file_gate, store_fields.as_ref(), "before_choice").await;
+        let admission = if cutoff.is_some() { AppendAdmission::ActivatedEffect } else { AppendAdmission::Writer };
         let appended = self
             .stream
-            .append(self.lease.epoch, records, || {
+            .append_admitted(self.lease.epoch, records, admission, || {
                 let upper = self.upper();
                 upper.0 < self.lease.until && cutoff.is_none_or(|cutoff| upper < cutoff)
             })
@@ -1765,14 +1766,21 @@ impl MultiDatabase {
         let lease = writer.lease;
         let acknowledged = writer.acknowledged;
         self.require_authority(lease)?;
-        let head = match self.stream.seal(lease.epoch).await {
-            Ok(head) => head,
-            Err(error @ (JournalError::Fenced { .. } | JournalError::Deleted)) => {
-                return Err(self.mutation_failed(error));
-            }
-            Err(error) => return Err(super::journal_error(error)),
+        let head = if self.stream.ordered_writer_grants {
+            let cut = self.owned_grant_cut(lease.epoch).await?.historical();
+            self.replay_ordered_cut(&cut).await?;
+            cut.prefix.head
+        } else {
+            let head = match self.stream.seal(lease.epoch).await {
+                Ok(head) => head,
+                Err(error @ (JournalError::Fenced { .. } | JournalError::Deleted)) => {
+                    return Err(self.mutation_failed(error));
+                }
+                Err(error) => return Err(super::journal_error(error)),
+            };
+            self.catch_up(head).await?;
+            head
         };
-        self.catch_up(head).await?;
         self.require_authority(lease)?;
         let state = self.committed.as_ref().ok_or_else(no_writer)?;
         if state.released == Some(lease.epoch) {

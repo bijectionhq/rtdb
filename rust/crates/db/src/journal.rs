@@ -15,6 +15,7 @@ const PAGE_SIZE: usize = 128;
 /// The most records and bytes one `append` carries.
 const APPEND_RECORDS: usize = 4096;
 const APPEND_BYTES: usize = 4 * 1024 * 1024;
+const APPEND_ACK_TIMEOUT: Duration = Duration::from_secs(10);
 mod record_frame;
 pub(crate) mod replay_order;
 use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
@@ -166,6 +167,12 @@ pub(crate) struct JournalAck<T> {
     pub(crate) permit: Option<ServingPermit>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum AppendAdmission {
+    Writer,
+    ActivatedEffect,
+}
+
 /// A trim position that an exact committed checkpoint announcement covers.
 pub(crate) struct CertifiedCheckpoint {
     stream_id: StreamId,
@@ -242,6 +249,11 @@ impl Stream {
         self.history = Some(journal);
         self.protected_journal = Arc::default();
         self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn replace_test_journal(&mut self, journal: Arc<dyn Journal>) {
+        self.journal = journal;
     }
 
     pub(crate) async fn require_protected_journal(&self) -> Result<()> {
@@ -633,6 +645,13 @@ impl Stream {
         records: Vec<(Lsn, Bytes)>,
         dispatch_is_open: impl Fn() -> bool,
     ) -> JournalResult<JournalAck<Lsn>> {
+        self.append_admitted(epoch, records, AppendAdmission::Writer, dispatch_is_open).await
+    }
+
+    pub(crate) async fn append_admitted(
+        &self, epoch: Epoch, records: Vec<(Lsn, Bytes)>, admission: AppendAdmission,
+        dispatch_is_open: impl Fn() -> bool,
+    ) -> JournalResult<JournalAck<Lsn>> {
         let first = records.first().ok_or(JournalError::Unavailable)?.0;
         for (index, (lsn, payload)) in records.iter().enumerate() {
             if first.0.checked_add(index as u64) != Some(lsn.0) {
@@ -656,12 +675,16 @@ impl Stream {
                 group.push(records.next().expect("peeked record").1);
             }
             let expected = Lsn(at.0 + (group.len() as u64 - 1));
-            permit = self.mutation_permit().await?;
+            permit = match admission {
+                AppendAdmission::Writer => self.mutation_permit().await?,
+                AppendAdmission::ActivatedEffect => self.serving_permit().await.map_err(|_| JournalError::Unavailable)?,
+            };
             if !dispatch_is_open() {
                 return Err(JournalError::Unavailable);
             }
             let started = std::time::Instant::now();
-            let appended = self.journal.append(self.id, epoch, at, group).await;
+            let appended = tokio::time::timeout(APPEND_ACK_TIMEOUT, self.journal.append(self.id, epoch, at, group))
+                .await.unwrap_or(Err(JournalError::Unavailable));
             tracing::debug!(database = %self.database, stream = ?self.id, ?epoch, ?at, ?expected,
                 elapsed_micros = started.elapsed().as_micros(), refusal = ?appended.as_ref().err(),
                 "Appended a journal quorum group");
@@ -681,7 +704,7 @@ impl Stream {
             return Err(JournalError::Corrupted);
         }
         let history = self.history.as_ref().ok_or(JournalError::Unavailable)?;
-        let permit = self.mutation_permit().await?;
+        let permit = self.serving_permit().await.map_err(|_| JournalError::Unavailable)?;
         if !dispatch_is_open() {
             return Err(JournalError::Unavailable);
         }
@@ -918,6 +941,24 @@ mod tests {
             assert!(matches!(stream.append(EPOCH, vec![entry], || dispatch_open.load(Ordering::SeqCst)).await,
                 Err(JournalError::Unavailable)));
             assert_eq!(stream.head().await, Ok(Lsn(0)));
+        }
+
+        #[tokio::test]
+        async fn application_funding_preserves_activation_at_effect_dispatch() {
+            let journal = MemoryJournal::default();
+            let mut stream = stream(&journal, "urn:rtdb:test:1");
+            stream.create().await.unwrap();
+            assert_eq!(stream.seal(EPOCH).await, Ok(Lsn(0)));
+            let dispatch_open = Arc::new(AtomicBool::new(true));
+            stream.serving_authority = Some(Arc::new(CloseDispatchOnGrant(dispatch_open.clone())));
+            stream.writer_funding = Some(Arc::new(WriterFunding::new([2; 32])));
+            let entry = record(&stream, 1).await;
+            let dispatch = || dispatch_open.load(Ordering::SeqCst);
+            assert!(matches!(stream.append_admitted(EPOCH, vec![entry.clone()], AppendAdmission::ActivatedEffect, dispatch).await,
+                Err(JournalError::Unavailable)));
+            assert_eq!(stream.head().await, Ok(Lsn(0)));
+            dispatch_open.store(true, Ordering::SeqCst);
+            assert_eq!(stream.append(EPOCH, vec![entry], dispatch).await.unwrap().value, Lsn(1));
         }
 
         #[tokio::test]
