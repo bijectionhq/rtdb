@@ -27,8 +27,8 @@
     "substitute_the_key_generation": {
       "mutate": [{
         "file": "rust/crates/crypt/src/aad.rs",
-        "find": "    bytes.extend_from_slice(&encode(generation));",
-        "replace": "    bytes.extend_from_slice(&encode(0));"
+        "find": "    bytes.extend_from_slice(database);\n    bytes.extend_from_slice(&encode(generation));",
+        "replace": "    bytes.extend_from_slice(database);\n    bytes.extend_from_slice(&encode(0));"
       }],
       "expect": [{
         "file": "rust/crates/crypt/src/aad.rs",
