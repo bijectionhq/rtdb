@@ -216,6 +216,7 @@ rule SearchJobRuns {
     -- The analyzer writes token bytes and offsets directly into Arrow string builders and offers a term visitor for consumers of ordered tokens.
     -- An on-demand build decodes page buffers from its retained data-file cache lease and serves the typed search pages it builds.
     -- Each build reserves the indexing heap up front in proportion to its input size.
+    -- Temporal resolution of searchable rectangles uses the build's memory budget.
     -- A durable build writes the segment on disk and streams it to the object store.
     -- A historical bundle can serve bounded posting pages directly from its admitted original bytes when converted batches exceed the retained budget.
     -- An on-demand build retains its checked Arrow batches for the query.

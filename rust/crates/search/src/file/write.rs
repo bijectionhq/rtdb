@@ -7,9 +7,10 @@ use arrow_array::{
     Array, ArrayRef, Int32Array, Int64Array, RecordBatch, StringArray, StructArray, UInt8Array, UInt32Array, UInt64Array,
     builder::{BinaryBuilder, FixedSizeBinaryBuilder, StringBuilder},
 };
-use rtdb_columnar::MemoryReservation;
+use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_temporal::HistoryResolver;
 use rtdb_text::stored_length;
-use rtdb_types::{Anomaly, EntityId, EventHeader, EventPosition, Iid, Result};
+use rtdb_types::{Anomaly, EntityId, EventHeader, EventPosition, Iid, Interval, Result, TemporalBounds};
 
 use super::{
     FORMAT_VERSION, TREE_FORMAT_VERSION, PACKED_FORMAT_VERSION, NO_DOC, NULL_DOC, IndexedRow, Section, SearchPage, TextRevision, artefact_digest,
@@ -144,6 +145,7 @@ impl<W: Write> Output<W> {
 }
 
 struct Builder {
+    resolver_memory: Arc<MemoryBudget>,
     reservation: Option<Arc<MemoryReservation>>,
     estimated: usize,
     ceiling: i64,
@@ -169,8 +171,10 @@ struct Builder {
 
 impl Builder {
     fn new(columns: usize, ceiling: Option<i64>, reservation: Option<Arc<MemoryReservation>>, format: i32, mode: BuildMode) -> Self {
+        let resolver_memory = reservation.as_ref()
+            .map_or_else(|| MemoryBudget::new(usize::MAX), |charge| Arc::clone(charge.budget()));
         Self {
-            reservation, estimated: 0,
+            resolver_memory, reservation, estimated: 0,
             ceiling: ceiling.unwrap_or(i64::MAX), rows: 0, members: Vec::new(), pages: Vec::new(),
             events: Events::new(), runs: Runs::new(), columns: (0..columns).map(|_| Column::default()).collect(),
             sections: BTreeMap::new(), window_ids: Vec::new(), format, mode,
@@ -255,11 +259,13 @@ impl Builder {
                 }
             }
         } else {
-            for (index, rectangle) in rtdb_temporal::visibility(entity.rows.iter().enumerate().map(|(index, (_, header, _))| (header, index)))? {
-                visible[index].push([
-                    rectangle.valid_time.lower().0, rectangle.valid_time.upper().0,
-                    rectangle.system_time.lower().0, rectangle.system_time.upper().0,
-                ]);
+            let all = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL };
+            let mut resolver = HistoryResolver::new_in(all, false, Arc::clone(&self.resolver_memory));
+            for ((_, header, _), rectangles) in entity.rows.iter().zip(&mut visible) {
+                resolver.resolve_fragments(header, |valid, system| {
+                    rectangles.push([valid.lower().0, valid.upper().0, system.lower().0, system.upper().0]);
+                    Ok(())
+                })?;
             }
         }
         for (column_index, (column, values)) in self.columns.iter_mut().zip(entity.columns).enumerate() {
@@ -588,6 +594,43 @@ where P: IntoIterator<Item = Result<I>>, I: SearchPage,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visibility_resolution_uses_the_indexing_budget() -> Result<()> {
+        use rtdb_types::{AnomalyKind, EventOp, Timestamp};
+
+        let memory = MemoryBudget::new(4096);
+        let reservation = memory.reserve(4096)?;
+        let mut builder = Builder::new(
+            0,
+            None,
+            Some(reservation),
+            FORMAT_VERSION,
+            BuildMode::Combined,
+        );
+        let iid = Iid([1; 16]);
+        let mut entity = Entity::new(0);
+        for (row, time, valid_time) in [
+            (0, 20, Interval::from_micros(1, 2)?),
+            (1, 10, Interval::ALL),
+        ] {
+            entity.rows.push((
+                row,
+                EventHeader {
+                    iid,
+                    system_from: Timestamp(time),
+                    valid_time,
+                    op: EventOp::Put,
+                    position: None,
+                    commit_position: 0,
+                },
+                None,
+            ));
+        }
+        let error = builder.entity(iid, &[], entity).unwrap_err();
+        assert!(error.is(AnomalyKind::ResourceExhausted));
+        Ok(())
+    }
 
     #[test]
     fn arrow_build_bulk_run_tokens_keep_logical_file_bytes() -> Result<()> {
