@@ -1,0 +1,64 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/RTDBReclaim.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-rtdb-reclaim-turnover",
+      "config": "verification/tla/RTDBReclaim-turnover.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader",
+      "config": "verification/tla/RTDBReclaim-reader.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-authority",
+      "config": "verification/tla/RTDBReclaim-authority.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-composition",
+      "config": "verification/tla/RTDBReclaim-composition.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-append-before-install",
+      "config": "verification/tla/RTDBReclaim-append-before-install.cfg",
+      "violation": "NoGrantInReach"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-append-without-installed",
+      "config": "verification/tla/RTDBReclaim-append-without-installed.cfg",
+      "violation": "AppendAfterInstall"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-no-epoch-fence",
+      "config": "verification/tla/RTDBReclaim-no-epoch-fence.cfg",
+      "violation": "EpochFencesGrants"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-release-during-io",
+      "config": "verification/tla/RTDBReclaim-release-during-io.cfg",
+      "violation": "NoGrantInReach"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-grant-reachable",
+      "config": "verification/tla/RTDBReclaim-grant-reachable.cfg",
+      "violation": "NoGrantInReach"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-trim-past-recovery",
+      "config": "verification/tla/RTDBReclaim-trim-past-recovery.cfg",
+      "violation": "RecoveryKept"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-release-last-recovery",
+      "config": "verification/tla/RTDBReclaim-release-last-recovery.cfg",
+      "violation": "RecoveryKept"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-ignore-fork",
+      "config": "verification/tla/RTDBReclaim-ignore-fork.cfg",
+      "violation": "NoGrantInReach"
+    }
+  ]
+}
