@@ -24,6 +24,7 @@ import RTDB.Read.FrozenReceipt
 import RTDB.Read.Readback
 import RTDB.Recovery.Controls
 import RTDB.Recovery.Cover
+import RTDB.Recovery.CoverLedger
 import RTDB.Recovery.Install
 import RTDB.Recovery.Successor
 import RTDB.Recovery.Cursor

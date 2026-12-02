@@ -36,6 +36,7 @@ lean_lib RTDB.Recovery where
   globs := #[
     .one `RTDB.Recovery.Controls,
     .one `RTDB.Recovery.Cover,
+    .one `RTDB.Recovery.CoverLedger,
     .one `RTDB.Recovery.Cursor,
     .one `RTDB.Recovery.Image,
     .one `RTDB.Recovery.Install,
