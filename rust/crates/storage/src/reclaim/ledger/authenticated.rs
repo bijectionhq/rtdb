@@ -407,7 +407,10 @@ mod tests {
     use super::*;
     use crate::{
         LocalStore, MemoryStore, ObjectStore,
-        reclaim::{allocate::AllocationWriter, deletion::ReclamationDeleter},
+        reclaim::{
+            allocate::{AllocationWriter, CompletedFile},
+            deletion::ReclamationDeleter,
+        },
     };
 
     struct EmptyEdges;
@@ -565,6 +568,62 @@ mod tests {
             );
             assert_eq!(store.get(&coordinate.key().unwrap()).await.unwrap(), body);
         }
+    }
+
+    #[tokio::test]
+    async fn ledger_allocates_the_completed_file_at_its_bound_length_and_digest() {
+        let objects: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let ledger = Arc::new(ReclamationLedger::new(
+            Ledger::memory(),
+            Incarnation(4),
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        ));
+        let initialized = ledger.initialize(1, Bytes::new()).await.unwrap();
+        let writer = AllocationWriter::new(Arc::clone(&ledger), Arc::clone(&objects));
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("completed.arrow");
+        let original = b"one immutable completed file";
+        std::fs::write(&path, original).unwrap();
+        let length = original.len() as u64;
+        for invalid in [length - 1, length + 1] {
+            let error = writer
+                .put_file_at(
+                    0,
+                    &EmptyEdges,
+                    &[],
+                    CompletedFile {
+                        path: &path,
+                        length: invalid,
+                    },
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, "rtdb.storage/allocation-file-length");
+        }
+        assert_eq!(
+            ledger.read().await.unwrap().revision(),
+            initialized.revision()
+        );
+        let stored = writer
+            .put_file_at(
+                0,
+                &EmptyEdges,
+                &[],
+                CompletedFile {
+                    path: &path,
+                    length,
+                },
+            )
+            .await
+            .unwrap();
+        std::fs::write(path, b"rewritten completed file").unwrap();
+        let selected = ObjectCoordinate::Default(stored.name).key().unwrap();
+        assert_eq!(stored.length, length);
+        assert_eq!(
+            stored.digest,
+            rtdb_format::catalog::publication_digest(original)
+        );
+        assert_eq!(objects.get(&selected).await.unwrap().as_ref(), original);
     }
 
     #[tokio::test]

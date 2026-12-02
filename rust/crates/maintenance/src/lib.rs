@@ -19,6 +19,7 @@ pub use entity_history::EntityHistoryArtefacts;
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
 pub use gc::{BlockCollector, CollectionObserver, GarbageConfig, TrieCollector, block_is_garbage};
 pub use job::{CompactionJob, RecencyMode, available_jobs};
+pub use merge::allocation::{AllocatedTrieFiles, TrieFileInput, allocate_trie_files};
 pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partition};
 pub use publication::{CompactionPublisher, SnapshotSource, TableRetirements, TrieDeletionPublisher};
 pub use retirement_intent::ResetRetirements;

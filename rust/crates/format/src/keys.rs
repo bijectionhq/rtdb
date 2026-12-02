@@ -1,9 +1,10 @@
 use std::fmt;
 use std::str::FromStr;
 
+use rtdb_types::kernel::{Incarnation, ObjectName};
 use rtdb_types::{Anomaly, BlockIndex, CivilDate, Result, StorageEpoch, StorageVersion, TableRef};
 use serde::Serialize;
-use uuid::Uuid;
+use uuid::{Uuid, Variant};
 
 pub const CURRENT_STORAGE_VERSION: StorageVersion = StorageVersion(6);
 
@@ -62,6 +63,31 @@ fn invalid_key(value: &str) -> Anomaly {
 pub struct PhysicalObjectName {
     pub incarnation: Uuid,
     pub sequence: u64,
+}
+
+impl PhysicalObjectName {
+    /// Maps the allocation to its identity in the shared history.
+    pub fn history_name(self) -> ObjectName {
+        let mut bytes = [0; 32];
+        bytes[16..].copy_from_slice(self.incarnation.as_bytes());
+        ObjectName {
+            incarnation: Incarnation(bytes),
+            seq: self.sequence,
+        }
+    }
+
+    /// Resolves an allocation made by a UUID v4 producer in the default storage namespace.
+    pub fn from_history_name(name: ObjectName) -> Option<Self> {
+        let (prefix, uuid) = name.incarnation.0.split_at(16);
+        let incarnation = Uuid::from_bytes(uuid.try_into().expect("allocation UUID width"));
+        (prefix == [0; 16]
+            && incarnation.get_variant() == Variant::RFC4122
+            && incarnation.get_version_num() == 4)
+            .then_some(Self {
+                incarnation,
+                sequence: name.seq,
+            })
+    }
 }
 
 impl fmt::Display for PhysicalObjectName {
@@ -553,6 +579,23 @@ mod catalog_retirement_tests {
         ] {
             assert!(alias.parse::<PhysicalObjectName>().is_err(), "{alias}");
         }
+    }
+
+    #[test]
+    fn physical_keys_preserve_fresh_allocation_identity_in_history() {
+        let key = "~objects/00000000000040008000000000000001/110";
+        let name = key.parse::<PhysicalObjectName>().unwrap();
+        let history = name.history_name();
+        assert_eq!(&history.incarnation.0[..16], &[0; 16]);
+        assert_eq!(PhysicalObjectName::from_history_name(history), Some(name));
+        let mut nonlocal = history;
+        nonlocal.incarnation.0[0] = 1;
+        assert_eq!(PhysicalObjectName::from_history_name(nonlocal), None);
+        let reserved = ObjectName {
+            incarnation: Incarnation([0; 32]),
+            ..history
+        };
+        assert_eq!(PhysicalObjectName::from_history_name(reserved), None);
     }
 
     #[test]

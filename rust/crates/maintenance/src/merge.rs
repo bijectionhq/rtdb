@@ -1,5 +1,5 @@
 #[path = "allocation.rs"]
-mod allocation;
+pub(crate) mod allocation;
 #[path = "key_tables.rs"]
 mod key_tables;
 
