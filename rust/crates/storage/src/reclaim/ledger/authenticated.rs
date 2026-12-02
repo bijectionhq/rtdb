@@ -1103,6 +1103,9 @@ mod tests {
 
     #[tokio::test]
     async fn delete_granted_retires_late_bytes_without_deleting_an_equal_allocation() {
+        if std::env::var_os("RTDB_CAPTURE_RECLAMATION_TRACE").is_some() {
+            rtdb_types::dst_trace::enable();
+        }
         let directory = tempfile::tempdir().unwrap();
         let local = Arc::new(LocalStore::open(directory.path()).unwrap());
         let ledger = Arc::new(ReclamationLedger::new(
