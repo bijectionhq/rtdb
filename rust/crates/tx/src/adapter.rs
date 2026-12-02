@@ -87,10 +87,20 @@ pub enum Op {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct AssertionGroup(Vec<Guard>);
+
+impl AssertionGroup {
+    pub fn new(guards: Vec<Guard>) -> Option<Self> {
+        (!guards.is_empty()).then_some(Self(guards))
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Condition {
     Assert(Guard),
     Add(BoundedAdd),
     AddGroup(BoundedAddGroup),
+    AssertAll(AssertionGroup),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -357,6 +367,19 @@ fn conditional_adds(
     Ok((writes.len() == adds.len()).then_some(writes))
 }
 
+fn conditional_assertions(
+    view: &impl Predecessor,
+    head: Head,
+    assertions: &[Guard],
+    first_index: usize,
+) -> Result<Option<Vec<Write>>, Refusal> {
+    let mut passed = true;
+    for (offset, assertion) in assertions.iter().enumerate() {
+        passed &= guard_conflict(view, head, assertion, first_index + offset)?.is_none();
+    }
+    Ok(passed.then(Vec::new))
+}
+
 fn selected<'a>(
     view: &impl Predecessor,
     head: Head,
@@ -376,9 +399,12 @@ fn selected<'a>(
         return Ok((Branch::Primary, Vec::new(), &submit.ops));
     };
     let conditional_writes = match &alternative.condition {
-        Condition::Assert(guard) => guard_conflict(view, head, guard, submit.guards.len())?
-            .is_none()
-            .then(Vec::new),
+        Condition::Assert(guard) => {
+            conditional_assertions(view, head, std::slice::from_ref(guard), submit.guards.len())?
+        }
+        Condition::AssertAll(group) => {
+            conditional_assertions(view, head, &group.0, submit.guards.len())?
+        }
         Condition::Add(spec) => conditional_adds(view, std::slice::from_ref(spec))?,
         Condition::AddGroup(group) => conditional_adds(view, &group.0)?,
     };

@@ -2271,6 +2271,7 @@ open question "Which Flight SQL sessions may use a transaction or prepared-state
 -- Put and delete keys and overlapping erase scopes count as touches.
 -- A guard basis below its table floor or after the predecessor refuses the submission.
 -- Common guards must pass before resolving the alternative.
+-- An asserted group evaluates each of its predicates at the confirmed predecessor before selecting a branch.
 -- A false alternative condition selects its fallback, and unavailable evidence refuses the submission.
 -- A bounded increment starts at zero when absent and requires an RTDB-owned signed 64-bit counter.
 -- Its result must fit a signed 64-bit integer and lie within the inclusive requested bounds.

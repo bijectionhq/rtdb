@@ -546,3 +546,40 @@ fn a_retry_expires_only_at_the_confirmed_history_time() {
         Err(Refusal::KeyExpired)
     );
 }
+
+#[test]
+fn grouped_assertions_choose_one_branch_from_the_same_predecessor() {
+    let mut view = View::default();
+    let mut request = submit();
+    request.ops.push(put(b"primary"));
+    let first = key(b"first");
+    let second = key(b"second");
+    assert!(AssertionGroup::new(vec![]).is_none());
+    request.alternative = Some(Alternative {
+        condition: Condition::AssertAll(
+            AssertionGroup::new(vec![
+                Guard::Absent(first.clone()),
+                Guard::Absent(second.clone()),
+            ])
+            .unwrap(),
+        ),
+        on_false: vec![put(b"denied")],
+    });
+    let BatchOutcome::Writes { branch, writes } = append(decide(&view, &request)).into_outcome()
+    else {
+        panic!("expected a primary write");
+    };
+    assert_eq!(branch, Branch::Primary);
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].key, key(b"primary"));
+    view.values.insert(first, Value::Bytes(Bytes::new()));
+    let BatchOutcome::Writes { branch, writes } = append(decide(&view, &request)).into_outcome()
+    else {
+        panic!("expected a fallback write");
+    };
+    assert_eq!(branch, Branch::Alternative);
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].key, key(b"denied"));
+    view.unavailable = Some(second);
+    assert_eq!(decide(&view, &request), Err(Refusal::EvidenceUnavailable));
+}
