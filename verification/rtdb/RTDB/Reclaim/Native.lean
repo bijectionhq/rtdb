@@ -138,12 +138,18 @@ private def hexBytes : List Char → Option (List UInt8)
     return UInt8.ofNat (16 * high + low) :: (← hexBytes rest)
   | [_] => none
 
-private def decodeBytes (width : Nat) (text : String) : Except String Digest := do
-  guard (text.length == width) "wrong identity width"
+private def decodeDigest (text : String) : Except String Digest := do
+  guard (text.length == 64) "wrong identity width"
   let some bytes := hexBytes text.toList | throw "identity is not lowercase hexadecimal"
-  let array := (if width == 32 then bytes ++ List.replicate 16 0 else bytes).toArray
+  let array := bytes.toArray
   if size : array.size = 32 then return ⟨array, size⟩
-  else throw "identity is neither legacy nor canonical width"
+  else throw "identity has the wrong byte length"
+
+private def normalizeIncarnation (text : String) : String :=
+  if text.length == 32 then "00000000000000000000000000000000" ++ text else text
+
+private def decodeIncarnation (text : String) : Except String Incarnation := do
+  return ⟨← decodeDigest (normalizeIncarnation text)⟩
 
 private def decodeIdentity (database : String) (value : Json) : Except String Identity := do
   let name ← value.getObjVal? "name"
@@ -153,17 +159,17 @@ private def decodeIdentity (database : String) (value : Json) : Except String Id
   match tag with
   | "object" =>
     let producer ← fields.getObjValAs? String "producer"
-    let bytes ← decodeBytes database.length producer
+    let producer ← decodeIncarnation producer
     let sequence ← fields.getObjValAs? Nat "sequence"
     let some text := digestText | throw "object grant has no content digest"
-    let digest ← decodeBytes 64 text
-    return ⟨.obj ⟨⟨bytes⟩, sequence⟩, some digest⟩
+    let digest ← decodeDigest text
+    return ⟨.obj ⟨producer, sequence⟩, some digest⟩
   | "key" =>
     let domain ← fields.getObjValAs? String "domain"
-    guard (domain == database && digestText.isNone) "invalid key domain or digest"
-    let bytes ← decodeBytes database.length domain
+    guard (normalizeIncarnation domain == database && digestText.isNone) "invalid key domain or digest"
+    let domain ← decodeIncarnation domain
     let generation ← fields.getObjValAs? Nat "generation"
-    return ⟨.key ⟨⟨bytes⟩, generation⟩, none⟩
+    return ⟨.key ⟨domain, generation⟩, none⟩
   | _ => throw "grant must name an object or key"
 
 private def decodeCAS (sequence : Nat) (database : String) (row : Json) : Except String CAS := do
@@ -188,8 +194,8 @@ private def decode (sequence : Nat) (kind : String) (row : Json) : Except String
     let outcome ← row.getObjValAs? String "outcome"
     guard (["committed", "conflict", "unknown"].contains outcome) "invalid CAS outcome"
     if outcome != "committed" then return none
-  let database ← row.getObjValAs? String "database"
-  let _ ← decodeBytes database.length database
+  let database := normalizeIncarnation (← row.getObjValAs? String "database")
+  let _ ← decodeDigest database
   match kind with
   | "reclamation_cas" =>
     return some (.committed database (← decodeCAS sequence database row))

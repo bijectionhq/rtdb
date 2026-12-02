@@ -73,6 +73,23 @@ private def rejects (rows : List String) (reason : String) : Bool :=
   cas 3 2 2 1 "grant" [object]]
   "committed revisions do not form a consecutive ledger history"
 
+private def half (digit : Char) : String := String.ofList (List.replicate 32 digit)
+
+private def legacyIds (row : String) : String :=
+  (row.replace database (half 'a')).replace producer (half 'b')
+
+private def liftedIds (row : String) : String :=
+  (row.replace database (half '0' ++ half 'a')).replace producer (half '0' ++ half 'b')
+
+#guard (checkRows [legacyIds (cas 1 0 2 0 "install"),
+  legacyIds (cas 2 1 2 0 "grant" [object, key]), liftedIds (reportGrant 3 2),
+  liftedIds (confirm 4 object), liftedIds (confirm 5 key),
+  liftedIds (cas 6 2 2 0 "settle" [object]), liftedIds (cas 7 3 2 0 "settle" [key])]).isOk
+
+#guard rejects [legacyIds (cas 1 0 2 0 "install"), legacyIds (cas 2 1 2 0 "grant" [object]),
+  (liftedIds (confirm 3 object)).replace (half '0' ++ half 'b') (half 'b' ++ half '0')]
+  "provider effect precedes its exact grant observation"
+
 #guard !(checkRows [cas 1 0 2 0 "install", "RTDB_DST malformed"]).isOk
 
 #guard rejects [cas 1 0 2 0 "install", event 2 "reclamation_settled" []]
