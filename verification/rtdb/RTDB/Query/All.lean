@@ -8,6 +8,7 @@ import RTDB.Query.OuterJoin
 import RTDB.Query.PartitionedTopK
 import RTDB.Query.ProgressWait
 import RTDB.Query.RankCutoff
+import RTDB.Query.ReadAdmission
 import RTDB.Query.SearchMemberBounds
 import RTDB.Query.SearchVisibility
 import RTDB.Query.SearchWindows
