@@ -1,4 +1,4 @@
-use std::{collections::HashMap, convert::Infallible, io, net::IpAddr, pin::Pin, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, task::{Context, Poll}, time::Duration};
+use std::{collections::{HashMap, VecDeque}, convert::Infallible, io, net::IpAddr, pin::Pin, sync::{Arc, Mutex, atomic::{AtomicU64, AtomicUsize, Ordering}}, task::{Context, Poll}, time::Duration};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::{Bytes, BytesMut};
@@ -36,6 +36,7 @@ const DO_GET: &str = "/arrow.flight.protocol.FlightService/DoGet";
 const MAXIMUM_HEADER_BYTES: u32 = 8 * 1024;
 const MAXIMUM_ROUTE_BYTES: usize = 4096;
 const MAXIMUM_FAILOVER_BODY_BYTES: usize = 256 * 1024;
+const MAXIMUM_FAILOVER_PEEK_BYTES: usize = 64 * 1024;
 const MAXIMUM_FAILOVER_ALIASES: usize = 4096;
 const EXACT_REPLICA_REBALANCE_INTERVAL: Duration = Duration::from_millis(500);
 const VALIDATION_CACHE_TTL: Duration = Duration::from_millis(200);
@@ -254,6 +255,53 @@ impl ValidationCache {
     }
 }
 
+/// Passive snapshot of Flight SQL gateway routing, caching, and failover counters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FlightGatewayStats {
+    pub validation_cache_hits: u64,
+    pub validation_cache_misses: u64,
+    pub validation_cache_invalidations: u64,
+    pub exact_replica_routes: u64,
+    pub exact_holder_routes: u64,
+    pub exact_failovers: u64,
+    pub exact_replica_rebalances: u64,
+}
+
+/// Monitor Object recording lock-free atomic counters for Flight SQL gateway
+/// route validation, exact-read offload, failover, and replica rebalancing.
+#[derive(Default)]
+pub struct FlightGatewayMetrics {
+    validation_cache_hits: AtomicU64,
+    validation_cache_misses: AtomicU64,
+    validation_cache_invalidations: AtomicU64,
+    exact_replica_routes: AtomicU64,
+    exact_holder_routes: AtomicU64,
+    exact_failovers: AtomicU64,
+    exact_replica_rebalances: AtomicU64,
+}
+
+impl FlightGatewayMetrics {
+    pub fn snapshot(&self) -> FlightGatewayStats {
+        FlightGatewayStats {
+            validation_cache_hits: self.validation_cache_hits.load(Ordering::Relaxed),
+            validation_cache_misses: self.validation_cache_misses.load(Ordering::Relaxed),
+            validation_cache_invalidations: self.validation_cache_invalidations.load(Ordering::Relaxed),
+            exact_replica_routes: self.exact_replica_routes.load(Ordering::Relaxed),
+            exact_holder_routes: self.exact_holder_routes.load(Ordering::Relaxed),
+            exact_failovers: self.exact_failovers.load(Ordering::Relaxed),
+            exact_replica_rebalances: self.exact_replica_rebalances.load(Ordering::Relaxed),
+        }
+    }
+
+    fn record_cache_hit(&self) { self.validation_cache_hits.fetch_add(1, Ordering::Relaxed); }
+    fn record_cache_miss(&self) { self.validation_cache_misses.fetch_add(1, Ordering::Relaxed); }
+    fn record_cache_invalidation(&self) { self.validation_cache_invalidations.fetch_add(1, Ordering::Relaxed); }
+    fn record_exact_replica_route(&self) { self.exact_replica_routes.fetch_add(1, Ordering::Relaxed); }
+    fn record_exact_holder_route(&self) { self.exact_holder_routes.fetch_add(1, Ordering::Relaxed); }
+    fn record_exact_failover(&self) { self.exact_failovers.fetch_add(1, Ordering::Relaxed); }
+    fn record_exact_replica_rebalance(&self) { self.exact_replica_rebalances.fetch_add(1, Ordering::Relaxed); }
+}
+
 struct Router {
     directory: Arc<dyn Directory>,
     control: control::ControlKey,
@@ -268,6 +316,7 @@ struct Router {
     failover_aliases: FailoverAliases,
     exact_replica_cursor: AtomicUsize,
     validation_cache: ValidationCache,
+    metrics: Arc<FlightGatewayMetrics>,
 }
 
 /// Owns the dedicated upstream HTTP/2 socket for one isolated Store reply
@@ -293,6 +342,7 @@ impl AsRef<[u8]> for HeldUpstreamBytes {
 }
 
 struct RoutedBody {
+    prefetched: VecDeque<Frame<Bytes>>,
     body: Incoming,
     _call: OwnedSemaphorePermit,
     _deployment: DeploymentConnection,
@@ -306,8 +356,12 @@ impl Body for RoutedBody {
     type Error = io::Error;
     fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<std::result::Result<Frame<Bytes>, io::Error>>> {
         if self.deadline.is_some_and(|deadline| !deadline.is_live()) {
+            self.prefetched.clear();
             self.upstream.take();
             return Poll::Ready(Some(Err(io::Error::new(io::ErrorKind::TimedOut, "The routed Flight answer expired"))));
+        }
+        if let Some(frame) = self.prefetched.pop_front() {
+            return Poll::Ready(Some(Ok(frame)));
         }
         let close_only = self.close_only;
         match Pin::new(&mut self.body).poll_frame(cx) {
@@ -336,8 +390,10 @@ impl Body for RoutedBody {
             Poll::Pending => Poll::Pending,
         }
     }
-    fn is_end_stream(&self) -> bool { self.body.is_end_stream() }
-    fn size_hint(&self) -> SizeHint { self.body.size_hint() }
+    fn is_end_stream(&self) -> bool { self.prefetched.is_empty() && self.body.is_end_stream() }
+    fn size_hint(&self) -> SizeHint {
+        if self.prefetched.is_empty() { self.body.size_hint() } else { SizeHint::default() }
+    }
 }
 
 type ProxyBody = Either<Empty<Bytes>, RoutedBody>;
@@ -366,6 +422,7 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
     client.http2_only(true).retry_canceled_requests(false).pool_timer(TokioTimer::new())
         .pool_max_idle_per_host(1).pool_idle_timeout(Duration::from_secs(30));
     let transport = client.build(connector);
+    let metrics = options.flight_metrics.clone().unwrap_or_default();
     let router = Arc::new(Router { directory, control: control::ControlKey(Arc::clone(secret)),
         secret: Arc::clone(secret), routes: secret.flight_session_cipher()?, transport,
         connect_timeout: options.control_timeout,
@@ -374,7 +431,8 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
         timeout: options.startup_timeout, placement_clock: options.placement_clock.clone(),
         failover_aliases: FailoverAliases::default(),
         exact_replica_cursor: AtomicUsize::new(0),
-        validation_cache: ValidationCache::default() });
+        validation_cache: ValidationCache::default(),
+        metrics });
     if let Some(load) = &options.load {
         load.observe_flight(limit, router.calls.clone())?;
     }
@@ -388,8 +446,14 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
         tasks.spawn(async move {
             loop {
                 match watch_cancel.run_until_cancelled(changes.recv()).await {
-                    Some(Ok(record)) => watch_router.validation_cache.invalidate_deployment(&record.id),
-                    Some(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => watch_router.validation_cache.clear(),
+                    Some(Ok(record)) => {
+                        watch_router.validation_cache.invalidate_deployment(&record.id);
+                        watch_router.metrics.record_cache_invalidation();
+                    }
+                    Some(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {
+                        watch_router.validation_cache.clear();
+                        watch_router.metrics.record_cache_invalidation();
+                    }
                     Some(Err(tokio::sync::broadcast::error::RecvError::Closed)) | None => break,
                 }
             }
@@ -590,9 +654,12 @@ impl Router {
     /// Route exact-basis reads to an enrolled warm replica independently of the writer when available.
     async fn exact_target(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<Target, Status> {
         if let Some(target) = self.exact_replica_target(name, installation).await? {
+            self.metrics.record_exact_replica_route();
             return Ok(target);
         }
-        self.holder_target(name, installation, TargetRoute::ExactHolder).await
+        let target = self.holder_target(name, installation, TargetRoute::ExactHolder).await?;
+        self.metrics.record_exact_holder_route();
+        Ok(target)
     }
 
     /// Bind fresh reads to the current writer and let it establish the read cut.
@@ -653,8 +720,10 @@ impl Router {
         let now_instant = tokio::time::Instant::now();
         let now_ms = self.placement_clock.now_ms();
         if self.validation_cache.is_valid(target, now_instant, now_ms) {
+            self.metrics.record_cache_hit();
             return Ok(());
         }
+        self.metrics.record_cache_miss();
         self.validate(target).await
     }
 
@@ -851,7 +920,7 @@ impl Router {
         } else {
             self.rewrite_response(response.headers_mut(), target, issue_drain, exact_failover, None, has_bearer)?;
         }
-        Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream, deadline, close_only: draining })))
+        Ok(response.map(|body| Either::Right(RoutedBody { prefetched: VecDeque::new(), body, _call: call, _deployment: deployment, upstream, deadline, close_only: draining })))
     }
 
     async fn proxy_exact_failover(
@@ -882,7 +951,7 @@ impl Router {
                 .map_err(|_| Status::unavailable("The Flight SQL attachment disconnected"))?;
             let deadline = self.apply_response_deadline(&mut response, egress)?;
             self.rewrite_response(response.headers_mut(), active_target, false, false, Some(failover_principal), has_bearer)?;
-            return Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline, close_only: false })));
+            return Ok(response.map(|body| Either::Right(RoutedBody { prefetched: VecDeque::new(), body, _call: call, _deployment: deployment, upstream: None, deadline, close_only: false })));
         }
 
         let installation = Uuid::parse_str(&route.target.deployment).ok();
@@ -897,8 +966,8 @@ impl Router {
                 &replica_target.deployment, instance, remote, &failover_principal,
             );
             let upstream_req = build_exact_request(&parts, &path, &body_bytes, &replica_target, None, Some(&resume_proof), has_bearer)?;
-            if let Ok(mut response) = self.transport.request(upstream_req).await
-                && !is_failover_status(response.headers())
+            if let Ok(response) = self.transport.request(upstream_req).await
+                && let FailoverInspect::Ready(mut response, prefetched) = inspect_failover_response(response, MAXIMUM_FAILOVER_PEEK_BYTES).await
             {
                 let answer_deadline = self.apply_response_deadline(&mut response, egress)?;
                 let minted_session = self.rewrite_response(
@@ -910,28 +979,38 @@ impl Router {
                 if let Some(new_session) = minted_session {
                     self.failover_aliases.insert(route.session, replica_target, new_session);
                 }
-                return Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline: answer_deadline, close_only: false })));
+                self.metrics.record_exact_replica_rebalance();
+                return Ok(response.map(|body| Either::Right(RoutedBody { prefetched, body, _call: call, _deployment: deployment, upstream: None, deadline: answer_deadline, close_only: false })));
             }
         }
 
         if tokio::time::timeout(self.timeout, self.validate_cached(&active_target)).await.ok().and_then(std::result::Result::ok).is_some() {
             let upstream_req = build_exact_request(&parts, &path, &body_bytes, &active_target, Some(active_session), None, has_bearer)?;
             match self.transport.request(upstream_req).await {
-                Ok(mut response) if !is_failover_status(response.headers()) => {
-                    let deadline = self.apply_response_deadline(&mut response, egress)?;
-                    self.rewrite_response(response.headers_mut(), active_target.clone(), false, false, Some(failover_principal), has_bearer)?;
-                    if response.headers().get("grpc-status").is_none_or(|status| status == "0") {
-                        active_target.acknowledge_route(response.headers_mut());
+                Ok(response) => match inspect_failover_response(response, MAXIMUM_FAILOVER_PEEK_BYTES).await {
+                    FailoverInspect::Ready(mut response, prefetched) => {
+                        let deadline = self.apply_response_deadline(&mut response, egress)?;
+                        self.rewrite_response(response.headers_mut(), active_target.clone(), false, false, Some(failover_principal), has_bearer)?;
+                        if response.headers().get("grpc-status").is_none_or(|status| status == "0") {
+                            active_target.acknowledge_route(response.headers_mut());
+                        }
+                        return Ok(response.map(|body| Either::Right(RoutedBody { prefetched, body, _call: call, _deployment: deployment, upstream: None, deadline, close_only: false })));
                     }
-                    return Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline, close_only: false })));
+                    FailoverInspect::Retry { .. } => {
+                        self.validation_cache.invalidate_target(&active_target);
+                        self.metrics.record_cache_invalidation();
+                    }
+                },
+                Err(_) => {
+                    self.validation_cache.invalidate_target(&active_target);
+                    self.metrics.record_cache_invalidation();
                 }
-                _ => self.validation_cache.invalidate_target(&active_target),
             }
         }
 
         let deadline = tokio::time::Instant::now() + self.timeout.min(Duration::from_secs(3));
         let mut last_target = active_target;
-        let (new_target, mut response) = loop {
+        let (new_target, mut response, prefetched) = loop {
             let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
             let new_target = tokio::time::timeout(
                 remaining.max(Duration::from_millis(50)),
@@ -948,11 +1027,23 @@ impl Router {
             };
             let upstream_req = build_exact_request(&parts, &path, &body_bytes, &new_target, None, Some(&resume_proof), has_bearer)?;
             match self.transport.request(upstream_req).await {
-                Ok(response) if is_placement_transition(response.headers()) && tokio::time::Instant::now() < deadline => {
-                    last_target = new_target;
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-                Ok(response) => break (new_target, response),
+                Ok(response) => match inspect_failover_response(response, MAXIMUM_FAILOVER_PEEK_BYTES).await {
+                    FailoverInspect::Ready(response, prefetched) => break (new_target, response, prefetched),
+                    FailoverInspect::Retry { transition: true, .. } if tokio::time::Instant::now() < deadline => {
+                        self.validation_cache.invalidate_target(&new_target);
+                        last_target = new_target;
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                    FailoverInspect::Retry { response: Some((response, prefetched)), .. } => break (new_target, response, prefetched),
+                    FailoverInspect::Retry { response: None, .. } if tokio::time::Instant::now() < deadline => {
+                        self.validation_cache.invalidate_target(&new_target);
+                        last_target = new_target;
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                    FailoverInspect::Retry { response: None, .. } => {
+                        return Err(Status::unavailable("The Flight SQL attachment disconnected"));
+                    }
+                },
                 Err(_) if tokio::time::Instant::now() < deadline => {
                     last_target = new_target;
                     tokio::time::sleep(Duration::from_millis(50)).await;
@@ -970,7 +1061,8 @@ impl Router {
         if let Some(new_session) = minted_session {
             self.failover_aliases.insert(route.session, new_target, new_session);
         }
-        Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline: answer_deadline, close_only: false })))
+        self.metrics.record_exact_failover();
+        Ok(response.map(|body| Either::Right(RoutedBody { prefetched, body, _call: call, _deployment: deployment, upstream: None, deadline: answer_deadline, close_only: false })))
     }
 
     async fn resolve_failover_target(
@@ -1135,6 +1227,53 @@ fn is_placement_transition(headers: &HeaderMap) -> bool {
     }
     headers.get("grpc-message").and_then(|value| value.to_str().ok())
         .is_some_and(|message| message.contains("no%20longer%20holds") || message.contains("no longer holds"))
+}
+
+enum FailoverInspect<B> {
+    Ready(Response<B>, VecDeque<Frame<Bytes>>),
+    Retry { transition: bool, response: Option<(Response<B>, VecDeque<Frame<Bytes>>)> },
+}
+
+/// Peeks up to `max_peek_bytes` of a streaming gRPC reply before committing
+/// headers downstream so mid-stream `Unavailable` trailers emitted by
+/// `check_target_delivery` during promotion or drain still fail over cleanly.
+async fn inspect_failover_response<B>(mut response: Response<B>, max_peek_bytes: usize) -> FailoverInspect<B>
+where
+    B: Body<Data = Bytes> + Unpin,
+{
+    if is_failover_status(response.headers()) {
+        let transition = is_placement_transition(response.headers());
+        return FailoverInspect::Retry { transition, response: Some((response, VecDeque::new())) };
+    }
+    if response.headers().contains_key("grpc-status") {
+        return FailoverInspect::Ready(response, VecDeque::new());
+    }
+    let mut prefetched = VecDeque::new();
+    let mut seen_bytes = 0usize;
+    loop {
+        match response.body_mut().frame().await {
+            Some(Ok(frame)) => {
+                if let Some(trailers) = frame.trailers_ref() {
+                    if is_failover_status(trailers) {
+                        let transition = is_placement_transition(trailers);
+                        prefetched.push_back(frame);
+                        return FailoverInspect::Retry { transition, response: Some((response, prefetched)) };
+                    }
+                    prefetched.push_back(frame);
+                    return FailoverInspect::Ready(response, prefetched);
+                }
+                if let Some(data) = frame.data_ref() {
+                    seen_bytes = seen_bytes.saturating_add(data.len());
+                }
+                prefetched.push_back(frame);
+                if seen_bytes >= max_peek_bytes {
+                    return FailoverInspect::Ready(response, prefetched);
+                }
+            }
+            Some(Err(_)) => return FailoverInspect::Retry { transition: true, response: None },
+            None => return FailoverInspect::Ready(response, prefetched),
+        }
+    }
 }
 
 async fn collect_bounded_body(mut body: Incoming, limit: usize) -> std::result::Result<Bytes, Status> {
@@ -1373,4 +1512,72 @@ fn validation_cache_respects_ttl_lease_bounds_and_deployment_invalidation() {
 
     cache.invalidate_target(&other);
     assert!(!cache.is_valid(&other, t0, now_ms));
+}
+
+#[cfg(test)]
+#[test]
+fn flight_gateway_metrics_record_routing_cache_and_failover_counters() {
+    let metrics = FlightGatewayMetrics::default();
+    assert_eq!(metrics.snapshot(), FlightGatewayStats::default());
+    metrics.record_cache_miss();
+    metrics.record_cache_hit();
+    metrics.record_cache_hit();
+    metrics.record_cache_invalidation();
+    metrics.record_exact_replica_route();
+    metrics.record_exact_holder_route();
+    metrics.record_exact_failover();
+    metrics.record_exact_replica_rebalance();
+    assert_eq!(metrics.snapshot(), FlightGatewayStats {
+        validation_cache_hits: 2,
+        validation_cache_misses: 1,
+        validation_cache_invalidations: 1,
+        exact_replica_routes: 1,
+        exact_holder_routes: 1,
+        exact_failovers: 1,
+        exact_replica_rebalances: 1,
+    });
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn failover_response_inspector_retries_mid_stream_unavailable_trailers_and_preserves_data() {
+    use futures::stream;
+    use http_body_util::StreamBody;
+
+    let mut trailers = HeaderMap::new();
+    trailers.insert("grpc-status", HeaderValue::from_static("14"));
+    trailers.insert("grpc-message", HeaderValue::from_static("This%20node%20no%20longer%20holds%20the%20deployment"));
+    let mid_stream_fail = Response::new(StreamBody::new(stream::iter([
+        Ok::<_, io::Error>(Frame::data(Bytes::from_static(b"schema"))),
+        Ok(Frame::trailers(trailers)),
+    ])));
+    match inspect_failover_response(mid_stream_fail, MAXIMUM_FAILOVER_PEEK_BYTES).await {
+        FailoverInspect::Retry { transition: true, .. } => {}
+        _ => panic!("expected Retry(transition=true) for mid-stream Unavailable trailer"),
+    }
+
+    let mut ok_trailers = HeaderMap::new();
+    ok_trailers.insert("grpc-status", HeaderValue::from_static("0"));
+    let ok_stream = Response::new(StreamBody::new(stream::iter([
+        Ok::<_, io::Error>(Frame::data(Bytes::from_static(b"hello"))),
+        Ok(Frame::trailers(ok_trailers)),
+    ])));
+    match inspect_failover_response(ok_stream, MAXIMUM_FAILOVER_PEEK_BYTES).await {
+        FailoverInspect::Ready(_, prefetched) => {
+            assert_eq!(prefetched.len(), 2);
+            assert_eq!(prefetched[0].data_ref().map(Bytes::as_ref), Some(&b"hello"[..]));
+            assert!(prefetched[1].trailers_ref().is_some());
+        }
+        _ => panic!("expected Ready with preserved frames for grpc-status 0"),
+    }
+
+    let mut bad_arg = HeaderMap::new();
+    bad_arg.insert("grpc-status", HeaderValue::from_static("3"));
+    let fail_closed = Response::new(StreamBody::new(stream::iter([
+        Ok::<_, io::Error>(Frame::trailers(bad_arg)),
+    ])));
+    match inspect_failover_response(fail_closed, MAXIMUM_FAILOVER_PEEK_BYTES).await {
+        FailoverInspect::Ready(_, prefetched) => assert_eq!(prefetched.len(), 1),
+        _ => panic!("expected fail-closed InvalidArgument trailer to pass through without retry"),
+    }
 }

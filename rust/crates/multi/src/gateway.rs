@@ -2,7 +2,7 @@
 //!
 //! Routing never authorises: a node may refuse or redirect, and the gateway walks on.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -38,6 +38,8 @@ const CANCEL_REQUEST: i32 = 80877102;
 const PROTOCOL_3: i32 = 196608;
 const MAXIMUM_STARTUP_BYTES: usize = 10_000;
 const SNAPSHOT_PARAMETER: &str = "rtdb.read";
+const ROUTE_CACHE_TTL: Duration = Duration::from_millis(200);
+const MAXIMUM_ROUTE_CACHE_ENTRIES: usize = 4096;
 
 pub(crate) fn database_selector(selector: &str) -> Result<(&str, Option<Uuid>)> {
     let Some((name, authority)) = selector.split_once('@') else {
@@ -66,6 +68,7 @@ pub struct GatewayOptions {
     /// The cell's secret, with which the gateway mints a capability for each reconnection of an authenticated session.
     pub capabilities: Arc<crate::capability::CellSecret>,
     pub placement_clock: crate::lease::PlacementClock,
+    pub flight_metrics: Option<Arc<crate::flight_gateway::FlightGatewayMetrics>>,
 }
 
 impl GatewayOptions {
@@ -74,7 +77,8 @@ impl GatewayOptions {
             tls: None, startup_timeout: crate::session::STARTUP_WITHIN, shutdown_grace: Duration::ZERO,
             control_timeout: Duration::from_secs(35), touch_interval: Duration::from_secs(10),
             maximum_connections: 4096, maximum_connections_per_deployment: 256,
-            maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities, load: None, placement_clock: Default::default(),
+            maximum_buffered_bytes: crate::session::DEFAULT_GATEWAY_FRAME_BYTES, capabilities, load: None,
+            placement_clock: Default::default(), flight_metrics: None,
         }
     }
 }
@@ -109,6 +113,78 @@ impl Drop for DeploymentConnection {
     }
 }
 
+#[derive(Clone)]
+struct CachedPgwireRoute {
+    deployment: String,
+    address: String,
+    control: String,
+    probe: Option<u64>,
+    epoch: u64,
+    expires_at: Instant,
+    valid_until_ms: i64,
+}
+
+/// Monitor Object caching recently verified pgwire holder routes per deployment name,
+/// bounded by both wall-clock TTL and `placement_clock` lease expiry, and invalidated
+/// immediately on directory change broadcasts or connect failures.
+#[derive(Default)]
+struct PgwireRouteCache {
+    entries: Mutex<HashMap<String, CachedPgwireRoute>>,
+}
+
+impl PgwireRouteCache {
+    fn lookup(
+        &self, name: &str, expected_deployment: Option<&str>, now_instant: Instant, now_ms: i64,
+    ) -> Option<CachedPgwireRoute> {
+        let mut entries = self.entries.lock();
+        match entries.get(name) {
+            Some(entry) if now_instant < entry.expires_at && now_ms < entry.valid_until_ms => {
+                expected_deployment.is_none_or(|id| id == entry.deployment).then(|| entry.clone())
+            }
+            Some(_) => {
+                entries.remove(name);
+                None
+            }
+            None => None,
+        }
+    }
+
+    fn record(
+        &self, name: &str, deployment: String, address: String, control: String,
+        probe: Option<u64>, epoch: u64, now_instant: Instant, now_ms: i64, lease_expires_at_ms: i64,
+    ) {
+        let valid_until_ms = now_ms
+            .saturating_add(ROUTE_CACHE_TTL.as_millis() as i64)
+            .min(lease_expires_at_ms);
+        if valid_until_ms <= now_ms {
+            return;
+        }
+        let mut entries = self.entries.lock();
+        if entries.len() >= MAXIMUM_ROUTE_CACHE_ENTRIES && !entries.contains_key(name)
+            && let Some(evict) = entries.keys().next().cloned()
+        {
+            entries.remove(&evict);
+        }
+        entries.insert(name.to_owned(), CachedPgwireRoute {
+            deployment, address, control, probe, epoch,
+            expires_at: now_instant + ROUTE_CACHE_TTL,
+            valid_until_ms,
+        });
+    }
+
+    fn invalidate_name(&self, name: &str) {
+        self.entries.lock().remove(name);
+    }
+
+    fn invalidate_deployment(&self, deployment: &str) {
+        self.entries.lock().retain(|_, entry| entry.deployment != deployment);
+    }
+
+    fn clear(&self) {
+        self.entries.lock().clear();
+    }
+}
+
 pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options: GatewayOptions, cancellation: CancellationToken) -> Result<()> {
     if !(1..=Semaphore::MAX_PERMITS).contains(&options.maximum_connections) || options.maximum_connections_per_deployment == 0 {
         return Err(Anomaly::incorrect("rtdb.multi/gateway-connections", "Gateway connection limits must be positive and supported by the runtime"));
@@ -124,9 +200,23 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
     let deployments = Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment));
     let heartbeats = Arc::new(Heartbeats::default());
     let roster = Arc::new(MemberRoster::default());
+    let route_cache = Arc::new(PgwireRouteCache::default());
     let tasks = TaskTracker::new();
     let sessions = CancellationToken::new();
     let _cancel_sessions = sessions.clone().drop_guard();
+    if let Some(mut changes) = directory.deployment_changes() {
+        let watch_cache = Arc::clone(&route_cache);
+        let watch_cancel = cancellation.child_token();
+        tasks.spawn(async move {
+            loop {
+                match watch_cancel.run_until_cancelled(changes.recv()).await {
+                    Some(Ok(record)) => watch_cache.invalidate_deployment(&record.id),
+                    Some(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => watch_cache.clear(),
+                    Some(Err(tokio::sync::broadcast::error::RecvError::Closed)) | None => break,
+                }
+            }
+        });
+    }
     loop {
         let (client, _) = tokio::select! {
             biased;
@@ -141,12 +231,13 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
         let options = options.clone();
         let heartbeats = Arc::clone(&heartbeats);
         let roster = Arc::clone(&roster);
+        let route_cache = Arc::clone(&route_cache);
         let cancellation = sessions.child_token();
         tasks.spawn(async move {
             let _permit = permit;
             tokio::select! {
                 _ = cancellation.cancelled() => {}
-                _ = connection(client, directory, options, cancellation.clone(), heartbeats, roster, deployments, frame_memory) => {}
+                _ = connection(client, directory, options, cancellation.clone(), heartbeats, roster, route_cache, deployments, frame_memory) => {}
             }
         });
     }
@@ -186,8 +277,8 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Transport for T {}
 type Client = Box<dyn Transport>;
 
 async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: GatewayOptions, cancellation: CancellationToken,
-                    heartbeats: Arc<Heartbeats>, roster: Arc<MemberRoster>, deployments: Arc<DeploymentConnections>,
-                    frame_memory: Arc<MemoryBudget>) -> Result<()> {
+                    heartbeats: Arc<Heartbeats>, roster: Arc<MemberRoster>, route_cache: Arc<PgwireRouteCache>,
+                    deployments: Arc<DeploymentConnections>, frame_memory: Arc<MemoryBudget>) -> Result<()> {
     let startup_deadline = tokio::time::Instant::now() + options.startup_timeout;
     let startup = tokio::time::timeout_at(startup_deadline, read_startup(Box::new(rtdb_storage::sealing::DeliveryIo::new(client)), options.tls.clone()));
     let Some(result) = cancellation.run_until_cancelled(startup).await else { return Ok(()); };
@@ -219,9 +310,9 @@ async fn connection(client: TcpStream, directory: Arc<dyn Directory>, options: G
     let mut router = GatewayRouter {
         directory: Arc::clone(&directory), name,
         deployment: expected.map(|id| id.hyphenated().to_string()),
-        options: options.clone(), heartbeats, roster,
+        options: options.clone(), heartbeats, roster, route_cache: Some(route_cache),
     };
-    let route_initial = tokio::time::timeout_at(startup_deadline, router.route_with_record()).await;
+    let route_initial = tokio::time::timeout_at(startup_deadline, router.route_with_record(true)).await;
     let (server, control, epoch, deployment) = match route_initial {
         Ok(Ok(route)) => route,
         Err(_) => return refuse(&mut client, "57P03", "Timed out routing startup to the deployment's holder").await,
@@ -248,6 +339,7 @@ struct GatewayRouter {
     options: GatewayOptions,
     heartbeats: Arc<Heartbeats>,
     roster: Arc<MemberRoster>,
+    route_cache: Option<Arc<PgwireRouteCache>>,
 }
 
 type HeartbeatTarget = (String, String);
@@ -297,7 +389,16 @@ impl Drop for Heartbeat {
 }
 
 impl GatewayRouter {
-    async fn route_with_record(&self) -> Result<(TcpStream, Option<String>, u64, String)> {
+    async fn route_with_record(&self, use_cache: bool) -> Result<(TcpStream, Option<String>, u64, String)> {
+        if use_cache
+            && let Some(cache) = &self.route_cache
+            && let Some(cached) = cache.lookup(&self.name, self.deployment.as_deref(), Instant::now(), self.options.placement_clock.now_ms())
+        {
+            match connect_serving(&cached.address, &cached.control, cached.probe, &self.options).await {
+                Ok(stream) => return Ok((stream, Some(cached.control), cached.epoch, cached.deployment)),
+                Err(_) => cache.invalidate_name(&self.name),
+            }
+        }
         control::retry_activation(self.options.control_timeout, || route(self)).await
     }
 }
@@ -305,7 +406,10 @@ impl GatewayRouter {
 #[async_trait::async_trait]
 impl crate::session::Router for GatewayRouter {
     async fn route(&self) -> Result<(TcpStream, Option<String>, u64)> {
-        let (stream, control, epoch, _) = self.route_with_record().await?;
+        if let Some(cache) = &self.route_cache {
+            cache.invalidate_name(&self.name);
+        }
+        let (stream, control, epoch, _) = self.route_with_record(false).await?;
         Ok((stream, control, epoch))
     }
 
@@ -334,7 +438,7 @@ async fn route(router: &GatewayRouter) -> Result<(TcpStream, Option<String>, u64
         && let Some(member) = directory.member(holder).await?
         && record.may_hold_on(&member, options.placement_clock.now_ms())
     {
-        return match attach_writer(directory.as_ref(), &record, &member, options).await {
+        return match attach_writer(directory.as_ref(), &record, &member, options, router.route_cache.as_deref()).await {
             Err(error) if error.code == control::NOT_CLAIMABLE => Err(writer_changed()),
             result => result,
         };
@@ -351,11 +455,12 @@ async fn route(router: &GatewayRouter) -> Result<(TcpStream, Option<String>, u64
         candidates.insert(0, reserved);
     }
     let record = &record;
+    let route_cache = router.route_cache.as_deref();
     first_candidate(candidates, WRITER_STAGGER, |candidate| async move {
         let Some(member) = directory.member(&candidate.id).await?.filter(|member| record.may_place_on(member, options.placement_clock.now_ms())) else {
             return Err(no_route_node());
         };
-        attach_writer(directory.as_ref(), record, &member, options).await
+        attach_writer(directory.as_ref(), record, &member, options, route_cache).await
     }).await
 }
 
@@ -417,7 +522,7 @@ async fn activate_candidate(address: &str, request: Request, wait: Duration, key
 }
 
 async fn attach_writer(directory: &dyn Directory, record: &DeploymentRecord, candidate: &MemberRecord,
-                       options: &GatewayOptions) -> Result<(TcpStream, Option<String>, u64, String)> {
+                       options: &GatewayOptions, route_cache: Option<&PgwireRouteCache>) -> Result<(TcpStream, Option<String>, u64, String)> {
     let key = control::ControlKey(options.capabilities.clone());
     let request = Request::Activate { name: record.name.clone() };
     let wait = options.control_timeout.min(WRITER_CONTROL_TIMEOUT);
@@ -435,12 +540,22 @@ async fn attach_writer(directory: &dyn Directory, record: &DeploymentRecord, can
         Response::Held { address, epoch } => {
             let stream = connect_serving(&address, &control, probe, options).await?;
             let (fresh, member) = tokio::try_join!(directory.deployment(&record.id), directory.member(&member_id))?;
-            if !matches!((fresh, member), (Some(fresh), Some(member))
-                if fresh.epoch == epoch && fresh.holder.as_ref() == Some(&member.id)
+            let now_ms = options.placement_clock.now_ms();
+            let Some((_, member)) = fresh.zip(member).filter(|(fresh, member)| {
+                fresh.epoch == epoch && fresh.holder.as_ref() == Some(&member.id)
                     && matches!(fresh.lifecycle, Lifecycle::Live | Lifecycle::Quarantined)
-                    && fresh.may_hold_on(&member, options.placement_clock.now_ms()) && member.control_address.as_deref() == Some(control.as_str()))
-            {
+                    && fresh.may_hold_on(member, now_ms) && member.control_address.as_deref() == Some(control.as_str())
+            }) else {
+                if let Some(cache) = route_cache {
+                    cache.invalidate_deployment(&record.id);
+                }
                 return Err(writer_changed());
+            };
+            if let Some(cache) = route_cache {
+                cache.record(
+                    &record.name, record.id.clone(), address, control.clone(), probe, epoch,
+                    Instant::now(), now_ms, member.lease_expires_at_ms,
+                );
             }
             Ok((stream, Some(control), epoch, record.id.clone()))
         }
@@ -625,6 +740,7 @@ mod tests {
             options: GatewayOptions::new(crate::capability::CellSecret::generate().unwrap().into()),
             heartbeats: Arc::default(),
             roster: Arc::default(),
+            route_cache: None,
         };
         assert_eq!(route(&router).await.unwrap_err().code, "rtdb.multi/restoring");
     }
@@ -636,7 +752,7 @@ mod tests {
         let router = GatewayRouter {
             directory, name: "shop".into(), deployment: Some("original".into()),
             options: GatewayOptions::new(crate::capability::CellSecret::generate().unwrap().into()), heartbeats: Arc::new(Heartbeats::default()),
-            roster: Arc::default(),
+            roster: Arc::default(), route_cache: None,
         };
         let result = crate::session::Router::route(&router).await;
         assert_eq!(result.unwrap_err().code, "rtdb.multi/install-identity");
@@ -707,7 +823,7 @@ mod tests {
         let router = GatewayRouter {
             directory, name: deployment.name.clone(), deployment: Some(deployment.id),
             options: GatewayOptions::new(secret),
-            heartbeats: Arc::new(Heartbeats::default()), roster: Arc::default(),
+            heartbeats: Arc::new(Heartbeats::default()), roster: Arc::default(), route_cache: None,
         };
         let (server, control, epoch, _) = route(&router).await.unwrap();
         assert_eq!(server.peer_addr().unwrap(), ready.local_addr().unwrap());
@@ -780,6 +896,34 @@ mod tests {
         drop(active);
         drop((moved, other));
         assert!(heartbeats.0.lock().is_empty());
+    }
+
+    #[test]
+    fn pgwire_route_cache_respects_ttl_lease_installation_and_invalidation() {
+        let cache = PgwireRouteCache::default();
+        let t0 = Instant::now();
+        let now_ms = 20_000i64;
+
+        assert!(cache.lookup("shop", None, t0, now_ms).is_none());
+        cache.record("shop", "dep-1".into(), "127.0.0.1:5432".into(), "127.0.0.1:7001".into(), Some(1), 4, t0, now_ms, now_ms + 50);
+        let hit = cache.lookup("shop", Some("dep-1"), t0 + Duration::from_millis(10), now_ms + 49).unwrap();
+        assert_eq!(hit.epoch, 4);
+        assert_eq!(hit.address, "127.0.0.1:5432");
+        assert!(cache.lookup("shop", Some("dep-other"), t0 + Duration::from_millis(10), now_ms + 49).is_none());
+        assert!(cache.lookup("shop", Some("dep-1"), t0 + Duration::from_millis(10), now_ms + 50).is_none());
+
+        cache.record("shop", "dep-1".into(), "127.0.0.1:5432".into(), "127.0.0.1:7001".into(), None, 5, t0, now_ms, now_ms + 60_000);
+        cache.record("other", "dep-2".into(), "127.0.0.1:5433".into(), "127.0.0.1:7002".into(), None, 2, t0, now_ms, now_ms + 60_000);
+        assert!(cache.lookup("shop", None, t0 + Duration::from_millis(100), now_ms + 100).is_some());
+        assert!(cache.lookup("shop", None, t0 + ROUTE_CACHE_TTL, now_ms + 100).is_none());
+
+        cache.record("shop", "dep-1".into(), "127.0.0.1:5432".into(), "127.0.0.1:7001".into(), None, 5, t0, now_ms, now_ms + 60_000);
+        cache.invalidate_deployment("dep-1");
+        assert!(cache.lookup("shop", None, t0, now_ms).is_none());
+        assert!(cache.lookup("other", None, t0, now_ms).is_some());
+
+        cache.invalidate_name("other");
+        assert!(cache.lookup("other", None, t0, now_ms).is_none());
     }
 
 }
