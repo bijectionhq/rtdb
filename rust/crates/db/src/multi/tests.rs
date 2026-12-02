@@ -1635,8 +1635,8 @@ async fn reopen_backup(
 
 #[tokio::test]
 async fn portable_backup_restores_a_fresh_stream_without_source_data() {
-    use rtdb_crypt::FileKms;
-    use rtdb_store::LocalStore;
+    use rtdb_crypt::{FileKms, Kms, tokens::{PORTABLE_PAGE_LIFETIME, PageToken}};
+    use rtdb_store::{LocalStore, StoredPageKeys};
 
     const STORE_KEY: &[u8] = b"\x00kernel-record\xff";
     const AT_BACKUP: &[u8] = b"\xfforiginal\x00";
@@ -1653,15 +1653,19 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
     let (mut source_cluster, source_journal) = backup_journal().await;
     let source_stream = backup_stream(&source_cluster, &source_journal, 1).await;
     let request = put(1, 1, "portable row");
-    let (archive, receipt, branch_cut, source_lsn) = {
+    let history = HistoryId::starting_at(DATABASE);
+    let (archive, receipt, after, branch_cut, source_lsn) = {
         let mut writer = backup_database(
             backup_options(DATABASE, source_stream, 1), &source_journal, Arc::new(MemoryStore::default()),
             source_keys.clone(), Arc::new(|| Timestamp(10)),
-        );
+        ).with_portable_pages(history, PORTABLE_PAGE_LIFETIME).unwrap();
         writer = writer.with_sql_checkpoints(MemoryBudget::new(64 << 20));
         writer.create().await.unwrap();
         writer.tick(&live(1)).await.unwrap();
         let receipt = writer.transact(&request).await.unwrap();
+        let after = writer.token_authority().seal_page(&PageToken {
+            basis: receipt.basis, clock: receipt.system_time, offset: 1, request: [5; 32],
+        }).await.unwrap();
         writer.transact(&store_write(5, STORE_KEY, Some(AT_BACKUP))).await.unwrap();
         let checkpoint = writer.checkpoint_retained_suffix(1).await.unwrap().unwrap();
         let image = read_manifest(writer.store.as_ref(), source_keys.as_ref(), checkpoint).await.unwrap();
@@ -1673,7 +1677,7 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
         let archive = writer.portable_backup().await.unwrap().into_bytes();
         writer.transact(&put(3, 1, "after backup")).await.unwrap();
         writer.transact(&store_write(6, STORE_KEY, Some(b"lost source tail"))).await.unwrap();
-        (archive, receipt, branch_cut, source_lsn)
+        (archive, receipt, after, branch_cut, source_lsn)
     };
     source_cluster.shutdown().await.unwrap();
     assert!(reopen_backup(&archive, &source_journal, source_stream, destination_keys.clone()).await.is_err());
@@ -1693,12 +1697,20 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
     let (destination_cluster, destination_journal) = backup_journal().await;
     let destination_stream = backup_stream(&destination_cluster, &destination_journal, 1).await;
     let store = Arc::new(LocalStore::open(destination_vault.path().join("objects")).unwrap());
+    let custody = StoredPageKeys::custody_generation(destination);
+    destination_keys.create(custody).await.unwrap();
+    let page_keys = backup.transfer_archived_page_keys(
+        destination_keys.as_ref(), custody, history.uuid(), Timestamp(10), Timestamp(i64::MAX),
+    ).await.unwrap().unwrap();
+    assert_eq!(page_keys.len(), 1);
+    StoredPageKeys::new(store.clone(), destination, history.uuid())
+        .install(page_keys, destination_keys.as_ref()).await.unwrap();
     let open = |node| {
         let clock = Arc::clone(&destination_time);
         backup_database(
             backup_options(destination, destination_stream, node), &destination_journal, store.clone(),
             destination_keys.clone(), Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
-        )
+        ).with_portable_pages(history, PORTABLE_PAGE_LIFETIME).unwrap()
     };
     let mut successor = open(2);
     successor.create().await.unwrap();
@@ -1709,6 +1721,9 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
     assert_eq!(install.signed_installation_anchor().unwrap().stream, destination_stream);
     assert_eq!(install.source_lsn(), source_lsn);
     let rebase = |basis: Basis| Basis::new(*destination.as_bytes(), basis.position());
+    assert_eq!(successor.token_authority().open_page(&after).await.unwrap(), PageToken {
+        basis: rebase(receipt.basis), clock: receipt.system_time, offset: 1, request: [5; 32],
+    });
     assert_eq!(install.destination_basis(), rebase(branch_cut.basis));
     let restored = Receipt { replayed: true, basis: rebase(receipt.basis), ..receipt };
     assert_eq!(successor.transact(&request).await.unwrap(), restored);

@@ -193,7 +193,7 @@ rtdb multi-activation serve --authority-socket /run/rtdb-activation/authority.so
 rtdb multi-activation status xtdb --authority-socket /run/rtdb-activation/authority.sock
 ```
 
-Upgrade the activation brokers and readers, serving workers, recovery stagers, and attesters for the deployment before enabling portable pagination.
+Upgrade the activation brokers and readers, serving workers, backup exporters, recovery stagers, and attesters for the deployment before enabling portable pagination.
 Enable the capability against the current binding while it has no pending recovery.
 
 ```sh
@@ -203,6 +203,8 @@ rtdb multi-activation enable-portable-pages xtdb --authority-socket "$SOCKET" \
 
 New residences issue portable pagination tokens with a thirty-minute deadline fixed on the first page.
 A lossless successor opens the same covered query position with its inherited page-key custody.
+An exact portable archive from `rtdb backup export-hosted` contains the covered cursor keys under archive custody.
+The installer retains the same key set across retries and authenticates the exact destination versions in the restore checkpoint.
 
 The socket accepts typed commands. An operator supplies the expected binding and recovery operation ID.
 For same-host verification, the broker account owns the stopped destination's data and TLS directories. The local verifier supports a stopped Multi development destination and loopback keeper addresses.

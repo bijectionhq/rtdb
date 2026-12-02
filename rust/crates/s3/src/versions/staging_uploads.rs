@@ -22,6 +22,7 @@ pub struct StagingUploads {
     source_archive: ObjectKey,
     reserved_archive: ObjectKey,
     replay_base: ObjectKey,
+    page_transfer: ObjectKey,
     order: ObjectKey,
     candidate: Uuid,
 }
@@ -58,6 +59,7 @@ impl VersionedInventory {
             source_archive: StagingUploads::archive_key(authority, candidate)?,
             reserved_archive: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/source-archive/reserved-tail"))?,
             replay_base: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/source-archive/replay-base"))?,
+            page_transfer: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/source-archive/page-transfer"))?,
             order: ObjectKey::new(format!("recovery-custody/{authority}/{candidate}/staging"))?,
             candidate,
         })
@@ -81,6 +83,13 @@ impl StagingUploads {
     /// Only one encrypted source archive can be chosen for a candidate.
     pub async fn choose_source_archive(&self, bytes: bytes::Bytes) -> Result<bool> {
         let path = self.provider.object_path(&self.source_archive)?;
+        self.put_control(path.as_ref(), ByteStream::from(bytes), None).await
+    }
+
+    pub fn page_transfer_key(&self) -> &ObjectKey { &self.page_transfer }
+
+    pub async fn choose_page_transfer(&self, bytes: bytes::Bytes) -> Result<bool> {
+        let path = self.provider.object_path(&self.page_transfer)?;
         self.put_control(path.as_ref(), ByteStream::from(bytes), None).await
     }
 
@@ -171,6 +180,7 @@ impl StagingUploads {
     pub async fn retire_source_archive(&self) -> Result<()> {
         self.retire_archive(&self.reserved_archive).await?;
         self.retire_archive(&self.replay_base).await?;
+        self.retire_archive(&self.page_transfer).await?;
         self.retire_archive(&self.source_archive).await
     }
 

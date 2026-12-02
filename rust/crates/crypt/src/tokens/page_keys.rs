@@ -76,6 +76,8 @@ pub(super) struct PageIssuer {
 }
 
 impl TokenAuthority {
+    pub fn portable_history(&self) -> Option<Uuid> { self.pages.as_ref().map(|pages| pages.history) }
+
     pub fn with_portable_pages(
         mut self, history: Uuid, lifetime: Duration, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, keys: Arc<dyn ImportedPageKeys>,
     ) -> Result<Self> {
