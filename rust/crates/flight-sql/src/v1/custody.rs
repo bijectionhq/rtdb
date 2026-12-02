@@ -13,7 +13,7 @@ use rtdb_node::{
         CustodyResponseAdmission, CustodyResponseOwner, CustodyResponsePart, OriginalReceipt,
     },
 };
-use rtdb_tx::transact::{CustodyGroupId, CustodyOccurrence, Op, Outcome, Transact};
+use rtdb_tx::transact::{CustodyGroupId, CustodyOccurrence, FactCloseRetirementRequest, Op, Outcome, Transact};
 use rtdb_types::{TableRef, Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -322,6 +322,9 @@ enum Request {
         revoked_at: Vec<u8>,
         inventory_sha256: [u8; 32],
     },
+    FactCloseDerivativesRetired {
+        close: FactCloseRetirementRequest,
+    },
 }
 
 impl Request {
@@ -329,7 +332,8 @@ impl Request {
         match self {
             Self::ResolveScoped { .. } | Self::ResolveScopedOccurrences { .. }
             | Self::CheckScoped(_) | Self::AdmitScoped(_) => Some(OriginalCustodyOperation::Release),
-            Self::Dispose { .. } | Self::Drained { .. } => Some(OriginalCustodyOperation::Dispose),
+            Self::Dispose { .. } | Self::Drained { .. } | Self::FactCloseDerivativesRetired { .. } =>
+                Some(OriginalCustodyOperation::Dispose),
             _ => None,
         }
     }
@@ -406,6 +410,9 @@ enum Reply {
     },
     Drain {
         drained: bool,
+    },
+    FactCloseDerivatives {
+        retirement: Option<rtdb_node::serving::custody_release::FactDerivativeRetirement>,
     },
 }
 
@@ -944,6 +951,9 @@ impl Service {
                     .await
                     .map_err(error::anomaly)?,
             },
+            Request::FactCloseDerivativesRetired { close } => Reply::FactCloseDerivatives {
+                retirement: mounted.fact_close_derivatives_retired(close).await.map_err(error::anomaly)?,
+            },
         };
         Ok(reply)
     }
@@ -1050,8 +1060,10 @@ mod tests {
             carrier_receipt_sha256: [14; 32], expires_at: Timestamp(30),
         };
         let frame_sha256 = [15; 32];
+        let source = rtdb_tx::transact::ClosureRoute { partition: [2; 16], world: [0; 16], relation: [3; 16] };
         for operation in ["resolve_scoped", "resolve_scoped_occurrences", "check_scoped", "admit_scoped",
-            "prepare", "stage", "promote", "cancel", "check", "admit", "dispose", "drained"]
+            "prepare", "stage", "promote", "cancel", "check", "admit", "dispose", "drained",
+            "fact_close_derivatives_retired"]
         {
             let (body, expected) = match operation {
                 "resolve_scoped" | "resolve_scoped_occurrences" => (
@@ -1067,6 +1079,15 @@ mod tests {
                     Some(OriginalCustodyOperation::Dispose),
                 ),
                 "dispose" => (serde_json::json!({ "operation": operation, "registration": registration }), Some(OriginalCustodyOperation::Dispose)),
+                "fact_close_derivatives_retired" => (
+                    serde_json::json!({ "operation": operation, "close": {
+                        "original": authority.incarnation,
+                        "source": source,
+                        "id": format!("a1_{}", "A".repeat(64)), "first_micros": 1,
+                        "first_version": 1, "first_ordinal": 1_u64 << 63, "at": 2, "retire_ns": 10_000,
+                    }}),
+                    Some(OriginalCustodyOperation::Dispose),
+                ),
                 "check" | "admit" => (
                     serde_json::json!({ "operation": operation, "registrations": [], "frame_sha256": frame_sha256, "read_proofs": [] }), None,
                 ),

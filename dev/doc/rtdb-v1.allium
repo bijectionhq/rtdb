@@ -257,6 +257,7 @@ surface StatelessDatabase {
         -- An excluded selection records ClosedByOwnErasure under the exact append key with zero Store effects.
         -- The primary atomically advances each selected slot, records its closure and queues its declared routes with the same Store stamp.
         -- An exact logical fact close orders an empty permanent marker, its canonical declaration policy and its declared route steps at the same Original position.
+        -- The policy carries the audit companion in the same canonical bytes as the hold window, label and covering members.
         -- Each retry with a different request key preserves the first close's marker and policy.
         -- A selected denial or other refusal orders no address close writes.
         -- The canonical request binds the full address batch to its idempotency identity.
@@ -271,6 +272,15 @@ surface StatelessDatabase {
         -- Native ordered guards, bounds and unique claims refuse pending partitions before trusting their derivative state.
         -- Pending records carry the original incarnation and ordered close position.
         -- The writer capability is absent until the complete provider path is ready.
+
+    @guarantee OriginalFactDerivativeRetirementReadback
+        -- The Original custody owner can request the disposition at an exact retained Store cut.
+        -- The receiver authenticates the earliest fact marker, its exact source queue entry and the policy with an audit companion.
+        -- The mounted Original authority supplies the complete sealed residence inventory and matching hold-aware custody terminals for its independently enrolled keys.
+        -- A pending generation requires an exclusion by the fixed retirement instant and authenticated key destruction at or after that instant.
+        -- The reply binds the Original, source, fact, first position, deciding cut, fixed retirement instant and both evidence commitments.
+        -- Missing or mismatched evidence yields no retirement disposition.
+        -- The affected partition remains pending derivative work until it can serve authenticated survivors.
 
     @guarantee StoreOrderedDerivationWork
         -- Each ordered Store append shares one declining derivation work reservation across declared primary and denial derives, primary resolution, claim judgement and denial resolution.

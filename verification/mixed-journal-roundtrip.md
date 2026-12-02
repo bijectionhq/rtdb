@@ -1,6 +1,8 @@
 # Canonical journal roundtrip for a mixed Store close
 
-This checks RTDB `4c8543494880dc03d842b091f0bec41f84396832` and the public Bijection Fact policy owner at `0f8da04ca277fb08d68b6d62f70829735651dd02`. The current RTDB mixed path records the complete `Op::StoreCloses` inside canonical request bytes in Store transaction record v14. The canonical request uses the Fact-close domain, while the contained `StoreClose` enum distinguishes each Epoch and Fact.
+This checks the RTDB mixed close and the Bijection Fact policy published in `7070f550c9a72cf3f9ebdf2138a3c409cce260e3`.
+The RTDB mixed path records the complete `Op::StoreCloses` inside canonical request bytes in Store transaction record v14.
+The v3 Fact-close request domain binds the audit-bearing positional policy, and the contained `StoreClose` enum distinguishes each Epoch and Fact.
 
 The [mixed close schema](../rust/crates/tx/src/transact/address_close.rs) retains each source and ordered route list, the Epoch family token, and the Fact's logical ID and complete declaring policy. The [binary codec](../rust/crates/tx/src/transact/encoding.rs) uses bincode 1.3.3 default options. The proof loads the lockfile-matched bincode and Serde sources for positional schemas, variant indices and ordered vectors. The two `StoreClose` variants use the declaration-order tags 0 and 1. The model proves that the typed roundtrip preserves the complete sequence, each global close ordinal derived from it, and each policy commitment under the same commitment function.
 

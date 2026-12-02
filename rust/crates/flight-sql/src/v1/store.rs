@@ -1091,7 +1091,7 @@ mod close_decode_tests {
     #[test]
     fn address_close_wire_requires_one_exact_address_kind() {
         let valid = format!("a1_{}-_", "A".repeat(62));
-        let policy = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["a","b"]}"#;
+        let policy = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["a","b"],"audit":{"id":"exact-audit","destruction_label":null}}"#;
         assert!(matches!(decode_address_close(wire(vec![], &valid, policy)).unwrap(), StoreClose::Fact(_)));
         assert!(matches!(decode_address_close(wire(vec![3; 32], "", &[])).unwrap(), StoreClose::Address(_)));
         assert!(decode_address_close(wire(vec![3; 32], &valid, policy)).is_err());
@@ -1104,6 +1104,10 @@ mod close_decode_tests {
         assert!(decode_address_close(wire(vec![], &valid, &[b" ", policy.as_slice()].concat())).is_err());
         let unordered = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["b","a"]}"#;
         assert!(decode_address_close(wire(vec![], &valid, unordered)).is_err());
+        let empty_audit_id = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":[],"audit":{"id":"","destruction_label":null}}"#;
+        assert!(decode_address_close(wire(vec![], &valid, empty_audit_id)).is_err());
+        let unordered_audit = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":[],"audit":{"destruction_label":null,"id":"exact-audit"}}"#;
+        assert!(decode_address_close(wire(vec![], &valid, unordered_audit)).is_err());
     }
 
     #[test]

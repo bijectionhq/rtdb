@@ -218,7 +218,9 @@ When a prospective primary selects an excluded epoch from that family's Root slo
 The Flight reply carries the original request key and incarnation, and an exact retry recovers that refusal even after a later append advances the slot.
 An epoch closure advances the Root slot and writes its marker and route steps at the primary stamp.
 A permanent fact close writes its immutable empty marker, its exact-source hold policy and the route steps at the same position.
-The policy carries the hold window, canonical label and covering member tags from the admitted Kernel declaration.
+The policy carries the hold window, canonical label and covering member tags from the admitted Kernel declaration, with the audit companion when supplied.
+In compact JSON the final `audit` member contains `id` and `destruction_label` in that order.
+The exact close carries the bytes into the ordered policy row, and mixed commands with a permanent fact close use the v3 canonical request domain.
 A later occurrence keeps the first marker and policy available for Original custody recovery.
 Replay redecides the closure against the recorded predecessor and compares the receipt and effects before publication.
 
@@ -230,6 +232,21 @@ The writer visits at most one route after each lease tick, rotating past routes 
 Journal acknowledgement publishes certified marker tombstones and the exact inventory cursor together.
 Retained marker bytes remain subject to the pending fence.
 Both writer capabilities are withheld pending protected derivative generations, verified readiness, and fixed-deadline key retirement.
+
+The Original custody owner reads the permanent fact's retirement disposition through `rtdb.custody.v1.Release` using `operation: "fact_close_derivatives_retired"`.
+The nested `close` object names the 16-byte `original`, `source` with 16-byte `partition`, `world` and `relation`, canonical logical `id`, `first_micros`, `first_version`, `first_ordinal`, held `at` Version, and absolute `retire_ns`.
+JSON encodes bytes as arrays and counters as integers, including the full unsigned ordinal.
+The receiver opens the exact local Original cut, selects the earliest marker, and authenticates the matching source queue and policy rows at that publication.
+The first audit must be present and the hold admission window must fit before the requested retirement instant.
+The installed Original custody authority authenticates the independently calculated retirement instant, the complete sealed residence inventory and the durable exclusion and destruction receipts for each enrolled key.
+The reply contains `retirement: null` when evidence is absent or mismatched, or a terminal `retirement` object that echoes `close`, binds `policy_sha256` and `inventory_sha256`, and lists the exact key dispositions.
+Each item in `keys` binds the generation's publication and ReaderKey commitments, the exclusion and destruction timestamps in nanoseconds, and the two receipt commitments.
+Its `mode.state` is `rebuilt` with a `survivor_sha256` commitment, or `retired_pending`.
+A terminal for a generation still pending at R requires exclusion by R and a custody destruction receipt at or after R.
+Custody determines destruction eligibility under covering holds.
+The terminal readback leaves the serving fence in place while survivors are pending.
+The stock provider has clear derivative addresses in retained journal and checkpoint bytes and supplies no authenticated sealed residence census.
+Installing a provider requires a separately sealed ordered generation and its recovery copies, autonomous arming at the Original queue, and hold-aware settlement at the fixed cutoff.
 
 === Multi history reclamation
 

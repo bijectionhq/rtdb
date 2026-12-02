@@ -8,8 +8,13 @@ use tokio_util::sync::CancellationToken;
 use super::ServingDriver;
 use crate::Clock;
 
+mod derivative_retirement;
 mod mounted;
 mod original;
+pub use derivative_retirement::{
+    DerivativeGeneration, DerivativeKeyDisposition, DerivativeRetirementMode, FactDerivativeRetirement,
+    OriginalDerivativeDisposition, OriginalDerivativeInventory, OriginalDerivativeRetirement,
+};
 pub(crate) use mounted::CustodyProviderSlot;
 pub use mounted::{
     CapturedCustodyRank, CustodyContributors, CustodyProviderInstallation, CustodyProviderMount,

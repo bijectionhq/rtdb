@@ -76,7 +76,8 @@ def lower(provider, crates, upstream_policy):
                      'pub struct StoreFactClose {', 'pub logical_fact_id: LogicalFactId', 'pub source: ClosureRoute',
                      'pub routes: Vec<ClosureRoute>', 'pub policy: FactClosePolicy', 'pub struct FactClosePolicy {',
                      'hold_window_micros: i64', 'canonical_label: String', 'covering_member_tags: Vec<String>',
-                     'serde_json::to_vec(self)', '#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]',
+                     'audit: Option<FactCloseAudit>', 'struct FactCloseAudit {', 'id: String', 'destruction_label: Option<String>',
+                     'serde_json::to_vec(&Wire', '#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]',
                      'pub enum StoreClose {', 'fn entries(self)', 'Self::WithFacts(mixed) => (&[][..], mixed)',
                      'mixed.iter().map(|close| match close', 'for (index, close) in closes.entries().enumerate()',
                      'ADDRESS_CLOSE_ORDINAL_BASE.checked_add(index)')
@@ -86,7 +87,8 @@ def lower(provider, crates, upstream_policy):
         raise ValueError('An unexpected close variant would change the release schema')
     ordinal_shift = int(re.search(r'^const ADDRESS_CLOSE_ORDINAL_BASE: u64 = 1 << (\d+);$', close, re.M)[1])
     require_in_order(upstream_policy, 'pub struct FactClosePolicy {', 'hold_window_micros: i64',
-                     'canonical_label: String', 'covering_member_tags: Vec<String>',
+                     'canonical_label: String', 'covering_member_tags: Vec<String>', 'audit: Option<FactCloseAudit>',
+                     'pub struct FactCloseAudit {', 'pub id: String', 'pub destruction_label: Option<String>',
                      'pub fn commitment(', 'bijection.owned.fact-close-policy.v1', 'digest.update(self.encode())',
                      'pub fn encode(', 'serde_json::to_vec(self)')
 
@@ -191,7 +193,7 @@ def matchesDecision (_expected _actual : Receipt) (_expectedEffects _actualEffec
 FIXTURE = '''
 def source : Route := ⟨7, 0, 3⟩
 def derivative : Route := ⟨7, 2, 8⟩
-def policy : Policy := ⟨600, [91, 93], []⟩
+def policy : Policy := ⟨600, [91, 93], [], some ([97], none)⟩
 def epoch : Close := .epoch ⟨11, source, [source, derivative], [0, 7]⟩
 def fact : Close := .fact ⟨[97, 49, 95] ++ List.replicate 64 122, source, [source, derivative], policy⟩
 def otherEpoch : Close := .epoch ⟨13, source, [source], []⟩

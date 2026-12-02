@@ -46,6 +46,7 @@
 --   The resolver compares every inherited link and the appended parent edge with the accepted predecessor before it can publish the child.
 --   Live append checks canonical IIDs against each put's active Arrow identity leg under one verification reservation.
 --   A permanent logical fact close orders one marker and its hold policy at its own publication and one queue item per admitted route without a row, slot or earlier marker read.
+--   The canonical policy includes the immutable audit identity and its destruction audience when supplied.
 --   A later close has a distinct position and preserves the first closure and its hold policy.
 --   A denial publishes none of the close's effects.
 --   When a prospective primary selects an excluded epoch at its original predecessor, the whole append records a refusal with zero Store effects.

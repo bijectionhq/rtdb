@@ -21,6 +21,7 @@ FIELDS = {
     'hold_window_micros': ('i64', '.holdWindow'),
     'canonical_label': ('String', '.canonicalLabel'),
     'covering_member_tags': ('Vec<String>', '.coveringTags'),
+    'audit': ('Option<FactCloseAudit>', '.audit'),
 }
 ARRAY = 'fn begin_array_value<W>(&mut self, writer: &mut W, first: bool)'
 ALLOCATION_ARM = '''    #[cfg(feature = "std")]
@@ -120,13 +121,18 @@ def normalized_json(source):
     return selected
 
 
-def profile(policy_owner, formatter, keeps_bytes):
-    definition = section(policy_owner, 'pub struct FactClosePolicy {', '}')
-    fields = re.findall(r'^    ([a-z_]+): ([^,]+),$', definition, re.M)
+def profile(definition, formatter, keeps_bytes):
+    fields = re.findall(r'^ +([a-z_]+): ([^,]+),$', definition, re.M)
+    borrowed = {"&'a str": 'String', "&'a [String]": 'Vec<String>', "Option<&'a FactCloseAudit>": 'Option<FactCloseAudit>'}
+    fields = [(name, borrowed.get(kind, kind)) for name, kind in fields]
     if {name: kind for name, kind in fields} != {name: kind for name, (kind, _) in FIELDS.items()}:
-        raise ValueError('The policy must retain the exact three typed fields')
-    if '#[serde' in definition:
-        raise ValueError('Field overrides need an independent schema check')
+        raise ValueError('The policy must retain the four typed fields')
+    overrides = re.findall(r'#\[serde[^\n]*', definition)
+    if overrides not in (['#[serde(skip_serializing_if = "Option::is_none")]'],
+                         ['#[serde(default, skip_serializing_if = "Option::is_none")]']):
+        raise ValueError('Only the absent audit may be omitted')
+    if not re.search(r'#\[serde\((?:default, )?skip_serializing_if = "Option::is_none"\)\]\n +audit:', definition):
+        raise ValueError('The omission attribute must belong to the audit')
     field_names = ', '.join(FIELDS[name][1] for name, _ in fields)
     delimited = suffix_literal(re.search(r'writer\.write_all\(b"([^"]+)"\)', array_first(formatter))[1])
     table_source = re.search(ESCAPE_TABLE, formatter)[1]
@@ -148,8 +154,17 @@ def lower(files, crates):
     formatter_rtdb, formatter_bijection = files['rtdb-json'], files['bijection-json']
     for policy in (rtdb, bijection):
         require_in_order(policy, '#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]',
-                         '#[serde(deny_unknown_fields)]', 'pub struct FactClosePolicy {',
-                         'serde_json::to_vec(self)')
+                         '#[serde(deny_unknown_fields)]', 'pub struct FactClosePolicy {')
+        audit = section(policy, 'struct FactCloseAudit {', '}')
+        if re.findall(r'^ +(?:pub )?([a-z_]+): ([^,]+),$', audit, re.M) != [
+            ('id', 'String'), ('destruction_label', 'Option<String>'),
+        ] or '#[serde' in audit:
+            raise ValueError('The audit schema must emit its exact ID and optional destruction audience')
+    rtdb_wire = section(rtdb, "struct Wire<'a> {", '}')
+    require_in_order(rtdb, 'serde_json::to_vec(&Wire {', 'hold_window_micros: self.hold_window_micros',
+                     'canonical_label: &self.canonical_label', 'covering_member_tags: &self.covering_member_tags',
+                     'audit: self.audit.as_ref()')
+    require_in_order(bijection, 'pub fn encode(', 'serde_json::to_vec(self)')
     require_in_order(rtdb, 'pub fn decode(bytes: &[u8])', 'serde_json::from_slice(bytes)', 'policy.check()?',
                      'policy.encode().as_slice() != bytes', 'self.hold_window_micros <= 0',
                      'self.canonical_label.is_empty()', 'self.covering_member_tags.iter().any(String::is_empty)',
@@ -209,8 +224,10 @@ def lower(files, crates):
     return f'''
 def fieldName : Field → List Nat\n{names}
 
-def rtdbProfile : Profile := {profile(rtdb, formatter_rtdb, 'true')}
-def bijectionProfile : Profile := {profile(bijection, formatter_bijection, admitted_output)}
+def rtdbProfile : Profile := {profile(rtdb_wire, formatter_rtdb, 'true')}
+def bijectionProfile : Profile := {profile(section(bijection, 'pub struct FactClosePolicy {', '}'), formatter_bijection, admitted_output)}
+def auditIdKey : List Nat := {list(b'id')}
+def auditDestructionLabelKey : List Nat := {list(b'destruction_label')}
 def policyDomain : List Nat := {domain}
 def decimalScale : Nat := {scale}
 def quadThreshold : Nat := {threshold}
@@ -218,11 +235,13 @@ def quadThreshold : Nat := {threshold}
 
 
 EXACT_JSON = (br'{"hold_window_micros":600,"canonical_label":"A\n\"\\\u0001' + 'é'.encode()
-              + br'","covering_member_tags":["g/a","g/b"]}')
+              + br'","covering_member_tags":["g/a","g/b"],"audit":{"id":"a1","destruction_label":null}}')
+WITHOUT_AUDIT = EXACT_JSON[:EXACT_JSON.index(b',"audit"')] + b'}'
 FIXTURE = f"""
-def examplePolicy : Policy := ⟨600, [65, 10, 34, 92, 1, 195, 169], [[103, 47, 97], [103, 47, 98]]⟩
+def examplePolicy : Policy := ⟨600, [65, 10, 34, 92, 1, 195, 169], [[103, 47, 97], [103, 47, 98]], some ([97, 49], none)⟩
 def decimalFixture (value : Nat) : List Nat := if value = 600 then [54, 48, 48] else []
 def exactJson : List Nat := {list(EXACT_JSON)}
+def jsonWithoutAudit : List Nat := {list(WITHOUT_AUDIT)}
 """
 
 WITNESSES = {
@@ -235,6 +254,11 @@ theorem the_released_profiles_emit_the_same_exact_synthetic_policy :
 theorem utf8_bytes_pass_through_each_selected_string_path :
     quote rtdbProfile [195, 169] = [34, 195, 169, 34] ∧
     quote bijectionProfile [195, 169] = [34, 195, 169, 34] := by decide
+''',
+    'absent_audit_is_omitted_by_both_wire_encoders': '''
+theorem absent_audit_is_omitted_by_both_wire_encoders :
+    output rtdbProfile decimalFixture { examplePolicy with audit := none } = jsonWithoutAudit ∧
+    output bijectionProfile decimalFixture { examplePolicy with audit := none } = jsonWithoutAudit := by decide
 ''',
 }
 
@@ -258,9 +282,9 @@ def main():
         'allocation': (args.bijection / ALLOCATION).read_text(),
     }
     array = array_first(files['bijection-json'])
-    fields = '    hold_window_micros: i64,\n    canonical_label: String,'
+    fields = "            hold_window_micros: i64,\n            canonical_label: &'a str,"
     controls = {
-        'swap_declared_fields': ('rtdb-policy', fields, '    canonical_label: String,\n    hold_window_micros: i64,'),
+        'swap_declared_fields': ('rtdb-policy', fields, "            canonical_label: &'a str,\n            hold_window_micros: i64,"),
         'change_the_newline_escape': ('rtdb-json', 'BB, TT, NN, UU, FF, RR', 'BB, TT, UU, UU, FF, RR'),
         'change_the_tag_array_separator': ('bijection-json', array, array.replace('write_all(b",")', 'write_all(b";")')),
         'discard_the_admitted_writer_output': ('allocation', 'result?;\n        Ok(self.bytes)', 'result?;\n        Ok(Vec::new())'),

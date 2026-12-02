@@ -5,7 +5,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_storage::sealing::DeliveryDeadline;
-use rtdb_tx::transact::TrustedCustodyAdmission;
+use rtdb_tx::transact::{FactCloseRetirementRequest, OriginalFactClose, TrustedCustodyAdmission};
 use rtdb_types::Timestamp;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -282,6 +282,36 @@ impl MountedResponseRelease<'_> {
             .await?;
         self.owner.with_live_mount(|| release.require_authority(authority))?;
         Ok(writer)
+    }
+
+    pub async fn fact_close_derivatives_retired(
+        &self, request: FactCloseRetirementRequest,
+    ) -> Result<Option<FactDerivativeRetirement>> {
+        let installed = &self.owner.provider.installation;
+        let authority = installed.authority;
+        if request.original != authority.incarnation {
+            return Ok(None);
+        }
+        let release = self.release();
+        let disposition = self.while_mounted(async {
+            let (index, _) = release.current_with_writer(authority).await?;
+            let Some(original) = OriginalFactClose::authenticate(&index, request)? else {
+                return Ok(None);
+            };
+            drop(index);
+            let evidence = installed.observations
+                .fact_close_derivative_retirement(authority, &original, self.cancellation).await?;
+            let Some(confirmed) = evidence.and_then(|evidence| evidence.confirm(authority, &original)) else {
+                return Ok(None);
+            };
+            let (index, _) = release.current_with_writer(authority).await?;
+            if OriginalFactClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
+                return Ok(None);
+            }
+            Ok(Some(confirmed))
+        }).await?;
+        self.owner.with_live_mount(|| release.require_authority(authority))?;
+        Ok(disposition)
     }
 
     pub async fn capture_ranked(&self, source: QuerySource) -> Result<CapturedCustodyRank> {

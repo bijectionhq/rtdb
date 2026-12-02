@@ -5,13 +5,14 @@ set_option autoImplicit false
 namespace FactClosePolicyJson
 
 inductive Field where
-  | holdWindow | canonicalLabel | coveringTags
+  | holdWindow | canonicalLabel | coveringTags | audit
   deriving DecidableEq
 
 structure Policy where
   holdWindow : Nat
   canonicalLabel : List Nat
   coveringTags : List (List Nat)
+  audit : Option (List Nat × Option (List Nat))
   deriving DecidableEq
 
 structure Profile where
@@ -38,9 +39,17 @@ def fieldValue (profile : Profile) (decimal : Nat → List Nat) (policy : Policy
   | .holdWindow => decimal policy.holdWindow
   | .canonicalLabel => quote profile policy.canonicalLabel
   | .coveringTags => [91] ++ List.intercalate profile.arraySeparator (policy.coveringTags.map (quote profile)) ++ [93]
+  | .audit =>
+    match policy.audit with
+    | none => []
+    | some (id, destructionLabel) =>
+      [123] ++ quote profile auditIdKey ++ [58] ++ quote profile id ++ [44] ++
+        quote profile auditDestructionLabelKey ++ [58] ++
+        (destructionLabel.map (quote profile)).getD [110, 117, 108, 108] ++ [125]
 
 def compactJson (profile : Profile) (decimal : Nat → List Nat) (policy : Policy) : List Nat :=
-  let fields := profile.fields.map (fun field => quote profile (fieldName field) ++ [58] ++ fieldValue profile decimal policy field)
+  let present := profile.fields.filter (fun field => field != .audit || policy.audit.isSome)
+  let fields := present.map (fun field => quote profile (fieldName field) ++ [58] ++ fieldValue profile decimal policy field)
   [123] ++ List.intercalate [44] fields ++ [125]
 
 def output (profile : Profile) (decimal : Nat → List Nat) (policy : Policy) : List Nat :=

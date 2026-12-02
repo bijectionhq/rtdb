@@ -14,6 +14,7 @@ structure Policy where
   holdWindow : Int
   canonicalLabel : List Nat
   memberTags : List (List Nat)
+  audit : Option (List Nat × Option (List Nat))
   deriving DecidableEq
 
 structure Epoch where

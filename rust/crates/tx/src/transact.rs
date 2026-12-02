@@ -44,7 +44,7 @@ mod store_writer;
 pub mod workload;
 use workload::Family as WorkloadFamily;
 
-pub use address_close::{ClosureRoute, FactClosePolicy, LogicalFactId, StoreAddressClose, StoreClose, StoreFactClose};
+pub use address_close::{ClosureRoute, FactClosePolicy, FactCloseRetirementRequest, LogicalFactId, OriginalFactClose, StoreAddressClose, StoreClose, StoreFactClose};
 pub use custody_prepare::prepare_custody;
 pub use custody_release::{CUSTODY_RELEASE_NAMESPACE, CustodyWriterFence, TrustedCustodyAdmission, TrustedCustodyCommand, TrustedCustodyRelease};
 pub use pipeline::{Decision, Terminal, TransactPipeline, TxKey};
@@ -77,7 +77,7 @@ pub struct Transact {
 }
 
 const ADDRESS_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.address-close.v2\0";
-const FACT_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.fact-close.v2\0";
+const FACT_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.fact-close.v3\0";
 
 impl Transact {
     /// The ordinary append payload of a single Store operation.

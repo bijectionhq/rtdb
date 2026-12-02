@@ -201,6 +201,8 @@ message AddressClose {
   // Permanent logical row close. Requires x-rtdb-store-fact-close.
   string logical_fact_id = 4;
   // Canonical policy payload required for a permanent row close.
+  // The compact JSON policy carries the audit companion as "audit" when present.
+  // Its fields are "id" and "destruction_label", in that order.
   bytes fact_close_policy = 5;
   // Strictly ascending dependency epochs for this opaque family.
   // The batch can carry at most 262144 epochs across its family closes.

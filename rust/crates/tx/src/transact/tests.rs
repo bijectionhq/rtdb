@@ -257,8 +257,8 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     };
     let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
     let text = format!("a1_{}", "A".repeat(64));
-    let first_policy = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["a","b"]}"#;
-    let second_policy = br#"{"hold_window_micros":200,"canonical_label":"private","covering_member_tags":["a","b"]}"#;
+    let first_policy = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["a","b"],"audit":{"id":"first","destruction_label":"private"}}"#;
+    let second_policy = br#"{"hold_window_micros":200,"canonical_label":"private","covering_member_tags":["a","b"],"audit":{"id":"repeat","destruction_label":null}}"#;
     let row = StoreFactClose { logical_fact_id: LogicalFactId::try_from(text.clone()).unwrap(), source: route,
         routes: vec![route], policy: FactClosePolicy::decode(first_policy).unwrap() };
     let epoch = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route], excluded_epochs: vec![] };
@@ -333,6 +333,28 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     assert_eq!(expected.len(), 115);
     assert_eq!(input(first_stamp, base + 1), expected);
     assert_eq!(input(second_stamp, base), expected);
+
+    let exact = FactCloseRetirementRequest {
+        original: INCARNATION, source: route, id: LogicalFactId::try_from(text).unwrap(),
+        first_micros: 30, first_version: 3, first_ordinal: base + 1, at: 4, retire_ns: 130_000,
+    };
+    let original = OriginalFactClose::authenticate(state.index(), exact.clone()).unwrap().unwrap();
+    assert!(original.request() == &exact);
+    let expected_policy: [u8; 32] = Sha256::digest(
+        [b"bijection.owned.fact-close-policy.v1\0".as_slice(), first_policy].concat(),
+    ).into();
+    assert_eq!(original.policy_sha256(), expected_policy);
+    for foreign in [
+        FactCloseRetirementRequest { original: [2; 16], ..exact.clone() },
+        FactCloseRetirementRequest { source: ClosureRoute { relation: [6; 16], ..route }, ..exact.clone() },
+        FactCloseRetirementRequest { first_version: 4, first_ordinal: base, ..exact.clone() },
+        FactCloseRetirementRequest { first_micros: 31, ..exact.clone() },
+        FactCloseRetirementRequest { at: 2, ..exact.clone() },
+        FactCloseRetirementRequest { at: 5, ..exact.clone() },
+        FactCloseRetirementRequest { retire_ns: 129_999, ..exact.clone() },
+    ] {
+        assert!(OriginalFactClose::authenticate(state.index(), foreign).unwrap().is_none());
+    }
 
     let key = markers[0].key.clone();
     let overwrite = admit(store_append(8, 4, vec![], vec![StoreWrite { key: key.clone(), value: None, key_stamp: None, value_stamp: None }], Window::default()));

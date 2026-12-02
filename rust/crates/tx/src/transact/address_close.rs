@@ -13,7 +13,9 @@ const EPOCH_INPUT_BYTES: usize = CLOSE_SOURCE_BYTES + 32 + 8;
 const FACT_INPUT_BYTES: usize = CLOSE_SOURCE_BYTES + LogicalFactId::WIDTH;
 const MAX_EPOCH_EXCLUSIONS: usize = 262_144;
 pub(super) mod marker;
+mod retirement;
 pub(super) mod scan;
+pub use retirement::{FactCloseRetirementRequest, OriginalFactClose};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ClosureRoute {
@@ -76,6 +78,15 @@ pub struct FactClosePolicy {
     hold_window_micros: i64,
     canonical_label: String,
     covering_member_tags: Vec<String>,
+    #[serde(default)]
+    audit: Option<FactCloseAudit>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FactCloseAudit {
+    id: String,
+    destruction_label: Option<String>,
 }
 
 impl FactClosePolicy {
@@ -90,6 +101,7 @@ impl FactClosePolicy {
         if self.hold_window_micros <= 0 || self.canonical_label.is_empty()
             || self.covering_member_tags.iter().any(String::is_empty)
             || self.covering_member_tags.windows(2).any(|pair| pair[0] >= pair[1])
+            || self.audit.as_ref().is_some_and(|audit| audit.id.is_empty())
         {
             return Err(invalid_policy());
         }
@@ -97,7 +109,21 @@ impl FactClosePolicy {
     }
 
     fn encode(&self) -> Vec<u8> {
-        serde_json::to_vec(self).expect("The policy contains only strings and integers")
+        #[derive(Serialize)]
+        struct Wire<'a> {
+            hold_window_micros: i64,
+            canonical_label: &'a str,
+            covering_member_tags: &'a [String],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            audit: Option<&'a FactCloseAudit>,
+        }
+
+        serde_json::to_vec(&Wire {
+            hold_window_micros: self.hold_window_micros,
+            canonical_label: &self.canonical_label,
+            covering_member_tags: &self.covering_member_tags,
+            audit: self.audit.as_ref(),
+        }).expect("The policy contains only strings and integers")
     }
 }
 
@@ -223,11 +249,9 @@ impl StoreAddressClose {
 impl StoreFactClose {
     fn writes(&self, stamp: StoreStamp, ordinal: u64) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
         let text = self.logical_fact_id.0.as_bytes();
-        let mut marker = self.source.namespace(FACT_CLOSED);
-        segment(&mut marker, text);
+        let mut marker = self.source.fact_marker_prefix(&self.logical_fact_id);
         append_position(&mut marker, stamp, ordinal);
-        let mut policy = self.source.namespace_at_relation(FACT_CLOSE_POLICY);
-        segment(&mut policy, text);
+        let mut policy = self.source.fact_policy_prefix(&self.logical_fact_id);
         append_position(&mut policy, stamp, ordinal);
         let input = [self.source.queue_source().as_slice(), text].concat();
         let mut writes = vec![(marker, Some(Vec::new())), (policy, Some(self.policy.encode()))];
@@ -247,6 +271,18 @@ fn queue_writes<'a>(routes: &'a [ClosureRoute], stamp: StoreStamp, ordinal: u64,
 }
 
 impl ClosureRoute {
+    fn fact_marker_prefix(self, id: &LogicalFactId) -> Vec<u8> {
+        let mut key = self.namespace(FACT_CLOSED);
+        segment(&mut key, id.0.as_bytes());
+        key
+    }
+
+    fn fact_policy_prefix(self, id: &LogicalFactId) -> Vec<u8> {
+        let mut key = self.namespace_at_relation(FACT_CLOSE_POLICY);
+        segment(&mut key, id.0.as_bytes());
+        key
+    }
+
     fn queue_source(self) -> [u8; CLOSE_SOURCE_BYTES] {
         let mut source = [0; CLOSE_SOURCE_BYTES];
         source[..16].copy_from_slice(&self.partition);
@@ -455,7 +491,7 @@ fn invalid_batch() -> Anomaly {
 }
 
 fn invalid_policy() -> Anomaly {
-    Anomaly::incorrect("rtdb.store/fact-close-policy", "A fact close needs a canonical hold window, label and covering member tags")
+    Anomaly::incorrect("rtdb.store/fact-close-policy", "Invalid canonical fact-close policy")
 }
 
 fn invalid_epoch() -> Anomaly {
