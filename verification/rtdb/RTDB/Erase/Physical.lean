@@ -56,6 +56,28 @@ theorem independent_backup_keeps_its_own_keys (cut eraseAt : Nat) (boundReached 
     backup_erased false cut eraseAt boundReached clipped = false := by
   simp [backup_erased]
 
+def retain_after_domain_destruction (source : RTDB.Core.Incarnation)
+    (live : RTDB.Core.KeyName → Prop) (key : RTDB.Core.KeyName) : Prop :=
+  live key ∧ key.domain ≠ source
+
+theorem independent_export_remains_readable
+    {inventory : Inventory Unit RTDB.Core.KeyName} {live : RTDB.Core.KeyName → Prop}
+    {source destination : RTDB.Core.Incarnation} (isolated : destination ≠ source)
+    {name : Unit} {key : RTDB.Core.KeyName}
+    (stored : inventory.stored name) (wrapped : inventory.wraps name key)
+    (authorized : live key) (independent : key.domain = destination) :
+    inventory.recoverable (retain_after_domain_destruction source live) name := by
+  exact Or.inr ⟨stored, key, wrapped, authorized, fun eq => isolated (independent.symm.trans eq)⟩
+
+theorem source_wrapped_export_becomes_unreadable
+    {inventory : Inventory Unit RTDB.Core.KeyName} {live : RTDB.Core.KeyName → Prop}
+    {source : RTDB.Core.Incarnation} {name : Unit} (drained : ¬ inventory.plaintext name)
+    (sharesAllKeys : ∀ key, inventory.wraps name key → key.domain = source) :
+    ¬ inventory.recoverable (retain_after_domain_destruction source live) name := by
+  rintro (plain | ⟨_, key, wrapped, _, stillLive⟩)
+  · exact drained plain
+  · exact stillLive (sharesAllKeys key wrapped)
+
 def history_leaf (digest : Ciphertext → Digest) (bytes : Ciphertext) : Digest := digest bytes
 
 theorem leaf_digest_of_ciphertext (digest : Ciphertext → Digest) {before after : Ciphertext}
