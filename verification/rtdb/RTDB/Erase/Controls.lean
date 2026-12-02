@@ -1,7 +1,9 @@
 import RTDB.Erase.Forks
+import RTDB.Erase.Ledger
 import RTDB.Erase.Physical
 import RTDB.Erase.Timed
 import RTDB.Erase.Views
+import RTDB.Writer.Port
 
 namespace RTDB.Erase.Controls
 
@@ -32,5 +34,15 @@ theorem backup_ignores_erase_bound_violates_G8_5 :
       Physical.backup_erased true 7 9 true false = true := ⟨rfl, rfl⟩
 
 theorem parent_cannot_pull_for_child : Forks.child_can_pull (1 : Nat) 2 1 = false := by decide
+
+theorem disposal_receipt_after_terminal_rejected (log : RTDB.Writer.TerminalLog)
+    {plannedThrough receiptAt finalPosition planDigest precedingDigest owner epoch : Nat}
+    (ended : log.ended finalPosition) (late : finalPosition < receiptAt) :
+    Ledger.disposal_receipt plannedThrough receiptAt finalPosition planDigest precedingDigest = false ∧
+      ¬ log.effective owner epoch receiptAt := by
+  constructor
+  · simp [Ledger.disposal_receipt, Nat.ne_of_gt late]
+  · intro effective
+    exact (Nat.not_le_of_lt late) (log.end_terminal ended owner epoch receiptAt effective)
 
 end RTDB.Erase.Controls

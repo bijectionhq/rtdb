@@ -82,6 +82,13 @@ pub trait KeyService: Send + Sync {
         wrapped: &[u8],
         context: &[u8],
     ) -> std::result::Result<DataKey, KeyFailure>;
+    /// ```compile_fail
+    /// use rtdb_crypt::{Generation, KeyService};
+    ///
+    /// async fn destroy_without_grant(service: &dyn KeyService, generation: Generation) {
+    ///     service.destroy(&generation).await.unwrap();
+    /// }
+    /// ```
     async fn destroy(&self, grant: &DestructionGrant) -> Result<Destroyed>;
     async fn destroyed(&self, generation: Generation) -> Result<bool>;
 }
