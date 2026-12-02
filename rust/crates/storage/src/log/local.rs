@@ -1,7 +1,15 @@
-use super::{AppendReceipt, AppendTimestampSource, LOG_RECORD_OVERHEAD_BYTES, Log, LogMetadata, LogOffset, LogRecord, LogReplayTail, LogTail, Progress, ReplayHead, SuppliedTimestamp, await_tip};
 use super::journal_file::JournalFile;
-use crate::{AppleSync, Error, IoRegion, Result, object_store::ReadReservation, sealing::{ClassicKeyVault, ClassicObjectKeys, LOG_SEAL_OVERHEAD}};
+use super::{
+    AppendReceipt, AppendTimestampSource, LOG_RECORD_OVERHEAD_BYTES, Log, LogMetadata, LogOffset,
+    LogRecord, LogReplayTail, LogTail, Progress, ReplayHead, StoredAppend, SuppliedTimestamp,
+    await_tip, stored_frame_digest,
+};
 use crate::write_vectored::write_all_vectored;
+use crate::{
+    AppleSync, Error, IoRegion, Result,
+    object_store::ReadReservation,
+    sealing::{ClassicKeyVault, ClassicObjectKeys, LOG_SEAL_OVERHEAD},
+};
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_types::Timestamp;
@@ -49,13 +57,39 @@ pub struct LocalLogOptions {
 struct Queued {
     payload: Bytes,
     timestamp: Timestamp,
-    durable: oneshot::Sender<Result<LogMetadata>>,
+    durable: AppendCompletion,
     #[cfg(feature = "checkpoint-bench")]
     queued_at: Option<u64>,
 }
 
+enum AppendCompletion {
+    Metadata(oneshot::Sender<Result<LogMetadata>>),
+    Stored(oneshot::Sender<Result<StoredAppend>>),
+}
+
+impl AppendCompletion {
+    fn complete(self, outcome: Result<WrittenFrame>) {
+        match self {
+            Self::Metadata(send) => {
+                let _ = send.send(outcome.map(|written| written.header.metadata));
+            }
+            Self::Stored(send) => {
+                let _ = send.send(outcome.and_then(|written| {
+                    let digest = written
+                        .digest
+                        .ok_or_else(|| Error::Task("missing stored frame digest".into()))?;
+                    Ok(StoredAppend {
+                        metadata: written.header.metadata,
+                        digest,
+                    })
+                }));
+            }
+        }
+    }
+}
+
 impl Queued {
-    fn new(payload: Bytes, timestamp: Timestamp, durable: oneshot::Sender<Result<LogMetadata>>) -> Self {
+    fn new(payload: Bytes, timestamp: Timestamp, durable: AppendCompletion) -> Self {
         Self { payload, timestamp, durable, #[cfg(feature = "checkpoint-bench")] queued_at: None }
     }
 
@@ -109,6 +143,11 @@ struct Writer {
     keys: Option<Arc<ClassicObjectKeys>>,
 }
 
+struct WrittenFrame {
+    header: RecordHeader,
+    digest: Option<[u8; 32]>,
+}
+
 enum JournalOpen {
     Strict,
     BindLineage,
@@ -155,9 +194,9 @@ impl RecordHeader {
 struct RecentFrames(parking_lot::Mutex<VecDeque<RecordHeader>>);
 
 impl RecentFrames {
-    fn publish(&self, frames: &[RecordHeader]) {
+    fn publish(&self, frames: &[WrittenFrame]) {
         let mut recent = self.0.lock();
-        recent.extend(frames.iter().copied());
+        recent.extend(frames.iter().map(|frame| frame.header));
         let excess = recent.len().saturating_sub(RECENT_FRAMES);
         recent.drain(..excess);
     }
@@ -543,7 +582,7 @@ impl Writer {
         Ok(Self { file, end, path, timestamps, keys })
     }
 
-    fn append(&mut self, records: &[Queued]) -> Result<Vec<RecordHeader>> {
+    fn append(&mut self, records: &[Queued]) -> Result<Vec<WrittenFrame>> {
         let start = self.end;
         #[cfg(feature = "checkpoint-bench")]
         let tracing = records.first().and_then(|record| record.queued_at)
@@ -552,7 +591,7 @@ impl Writer {
             let sealed = self.keys.is_some();
             let separator = if sealed { SEALED_SEPARATOR } else { RECORD_SEPARATOR };
             let mut frames = Vec::with_capacity(records.len());
-            let mut heads = Vec::with_capacity(records.len());
+            let mut written = Vec::with_capacity(records.len());
             let mut offset = start;
             for record in records {
                 let timestamp = self.timestamps.timestamp(&record.payload, record.timestamp)?;
@@ -563,8 +602,11 @@ impl Writer {
                 let end = offset.checked_add(HEADER_BYTES + payload.len() as u64 + TRAILER_BYTES)
                     .filter(|end| *end < 1 << 48)
                     .ok_or_else(|| corrupt(&self.path, offset, "local log offset space exhausted"))?;
-                heads.push(RecordHeader { metadata: LogMetadata { offset: LogOffset(offset as i64), timestamp },
-                    payload_size: payload.len(), retired: false, sealed });
+                let digest = matches!(&record.durable, AppendCompletion::Stored(_))
+                    .then(|| stored_frame_digest(&payload));
+                let header = RecordHeader { metadata: LogMetadata { offset: LogOffset(offset as i64), timestamp },
+                    payload_size: payload.len(), retired: false, sealed };
+                written.push(WrittenFrame { header, digest });
                 frames.push((record_header(separator, payload.len(), timestamp), payload, (offset as i64).to_be_bytes()));
                 offset = end;
             }
@@ -578,22 +620,22 @@ impl Writer {
             #[cfg(feature = "checkpoint-bench")]
             if let Some(((database, role, writing_at), syncing_at)) = tracing.zip(syncing_at) {
                 let durable_at = now_ns();
-                for (record, header) in records.iter().zip(&heads) {
+                for (record, frame) in records.iter().zip(&written) {
                     if let Some(queued_at) = record.queued_at {
                         eprintln!("RTDB_WRITE_PATH_JOURNAL {database} {role} {} {queued_at} {writing_at} {syncing_at} {durable_at}",
-                            header.metadata.offset.0);
+                            frame.header.metadata.offset.0);
                     }
                 }
             }
             self.end = offset;
-            Ok(heads)
+            Ok(written)
         })();
-        if result.is_err() {
+        if let Err(append) = &result {
             let rollback = self.file.truncate_records(start)
                 .and_then(|_| self.file.sync())
                 .and_then(|_| self.file.seek(SeekFrom::Start(start)));
             if let Err(rollback) = rollback {
-                return Err(corrupt(&self.path, start, format!("append failed: {}; rollback failed: {rollback}", result.as_ref().unwrap_err())));
+                return Err(corrupt(&self.path, start, format!("append failed: {append}; rollback failed: {rollback}")));
             }
         }
         result
@@ -727,13 +769,19 @@ impl LocalLogDriver {
             match self.writer.append(&records) {
                 Ok(frames) => {
                     self.recent.publish(&frames);
-                    if let Some(last) = frames.last() { self.progress.advance(last.metadata.offset); }
-                    for (record, frame) in records.into_iter().zip(frames) { let _ = record.durable.send(Ok(frame.metadata)); }
+                    if let Some(last) = frames.last() {
+                        self.progress.advance(last.header.metadata.offset);
+                    }
+                    for (record, frame) in records.into_iter().zip(frames) {
+                        record.durable.complete(Ok(frame));
+                    }
                 }
                 Err(error) => {
                     let reason = error.to_string();
                     self.progress.fail(reason.clone());
-                    for record in records { let _ = record.durable.send(Err(Error::Closed(reason.clone()))); }
+                    for record in records {
+                        record.durable.complete(Err(Error::Closed(reason.clone())));
+                    }
                     self.reject_pending(next, reason);
                     return Err(error);
                 }
@@ -764,28 +812,51 @@ impl LocalLogDriver {
 
     fn reject_pending(&mut self, deferred: Option<Queued>, reason: String) {
         self.queue.close();
-        if let Some(record) = deferred { let _ = record.durable.send(Err(Error::Closed(reason.clone()))); }
-        while let Ok(record) = self.queue.try_recv() { let _ = record.durable.send(Err(Error::Closed(reason.clone()))); }
+        if let Some(record) = deferred {
+            record.durable.complete(Err(Error::Closed(reason.clone())));
+        }
+        while let Ok(record) = self.queue.try_recv() {
+            record.durable.complete(Err(Error::Closed(reason.clone())));
+        }
     }
 }
 
 impl Drop for LocalLogDriver {
-    fn drop(&mut self) { self.progress.close(); }
+    fn drop(&mut self) {
+        self.progress.close();
+    }
 }
 
 impl LocalLog {
     async fn append_record(&self, payload: Bytes, timestamp: Timestamp) -> Result<AppendReceipt> {
-        if payload.len() > self.maximum_message_bytes {
-            return Err(Error::MessageTooLarge { size: payload.len(), maximum: self.maximum_message_bytes });
+        let (send, durable) = oneshot::channel();
+        self.queue_record(Queued::new(
+            payload,
+            timestamp,
+            AppendCompletion::Metadata(send),
+        ))
+        .await?;
+        Ok(AppendReceipt::new(durable))
+    }
+
+    async fn queue_record(&self, queued: Queued) -> Result<()> {
+        if queued.payload.len() > self.maximum_message_bytes {
+            return Err(Error::MessageTooLarge {
+                size: queued.payload.len(),
+                maximum: self.maximum_message_bytes,
+            });
         }
         self.progress.latest()?;
-        let (send, durable) = oneshot::channel();
-        let queued = Queued::new(payload, timestamp, send);
         #[cfg(feature = "checkpoint-bench")]
-        let queued = Queued { queued_at: write_path_trace::journal(&self.path).and_then(|(database, _)| write_path_trace::start(database)), ..queued };
-        self.queue.send(queued).await
-            .map_err(|_| Error::Closed("local append queue ended".into()))?;
-        Ok(AppendReceipt::new(durable))
+        let queued = Queued {
+            queued_at: write_path_trace::journal(&self.path)
+                .and_then(|(database, _)| write_path_trace::start(database)),
+            ..queued
+        };
+        self.queue
+            .send(queued)
+            .await
+            .map_err(|_| Error::Closed("local append queue ended".into()))
     }
 
     async fn open_tail(&self, after: LogOffset) -> Result<LocalTail> {
@@ -816,6 +887,24 @@ impl LocalLog {
 impl super::SharedLog for LocalLog {
     async fn append(&self, payload: Bytes, timestamp: Timestamp) -> Result<AppendReceipt> {
         self.append_record(payload, timestamp).await
+    }
+
+    async fn append_stored(
+        &self,
+        payload: Bytes,
+        timestamp: Timestamp,
+    ) -> rtdb_types::Result<StoredAppend> {
+        let (send, durable) = oneshot::channel();
+        self.queue_record(Queued::new(
+            payload,
+            timestamp,
+            AppendCompletion::Stored(send),
+        ))
+        .await?;
+        let written = durable.await.map_err(|_| {
+            Error::Closed("local append driver ended before reporting durability".into())
+        })??;
+        Ok(written)
     }
 
     fn latest(&self) -> Result<LogOffset> { self.progress.latest() }
@@ -1180,7 +1269,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sealing_byte_path_replays_local_frames_with_the_stored_frame_digest()
+    async fn sealing_byte_path_attests_the_stored_frame_digest_on_append_and_replay()
     -> rtdb_types::Result<()> {
         let keys = tempfile::tempdir().unwrap();
         let files = tempfile::tempdir().unwrap();
@@ -1206,11 +1295,8 @@ mod tests {
         let shutdown = CancellationToken::new();
         let writer = tokio::spawn(driver.run(shutdown.clone()));
         let body = Bytes::from_static(b"sealed application payload");
-        let chosen = log
-            .enqueue(body.clone(), Timestamp(7))
-            .await?
-            .durable()
-            .await?;
+        let written = super::super::SharedLog::append_stored(&*log, body.clone(), Timestamp(7)).await?;
+        let chosen = written.metadata;
         let raw = fs::read(&path).unwrap();
         assert!(!raw.windows(body.len()).any(|window| window == body.as_ref()));
         let length = body.len() + LOG_SEAL_OVERHEAD;
@@ -1226,6 +1312,7 @@ mod tests {
             &raw[HEADER_BYTES as usize..HEADER_BYTES as usize + length],
         );
         assert_ne!(expected, super::super::stored_frame_digest(&body));
+        assert_eq!(written.digest, expected);
         for log in [&*log as &dyn Log, &*reader as &dyn Log] {
             let mut tail = log.tail(LogOffset(-1)).await?;
             let head = tail.poll_head(Duration::ZERO).await?.unwrap();
@@ -1444,10 +1531,10 @@ mod tests {
         let options = || LocalLogOptions { maximum_message_bytes: 1024, queue_capacity: 3 };
         let (_, mut driver) = LocalLog::open(&path, options())?;
         let writer = &mut driver.writer;
-        let record = |payload: &'static [u8], time| Queued::new(Bytes::from_static(payload), Timestamp(time), oneshot::channel().0);
-        let committed = writer.append(&[record(b"acknowledged", 1)])?[0].metadata;
+        let record = |payload: &'static [u8], time| Queued::new(Bytes::from_static(payload), Timestamp(time), AppendCompletion::Metadata(oneshot::channel().0));
+        let committed = writer.append(&[record(b"acknowledged", 1)])?[0].header.metadata;
         let metadata: Vec<_> = writer.append(&[record(b"complete", 2), record(b"torn", 3), record(b"absent", 4)])?
-            .into_iter().map(|frame| frame.metadata).collect();
+            .into_iter().map(|frame| frame.header.metadata).collect();
         writer.file.truncate_records(metadata[1].offset.0 as u64 + HEADER_BYTES + 2)
             .map_err(|error| Error::io(&path, error))?;
         drop(driver);
@@ -1554,9 +1641,9 @@ mod tests {
         let options = || LocalLogOptions { maximum_message_bytes: 1024, queue_capacity: 3 };
         let (log, mut driver) = LocalLog::open_replica(&path, options(), Arc::new(SuppliedTimestamp), IoRegion::new(), None)?;
         let lineage = log.journal_lineage().unwrap();
-        let record = |payload: &'static [u8], time| Queued::new(Bytes::from_static(payload), Timestamp(time), oneshot::channel().0);
+        let record = |payload: &'static [u8], time| Queued::new(Bytes::from_static(payload), Timestamp(time), AppendCompletion::Metadata(oneshot::channel().0));
         let frames = driver.writer.append(&[record(b"committed", 1), record(b"partial", 2)])?;
-        let final_offset = frames[1].metadata.offset.0 as u64;
+        let final_offset = frames[1].header.metadata.offset.0 as u64;
         driver.writer.file.truncate_records(final_offset + HEADER_BYTES + 2)
             .map_err(|error| Error::io(&path, error))?;
         drop(driver);
@@ -1570,7 +1657,7 @@ mod tests {
         let records = reopened.read_range(LogOffset(0), LogOffset(final_offset as i64)).await?;
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].payload.as_ref(), b"committed");
-        let next = driver.writer.append(&[record(b"complete", 3)])?[0];
+        let next = driver.writer.append(&[record(b"complete", 3)])?[0].header;
         driver.writer.file.seek(SeekFrom::Start(next.end() - 1)).unwrap();
         driver.writer.file.write_all(&[0xff]).unwrap();
         drop(driver);
@@ -1588,9 +1675,9 @@ mod tests {
         let options = LocalLogOptions { maximum_message_bytes: 1024, queue_capacity: 3 };
         let (log, mut driver) = LocalLog::open_replica(&path, options, Arc::new(SuppliedTimestamp), IoRegion::new(), None)?;
         let lineage = log.journal_lineage().unwrap();
-        let records = [b"first".as_slice(), b"invalid", b"last"].map(|payload| Queued::new(Bytes::from_static(payload), Timestamp(1), oneshot::channel().0));
+        let records = [b"first".as_slice(), b"invalid", b"last"].map(|payload| Queued::new(Bytes::from_static(payload), Timestamp(1), AppendCompletion::Metadata(oneshot::channel().0)));
         let frames = driver.writer.append(&records)?;
-        let corrupt_offset = frames[1].metadata.offset.0 as u64;
+        let corrupt_offset = frames[1].header.metadata.offset.0 as u64;
         driver.writer.file.seek(SeekFrom::Start(corrupt_offset + 1)).unwrap();
         driver.writer.file.write_all(&500_i32.to_be_bytes()).unwrap();
         drop(driver);
@@ -1694,16 +1781,16 @@ mod tests {
         let path = directory.path().join("LOG");
         let (log, mut driver) = LocalLog::open(&path, LocalLogOptions { maximum_message_bytes: 1024, queue_capacity: 2 })?;
         let writer = &mut driver.writer;
-        let record = |payload: &'static [u8]| Queued::new(Bytes::from_static(payload), Timestamp(5), oneshot::channel().0);
+        let record = |payload: &'static [u8]| Queued::new(Bytes::from_static(payload), Timestamp(5), AppendCompletion::Metadata(oneshot::channel().0));
         let frames = writer.append(&[record(b"old receipt"), record(b"surviving suffix")])?;
         driver.recent.publish(&frames);
-        driver.progress.advance(frames[1].metadata.offset);
+        driver.progress.advance(frames[1].header.metadata.offset);
 
         let mut tail = log.tail(LogOffset(-1)).await?;
         let replay = tail.as_mut();
         let head = replay.poll_head(Duration::ZERO).await?.unwrap();
-        assert_eq!(head.metadata, frames[0].metadata);
-        let end = prefix_end(&mut writer.file, &path, 1024, frames[1].metadata.offset, false)?;
+        assert_eq!(head.metadata, frames[0].header.metadata);
+        let end = prefix_end(&mut writer.file, &path, 1024, frames[1].header.metadata.offset, false)?;
         settle_prefix(&mut writer.file, &path, 1024, end, None)?;
         assert!(matches!(replay.read_head(head, ReadReservation::new(head.allocation_bound, ())).await,
             Err(Error::UnavailableLogRange { requested: 0, .. })));
@@ -1785,8 +1872,8 @@ mod tests {
             Arc::clone(&plain_path), Arc::new(SuppliedTimestamp), None)?;
         let payload = b"xtdb-record";
         let timestamp = Timestamp(1_700_000_000_000_000);
-        let frames = writer.append(&[Queued::new(Bytes::from_static(payload), timestamp, oneshot::channel().0)])?;
-        assert_eq!(frames[0].metadata.offset, LogOffset(0));
+        let frames = writer.append(&[Queued::new(Bytes::from_static(payload), timestamp, AppendCompletion::Metadata(oneshot::channel().0))])?;
+        assert_eq!(frames[0].header.metadata.offset, LogOffset(0));
         let mut expected = Vec::new();
         expected.push(RECORD_SEPARATOR);
         expected.extend_from_slice(&(payload.len() as i32).to_be_bytes());
@@ -1838,9 +1925,9 @@ mod retention_tests {
         let keys = key_vault.log_keys(&path, true, IoRegion::new()).map_err(|error| Error::Task(error.to_string()))?;
         let mut writer = Writer::new(JournalFile::lock(&path, true, AppleSync::Full)?,
             Arc::clone(&path), Arc::new(SuppliedTimestamp), Some(Arc::clone(&keys)))?;
-        let record = |payload: &'static [u8]| Queued::new(Bytes::from_static(payload), Timestamp(5), oneshot::channel().0);
+        let record = |payload: &'static [u8]| Queued::new(Bytes::from_static(payload), Timestamp(5), AppendCompletion::Metadata(oneshot::channel().0));
         let records: Vec<_> = writer.append(&[record(b"old payload"), record(b"retained boundary")])?
-            .into_iter().map(|frame| frame.metadata).collect();
+            .into_iter().map(|frame| frame.header.metadata).collect();
         let maximum = physical_maximum(1024, true)?;
         let end = prefix_end(&mut writer.file, &path, maximum, records[1].offset, false)?;
         let header = read_record_header_at(&mut writer.file, &path, maximum, 0, end)?;
@@ -1862,9 +1949,9 @@ mod retention_tests {
         let path = Arc::new(scratch.path().to_path_buf());
         let mut writer = Writer::new(JournalFile::lock(&path, false, AppleSync::Full)?,
             Arc::clone(&path), Arc::new(SuppliedTimestamp), None)?;
-        let record = |payload: &'static [u8]| Queued::new(Bytes::from_static(payload), Timestamp(5), oneshot::channel().0);
+        let record = |payload: &'static [u8]| Queued::new(Bytes::from_static(payload), Timestamp(5), AppendCompletion::Metadata(oneshot::channel().0));
         let records: Vec<_> = writer.append(&[record(b"old receipt"), record(b"surviving suffix")])?
-            .into_iter().map(|frame| frame.metadata).collect();
+            .into_iter().map(|frame| frame.header.metadata).collect();
         let before = records[1].offset;
         let end = prefix_end(&mut writer.file, &path, 1024, before, false)?;
         for _ in 0..2 { settle_prefix(&mut writer.file, &path, 1024, end, None)?; }

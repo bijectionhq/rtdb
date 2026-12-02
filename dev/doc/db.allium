@@ -19,6 +19,8 @@
 -- Every advance of a durable source position has a replica frame, so no reopened source position can reuse a committed coordinate.
 -- The source reports the actual position restored from a checkpoint, advanced by replay or application admission.
 -- The default source and replica logs share the `SharedLog` port for ordered append, latest position, and replay from a prior position.
+-- A Local append attests the digest of the stored payload after its durability fence.
+-- Replay at the same position recomputes that digest before opening a sealed payload.
 -- The sealed Kafka provider can close key admission below an ordered native recovery cut on the original topic.
 -- The cut binds the clean checkpoint digest, the exclusive offset and the receipt deadline.
 -- Arming requires an exact position census through the observed broker tip and preserves every key in the retained suffix.
