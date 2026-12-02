@@ -388,14 +388,40 @@ impl MountedResponseRelease<'_> {
                 return Ok(None);
             };
             drop(index);
-            let Some(confirmed) = EpochRetirement::collect_predecessor(
-                &original, predecessor, authority, before.written, installed.observations.as_ref(), self.cancellation,
+            let Some(confirmed) = EpochRetirement::new(&original).collect_predecessor(
+                PredecessorClosingStore::Live, predecessor, authority, before.written, installed.observations.as_ref(), self.cancellation,
             ).await? else { return Ok(None) };
             let (index, after) = release.current_with_writer(authority).await?;
             if before != after || OriginalEpochClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
                 return Ok(None);
             }
             Ok(Some(confirmed))
+        }).await?;
+        self.owner.with_live_mount(|| release.require_authority(authority))?;
+        Ok(confirmed)
+    }
+
+    pub async fn retired_predecessor_epoch_derivatives_retired(
+        &self, closing: RetiredEpochSource, predecessor: RetiredEpochSource,
+        close: EpochCloseRetirementRequest, routes: Vec<ClosureRoute>,
+    ) -> Result<Option<PredecessorEpochDerivativeRetirement>> {
+        let installed = &self.owner.provider.installation;
+        let authority = installed.authority;
+        if !closing.describes(authority.incarnation, &close) || predecessor.original == authority.incarnation
+            || !predecessor.describes_predecessor_of(close.original, &close)
+        {
+            return Ok(None);
+        }
+        let Some(retirement) = EpochRetirement::for_retired(close, routes) else { return Ok(None) };
+        let release = self.release();
+        let confirmed = self.while_mounted(async {
+            let (_, before) = release.current_with_writer(authority).await?;
+            let Some(confirmed) = retirement.collect_predecessor(
+                PredecessorClosingStore::Retired { source: closing }, predecessor, authority, before.written,
+                installed.observations.as_ref(), self.cancellation,
+            ).await? else { return Ok(None) };
+            let (_, after) = release.current_with_writer(authority).await?;
+            Ok((before == after).then_some(confirmed))
         }).await?;
         self.owner.with_live_mount(|| release.require_authority(authority))?;
         Ok(confirmed)

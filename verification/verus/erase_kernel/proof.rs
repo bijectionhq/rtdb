@@ -59,4 +59,18 @@ fn predecessor_census_refuses_a_foreign_scope_or_a_missing_cut(
     assert(!admitted);
 }
 
+fn recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct(
+    same_original: bool, distinct_predecessor: bool, close: u64,
+    observed: u64, closing_retirement: u64, predecessor_retirement: u64,
+)
+    requires 0 < predecessor_retirement < close <= observed,
+{
+    let closing = retired_cut::retired_cut_covers(same_original, close, observed, closing_retirement);
+    let predecessor = retired_cut::successor_close_covers(
+        same_original, distinct_predecessor, close, observed, predecessor_retirement,
+    );
+    assert((closing && predecessor)
+        == (same_original && distinct_predecessor && observed == closing_retirement));
+}
+
 }

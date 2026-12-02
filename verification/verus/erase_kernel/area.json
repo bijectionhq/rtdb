@@ -19,7 +19,9 @@
     "proof::rotation_precedes_its_receipt": "verification/verus/erase_kernel/proof.rs",
     "proof::retired_cut::successor_close_covers": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
     "proof::later_successor_close_can_census_a_smaller_retired_cut": "verification/verus/erase_kernel/proof.rs",
-    "proof::predecessor_census_refuses_a_foreign_scope_or_a_missing_cut": "verification/verus/erase_kernel/proof.rs"
+    "proof::predecessor_census_refuses_a_foreign_scope_or_a_missing_cut": "verification/verus/erase_kernel/proof.rs",
+    "proof::retired_cut::retired_cut_covers": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
+    "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
     "gate_ignores_unapplied": {
@@ -137,6 +139,11 @@
           "file": "verification/verus/erase_kernel/proof.rs",
           "function": "later_successor_close_can_census_a_smaller_retired_cut",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/erase_kernel/proof.rs",
+          "function": "recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct",
+          "category": "assertion failed"
         }
       ]
     },
@@ -158,6 +165,28 @@
         {
           "file": "verification/verus/erase_kernel/proof.rs",
           "function": "predecessor_census_refuses_a_foreign_scope_or_a_missing_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "truncate_archived_closing_census": {
+      "defect": "Let a recovered batch substitute an earlier observation for the certified retired closing cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
+          "find": "out == (same_original && 0 < closed && closed <= observed && observed == retired)",
+          "replace": "out == (same_original && 0 < closed && closed <= observed && observed <= retired)"
+        },
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
+          "find": "    same_original && 0 < closed && closed <= observed && observed == retired\n",
+          "replace": "    same_original && 0 < closed && closed <= observed && observed <= retired\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_kernel/proof.rs",
+          "function": "recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct",
           "category": "assertion failed"
         }
       ]

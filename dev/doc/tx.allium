@@ -436,6 +436,7 @@
 -- The live writer authenticates the successor's exact close and stays current through the observation.
 -- The enrolled signer binds the predecessor's elected retirement, cut, source rendition, and independently sealed route inventory to that close.
 -- Each route confirms its complete ordered generation inventory and key dispositions at the closing epoch's fixed retirement time.
+-- An elected successor can repeat that readback for an archived close once the signer authenticates both certified retired cuts and the exact older closing occurrence.
 -- Owned point reads compare the complete stored identity before yielding any row.
 -- A private Binary identity retains its full byte string in the typed handle, point, change and replay paths.
 -- Binary key order compares unsigned bytes lexicographically, with a prefix preceding its extensions.

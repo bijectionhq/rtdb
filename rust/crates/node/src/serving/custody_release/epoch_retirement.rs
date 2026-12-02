@@ -100,11 +100,19 @@ pub struct RetiredEpochDerivativePageRequest {
     pub page: EpochDerivativePageRequest,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "store", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PredecessorClosingStore {
+    Live,
+    Retired { source: RetiredEpochSource },
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PredecessorEpochInventoryRequest {
     pub authority: CustodyCarrierAuthority,
     pub predecessor: RetiredEpochSource,
+    pub closing: PredecessorClosingStore,
     pub presenter_written: [u8; Basis::WIDTH],
     pub close: EpochCloseRetirementRequest,
     pub policy_sha256: [u8; 32],
@@ -113,7 +121,12 @@ pub struct PredecessorEpochInventoryRequest {
 
 impl PredecessorEpochInventoryRequest {
     pub fn matches_presenter(&self, authority: CustodyCarrierAuthority) -> bool {
-        self.authority == authority && self.predecessor.describes_predecessor_of(authority.incarnation, &self.close)
+        let closing = match self.closing {
+            PredecessorClosingStore::Live => self.close.original == authority.incarnation,
+            PredecessorClosingStore::Retired { source } => source.describes(authority.incarnation, &self.close),
+        };
+        self.authority == authority && closing && self.predecessor.original != authority.incarnation
+            && self.predecessor.describes_predecessor_of(self.close.original, &self.close)
             && Basis::from_bytes(&self.presenter_written).is_ok_and(|basis| {
                 basis.incarnation() == authority.incarnation && basis.position() > 0
             })
@@ -139,7 +152,7 @@ impl PredecessorEpochInventory {
             return None;
         }
         let bytes = serde_json::to_vec(&(
-            self.request.predecessor, &self.request.close, self.request.policy_sha256,
+            self.request.predecessor, self.request.closing, &self.request.close, self.request.policy_sha256,
             self.request.closing_routes_sha256, self.source, &self.routes,
         )).ok()?;
         let mut digest = Sha256::new();
@@ -167,6 +180,7 @@ impl PredecessorEpochDerivativePageRequest {
 #[derive(Serialize)]
 pub struct PredecessorEpochDerivativeRetirement {
     pub predecessor: RetiredEpochSource,
+    pub closing: PredecessorClosingStore,
     pub presenter: [u8; 16],
     pub closing_routes_sha256: [u8; 32],
     pub epoch: EpochDerivativeRetirement,
@@ -222,13 +236,13 @@ impl EpochRetirement {
     }
 
     pub(super) async fn collect_predecessor(
-        original: &OriginalEpochClose, predecessor: RetiredEpochSource,
+        self, closing: PredecessorClosingStore, predecessor: RetiredEpochSource,
         authority: CustodyCarrierAuthority, writer: Basis,
         observations: &dyn OriginalCarrierObservations, cancellation: &CancellationToken,
     ) -> Result<Option<PredecessorEpochDerivativeRetirement>> {
         let scope = PredecessorEpochInventoryRequest {
-            authority, predecessor, presenter_written: writer.to_bytes(), close: original.request().clone(),
-            policy_sha256: original.policy_sha256(), closing_routes_sha256: original.routes_sha256(),
+            authority, predecessor, closing, presenter_written: writer.to_bytes(), close: self.close,
+            policy_sha256: self.policy, closing_routes_sha256: self.routes,
         };
         if !scope.matches_presenter(authority) {
             return Ok(None);
@@ -241,13 +255,13 @@ impl EpochRetirement {
         }
         let Some(routes_sha256) = inventory.routes_commitment() else { return Ok(None) };
         let retirement = Self::from_profile(scope.close.clone(), inventory.routes, EpochRetirementProfile {
-            policy_sha256: scope.policy_sha256, routes_sha256, hold_cutoff_ns: original.hold_cutoff_ns(),
+            policy_sha256: scope.policy_sha256, routes_sha256, hold_cutoff_ns: self.hold_cutoff_ns,
         });
         let Some(epoch) = retirement.collect(authority, observations, EpochEvidenceSource::Predecessor {
             scope: &scope, source: inventory.source,
         }, cancellation).await? else { return Ok(None) };
         Ok(Some(PredecessorEpochDerivativeRetirement {
-            predecessor, presenter: authority.incarnation, closing_routes_sha256: scope.closing_routes_sha256, epoch,
+            predecessor, closing, presenter: authority.incarnation, closing_routes_sha256: scope.closing_routes_sha256, epoch,
         }))
     }
 
@@ -592,11 +606,29 @@ mod tests {
             },
         };
         let request = PredecessorEpochInventoryRequest {
-            authority, predecessor: retired,
+            authority, predecessor: retired, closing: PredecessorClosingStore::Live,
             presenter_written: Basis::new(authority.incarnation, 1).to_bytes(), close: page.close.clone(),
             policy_sha256: page.policy_sha256, closing_routes_sha256: page.routes_sha256,
         };
         assert!(request.matches_presenter(authority));
+        let current = CustodyCarrierAuthority { incarnation: [26; 16], ..authority };
+        let closing = RetiredEpochSource {
+            original: authority.incarnation,
+            election: EpochSourceElection { capture: [27; 16], successor: current.incarnation },
+            confirmed_version: request.close.at,
+            ..retired
+        };
+        let restored = PredecessorEpochInventoryRequest {
+            authority: current, closing: PredecessorClosingStore::Retired { source: closing },
+            presenter_written: Basis::new(current.incarnation, 1).to_bytes(), ..request.clone()
+        };
+        assert!(restored.matches_presenter(current));
+        assert!(!PredecessorEpochInventoryRequest {
+            closing: PredecessorClosingStore::Retired { source: retired }, ..restored.clone()
+        }.matches_presenter(current));
+        assert!(!PredecessorEpochInventoryRequest {
+            predecessor: closing, ..restored
+        }.matches_presenter(current));
         assert!(!retired.describes(authority.incarnation, &page.close));
         assert!(!RetiredEpochSource { confirmed_version: 0, ..retired }.describes_predecessor_of(authority.incarnation, &page.close));
         let foreign = EpochCloseRetirementRequest { original: [23; 16], ..page.close.clone() };
