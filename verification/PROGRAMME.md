@@ -25,9 +25,15 @@ Every agent works in RTDB (`github.com/bijectionhq/rtdb`), not Bijection, and fo
 - **Toolchain** (already installed in `/private/tmp/rtdb-formal.QMjPSJsX`): Verus and Z3 under `verus/verus-arm64-macos/`, `tla2tools.jar`, `alloy.jar`, `apalache-0.63.0/`, mCRL2 under `mcrl2-202607.0/mCRL2.app/Contents/bin`, AutoHyper and dotnet 8 under `autohyper-c94722d1/`.
   The legacy studies use Lean 4.36.0 and Java 21.
 - **Runner:** `verification/run.py` with all tool paths, `--rust-boundary --native-replay` and a fresh `--evidence` directory; the invocation is in `verification/README.adoc`. A full pass takes about an hour. A new Verus area is a directory under `verification/verus/` with `area.json`, `proof.rs` and `laws.rs`; the runner finds it automatically.
-- **Evidence standard:** every claim needs a passing baseline, a negative control that fails at the declared function or invariant, and, for a design model, a reachability witness and stated bounds. Production proofs verify the shipped source, not a copy.
+- **Evidence standard.** Every claim needs a passing baseline and a negative control that fails at the declared function or invariant.
+  Design models also need a reachability witness and stated bounds.
+  Production proofs check the shipped source and the named functions and laws required by each Verus area.
+- **Retirement.** Cite the landed replacements and map every TLA+ invariant and control to its replacement evidence before removing the model.
+  Keep each model that has an unmapped obligation.
+  Port the peripheral Lean studies to 4.35.0 and retain them while their verified code is live.
 - **Ledger:** record each result in `verification/results/2026-11-21.adoc` and update the area's row in the design doc's *Reproduction and current evidence* table. Sentence per line in docs.
-- **Tests:** run the affected crates' suites before landing; a change to indexing, compaction or GC also needs the native replays. macOS has no `timeout` command, so a `timeout N cargo …` check silently runs nothing.
+- **Tests.** In fast-iteration mode, run the focused crate checks for the change through the wave gate.
+  Record verification that remains open and apply the structural shell checks from the kernel design.
 - **Landing:** conventional commits, rebased onto the latest main, pushed straight to `main`. Review affected source after each rebase and follow the active owner authorization for execution. When a peer has already fixed the same thing, drop your commit (`git rebase --skip`) instead of merging both.
 - **Before starting a workstream:** read the last day of `git log origin/main` for its area. Several peer sessions are active, and an obligation may already be closed.
 
