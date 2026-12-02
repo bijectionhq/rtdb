@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, fmt};
 
-use rtdb_index::branches::{BranchEffect, BranchView, store::{StoreStamp, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_POLICY, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table}};
+use rtdb_index::branches::{BranchEffect, BranchView, store::{StoreStamp, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_POLICY, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table}};
 use rtdb_types::{Anomaly, EntityId, Result, rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimVerifier}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -245,8 +245,11 @@ impl StoreAddressClose {
         let closed = self.source.address_key(CLOSED, &self.family_token, &epoch_bytes);
         let window = self.source.address_key(EPOCH_CLOSE_WINDOW, &self.family_token, &epoch_bytes);
         let value = [position.as_slice(), &ordinal.to_be_bytes(), &self.source.relation, &self.hold_window_micros.to_be_bytes()].concat();
+        let routes = self.source.address_key(EPOCH_CLOSE_ROUTES, &self.family_token, &epoch_bytes);
+        let roster = self.source.encode_close_routes(stamp, ordinal, &self.routes);
         let mut writes = vec![
             (self.epoch_key(), Some(next.to_be_bytes().into())), (closed, Some(position.into())), (window, Some(value)),
+            (routes, Some(roster)),
         ];
         let input = [self.source.queue_source().as_slice(), &self.family_token, &epoch_bytes].concat();
         writes.extend(queue_writes(&self.routes, stamp, ordinal, &input));
@@ -279,6 +282,37 @@ fn queue_writes<'a>(routes: &'a [ClosureRoute], stamp: StoreStamp, ordinal: u64,
 }
 
 impl ClosureRoute {
+    fn encode_close_routes(self, stamp: StoreStamp, ordinal: u64, routes: &[Self]) -> Vec<u8> {
+        let mut routes = routes.to_vec();
+        routes.sort_unstable();
+        let mut value = Vec::new();
+        append_position(&mut value, stamp, ordinal);
+        value.extend_from_slice(&self.relation);
+        for route in routes {
+            value.extend_from_slice(&route.queue_source());
+        }
+        value
+    }
+
+    fn decode_close_routes(self, stamp: StoreStamp, ordinal: u64, value: &[u8]) -> Option<Vec<Self>> {
+        let mut prefix = Vec::new();
+        append_position(&mut prefix, stamp, ordinal);
+        prefix.extend_from_slice(&self.relation);
+        let (encoded, rest) = value.strip_prefix(prefix.as_slice())?.as_chunks::<CLOSE_SOURCE_BYTES>();
+        if !rest.is_empty() {
+            return None;
+        }
+        let routes: Vec<Self> = encoded.iter().map(|route| Self {
+            partition: route[..16].try_into().expect("fixed partition width"),
+            world: route[16..32].try_into().expect("fixed world width"),
+            relation: route[32..].try_into().expect("fixed relation width"),
+        }).collect();
+        if routes.windows(2).any(|pair| pair[0] >= pair[1]) || routes.binary_search(&self).is_err() {
+            return None;
+        }
+        Some(routes)
+    }
+
     fn fact_marker_prefix(self, id: &LogicalFactId) -> Vec<u8> {
         let mut key = self.namespace(FACT_CLOSED);
         segment(&mut key, id.0.as_bytes());

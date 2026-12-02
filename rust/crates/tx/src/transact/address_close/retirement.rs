@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{
-    ADDRESS_CLOSE_ORDINAL_BASE, CLOSED, EPOCH_CLOSE_WINDOW, ClosureRoute, FactClosePolicy,
+    ADDRESS_CLOSE_ORDINAL_BASE, CLOSED, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, ClosureRoute, FactClosePolicy,
     LogicalFactId, QUEUE, ROOT, StoreStamp, append_position,
 };
 
@@ -156,6 +156,7 @@ pub struct OriginalEpochClose {
     request: EpochCloseRetirementRequest,
     policy_sha256: [u8; 32],
     hold_cutoff_ns: u64,
+    routes: Vec<ClosureRoute>,
 }
 
 impl OriginalEpochClose {
@@ -169,6 +170,10 @@ impl OriginalEpochClose {
 
     pub fn hold_cutoff_ns(&self) -> u64 {
         self.hold_cutoff_ns
+    }
+
+    pub fn routes(&self) -> &[ClosureRoute] {
+        &self.routes
     }
 
     pub fn authenticate(index: &BranchIndex, request: EpochCloseRetirementRequest) -> Result<Option<Self>> {
@@ -197,11 +202,18 @@ impl OriginalEpochClose {
         if exact(&view, mask_key, written)?.as_deref() != Some(position.as_slice()) {
             return Ok(None);
         }
-        let mut queue_key = request.source.namespace_at_relation(QUEUE);
-        append_position(&mut queue_key, stamp, request.close_ordinal);
-        let input = [request.source.queue_source().as_slice(), &request.family_token, &epoch].concat();
-        if exact(&view, queue_key, written)?.as_deref() != Some(input.as_slice()) {
+        let route_key = request.source.address_key(EPOCH_CLOSE_ROUTES, &request.family_token, &epoch);
+        let Some(route_bytes) = exact(&view, route_key, written)? else { return Ok(None); };
+        let Some(routes) = request.source.decode_close_routes(stamp, request.close_ordinal, &route_bytes) else {
             return Ok(None);
+        };
+        let input = [request.source.queue_source().as_slice(), &request.family_token, &epoch].concat();
+        for route in &routes {
+            let mut queue_key = route.namespace_at_relation(QUEUE);
+            append_position(&mut queue_key, stamp, request.close_ordinal);
+            if exact(&view, queue_key, written)?.as_deref() != Some(input.as_slice()) {
+                return Ok(None);
+            }
         }
         let window_key = request.source.address_key(EPOCH_CLOSE_WINDOW, &request.family_token, &epoch);
         let window = [position.as_slice(), &request.close_ordinal.to_be_bytes(),
@@ -212,7 +224,7 @@ impl OriginalEpochClose {
         let mut hash = Sha256::new();
         hash.update(b"bijection.owned.address-close-window.v1\0");
         hash.update(window);
-        Ok(Some(Self { request, policy_sha256: hash.finalize().into(), hold_cutoff_ns }))
+        Ok(Some(Self { request, policy_sha256: hash.finalize().into(), hold_cutoff_ns, routes }))
     }
 }
 

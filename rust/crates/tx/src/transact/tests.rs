@@ -150,7 +150,8 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     let claim = [4; 16];
     let live = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, writer, claim));
     let source = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
-    let close = StoreAddressClose { family_token: [8; 32], source, routes: vec![source], excluded_epochs: vec![0], hold_window_micros: 120_000_000 };
+    let derived = ClosureRoute { relation: [6; 16], ..source };
+    let close = StoreAddressClose { family_token: [8; 32], source, routes: vec![source, derived], excluded_epochs: vec![0], hold_window_micros: 120_000_000 };
     let primary = StoreAppend {
         writes: vec![StoreWrite { key: b"forward".to_vec(), value: Some(vec![1]), key_stamp: None, value_stamp: None }],
         bounds: vec![StoreBound { key: b"cap".to_vec(), delta: 1, min: 0, max: 0 }],
@@ -173,6 +174,9 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     let window_key = source.address_key(
         rtdb_index::branches::store::closure_fence::EPOCH_CLOSE_WINDOW, &close.family_token, &0u64.to_be_bytes(),
     );
+    let routes_key = source.address_key(
+        rtdb_index::branches::store::closure_fence::EPOCH_CLOSE_ROUTES, &close.family_token, &0u64.to_be_bytes(),
+    );
     let hold_window = close.hold_window_micros;
     assert_eq!(commit(&mut state, 2, &denied).outcome, Outcome::StoreDenied);
     let scanner = TransactPipeline::new(state.clone(), 3, 1).unwrap();
@@ -181,6 +185,7 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     assert!(prior.store_value(&epoch_key).unwrap().is_none());
     assert!(prior.store_value(b"forward").unwrap().is_none());
     assert!(prior.store_value(&window_key).unwrap().is_none());
+    assert!(prior.store_value(&routes_key).unwrap().is_none());
 
     let receipt_key = [store_prefix.as_slice(), b"owned.receipt\0\x01call\0\x01"].concat();
     let journal_prefix = [store_prefix.as_slice(), b"owned.journal\0\x01"].concat();
@@ -206,7 +211,11 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     plain.ops = vec![Op::Store(accepted.store_append().unwrap().clone())];
     let mut disguised = missing.clone();
     disguised.request = Some(plain.canonical_request().unwrap());
-    for changed in [missing, stripped, disguised] {
+    let mut missing_routes = original.clone();
+    missing_routes.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+        if event.id == EntityId::Binary(routes_key.clone())));
+    assert_eq!(missing_routes.effects.len() + 1, original.effects.len());
+    for changed in [missing, stripped, disguised, missing_routes] {
         assert_eq!(state.apply(3, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
         assert_eq!(state.index().head().basis.position(), 2);
     }
@@ -224,6 +233,7 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     };
     let selected = OriginalEpochClose::authenticate(state.index(), exact.clone()).unwrap().unwrap();
     assert!(selected.request() == &exact);
+    assert_eq!(selected.routes(), &[derived, source]);
     assert_eq!(selected.hold_cutoff_ns(), 120_000_030_000);
     assert_ne!(selected.policy_sha256(), [0; 32]);
     for changed in [
@@ -257,6 +267,7 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     assert_eq!(old.store_page(&protected).unwrap_err().code, "rtdb.store/derivative-building");
     assert!(old.store_page(&other).unwrap().entries.is_empty());
     assert_eq!(after.store_page(&point(epoch_key)).unwrap().entries[0].written, committed.basis);
+    assert_eq!(after.store_page(&point(routes_key)).unwrap().entries[0].written, committed.basis);
     assert_eq!(after.store_page(&point(receipt_key)).unwrap().entries[0].written, committed.basis);
     let mut journal_end = journal_prefix.clone();
     *journal_end.last_mut().unwrap() = 2;

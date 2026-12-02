@@ -87,8 +87,8 @@ pub struct Transact {
     pub request_memory: Option<Arc<rtdb_columnar::MemoryReservation>>,
 }
 
-const ADDRESS_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.address-close.v3\0";
-const FACT_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.fact-close.v4\0";
+const ADDRESS_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.address-close.v4\0";
+const FACT_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.fact-close.v5\0";
 const EPOCH_SEEDS_CANONICAL: &[u8] = b"\xffrtdb.store.readmission-epoch-seeds.v1\0";
 
 impl Transact {
