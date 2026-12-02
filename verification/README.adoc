@@ -15,6 +15,12 @@ The link:../dev/doc/rtdb-engine-verification-ledger.md[engine-wide catalog ledge
 The link:kernel/README.md[unified kernel design] and link:kernel/DECISIONS.md[applied decisions] define the current programme.
 The link:../dev/doc/rtdb-kernel-guarantees.adoc[kernel guarantees] describe the observable contract.
 The release gate uses the kernel inventory, Lean 4.35.0 proofs and axiom audit, the applicable Verus areas and the composed TLA+ configurations.
+The link:tla/RTDB.cfg[composed TLA+ smoke configuration] shares one journal across takeover, reclamation, compaction and erasure.
+It checks that acknowledgement follows application and that compaction publishes an atomic, readable replacement.
+The workflow advances the recovery floor and reaches an erasure receipt after the old root is cleared.
+The link:rtdb/evidence/W1-1.8-composed.md[composed gate evidence] also records rejection of an append before installation under the named writer-safety control.
+Individual model retirements cite the replacement invariants and controls that cover their obligations.
+
 The studies below record the verification of earlier mechanisms.
 The link:future/README.md[future studies] are outside the kernel release gate.
 
