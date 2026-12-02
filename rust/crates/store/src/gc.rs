@@ -17,6 +17,53 @@ pub struct Reachability {
     pinned_files: bool,
 }
 
+enum ManifestEdge {
+    Payload(ObjectId),
+    Checkpoint(ObjectId),
+}
+
+fn manifest_edges(image: &VerifiedManifest) -> impl Iterator<Item = Result<ManifestEdge>> + '_ {
+    let id = image.id;
+    let manifest = &image.manifest;
+    let payloads = manifest.files.iter().copied().map(|file| {
+        require_kind(file, ObjectKind::File)?;
+        Ok(ManifestEdge::Payload(file))
+    });
+    let recovery_base = manifest.recovery_base.iter().map(move |base| {
+        let file = base.object;
+        if manifest.sql.is_some()
+            || manifest.files.contains(&file)
+            || (file.epoch, file.seq) >= (id.epoch, id.seq)
+        {
+            return Err(Anomaly::fault(
+                "rtdb.store/checkpoint-dependency",
+                "The recovery base must be an earlier, independent checkpoint object",
+            ));
+        }
+        require_kind(file, ObjectKind::File)?;
+        Ok(ManifestEdge::Checkpoint(file))
+    });
+    let sql = manifest.sql.iter().flat_map(move |files| {
+        [files.state, files.runs].into_iter().map(move |file| {
+            if files.state == files.runs {
+                return Err(Anomaly::fault(
+                    "rtdb.store/checkpoint-dependency",
+                    "A SQL checkpoint needs separate recovery and read objects",
+                ));
+            }
+            if file.epoch != id.epoch || file.seq >= id.seq {
+                return Err(Anomaly::fault(
+                    "rtdb.store/checkpoint-dependency",
+                    "A SQL checkpoint dependency must belong to its writer publication",
+                ));
+            }
+            Ok(ManifestEdge::Checkpoint(file))
+        })
+    });
+
+    payloads.chain(recovery_base).chain(sql)
+}
+
 impl Reachability {
     /// Build from already resolved roots, including every protected pin and retained record's dependencies.
     pub fn from_roots(
@@ -242,30 +289,13 @@ impl Reachability {
             )
         })?;
         if self.objects.insert(id) {
-            for &file in &manifest.manifest.files {
-                require_kind(file, ObjectKind::File)?;
-                self.include(file)?;
-            }
-            if let Some(base) = manifest.manifest.recovery_base.as_ref().map(|base| base.object) {
-                if manifest.manifest.sql.is_some() || manifest.manifest.files.contains(&base)
-                    || (base.epoch, base.seq) >= (id.epoch, id.seq)
-                {
-                    return Err(Anomaly::fault("rtdb.store/checkpoint-dependency", "The recovery base must be an earlier, independent checkpoint object"));
-                }
-                require_kind(base, ObjectKind::File)?;
-                self.include(base)?;
-                self.checkpoint_files.insert(base);
-            }
-            if let Some(files) = manifest.manifest.sql {
-                if files.state == files.runs {
-                    return Err(Anomaly::fault("rtdb.store/checkpoint-dependency", "A SQL checkpoint needs separate recovery and read objects"));
-                }
-                for file in [files.state, files.runs] {
-                    if file.epoch != id.epoch || file.seq >= id.seq {
-                        return Err(Anomaly::fault("rtdb.store/checkpoint-dependency", "A SQL checkpoint dependency must belong to its writer publication"));
+            for edge in manifest_edges(manifest) {
+                match edge? {
+                    ManifestEdge::Payload(file) => self.include(file)?,
+                    ManifestEdge::Checkpoint(file) => {
+                        self.include(file)?;
+                        self.checkpoint_files.insert(file);
                     }
-                    self.include(file)?;
-                    self.checkpoint_files.insert(file);
                 }
             }
         }
