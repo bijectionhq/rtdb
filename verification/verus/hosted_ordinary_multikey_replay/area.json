@@ -1,0 +1,6 @@
+{
+  "summary": "After an admitted same-incarnation successor claim, complete finite ordinary replay preserves exact authenticated per-key BranchIndex pushes. A selected two-key ascending range contains only the original receipt at its old hold and the same original plus the successor's exact first new key at the final certified cut. Both pages preserve their held incarnation, version, values, own writing positions and independent raw clocks. Authentic durable replay, exact key inventory, typed decoding, physical ordering and installed correspondence stay supplied.",
+  "flags": ["--no-external-by-default", "--triggers-mode", "silent"],
+  "min_verified_functions": 97,
+  "controls": {}
+}

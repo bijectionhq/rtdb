@@ -71,7 +71,7 @@ pub(crate) open spec fn prefix(
     )
 }
 
-fn open_and_insert<'a>(
+pub(crate) fn open_and_insert<'a>(
     item: &AcceptedPut<'a>, source: &HistoricalCut, database: [u8; 16], scope: [u8; 32], key: &[u8],
     applied: u64, previous_epoch: u64, previous_cut: HeldCut, offset: u64,
 ) -> (out: IndexedEvent<'a>)
