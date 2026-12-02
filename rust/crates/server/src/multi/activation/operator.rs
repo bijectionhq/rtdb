@@ -827,15 +827,17 @@ async fn seal_source(
     source: Option<&Source>,
 ) -> Result<recovery::Status> {
     let status = authority.recovery_status(database, operation).await?;
-    match status {
+    let fence_unknown_tail = match status {
         recovery::Status::Published { .. }
-        | recovery::Status::Pending { sealed_segment_end: Some(_), .. } => {
+        | recovery::Status::Pending { sealed_segment_end: Some(_), .. }
+        | recovery::Status::Pending { source_terminal: Some(_), .. } => {
             return Ok(status);
         }
+        recovery::Status::Pending { grants_closed: true, source_fence_required: true, .. } => true,
         recovery::Status::Pending { grants_closed: true, intent, .. }
-            if intent.loss_policy == recovery::LossPolicy::Lossless => (),
+            if intent.loss_policy == recovery::LossPolicy::Lossless => false,
         _ => return Err(super::conflict()),
-    }
+    };
     let source = source.filter(|source| source.incarnation == operation.predecessor.incarnation)
         .ok_or_else(|| Anomaly::incorrect(
             "rtdb/activation-source",
@@ -846,6 +848,11 @@ async fn seal_source(
         return Err(super::conflict());
     }
     let binding = broker::validated_journal_binding(&source.journal_binding)?;
+    if fence_unknown_tail {
+        let journal = root_stream::connect_journal(&binding)?;
+        authority.fence_funded_unknown_tail(database, operation, &journal, source.cell.ok_or_else(super::conflict)?).await?;
+        return authority.recovery_status(database, operation).await;
+    }
     let (journal, predecessor) = if let Some(cell) = source.cell {
         (root_stream::connect_journal(&binding)?, recovery::PredecessorStream::Hosted(cell))
     } else {

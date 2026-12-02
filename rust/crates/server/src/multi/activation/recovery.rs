@@ -167,6 +167,7 @@ pub(super) struct Pending {
     source_exclusion: Option<SourceExclusion>,
     grant_expiry: Option<clock::GrantExpiry>,
     source_close: SourceClose,
+    source_terminal: Option<SignedApplicationCut>,
     pub(super) standby_reserved: bool,
 }
 
@@ -254,6 +255,8 @@ struct PendingRecord {
     source_close_pinned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_close_destination: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_terminal: Option<SignedApplicationCut>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     standby_reserved: bool,
 }
@@ -270,6 +273,10 @@ impl Publication {
     pub(super) fn predecessor_was_sealed(&self) -> bool {
         self.recovery.sealed_segment_end.is_some()
     }
+
+    pub(super) fn replaces_funded_history(&self) -> bool {
+        self.recovery.loss_policy == LossPolicy::AcceptUnknownTail && self.recovery.source_terminal.is_some()
+    }
 }
 
 impl TryFrom<PendingRecord> for Pending {
@@ -284,6 +291,12 @@ impl TryFrom<PendingRecord> for Pending {
         if record.grant_expiry.is_some_and(|expiry| !expiry.valid()) {
             return Err("a grant expiry must be a positive clock deadline");
         }
+        if record.source_terminal.is_some_and(|cut| !cut.valid())
+            || record.source_terminal.is_some() && (record.source_close_destination.is_none()
+                || record.intent.loss_policy == LossPolicy::Lossless && record.source_terminal != record.sealed_source)
+        {
+            return Err("the terminal source requires an exact destination-bound recovery");
+        }
         let source_close = match (record.source_close_required, record.source_close_pinned, record.standby_reserved, record.source_close_destination) {
             (true, true, true, Some(destination)) => SourceClose::Bound(destination),
             (true, true, true, None) => SourceClose::Pinned,
@@ -293,7 +306,7 @@ impl TryFrom<PendingRecord> for Pending {
         };
         Ok(Self { intent: record.intent, planned: record.planned, target: RecoveryTarget::new(record.sealed_source, record.installation),
             source_exclusion: record.grants_drained.then_some(SourceExclusion), grant_expiry: record.grant_expiry,
-            source_close, standby_reserved: record.standby_reserved })
+            source_close, source_terminal: record.source_terminal, standby_reserved: record.standby_reserved })
     }
 }
 
@@ -310,8 +323,15 @@ impl From<Pending> for PendingRecord {
             source_close_required: pending.source_close.is_required(),
             source_close_pinned: pending.source_close.is_pinned(),
             source_close_destination: pending.source_close.destination(),
+            source_terminal: pending.source_terminal,
             standby_reserved: pending.standby_reserved,
         }
+    }
+}
+
+impl Pending {
+    fn has_bound_source_cut(self) -> bool {
+        self.source_terminal.is_some() || self.source_close.destination().is_some() && self.target.seal().is_some()
     }
 }
 
@@ -325,6 +345,8 @@ pub(super) struct Completed {
     loss_policy: LossPolicy,
     source_cut: SourceCut,
     sealed_segment_end: Option<Lsn>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_terminal: Option<SignedApplicationCut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     key_hold: Option<rtdb_crypt::RecoveryKeyHold>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -352,6 +374,10 @@ pub(crate) enum Status {
         sealed_segment_end: Option<Lsn>,
         #[serde(skip_serializing_if = "Option::is_none")]
         sealed_source: Option<SignedApplicationCut>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        source_fence_required: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        source_terminal: Option<SignedApplicationCut>,
         #[serde(skip_serializing_if = "Option::is_none")]
         ranked_closure: Option<super::ranked::RankedClosure>,
     },
@@ -466,12 +492,20 @@ impl State {
                 && (pending.source_exclusion.is_none() || self.grants_closed)
                 && (pending.grant_expiry.is_none() || self.grants_closed)
                 && (!pending.source_close.is_required() || self.grants_closed
-                    && pending.intent.loss_policy == LossPolicy::Lossless
+                    && (pending.intent.loss_policy == LossPolicy::Lossless || self.funding_authority.is_some())
                     && pending.intent.destination_cell.is_some()
                     && self.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()))
                 && (!pending.source_close.is_pinned() || pending.standby_reserved)
                 && pending.source_close.destination().is_none_or(|destination| {
                     self.recovery_target.as_ref().and_then(|target| close_destination(pending.intent, target)) == Some(destination)
+                })
+                && pending.source_terminal.is_none_or(|cut| {
+                    self.funding_authority.is_some() && self.grants_closed && cut.valid()
+                        && self.floor.as_ref().is_none_or(|floor| {
+                            cut.stream == floor.source.stream && cut.journal == floor.source.journal
+                                && cut.through >= floor.source.through
+                                && (cut.through != floor.source.through || cut.root == floor.source.root)
+                        })
                 })
                 && (!pending.standby_reserved || self.recovery_target.is_some()
                     && self.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()))
@@ -490,7 +524,8 @@ impl State {
                             .is_some_and(|custody| self.custody >= custody)
                         && match pending.intent.loss_policy {
                             LossPolicy::Lossless => installation.source.is_backup() && pending.target.seal() == Some(installation.signed_source()),
-                            LossPolicy::AcceptUnknownTail => pending.target.seal().is_none(),
+                            LossPolicy::AcceptUnknownTail => pending.target.seal().is_none()
+                                && pending.source_terminal.is_none_or(|terminal| preserves_source_cut(terminal, installation.signed_source())),
                         }
                 })
         });
@@ -508,6 +543,10 @@ impl State {
                     self.ranked.is_some() && closure.valid_for(publication.predecessor.incarnation)
                 })
                 && publication.predecessor.revision.checked_add(1) == Some(self.binding.revision)
+                && completed.source_terminal.is_none_or(|terminal| match completed.loss_policy {
+                    LossPolicy::Lossless => terminal == segment.source,
+                    LossPolicy::AcceptUnknownTail => preserves_source_cut(terminal, segment.source),
+                })
                 && match completed.loss_policy {
                     LossPolicy::Lossless => completed.source.is_backup()
                         && completed.sealed_segment_end == Some(Lsn(completed.source_cut.lsn)),
@@ -908,8 +947,8 @@ impl ActivationAuthority {
     pub(in crate::multi) async fn frozen_hosted_recovery(
         &self, name: &str,
     ) -> Result<Option<(Uuid, Status)>> {
-        let (_, state) = self.read(name).await?;
-        let Some(state) = state.filter(|state| state.grants_closed) else {
+        let (head, record) = self.read_record(name).await?;
+        let Some((state, bytes)) = record.filter(|(state, _)| state.grants_closed) else {
             return Ok(None);
         };
         let (Some(source), Some(pending)) = (state.custody_cell(), state.recovery) else {
@@ -920,6 +959,9 @@ impl ActivationAuthority {
         {
             return Ok(None);
         }
+        if pending.has_bound_source_cut() {
+            self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+        }
         Ok(Some((source, self.recovery_status_at(name, &state, pending.intent.operation)?)))
     }
 
@@ -928,7 +970,7 @@ impl ActivationAuthority {
         let (state, bytes) = record.ok_or_else(unavailable)?;
         if state.binding.revision <= operation.predecessor.revision {
             if state.recovery.is_some_and(|pending| pending.intent.operation == operation
-                && pending.source_close.destination().is_some() && pending.target.seal().is_some())
+                && pending.has_bound_source_cut())
             {
                 self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
             }
@@ -941,13 +983,19 @@ impl ActivationAuthority {
     }
 
     pub(in crate::multi) async fn recovery_status_for_predecessor(&self, name: &str, predecessor: Binding) -> Result<Status> {
-        let (_, state) = self.read(name).await?;
-        let state = state.ok_or_else(unavailable)?;
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
         if state.binding == predecessor {
             let pending = state.recovery.ok_or_else(conflict)?;
+            if pending.has_bound_source_cut() {
+                self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+            }
             return self.recovery_status_at(name, &state, pending.intent.operation);
         }
         if let Some(publication) = state.publication.as_ref().filter(|publication| publication.predecessor == predecessor) {
+            if publication.recovery.source_terminal.is_some() {
+                self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+            }
             return Ok(publication.recovery_status(state.binding));
         }
         let revision = predecessor.revision.checked_add(1).ok_or_else(conflict)?;
@@ -1035,6 +1083,9 @@ impl ActivationAuthority {
             installation: pending.target.installation(),
             sealed_segment_end: pending.target.seal().map(|cut| cut.through),
             sealed_source: pending.target.seal(),
+            source_fence_required: state.funding_authority.is_some()
+                && pending.intent.loss_policy == LossPolicy::AcceptUnknownTail && pending.source_terminal.is_none(),
+            source_terminal: pending.source_terminal,
             ranked_closure: state.ranked.and_then(|ranked| ranked.closure),
         })
     }
@@ -1077,8 +1128,8 @@ impl ActivationAuthority {
                     next.grants_closed = true;
                     let source_close = if pending.intent.loss_policy == LossPolicy::Lossless
                         && pending.standby_reserved
-                        && state.custody_cell().zip(pending.intent.destination_cell)
-                            .is_some_and(|(source, destination)| source != destination)
+                        && (state.funding_authority.is_some() || state.custody_cell().zip(pending.intent.destination_cell)
+                            .is_some_and(|(source, destination)| source != destination))
                     {
                         let destination = state.recovery_target.as_ref().and_then(|target| close_destination(pending.intent, target))
                             .ok_or_else(conflict)?;
@@ -1231,6 +1282,65 @@ impl ActivationAuthority {
         self.advance_signed_source_seal(name, operation, source, predecessor, false).await
     }
 
+    pub(in crate::multi) async fn fence_funded_unknown_tail(
+        &self, name: &str, operation: Operation, source: &StreamJournal, source_cell: Uuid,
+    ) -> Result<()> {
+        self.access.require_operator()?;
+        self.require_independent_application(name, source.anchor())?;
+        let state = self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            if state.publication_status(operation)?.is_some() { return Ok(None); }
+            let pending = state.pending(operation)?;
+            if state.funding_authority.is_none() || pending.intent.loss_policy != LossPolicy::AcceptUnknownTail {
+                return Ok(None);
+            }
+            if !state.grants_closed || state.custody_cell() != Some(source_cell)
+                || !pending.standby_reserved || pending.target.installation().is_none()
+                || state.selected_application(source.anchor())?.is_none()
+                || state.funding_authority != Some(source.funding_authority())
+            {
+                return Err(conflict());
+            }
+            if pending.source_close.destination().is_some() { return Ok(None); }
+            let destination = state.recovery_target.as_ref().and_then(|target| close_destination(pending.intent, target))
+                .ok_or_else(conflict)?;
+            let mut next = state.clone();
+            next.recovery = Some(Pending { source_close: SourceClose::Bound(destination), ..pending });
+            Ok(Some(next))
+        }).await?;
+        if state.publication_status(operation)?.is_some() { return Ok(()); }
+        let pending = state.pending(operation)?;
+        if state.funding_authority.is_none() || pending.intent.loss_policy != LossPolicy::AcceptUnknownTail {
+            return Ok(());
+        }
+
+        let (head, record) = self.read_record(name).await?;
+        let (state, record) = record.ok_or_else(unavailable)?;
+        if state.publication_status(operation)?.is_some() { return Ok(()); }
+        let pending = state.pending(operation)?;
+        self.control_proof(name, self.control_stream(name)?, head, &record).await?;
+        if pending.source_terminal.is_some() { return Ok(()); }
+        let destination = pending.source_close.destination().ok_or_else(conflict)?;
+        let selected = state.selected_application(source.anchor())?.ok_or_else(conflict)?;
+        let floor = pending.target.installation().ok_or_else(conflict)?.signed_source();
+        let fence = SourceFence::PermanentClose { expected: None, destination: Some(destination) };
+        let fenced = self.fence_application_prefix(source, selected.stream, Some(floor), fence).await?;
+        self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            if state.publication_status(operation)?.is_some() { return Ok(None); }
+            let pending = state.pending(operation)?;
+            if !state.grants_closed || pending.source_close.destination() != fenced.closed_for {
+                return Err(conflict());
+            }
+            if let Some(recorded) = pending.source_terminal {
+                return if recorded == fenced.cut { Ok(None) } else { Err(conflict()) };
+            }
+            let mut next = state.clone();
+            next.recovery = Some(Pending { source_terminal: Some(fenced.cut), ..pending });
+            Ok(Some(next))
+        }).await.map(drop)
+    }
+
     async fn advance_signed_source_seal(
         &self, name: &str, operation: Operation, source: &StreamJournal,
         predecessor: PredecessorStream, wait_for_exclusion: bool,
@@ -1252,6 +1362,12 @@ impl ActivationAuthority {
             || !self.control_anchor(name).ok_or_else(unavailable)?.independent_of(source.anchor())
         {
             return Err(conflict());
+        }
+        if state.funding_authority.is_some()
+            && (pending.source_close.destination().is_none()
+                || pending.target.seal().is_some() && pending.source_terminal.is_none())
+        {
+            return Err(terminal_fence_required());
         }
         let selected = state.selected_application(source.anchor())?;
         let stream = match predecessor {
@@ -1419,6 +1535,12 @@ impl ActivationAuthority {
                 return if pending.target.seal() == Some(sealed) { Ok(None) } else { Err(conflict()) };
             }
             pending.target = RecoveryTarget::Sealed(sealed);
+            if state.funding_authority.is_some() {
+                if fenced.closed_for.is_none() {
+                    return Err(terminal_fence_required());
+                }
+                pending.source_terminal = Some(sealed);
+            }
             let mut next = state.clone();
             next.recovery = Some(pending);
             Ok(Some(next))
@@ -1430,6 +1552,9 @@ impl ActivationAuthority {
         let pending = frozen.pending(operation)?;
         if !frozen.grants_closed || frozen.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()) && !pending.standby_reserved {
             return Err(conflict());
+        }
+        if frozen.funding_authority.is_some() && pending.source_terminal.is_none() {
+            return Err(terminal_fence_required());
         }
         let installation = pending.target.installation().ok_or_else(|| {
             Anomaly::incorrect(
@@ -1468,6 +1593,7 @@ impl ActivationAuthority {
                 loss_policy: pending.intent.loss_policy,
                 source_cut: installation.source_cut,
                 sealed_segment_end: pending.target.seal().map(|cut| cut.through),
+                source_terminal: pending.source_terminal,
                 key_hold: installation.key_hold,
                 hold: installation.hold,
                 objects_sha256: installation.objects_sha256,
@@ -1490,13 +1616,16 @@ impl ActivationAuthority {
 
     async fn advance_recovery_publication(&self, name: &str, operation: Operation, wait: bool) -> Result<Option<Status>> {
         self.access.require_operator()?;
-        let (_, frozen) = self.read_record(name).await?;
-        let (frozen, _) = frozen.ok_or_else(unavailable)?;
+        let (head, frozen) = self.read_record(name).await?;
+        let (frozen, bytes) = frozen.ok_or_else(unavailable)?;
         if let Some(status) = frozen.publication_status(operation)? { return Ok(Some(status)); }
         if frozen.binding.revision > operation.predecessor.revision {
             return self.recovery_status(name, operation).await.map(Some);
         }
         let prepared = self.prepare_publication(name, operation, &frozen)?;
+        if prepared.pending.has_bound_source_cut() {
+            self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+        }
         let drained = if wait {
             self.record_recovery_grant_drain(name, operation, frozen).await?
         } else {
@@ -1620,7 +1749,7 @@ pub(super) fn recovery_intent_update(
     }
     next.custody = next.custody.max(Custody::Intent);
     next.recovery = Some(Pending { intent, planned: None, target: RecoveryTarget::new(seal, None), source_exclusion: None, grant_expiry: None,
-        source_close, standby_reserved: false });
+        source_close, source_terminal: None, standby_reserved: false });
     next.recovery_grant_drain = None;
     next.recovery_target = None;
     next.prepared_move = None;
@@ -1654,6 +1783,16 @@ fn below_lineage_floor() -> Anomaly {
     )
 }
 
+fn terminal_fence_required() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Conflict, "rtdb/recovery-terminal-fence-required",
+        "The funded predecessor must permanently close before the successor takes its name")
+}
+
+fn preserves_source_cut(terminal: SignedApplicationCut, restored: SignedApplicationCut) -> bool {
+    terminal.valid() && terminal.stream == restored.stream && terminal.journal == restored.journal
+        && (terminal.through > restored.through || terminal.through == restored.through && terminal.root == restored.root)
+}
+
 fn same_installation(prior: Installation, supplied: Installation) -> Result<Option<State>> {
     if prior == supplied {
         Ok(None)
@@ -1669,6 +1808,132 @@ mod tests {
     use super::*;
     use bytes::Bytes;
     use std::{sync::Arc, time::Duration};
+
+    #[tokio::test]
+    async fn funded_unknown_tail_recovery_requires_a_terminal_predecessor_before_reusing_its_name() {
+        assert_funded_recovery_requires_terminal_close(LossPolicy::AcceptUnknownTail).await;
+    }
+
+    #[tokio::test]
+    async fn funded_lossless_recovery_preserves_bases_through_the_terminal_cut() {
+        assert_funded_recovery_requires_terminal_close(LossPolicy::Lossless).await;
+    }
+
+    async fn assert_funded_recovery_requires_terminal_close(loss_policy: LossPolicy) {
+        use super::super::{HostedPreparation, HostedReservation};
+        use rtdb_stream_journal::{GrantChange, GrantOutcome, Journal as _, WriterRoster, testing::{Cluster, Options}};
+        use std::num::NonZeroU64;
+
+        const NAME: &str = "funded-recovery";
+        const APP: &str = "urn:logkeeper:client:funded-recovery-writer";
+        const ADMIN: &str = "urn:logkeeper:client:funded-recovery-authority";
+        let control = Control::start().await;
+        let identity = Uuid::new_v4();
+        let fingerprint = [12; 32];
+        let source_cell = Uuid::new_v4();
+        let destination_cell = Some(Uuid::new_v4());
+        let mut source = testing::connected(testing::fast(control.authority(identity).await), fingerprint);
+        let mut destination = testing::connected(testing::fast(control.authority_as(testing::PEER, identity).await), fingerprint);
+        Arc::get_mut(&mut source).unwrap().serving_cell = Some(source_cell);
+        Arc::get_mut(&mut destination).unwrap().serving_cell = destination_cell;
+        let keepers = Cluster::in_memory(Options::new([APP, ADMIN])).await.unwrap();
+        let worker = StreamJournal::for_cluster(&keepers, APP).unwrap();
+        let standby = worker.new_proposer().unwrap();
+        let administrator = StreamJournal::for_cluster(&keepers, ADMIN).unwrap();
+        let target_keepers = Cluster::in_memory(Options::new([APP])).await.unwrap();
+        let target_journal = StreamJournal::for_cluster(&target_keepers, APP).unwrap();
+        let reservation = HostedReservation { installation: Uuid::new_v4(), org: "funded".into(), attempt: NonZeroU64::MIN };
+        let media = HostedDurability::fixture(worker.anchor());
+        let HostedPreparation::NeedsCommissioning(genesis) =
+            source.prepare_reserved_hosted_application(NAME, &worker, media, reservation.clone()).await.unwrap()
+        else { panic!("expected application genesis"); };
+        let stream = worker.create(genesis).await.unwrap();
+        let predecessor = Binding { incarnation: Uuid::from_u128(stream.0), revision: 1 };
+        let cut = worker.stabilize_writer_grant(stream).await.unwrap();
+        let acquire = GrantChange::Acquire { elapsed: 0, expires: 100, handoff: None };
+        assert!(matches!(worker.change_writer_grant(&cut, 1, acquire).await, Ok(GrantOutcome::Applied(_))));
+        worker.append(stream, Epoch(1), Lsn(1), vec![Bytes::from_static(b"restored")]).await.unwrap();
+        source.commission_bound_application(NAME, predecessor, &worker).await.unwrap();
+        let application = rtdb_lineage::ApplicationStream { stream, anchor: worker.anchor() };
+        let archived_cut = SignedApplicationCut::verify(&worker.cut(stream, Lsn(1)).await.unwrap(), application).unwrap();
+        let admin_identity = administrator.funding_authority();
+        let roster = WriterRoster::new(worker.grant_actor(), standby.grant_actor(), [7; 32], admin_identity).unwrap();
+        let cut = worker.ordered_writer_cut(stream).await.unwrap();
+        assert!(matches!(worker.change_writer_grant(&cut, 2, GrantChange::SetRoster(roster)).await, Ok(GrantOutcome::Applied(_))));
+        source.commission_writer_funding(NAME, predecessor, &worker, admin_identity).await.unwrap();
+        assert_eq!(source.serving_application(NAME, worker.anchor()).await.unwrap().unwrap().funding_authority, Some(admin_identity));
+        worker.append(stream, Epoch(1), Lsn(2), vec![Bytes::from_static(b"later")]).await.unwrap();
+
+        let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
+        let intent = Intent { operation, destination_cell, loss_policy };
+        source.begin_recovery(NAME, intent, None).await.unwrap();
+        if loss_policy == LossPolicy::AcceptUnknownTail {
+            source.freeze_recovery(NAME, operation).await.unwrap();
+        }
+        let target_media = HostedDurability::new(target_journal.anchor(), Uuid::from_u128(2), [2; 32]).unwrap();
+        let placement = destination.prepare_hosted_recovery_placement(
+            NAME, reservation.installation, &reservation.org, operation, &target_journal, target_media,
+        ).await.unwrap();
+        destination.record_hosted_standby(NAME, operation, &placement, target_media).await.unwrap();
+        let restarted = testing::connected(testing::fast(control.authority(identity).await), fingerprint);
+        let restore_cut = if loss_policy == LossPolicy::Lossless {
+            source.freeze_recovery(NAME, operation).await.unwrap();
+            let predecessor_stream = PredecessorStream::Hosted(source_cell);
+            assert!(restarted.seal_signed_source(NAME, operation, &worker, predecessor_stream).await.is_err());
+            let Status::Pending { sealed_source: Some(sealed), source_terminal: Some(terminal), .. } =
+                restarted.seal_signed_source(NAME, operation, &administrator, predecessor_stream).await.unwrap()
+            else { panic!("expected terminal lossless closure"); };
+            assert_eq!(terminal, sealed);
+            assert_eq!(sealed.through, Lsn(2));
+            sealed
+        } else {
+            archived_cut
+        };
+        let selected = destination.prepare_hosted_destination(NAME, operation, &target_journal, target_media).await.unwrap().stream;
+        let candidate = selected.incarnation();
+        let target_stream = target_journal.create(selected.genesis).await.unwrap();
+        let mut installed = testing::installed(&source, NAME, predecessor, candidate, restore_cut.through.0);
+        installed.destination_cell = destination_cell;
+        installed.activation_scope = Some(rtdb_db::ActivationScope::for_cell(identity, NAME, destination_cell).unwrap());
+        installed.signed_authentication = SignedAuthentication {
+            source: restore_cut,
+            anchor: SignedInstallationAnchor { journal: target_journal.anchor().journal().0, stream: target_stream, position: Lsn(1) },
+        };
+        installed.key_hold = Some(rtdb_crypt::RecoveryKeyHold {
+            authority: identity, authority_sha256: fingerprint, operation: operation.operation_id,
+            generation: rtdb_crypt::Generation { database: candidate, number: 1 }, installation_sha256: [5; 32],
+        });
+        installed.hold = Some(HoldRef {
+            id: operation.operation_id,
+            checkpoint: rtdb_db::CheckpointRef { at: Lsn(1), through: Lsn(0), record_sha256: [4; 32] },
+        });
+        installed.objects_sha256 = Some([6; 32]);
+        installed.durability = Some(target_media);
+        source.record_recovery_installation(NAME, operation, installed).await.unwrap();
+        if loss_policy == LossPolicy::AcceptUnknownTail {
+            assert_eq!(source.publish_recovery(NAME, operation).await.unwrap_err().code, "rtdb/recovery-terminal-fence-required");
+            assert!(source.fence_funded_unknown_tail(NAME, operation, &worker, source_cell).await.is_err());
+            assert_eq!(source.binding(NAME).await.unwrap(), predecessor);
+            restarted.fence_funded_unknown_tail(NAME, operation, &administrator, source_cell).await.unwrap();
+            restarted.fence_funded_unknown_tail(NAME, operation, &administrator, source_cell).await.unwrap();
+            assert!(matches!(restarted.recovery_status(NAME, operation).await.unwrap(),
+                Status::Pending { sealed_source: None, source_terminal: Some(cut), .. } if cut.through == Lsn(2)));
+            assert!(matches!(restarted.recovery_status_for_predecessor(NAME, predecessor).await.unwrap(),
+                Status::Pending { source_terminal: Some(cut), .. } if cut.through == Lsn(2)));
+        }
+        assert!(worker.append(stream, Epoch(1), Lsn(3), vec![Bytes::from_static(b"refused")]).await.is_err());
+        let Status::Published { binding, .. } = restarted.publish_recovery(NAME, operation).await.unwrap() else {
+            panic!("expected a published recovery");
+        };
+        assert_eq!(binding.incarnation, candidate);
+        let old_basis = rtdb_types::rtdb_v1::Basis::new(*predecessor.incarnation.as_bytes(), 1);
+        let translated = restarted.translate_read_floor(NAME, binding, old_basis).await;
+        if loss_policy == LossPolicy::AcceptUnknownTail {
+            assert_eq!(translated.unwrap_err().code, "rtdb/basis-history-replaced");
+        } else {
+            assert_eq!(translated.unwrap(), rtdb_types::rtdb_v1::Basis::new(*binding.incarnation.as_bytes(), 1));
+        }
+    }
 
     #[tokio::test]
     async fn a_managed_source_can_settle_and_close_an_accepted_tail() {
@@ -2241,7 +2506,7 @@ mod tests {
             Some(ServingApplication {
                 binding: successor, stream: successor_stream, minimum_head: anchor.position,
                 custody_cell: None, serving_epoch: 0, durability: None,
-                handoff_fence: None, starting: None,
+                handoff_fence: None, starting: None, funding_authority: None,
             }),
         );
         assert!(matches!(reopened.require_custody_release(NAME, initial, None, abandoned).await.unwrap(),

@@ -20,6 +20,7 @@ use super::{
 };
 use crate::{
     config::JournalFile,
+    multi::root_stream,
     multi::activation::{
         ActivationAuthority, Binding, HostedReservation, operator::{HostedPublisher, attestation::Intent},
         recovery::{Operation, PlannedRecovery, Status},
@@ -331,6 +332,7 @@ impl HostedRecovery {
             Status::Pending {
                 intent,
                 installation,
+                source_fence_required,
                 ..
             },
         )) = authority.frozen_hosted_recovery(name).await?
@@ -366,6 +368,10 @@ impl HostedRecovery {
             self.publisher.record_installation(authority, name, operation, attestation.manifest_sha256(), attestation).await?;
         }
         let _permit = admission.transitions.acquire().await.expect("transition admission is open");
+        if source_fence_required {
+            let journal = root_stream::connect_journal(&self.source)?;
+            authority.fence_funded_unknown_tail(name, operation, &journal, source).await?;
+        }
         let publication = if wait_for_exclusion {
             Some(authority.publish_recovery(name, operation).await?)
         } else {
