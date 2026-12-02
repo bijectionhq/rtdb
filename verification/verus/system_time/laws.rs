@@ -1,5 +1,5 @@
 use crate::production::{TimeRefusal, TimeReq, assign};
-use crate::production::{acceptance_relative_time, accepts_clock_lineage, clock_slot_admits, next_grid_reading, owned_deadline_is_live, owned_point_matches, original_funded_seat, advances, automatic_time, external_time};
+use crate::production::{acceptance_relative_time, accepts_clock_lineage, clock_slot_admits, next_grid_reading, owned_deadline_is_live, owned_point_matches, original_funded_seat, advances, automatic_time};
 use vstd::prelude::*;
 
 verus! {
@@ -87,36 +87,11 @@ pub fn a_supplied_time_may_lead_now(previous: i64, candidate: i64, now: i64)
     assert(admitted && following == Some((candidate + 1) as i64));
 }
 
-// LAW TIME-SUPPLIED-BACKFILL. An external time that advances is used unchanged, behind or ahead of now.
-pub fn an_advancing_external_time_is_used_unchanged(previous: i64, candidate: i64, now: i64)
-    requires previous < candidate,
+pub fn an_advancing_hint_without_a_lead_limit_is_used_unchanged(previous: i64, hint: i64, observed: i64)
+    requires previous < hint < i64::MAX,
 {
-    let assigned = external_time(Some(previous), Some(candidate), now);
-    assert(assigned == Some(candidate));
-}
-
-// LAW TIME-EXTERNAL-MONOTONIC. An external source's time is stepped rather than refused, and always advances.
-pub fn every_external_time_advances(previous: i64, supplied: Option<i64>, now: i64) {
-    let assigned = external_time(Some(previous), supplied, now);
-    if let Some(time) = assigned {
-        assert(previous < time);
-    }
-}
-
-// LAW TIME-EXTERNAL-TIE. A tied external time advances one tick.
-pub fn a_tied_external_time_steps_one_tick(previous: i64, now: i64)
-    requires previous < now,
-{
-    let assigned = external_time(Some(previous), Some(previous), now);
-    assert(assigned == Some((previous + 1) as i64));
-}
-
-// LAW TIME-EXTERNAL-NOW. An external writer that supplies no time takes now, stepped past its predecessor.
-pub fn an_unsupplied_external_time_takes_now(previous: i64, now: i64)
-    requires previous < now,
-{
-    let assigned = external_time(Some(previous), None, now);
-    assert(assigned == Some(now));
+    let assigned = assign(None, Some(previous), TimeReq::Hint { hint, observed });
+    assert(assigned == Ok(hint));
 }
 
 pub fn a_proposal_slot_checks_the_observation_independently_of_append() {

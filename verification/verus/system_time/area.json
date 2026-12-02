@@ -9,10 +9,18 @@
     "--verify-module",
     "link_projection"
   ],
-  "min_verified_functions": 42,
+  "required_functions": {
+    "proof::production::assign": "rust/crates/tx/src/system_time.rs",
+    "proof::laws::no_assignment_uses_the_open_endpoint": "verification/verus/system_time/laws.rs",
+    "proof::laws::explicit_time_has_an_inclusive_lead_bound": "verification/verus/system_time/laws.rs",
+    "proof::laws::hints_clamp_before_stepping_past_the_predecessor": "verification/verus/system_time/laws.rs",
+    "proof::laws::a_tied_time_does_not_advance": "verification/verus/system_time/laws.rs",
+    "proof::laws::a_stalled_clock_advances_one_tick": "verification/verus/system_time/laws.rs",
+    "proof::link_projection::time_assignment_projects_to_the_link": "verification/verus/system_time/link_projection.rs",
+    "proof::laws::an_advancing_hint_without_a_lead_limit_is_used_unchanged": "verification/verus/system_time/laws.rs"
+  },
   "controls": {
     "substitute_the_ordered_funded_booking": {
-      "min_verified_functions": 35,
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
@@ -29,7 +37,6 @@
       ]
     },
     "retime_the_terminal_funded_receipt": {
-      "min_verified_functions": 35,
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
@@ -46,7 +53,6 @@
       ]
     },
     "substitute_the_receiver_clock_domain": {
-      "min_verified_functions": 35,
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
@@ -76,8 +82,7 @@
           "function": "automatic_time",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 7
+      ]
     },
     "reuse_the_previous_tick_with_weakened_contract": {
       "mutate": [
@@ -95,7 +100,12 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "function": "external_time",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
           "category": "postcondition not satisfied"
         },
         {
@@ -118,8 +128,7 @@
           "function": "a_supplied_time_may_lead_now",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 5
+      ]
     },
     "admit_a_tied_timestamp": {
       "mutate": [
@@ -135,8 +144,7 @@
           "function": "advances",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 7
+      ]
     },
     "admit_a_tied_timestamp_with_weakened_contracts": {
       "mutate": [
@@ -159,7 +167,12 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
-          "function": "external_time",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
           "category": "postcondition not satisfied"
         },
         {
@@ -187,11 +200,9 @@
           "function": "a_supplied_time_must_follow_its_predecessor",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 6
+      ]
     },
     "substitute_append_for_the_receiver_observation": {
-      "min_verified_functions": 35,
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
@@ -208,7 +219,6 @@
       ]
     },
     "include_the_receiver_window_end": {
-      "min_verified_functions": 35,
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
@@ -225,7 +235,6 @@
       ]
     },
     "let_a_prepared_clock_lead_append": {
-      "min_verified_functions": 35,
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
@@ -242,7 +251,6 @@
       ]
     },
     "include_the_exclusive_owned_deadline": {
-      "min_verified_functions": 35,
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
@@ -259,7 +267,6 @@
       ]
     },
     "retime_relative_terms_at_source_append": {
-      "min_verified_functions": 35,
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
@@ -276,7 +283,6 @@
       ]
     },
     "collapse_equal_history_times": {
-      "min_verified_functions": 35,
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
@@ -293,7 +299,6 @@
       ]
     },
     "omit_grid_alignment": {
-      "min_verified_functions": 35,
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
@@ -310,7 +315,6 @@
       ]
     },
     "substitute_whole_root_progress_for_the_prepared_floor": {
-      "min_verified_functions": 35,
       "mutate": [
         {
           "file": "rust/crates/tx/src/system_time.rs",
@@ -325,23 +329,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "clamp_a_future_external_time": {
-      "mutate": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "find": "automatic_time(previous, match supplied { Some(candidate) => candidate, None => now })",
-          "replace": "automatic_time(previous, match supplied { Some(candidate) if candidate <= now => candidate, _ => now })"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/tx/src/system_time.rs",
-          "function": "external_time",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 7
     },
     "assign_the_open_endpoint": {
       "mutate": [
@@ -404,9 +391,18 @@
           "file": "rust/crates/tx/src/system_time.rs",
           "function": "assign",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 40
+      ]
     },
     "lose_the_predecessor_time": {
       "mutate": [
@@ -422,8 +418,23 @@
           "function": "assign",
           "category": "postcondition not satisfied"
         }
+      ]
+    },
+    "clamp_a_hint_without_a_lead_limit": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "let bound = supplied_bound(lead, observed);",
+          "replace": "let bound = supplied_bound(lead, observed).min(observed);"
+        }
       ],
-      "min_verified_functions": 40
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

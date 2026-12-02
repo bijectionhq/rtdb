@@ -30,21 +30,6 @@ pub(crate) fn automatic_time(previous: Option<i64>, candidate: i64) -> Option<i6
     }
 }
 
-/// An external writer's time: its supplied time, or now when it supplies none,
-/// stepped one tick past the predecessor when it does not advance it. As in
-/// XTDB, a supplied time may lie ahead of now.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == match previous {
-        Some(last) if (match supplied { Some(candidate) => candidate, None => now }) <= last =>
-            if last < i64::MAX { Some((last + 1) as i64) } else { None },
-        _ => Some(match supplied { Some(candidate) => candidate, None => now }),
-    },
-))]
-#[cfg(verus_keep_ghost)]
-pub(crate) fn external_time(previous: Option<i64>, supplied: Option<i64>, now: i64) -> Option<i64> {
-    automatic_time(previous, match supplied { Some(candidate) => candidate, None => now })
-}
-
 pub const DEFAULT_SYSTEM_TIME_LEAD_MICROS: u64 = 0;
 
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -82,11 +67,11 @@ verus! {
         }
     }
 
-    pub open spec fn addressable_time(time: int) -> Result<i64, TimeRefusal> {
+    pub(crate) open spec fn addressable_time(time: int) -> Result<i64, TimeRefusal> {
         if i64::MIN as int <= time < i64::MAX as int { Ok(time as i64) } else { Err(TimeRefusal::Exhausted) }
     }
 
-    pub open spec fn spec_assign(
+    pub(crate) open spec fn spec_assign(
         lead: Option<u64>, previous: Option<i64>, request: TimeReq,
     ) -> Result<i64, TimeRefusal> {
         match request {
