@@ -160,7 +160,9 @@ impl ActivationAuthority {
                 return Err(corrupt());
             }
             self.control_proof(name, stream, at, bytes).await?;
-            if matches!(selection, PredecessorBasis::Exact) && !publication.predecessor_was_sealed() {
+            if publication.replaces_funded_history()
+                || matches!(selection, PredecessorBasis::Exact) && !publication.predecessor_was_sealed()
+            {
                 return Err(Anomaly::incorrect(
                     "rtdb/basis-history-replaced", "The requested basis crosses a recovery with an unknown tail",
                 ));

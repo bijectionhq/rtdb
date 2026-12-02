@@ -119,6 +119,7 @@ contract HostedMulti {
         -- A recovery with independent custody changes the journal anchor, object namespace and generation vault namespace.
         -- Serving verifies the journal anchor and directory storage namespaces against the current incarnation's signed durability record.
         -- The authenticated application scope uses the custody cell selected for the stream.
+        -- Activation records the application roster's funding authority before that incarnation can serve with application-only admission.
 
     @invariant RegionalInstallationAdmission
         -- Every regional target checks the same commissioned activation authority and its own exact cell before admission.
@@ -494,6 +495,9 @@ contract HostedMulti {
         -- Superseding a recovery excludes its signed census from the successor operation.
         -- Publication records the retired incarnation by its exact identity and excludes all previous incarnations from future selections.
         -- Activation publishes the exact verified destination before granting it serving.
+        -- Before recovery of a funded application publishes the existing name, the funding authority permanently closes the predecessor for the exact funded successor.
+        -- The installation cut and the terminal cut remain distinct when the recovered history omits a tail.
+        -- A funded unknown-tail recovery starts a new history for precise and minimum read bases.
         -- A reaper that publishes a recovery attempts to open the destination placement for the signed successor in the same pass.
         -- The recovery work is acknowledged after the destination records checkpoint assessment for that successor or the authority proves that the work is obsolete.
         -- A failed destination update leaves recovery work queued so a later pass can apply the signed publication.

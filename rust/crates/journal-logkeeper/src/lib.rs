@@ -157,6 +157,8 @@ impl StreamJournal {
 
     pub fn grant_actor(&self) -> [u8; 32] { self.writer.grant_actor() }
 
+    pub fn funding_authority(&self) -> [u8; 32] { self.writer.funding_authority() }
+
     pub async fn stabilize_writer_grant(&self, stream: StreamId) -> Result<OrderedWriterCut> {
         self.writer.stabilize(stream).await.map(OrderedWriterCut)
     }

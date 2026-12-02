@@ -115,6 +115,7 @@ pub struct ServingApplication {
     pub serving_epoch: u64,
     pub handoff_fence: Option<rtdb_lineage::HandoffFence>,
     pub starting: Option<HostedWakeOrder>,
+    pub funding_authority: Option<[u8; 32]>,
     durability: Option<HostedDurability>,
 }
 
@@ -186,6 +187,7 @@ struct State {
     binding: Binding,
     hosted: Option<HostedInstallation>,
     grants_closed: bool,
+    funding_authority: Option<[u8; 32]>,
     placement: Option<placement::Placement>,
     prepared_wake: Option<HostedWakeOrder>,
     source_grant_drain: Option<placement::SourceGrantDrain>,
@@ -214,6 +216,8 @@ struct StateRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hosted: Option<HostedInstallation>,
     grants_closed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    funding_authority: Option<[u8; 32]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     placement: Option<placement::Placement>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -264,6 +268,11 @@ impl TryFrom<StateRecord> for State {
         if record.version != ACTIVATION_RECORD_VERSION {
             return Err("the activation record is of another version");
         }
+        if record.funding_authority.is_some_and(|authority| authority == [0; 32]
+            || record.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).is_none())
+        {
+            return Err("application funding requires a hosted installation and a funding authority");
+        }
         let retirement = match (record.retirement_epoch, record.retirement_cut, record.retirement_plan) {
             (Some(epoch), cut, plan) => Some(retirement::Retirement { epoch, cut, plan }),
             (None, None, None) => None,
@@ -273,6 +282,7 @@ impl TryFrom<StateRecord> for State {
             binding: record.binding,
             hosted: record.hosted,
             grants_closed: record.grants_closed,
+            funding_authority: record.funding_authority,
             placement: record.placement,
             prepared_wake: record.prepared_wake,
             source_grant_drain: record.source_grant_drain,
@@ -301,6 +311,7 @@ impl From<State> for StateRecord {
             binding: state.binding,
             hosted: state.hosted,
             grants_closed: state.grants_closed,
+            funding_authority: state.funding_authority,
             placement: state.placement,
             prepared_wake: state.prepared_wake,
             source_grant_drain: state.source_grant_drain,
@@ -333,6 +344,7 @@ impl State {
             },
             hosted,
             grants_closed: false,
+            funding_authority: None,
             placement: None,
             prepared_wake: None,
             source_grant_drain: None,
@@ -397,6 +409,7 @@ impl State {
             handoff_fence: self.regional_seal_epoch.zip(self.placement.and_then(placement::Placement::cut))
                 .map(|(epoch, cut)| rtdb_lineage::HandoffFence { cut, epoch }),
             starting: None,
+            funding_authority: self.funding_authority,
         }))
     }
 
@@ -708,6 +721,7 @@ impl ActivationAuthority {
             revision: predecessor.revision.checked_add(1).ok_or_else(conflict)?,
         };
         next.grants_closed = false;
+        next.funding_authority = None;
         next.placement = None;
         next.source_grant_drain = None;
         next.recovery_grant_drain = None;
