@@ -1,0 +1,87 @@
+import Lean
+
+set_option autoImplicit false
+
+namespace OrdinaryStoreStamp
+
+abbrev Bytes := List Nat
+
+structure Write where
+  key : Bytes
+  value : Option Bytes
+  keyStamp : Option Nat
+  valueStamp : Option Nat
+  deriving DecidableEq
+
+structure OrderingPoint where
+  sample : Int
+  previousSqlTime : Int
+  position : Nat
+
+structure Stamp where
+  micros : Int
+  position : Nat
+  deriving DecidableEq
+
+-- insert source projections
+
+def writeField (bytes : Bytes) (offset : Option Nat) (stamp : Bytes) : Bytes :=
+  match offset with
+  | none => bytes
+  | some position => bytes.take position ++ stamp ++ bytes.drop (position + stampWidth)
+
+def stampWrite (stamp : Bytes) (write : Write) : Bytes × Option Bytes :=
+  (writeField write.key (keyOffset write) stamp,
+   (valueBeforeFill write).map fun value => writeField value (valueOffset write) stamp)
+
+def stampWrites (point : OrderingPoint) (writes : List Write) : List (Bytes × Option Bytes) :=
+  (writeOrder writes).map (stampWrite (encode (candidateStamp point)))
+
+-- begin universal theorems
+
+theorem the_stamp_uses_the_original_sample_and_ordered_position (point : OrderingPoint) :
+    candidateStamp point = ⟨point.sample, point.position⟩ := by
+  rfl
+
+theorem encoded_stamp_has_the_native_width (stamp : Stamp) : (encode stamp).length = stampWidth := by
+  rfl
+
+theorem a_filled_field_keeps_its_prefix_suffix_and_length (left previous right stamp : Bytes)
+    (previousWidth : previous.length = stampWidth) (encodedWidth : stamp.length = stampWidth) :
+    let result := writeField (left ++ previous ++ right) (some left.length) stamp
+    result = left ++ stamp ++ right ∧ result.length = (left ++ previous ++ right).length := by
+  have offset : (left ++ previous).length = left.length + stampWidth := by simp [previousWidth]
+  have filled : writeField (left ++ previous ++ right) (some left.length) stamp = left ++ stamp ++ right := by
+    change (left ++ previous ++ right).take left.length ++ stamp ++
+      (left ++ previous ++ right).drop (left.length + stampWidth) = _
+    rw [← offset, List.drop_left, List.append_assoc left previous right, List.take_left]
+  dsimp only
+  rw [filled]
+  simp [previousWidth, encodedWidth]
+
+theorem key_and_value_replace_only_their_own_slots (stamp keyPrefix keySlot keySuffix valuePrefix valueSlot valueSuffix : Bytes)
+    (stampLength : stamp.length = stampWidth) (keyLength : keySlot.length = stampWidth)
+    (valueLength : valueSlot.length = stampWidth) :
+    stampWrite stamp ⟨keyPrefix ++ keySlot ++ keySuffix, some (valuePrefix ++ valueSlot ++ valueSuffix),
+      some keyPrefix.length, some valuePrefix.length⟩ =
+      (keyPrefix ++ stamp ++ keySuffix, some (valuePrefix ++ stamp ++ valueSuffix)) := by
+  simp only [stampWrite, keyOffset, valueOffset, valueBeforeFill, Option.map_some]
+  rw [(a_filled_field_keeps_its_prefix_suffix_and_length keyPrefix keySlot keySuffix stamp keyLength stampLength).1,
+    (a_filled_field_keeps_its_prefix_suffix_and_length valuePrefix valueSlot valueSuffix stamp valueLength stampLength).1]
+
+theorem key_only_stamping_preserves_delete (stamp key : Bytes) (offset : Nat) :
+    stampWrite stamp ⟨key, none, some offset, none⟩ = (writeField key (some offset) stamp, none) := by
+  rfl
+
+theorem every_output_retains_its_original_list_slot (point : OrderingPoint) (writes : List Write)
+    (position : Nat) : (stampWrites point writes)[position]? =
+      writes[position]?.map (stampWrite (encode (candidateStamp point))) := by
+  simp [stampWrites, writeOrder]
+
+theorem stamp_substitution_preserves_the_original_count (point : OrderingPoint) (writes : List Write) :
+    (stampWrites point writes).length = writes.length := by
+  simp [stampWrites, writeOrder]
+
+-- insert witness assertions
+
+end OrdinaryStoreStamp
