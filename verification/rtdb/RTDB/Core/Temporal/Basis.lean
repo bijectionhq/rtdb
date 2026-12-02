@@ -114,4 +114,71 @@ theorem covering_read_index_preserves_a_prior_installation {Replica : Type}
   exact covers_transitive (dominates replica read)
     (covers_transitive (monotone replica read) (hasPrior replica written))
 
+theorem merge_tokens_covers {left right merged : Cut} (result : mergeTokens left right = some merged) :
+    Covers applied merged ↔ Covers applied left ∧ Covers applied right := by
+  by_cases same : left.incarnation = right.incarnation
+  · simp only [mergeTokens, ite_eq_left same, Option.some.injEq] at result
+    exact result ▸ covers_the_merge same
+  · simp [mergeTokens, same] at result
+
+theorem foreign_incarnation_refused {available requested : Cut}
+    (foreign : available.incarnation ≠ requested.incarnation) : ¬ Covers available requested :=
+  fun covered => foreign covered.1
+
+namespace LegacyBasis
+
+def coversPositions : List Int → List Int → Prop
+  | [], [] => True
+  | available :: rest, requested :: tail => requested ≤ available ∧ coversPositions rest tail
+  | _, _ => False
+
+def mergePositions (left right : List Int) : List Int := List.zipWith max left right
+
+theorem covers_merged_positions (available left right : List Int) (sameCount : left.length = right.length) :
+    coversPositions available (mergePositions left right) ↔
+      coversPositions available left ∧ coversPositions available right := by
+  induction left generalizing right available with
+  | nil =>
+    cases right with
+    | nil => cases available <;> simp [mergePositions, coversPositions]
+    | cons _ _ => simp at sameCount
+  | cons l left inductionHypothesis =>
+    cases right with
+    | nil => simp at sameCount
+    | cons r right =>
+      cases available with
+      | nil => simp [mergePositions, coversPositions]
+      | cons a available =>
+        have tails := inductionHypothesis available right (Nat.succ.inj sameCount)
+        change (max l r ≤ a ∧ coversPositions available (mergePositions left right)) ↔
+          (l ≤ a ∧ coversPositions available left) ∧ (r ≤ a ∧ coversPositions available right)
+        rw [Int.max_le, tails]
+        exact ⟨fun ⟨⟨lo, hi⟩, lhs, rhs⟩ => ⟨⟨lo, lhs⟩, ⟨hi, rhs⟩⟩,
+          fun ⟨⟨lo, lhs⟩, hi, rhs⟩ => ⟨⟨lo, hi⟩, lhs, rhs⟩⟩
+
+structure WireTime where
+  seconds : Int
+  nanos : Nat
+  deriving DecidableEq
+
+def epoch : WireTime := ⟨0, 0⟩
+
+def encodeTime (time : Option WireTime) : WireTime := time.getD epoch
+
+def decodeTime (wire : WireTime) : Option WireTime :=
+  if wire = epoch then none else some wire
+
+theorem round_trip_time (time : Option WireTime) :
+    decodeTime (encodeTime time) = if time = some epoch then none else time := by
+  cases time with
+  | none => simp [encodeTime, decodeTime]
+  | some time => by_cases zero : time = epoch <;> simp [encodeTime, decodeTime, zero]
+
+theorem round_trip_time_basis (times : List (Option WireTime)) :
+    (times.map encodeTime).map decodeTime =
+      times.map (fun time => if time = some epoch then none else time) := by
+  simp [List.map_map, Function.comp_def, round_trip_time]
+
+end LegacyBasis
+
 end RTDB.Core.Temporal

@@ -27,4 +27,34 @@ theorem adjacent_spans_at_one_system_end_form_one_row :
     Segments.coalesce [(⟨0, 5⟩, 2), (⟨5, 10⟩, 2)] = [(⟨0, 10⟩, 2)] := by
   rfl
 
+private def writeAt (time : Int) (value : Nat) : Event Nat Nat :=
+  ⟨1, ⟨time, 0⟩, .put value ⟨0, 10⟩⟩
+
+theorem out_of_order_writes_cannot_emit_an_answer :
+    foldFrom ⟨2, 2, 3⟩ (fun _ => true) none [writeAt 1 10, writeAt 2 20, writeAt 0 30] =
+      .error .unsorted := by
+  rfl
+
+theorem taking_the_smaller_position_does_not_cover_both_requests :
+    LegacyBasis.coversPositions (LegacyBasis.mergePositions [1] [2]) [2] ∧
+      ¬ LegacyBasis.coversPositions (List.zipWith min [1] [2]) [2] := by
+  simp [LegacyBasis.mergePositions, LegacyBasis.coversPositions]
+  decide
+
+theorem a_timestamp_inside_the_first_second_is_present :
+    LegacyBasis.decodeTime (LegacyBasis.encodeTime (some ⟨0, 1⟩)) = some ⟨0, 1⟩ ∧
+      LegacyBasis.decodeTime (LegacyBasis.encodeTime (some LegacyBasis.epoch)) = none := by
+  decide
+
+theorem equal_offsets_do_not_certify_another_incarnation (current foreign : RTDB.Core.Incarnation)
+    (distinct : foreign ≠ current) (through : Nat) :
+    ¬ Covers ⟨foreign, through⟩ ⟨current, through⟩ :=
+  foreign_incarnation_refused distinct
+
+theorem a_single_installation_allows_inverted_reads (incarnation : RTDB.Core.Incarnation) :
+    let first : RTDB.Core.Cut := ⟨incarnation, 1⟩
+    let unsampled : RTDB.Core.Cut := ⟨incarnation, 0⟩
+    Covers first first ∧ Covers unsampled unsampled ∧ ¬ Covers unsampled first := by
+  simp [Covers]
+
 end RTDB.Core.Temporal.Controls
