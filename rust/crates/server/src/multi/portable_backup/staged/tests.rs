@@ -1133,9 +1133,29 @@ async fn stage_round_trip(source_state: SourceState) {
         assert!(report.held_versions.contains(&prepared_version));
         assert!(checkpoint_versions.iter().all(|(_, version, _)| report.held_versions.contains(version) == prepared_resume));
         let publisher = HostedPublisher::read(&broker_config, destination_cell, &hosted_destination.journal, inventory.namespace()).unwrap();
-        let verifier = Verifier::from_stage(hosted_destination.clone(), receipt).unwrap();
-        let proof = Attester::for_readback(verifier, report.clone(), signing_key).attest(&reader)
-            .with_subscriber(recovery_io.clone()).await.unwrap();
+        let attest = || {
+            let verifier = Verifier::from_stage(hosted_destination.clone(), receipt.clone()).unwrap();
+            Attester::for_readback(verifier, report.clone(), signing_key.clone()).attest(&reader)
+        };
+        if source_state == SourceState::PreparedResume {
+            inventory.release_legal_hold(&prepared_key, &prepared_version).await.unwrap();
+            assert!(attest().await.is_err());
+            inventory.acquire_legal_hold(&prepared_key, &prepared_version).await.unwrap();
+            let replacement = aws(&hosted_destination.objects, "put-object", &[
+                "--key", &prepared_version.key, "--body", path.to_str().unwrap(),
+            ]);
+            let replacement = PhysicalObjectVersion {
+                version: replacement["VersionId"].as_str().unwrap().to_owned(), ..prepared_version.clone()
+            };
+            inventory.acquire_legal_hold(&prepared_key, &replacement).await.unwrap();
+            let error = attest().await.unwrap_err();
+            assert_eq!(error.code, "rtdb/backup-prepared-version-changed");
+            inventory.release_legal_hold(&prepared_key, &replacement).await.unwrap();
+            aws(&hosted_destination.objects, "delete-object", &[
+                "--key", &replacement.key, "--version-id", &replacement.version,
+            ]);
+        }
+        let proof = attest().with_subscriber(recovery_io.clone()).await.unwrap();
         let published = publisher.complete(&reader, DATABASE, operation, Some((proof.manifest_sha256(), proof))).await.unwrap();
         assert_eq!(published.incarnation, candidate.incarnation);
         assert_eq!(authority.binding(DATABASE).await.unwrap(), published);

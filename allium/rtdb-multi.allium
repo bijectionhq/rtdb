@@ -529,7 +529,8 @@ contract HostedMulti {
         -- When the certified tail preserves the paged catalog, the installer folds it over the catalog and verifies the receipt keys it touches.
         -- Final staging verifies the source tail and selects a destination-encrypted restore point that binds the exact prepared image, certified history, verified replay records and attachment receipts.
         -- Before the restore append, the destination records the exact provider versions of the restore point, prepared base, attachments and lineage and acquires the remaining legal holds.
-        -- Before publication, the destination reader checks attachment versions and their holds against the installed relocation index.
+        -- Acquisition confirms holds on the already observed immutable attachment versions and verifies their membership against the signed restore.
+        -- Before publication, the independent destination reader uses bounded concurrent reads to check current attachment versions and holds against the installed relocation index.
         -- Abandonment closes staging and either prevents version selection or retires each exact selected version, including when a hold request overlaps retirement.
         -- The selected generation has a destination key hold before the installer commits the restore.
         -- A retry reopens the restore point against the chosen image and verifies the same cut and object versions using destination custody before or after the restore commits.

@@ -57,6 +57,23 @@ impl ObjectVersionHold for VersionedInventory {
             Ok(())
         }).await
     }
+
+    async fn observe_held_current(&self, key: &ObjectKey) -> Result<(u64, PhysicalObjectVersion)> {
+        let path = self.object_path(key)?.to_string();
+        self.inspect(path, |owner, path| async move {
+            let head = owner.client.head_object().bucket(&owner.namespace.bucket).key(&path)
+                .set_request_payer(owner.request_payer.clone()).send().await
+                .map_err(|error| unavailable(format!("Reading current S3 object custody failed: {error}")))?;
+            if head.object_lock_legal_hold_status() != Some(&ObjectLockLegalHoldStatus::On) {
+                return Err(unavailable("The current S3 object version has no confirmed legal hold"));
+            }
+            let size = head.content_length().and_then(|size| u64::try_from(size).ok())
+                .ok_or_else(|| unavailable("S3 did not report the current object's length"))?;
+            let version = head.version_id().filter(|version| valid_object_version(version.as_bytes()))
+                .ok_or_else(|| unavailable("S3 did not report an exact current object version"))?;
+            Ok((size, PhysicalObjectVersion { namespace: owner.namespace.clone(), key: path, version: version.to_owned() }))
+        }).await
+    }
 }
 
 enum VersionedRetirementHead {

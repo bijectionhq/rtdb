@@ -5,7 +5,7 @@ use crate::multi::activation::operator::attestation::KeyEvidence;
 use super::*;
 use super::lineage::HeldLineage;
 use rtdb_crypt::RecoveryKeyHold;
-use rtdb_db::{BackupObjectReadback, HoldRef};
+use rtdb_db::{BackupObjectReadback, HoldRef, PreparedAttachmentReadback};
 use rtdb_storage::ObjectVersionHold;
 use rtdb_types::PhysicalObjectVersion;
 
@@ -231,12 +231,12 @@ impl Verifier {
         }
         let root = rtdb_storage::ObjectKey::new("multi")?;
         let remotes = BTreeMap::new();
-        let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?;
+        let io = IoRegion::new();
+        let inventory = self.destination.objects.versioned_inventory(&root, &remotes).await?.with_io_region(Arc::clone(&io));
         inventory.require_versioned().await?;
         if &staged.receipt.object_namespace != inventory.namespace() {
             return Err(invalid_readback());
         }
-        let io = IoRegion::new();
         let result = async {
             let provider = self.destination.objects.open(&root, &remotes, Arc::clone(&io)).await?;
             let order = staged.staging_order(provider.as_ref()).await?;
@@ -265,7 +265,12 @@ impl Verifier {
                 acquire::require_attestation_plan(store.as_ref(), &staged.receipt, readback).await?;
             }
             let held_lineage = staged.held_lineage(self.incarnation, &order, store.as_ref(), Some(&inventory)).await?;
-            let (checked, key_hold) = self.inspect(&staged, &order, store, Some(&inventory)).await?;
+            let attachments = match source {
+                #[cfg(unix)]
+                ReadSource::ServingNames => PreparedAttachmentReadback::ServingNames,
+                ReadSource::SavedVersions => PreparedAttachmentReadback::Observe,
+            };
+            let (checked, key_hold) = self.inspect(&staged, &order, store, Some(&inventory), attachments).await?;
             Ok::<_, Anomaly>((checked, key_hold, held_lineage, durability))
         }.await;
         io.close_and_wait().await;
@@ -291,11 +296,12 @@ impl Verifier {
 
     async fn inspect(
         &self, staged: &StagedBackup, order: &staged::StagingOrder, store: Arc<dyn ObjectStore>, holds: Option<&dyn ObjectVersionHold>,
+        attachments: PreparedAttachmentReadback<'_>,
     ) -> Result<(BackupObjectReadback, RecoveryKeyHold)> {
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
         let (mut database, _) = self.destination.open(self.incarnation, self.scope, store, keys.clone())?;
         let checked = match (order.prefix.is_some(), holds) {
-            (true, holds) => database.inspect_prepared_backup_custody(Some(staged.archive_sha256), holds).await?
+            (true, holds) => database.inspect_prepared_backup_custody(Some(staged.archive_sha256), holds, attachments).await?
                 .ok_or_else(invalid_readback)?,
             (false, Some(holds)) => database.check_installed_backup_object_holds(staged.archive_sha256, holds).await?,
             (false, None) => database.observe_installed_backup_object_versions(staged.archive_sha256).await?,

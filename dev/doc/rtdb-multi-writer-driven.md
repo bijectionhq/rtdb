@@ -350,7 +350,10 @@ A move without a delta budget uses normal authenticated source selection and a f
 The bounded restore package contains the certified tail and commits to the attachment catalog by digest.
 The installer builds the relocation index from that catalog and uses its exact versions on retry.
 A destination provider record selects the exact restore point, replay base, attachment and lineage versions before the installer acquires the remaining legal holds and appends the restore.
-The independent destination reader still confirms the exact attachment versions and holds against the installed index before publication.
+After acquisition resolves an attachment, it confirms the legal hold by that exact version and verifies the version against the committed index.
+Before publication, the independent destination reader confirms the current attachment versions and legal holds from the same provider response.
+Prepared recovery allows up to 16 concurrent attachment readbacks and preserves the committed inventory order.
+Publication still needs one provider response per attachment because each attachment has its own held version.
 Abandonment closes upload admission and selects either an empty terminal record or the existing version plan.
 It retires the exact selected versions, so a delayed hold request can only delay settlement until retry or fail against a retired version.
 Abandonment also retires registered attachment versions from preparations that never reached the watermark.

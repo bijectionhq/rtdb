@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use rtdb_format::journal::{Checkpoint, ObjectId};
 use rtdb_store::{VerifiedManifest, read_versioned_manifest};
 use rtdb_stream_journal::{Epoch, JournalError, Lsn};
@@ -19,10 +21,18 @@ struct PreparedCustody {
     index: Option<ObjectId>,
 }
 
+#[derive(Clone, Copy)]
+pub enum PreparedAttachmentReadback<'a> {
+    Observe,
+    ServingNames,
+    Confirm(&'a BTreeMap<ObjectId, PhysicalObjectVersion>),
+}
+
 impl MultiDatabase {
     /// Reads the compact restore and provider receipts on the unpublished staging path.
     pub async fn inspect_prepared_backup_custody(
         &self, archive_sha256: Option<[u8; 32]>, holds: Option<&dyn ObjectVersionHold>,
+        attachment_readback: PreparedAttachmentReadback<'_>,
     ) -> Result<Option<BackupObjectReadback>> {
         let stream = &self.stream;
         let observed = match stream.retained_prefix().await {
@@ -40,7 +50,8 @@ impl MultiDatabase {
         let id = restore.manifest.id();
         let generation = restore.manifest.generation;
         let versions = self.read_backup_object_versions(
-            restore.installation, restore.manifest.contents(), generation, restore.version, restore.index, holds, true,
+            restore.installation, restore.manifest.contents(), generation, restore.version, restore.index, holds,
+            Some(attachment_readback),
         ).await?;
         let current = stream.retained_prefix().await.map_err(journal_error)?.ok_or_else(invalid_backup)?;
         if current.head != observed.head || current.floor != observed.floor { return Err(invalid_backup()); }

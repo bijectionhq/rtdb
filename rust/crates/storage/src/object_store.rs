@@ -65,6 +65,10 @@ pub struct ObjectObservation<T> {
 pub trait ObjectVersionHold: Send + Sync {
     async fn require_held(&self, key: &ObjectKey, version: &rtdb_types::PhysicalObjectVersion)
         -> rtdb_types::Result<()>;
+
+    /// Observes length, physical version and active hold in the same provider response.
+    async fn observe_held_current(&self, key: &ObjectKey)
+        -> rtdb_types::Result<(u64, rtdb_types::PhysicalObjectVersion)>;
 }
 
 /// The retained and temporary buffers of an object read, excluding provider transport metadata.

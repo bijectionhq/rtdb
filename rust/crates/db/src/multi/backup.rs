@@ -1,11 +1,12 @@
 use std::{ops::AsyncFnOnce, sync::Arc};
 
+use futures::{StreamExt, TryStreamExt, stream};
 use rtdb_crypt::{Context, Generation, Kms, RecoveryKeyHold};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, Record, RecoveryBase};
 use rtdb_index::branches::BranchCut;
 use rtdb_lineage::{ApplicationStream, SignedApplicationCut, SignedInstallationAnchor};
 use rtdb_stream_journal::{AuthenticatedCut, HistoryArchive, Lsn};
-use rtdb_store::{ObjectStore, ObjectVersionHold, read_file_bounded, read_fresh_manifest, read_versioned_file, read_versioned_manifest};
+use rtdb_store::{ObjectKey, ObjectStore, ObjectVersionHold, read_file_bounded, read_fresh_manifest, read_versioned_file, read_versioned_manifest};
 use rtdb_tx::transact::{Receipt, TransactState};
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, Timestamp, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
@@ -19,8 +20,10 @@ const HISTORY_BACKUP_HEADER: &[u8; 8] = b"RTDBHST\x00";
 const HISTORY_BACKUP_FILES_HEADER: &[u8; 8] = b"RTDBHST\x01";
 const HISTORY_BACKUP_TAIL_HEADER: &[u8; 8] = b"RTDBHST\x02";
 const HEADER_BYTES: usize = HISTORY_BACKUP_HEADER.len() + Basis::WIDTH + 8 + 8;
+const PREPARED_ATTACHMENT_READS: usize = 16;
 
 mod custody;
+pub use custody::PreparedAttachmentReadback;
 mod files;
 mod prestage;
 mod prepared_replay;
@@ -687,7 +690,7 @@ impl MultiDatabase {
         }
         let index_id = state.coordinates.origin.and_then(|origin| origin.portable_file_index);
         let versions = self.read_backup_object_versions(
-            installed, manifest.contents(), manifest.generation, checkpoint_version, index_id, holds, false,
+            installed, manifest.contents(), manifest.generation, checkpoint_version, index_id, holds, None,
         ).await?;
         let hold = self.installed_hold().await?;
         self.refresh_with_projection(false).await?;
@@ -704,7 +707,7 @@ impl MultiDatabase {
     async fn read_backup_object_versions(
         &self, installed: InstalledBackup, manifest: &Manifest, generation: Generation,
         checkpoint_version: PhysicalObjectVersion, index_id: Option<ObjectId>,
-        holds: Option<&dyn ObjectVersionHold>, prepared: bool,
+        holds: Option<&dyn ObjectVersionHold>, attachment_readback: Option<PreparedAttachmentReadback<'_>>,
     ) -> Result<Vec<PhysicalObjectVersion>> {
         let store = self.store.as_ref();
         let kms = self.stream.kms.as_ref();
@@ -732,25 +735,47 @@ impl MultiDatabase {
         } else {
             RelocationIndex::default()
         };
-        for &file in members {
-            if Some(file) != index_id {
+        let attachments = members.iter().copied().filter(|file| Some(*file) != index_id);
+        if let Some(readback) = attachment_readback {
+            if let PreparedAttachmentReadback::Confirm(observed) = readback
+                && observed.len() != members.len() - usize::from(index_id.is_some())
+            {
+                return Err(invalid_backup());
+            }
+            let checked = stream::iter(attachments).map(|file| {
                 let expected = index.prepared_versions.get(&file);
-                let version = if prepared {
-                    let key = rtdb_store::ObjectKey::new(file.to_string())?;
-                    let observed = store.observe_head(&key).await?;
-                    let version = observed.version.ok_or_else(invalid_backup)?;
-                    if expected.is_none() || observed.value.size == 0 || observed.value.size > PortableBackup::MAX_BYTES as u64 {
-                        return Err(invalid_backup());
-                    }
-                    if let Some(holds) = holds { holds.require_held(&key, &version).await?; }
-                    version
-                } else {
-                    read_versioned_file(store, kms, file, PortableBackup::MAX_BYTES, holds).await?.1
-                };
-                if expected.is_some_and(|expected| *expected != files::version_digest(&version)) {
-                    return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-prepared-version-changed",
-                        "A pre-staged backup file no longer resolves to its verified provider version"));
+                async move {
+                    let expected = expected.ok_or_else(invalid_backup)?;
+                    let key = ObjectKey::new(file.to_string())?;
+                    let version = match (readback, holds) {
+                        (PreparedAttachmentReadback::ServingNames, Some(holds)) => {
+                            let (size, version) = holds.observe_held_current(&key).await?;
+                            check_attachment_size(size)?;
+                            version
+                        }
+                        (PreparedAttachmentReadback::Confirm(observed), Some(holds)) => {
+                            let version = observed.get(&file).ok_or_else(invalid_backup)?;
+                            holds.require_held(&key, version).await?;
+                            version.clone()
+                        }
+                        (PreparedAttachmentReadback::Observe, holds) => {
+                            let observed = store.observe_head(&key).await?;
+                            check_attachment_size(observed.value.size)?;
+                            let version = observed.version.ok_or_else(invalid_backup)?;
+                            if let Some(holds) = holds { holds.require_held(&key, &version).await?; }
+                            version
+                        }
+                        _ => return Err(invalid_backup()),
+                    };
+                    check_attachment_version(expected, &version)?;
+                    Ok::<_, Anomaly>(version)
                 }
+            }).buffered(PREPARED_ATTACHMENT_READS).try_collect::<Vec<_>>().await?;
+            versions.extend(checked);
+        } else {
+            for file in attachments {
+                let (_, version) = read_versioned_file(store, kms, file, PortableBackup::MAX_BYTES, holds).await?;
+                if let Some(expected) = index.prepared_versions.get(&file) { check_attachment_version(expected, &version)?; }
                 versions.push(version);
             }
         }
@@ -923,6 +948,19 @@ fn relocation_ids(index_id: ObjectId, relocations: &[BackupFileRelocation]) -> i
 
 fn backup_context(header: &[u8]) -> Context {
     Context::PortableBackup { header_digest: Sha256::digest(header).into() }
+}
+
+fn check_attachment_size(size: u64) -> Result<()> {
+    if size == 0 || size > PortableBackup::MAX_BYTES as u64 { return Err(invalid_backup()); }
+    Ok(())
+}
+
+fn check_attachment_version(expected: &[u8; 32], observed: &PhysicalObjectVersion) -> Result<()> {
+    if *expected != files::version_digest(observed) {
+        return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/backup-prepared-version-changed",
+            "A pre-staged backup file no longer resolves to its verified provider version"));
+    }
+    Ok(())
 }
 
 fn require_durable_custody(kms: &dyn Kms) -> Result<()> {

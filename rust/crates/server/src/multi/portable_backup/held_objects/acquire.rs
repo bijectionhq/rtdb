@@ -118,7 +118,7 @@ impl Acquirer {
         let operation = key_hold.operation;
         let (observed_lineage, observed, observed_key) = phase(operation, "inspect_destination_for_holds", async {
             let lineage = staged.held_lineage(self.0.incarnation, &order, selected.as_ref(), None).await?;
-            let (observed, key) = self.0.inspect(staged, &order, selected, None).await?;
+            let (observed, key) = self.0.inspect(staged, &order, selected, None, PreparedAttachmentReadback::Observe).await?;
             Ok((lineage, observed, key))
         }).await?;
         if observed_key != key_hold {
@@ -182,7 +182,9 @@ impl Acquirer {
         phase(operation, "verify_object_holds", async {
             let pinned = inventory.pinned_read_store(&plan.pinned_versions())?;
             let checked_lineage = staged.held_lineage(self.0.incarnation, &order, pinned.as_ref(), Some(inventory)).await?;
-            let (checked, checked_key) = self.0.inspect(staged, &order, pinned, Some(inventory)).await?;
+            let observed_attachments = prepared.as_ref().map(PreparedInputPlan::attachments_by_id).transpose()?;
+            let readback = observed_attachments.as_ref().map_or(PreparedAttachmentReadback::Observe, PreparedAttachmentReadback::Confirm);
+            let (checked, checked_key) = self.0.inspect(staged, &order, pinned, Some(inventory), readback).await?;
             if checked_key != plan.key_hold || checked.journal_head.0 != plan.journal_head
                 || checked.hold != Some(plan.hold)
                 || checked.checkpoint.to_string() != plan.checkpoint || checked.versions != plan.versions

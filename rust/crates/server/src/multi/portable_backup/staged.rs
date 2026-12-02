@@ -2,7 +2,7 @@ use std::{future::Future, time::Instant};
 
 use bytes::Bytes;
 use rtdb_stream_journal::{Lsn, StreamJournal};
-use rtdb_db::{PreparedBackupFiles, PreparedCheckpointCache, PreparedRecoveryBackup, PreparedReplaySource, SalvageEvidence};
+use rtdb_db::{PreparedAttachmentReadback, PreparedBackupFiles, PreparedCheckpointCache, PreparedRecoveryBackup, PreparedReplaySource, SalvageEvidence};
 use rtdb_crypt::{Generation, RecoveryKeyHold};
 use rtdb_lineage::SignedApplicationCut;
 use rtdb_storage::{ObjectKey, ObjectObservation};
@@ -311,7 +311,7 @@ impl Stage {
                 super::held_objects::require_staging_open(store.as_ref(), hold).await?;
                 let (database, _) = self.destination.open(candidate.incarnation, candidate.scope, store.clone(), keys.clone())?;
                 let database = database.with_staged_prepared_restore();
-                if let Some(checked) = database.inspect_prepared_backup_custody(None, None).await? {
+                if let Some(checked) = database.inspect_prepared_backup_custody(None, None, PreparedAttachmentReadback::Observe).await? {
                     let installed = checked.installation;
                     let source = installed.signed_source_cut();
                     let journal_hold = checked.hold.ok_or_else(stage_source)?;

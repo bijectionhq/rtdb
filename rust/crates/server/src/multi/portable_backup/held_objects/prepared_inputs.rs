@@ -80,6 +80,14 @@ impl PreparedInputPlan {
         std::iter::once(&self.image).chain(&self.files)
     }
 
+    pub(super) fn attachments_by_id(&self) -> Result<BTreeMap<ObjectId, PhysicalObjectVersion>> {
+        let candidate = self.key_hold.generation.database;
+        self.files.iter().map(|version| {
+            let id = file_key(candidate, version)?.as_str().parse()?;
+            Ok((id, version.clone()))
+        }).collect()
+    }
+
     fn temporary_targets<'a, 'b>(&'a self, uploads: &'b StagingUploads) -> Result<[(&'b ObjectKey, &'a PhysicalObjectVersion); 2]> {
         Ok([(uploads.selected_archive_key(&self.source_archive)?, &self.source_archive),
             (uploads.replay_base_key(), &self.replay_base)])
