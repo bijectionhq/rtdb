@@ -134,6 +134,14 @@ Its `Scope.g22` law combines the legal-hold, erasure and key-custody laws.
 RTDB supplies `KeyService` milestones, ordered erasure and disposal, and the sharing-fork domain.
 The RTDB `Hold` used by Bijection retains a feed cursor and expires in recorded history time.
 The adapter principal is the authority for `ERASE`, `Floor`, `DropTable` and disposal in Bijection databases and their sharing domains.
+Every Bijection writer for a database authenticates to RTDB as that database's one principal, including after a change of cell.
+
+=== Adapter handoff and key ranges
+
+After a handoff replies with epoch `e` and cut `c`, no batch from a submit session opened before the handoff can apply above `c`.
+The tenure and agreement proofs carry that guarantee into Bijection's handoff law.
+The adapter contract adds half-open byte-key ranges with an optional upper bound.
+The earlier numeric range stays available until Bijection's resolver migrates to the byte-key range.
 
 The joint decisions name link:../../rust/proto/rtdb.adapter.v1.proto[`rtdb.adapter.v1`] as the persistence boundary and Bijection W7 S10 as the cutoff for the legacy Store server.
 See link:../../verification/kernel/DECISIONS.md[the joint decisions].
