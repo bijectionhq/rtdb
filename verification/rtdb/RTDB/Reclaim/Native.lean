@@ -16,6 +16,8 @@ inductive Edit where
   | retain
   | grant (names : List Identity)
   | settle (name : Identity)
+  | trimReplica (through : Position)
+  | trimSource (through : RTDB.Core.Intake)
   deriving Repr
 
 structure CAS where
@@ -37,6 +39,8 @@ structure Ledger where
   revision : Nat := 0
   epoch : Option Epoch := none
   head : Position := 0
+  replicaFloor : Position := 0
+  sourceFloors : List RTDB.Core.Intake := []
   issued : List Issuance := []
 
 structure Readback where
@@ -85,6 +89,16 @@ def Ledger.commit (ledger : Ledger) (cas : CAS) : Except String Ledger := do
     guard (ledger.issued.any fun issued => decide (issued.identity = identity))
       "settlement has no exact grant"
     return next
+  | .trimReplica through =>
+    guard (decide (ledger.replicaFloor ≤ through ∧ through ≤ ledger.head))
+      "replica trim regresses or exceeds the applied head"
+    return { next with replicaFloor := through }
+  | .trimSource through =>
+    let floor := ledger.sourceFloors.find? fun prior => decide (prior.src = through.src)
+    guard (floor.all fun prior => compare prior.coord through.coord != .gt)
+      "source trim regresses for that source"
+    let other := ledger.sourceFloors.filter fun prior => decide (prior.src ≠ through.src)
+    return { next with sourceFloors := through :: other }
   | _ => return next
 
 def verifyLedger (rows : List Observation) : Except String Unit := do
@@ -172,6 +186,27 @@ private def decodeIdentity (database : String) (value : Json) : Except String Id
     return ⟨.key ⟨domain, generation⟩, none⟩
   | _ => throw "grant must name an object or key"
 
+private def decodeReplicaTrim (row : Json) : Except String Position := do
+  let trim ← row.getObjVal? "trim"
+  let replica ← trim.getObjVal? "replica"
+  replica.getObjValAs? Position "through"
+
+private def decodeSourceTrim (row : Json) : Except String RTDB.Core.Intake := do
+  let trim ← row.getObjVal? "trim"
+  let source ← trim.getObjVal? "source"
+  let identity ← source.getObjVal? "identity"
+  let kind ← identity.getObjValAs? String "kind"
+  let src : Src ← match kind with
+    | "source" => pure .source
+    | "external" => RTDB.Core.Src.external <$> identity.getObjValAs? String "id"
+    | _ => throw "invalid source trim identity"
+  let point ← source.getObjVal? "through"
+  let time ← point.getObjValAs? Int "time"
+  let ordinal ← point.getObjValAs? Nat "ordinal"
+  guard (decide (RTDB.Core.tMin ≤ time ∧ time ≤ RTDB.Core.tMax ∧ ordinal < 2 ^ 64))
+    "source trim coordinate is out of range"
+  return ⟨src, ⟨time, ordinal⟩⟩
+
 private def decodeCAS (sequence : Nat) (database : String) (row : Json) : Except String CAS := do
   let expected ← row.getObjValAs? Nat "expected_revision"
   let replacement ← row.getObjValAs? Nat "replacement_revision"
@@ -186,6 +221,8 @@ private def decodeCAS (sequence : Nat) (database : String) (row : Json) : Except
     | "allocate", [] | "release_allocation", [] | "retain_checkpoint", [] => pure .retain
     | "grant", batch => pure (.grant batch)
     | "settle", [name] => pure (.settle name)
+    | "trim_replica", [] => pure (.trimReplica (← decodeReplicaTrim row))
+    | "trim_source", [] => pure (.trimSource (← decodeSourceTrim row))
     | _, _ => throw "invalid reclamation CAS edit"
   return ⟨sequence, expected, replacement, epoch, head, edit⟩
 
