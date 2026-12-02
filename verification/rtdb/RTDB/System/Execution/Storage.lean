@@ -162,4 +162,43 @@ theorem recovery_cover_from_execution {Value : Type} {backend : Backend Value} (
     let page := recoveryPage retained
     exact Or.inr ⟨base, member, page, bytes, rfl, rfl, stored, keys⟩
 
+/-- A live collector can grant, delete and settle an unreachable object through the deployment. -/
+theorem collection_path_enabled {Value : Type} {backend : Backend Value} {before : State backend}
+    {key : ObjectKey} {node boot epoch cover : Nat} {replicas : DatabaseId → Database.Replica} {ledger : Ledger}
+    (running : before.nodes node = .running boot replicas)
+    (writable : (replicas key.incarnation).writer.phase = .writable epoch cover)
+    (stored : before.store.ledgers key.incarnation = some ledger)
+    (installed : Reclaim.Installed ledger.image epoch) (valid : ledger.image.inv)
+    (eligible : ledger.image.grantable (.obj key)) :
+    ∃ granted removed final,
+      Next before (.ledger key.incarnation node (.update ledger.version (some epoch) (.grant [.obj key]))) granted ∧
+      Next granted (.object node (.delete key)) removed ∧
+      Next removed (.ledger key.incarnation node (.update (ledger.version + 1) none (.settle (.obj key)))) final ∧
+      final.store.objects key = none ∧
+      ∃ settled, final.store.ledgers key.incarnation = some settled ∧ settled.image.dead (.obj key) := by
+  obtain ⟨grantImage, applied, granted⟩ := Reclaim.grant_enabled installed valid eligible
+  let grantCAS : Ledger.Next (before.store.ledgers key.incarnation)
+      (.update ledger.version (some epoch) (.grant [.obj key])) (some ⟨ledger.version + 1, grantImage⟩) :=
+    stored.symm ▸ Ledger.Next.update applied
+  let grantedState : State backend := { before with store := before.store.updateLedger key.incarnation grantCAS }
+  have grantAllowed : Database.ledgerAllows (replicas key.incarnation).writer
+      (.update ledger.version (some epoch) (.grant [.obj key])) := fun _ => ⟨epoch, cover, writable, rfl⟩
+  have grantStep : Next before
+      (.ledger key.incarnation node (.update ledger.version (some epoch) (.grant [.obj key])))
+      grantedState := .ledger running grantAllowed grantCAS
+  have finalGrant : grantedState.store.ledgers key.incarnation = some ⟨ledger.version + 1, grantImage⟩ := by
+    exact update_at before.store.ledgers key.incarnation _
+  let removedStore : Store := { grantedState.store with objects := update grantedState.store.objects key none }
+  let removed : State backend := { grantedState with store := removedStore }
+  have removeStep : Next grantedState (.object node (.delete key)) removed := .object running (.delete finalGrant granted)
+  obtain ⟨finalImage, settled, dead⟩ := Reclaim.settle_enabled (Reclaim.apply_sound applied).1 granted
+  let settleCAS : Ledger.Next (removed.store.ledgers key.incarnation)
+      (.update (ledger.version + 1) none (.settle (.obj key))) (some ⟨ledger.version + 1 + 1, finalImage⟩) :=
+    finalGrant.symm ▸ Ledger.Next.update settled
+  let final : State backend := { removed with store := removed.store.updateLedger key.incarnation settleCAS }
+  have settleAllowed : Database.ledgerAllows (replicas key.incarnation).writer
+      (.update (ledger.version + 1) none (.settle (.obj key))) := by simp [Database.ledgerAllows, Reclaim.Op.writerOnly]
+  exact ⟨grantedState, removed, final, grantStep, removeStep, Next.ledger (s := removed) running settleAllowed settleCAS,
+    update_at grantedState.store.objects key none, ⟨_, update_at removed.store.ledgers key.incarnation _, dead⟩⟩
+
 end RTDB.System.Execution
