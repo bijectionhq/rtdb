@@ -19,8 +19,13 @@ use tokio_util::sync::CancellationToken;
 
 use crate::bounded_retry::is_bounded_receipts_table;
 use crate::replay_submission::{ReplaySubmission, duplicate_replay, is_replay_table, replay_table};
+use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use crate::values::{BoundArgumentRow, IngestMode, OwnedRowLayout, plain_scalar_field};
-use crate::{ArrowDocumentWrite, ArrowDocuments, SourceTransaction, SubmitOptions, TransactionResult, TxOp, UserMetadata, source::{Operation, SourceGuard, decode_arguments, is_reserved_write_schema, table_name}};
+use crate::{
+    ArrowDocumentWrite, ArrowDocuments, SourceTransaction, SubmitOptions, TransactionResult, TxOp,
+    UserMetadata,
+    source::{Operation, SourceGuard, decode_arguments, is_reserved_write_schema, table_name},
+};
 
 mod hosted_control;
 mod mutation_plans;
@@ -262,6 +267,7 @@ struct ResolvedHead {
 }
 
 pub struct TxResolver {
+    system_time_lead_micros: u64,
     resolved_head: Option<ResolvedHead>,
     source_position: SourcePosition,
     external_token: Option<Vec<u8>>,
@@ -272,11 +278,34 @@ pub struct TxResolver {
     plans: Arc<mutation_plans::MutationPlans>,
 }
 impl TxResolver {
-    pub fn new(seed: Option<TransactionKey>, source_position: SourcePosition, external_token: Option<Vec<u8>>, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn new(
+        seed: Option<TransactionKey>,
+        source_position: SourcePosition,
+        external_token: Option<Vec<u8>>,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<Self> {
         let token_reservation = memory.reserve(external_token.as_ref().map_or(0, Vec::capacity).checked_add(512).ok_or_else(overflow)?)?;
         let queue_reservation = memory.reserve(128 + 8 * std::mem::size_of::<Arc<ResolvedTx>>())?;
-        Ok(Self { resolved_head: seed.map(|key| ResolvedHead { key, receipt_time: None }), source_position, external_token, queue: VecDeque::with_capacity(8), memory: Arc::clone(memory), token_reservation, queue_reservation, plans: mutation_plans::MutationPlans::new(memory) })
+        Ok(Self {
+            system_time_lead_micros: DEFAULT_SYSTEM_TIME_LEAD_MICROS,
+            resolved_head: seed.map(|key| ResolvedHead {
+                key,
+                receipt_time: None,
+            }),
+            source_position,
+            external_token,
+            queue: VecDeque::with_capacity(8),
+            memory: Arc::clone(memory),
+            token_reservation,
+            queue_reservation,
+            plans: mutation_plans::MutationPlans::new(memory),
+        })
     }
+    pub fn with_system_time_lead(mut self, microseconds: u64) -> Self {
+        self.system_time_lead_micros = microseconds;
+        self
+    }
+
     pub fn resolved_head(&self) -> Option<TransactionKey> { self.resolved_head.as_ref().map(|head| head.key) }
     fn latest_receipt_time(&self) -> Option<Timestamp> { self.observed_receipt_time().flatten() }
     fn observed_receipt_time(&self) -> Option<Option<Timestamp>> {
@@ -390,8 +419,14 @@ impl TxResolver {
         self.stage_resolved(resolved, receipt_time).map_err(SourceFailure::from)
     }
 
-    async fn build_source(&mut self, durable: Snapshot, position: SourcePosition, log_time: Timestamp,
-        mut request: SourceTransaction, context: &ResolveContext, writer: Option<WriterPublication<'_>>,
+    async fn build_source(
+        &mut self,
+        durable: Snapshot,
+        position: SourcePosition,
+        log_time: Timestamp,
+        mut request: SourceTransaction,
+        context: &ResolveContext,
+        writer: Option<WriterPublication<'_>>,
         classic_authority: Option<&rtdb_index::branches::BranchIndex>,
     ) -> std::result::Result<(ResolvedTx, Timestamp), SourceFailure> {
         let _sample = rtdb_plan::ExecutionSample::new(context.execution_observer.clone(), rtdb_plan::ExecutionTimer::TxOp);
@@ -402,12 +437,15 @@ impl TxResolver {
         }
         let base = self.resolving_snapshot(durable)?;
         let has_owned_operations = request.operations.iter().any(Operation::is_owned);
-        let default_time = self.smooth(log_time)?;
         let interactive_basis = request.interactive.as_ref().map_or(Ok(()), |prepared| prepared.validate_basis(&base));
-        let supplied_time = if interactive_basis.is_ok() {
-            self.supplied_time(request.options.system_time, TxId(position.0))?
-        } else {
-            Ok(None)
+        let supplied_time = match request.interactive.as_ref() {
+            Some(prepared) if interactive_basis.is_ok() => Ok(Some(prepared.system_time())),
+            Some(_) => Ok(None),
+            None => self.supplied_time(request.options.system_time, log_time, TxId(position.0))?,
+        };
+        let system_time = match supplied_time.as_ref().ok().copied().flatten() {
+            Some(assigned) => assigned,
+            None => self.smooth(log_time)?,
         };
         let attempt = request.placed_attempt(position)?;
         let decision = match &context.decision_clock {
@@ -450,7 +488,7 @@ impl TxResolver {
         }).transpose();
         let key = TransactionKey {
             tx_id: TxId(position.0),
-            system_time: supplied_time.as_ref().ok().copied().flatten().unwrap_or(default_time),
+            system_time,
         };
         let slot_reading = slot_time.as_ref().ok().copied().flatten();
         let terms_time = slot_reading.unwrap_or(key.system_time);
@@ -767,12 +805,29 @@ impl TxResolver {
         }
     }
 
-    pub async fn resolve_external(&mut self, durable: Snapshot, now: Timestamp, system_time: Option<Timestamp>, token: Option<Vec<u8>>, writer: &mut dyn TransactionWriter, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
+    pub async fn resolve_external(
+        &mut self,
+        durable: Snapshot,
+        now: Timestamp,
+        system_time: Option<Timestamp>,
+        token: Option<Vec<u8>>,
+        writer: &mut dyn TransactionWriter,
+        context: &ResolveContext,
+    ) -> Result<Arc<ResolvedTx>> {
         context.check_cancelled()?;
         let base = self.resolving_snapshot(durable)?;
         let id = self.resolved_head().map_or(-1, |key| key.tx_id.0).checked_add(1).ok_or_else(overflow)?;
-        let system_time = crate::system_time::external_time(self.previous_system_time(), system_time.map(|time| time.0), now.0)
-            .map(Timestamp).ok_or_else(|| Anomaly::incorrect("xtdb/time-overflow", "Timestamp has no following chronon"))?;
+        let request = system_time.map_or(TimeReq::Observed(now.0), |hint| TimeReq::Hint {
+            hint: hint.0,
+            observed: now.0,
+        });
+        let system_time = assign(
+            Some(self.system_time_lead_micros),
+            self.previous_system_time(),
+            request,
+        )
+        .map(Timestamp)
+        .map_err(time_refusal)?;
         let key = TransactionKey { tx_id: TxId(id), system_time };
         let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
         let mut tx = OpenTransaction::new(base.clone(), key, &options, context)?;
@@ -817,32 +872,57 @@ impl TxResolver {
         Ok(TransactionKey { tx_id: TxId(position.0), system_time: self.smooth(appended)? })
     }
 
-    /// As in XTDB, a supplied system time must be strictly later than the predecessor's, and may lie ahead of
-    /// the log's append time; otherwise the transaction aborts with `invalid-system-time`.
-    fn supplied_time(&self, requested: Option<Timestamp>, tx_id: TxId) -> Result<std::result::Result<Option<Timestamp>, Anomaly>> {
-        let Some(requested) = requested else { return Ok(Ok(None)) };
-        match self.resolved_head() {
-            Some(head) if !crate::system_time::advances(Some(head.system_time.0), requested.0) => {
-                tracing::warn!("specified system-time '{requested:?}' not later than current tx '{head:?}'");
-                Ok(Err(
-                    Anomaly::incorrect("invalid-system-time", "specified system-time must be later than current tx")
-                        .with_context("tx-key", tx_key_context(TransactionKey { tx_id, system_time: requested })?)
-                        .with_context("latest-completed-tx", tx_key_context(head)?),
-                ))
-            }
-            _ => Ok(Ok(Some(requested))),
+    fn supplied_time(
+        &self,
+        requested: Option<Timestamp>,
+        observed: Timestamp,
+        tx_id: TxId,
+    ) -> Result<std::result::Result<Option<Timestamp>, Anomaly>> {
+        let Some(requested) = requested else {
+            return Ok(Ok(None));
+        };
+        let time = assign(
+            Some(self.system_time_lead_micros),
+            self.previous_system_time(),
+            TimeReq::Explicit {
+                requested: requested.0,
+                observed: observed.0,
+            },
+        );
+        let refusal = match time {
+            Ok(time) => return Ok(Ok(Some(Timestamp(time)))),
+            Err(refusal) => refusal,
+        };
+        let mut error = time_refusal(refusal).with_context(
+            "tx-key",
+            tx_key_context(TransactionKey {
+                tx_id,
+                system_time: requested,
+            })?,
+        );
+        if let Some(head) = self.resolved_head() {
+            error = error.with_context("latest-completed-tx", tx_key_context(head)?);
         }
+        Ok(Err(error))
     }
 
-    fn smooth(&self, candidate: Timestamp) -> Result<Timestamp> {
-        crate::system_time::automatic_time(self.previous_system_time(), candidate.0)
-            .map(Timestamp)
-            .ok_or_else(|| Anomaly::incorrect("xtdb/time-overflow", "Timestamp has no following chronon"))
+    fn smooth(&self, observed: Timestamp) -> Result<Timestamp> {
+        assign(
+            None,
+            self.previous_system_time(),
+            TimeReq::Observed(observed.0),
+        )
+        .map(Timestamp)
+        .map_err(time_refusal)
     }
 
     fn previous_system_time(&self) -> Option<i64> { self.resolved_head().map(|key| key.system_time.0) }
 
-    fn stage_resolved(&mut self, resolved: ResolvedTx, receipt_time: Timestamp) -> Result<Arc<ResolvedTx>> {
+    fn stage_resolved(
+        &mut self,
+        resolved: ResolvedTx,
+        receipt_time: Timestamp,
+    ) -> Result<Arc<ResolvedTx>> {
         let position = resolved.source_position();
         if position < self.source_position { return Err(Anomaly::fault("rtdb.tx/source-watermark", "Resolve-side source watermark moved backwards")); }
         let key = resolved.result.tx_key();
@@ -855,7 +935,10 @@ impl TxResolver {
                 return Err(Anomaly::fault("rtdb.tx/transaction-order", "Resolved transaction position does not advance its predecessor")),
             control_order::SourceOrder::Admitted => (),
         }
-        if resolved.writes.tx_key() != key || !crate::system_time::advances(self.previous_system_time(), key.system_time.0) {
+        if resolved.writes.tx_key() != key
+            || key.system_time == Timestamp::MAX
+            || !crate::system_time::advances(self.previous_system_time(), key.system_time.0)
+        {
             return Err(Anomaly::fault("rtdb.tx/system-time", "Resolved transaction does not advance its predecessor's system time"));
         }
         let next_token_charge = resolved.external_token.as_ref().map(|token| self.memory.reserve(token.capacity().checked_add(512).ok_or_else(overflow)?)).transpose()?;

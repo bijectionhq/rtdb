@@ -556,6 +556,7 @@ rule CommitTransaction {
     when: CommitTransaction(tx, durability?)
 
     requires: tx.status = active
+    requires: tx.resolver.latest_completed_tx = null or tx.resolver.latest_completed_tx.system_time < tx.tx_key.system_time
 
     let resolver = tx.resolver
 
@@ -582,6 +583,7 @@ rule AbortTransaction {
     when: AbortTransaction(tx)
 
     requires: tx.status = active
+    requires: tx.resolver.latest_completed_tx = null or tx.resolver.latest_completed_tx.system_time < tx.tx_key.system_time
 
     ensures: tx.status = aborted
     -- The RESOLVED head tracks "resolved up to", not "successfully committed up to": an aborted transaction consumes a tx_id and advances the head, so the next tx_id is correct.

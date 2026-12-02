@@ -981,8 +981,15 @@ impl TransactState {
 
     #[allow(clippy::too_many_arguments)]
     fn resolve_in_with_derive_capacity(
-        view: View<'_>, request: &Transact, position: u64, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
-        authority: Option<ScopedTransact<'_>>, workload: Option<&workload::Admission>, funding: Option<FundingInput>,
+        view: View<'_>,
+        request: &Transact,
+        position: u64,
+        now: Timestamp,
+        features: &[&str],
+        claims: &dyn ClaimVerifier,
+        authority: Option<ScopedTransact<'_>>,
+        workload: Option<&workload::Admission>,
+        funding: Option<FundingInput>,
         timed_store: Option<TimedStoreEvidence>,
         derive_work_capacity: u64,
     ) -> Result<(Resolution, Option<BranchIndex>)> {
@@ -1117,10 +1124,12 @@ impl TransactState {
             };
             let receiver_time = appointment.filter(|input| input.managed_appointment_namespace().is_some())
                 .and_then(FundingInput::appointment_observed_at).unwrap_or(Timestamp::MIN);
-            BranchCut {
-                basis: Basis::new(head.basis.incarnation(), receipt_position),
-                system_time: now.max(head.system_time.next()?).max(receiver_time),
-            }
+            let system_time = crate::system_time::assign(
+                None,
+                (head.basis.position() > 0).then_some(head.system_time.0),
+                crate::system_time::TimeReq::Observed(now.max(receiver_time).0),
+            ).map(Timestamp).map_err(crate::system_time::time_refusal)?;
+            BranchCut { basis: Basis::new(head.basis.incarnation(), receipt_position), system_time }
         };
         let appointment = match appointment {
             Some(FundingInput::Appointment { owner, command, sample, .. }) => {
@@ -1525,8 +1534,9 @@ impl TransactState {
         )) {
             return Err(timed_store_refused());
         }
-        let system_time = crate::system_time::automatic_time(last_sql_time, sample.0).map(Timestamp)
-            .ok_or_else(|| Anomaly::incorrect("xtdb/time-overflow", "Timestamp has no following chronon"))?;
+        let system_time = crate::system_time::automatic_time(last_sql_time, sample.0)
+            .filter(|&time| time < i64::MAX).map(Timestamp)
+            .ok_or_else(|| crate::system_time::time_refusal(crate::system_time::TimeRefusal::Exhausted))?;
         let cut = BranchCut { basis: Basis::new(head.basis.incarnation(), position), system_time };
         let mut index = view.index.clone();
         index.advance(cut)?;
@@ -1910,7 +1920,9 @@ impl TransactState {
                 };
                 if self.pending.is_some() || position <= head.basis.position()
                     || Some(receipt.basis.position()) != expected
-                    || receipt.basis.incarnation() != head.basis.incarnation() || receipt.system_time < head.system_time
+                    || receipt.basis.incarnation() != head.basis.incarnation()
+                    || receipt.system_time == Timestamp::MAX
+                    || (head.basis.position() > 0 && receipt.system_time <= head.system_time)
                     || receipt.replayed || validate_key(&receipt.key).is_err()
                     || !exact_booking
                     || (matches!(&receipt.outcome, Outcome::Refused { .. }) && !tx.effects.is_empty())

@@ -97,19 +97,19 @@ async fn ordinary_sql_asserts_the_ordered_ceiling_and_places_offsets_from_the_sa
 }
 
 #[tokio::test]
-async fn a_supplied_system_time_commits_only_strictly_after_its_predecessor_even_ahead_of_the_log() {
+async fn supplied_time_is_strict_bounded_and_aborts_at_the_automatic_time() {
     use rtdb_format::envelope::SourceMessage;
 
     let context = context();
     let state = PartitionState::empty(Default::default()).unwrap();
-    let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory).unwrap();
+    let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory)
+        .unwrap()
+        .with_system_time_lead(800);
     let at = |value, time: Option<i64>| {
         let source = SourceTransaction::new(vec![put(&context, value, 0, i64::MAX)], SubmitOptions { system_time: time.map(Timestamp), ..Default::default() }, &context.memory).unwrap();
         let encoded = source.encode().unwrap();
         SourceTransaction::decode(&SourceMessage::decode(encoded.as_slice()).unwrap().unwrap(), &context.memory).unwrap()
     };
-    // As in XTDB: a supplied time later than the log's append time commits, and the transactions after it take
-    // system times one tick past it until the log catches up; only a time that does not advance aborts.
     for (position, appended, requested, outcome, system_time) in [
         (0, 100, Some(50), None, 50),
         (1, 100, Some(60), None, 60),
@@ -118,8 +118,10 @@ async fn a_supplied_system_time_commits_only_strictly_after_its_predecessor_even
         (4, 200, Some(1_000), None, 1_000),
         (5, 250, Some(1_000), Some("invalid-system-time"), 1_001),
         (6, 300, None, None, 1_002),
-        (7, 350, Some(1_003), None, 1_003),
+        (7, 350, Some(1_151), Some("rtdb/system-time-lead"), 1_003),
         (8, 2_000, None, None, 2_000),
+        (9, i64::MAX - 2, Some(i64::MAX), Some("xtdb/time-overflow"), i64::MAX - 2),
+        (10, i64::MAX, Some(i64::MAX - 1), None, i64::MAX - 1),
     ] {
         let resolved = resolver.resolve_source(state.value().snapshot(), SourcePosition(position), Timestamp(appended), at(position, requested), &context).await.unwrap();
         assert_eq!(resolved.result().error().map(|error| error.code.as_str()), outcome, "position {position}");
@@ -131,7 +133,7 @@ async fn a_supplied_system_time_commits_only_strictly_after_its_predecessor_even
 }
 
 #[tokio::test]
-async fn an_external_writer_time_steps_past_its_predecessor_and_keeps_a_future_time() {
+async fn supplied_time_hint_is_clamped_before_stepping_past_the_predecessor() {
     struct Commit;
     #[async_trait::async_trait]
     impl TransactionWriter for Commit {
@@ -142,7 +144,13 @@ async fn an_external_writer_time_steps_past_its_predecessor_and_keeps_a_future_t
     let state = PartitionState::empty(Default::default()).unwrap();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory).unwrap();
     for (now, requested, system_time) in [
-        (100, Some(50), 50), (100, Some(50), 51), (100, Some(40), 52), (100, Some(500), 500), (200, None, 501), (600, None, 600),
+        (100, Some(50), 50),
+        (100, Some(50), 51),
+        (100, Some(40), 52),
+        (100, Some(500), 100),
+        (100, Some(500), 101),
+        (200, None, 200),
+        (600, None, 600),
     ] {
         let resolved = resolver.resolve_external(state.value().snapshot(), Timestamp(now), requested.map(Timestamp), None, &mut Commit, &context).await.unwrap();
         assert!(resolved.result().committed(), "{:?}", resolved.result());

@@ -1,7 +1,31 @@
+use crate::production::{TimeRefusal, TimeReq, assign};
 use crate::production::{acceptance_relative_time, accepts_clock_lineage, clock_slot_admits, next_grid_reading, owned_deadline_is_live, owned_point_matches, original_funded_seat, advances, automatic_time, external_time};
 use vstd::prelude::*;
 
 verus! {
+
+pub fn no_assignment_uses_the_open_endpoint() {
+    let automatic = assign(None, None, TimeReq::Observed(i64::MAX));
+    let explicit = assign(None, None, TimeReq::Explicit { requested: i64::MAX, observed: 0 });
+    assert(automatic == Err(TimeRefusal::Exhausted));
+    assert(explicit == Err(TimeRefusal::Exhausted));
+}
+
+pub fn explicit_time_has_an_inclusive_lead_bound() {
+    let admitted = assign(Some(10), Some(90), TimeReq::Explicit { requested: 110, observed: 100 });
+    let too_far = assign(Some(10), Some(90), TimeReq::Explicit { requested: 111, observed: 100 });
+    let tied = assign(Some(10), Some(110), TimeReq::Explicit { requested: 110, observed: 100 });
+    assert(admitted == Ok(110));
+    assert(too_far == Err(TimeRefusal::LeadsTooFar));
+    assert(tied == Err(TimeRefusal::NotAfterPredecessor));
+}
+
+pub fn hints_clamp_before_stepping_past_the_predecessor() {
+    let clamped = assign(Some(10), Some(90), TimeReq::Hint { hint: 300, observed: 100 });
+    let stepped = assign(Some(10), Some(110), TimeReq::Hint { hint: 300, observed: 100 });
+    assert(clamped == Ok(110));
+    assert(stepped == Ok(111));
+}
 
 // LAW TIME-SYSTEM-STRICT. A read basis names a transaction by its system time, so a tie never advances.
 pub fn a_tied_time_does_not_advance(previous: i64) {

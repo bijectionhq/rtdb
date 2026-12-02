@@ -138,5 +138,10 @@
       "step": "RTDB.Core.Coord.Lt",
       "window": "RTDB.Core.Temporal.systemWindowCap"
     }
+  },
+  "system_time": {
+    "verification/verus/system_time/link_projection.rs": {
+      "assign": "RTDB.Core.History.Time.assign"
+    }
   }
 }

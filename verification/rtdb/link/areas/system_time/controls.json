@@ -1,0 +1,22 @@
+[
+  {
+    "name": "exclusive_lead",
+    "theorem": "link_assign",
+    "file": "verification/verus/system_time/link_projection.rs",
+    "find": "explicit && bound < requested",
+    "replace": "explicit && bound <= requested"
+  },
+  {
+    "name": "drop_the_upper_endpoint_check",
+    "theorem": "link_assign",
+    "file": "verification/verus/system_time/link_projection.rs",
+    "find": "assigned < -9223372036854775808 || 9223372036854775807 <= assigned",
+    "replace": "assigned < -9223372036854775808"
+  },
+  {
+    "name": "lean_interprets_a_hint_as_an_explicit_time",
+    "theorem": "link_assign",
+    "find": "else if kind = 1 then .hint supplied observed",
+    "replace": "else if kind = 1 then .explicit supplied observed"
+  }
+]

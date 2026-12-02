@@ -174,7 +174,12 @@ pub(super) fn resolve_change(
     if position <= head.basis.position() || prior.is_some() {
         return Err(invalid_record());
     }
-    let cut = BranchCut { basis: Basis::new(incarnation, position), system_time: now.max(head.system_time.next()?) };
+    let system_time = crate::system_time::assign(
+        None,
+        (head.basis.position() > 0).then_some(head.system_time.0),
+        crate::system_time::TimeReq::Observed(now.0),
+    ).map(Timestamp).map_err(crate::system_time::time_refusal)?;
+    let cut = BranchCut { basis: Basis::new(incarnation, position), system_time };
     let mut after = view.index.clone();
     after.advance(cut)?;
     if let Some(reading) = reading {

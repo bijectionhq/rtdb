@@ -4,9 +4,10 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_index::{Snapshot, StagedWrite, TransactionBuffer};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId};
 
-use crate::{ScheduledOperation, SourceTransaction, SubmitOptions, TxOp};
-use crate::source::Operation;
 use super::{OpenTransaction, ResolveContext};
+use crate::source::Operation;
+use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
+use crate::{ScheduledOperation, SourceTransaction, SubmitOptions, TxOp};
 
 pub struct InteractiveTransaction {
     buffer: Option<TransactionBuffer>,
@@ -15,15 +16,44 @@ pub struct InteractiveTransaction {
 }
 
 impl InteractiveTransaction {
-    pub fn open(base: Snapshot, clock: Timestamp, mut options: SubmitOptions, context: Arc<ResolveContext>) -> Result<Self> {
+    pub fn open(
+        base: Snapshot,
+        clock: Timestamp,
+        options: SubmitOptions,
+        context: Arc<ResolveContext>,
+    ) -> Result<Self> {
+        Self::open_with_lead(
+            base,
+            clock,
+            options,
+            context,
+            DEFAULT_SYSTEM_TIME_LEAD_MICROS,
+        )
+    }
+
+    pub fn open_with_lead(
+        base: Snapshot,
+        clock: Timestamp,
+        mut options: SubmitOptions,
+        context: Arc<ResolveContext>,
+        lead_micros: u64,
+    ) -> Result<Self> {
         if options.user_metadata.is_some() { return Err(unsupported()); }
-        let id = next_provisional_id(base.tx_basis())?;
-        let system_time = match options.system_time {
-            Some(requested) if base.tx_basis().is_none_or(|key| requested > key.system_time) => requested,
-            Some(_) => return Err(Anomaly::incorrect("invalid-system-time", "Interactive system time must follow the snapshot basis")),
-            None => crate::system_time::automatic_time(base.tx_basis().map(|key| key.system_time.0), clock.0)
-                .map(Timestamp).ok_or_else(|| Anomaly::incorrect("xtdb/time-overflow", "Timestamp has no following chronon"))?,
-        };
+        let predecessor = base.tx_basis();
+        let id = next_provisional_id(predecessor)?;
+        let request = options
+            .system_time
+            .map_or(TimeReq::Observed(clock.0), |requested| TimeReq::Explicit {
+                requested: requested.0,
+                observed: clock.0,
+            });
+        let system_time = assign(
+            Some(lead_micros),
+            predecessor.map(|key| key.system_time.0),
+            request,
+        )
+        .map(Timestamp)
+        .map_err(time_refusal)?;
         options.system_time = Some(system_time);
         let buffer = TransactionBuffer::new(base, TransactionKey { tx_id: TxId(id), system_time }, Arc::clone(&context.memory))?;
         Ok(Self { buffer: Some(buffer), options, context })
@@ -73,6 +103,10 @@ pub(crate) struct PreparedInteractive {
 }
 
 impl PreparedInteractive {
+    pub(super) fn system_time(&self) -> Timestamp {
+        self.writes.tx_key().system_time
+    }
+
     pub(crate) fn retained_bytes(&self) -> usize {
         usize::try_from(self.writes.retained_batch_bytes()).unwrap_or(usize::MAX)
             .saturating_add(self.reservation.bytes()).saturating_add(self.rejection.limit_bytes())

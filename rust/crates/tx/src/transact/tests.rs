@@ -2557,6 +2557,23 @@ fn checkpoint_retains_receipts_ancestry_and_mask_without_erased_values() {
     assert!(restored.index().view("child", At::Exactly(basis(2)), Layer::Merged, Timestamp(30)).is_err());
 }
 
+#[test]
+fn native_apply_rejects_an_equal_or_open_system_time() {
+    let mut state = TransactState::new(INCARNATION);
+    commit(&mut state, 1, &request(1, vec![put(MAIN_BRANCH, 1, "original")]));
+    let head = state.index().head();
+    let prepared = plan(&state, &request(2, vec![put(MAIN_BRANCH, 2, "later")]), 2, 20, DEFAULT);
+    let TransactionRecord::Tx(record) = prepared.record() else { panic!("expected a resolved append"); };
+    for invalid_time in [head.system_time, Timestamp::MAX] {
+        let mut invalid = record.clone();
+        invalid.receipt.system_time = invalid_time;
+        let error = state.apply(2, TransactionRecord::Tx(invalid)).unwrap_err();
+        assert_eq!(error.code, invalid_record().code);
+        assert_eq!(state.index().head(), head);
+    }
+    assert_eq!(apply(&mut state, 2, prepared.record()).unwrap().system_time, Timestamp(20));
+}
+
 #[tokio::test]
 async fn sql_aggregate_and_lineage_share_the_selected_branch_snapshot() {
     use rtdb_columnar::MemoryBudget;

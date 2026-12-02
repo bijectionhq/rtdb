@@ -1,13 +1,15 @@
 {
-  "summary": "The resolver assigns strictly advancing system time, smoothing a stalled clock one tick past its predecessor; as in XTDB, a supplied time is admitted whenever it is strictly after its predecessor, even ahead of now, refused on the source log otherwise and stepped for an external source; ordered clock slots and receipts bind their original readings.",
+  "summary": "The resolver assigns strictly increasing addressable system times. Explicit times must follow their predecessor and stay within the configured lead. External hints are clamped before stepping. Legacy Store clocks and ordered clock slots retain their own contracts until their consumers move.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
     "production",
     "--verify-module",
-    "laws"
+    "laws",
+    "--verify-module",
+    "link_projection"
   ],
-  "min_verified_functions": 36,
+  "min_verified_functions": 42,
   "controls": {
     "substitute_the_ordered_funded_booking": {
       "min_verified_functions": 35,
@@ -340,6 +342,54 @@
         }
       ],
       "min_verified_functions": 7
+    },
+    "assign_the_open_endpoint": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if assigned == i64::MAX {\n        Err(TimeRefusal::Exhausted)\n    } else {\n        Ok(assigned)\n    }",
+          "replace": "Ok(assigned)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "finish_assignment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_an_explicit_time_beyond_lead": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if requested > supplied_bound(lead, observed) {\n                return Err(TimeRefusal::LeadsTooFar);\n            }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_an_unbounded_hint": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if hint < bound { hint } else { bound }",
+          "replace": "hint"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
