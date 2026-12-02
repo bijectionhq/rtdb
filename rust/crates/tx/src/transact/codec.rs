@@ -11,6 +11,13 @@ const STORE_RECORD_VERSION: u8 = 14;
 pub(super) const TIMED_STORE_RECORD_VERSION: u8 = 15;
 const STORE_READING_CHECKPOINT_VERSION: u8 = 14;
 
+enum CheckpointEncoding {
+    Json,
+    Cbor,
+}
+
+type CheckpointFields = (u8, BranchIndex, Vec<StoredReceipt>);
+
 impl TransactionRecord {
     pub fn encode(&self) -> Result<Bytes> {
         if matches!(self, Self::Tx(tx) if tx.request.is_none()) {
@@ -339,7 +346,7 @@ impl TransactState {
         if self.pending.is_some() {
             return Err(pending_error());
         }
-        self.encode_checkpoint_index(&self.index)
+        self.encode_checkpoint_index(&self.index, CheckpointEncoding::Json)
     }
 
     /// Seeds a write pipeline at the checkpoint cut using the persistent index in memory.
@@ -369,7 +376,7 @@ impl TransactState {
         if self.pending_erasure.is_some() {
             return Err(erasure_pending());
         }
-        self.encode_checkpoint_index(&index)
+        self.encode_checkpoint_index(&index, CheckpointEncoding::Json)
     }
 
     pub fn require_authenticated_portable_checkpoint(&self) -> Result<()> {
@@ -423,14 +430,32 @@ impl TransactState {
             return Err(erasure_pending());
         }
         self.require_native_checkpoint_receipts()?;
-        self.encode_checkpoint_index(&self.index.native_checkpoint_at(basis)?)
+        self.encode_checkpoint_index(
+            &self.index.native_checkpoint_at(basis)?,
+            CheckpointEncoding::Json,
+        )
     }
 
-    fn encode_checkpoint_index(&self, index: &BranchIndex) -> Result<Bytes> {
+    fn encode_checkpoint_index(
+        &self,
+        index: &BranchIndex,
+        encoding: CheckpointEncoding,
+    ) -> Result<Bytes> {
         let (version, receipts) = self.checkpoint_receipts(index);
-        serde_json::to_vec(&(version, index, receipts))
-            .map(Bytes::from)
-            .map_err(|error| Anomaly::fault("rtdb/transaction-checkpoint", error.to_string()))
+        let fields = (version, index, receipts);
+        let bytes = match encoding {
+            CheckpointEncoding::Json => serde_json::to_vec(&fields).map_err(|error| {
+                Anomaly::fault("rtdb/transaction-checkpoint", error.to_string())
+            })?,
+            CheckpointEncoding::Cbor => {
+                let mut bytes = Vec::new();
+                ciborium::into_writer(&fields, &mut bytes).map_err(|error| {
+                    Anomaly::fault("rtdb/transaction-checkpoint", error.to_string())
+                })?;
+                bytes
+            }
+        };
+        Ok(Bytes::from(bytes))
     }
 
     pub(super) fn checkpoint_receipts(
@@ -492,11 +517,7 @@ impl TransactState {
         if self.pending.is_some() {
             return Err(pending_error());
         }
-        let (version, receipts) = self.checkpoint_receipts(index);
-        let mut bytes = Vec::new();
-        ciborium::into_writer(&(version, index, receipts), &mut bytes)
-            .map_err(|error| Anomaly::fault("rtdb/transaction-checkpoint", error.to_string()))?;
-        Ok(Bytes::from(bytes))
+        self.encode_checkpoint_index(index, CheckpointEncoding::Cbor)
     }
 
     pub fn decode_binary_checkpoint(bytes: &[u8], expected: BranchCut) -> Result<Self> {
@@ -509,16 +530,26 @@ impl TransactState {
         expected: BranchCut,
         assemble: impl FnOnce(BranchIndex) -> Result<BranchIndex>,
     ) -> Result<Self> {
-        let (version, index, receipts) = checkpoint_pages::decode_cbor(bytes)?;
-        Self::from_checkpoint(version, assemble(index)?, receipts, expected)
+        Self::decode_checkpoint_index(bytes, expected, CheckpointEncoding::Cbor, assemble)
     }
 
     pub fn decode_checkpoint(bytes: &[u8], expected: BranchCut) -> Result<Self> {
-        let (version, index, receipts): (u8, BranchIndex, Vec<StoredReceipt>) =
-            serde_json::from_slice(bytes).map_err(|error| {
+        Self::decode_checkpoint_index(bytes, expected, CheckpointEncoding::Json, Ok)
+    }
+
+    fn decode_checkpoint_index(
+        bytes: &[u8],
+        expected: BranchCut,
+        encoding: CheckpointEncoding,
+        assemble: impl FnOnce(BranchIndex) -> Result<BranchIndex>,
+    ) -> Result<Self> {
+        let (version, index, receipts): CheckpointFields = match encoding {
+            CheckpointEncoding::Json => serde_json::from_slice(bytes).map_err(|error| {
                 Anomaly::fault("rtdb/transaction-checkpoint", error.to_string())
-            })?;
-        Self::from_checkpoint(version, index, receipts, expected)
+            })?,
+            CheckpointEncoding::Cbor => checkpoint_pages::decode_cbor(bytes)?,
+        };
+        Self::from_checkpoint(version, assemble(index)?, receipts, expected)
     }
 
     pub(super) fn from_checkpoint(
