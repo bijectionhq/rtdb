@@ -26,7 +26,7 @@ The passive slot and witness values carry exact identity and disposition.
 The active holder selects between intake, append and shutdown.
 The progress monitor publishes the applied prefix and wakes waiters.
 
-The current placed outcome implementation and the [exact attempt receipt](../tla/RTDBTakeoverReceipts.tla) and [frozen cut](../tla/FrozenReceiptCut.tla) models cover provisional receipt identity and terminal redemption.
+The placed outcome implementation, the [exact attempt receipt model](../tla/RTDBTakeoverReceipts.tla), and the [frozen receipt laws](../rtdb/RTDB/Read/FrozenReceipt.lean) cover provisional receipt identity and terminal redemption.
 Each placed intake has a local byte limit before it accepts provisional work.
 That credit remains with its payload through trim and any outstanding source readers.
 Replica installation checks that the terminal witness agrees with the envelope's exact identity, transaction key and disposition.
