@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
 import shlex
 import shutil
 import socket
@@ -463,9 +462,13 @@ def run_gate(args):
 class GateTests(unittest.TestCase):
     def test_release_runner_excludes_retired_tool_cases_and_options(self):
         runner = ROOT / "verification/run.py"
-        cases = runpy.run_path(str(runner))["registered_cases"]()
+        tools = subprocess.check_output(
+            [sys.executable, "-c", "from run import registered_cases; "
+             "print(*{case['tool'] for case in registered_cases()})"],
+            cwd=runner.parent, text=True,
+        )
         retired = {"apalache", "maude", "mcrl2", "autohyper"}
-        self.assertFalse(retired & {case["tool"] for case in cases})
+        self.assertFalse(retired.intersection(tools.split()))
 
         help_text = subprocess.check_output([sys.executable, runner, "--help"], text=True)
         for option in ("--apalache", "--maude", "--mcrl2-bin", "--autohyper"):
