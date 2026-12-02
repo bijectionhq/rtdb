@@ -954,6 +954,8 @@ config {
 --
 -- The same read folds each record's position within its term; log-processor-lifecycle.allium owns the rule.
 -- A term opened by a claim at position 0 is sequenced, and its records have to arrive at consecutive positions from 1.
+-- A driver with no recovered term checks its own replica reader before making a startup claim.
+-- Any retained record is processed through the ordinary replay path.
 -- Promotion follows the exact read-back of the candidate node’s admitted claim.
 -- One behind the expected position, or carrying none, is a losing claim or a duplicate, and is DISCARDED.
 -- One ahead of it means a record of the term never reached the log, and the rest of the term is VOIDED: consumed, and never applied.

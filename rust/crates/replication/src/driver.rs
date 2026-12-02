@@ -766,7 +766,7 @@ impl ReplicationDriver {
             None => self.logs.replica_replay(self.read_position).await,
         };
         if cancellation.is_cancelled() { return Ok(()); }
-        let tail = tail?;
+        let mut tail = tail?;
         if self.default_erasure.is_none() {
             let Some(history) = cancellation.run_until_cancelled(self.prove_historical_confirmations()).await else { return Ok(()); };
             self.historical_confirmations = history.unwrap_or_default();
@@ -775,9 +775,22 @@ impl ReplicationDriver {
         self.require_transferred_debt(self.read_position)?;
         self.update_installed_prefix()?;
         self.progress.driver_initialized(self.restart.take())?;
-        self.replica_tail = Some(tail);
         self.publish_status(self.role());
-        if self.config.may_lead && self.fence.highest_term() == Term(0) { self.start_claim()?; }
+        if self.config.may_lead && self.fence.highest_term() == Term(0) {
+            let Some(first) = cancellation
+                .run_until_cancelled(tail.poll_head(Duration::ZERO))
+                .await
+            else {
+                return Ok(());
+            };
+            match first {
+                Ok(Some(head)) => self.replica_head = Some(head),
+                Ok(None) => self.lead_after_empty_read(0)?,
+                Err(StorageError::LogFetchPending { .. }) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        self.replica_tail = Some(tail);
         let capacity_interval = self.config.assertion_interval.clamp(Duration::from_millis(1), Duration::from_secs(1));
         let mut capacity_poll = tokio::time::interval(capacity_interval);
         capacity_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

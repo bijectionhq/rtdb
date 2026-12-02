@@ -4875,7 +4875,7 @@ fn leading_config() -> ReplicationConfig {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn promotion_opens_every_replacement_term_with_one_claim() {
-    let (fixture, recording) = maintenance_log_fixture().await;
+    let (fixture, _) = maintenance_log_fixture().await;
     let mut terms = Vec::new();
     for _ in 0..6 {
         let config = ReplicationConfig {
@@ -4905,14 +4905,23 @@ async fn promotion_opens_every_replacement_term_with_one_claim() {
         terms.push(term);
     }
     assert_eq!(terms, (1..=6).map(Term).collect::<Vec<_>>());
-    assert_eq!(recording.maintenance.load(std::sync::atomic::Ordering::SeqCst), terms.len());
 
-    // Each term begins at sequence zero, and a follower admits every term without voiding one.
-    let records = fixture.replica.read_range(LogOffset(0), LogOffset(fixture.replica.latest().unwrap().0 + 1)).await.unwrap();
+    let records = fixture
+        .replica
+        .read_range(
+            LogOffset(0),
+            LogOffset(fixture.replica.latest().unwrap().0 + 1),
+        )
+        .await
+        .unwrap();
     let mut fence = crate::TermFence::from_boundary(Term(0), None).unwrap();
+    let mut claims = Vec::new();
     let mut opened = Vec::new();
     for record in records {
         let envelope = ReplicaEnvelope::decode(&record.payload).unwrap().unwrap();
+        if envelope.term_sequence == Some(TermSequence(0)) {
+            claims.push(envelope.term);
+        }
         let admission = fence.admit(envelope.term, envelope.term_sequence).unwrap();
         assert_ne!(admission.verdict, crate::Verdict::Voided);
         if admission.opens_term() {
@@ -4920,6 +4929,7 @@ async fn promotion_opens_every_replacement_term_with_one_claim() {
             opened.push(envelope.term);
         }
     }
+    assert_eq!(claims, terms);
     assert_eq!(opened, terms);
 }
 
