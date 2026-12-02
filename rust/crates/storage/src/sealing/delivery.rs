@@ -548,6 +548,12 @@ impl ReleasePermit {
     pub fn new(deadline: Instant, hold: impl Send + Sync + 'static) -> Self {
         Self { lease: Arc::new(ReadLease::until(deadline)), hold: Arc::new(hold) }
     }
+
+    pub fn guarded(deadline: Instant, hold: impl Send + Sync + 'static, check: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self { lease: Arc::new(ReadLease::until(deadline).with_guard(check)), hold: Arc::new(hold) }
+    }
+
+    pub fn check(&self) -> rtdb_types::Result<()> { self.lease.check().map_err(Into::into) }
 }
 
 impl PlaintextDelivery {

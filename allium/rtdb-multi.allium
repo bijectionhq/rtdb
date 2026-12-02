@@ -228,6 +228,9 @@ contract HostedMulti {
         -- A prepared residence can use application writer admission after verifying that the current signed roster names its proposer and exact funding.
         -- An application-funded residence can renew or acquire its grant while placement and activation are unavailable.
         -- A funded candidate checks the current signed roster and pause before opening a recovery ballot.
+        -- A funded public query or transaction admits one bounded serving turn from the application quorum.
+        -- The quorum certifies the current authority link while accepted application records await publication.
+        -- A funded read checks the application quorum again before releasing plaintext.
         -- Observing a certified terminal close permanently withdraws public reads from that funded residence.
 
     @invariant WriterClockAgreesWithKeepers
@@ -329,6 +332,8 @@ contract HostedMulti {
     @invariant OrderedDurability
         -- The writer acknowledges a transaction after its effects commit to a quorum.
         -- An ambiguous append may leave a committed prefix, which the writer reconciles before resuming.
+        -- A journal group whose acknowledgement exceeds the acknowledgement window has an ambiguous outcome.
+        -- An ordered writer can reconcile the certified prefix and resume under its current grant.
         -- A residence withdraws its local writer authority when replay cannot preserve a validated prefix.
         -- The writer certifies Store reply delivery between append groups after applying every acknowledged position.
         -- Every staged entry belongs to the active writer epoch and the next contiguous append group.

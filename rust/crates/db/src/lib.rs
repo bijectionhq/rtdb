@@ -12,6 +12,7 @@ pub use multi::{
 };
 pub use multi::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 pub use multi::{JOURNAL_CHECKPOINT_RECORDS, KeeperClock, KeeperTime, ReleasedHolding, RetirementReadback};
+pub use multi::FundedServing;
 pub use rtdb_stream_journal::JournalId;
 pub use multi::StoreReadTurn;
 pub use multi::{SqlCheckpoint, SqlRunSource, SqlRunView};

@@ -5876,6 +5876,38 @@ async fn a_funded_standby_writes_while_both_control_planes_are_unavailable() {
 }
 
 #[tokio::test]
+async fn funded_writer_recovers_a_lost_reply_under_its_current_grant() {
+    use rtdb_stream_journal::WriterRoster;
+
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut primary = cluster.signed_node(&keepers, stream, 1).with_ordered_writer_grants();
+    let standby = cluster.signed_node(&keepers, stream, 2).with_ordered_writer_grants();
+    primary.create().await.unwrap();
+    assert_eq!(primary.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let funding = [7; 32];
+    let roster = WriterRoster::new(primary.ordered_writer_actor().unwrap(), standby.ordered_writer_actor().unwrap(),
+        funding, [8; 32]).unwrap();
+    primary.order_writer_roster(11, roster).await.unwrap();
+    let mut primary = primary.with_funded_application_writer(funding).await.unwrap();
+    let faults = Arc::new(FaultJournal::new(primary.stream.history.as_ref().unwrap().clone()));
+    primary.stream.replace_test_journal(faults.clone());
+    let database = Arc::new(Mutex::new(primary));
+    let pipeline = WritePipeline::start(database.clone());
+
+    let request = put(1, 1, "committed without a reply");
+    faults.inject(Call::Append, Fault::DropReply);
+    assert!(pipeline.transact(request.clone()).await.is_err());
+    let replayed = pipeline.transact(request).await.unwrap();
+    assert!(replayed.replayed);
+    assert_eq!(replayed.outcome, Outcome::Then);
+    let next = pipeline.transact(put(2, 2, "same writer grant")).await.unwrap();
+    assert_eq!(next.basis.position(), replayed.basis.position() + 1);
+    assert_eq!(database.lock().await.role(), Role::Writer(Epoch(1)));
+    pipeline.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_removed_funded_candidate_cannot_stabilize_an_unpublished_tail_during_an_outage() {
     assert_funded_candidate_leaves_unpublished_tail(false).await;
 }
