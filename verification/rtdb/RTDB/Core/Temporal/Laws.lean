@@ -408,6 +408,177 @@ theorem settled_past (events : List (Event Key Value)) (basis : Basis) (earlierC
         simp [gated, noLaterErase event member later atCut, capped] at within
   simp only [rows, liveEvents_via_gated_prefix, earlier]
 
+theorem read_your_writes [Std.LawfulEqOrd Key]
+    (events : List (Event Key Value)) (basis : Basis) (write : Event Key Value)
+    (atHead : write.time ≤ basis.cut) (defaultCap : basis.cap = basis.cut + 1)
+    (written : write.op = .put value ⟨write.time, tMax⟩) (member : write ∈ events)
+    (clockAddressable : query_clock observed explicit basis.cut < tMax)
+    (noErase : ∀ candidate ∈ events, candidate.time ≤ basis.cut → erases candidate write = false)
+    (noOverwrite : ∀ candidate ∈ events, candidate.time ≤ basis.cut →
+      candidate.iid = write.iid → candidate.covers (query_clock observed explicit basis.cut) = true →
+      write.earlier candidate = false)
+    (ordered : ∀ a b c : Event Key Value, newestFirst a b → newestFirst b c → newestFirst a c)
+    (total : ∀ a b : Event Key Value, newestFirst a b || newestFirst b a)
+    (unique : ∀ a b : Event Key Value, a ∈ events → b ∈ events →
+      newestFirst a b → newestFirst b a → a = b) :
+    visibleValue events basis write.iid basis.cut (query_clock observed explicit basis.cut) = some value := by
+  let readClock := query_clock observed explicit basis.cut
+  let admitted := (liveEvents events basis).filter
+    (fun candidate => candidate.iid == write.iid && candidate.time ≤ basis.cut && candidate.covers readClock)
+  have afterStart : write.time ≤ readClock := Int.le_trans atHead (query_clock_ge_cut ..)
+  have writeCovers : write.covers readClock = true := by
+    simp [Event.covers, written, Operation.valid, Span.mem, afterStart, show readClock < tMax from clockAddressable]
+  have insideCap : write.time < basis.cap := by omega
+  have writeAdmitted : write ∈ admitted := by
+    simp [admitted, liveEvents, liveIn, gated, inCut, member, atHead, writeCovers,
+      insideCap, written, Operation.isErase]
+    exact noErase
+  have sorted := List.pairwise_mergeSort ordered total admitted
+  have writeSorted : write ∈ admitted.mergeSort newestFirst := List.mem_mergeSort.mpr writeAdmitted
+  have latest : (admitted.mergeSort newestFirst).head? = some write := by
+    cases orderList : admitted.mergeSort newestFirst with
+    | nil => simp [orderList] at writeSorted
+    | cons first tail =>
+      have firstSorted : first ∈ admitted.mergeSort newestFirst := by
+        rw [orderList]
+        exact List.mem_cons_self
+      have firstMember := List.mem_mergeSort.mp firstSorted
+      have proper : first ∈ liveEvents events basis := (List.mem_filter.mp firstMember).1
+      have included : first ∈ (events.filter (inCut basis)).filter
+          (liveIn (events.filter (inCut basis)) basis) := proper
+      have firstIn : first ∈ events := (List.mem_filter.mp (List.mem_filter.mp included).1).1
+      have firstEligible : (first.iid == write.iid && first.time ≤ basis.cut && first.covers readClock) = true :=
+        (List.mem_filter.mp firstMember).2
+      have eligible : first.iid = write.iid ∧ first.time ≤ basis.cut ∧ first.covers readClock = true := by
+        simpa [and_assoc] using firstEligible
+      have sameIid : compare write.iid first.iid = .eq :=
+        Std.LawfulEqOrd.compare_eq_iff_eq.mpr eligible.1.symm
+      have older : newestFirst write first = true := by
+        simp [newestFirst, sameIid, noOverwrite first firstIn eligible.2.1 eligible.1 eligible.2.2]
+      have occurs : write = first ∨ write ∈ tail := by simpa [orderList] using writeSorted
+      rcases occurs with equal | remaining
+      · simp [equal]
+      · rw [orderList] at sorted
+        have firstBefore := (List.pairwise_cons.mp sorted).1 write remaining
+        have equal := unique write first member firstIn older firstBefore
+        simp [equal]
+  change (admitted.mergeSort newestFirst).head?.bind _ = some value
+  simp [latest, written]
+
+omit [Ord Key] in
+theorem liveEvents_for_iid (events : List (Event Key Value)) (basis : Basis) (iid : Key) :
+    (liveEvents events basis).filter (·.iid == iid) =
+      liveEvents (events.filter (·.iid == iid)) basis := by
+  let through := events.filter (inCut basis)
+  let sameIid := fun event : Event Key Value => event.iid == iid
+  have samePrefix : (events.filter sameIid).filter (inCut basis) = through.filter sameIid := by
+    simp [through, List.filter_filter, Bool.and_comm]
+  unfold liveEvents
+  change (through.filter (liveIn through basis)).filter sameIid =
+    ((events.filter sameIid).filter (inCut basis)).filter _
+  rw [samePrefix]
+  have reorder : (through.filter (liveIn through basis)).filter sameIid =
+      (through.filter sameIid).filter (liveIn through basis) := by
+    simp [List.filter_filter, Bool.and_comm]
+  rw [reorder]
+  apply List.filter_congr
+  intro event member
+  have eventId : event.iid = iid := by simpa [sameIid] using (List.mem_filter.mp member).2
+  have eraseMask : (through.filter sameIid).any (erases · event) = through.any (erases · event) := by
+    rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
+    constructor
+    · rintro ⟨eraser, filtered, erasesEvent⟩
+      exact ⟨eraser, (List.mem_filter.mp filtered).1, erasesEvent⟩
+    · rintro ⟨eraser, original, erasesEvent⟩
+      have erasesIid : eraser.iid = event.iid := by
+        simp [erases, and_assoc] at erasesEvent
+        exact erasesEvent.1
+      refine ⟨eraser, List.mem_filter.mpr ⟨original, ?_⟩, erasesEvent⟩
+      simp [sameIid, erasesIid, eventId]
+  simp [liveIn, eraseMask]
+
+omit [DecidableEq Key] [Ord Key] in
+private theorem rowsFor_iid {event : Event Key Value} {later : List (Event Key Value)}
+    {row : Row Key Value} (member : row ∈ rowsFor event later) : row.iid = event.iid := by
+  cases op : event.op <;> simp only [rowsFor, op] at member
+  all_goals try contradiction
+  obtain ⟨cell, _, emitted⟩ := List.mem_filterMap.mp member
+  rcases cell with ⟨valid, ceiling⟩
+  dsimp at emitted
+  split at emitted
+  · cases emitted
+    rfl
+  · contradiction
+
+private theorem filtered_live_sort (events : List (Event Key Value)) (basis : Basis) (iid : Key)
+    (ordered : ∀ a b c : Event Key Value, newestFirst a b → newestFirst b c → newestFirst a c)
+    (total : ∀ a b : Event Key Value, newestFirst a b || newestFirst b a)
+    (unique : ∀ a b : Event Key Value, a ∈ events → b ∈ events →
+      newestFirst a b → newestFirst b a → a = b) :
+    ((liveEvents events basis).mergeSort newestFirst).filter (·.iid == iid) =
+      (liveEvents (events.filter (·.iid == iid)) basis).mergeSort newestFirst := by
+  let active := liveEvents events basis
+  let selected := active.filter (·.iid == iid)
+  rw [← liveEvents_for_iid]
+  have permutation : ((active.mergeSort newestFirst).filter (·.iid == iid)).Perm
+      (selected.mergeSort newestFirst) :=
+    ((List.mergeSort_perm active newestFirst).filter (·.iid == iid)).trans
+      (List.mergeSort_perm selected newestFirst).symm
+  have inHistory : ∀ event ∈ active.mergeSort newestFirst, event ∈ events := by
+    intro event member
+    have selected : event ∈ active := List.mem_mergeSort.mp member
+    exact (List.mem_filter.mp (List.mem_filter.mp selected).1).1
+  exact List.Perm.eq_of_pairwise
+    (fun a b left right ab ba => unique a b (inHistory a (List.mem_filter.mp left).1)
+      (inHistory b (List.mem_filter.mp (permutation.mem_iff.mpr right)).1) ab ba)
+    ((List.pairwise_mergeSort ordered total active).filter _)
+    (List.pairwise_mergeSort ordered total selected) permutation
+
+theorem per_entity (events : List (Event Key Value)) (basis : Basis) (iid : Key)
+    (ordered : ∀ a b c : Event Key Value, newestFirst a b → newestFirst b c → newestFirst a c)
+    (total : ∀ a b : Event Key Value, newestFirst a b || newestFirst b a)
+    (unique : ∀ a b : Event Key Value, a ∈ events → b ∈ events →
+      newestFirst a b → newestFirst b a → a = b) :
+    (rows events basis).filter (·.iid == iid) = rows (events.filter (·.iid == iid)) basis := by
+  let active := (liveEvents events basis).mergeSort newestFirst
+  let sameIid := fun event : Event Key Value => event.iid == iid
+  let render := fun (order : List (Event Key Value)) event =>
+    rowsFor event (order.filter fun later => later.iid == event.iid && event.earlier later)
+  have filtered := filtered_live_sort events basis iid ordered total unique
+  unfold rows
+  rw [← filtered, List.filter_flatMap]
+  change active.flatMap (fun event => (render active event).filter (·.iid == iid)) =
+    (active.filter sameIid).flatMap (render (active.filter sameIid))
+  have perEvent : ∀ event, (render active event).filter (·.iid == iid) =
+      if sameIid event then render (active.filter sameIid) event else [] := by
+    intro event
+    by_cases same : event.iid = iid
+    · have kept : (render active event).filter (·.iid == iid) = render active event := by
+        apply List.filter_eq_self.mpr
+        intro row member
+        simp [rowsFor_iid member, same]
+      have sameInput : render (active.filter sameIid) event = render active event := by
+        unfold render
+        congr 1
+        rw [List.filter_filter]
+        apply List.filter_congr
+        intro candidate _
+        simp [sameIid, same, Bool.and_comm]
+      simp [kept, sameInput, sameIid, same]
+    · have skipped : (render active event).filter (·.iid == iid) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro row member
+        simp [rowsFor_iid member, same]
+      simp [skipped, sameIid, same]
+  rw [show (fun event => (render active event).filter (·.iid == iid)) = _ from funext perEvent]
+  have filterInputs (f : Event Key Value → List (Row Key Value)) (all : List (Event Key Value)) :
+      all.flatMap (fun event => if sameIid event then f event else []) = (all.filter sameIid).flatMap f := by
+    induction all with
+    | nil => rfl
+    | cons event rest ih =>
+      cases matchId : sameIid event <;> simp [matchId, ih]
+  exact filterInputs _ _
+
 theorem two_coordinates_needed :
     ¬ ∃ read : Int → Option (Event Nat Nat), ∀ cut cap,
       cap ≤ cut + 1 →
