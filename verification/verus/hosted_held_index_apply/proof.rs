@@ -1,0 +1,26 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/db/src/journal/replay_order.rs"]
+mod replay_order;
+#[path = "../../../rust/crates/tx/src/transact/publication.rs"]
+mod publication;
+#[path = "../../../rust/crates/index/src/branches/store/effect_key.rs"]
+mod effect_key;
+#[path = "../../../rust/crates/index/src/branches/store/replayed_row.rs"]
+mod replayed_row;
+#[path = "../../../rust/crates/index/src/branches/store/page.rs"]
+mod page;
+#[path = "../../../rust/crates/index/src/branches/store/range.rs"]
+mod range;
+#[path = "../../../rust/crates/flight-sql/src/v1/store/read_reply.rs"]
+mod read_reply;
+#[path = "../../../rust/crates/index/src/branches/winner.rs"]
+mod winner;
+#[path = "../hosted_held_event_page/laws.rs"]
+mod producer;
+#[path = "../hosted_held_visible_rows/laws.rs"]
+mod visible;
+
+mod laws;
+
+fn main() {}

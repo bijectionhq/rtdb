@@ -1,0 +1,41 @@
+{
+  "summary": "An ordinary untimed committed Root Store put at the exact journal coordinate appends its original full binary row to the selected BranchIndex history. The held reader preserves the complete reverse history and returns the original key, value and writing version at the recorded cut even with later same-key writes. The actual journal order, receipt position, Store effect key, row readback and winner helpers are source-loaded. Authentic replay bytes, durable index inventory and installed custody stay supplied.",
+  "flags": ["--no-external-by-default", "--triggers-mode", "silent"],
+  "min_verified_functions": 55,
+  "controls": {
+    "replayed_row_uses_the_later_ordinary_writing_position": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_held_index_apply/laws.rs",
+          "find": "let observed_version = out.written;",
+          "replace": "let observed_version = later[0].version;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_held_index_apply/laws.rs",
+          "function": "ordered_put_keeps_its_original_history_row",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 54
+    },
+    "replayed_row_uses_the_later_ordinary_put_image": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_held_index_apply/laws.rs",
+          "find": "let observed_value = out.value.as_slice();",
+          "replace": "let observed_value = later_value.as_slice();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_held_index_apply/laws.rs",
+          "function": "ordered_put_keeps_its_original_history_row",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 54
+    }
+  }
+}

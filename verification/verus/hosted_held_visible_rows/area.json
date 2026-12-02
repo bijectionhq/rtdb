@@ -1,0 +1,41 @@
+{
+  "summary": "At the selected original Root BranchView cut, each attested ordered binary-key history contributes exactly its first applicable native branch-written live event. Its complete value and writing version survive projection and the actual native bounded page collector. The supplied ascending index entries remain inside the original range and strictly beyond its exclusive continuation. Physical index enumeration, exact admitted durable snapshot and codec/custody stay supplied.",
+  "flags": ["--no-external-by-default", "--triggers-mode", "silent"],
+  "min_verified_functions": 28,
+  "controls": {
+    "visible_event_uses_the_held_version_as_its_writing_version": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_held_visible_rows/laws.rs",
+          "find": "let writing = row.written;",
+          "replace": "let writing = held.position;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_held_visible_rows/laws.rs",
+          "function": "retained_cut_keeps_original_visible_fields",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 27
+    },
+    "visible_event_uses_the_later_lawful_image": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_held_visible_rows/laws.rs",
+          "find": "let value = &row.value;",
+          "replace": "let value = &copy_bytes(&future_value);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_held_visible_rows/laws.rs",
+          "function": "retained_cut_keeps_original_visible_fields",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 27
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "summary": "The original exact ascending held Store page preserves the commissioned incarnation, full version and raw clock in Flight. The actual native page collector retains the complete prefix of the supplied ordered visible values up to the effective limit and resumes at its original last key only when one more row succeeds. Two pages preserve the whole original visible input at their exact terminal boundary.",
+  "flags": ["--no-external-by-default", "--triggers-mode", "silent"],
+  "min_verified_functions": 13,
+  "controls": {
+    "held_page_uses_an_earlier_visible_key": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_held_event_page/laws.rs",
+          "find": "let key = page.entries@[limit as int - 1].key@;",
+          "replace": "let key = page.entries@[0].key@;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_held_event_page/laws.rs",
+          "function": "genuine_lookahead_keeps_the_last_key_and_original_rows",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 12
+    },
+    "held_page_substitutes_cut_for_writing_version": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_held_event_page/laws.rs",
+          "find": "let written = page.entries@[limit as int - 1].written;",
+          "replace": "let written = page.header.at;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_held_event_page/laws.rs",
+          "function": "genuine_lookahead_keeps_the_last_key_and_original_rows",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 12
+    }
+  }
+}
