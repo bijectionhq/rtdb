@@ -6,7 +6,7 @@ use rtdb_fold::{
 use rtdb_format::envelope::chained::ChainedReplicaFrame;
 use rtdb_storage::log::{LogMetadata, StoredLogRecord};
 use rtdb_types::{
-    Anomaly, Result, Term,
+    Anomaly, Result, Term, TermSequence,
     kernel::{Digest, Entry, Incarnation, Pos, Time},
 };
 
@@ -14,10 +14,64 @@ use super::replay_frame::{KafkaReplay, KafkaReplayFrame, WriteStamp};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct KafkaReplayAnchor {
+    incarnation: Incarnation,
     pub raw: Pos,
     pub effective: Pos,
     pub term: Term,
     pub sequence: TermPosition,
+}
+
+const REPLAY_ANCHOR_VERSION: u8 = 1;
+const REPLAY_ANCHOR_LEN: usize = 1 + 32 + 4 * size_of::<u64>();
+
+impl KafkaReplayAnchor {
+    pub(super) fn encode(self) -> [u8; REPLAY_ANCHOR_LEN] {
+        let mut bytes = [0; REPLAY_ANCHOR_LEN];
+        let next = match self.sequence {
+            TermPosition::Expecting(sequence) => sequence.0,
+            TermPosition::Voided => 0,
+        };
+        bytes[0] = REPLAY_ANCHOR_VERSION;
+        bytes[1..33].copy_from_slice(&self.incarnation.0);
+        bytes[33..41].copy_from_slice(&self.raw.0.to_be_bytes());
+        bytes[41..49].copy_from_slice(&self.effective.0.to_be_bytes());
+        bytes[49..57].copy_from_slice(&self.term.0.to_be_bytes());
+        bytes[57..].copy_from_slice(&next.to_be_bytes());
+        bytes
+    }
+
+    pub(super) fn decode(bytes: &[u8]) -> Result<Self> {
+        let bytes: &[u8; REPLAY_ANCHOR_LEN] = bytes.try_into().map_err(|_| invalid_anchor())?;
+        if bytes[0] != REPLAY_ANCHOR_VERSION {
+            return Err(invalid_anchor());
+        }
+        let next = i64::from_be_bytes(bytes[57..].try_into().expect("sequence width"));
+        let sequence = match next {
+            0 => TermPosition::Voided,
+            1.. => TermPosition::Expecting(TermSequence(next)),
+            _ => return Err(invalid_anchor()),
+        };
+        Ok(Self {
+            incarnation: Incarnation(bytes[1..33].try_into().expect("incarnation width")),
+            raw: Pos(u64::from_be_bytes(
+                bytes[33..41].try_into().expect("raw position width"),
+            )),
+            effective: Pos(u64::from_be_bytes(
+                bytes[41..49].try_into().expect("effective position width"),
+            )),
+            term: Term(i64::from_be_bytes(
+                bytes[49..57].try_into().expect("term width"),
+            )),
+            sequence,
+        })
+    }
+}
+
+fn invalid_anchor() -> Anomaly {
+    Anomaly::fault(
+        "rtdb.replication/invalid-kafka-checkpoint",
+        "Kafka replay state does not belong to the installed cut",
+    )
 }
 
 pub(super) struct KafkaFold<M> {
@@ -71,15 +125,13 @@ impl<M: Machine> KafkaFold<M> {
     }
 
     pub(super) fn restore(history: Folded<M>, anchor: KafkaReplayAnchor) -> Result<Self> {
-        if anchor.raw.0 != history.cursor().cut()
+        if anchor.incarnation != history.cursor().incarnation()
+            || anchor.raw.0 != history.cursor().cut()
             || anchor.effective > anchor.raw
             || (anchor.raw.0 == 0 && anchor.term != Term(0))
             || (anchor.effective.0 > 0 && anchor.term == Term(0))
         {
-            return Err(Anomaly::fault(
-                "rtdb.replication/invalid-kafka-checkpoint",
-                "Kafka replay state does not belong to the installed cut",
-            ));
+            return Err(invalid_anchor());
         }
         Ok(Self {
             history,
@@ -90,6 +142,7 @@ impl<M: Machine> KafkaFold<M> {
 
     pub(super) fn anchor(&self) -> KafkaReplayAnchor {
         KafkaReplayAnchor {
+            incarnation: self.history.cursor().incarnation(),
             raw: Pos(self.history.cursor().cut()),
             effective: self.effective,
             term: self.fence.highest_term(),
@@ -175,7 +228,7 @@ mod tests {
     use rtdb_format::envelope::{ReplicaBody, barrier::Barrier, chained::ChainedBody};
     use rtdb_storage::log::{LogOffset, LogRecord, stored_frame_digest};
     use rtdb_types::{
-        TermSequence, Timestamp,
+        Timestamp,
         kernel::{Batch, Header},
     };
 
@@ -386,6 +439,24 @@ mod tests {
             .unwrap();
         assert!(applied.is_none());
         assert_eq!(fold.anchor(), anchor);
+    }
+
+    #[test]
+    fn recovery_kafka_anchor_binds_dense_progress_to_the_same_incarnation() {
+        let fold = start();
+        let saved = fold.anchor();
+        let encoded = saved.encode();
+        let decoded = KafkaReplayAnchor::decode(&encoded).unwrap();
+        assert_eq!(decoded, saved);
+        let restored = KafkaFold::restore(fold.history, decoded).unwrap();
+        assert_eq!(restored.anchor(), saved);
+        let mut changed = encoded;
+        changed[1] ^= 0x80;
+        let other_incarnation = KafkaReplayAnchor::decode(&changed).unwrap();
+        let refused = KafkaFold::restore(restored.history, other_incarnation)
+            .err()
+            .unwrap();
+        assert_eq!(refused.code, "rtdb.replication/invalid-kafka-checkpoint");
     }
 
     #[test]
