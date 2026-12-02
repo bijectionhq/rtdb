@@ -1,0 +1,46 @@
+{
+  "summary": "The generation envelope binds the database, generation, context tag and every byte of its record coordinate.",
+  "flags": ["--no-external-by-default", "--crate-type=lib"],
+  "min_verified_functions": 10,
+  "controls": {
+    "drop_the_second_coordinate_word": {
+      "mutate": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "find": "    bytes.extend_from_slice(&encode(second));",
+        "replace": "    bytes.extend_from_slice(&encode(0));"
+      }],
+      "expect": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "function": "bind_coordinate",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 9
+    },
+    "drop_the_source_position": {
+      "mutate": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "find": "    bytes.extend_from_slice(&encode(position));",
+        "replace": "    bytes.extend_from_slice(&encode(0));"
+      }],
+      "expect": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "function": "bind_position",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 9
+    },
+    "replace_the_object_identity": {
+      "mutate": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "find": "    bytes.extend_from_slice(identity);",
+        "replace": "    bytes.extend_from_slice(&[0u8; 32]);"
+      }],
+      "expect": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "function": "bind_identity",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 9
+    }
+  }
+}

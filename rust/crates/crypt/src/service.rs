@@ -1,0 +1,217 @@
+use std::collections::BTreeMap;
+
+use async_trait::async_trait;
+use parking_lot::Mutex;
+use rtdb_reclaim::erase::{CondemnedKey, ErasureProfile};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
+
+use crate::{DataKey, Generation, aead, invalid_envelope, key_state};
+
+pub type DestructionGrant = CondemnedKey;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Qualification {
+    pub durable: bool,
+    pub irreversible_destroy: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ErasureRequirement {
+    Irreversible,
+    AllowUnqualified,
+}
+
+pub fn qualify_key_service(
+    service: &dyn KeyService,
+    durable_database: bool,
+    requirement: ErasureRequirement,
+) -> Result<ErasureProfile> {
+    let qualification = service.qualification();
+    if !durable_database || qualification.durable {
+        if qualification.irreversible_destroy {
+            return Ok(ErasureProfile::Qualified);
+        }
+        if requirement == ErasureRequirement::AllowUnqualified {
+            return Ok(ErasureProfile::NoIrreversibleGuarantee);
+        }
+    }
+    Err(Anomaly::incorrect(
+        "rtdb/key-service-unqualified",
+        "The key service cannot meet this database's durability and erasure requirements",
+    ))
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Destroyed {
+    pub generation: Generation,
+}
+
+#[derive(Debug)]
+pub enum KeyFailure {
+    Destroyed,
+    Unknown,
+    Unavailable(Anomaly),
+    InvalidEnvelope(Anomaly),
+}
+
+impl From<KeyFailure> for Anomaly {
+    fn from(value: KeyFailure) -> Self {
+        match value {
+            KeyFailure::Destroyed => Anomaly::fault(
+                "rtdb.crypt/generation-destroyed",
+                "The key generation has been permanently destroyed",
+            ),
+            KeyFailure::Unknown => Anomaly::new(
+                AnomalyCategory::Unavailable,
+                "rtdb.crypt/unknown-generation",
+                "The key generation is unknown to the key service",
+            ),
+            KeyFailure::Unavailable(error) | KeyFailure::InvalidEnvelope(error) => error,
+        }
+    }
+}
+
+#[async_trait]
+pub trait KeyService: Send + Sync {
+    fn qualification(&self) -> Qualification;
+    async fn create(&self, generation: Generation) -> Result<()>;
+    async fn wrap(&self, generation: Generation, key: &DataKey, context: &[u8]) -> Result<Vec<u8>>;
+    async fn unwrap(
+        &self,
+        generation: Generation,
+        wrapped: &[u8],
+        context: &[u8],
+    ) -> std::result::Result<DataKey, KeyFailure>;
+    async fn destroy(&self, grant: &DestructionGrant) -> Result<Destroyed>;
+    async fn destroyed(&self, generation: Generation) -> Result<bool>;
+}
+
+enum Slot {
+    Live(DataKey),
+    Destroyed,
+}
+
+fn slot_state(slot: Option<&Slot>) -> key_state::KeyState {
+    match slot {
+        None => key_state::KeyState::Absent,
+        Some(Slot::Live(_)) => key_state::KeyState::Live,
+        Some(Slot::Destroyed) => key_state::KeyState::Destroyed,
+    }
+}
+
+#[derive(Default)]
+pub struct LocalKeyService {
+    keys: Mutex<BTreeMap<Generation, Slot>>,
+}
+
+impl LocalKeyService {
+    fn with_key<T>(
+        &self,
+        generation: Generation,
+        operation: impl FnOnce(&DataKey) -> std::result::Result<T, KeyFailure>,
+    ) -> std::result::Result<T, KeyFailure> {
+        match self.keys.lock().get(&generation) {
+            Some(Slot::Live(key)) => operation(key),
+            Some(Slot::Destroyed) => Err(KeyFailure::Destroyed),
+            None => Err(KeyFailure::Unknown),
+        }
+    }
+}
+
+#[async_trait]
+impl KeyService for LocalKeyService {
+    fn qualification(&self) -> Qualification {
+        Qualification {
+            durable: false,
+            irreversible_destroy: true,
+        }
+    }
+
+    async fn create(&self, generation: Generation) -> Result<()> {
+        let mut keys = self.keys.lock();
+        match key_state::create(slot_state(keys.get(&generation))) {
+            key_state::CreateKey::Provision => {
+                keys.insert(generation, Slot::Live(aead::random_key()?));
+                Ok(())
+            }
+            key_state::CreateKey::AlreadyLive => Ok(()),
+            key_state::CreateKey::RefuseDestroyed => Err(KeyFailure::Destroyed.into()),
+        }
+    }
+
+    async fn wrap(&self, generation: Generation, key: &DataKey, context: &[u8]) -> Result<Vec<u8>> {
+        self.with_key(generation, |master| {
+            aead::seal(master, context, &**key).map_err(KeyFailure::Unavailable)
+        })
+        .map_err(Into::into)
+    }
+
+    async fn unwrap(
+        &self,
+        generation: Generation,
+        wrapped: &[u8],
+        context: &[u8],
+    ) -> std::result::Result<DataKey, KeyFailure> {
+        self.with_key(generation, |master| {
+            unwrap_wrapped_key(master, wrapped, context)
+        })
+    }
+
+    async fn destroy(&self, grant: &DestructionGrant) -> Result<Destroyed> {
+        let generation = condemned_generation(grant);
+        let mut keys = self.keys.lock();
+        match key_state::destroy(slot_state(keys.get(&generation))) {
+            key_state::DestroyKey::WriteTombstone => {
+                keys.insert(generation, Slot::Destroyed);
+            }
+            key_state::DestroyKey::AlreadyDestroyed => (),
+        }
+        Ok(Destroyed { generation })
+    }
+
+    async fn destroyed(&self, generation: Generation) -> Result<bool> {
+        Ok(matches!(
+            self.keys.lock().get(&generation),
+            Some(Slot::Destroyed)
+        ))
+    }
+}
+
+pub fn condemned_generation(grant: &DestructionGrant) -> Generation {
+    Generation {
+        database: uuid::Uuid::from_u128(grant.domain().0),
+        number: grant.generation(),
+    }
+}
+
+pub fn wrap_with_key(master: &DataKey, key: &DataKey, context: &[u8]) -> Result<Vec<u8>> {
+    aead::seal(master, context, &**key)
+}
+
+pub fn unwrap_wrapped_key(
+    master: &DataKey,
+    wrapped: &[u8],
+    context: &[u8],
+) -> std::result::Result<DataKey, KeyFailure> {
+    let bytes = aead::open(master, context, wrapped).map_err(KeyFailure::InvalidEnvelope)?;
+    bytes
+        .as_slice()
+        .try_into()
+        .map(DataKey::new)
+        .map_err(|_| KeyFailure::InvalidEnvelope(invalid_envelope()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn erasure_qualification_cannot_waive_database_key_durability() {
+        let service = LocalKeyService::default();
+        assert_eq!(
+            qualify_key_service(&service, false, ErasureRequirement::Irreversible).unwrap(),
+            ErasureProfile::Qualified
+        );
+        assert!(qualify_key_service(&service, true, ErasureRequirement::AllowUnqualified).is_err());
+    }
+}

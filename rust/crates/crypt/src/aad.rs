@@ -83,3 +83,11 @@ pub(super) fn bind_identity(bytes: &mut Vec<u8>, domain: u8, identity: &[u8]) {
     bytes.push(domain);
     bytes.extend_from_slice(identity);
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures final(bytes)@ == old(bytes)@.push(domain) + producer@ + big_endian(sequence),
+))]
+pub(super) fn bind_name(bytes: &mut Vec<u8>, domain: u8, producer: &[u8; 16], sequence: u64) {
+    bind_identity(bytes, domain, producer);
+    bytes.extend_from_slice(&encode(sequence));
+}

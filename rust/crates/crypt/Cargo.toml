@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 aes-siv = "0.7"
 async-trait.workspace = true
+rtdb-reclaim = { path = "../reclaim" }
 rtdb-types.workspace = true
 parking_lot.workspace = true
 ring = "0.17"

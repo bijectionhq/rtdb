@@ -26,8 +26,13 @@ pub(super) fn seal(key: &DataKey, aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8
     let mut salt = [0; SALT_LEN];
     random(&mut salt)?;
     let key = one_time_key(key, &salt)?;
-    let mut ciphertext = plaintext.to_vec();
-    key.seal_in_place_append_tag(nonce(), Aad::from(aad), &mut ciphertext)
+    let capacity = plaintext
+        .len()
+        .checked_add(AES_256_GCM.tag_len())
+        .ok_or_else(invalid_envelope)?;
+    let mut ciphertext = Zeroizing::new(Vec::with_capacity(capacity));
+    ciphertext.extend_from_slice(plaintext);
+    key.seal_in_place_append_tag(nonce(), Aad::from(aad), &mut *ciphertext)
         .map_err(|_| invalid_envelope())?;
     let mut bytes = Vec::with_capacity(SALT_LEN + ciphertext.len());
     bytes.extend_from_slice(&salt);

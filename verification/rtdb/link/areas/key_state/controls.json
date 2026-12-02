@@ -1,0 +1,9 @@
+[
+  {
+    "name": "create-an-already-destroyed-generation",
+    "file": "rust/crates/crypt/src/key_state.rs",
+    "find": "        if state_tag == 0 { 0 } else if state_tag == 1 { 1 } else { 2 }",
+    "replace": "        if state_tag == 1 { 1 } else { 0 }",
+    "theorem": "link_creation_tag"
+  }
+]

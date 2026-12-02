@@ -3,9 +3,13 @@
 mod aead;
 mod custody;
 pub mod custody_provider;
+mod envelope;
 mod file;
+pub mod key_state;
+mod key_table;
 mod local;
 pub mod receiver_clock;
+mod service;
 mod source;
 pub mod store_watch_drain;
 pub use source::SourceAdmissionKey;
@@ -17,13 +21,21 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-pub use file::FileKms;
-pub use local::LocalKms;
 pub use custody::CustodyVault;
+pub use envelope::{open_with_object_key, open_with_service, seal_with_service, unwrap_object_key};
+pub use file::FileKms;
+pub use key_table::{KeyTable, ObjectName};
+pub use local::LocalKms;
+pub use service::{
+    Destroyed, DestructionGrant, ErasureRequirement, KeyFailure, KeyService, LocalKeyService,
+    Qualification, condemned_generation, qualify_key_service, unwrap_wrapped_key, wrap_with_key,
+};
 
 pub type DataKey = Zeroizing<[u8; 32]>;
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
+#[derive(
+    Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,
+)]
 #[serde(deny_unknown_fields)]
 pub struct Generation {
     pub database: Uuid,
@@ -47,9 +59,15 @@ pub struct RecoveryKeyHold {
 /// Implementations serving durable databases preserve retirement and destruction across restart.
 #[async_trait]
 pub trait Kms: Send + Sync {
-    fn protects_replay_keys(&self) -> bool { false }
-    fn supports_durable_generation_retirement(&self) -> bool { false }
-    async fn generation_destroyed(&self, _generation: Generation) -> Result<bool> { Ok(false) }
+    fn protects_replay_keys(&self) -> bool {
+        false
+    }
+    fn supports_durable_generation_retirement(&self) -> bool {
+        false
+    }
+    async fn generation_destroyed(&self, _generation: Generation) -> Result<bool> {
+        Ok(false)
+    }
 
     async fn create(&self, generation: Generation) -> Result<()>;
     async fn wrap(&self, generation: Generation, key: &DataKey, context: &[u8]) -> Result<Vec<u8>>;
@@ -79,22 +97,57 @@ pub trait Kms: Send + Sync {
 }
 
 fn recovery_key_hold_unsupported() -> Anomaly {
-    Anomaly::unsupported("rtdb.crypt/recovery-key-hold", "This key provider cannot retain a recovery generation")
+    Anomaly::unsupported(
+        "rtdb.crypt/recovery-key-hold",
+        "This key provider cannot retain a recovery generation",
+    )
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Context {
-    File { epoch: u64, seq: u64 },
-    Manifest { epoch: u64, seq: u64 },
-    Journal { lsn: u64 },
-    CustodyValue { binding: [u8; 32] },
-    PortableBackup { header_digest: [u8; 32] },
-    KeyTable { epoch: u64, seq: u64 },
-    Source { position: u64 },
-    Kafka { term: u64, sequence: u64 },
-    Crash { object_digest: [u8; 32] },
+    File {
+        epoch: u64,
+        seq: u64,
+    },
+    Manifest {
+        epoch: u64,
+        seq: u64,
+    },
+    Journal {
+        lsn: u64,
+    },
+    CustodyValue {
+        binding: [u8; 32],
+    },
+    PortableBackup {
+        header_digest: [u8; 32],
+    },
+    KeyTable {
+        epoch: u64,
+        seq: u64,
+    },
+    Source {
+        position: u64,
+    },
+    Kafka {
+        term: u64,
+        sequence: u64,
+    },
+    Crash {
+        object_digest: [u8; 32],
+    },
     /// The caller assigns this identity before the broker assigns an offset.
-    SourceAdmission { id: [u8; 16] },
+    SourceAdmission {
+        id: [u8; 16],
+    },
+    Object {
+        producer: [u8; 16],
+        sequence: u64,
+    },
+    ManifestKeyTable {
+        producer: [u8; 16],
+        sequence: u64,
+    },
 }
 
 mod aad;
@@ -129,6 +182,12 @@ impl Context {
             Self::Kafka { term, sequence } => aad::bind_coordinate(&mut bytes, 8, term, sequence),
             Self::Crash { object_digest } => aad::bind_identity(&mut bytes, 9, &object_digest),
             Self::SourceAdmission { id } => aad::bind_identity(&mut bytes, 10, &id),
+            Self::Object { producer, sequence } => {
+                aad::bind_name(&mut bytes, 11, &producer, sequence)
+            }
+            Self::ManifestKeyTable { producer, sequence } => {
+                aad::bind_name(&mut bytes, 12, &producer, sequence)
+            }
         }
         bytes
     }
@@ -144,16 +203,8 @@ pub async fn seal(
     let data_key = aead::random_key()?;
     let aad = context.aad(generation);
     let wrapped = kms.wrap(generation, &data_key, &aad).await?;
-    let wrapped_len = u32::try_from(wrapped.len()).map_err(|_| invalid_envelope())?;
     let ciphertext = aead::seal(&data_key, &aad, plaintext)?;
-
-    let mut bytes = Vec::with_capacity(HEADER.len() + 12 + wrapped.len() + ciphertext.len());
-    bytes.extend_from_slice(HEADER);
-    bytes.extend_from_slice(&generation.number.to_be_bytes());
-    bytes.extend_from_slice(&wrapped_len.to_be_bytes());
-    bytes.extend_from_slice(&wrapped);
-    bytes.extend_from_slice(&ciphertext);
-    Ok(bytes)
+    envelope::Envelope::encode(generation, &wrapped, &ciphertext)
 }
 
 pub struct SealedRecord(Vec<u8>);
@@ -174,7 +225,9 @@ pub async fn seal_record(
     context: Context,
     plaintext: &[u8],
 ) -> Result<SealedRecord> {
-    seal(kms, generation, context, plaintext).await.map(SealedRecord)
+    seal(kms, generation, context, plaintext)
+        .await
+        .map(SealedRecord)
 }
 
 /// Hashes the stored bytes, including both the envelope header and ciphertext.
@@ -188,14 +241,21 @@ pub struct Plaintext {
 }
 
 /// Encrypts an immutable object whose data key is held and transferred separately.
-pub fn seal_detached(generation: Generation, context: Context, plaintext: &[u8]) -> Result<(DataKey, Vec<u8>)> {
+pub fn seal_detached(
+    generation: Generation,
+    context: Context,
+    plaintext: &[u8],
+) -> Result<(DataKey, Vec<u8>)> {
     let key = aead::random_key()?;
     let ciphertext = aead::seal(&key, &context.aad(generation), plaintext)?;
     Ok((key, ciphertext))
 }
 
 pub fn open_detached(
-    generation: Generation, context: Context, key: &DataKey, ciphertext: &[u8],
+    generation: Generation,
+    context: Context,
+    key: &DataKey,
+    ciphertext: &[u8],
 ) -> Result<Zeroizing<Vec<u8>>> {
     aead::open(key, &context.aad(generation), ciphertext)
 }
@@ -208,23 +268,11 @@ pub async fn open(
     context: Context,
     envelope: &[u8],
 ) -> Result<Plaintext> {
-    let input = envelope.strip_prefix(HEADER).ok_or_else(invalid_envelope)?;
-    let (number, input) = input
-        .split_first_chunk::<8>()
-        .ok_or_else(invalid_envelope)?;
-    let (wrapped_len, input) = input
-        .split_first_chunk::<4>()
-        .ok_or_else(invalid_envelope)?;
-    let (wrapped, ciphertext) = input
-        .split_at_checked(u32::from_be_bytes(*wrapped_len) as usize)
-        .ok_or_else(invalid_envelope)?;
-    let generation = Generation {
-        database,
-        number: u64::from_be_bytes(*number),
-    };
+    let envelope = envelope::Envelope::parse(database, envelope)?;
+    let generation = envelope.generation;
     let aad = context.aad(generation);
-    let key = kms.unwrap(generation, wrapped, &aad).await?;
-    let bytes = aead::open(&key, &aad, ciphertext)?;
+    let key = kms.unwrap(generation, envelope.wrapped, &aad).await?;
+    let bytes = aead::open(&key, &aad, envelope.ciphertext)?;
     kms.check_readable(generation).await?;
     Ok(Plaintext { generation, bytes })
 }
@@ -242,6 +290,6 @@ pub fn erased_under_view() -> Anomaly {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod record_tests;
+#[cfg(test)]
+mod tests;

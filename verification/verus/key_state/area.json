@@ -1,0 +1,33 @@
+{
+  "summary": "The key slot's tombstone is terminal and can be installed before a delayed key creation.",
+  "flags": ["--no-external-by-default", "--crate-type=lib"],
+  "min_verified_functions": 4,
+  "controls": {
+    "recreate_destroyed_generation": {
+      "mutate": [{
+        "file": "rust/crates/crypt/src/key_state.rs",
+        "find": "        KeyState::Destroyed => CreateKey::RefuseDestroyed,\n    }\n}",
+        "replace": "        KeyState::Destroyed => CreateKey::Provision,\n    }\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/crypt/src/key_state.rs",
+        "function": "create",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 3
+    },
+    "forget_destroy_of_an_absent_slot": {
+      "mutate": [{
+        "file": "rust/crates/crypt/src/key_state.rs",
+        "find": "        KeyState::Absent | KeyState::Live => DestroyKey::WriteTombstone,\n        KeyState::Destroyed => DestroyKey::AlreadyDestroyed,\n    }\n}",
+        "replace": "        KeyState::Live => DestroyKey::WriteTombstone,\n        KeyState::Absent | KeyState::Destroyed => DestroyKey::AlreadyDestroyed,\n    }\n}"
+      }],
+      "expect": [{
+        "file": "rust/crates/crypt/src/key_state.rs",
+        "function": "destroy",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 3
+    }
+  }
+}
