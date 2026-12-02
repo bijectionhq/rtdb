@@ -5,7 +5,7 @@
 
 use super::{recovery::Operation, *};
 
-use rtdb_lineage::SignedLineageFloor;
+use rtdb_lineage::{HistoryId, SignedLineageFloor};
 
 pub(super) fn valid_floor(floor: &SignedLineageFloor, authority: Uuid, name: &str, binding: Binding) -> bool {
     floor.binding == binding && floor.authority == authority && floor.database == name && floor.source.valid()
@@ -123,6 +123,29 @@ async fn retired(reader: &mut index::Reader<'_, State>, incarnation: Uuid) -> Re
 enum PredecessorBasis { Floor, Exact }
 
 impl ActivationAuthority {
+    /// Resolves the history containing the requested current binding from certified publications.
+    pub async fn history_id(&self, name: &str, binding: Binding) -> Result<HistoryId> {
+        let stream = self.control_stream(name)?;
+        let (mut at, record) = self.read_record(name).await?;
+        let (mut state, mut bytes) = record.ok_or_else(unavailable)?;
+        state.require(binding)?;
+        loop {
+            self.control_proof(name, stream, at, &bytes).await?;
+            let Some(publication) = state.publication.filter(Publication::predecessor_was_sealed) else {
+                return Ok(HistoryId::starting_at(state.binding.incarnation));
+            };
+            let predecessor = publication.predecessor;
+            let (prior_at, prior, prior_bytes) = self.first_record_at_revision(name, stream, at, predecessor.revision)
+                .await?.ok_or_else(corrupt)?;
+            if prior.binding != predecessor
+                || publication.signed_segment.previous != prior.publication.as_ref().map(|prior| prior.signed_segment.digest())
+            {
+                return Err(corrupt());
+            }
+            (at, state, bytes) = (prior_at, prior, prior_bytes);
+        }
+    }
+
     pub(super) async fn translate_read_floor(&self, name: &str, binding: Binding, basis: Basis) -> Result<Basis> {
         self.translate_predecessor_basis(name, binding, basis, PredecessorBasis::Floor).await
     }
@@ -345,18 +368,28 @@ impl ActivationAuthority {
             None => return Ok(None),
         };
         let head = match self.shard(name).await?.journal.head(stream).await {
-            Ok(head) => head.0,
-            Err(JournalError::NotFound) => 0,
+            Ok(head) => head,
+            Err(JournalError::NotFound) => Lsn(0),
             Err(error) => return Err(journal_error(error)),
         };
-        if head == 0 {
+        let Some((at, state, bytes)) = self.first_record_at_revision(name, stream, head, revision).await? else {
+            return Ok(None);
+        };
+        let publishes = state.publication.as_ref().is_some_and(|publication| publication.predecessor == predecessor);
+        Ok(publishes.then_some((stream, at, state, bytes)))
+    }
+
+    async fn first_record_at_revision(
+        &self, name: &str, stream: StreamId, head: Lsn, revision: u64,
+    ) -> Result<Option<(Lsn, State, Bytes)>> {
+        if head.0 == 0 {
             return Ok(None);
         }
         let mut first = 1;
-        let mut last = head;
+        let mut last = head.0;
         while first < last {
             let middle = first + (last - first) / 2;
-            let (state, _) = self.record_at(name, stream, Lsn(middle), Lsn(head)).await?;
+            let (state, _) = self.record_at(name, stream, Lsn(middle), head).await?;
             if state.binding.revision < revision {
                 first = middle + 1;
             } else {
@@ -364,10 +397,8 @@ impl ActivationAuthority {
             }
         }
         let at = Lsn(first);
-        let (state, bytes) = self.record_at(name, stream, at, Lsn(head)).await?;
-        let publishes = state.binding.revision == revision
-            && state.publication.as_ref().is_some_and(|publication| publication.predecessor == predecessor);
-        Ok(publishes.then_some((stream, at, state, bytes)))
+        let (state, bytes) = self.record_at(name, stream, at, head).await?;
+        Ok((state.binding.revision == revision).then_some((at, state, bytes)))
     }
 
     /// The recovery publication that replaced `predecessor`, read from the

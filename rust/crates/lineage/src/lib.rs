@@ -24,6 +24,17 @@ pub struct Binding {
     pub revision: u64,
 }
 
+/// Identity of one logical application history across certified lossless moves.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct HistoryId(Uuid);
+
+impl HistoryId {
+    pub const fn starting_at(incarnation: Uuid) -> Self { Self(incarnation) }
+
+    pub const fn uuid(self) -> Uuid { self.0 }
+}
+
 pub fn validate_deployment_name(name: &str) -> Result<()> {
     if name.is_empty() || name.len() > 255 || name.chars().any(char::is_control) {
         return Err(Anomaly::incorrect("rtdb.multi/configuration", "Invalid deployment name"));

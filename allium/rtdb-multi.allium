@@ -113,6 +113,7 @@ contract HostedMulti {
     @invariant HostedIncarnationIdentity
         -- A hosted incarnation is the stream ID derived from its recorded genesis.
         -- The deployment identity survives a change of incarnation.
+        -- The logical history identity is the first incarnation since the last unknown-tail recovery, as established by certified activation publications.
         -- Activation records the exact initial genesis, journal trust anchor digest, object namespace and generation vault namespace before the installer creates its stream.
         -- A retry adopts the genesis selected for the exact installation and durability media.
         -- Hosted recovery attests the destination journal anchor and both storage namespaces before publication.
