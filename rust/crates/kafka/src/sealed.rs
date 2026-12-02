@@ -1,5 +1,10 @@
+use std::sync::Arc;
+
 use bytes::Bytes;
-use rtdb_crypt::{Context, Generation, Kms, open, seal_record, stored_frame_digest};
+use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_crypt::{
+    Context, Generation, Kms, open, seal_record, sealed_record_size_bound, stored_frame_digest,
+};
 use rtdb_format::envelope::seal_header::{SealCoordinate, SealHeader};
 use rtdb_storage::log::{AuthenticatedFrame, LogMetadata, LogRecord, StoredLogRecord};
 use rtdb_types::{Anomaly, Result};
@@ -26,6 +31,7 @@ pub(crate) async fn seal_kafka_frame(
     generation: Generation,
     header: SealHeader,
     payload: &[u8],
+    memory: &Arc<MemoryBudget>,
 ) -> Result<SealedKafkaFrame> {
     if payload.is_empty() {
         return Err(Anomaly::incorrect(
@@ -36,6 +42,17 @@ pub(crate) async fn seal_kafka_frame(
     let input_len = SealHeader::MAX_ENCODED_LEN
         .checked_add(payload.len())
         .ok_or_else(too_large)?;
+    let sealed_bound = sealed_record_size_bound(kms, input_len).ok_or_else(too_large)?;
+    let scratch = sealed_bound
+        .checked_mul(2)
+        .and_then(|ciphertext_and_envelope| ciphertext_and_envelope.checked_add(input_len))
+        .ok_or_else(too_large)?;
+    let _scratch = memory.reserve(scratch)?;
+    let allocation = memory.reserve(
+        SealHeader::MAX_ENCODED_LEN
+            .checked_add(sealed_bound)
+            .ok_or_else(too_large)?,
+    )?;
     let mut input = Zeroizing::new(Vec::with_capacity(input_len));
     header.encode(&mut *input);
     let header_len = input.len();
@@ -49,9 +66,23 @@ pub(crate) async fn seal_kafka_frame(
     bytes.extend_from_slice(sealed.as_bytes());
     let digest = stored_frame_digest(&bytes);
     Ok(SealedKafkaFrame {
-        bytes: Bytes::from(bytes),
+        bytes: Bytes::from_owner(StoredBytes {
+            bytes,
+            _allocation: allocation,
+        }),
         digest,
     })
+}
+
+struct StoredBytes {
+    bytes: Vec<u8>,
+    _allocation: Arc<MemoryReservation>,
+}
+
+impl AsRef<[u8]> for StoredBytes {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
 }
 
 pub(crate) struct OpenedKafkaFrame<'a> {
@@ -86,6 +117,7 @@ impl OpenedKafkaFrame<'_> {
 struct ClearPayload {
     bytes: Zeroizing<Vec<u8>>,
     start: usize,
+    _allocation: Arc<MemoryReservation>,
 }
 
 impl AsRef<[u8]> for ClearPayload {
@@ -99,8 +131,10 @@ pub(crate) async fn open_kafka_frame<'a>(
     database: Uuid,
     stream: [u8; 32],
     stored: &[u8],
+    memory: &Arc<MemoryBudget>,
 ) -> Result<OpenedKafkaFrame<'a>> {
     let (header, encrypted) = SealHeader::decode(stream, stored)?;
+    let allocation = memory.reserve(encrypted.len())?;
     let clear = open(kms, database, context(header.coordinate), encrypted).await?;
     let payload = header.authenticated_payload(&clear.bytes)?;
     let payload_start = clear.bytes.len() - payload.len();
@@ -112,6 +146,7 @@ pub(crate) async fn open_kafka_frame<'a>(
         payload: ClearPayload {
             bytes: clear.bytes,
             start: payload_start,
+            _allocation: allocation,
         },
     })
 }
@@ -131,7 +166,7 @@ fn context(coordinate: SealCoordinate) -> Context {
 fn too_large() -> Anomaly {
     Anomaly::incorrect(
         "rtdb.kafka/sealed-frame-size",
-        "Sealed journal frame size exceeds the allocation range",
+        "Sealed journal frame has no representable provider allocation bound",
     )
 }
 
@@ -146,6 +181,7 @@ mod tests {
     #[tokio::test]
     async fn seal_binds_kafka_replay_to_its_stream_and_authenticated_role() {
         let kms = LocalKms::new(|| 0);
+        let memory = MemoryBudget::new(1 << 20);
         let generation = Generation {
             database: Uuid::from_u128(17),
             number: 2,
@@ -158,12 +194,18 @@ mod tests {
                 sequence: 0,
             },
         };
-        let sealed = seal_kafka_frame(&kms, generation, claim, b"claim")
+        let sealed = seal_kafka_frame(&kms, generation, claim, b"claim", &memory)
             .await
             .unwrap();
-        let opened = open_kafka_frame(&kms, generation.database, claim.stream, sealed.bytes())
-            .await
-            .unwrap();
+        let opened = open_kafka_frame(
+            &kms,
+            generation.database,
+            claim.stream,
+            sealed.bytes(),
+            &memory,
+        )
+        .await
+        .unwrap();
         assert_eq!(opened.header, claim);
         assert_eq!(opened.stored_digest, sealed.digest());
         let metadata = LogMetadata {
@@ -200,9 +242,15 @@ mod tests {
             changed.encode(&mut transplanted);
             transplanted.extend_from_slice(ciphertext);
             assert!(
-                open_kafka_frame(&kms, generation.database, changed.stream, &transplanted)
-                    .await
-                    .is_err()
+                open_kafka_frame(
+                    &kms,
+                    generation.database,
+                    changed.stream,
+                    &transplanted,
+                    &memory
+                )
+                .await
+                .is_err()
             );
         }
     }
@@ -217,6 +265,7 @@ mod tests {
         let clock = Arc::new(AtomicI64::new(0));
         let now = Arc::clone(&clock);
         let kms = LocalKms::new(move || now.load(Ordering::Acquire));
+        let memory = MemoryBudget::new(1 << 20);
         let generation = Generation {
             database: Uuid::from_u128(17),
             number: 2,
@@ -226,20 +275,82 @@ mod tests {
             stream: [1; 32],
             coordinate: SealCoordinate::Source { admission: [3; 16] },
         };
-        let sealed = seal_kafka_frame(&kms, generation, header, b"source")
+        let sealed = seal_kafka_frame(&kms, generation, header, b"source", &memory)
             .await
             .unwrap();
-        let opened = open_kafka_frame(&kms, generation.database, header.stream, sealed.bytes())
-            .await
-            .unwrap();
+        let opened = open_kafka_frame(
+            &kms,
+            generation.database,
+            header.stream,
+            sealed.bytes(),
+            &memory,
+        )
+        .await
+        .unwrap();
         kms.retire(generation, 1).await.unwrap();
         clock.store(1, Ordering::Release);
         assert!(opened.admit().await.is_err());
     }
 
     #[tokio::test]
+    async fn seal_holds_memory_charges_until_the_last_stored_and_clear_clone_drops() {
+        let kms = LocalKms::new(|| 0);
+        let generation = Generation {
+            database: Uuid::from_u128(17),
+            number: 2,
+        };
+        kms.create(generation).await.unwrap();
+        let header = SealHeader {
+            stream: [2; 32],
+            coordinate: SealCoordinate::Lineage,
+        };
+        let too_small = MemoryBudget::new(1);
+        assert!(
+            seal_kafka_frame(&kms, generation, header, b"payload", &too_small)
+                .await
+                .is_err()
+        );
+        assert_eq!(too_small.used_bytes(), 0);
+
+        let memory = MemoryBudget::new(1 << 20);
+        let sealed = seal_kafka_frame(&kms, generation, header, b"payload", &memory)
+            .await
+            .unwrap();
+        let before_open = memory.used_bytes();
+        assert!(before_open >= sealed.bytes().len());
+        let stored = sealed.bytes().clone();
+        drop(sealed);
+        assert_eq!(memory.used_bytes(), before_open);
+        assert!(
+            open_kafka_frame(
+                &kms,
+                generation.database,
+                header.stream,
+                &stored,
+                &too_small
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(too_small.used_bytes(), 0);
+        let opened = open_kafka_frame(&kms, generation.database, header.stream, &stored, &memory)
+            .await
+            .unwrap();
+        let clear = opened.admit().await.unwrap();
+        assert_eq!(clear.as_ref(), b"payload");
+        let clone = clear.clone();
+        drop(clear);
+        assert!(memory.used_bytes() > before_open);
+        drop(stored);
+        assert!(memory.used_bytes() > 0);
+        drop(clone);
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[tokio::test]
     async fn seal_separates_lineage_from_a_term_zero_barrier() {
         let kms = LocalKms::new(|| 0);
+        let memory = MemoryBudget::new(1 << 20);
         let generation = Generation {
             database: Uuid::from_u128(17),
             number: 2,
@@ -249,7 +360,7 @@ mod tests {
             stream: [2; 32],
             coordinate: SealCoordinate::Lineage,
         };
-        let sealed = seal_kafka_frame(&kms, generation, lineage, b"lineage")
+        let sealed = seal_kafka_frame(&kms, generation, lineage, b"lineage", &memory)
             .await
             .unwrap();
         let (_, ciphertext) = SealHeader::decode(lineage.stream, sealed.bytes()).unwrap();
@@ -264,13 +375,25 @@ mod tests {
         barrier.encode(&mut transplanted);
         transplanted.extend_from_slice(ciphertext);
         assert!(
-            open_kafka_frame(&kms, generation.database, lineage.stream, &transplanted)
-                .await
-                .is_err()
-        );
-        let opened = open_kafka_frame(&kms, generation.database, lineage.stream, sealed.bytes())
+            open_kafka_frame(
+                &kms,
+                generation.database,
+                lineage.stream,
+                &transplanted,
+                &memory
+            )
             .await
-            .unwrap();
+            .is_err()
+        );
+        let opened = open_kafka_frame(
+            &kms,
+            generation.database,
+            lineage.stream,
+            sealed.bytes(),
+            &memory,
+        )
+        .await
+        .unwrap();
         assert_eq!(opened.admit().await.unwrap().as_ref(), b"lineage");
     }
 }
