@@ -25,8 +25,8 @@ pub(in crate::reclaim) struct ErasureKeyBirth {
 }
 
 pub use authenticated::{
-    CommittedGrant, GrantOutcome, InstalledEpoch, ReclamationLedger, ReclamationSnapshot,
-    RecoveryCheckpoint, SessionRenewal,
+    CommittedGrant, CommittedReplicaTrim, CommittedSourceTrim, GrantOutcome, InstalledEpoch,
+    ReclamationLedger, ReclamationSnapshot, RecoveryCheckpoint, ReplicaTrimOutcome, SessionRenewal,
 };
 pub(super) use authenticated::{SessionWrite, refused as refusal};
 

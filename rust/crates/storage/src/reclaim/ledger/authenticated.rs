@@ -4,7 +4,7 @@ use bytes::{BufMut, Bytes, BytesMut};
 use rtdb_format::keys::PhysicalObjectName;
 use rtdb_reclaim::{
     Digest, Edge, Edges, Epoch, Grant, Incarnation, Name, Owner, Position, Reason, RecoveryEdges,
-    Refusal, RootId, State, Target,
+    Refusal, RootId, SourcePosition, Src, State, Target,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -92,6 +92,62 @@ impl InstalledEpoch {
 
     pub fn epoch(&self) -> Epoch {
         self.epoch
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+}
+
+/// An authenticated inclusive replica trim floor.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CommittedReplicaTrim {
+    database: Incarnation,
+    through: Position,
+    revision: u64,
+}
+
+impl CommittedReplicaTrim {
+    pub fn database(self) -> Incarnation {
+        self.database
+    }
+
+    pub fn through(self) -> Position {
+        self.through
+    }
+
+    pub fn revision(self) -> u64 {
+        self.revision
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReplicaTrimOutcome {
+    Committed(CommittedReplicaTrim),
+    Baseline,
+    Conflict,
+}
+
+/// An authenticated inclusive trim floor for one source.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CommittedSourceTrim {
+    database: Incarnation,
+    source: Src,
+    through: SourcePosition,
+    revision: u64,
+}
+
+impl CommittedSourceTrim {
+    pub fn database(&self) -> Incarnation {
+        self.database
+    }
+
+    pub fn source(&self) -> &Src {
+        &self.source
+    }
+
+    pub fn through(&self) -> SourcePosition {
+        self.through
     }
 
     pub fn revision(&self) -> u64 {
@@ -505,6 +561,85 @@ impl ReclamationSnapshot {
                 && entry.target.cuts.is_some()
                 && entry.target.names.is_empty()
                 && entry.target.from.is_none()
+        })
+    }
+
+    /// Reopens an advanced replica trim floor after an uncertain CAS.
+    pub fn committed_replica_trim(&self) -> Option<CommittedReplicaTrim> {
+        let through = self.state.trim_floor();
+        (through != 0).then(|| CommittedReplicaTrim {
+            database: self.state.database(),
+            through,
+            revision: self.revision(),
+        })
+    }
+
+    /// Reopens the durable trim floor for the named source.
+    pub fn committed_source_trim(&self, source: &Src) -> Option<CommittedSourceTrim> {
+        self.state
+            .source_trim_floor(source)
+            .map(|through| CommittedSourceTrim {
+                database: self.state.database(),
+                source: source.clone(),
+                through,
+                revision: self.revision(),
+            })
+    }
+
+    /// The caller holds the writer publication lock and supplies edges at this snapshot's head.
+    /// After an uncertain return, reopen the durable floor.
+    pub async fn grant_replica_trim(
+        self,
+        epoch: Epoch,
+        edges: &(dyn Edges + Sync),
+        through: Position,
+    ) -> Result<ReplicaTrimOutcome> {
+        let installed = self.state.require_installed(epoch).map_err(refused)?;
+        if through == 0 && self.state.trim_floor() == 0 {
+            return Ok(ReplicaTrimOutcome::Baseline);
+        }
+        let (state, grant) =
+            rtdb_reclaim::grant_trim(installed, edges, through).map_err(refused)?;
+        let Some(revision) = self.commit_trim(state, "trim_replica").await? else {
+            return Ok(ReplicaTrimOutcome::Conflict);
+        };
+        Ok(ReplicaTrimOutcome::Committed(CommittedReplicaTrim {
+            database: grant.database(),
+            through: grant.through(),
+            revision,
+        }))
+    }
+
+    /// The caller holds the writer publication lock and supplies edges at this snapshot's head.
+    /// A comparison conflict returns `None`. After an uncertain return, reopen the durable floor.
+    pub async fn grant_source_trim(
+        self,
+        epoch: Epoch,
+        edges: &(dyn Edges + Sync),
+        source: Src,
+        through: SourcePosition,
+    ) -> Result<Option<CommittedSourceTrim>> {
+        let installed = self.state.require_installed(epoch).map_err(refused)?;
+        let (state, grant) =
+            rtdb_reclaim::grant_trim_src(installed, edges, source, through).map_err(refused)?;
+        Ok(self
+            .commit_trim(state, "trim_source")
+            .await?
+            .map(|revision| CommittedSourceTrim {
+                database: grant.database(),
+                source: grant.source().clone(),
+                through: grant.through(),
+                revision,
+            }))
+    }
+
+    async fn commit_trim(self, state: State, change: &'static str) -> Result<Option<u64>> {
+        if state == self.state {
+            return Ok(Some(self.revision()));
+        }
+        Ok(match self.cas(state, change, &[]).await? {
+            CasOutcome::Committed { revision } => Some(revision),
+            CasOutcome::Conflict => None,
         })
     }
 
@@ -1462,6 +1597,157 @@ mod tests {
                 .open_reclamation_ledger(Incarnation([5; 32]), Arc::clone(&cipher))
                 .unwrap();
             assert!(wrong_database.read().await.is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn ledger_trim_witnesses_require_a_committed_cover_and_the_exact_source() {
+        let database = Incarnation([4; 32]);
+        let ledger = Arc::new(ReclamationLedger::new(
+            Ledger::memory(),
+            database,
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        ));
+        let source = Src::External("source".into());
+        let intake = SourcePosition::from_parts(20, 0);
+        let edges = IntakeHistory(BTreeMap::from([(source.clone(), intake)]));
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        assert_eq!(
+            ledger
+                .read()
+                .await
+                .unwrap()
+                .grant_replica_trim(1, &edges, 0)
+                .await
+                .unwrap(),
+            ReplicaTrimOutcome::Baseline,
+        );
+        assert!(
+            ledger
+                .read()
+                .await
+                .unwrap()
+                .grant_replica_trim(1, &edges, 1)
+                .await
+                .is_err()
+        );
+        ledger
+            .read()
+            .await
+            .unwrap()
+            .advance_head(1, 3, &edges)
+            .await
+            .unwrap();
+        let objects: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let writer = AllocationWriter::new(Arc::clone(&ledger), objects);
+        let checkpoint = writer
+            .put_at(3, &edges, &[], Bytes::from_static(b"checkpoint"))
+            .await
+            .unwrap();
+        let cover = CheckpointEdges(Edge {
+            name: ObjectCoordinate::Default(checkpoint.name).name(),
+            digest: checkpoint.digest,
+        });
+        ledger
+            .read()
+            .await
+            .unwrap()
+            .retain_checkpoint(
+                1,
+                RecoveryCheckpoint {
+                    id: 2,
+                    root: RootId(2),
+                    through: 2,
+                    cover: &cover,
+                },
+                super::super::DEFAULT_RECOVERY_ROOTS,
+                &edges,
+            )
+            .await
+            .unwrap();
+
+        let stale = ledger.read().await.unwrap();
+        ledger.install(2).await.unwrap();
+        assert_eq!(
+            stale.grant_replica_trim(1, &edges, 2).await.unwrap(),
+            ReplicaTrimOutcome::Conflict,
+        );
+        assert!(
+            ledger
+                .read()
+                .await
+                .unwrap()
+                .grant_replica_trim(2, &edges, 3)
+                .await
+                .is_err()
+        );
+        let ReplicaTrimOutcome::Committed(replica) = ledger
+            .read()
+            .await
+            .unwrap()
+            .grant_replica_trim(2, &edges, 2)
+            .await
+            .unwrap()
+        else {
+            panic!("the covered cut must advance the floor");
+        };
+        assert_eq!((replica.database(), replica.through()), (database, 2));
+        let current = ledger.read().await.unwrap();
+        assert_eq!(current.committed_replica_trim(), Some(replica));
+        assert!(current.committed_source_trim(&source).is_none());
+        let source_floor = current
+            .grant_source_trim(2, &edges, source.clone(), intake)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (
+                source_floor.database(),
+                source_floor.source(),
+                source_floor.through()
+            ),
+            (database, &source, intake)
+        );
+
+        let current = ledger.read().await.unwrap();
+        assert_eq!(
+            current.committed_source_trim(&source),
+            Some(source_floor.clone())
+        );
+        assert!(current.committed_source_trim(&Src::Source).is_none());
+        assert_eq!(
+            current
+                .grant_source_trim(2, &edges, source.clone(), intake)
+                .await
+                .unwrap(),
+            Some(source_floor.clone()),
+        );
+        assert_eq!(
+            ledger.read().await.unwrap().revision(),
+            source_floor.revision()
+        );
+    }
+
+    struct IntakeHistory(BTreeMap<Src, SourcePosition>);
+
+    impl SourceWatermarks for IntakeHistory {
+        fn intake_at(&self, source: &Src, at: Position) -> Option<SourcePosition> {
+            self.0.get(source).copied().filter(|_| at == 2)
+        }
+    }
+
+    impl Edges for IntakeHistory {
+        fn catalog(&self, _: RangeInclusive<Position>) -> EdgeSet {
+            EdgeSet::Known(Vec::new())
+        }
+        fn replica(&self, _: RangeInclusive<Position>) -> EdgeSet {
+            EdgeSet::Known(Vec::new())
+        }
+        fn source(&self, _: &Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
+            EdgeSet::Known(Vec::new())
+        }
+        fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> {
+            Some(&self.0)
         }
     }
 

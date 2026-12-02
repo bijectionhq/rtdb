@@ -364,6 +364,13 @@ contract LedgerBackedRecoveryRetention {
         -- The writer verifies the replacement's closure under its installed epoch before changing the retained recovery set.
         -- From the first recovery admission onward, the ledger retains a usable recovery root.
 
+    @invariant CommittedTrimFloor
+        -- A replica or source trim uses an inclusive floor observed in that database's authenticated ledger.
+        -- The installed writer commits the floor against the applied history and its recoverable coverage.
+        -- A fresh authenticated read can recover a floor whose comparison reply was lost.
+        -- The replica baseline represents an empty trimmed prefix.
+        -- The provider caller binds the receipt to the exact database and source stream and obtains current tenure authorization before trimming.
+
     @invariant ReplaceRecoveryRoots
         -- The newest configured number of confirmed checkpoints retain recovery roots, with a default of two.
         -- Checkpoints are ordered by replica cut and then by ordered checkpoint identity.
