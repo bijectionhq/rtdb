@@ -66,6 +66,9 @@ A proof of the cleanup marker under the fail-stop model establishes one step of 
 
 ## Checked evidence
 
+The kernel package carries the [ordered-index recovery laws](../rtdb/RTDB/Recovery/OrderedIndex.lean) and [temporal replay laws](../rtdb/RTDB/Recovery/OrderedTemporal.lean) through `RTDB.Recovery.Select`.
+The legacy audit also covers the generation-based collection mark and layout rebuild laws.
+
 The owner-authorized MacBook Pro M1 run through Rex checked commit
 `3b3200da657a47f21cbf6442911dd9b34e15611f` on 2026-11-21. The five checkpoint and
 cleanup configurations ran at `be62820b550acba4917d56fafd0255dc441f1206`. Their

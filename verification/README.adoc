@@ -258,7 +258,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   Its bounds admit two pending outcomes and four timestamps. TLC exhausts the model and Apalache checks the order law through eight transitions.
 * `tla/CacheGeneration.tla` models the cache pathname ownership race independently from the shared artefact reference counts.
 * `tla/ReadBack.tla` separates append, record delivery, apply, and acknowledgement across a crash and restart.
-  The link:verus/native_acknowledgement/README.md[native acknowledgement area] verifies the shipped identity and completion decisions and links them to the Lean model for R12.
+  The link:verus/fold/area.json[fold area] checks the shipped read-back identity and transaction completion decisions.
+  The link:verus/native_acknowledgement/README.md[R12 correspondence] relates those decisions to the Lean model.
 * link:multi/compose/REPLICATION-DRIVER.md[Replication driver refinement] checks the installed resolved-transaction lane against the Lean ordered journal over arbitrary finite model traces.
   The executable checker validates recorded native driver and appender scenarios and three rejected schedules.
   The study names the remaining Rust action boundaries and provider premises for PX1.
