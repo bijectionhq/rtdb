@@ -56,14 +56,14 @@ garbageCollector: {{enabled: false}}
 
 async fn connect(child: &mut Process, http: &reqwest::Client, health: &str, port: u16) -> Client {
     while !http
-        .get(format!("{health}/healthz/ready"))
+        .get(format!("{health}/healthz/started"))
         .send()
         .await
         .is_ok_and(|response| response.status().is_success())
     {
         assert!(
             child.0.try_wait().unwrap().is_none(),
-            "node stopped before ready"
+            "node stopped before catching up to its startup replica position"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
