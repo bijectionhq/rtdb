@@ -223,6 +223,8 @@ contract HostedMulti {
         -- The keeper and the residence identify grants by authenticated principal and proposer nonce, including when residences share one TLS principal.
         -- An incumbent can order an exact funded pair of grant proposers.
         -- When a funded incumbent's grant expires, it keeps its proposer identity while an enrolled standby acquires the next writer generation.
+        -- A prepared residence can use application writer admission after verifying that the current signed roster names its proposer and exact funding.
+        -- An application-funded residence can renew or acquire its grant while placement and activation are unavailable.
 
     @invariant WriterClockAgreesWithKeepers
         -- A hosted application writer leads only while a majority of the stream's governing keepers attest its clock.
@@ -243,7 +245,7 @@ contract HostedMulti {
         -- System time stays strictly increasing in journal order across takeovers, whatever the clocks, because a successor stamps after the head it sealed and caught up to.
         -- Each hosted writer checks its current directory assignment on its lease deadline and after a placement change.
         -- During a temporary directory read failure, an attached writer can renew its existing application epoch while its member lease holds and its placement watch carries no withdrawal for that holding.
-        -- A new writer epoch requires a confirmed directory assignment.
+        -- A residence without verified application funding needs a confirmed directory assignment to acquire a writer epoch.
         -- A writer's assignment check and renewal proceed independently of other holdings and of checkpoint maintenance.
 
     @invariant UnusedOwnedWriterFence

@@ -2,7 +2,7 @@
 
 use rtdb_stream_journal::{
     Epoch, GrantChange, GrantOutcome, HistoricalPublishedCut, JournalError, OrderedWriterCut,
-    ReleasedGrant, WriterRoster,
+    ReleasedGrant, WriterGrant, WriterRoster,
 };
 use rtdb_types::Result;
 use sha2::{Digest, Sha256};
@@ -40,11 +40,35 @@ impl MultiDatabase {
         self
     }
 
+    /// Grants application-side admission after verifying this residence and its funding in the signed journal.
+    pub async fn with_funded_application_writer(mut self, funding: [u8; 32]) -> Result<Self> {
+        if !self.stream.ordered_writer_grants || self.startup_only || self.handoff_fence.is_some()
+            || self.stream.staging_prepared_restore
+        {
+            return Err(no_writer());
+        }
+        let history = self.stream.history.as_ref().ok_or_else(no_writer)?;
+        let cut = history.historical_published_cut(self.stream.id).await.map_err(journal_error)?;
+        let grant = cut.proof.verified_grant_history(history.anchor())
+            .map_err(|_| journal_error(JournalError::Corrupted))?.tip();
+        self.stream.writer_funding = Some(funding);
+        if !self.matches_writer_funding(grant, history.grant_actor())
+            || cut.proof.verified_closure(history.anchor()).map_err(|_| journal_error(JournalError::Corrupted))?.is_some()
+        {
+            return Err(no_writer());
+        }
+        Ok(self)
+    }
+
     /// Commits the exact funded candidates under the incumbent's live writer grant.
     pub async fn order_writer_roster(&mut self, operation: u128, roster: WriterRoster) -> Result<()> {
         if !self.stream.ordered_writer_grants {
             return Err(no_writer());
         }
+        if self.stream.writer_funding.is_some_and(|funding| roster.funding() != funding) {
+            return Err(no_writer());
+        }
+        self.stream.require_serving().await?;
         let lease = self.authority()?;
         let cut = self.owned_grant_cut(lease.epoch).await?;
         if !self.before(lease.until) {
@@ -81,8 +105,9 @@ impl MultiDatabase {
         assignment: &dyn WriterAssignment,
     ) -> Result<Role> {
         let history = self.stream.history.as_ref().ok_or_else(no_writer)?.clone();
-        let selected = assignment.preferred(self.options.database) == Some(self.options.node)
-            && self.assigned_follower.strong_count() == 0;
+        let selected = self.assigned_follower.strong_count() == 0
+            && (assignment.preferred(self.options.database) == Some(self.options.node)
+                || !assignment.is_known() && self.stream.writer_funding.is_some());
         if self.startup_only || self.handoff_fence.is_some() || self.stream.staging_prepared_restore
         {
             return Err(no_writer());
@@ -131,6 +156,7 @@ impl MultiDatabase {
                                     || self.ordered_handoff != Some(release.token))
                         });
                 if !selected
+                    || !self.matches_writer_funding(grant, actor)
                     || self.state().retired.is_some()
                     || self.has_staged_custody_hold()
                     || unavailable_release
@@ -161,6 +187,9 @@ impl MultiDatabase {
             return Ok(Role::Follower);
         }
         let prior = cut.grant();
+        if !self.matches_writer_funding(Some(prior), actor) {
+            return Ok(self.defer_grant_retry());
+        }
         if prior.holds(actor) {
             // A lost response can leave the acquisition chosen. Reopen the
             // same logical generation if its verified lease still serves.
@@ -221,6 +250,13 @@ impl MultiDatabase {
         Ok(actor)
     }
 
+    fn matches_writer_funding(&self, grant: Option<WriterGrant>, actor: [u8; 32]) -> bool {
+        self.stream.writer_funding.is_none_or(|funding| {
+            grant.and_then(|grant| grant.roster)
+                .is_some_and(|roster| roster.funding() == funding && roster.contains(actor))
+        })
+    }
+
     fn defer_grant_retry(&mut self) -> Role {
         self.historical_retry_at = Some(
             (self.clock)()
@@ -272,7 +308,9 @@ impl MultiDatabase {
             }
             Err(error) => return Err(journal_error(error)),
         };
-        if cut.grant().generation != epoch || !cut.grant().holds(history.grant_actor()) {
+        if cut.grant().generation != epoch || !cut.grant().holds(history.grant_actor())
+            || !self.matches_writer_funding(Some(cut.grant()), history.grant_actor())
+        {
             self.withdraw_writer();
             return Err(no_writer());
         }

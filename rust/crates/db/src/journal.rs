@@ -128,6 +128,7 @@ pub(crate) struct Stream {
     genesis: Option<Genesis>,
     pub(crate) history: Option<Arc<StreamJournal>>,
     pub(crate) ordered_writer_grants: bool,
+    pub(crate) writer_funding: Option<[u8; 32]>,
     protected_journal: Arc<tokio::sync::OnceCell<()>>,
     pub(crate) stream_quota_bytes: Option<u64>,
     /// Verified history supplied by offline salvage for replay.
@@ -194,6 +195,7 @@ impl Stream {
             genesis: None,
             history: None,
             ordered_writer_grants: false,
+            writer_funding: None,
             protected_journal: Arc::default(),
             stream_quota_bytes: None,
             verified_archive: None,
@@ -344,6 +346,9 @@ impl Stream {
     }
 
     async fn mutation_permit(&self) -> JournalResult<Option<ServingPermit>> {
+        if self.writer_funding.is_some() {
+            return Ok(None);
+        }
         let started = self.serving_authority.as_ref().map(|_| std::time::Instant::now());
         let acquired = self.serving_permit().await;
         if let Some(started) = started {
