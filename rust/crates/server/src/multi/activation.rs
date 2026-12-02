@@ -16,6 +16,9 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
+mod funding;
+pub use funding::{FundedCandidate, FundedPlacement};
+
 use crate::config::JournalFile;
 
 mod clock;
@@ -117,6 +120,7 @@ pub struct ServingApplication {
     pub handoff_fence: Option<rtdb_lineage::HandoffFence>,
     pub starting: Option<HostedWakeOrder>,
     pub funding_authority: Option<[u8; 32]>,
+    pub funded_placement: Option<FundedPlacement>,
     durability: Option<HostedDurability>,
 }
 
@@ -189,6 +193,7 @@ struct State {
     hosted: Option<HostedInstallation>,
     grants_closed: bool,
     funding_authority: Option<[u8; 32]>,
+    funded_placement: Option<FundedPlacement>,
     funding_order: u64,
     placement: Option<placement::Placement>,
     prepared_wake: Option<HostedWakeOrder>,
@@ -220,6 +225,8 @@ struct StateRecord {
     grants_closed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     funding_authority: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    funded_placement: Option<FundedPlacement>,
     #[serde(default, skip_serializing_if = "is_zero")]
     funding_order: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -276,7 +283,7 @@ impl TryFrom<StateRecord> for State {
         }
         if record.funding_authority.is_some_and(|authority| authority == [0; 32]
             || record.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).is_none())
-            || record.funding_authority.is_none() && record.funding_order != 0
+            || record.funding_authority.is_none() && (record.funding_order != 0 || record.funded_placement.is_some())
         {
             return Err("application funding requires a hosted installation and a funding authority");
         }
@@ -290,6 +297,7 @@ impl TryFrom<StateRecord> for State {
             hosted: record.hosted,
             grants_closed: record.grants_closed,
             funding_authority: record.funding_authority,
+            funded_placement: record.funded_placement,
             funding_order: record.funding_order,
             placement: record.placement,
             prepared_wake: record.prepared_wake,
@@ -320,6 +328,7 @@ impl From<State> for StateRecord {
             hosted: state.hosted,
             grants_closed: state.grants_closed,
             funding_authority: state.funding_authority,
+            funded_placement: state.funded_placement,
             funding_order: state.funding_order,
             placement: state.placement,
             prepared_wake: state.prepared_wake,
@@ -354,6 +363,7 @@ impl State {
             hosted,
             grants_closed: false,
             funding_authority: None,
+            funded_placement: None,
             funding_order: 0,
             placement: None,
             prepared_wake: None,
@@ -420,6 +430,7 @@ impl State {
                 .map(|(epoch, cut)| rtdb_lineage::HandoffFence { cut, epoch }),
             starting: None,
             funding_authority: self.funding_authority,
+            funded_placement: self.funded_placement,
         }))
     }
 
@@ -683,7 +694,7 @@ impl ActivationAuthority {
             }
             selected
         });
-        if selected.is_some_and(|application| application.handoff_fence.is_some()) {
+        if selected.is_some_and(|application| application.handoff_fence.is_some() || application.funding_authority.is_some()) {
             self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
         }
         Ok(selected)
@@ -733,6 +744,7 @@ impl ActivationAuthority {
         };
         next.grants_closed = false;
         next.funding_authority = None;
+        next.funded_placement = None;
         next.funding_order = 0;
         next.placement = None;
         next.source_grant_drain = None;
@@ -878,6 +890,7 @@ impl ActivationAuthority {
             || !state.valid_placement()
             || !state.valid_recovery()
             || !state.valid_prepared_move()
+            || state.funded_placement.is_some_and(|allocation| !allocation.valid_for(state))
         {
             return Err(corrupt());
         }

@@ -147,6 +147,20 @@ impl ActivationAuthority {
     pub async fn commission_writer_funding(
         &self, name: &str, binding: Binding, application: &StreamJournal, funding_authority: [u8; 32],
     ) -> Result<()> {
+        self.certify_writer_funding(name, binding, application, funding_authority, None).await
+    }
+
+    pub async fn commission_funded_placement(
+        &self, name: &str, binding: Binding, application: &StreamJournal, funding_authority: [u8; 32],
+        placement: super::FundedPlacement,
+    ) -> Result<()> {
+        self.certify_writer_funding(name, binding, application, funding_authority, Some(placement)).await
+    }
+
+    async fn certify_writer_funding(
+        &self, name: &str, binding: Binding, application: &StreamJournal, funding_authority: [u8; 32],
+        placement: Option<super::FundedPlacement>,
+    ) -> Result<()> {
         self.access.require_operator()?;
         self.require_independent_application(name, application.anchor())?;
         if funding_authority == application.funding_authority() {
@@ -156,31 +170,39 @@ impl ActivationAuthority {
         let observed = observed.ok_or_else(unavailable)?;
         observed.require(binding)?;
         let selected = observed.selected_application(application.anchor())?.ok_or_else(conflict)?;
+        if placement.is_some() && selected.handoff_fence.is_some() { return Err(conflict()); }
+        let expected = placement.map(|placement| placement.roster(self.identity, name, binding, selected.stream, funding_authority)).transpose()?;
         let grant = application.verified_writer_grant(selected.stream).await.map_err(journal_error)?
             .filter(|grant| grant.pause.is_none() && grant.holder.is_some()
-                && grant.roster.is_some_and(|roster| roster.authority() == funding_authority))
+                && placement.is_none_or(|placement| observed.funded_placement == Some(placement) || grant.holder == Some(placement.primary.proposer))
+                && grant.roster.is_some_and(|roster| roster.authority() == funding_authority && expected.is_none_or(|expected| expected == roster)))
             .ok_or_else(conflict)?;
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.require(binding)?;
             let selected_now = state.selected_application(application.anchor())?.ok_or_else(conflict)?;
-            if selected_now.stream != selected.stream || state.grants_closed || state.prepared_move.is_some()
+            if selected_now.stream != selected.stream || placement.is_some() && selected_now.handoff_fence.is_some()
+                || state.grants_closed || state.prepared_move.is_some()
                 || state.recovery.is_some() || state.retirement.is_some() || state.prepared_wake.is_some()
                 || state.placement_is_unassigned() || state.serving_cell() != self.serving_cell
                 || state.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).is_none()
             {
                 return Err(conflict());
             }
-            match state.funding_authority {
-                Some(authority) if authority == funding_authority => Ok(None),
-                Some(_) => Err(conflict()),
-                None => {
-                    let mut next = state.clone();
-                    next.funding_authority = Some(funding_authority);
-                    next.funding_order = grant.admission_order;
-                    Ok(Some(next))
-                }
+            if state.funding_authority.is_some_and(|previous| previous != funding_authority)
+                || state.funded_placement.zip(placement).is_some_and(|(previous, requested)| previous != requested)
+            {
+                return Err(conflict());
             }
+            if state.funding_authority == Some(funding_authority) && placement.is_none_or(|placement| state.funded_placement == Some(placement)) {
+                return Ok(None);
+            }
+            let mut next = state.clone();
+            next.funding_authority = Some(funding_authority);
+            next.funded_placement = placement.or(state.funded_placement);
+            if next.funded_placement.is_some_and(|placement| !placement.valid_for(&next)) { return Err(conflict()); }
+            next.funding_order = next.funding_order.max(grant.admission_order);
+            Ok(Some(next))
         }).await.map(drop)
     }
 
