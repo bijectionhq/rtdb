@@ -1,10 +1,11 @@
-use rtdb_tx::transact::{EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose};
-use serde::Serialize;
+use rtdb_tx::transact::{FactCloseRetirementRequest, OriginalFactClose};
+use serde::{Deserialize, Serialize};
 
 use super::{BTreeSet, CustodyCarrierAuthority};
 
 /// Fingerprints from the sealed publication record and its enrolled custody key.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DerivativeGeneration {
     pub publication_sha256: [u8; 32],
     pub reader_key_sha256: [u8; 32],
@@ -18,14 +19,15 @@ pub struct OriginalDerivativeInventory<Close = FactCloseRetirementRequest> {
     pub generations: Vec<DerivativeGeneration>,
 }
 
-#[derive(Clone, Copy, Serialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DerivativeRetirementMode {
     Rebuilt { survivor_sha256: [u8; 32] },
     RetiredPending,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DerivativeKeyDisposition {
     pub generation: DerivativeGeneration,
     pub mode: DerivativeRetirementMode,
@@ -49,7 +51,6 @@ pub struct OriginalDerivativeRetirement<Close = FactCloseRetirementRequest> {
 }
 
 pub type FactDerivativeRetirement = DerivativeRetirement<FactCloseRetirementRequest>;
-pub type EpochDerivativeRetirement = DerivativeRetirement<EpochCloseRetirementRequest>;
 
 #[derive(Serialize)]
 pub struct DerivativeRetirement<Close> {
@@ -68,18 +69,6 @@ impl OriginalDerivativeRetirement<FactCloseRetirementRequest> {
         let close = original.request();
         self.confirm_at(authority, close, original.policy_sha256(),
             close.first_micros, original.hold_cutoff_ns(), close.retire_ns)
-    }
-}
-
-impl OriginalDerivativeRetirement<EpochCloseRetirementRequest> {
-    pub(super) fn confirm_epoch(
-        self,
-        authority: CustodyCarrierAuthority,
-        original: &OriginalEpochClose,
-    ) -> Option<EpochDerivativeRetirement> {
-        let close = original.request();
-        self.confirm_at(authority, close, original.policy_sha256(),
-            close.close_micros, original.hold_cutoff_ns(), close.retire_ns)
     }
 }
 
@@ -252,7 +241,7 @@ mod tests {
 }
 
 impl DerivativeKeyDisposition {
-    fn confirms(&self, closed_ns: u64, hold_cutoff_ns: u64, retire_ns: u64) -> bool {
+    pub(super) fn confirms(&self, closed_ns: u64, hold_cutoff_ns: u64, retire_ns: u64) -> bool {
         ![
             self.generation.publication_sha256,
             self.generation.reader_key_sha256,

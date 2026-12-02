@@ -6,7 +6,8 @@ use rtdb_flight_sql::OriginalFamilyReadbackLayout;
 use rtdb_format::config::{Yaml, YamlFields};
 use rtdb_node::serving::custody_release::{
     CarrierObservation, CustodyCarrierAuthority, CustodyProviderInstallation,
-    CustodyReleaseRegistration, CustodyResponsePart, InheritedFamily, InheritedFamilyPoint,
+    CustodyReleaseRegistration, CustodyResponsePart, EpochDerivativePage, EpochDerivativePageRequest,
+    InheritedFamily, InheritedFamilyPoint,
     OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
     RegisteredCustodyResponse, same_original_installation,
 };
@@ -245,6 +246,9 @@ enum Observation {
         authority: CustodyCarrierAuthority,
         registration: CustodyReleaseRegistration,
     },
+    EpochCloseDerivativeRetirementPage {
+        request: EpochDerivativePageRequest,
+    },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -433,6 +437,20 @@ fn open_response<T: DeserializeOwned>(key: &[u8; 32], request: &[u8], body: &[u8
 
 #[async_trait::async_trait]
 impl OriginalCarrierObservations for Provider {
+    async fn epoch_close_derivative_retirement_page(
+        &self,
+        request: &EpochDerivativePageRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<EpochDerivativePage>> {
+        if request.authority != self.authority || request.close.original != self.authority.incarnation {
+            return Err(unavailable());
+        }
+        self.observe(
+            Observation::EpochCloseDerivativeRetirementPage { request: request.clone() },
+            cancellation,
+        ).await
+    }
+
     async fn confirmed_writer(
         &self,
         authority: CustodyCarrierAuthority,

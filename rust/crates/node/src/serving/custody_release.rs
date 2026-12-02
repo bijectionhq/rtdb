@@ -9,12 +9,14 @@ use super::ServingDriver;
 use crate::Clock;
 
 mod derivative_retirement;
+mod epoch_retirement;
 mod mounted;
 mod original;
 pub use derivative_retirement::{
-    DerivativeGeneration, DerivativeKeyDisposition, DerivativeRetirementMode, EpochDerivativeRetirement, FactDerivativeRetirement,
+    DerivativeGeneration, DerivativeKeyDisposition, DerivativeRetirementMode, FactDerivativeRetirement,
     OriginalDerivativeDisposition, OriginalDerivativeInventory, OriginalDerivativeRetirement,
 };
+pub use epoch_retirement::{EpochDerivativeRetirement, EpochDerivativePage, EpochDerivativePageRequest};
 pub(crate) use mounted::CustodyProviderSlot;
 pub use mounted::{
     CapturedCustodyRank, CustodyContributors, CustodyProviderInstallation, CustodyProviderMount,

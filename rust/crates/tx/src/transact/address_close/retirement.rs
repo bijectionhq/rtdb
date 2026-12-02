@@ -157,6 +157,7 @@ pub struct OriginalEpochClose {
     policy_sha256: [u8; 32],
     hold_cutoff_ns: u64,
     routes: Vec<ClosureRoute>,
+    routes_sha256: [u8; 32],
 }
 
 impl OriginalEpochClose {
@@ -174,6 +175,10 @@ impl OriginalEpochClose {
 
     pub fn routes(&self) -> &[ClosureRoute] {
         &self.routes
+    }
+
+    pub fn routes_sha256(&self) -> [u8; 32] {
+        self.routes_sha256
     }
 
     pub fn authenticate(index: &BranchIndex, request: EpochCloseRetirementRequest) -> Result<Option<Self>> {
@@ -224,7 +229,10 @@ impl OriginalEpochClose {
         let mut hash = Sha256::new();
         hash.update(b"bijection.owned.address-close-window.v1\0");
         hash.update(window);
-        Ok(Some(Self { request, policy_sha256: hash.finalize().into(), hold_cutoff_ns, routes }))
+        let mut roster = Sha256::new();
+        roster.update(b"bijection.owned.address-close-routes.v1\0");
+        roster.update(&route_bytes);
+        Ok(Some(Self { request, policy_sha256: hash.finalize().into(), hold_cutoff_ns, routes, routes_sha256: roster.finalize().into() }))
     }
 }
 

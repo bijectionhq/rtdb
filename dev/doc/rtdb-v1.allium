@@ -259,6 +259,9 @@ surface StatelessDatabase {
         -- The receiver also publishes the epoch's declared effective hold window with the exact source relation and close position.
         -- The receiver preserves the canonical declared route list in the same append, separately for each closed epoch.
         -- Original retirement readback requires that list and every listed queue entry at the same retained cut and Original write position.
+        -- The mounted provider supplies signed bounded pages of settled reader keys for each listed route, using one independently frozen inventory seal for the route.
+        -- An exhausted page verifies the exact signed count and the ordered inventory hash, including on an empty route.
+        -- A complete readback rechecks the Original writer and returns only the exact close and its roster, inventory and disposition commitments.
         -- An exact logical fact close orders an empty permanent marker, its canonical declaration policy and its declared route steps at the same Original position.
         -- The policy carries the audit companion in the same canonical bytes as the hold window, label and covering members.
         -- Each retry with a different request key preserves the first close's marker and policy.

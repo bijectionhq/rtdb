@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::*;
+use super::epoch_retirement::{EpochRetirement, RouteAdvance, RouteRetirement};
 use crate::{
     Database, DatabaseCatalog,
     serving::{QuerySource, QueryView},
@@ -332,9 +333,29 @@ impl MountedResponseRelease<'_> {
                 return Ok(None);
             };
             drop(index);
-            let evidence = installed.observations
-                .epoch_close_derivative_retirement(authority, &original, self.cancellation).await?;
-            let Some(confirmed) = evidence.and_then(|evidence| evidence.confirm_epoch(authority, &original)) else {
+            let mut retirement = EpochRetirement::new(&original);
+            for &route in original.routes() {
+                let Some(mut census) = RouteRetirement::new(authority, &original, route) else {
+                    return Ok(None);
+                };
+                loop {
+                    let Some(page) = installed.observations
+                        .epoch_close_derivative_retirement_page(census.request(), self.cancellation).await? else {
+                        return Ok(None);
+                    };
+                    match census.advance(page) {
+                        Some(RouteAdvance::More) => {},
+                        Some(RouteAdvance::Completed(route)) => {
+                            if retirement.record(&original, route).is_none() {
+                                return Ok(None);
+                            }
+                            break;
+                        }
+                        None => return Ok(None),
+                    }
+                }
+            }
+            let Some(confirmed) = retirement.finish(&original) else {
                 return Ok(None);
             };
             let (index, _) = release.current_with_writer(authority).await?;

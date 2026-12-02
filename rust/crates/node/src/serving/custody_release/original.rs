@@ -2,7 +2,7 @@ use rtdb_types::{
     EntityId, Interval, TableRef, Timestamp,
     rtdb_v1::{DependentCustodyReceipt, NativeDependentRead, NativeDependentSourceGeneration},
 };
-use rtdb_tx::transact::{EpochCloseRetirementRequest, OriginalEpochClose, OriginalFactClose};
+use rtdb_tx::transact::OriginalFactClose;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -141,15 +141,13 @@ pub trait OriginalCarrierObservations: Send + Sync {
         Ok(None)
     }
 
-    /// Reads the complete Original epoch residence inventory and its key terminals.
-    /// The provider authenticates the fixed retirement instant and the registry
-    /// for every declared route of the exact ordered close.
-    async fn epoch_close_derivative_retirement(
+    /// Reads a bounded page from one route's independently authenticated
+    /// pre-close residence inventory and its ordered key terminals.
+    async fn epoch_close_derivative_retirement_page(
         &self,
-        _authority: CustodyCarrierAuthority,
-        _original: &OriginalEpochClose,
+        _request: &EpochDerivativePageRequest,
         _cancellation: &CancellationToken,
-    ) -> Result<Option<OriginalDerivativeRetirement<EpochCloseRetirementRequest>>> {
+    ) -> Result<Option<EpochDerivativePage>> {
         Ok(None)
     }
 
