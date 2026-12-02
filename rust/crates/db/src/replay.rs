@@ -804,20 +804,9 @@ impl Committed {
             let Some(journal) = &stream.history else {
                 return Err(ReplayError::failed(journal_error(JournalError::Unavailable), previous));
             };
-            let (head, cut) = tokio::join!(
-                stream.head(),
-                journal.historical_published_cut(stream.id),
-            );
-            let end = match head {
-                Ok(end) => end,
-                Err(error) => return Err(ReplayError::failed(error, previous)),
-            };
-            let cut = match cut {
-                Ok(cut) if cut.prefix.head >= end => cut,
-                _ => {
-                    let (cut, previous) = Self::current_grant_history(stream, end, previous).await?;
-                    return Self::read_historical_to(stream, store, &cut, cut.prefix.head, previous, true).await;
-                }
+            let cut = match journal.historical_published_cut(stream.id).await {
+                Ok(cut) => cut,
+                Err(error) => return Err(ReplayError::failed(journal_error(error), previous)),
             };
             return Self::read_historical_to(stream, store, &cut, cut.prefix.head, previous, true).await;
         }
