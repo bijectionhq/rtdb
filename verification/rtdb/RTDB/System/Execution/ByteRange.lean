@@ -1,6 +1,7 @@
 import RTDB.Core.Resolve
 import RTDB.Query.ByteKeyRange
 import RTDB.Read.Changes
+import RTDB.System.Compose.ByteRange
 
 set_option autoImplicit false
 
@@ -57,5 +58,25 @@ theorem adjacent_byte_ranges_are_disjoint :
     let next : Core.Resolve.GuardRange := ⟨[2], some [3], by decide_cbv⟩
     first.overlaps next = false ∧ Read.Changes.intersects ⟨[1], some [2]⟩ ⟨[2], some [3]⟩ = false := by
   decide_cbv
+
+/-- At a retained cut, the composed read returns exactly the rows selected by the matching guard interval. -/
+theorem composed_range_agrees_with_guard_at_cut {Value Row : Type} {backend : Compose.Backend Value}
+    (run : Compose.Run (Compose.machine backend)) (db : Compose.DatabaseId) (time : Nat)
+    (fold : Core.Machine (Compose.ByteSnapshot Row) (Core.Batch Value))
+    {historyFloor : Core.Pos}
+    (cut : Compose.RetainedCut ((run.state time).database db).journal.view historyFloor)
+    (range : Query.ByteKeyRange) (descending : Bool)
+    (ordered : (range.end.all fun stop => compare range.start stop == .lt) = true) :
+    let rows := Compose.rangeRead run db time fold cut range descending
+    let snapshot := Compose.byteSnapshot run db time fold cut
+    (∀ key row, (key, row) ∈ rows ↔
+      (guardRange range ordered).contains key = true ∧ snapshot[key]? = some row) ∧
+      rows.Pairwise (fun left right =>
+        if descending then compare right.1 left.1 = .lt else compare left.1 right.1 = .lt) := by
+  obtain ⟨_, directions⟩ := Compose.range_ordered run db time fold cut range descending
+  refine ⟨?_, directions⟩
+  intro key row
+  rw [byte_range_read_selects_guard_keys range key ordered]
+  cases descending <;> simp [Compose.rangeRead, Compose.byteRangeRows, and_comm]
 
 end RTDB.System.Execution
