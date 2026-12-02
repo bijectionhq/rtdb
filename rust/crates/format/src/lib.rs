@@ -7,6 +7,7 @@ pub mod cow_tree;
 pub mod data;
 pub mod diagnostics;
 pub mod envelope;
+mod stage_binding;
 mod stage_journal;
 pub mod search_manifest;
 pub mod entity_directory;

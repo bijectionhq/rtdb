@@ -90,10 +90,44 @@ fn a_strict_replica_record_preserves_and_checks_its_original_staging_sample() {
     assert_eq!(encode(preflight).len(), encoded.len());
 
     let mut at_cutoff = tx.clone();
-    at_cutoff.acceptance_stage.as_mut().unwrap().clock_upper_micros = Some(200);
+    at_cutoff
+        .acceptance_stage
+        .as_mut()
+        .unwrap()
+        .clock_upper_micros = Some(200);
     let at_cutoff_bytes = encode(at_cutoff);
     assert_eq!(at_cutoff_bytes.len(), encoded.len());
     assert!(ReplicaEnvelope::decode(&at_cutoff_bytes).is_err());
+    let incomplete = pb::ResolvedTx {
+        src_msg_id: None,
+        ..tx.clone()
+    };
+    assert_eq!(
+        ReplicaEnvelope::decode(&encode(incomplete))
+            .unwrap_err()
+            .message
+            .as_deref(),
+        Some("Incomplete strict acceptance stage"),
+    );
+    for wrong in [
+        pb::ResolvedTx {
+            tx_id: Some(2),
+            src_msg_id: Some(2),
+            ..tx.clone()
+        },
+        pb::ResolvedTx {
+            system_time_micros: Some(200),
+            ..tx.clone()
+        },
+    ] {
+        assert_eq!(
+            ReplicaEnvelope::decode(&encode(wrong))
+                .unwrap_err()
+                .message
+                .as_deref(),
+            Some("Strict acceptance stage does not match a committed placed transaction"),
+        );
+    }
     let mut aborted = tx;
     aborted.committed = Some(false);
     assert!(ReplicaEnvelope::decode(&encode(aborted)).is_err());

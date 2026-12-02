@@ -2,6 +2,7 @@ use prost::{Message, bytes::{BufMut, Bytes}, encoding::int64};
 use sha2::{Digest, Sha256};
 use rtdb_types::{Anomaly, BlockIndex, PhysicalObjectVersion, PlacedAttempt, Result, S3ObjectNamespace, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
 
+use crate::stage_binding::stage_coordinates;
 use crate::stage_journal::{InvalidStageJournal, checked_journal_fields};
 use crate::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
 
@@ -252,30 +253,57 @@ impl crate::log::proto::ResolvedTx {
     /// Coordinates retained with a strict committed transaction. The sample
     /// is the writer's admission clock, before quorum durability.
     pub fn checked_acceptance_stage(&self) -> Result<Option<AcceptanceStageWitness>> {
-        let Some(stage) = &self.acceptance_stage else { return Ok(None); };
-        let (Some(upper), Some(cutoff), Some(source), Some(ordered_at)) =
-            (stage.clock_upper_micros, stage.cutoff_micros, self.src_msg_id, self.system_time_micros)
-        else { return Err(invalid("Incomplete strict acceptance stage")); };
-        let attempt = self.placed_attempt.as_deref().ok_or_else(|| invalid("Strict acceptance stage has no placed attempt"))?;
+        let Some(stage) = &self.acceptance_stage else {
+            return Ok(None);
+        };
+        let coordinates = stage_coordinates(
+            self.src_msg_id,
+            self.system_time_micros,
+            stage.clock_upper_micros,
+            stage.cutoff_micros,
+        )
+        .ok_or_else(|| invalid("Incomplete strict acceptance stage"))?;
+        let attempt = self
+            .placed_attempt
+            .as_deref()
+            .ok_or_else(|| invalid("Strict acceptance stage has no placed attempt"))?;
         let attempt = decode_replica_outcome_attempt(attempt)?;
-        if self.committed != Some(true) || self.tx_id != Some(source) || self.db_op.is_some()
-            || attempt.position() != SourcePosition(source)
-            || upper <= 0 || upper >= cutoff || ordered_at >= cutoff
-        {
-            return Err(invalid("Strict acceptance stage does not match a committed placed transaction"));
+        if !coordinates.binds_outcome(
+            self.committed,
+            self.tx_id,
+            attempt.position().0,
+            self.db_op.is_some(),
+        ) {
+            return Err(invalid(
+                "Strict acceptance stage does not match a committed placed transaction",
+            ));
         }
-        let journal = checked_journal_fields(cutoff, stage.journal_cutoff_micros, stage.clock_certificate_sha256.as_deref())
-            .map_err(|error| invalid(match error {
-                InvalidStageJournal::Incomplete => "Strict acceptance stage has an incomplete journal cutoff",
+        let journal = checked_journal_fields(
+            coordinates.cutoff,
+            stage.journal_cutoff_micros,
+            stage.clock_certificate_sha256.as_deref(),
+        )
+        .map_err(|error| {
+            invalid(match error {
+                InvalidStageJournal::Incomplete => {
+                    "Strict acceptance stage has an incomplete journal cutoff"
+                }
                 InvalidStageJournal::DigestLength => "Invalid clock certificate digest length",
-            }))?
-            .map(|(before, certificate)| {
-                let certificate = certificate.try_into().map_err(|_| invalid("Invalid clock certificate digest length"))?;
-                rtdb_types::TimedJournalCutoff::new(Timestamp(before), certificate)
-            }).transpose()?;
+            })
+        })?
+        .map(|(before, certificate)| {
+            let certificate = certificate
+                .try_into()
+                .map_err(|_| invalid("Invalid clock certificate digest length"))?;
+            rtdb_types::TimedJournalCutoff::new(Timestamp(before), certificate)
+        })
+        .transpose()?;
         Ok(Some(AcceptanceStageWitness {
-            source_position: SourcePosition(source), ordered_at: Timestamp(ordered_at),
-            clock_upper: Timestamp(upper), cutoff: Timestamp(cutoff), journal,
+            source_position: SourcePosition(coordinates.source),
+            ordered_at: Timestamp(coordinates.ordered_at),
+            clock_upper: Timestamp(coordinates.upper),
+            cutoff: Timestamp(coordinates.cutoff),
+            journal,
         }))
     }
 }

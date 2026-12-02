@@ -1,0 +1,58 @@
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+pub(crate) struct StageCoordinates {
+    pub source: i64,
+    pub ordered_at: i64,
+    pub upper: i64,
+    pub cutoff: i64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match (source, ordered_at, upper, cutoff) {
+        (Some(source), Some(ordered_at), Some(upper), Some(cutoff)) =>
+            Some(StageCoordinates { source, ordered_at, upper, cutoff }),
+        _ => None,
+    },
+))]
+pub(crate) fn stage_coordinates(
+    source: Option<i64>,
+    ordered_at: Option<i64>,
+    upper: Option<i64>,
+    cutoff: Option<i64>,
+) -> Option<StageCoordinates> {
+    Some(StageCoordinates {
+        source: source?,
+        ordered_at: ordered_at?,
+        upper: upper?,
+        cutoff: cutoff?,
+    })
+}
+
+impl StageCoordinates {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == (committed == Some(true)
+            && tx_id == Some(self.source)
+            && attempt_source == self.source
+            && !has_control
+            && 0 < self.upper < self.cutoff
+            && self.ordered_at < self.cutoff),
+    ))]
+    pub(crate) fn binds_outcome(
+        &self,
+        committed: Option<bool>,
+        tx_id: Option<i64>,
+        attempt_source: i64,
+        has_control: bool,
+    ) -> bool {
+        committed == Some(true)
+            && tx_id == Some(self.source)
+            && attempt_source == self.source
+            && !has_control
+            && self.upper > 0
+            && self.upper < self.cutoff
+            && self.ordered_at < self.cutoff
+    }
+}
