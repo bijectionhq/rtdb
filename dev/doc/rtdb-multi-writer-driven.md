@@ -1043,13 +1043,18 @@ Recovery requires at least one source that satisfies its checks.
    The available certified heads and restorable backups determine the exposed tail.
 6. With a reachable source quorum (`Lossless`), the installer instead seals the predecessor (section 4.2) and takes a cut at the sealed head.
 
+For applications commissioned with funded write authority, publication under the same name requires a permanent predecessor close certified for the selected successor.
+The source journal connection used for the close authenticates the funding authority.
+The terminal cut certifies exclusion while the installed cut records the restored history.
+After unknown-tail recovery, both exact and minimum bases from that predecessor cease to resolve on the successor.
+
 For a funded lossless move between custody cells, freezing the source commits the selected recovery operation and destination before the source journal can close permanently.
 A new funded close includes a digest of the exact destination journal, genesis, cell and mounted durability in the source quorum's terminal certificate.
 Activation verifies the terminal certificate before recording the sealed cut.
 The final installer verifies activation's signed seal state and checks the full backup or prepared tail against the exact authenticated cut.
 The package reserved before a planned close remains valid at that cut.
 A restarted operator or reaper resumes that operation at the selected destination, including when the close has committed and publication is still pending.
-Upgrade the application keepers and activation readers, verifiers and writers before issuing a funded freeze with this format.
+Upgrade the application keepers and activation readers, verifiers and writers before commissioning application funding or issuing a funded freeze with this format.
 An older reader refuses the signed destination pin, including when it verifies a historical control record after publication.
 
 **Detection.** The journal can never regress. RTDB keeps one fail-closed invariant check: a `head()` below the applied head, or a different record at an applied position, raises `rtdb/journal-regressed` (fault) and withdraws the writer. It replaces the three recovery fault codes and their counters.
