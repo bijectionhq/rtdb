@@ -444,7 +444,8 @@ impl State {
     }
 
     pub(super) fn signed_installation_anchor(&self) -> Option<SignedInstallationAnchor> {
-        Some(self.publication.as_ref()?.recovery.signed_anchor)
+        self.publication.as_ref().map(|publication| publication.recovery.signed_anchor)
+            .or_else(|| self.alias_archive.and_then(|archive| archive.published))
     }
 
     /// Whether a cut through `end` keeps every append the serving
@@ -1012,8 +1013,8 @@ impl ActivationAuthority {
         let (_, state) = self.read(name).await?;
         Ok(state
             .filter(|state| state.binding.incarnation == incarnation)
-            .and_then(|state| state.publication)
-            .map(|publication| publication.operation))
+            .and_then(|state| state.publication.map(|publication| publication.operation)
+                .or_else(|| state.alias_archive.filter(|archive| archive.published.is_some()).map(|archive| archive.plan.operation))))
     }
 
     /// The serving writer can release the custody hold belonging to its own published recovery.
@@ -1831,6 +1832,7 @@ pub(super) fn recovery_intent_update(
     }
     state.require(operation.predecessor)?;
     if state.retirement.is_some() || state.prepared_wake.is_some()
+        || state.alias_archive.is_some_and(|alias| alias.published.is_none())
         || matches!(state.placement, Some(super::placement::Placement::Draining { .. }))
     {
         return Err(conflict());

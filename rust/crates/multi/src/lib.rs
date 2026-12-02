@@ -6,6 +6,7 @@
 
 pub mod admin;
 mod application;
+pub use application::ArchiveAliasAdmission;
 pub mod agent;
 pub mod capability;
 pub use rtdb_storage::sealing::cipher;

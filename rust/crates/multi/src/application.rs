@@ -5,6 +5,8 @@ pub(crate) use grants::ResidenceRegistration;
 pub(crate) use disposal::NativeDisposal;
 mod maintenance;
 mod placement;
+mod alias_archive;
+pub use alias_archive::ArchiveAliasAdmission;
 mod standby;
 
 use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, num::NonZeroU64, sync::Arc, time::Duration};

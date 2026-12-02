@@ -16,6 +16,8 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, OnceCell};
 use uuid::Uuid;
 
+mod alias_archive;
+pub(in crate::multi) use alias_archive::AliasArchivePlan;
 mod funding;
 pub use funding::{FundedCandidate, FundedPlacement};
 
@@ -192,6 +194,7 @@ enum Custody {
 struct State {
     binding: Binding,
     hosted: Option<HostedInstallation>,
+    alias_archive: Option<alias_archive::AliasArchive>,
     grants_closed: bool,
     funding_authority: Option<[u8; 32]>,
     funded_placement: Option<FundedPlacement>,
@@ -224,6 +227,8 @@ struct StateRecord {
     binding: Binding,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hosted: Option<HostedInstallation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alias_archive: Option<alias_archive::AliasArchive>,
     grants_closed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     funding_authority: Option<[u8; 32]>,
@@ -302,6 +307,7 @@ impl TryFrom<StateRecord> for State {
         Ok(Self {
             binding: record.binding,
             hosted: record.hosted,
+            alias_archive: record.alias_archive,
             grants_closed: record.grants_closed,
             funding_authority: record.funding_authority,
             funded_placement: record.funded_placement,
@@ -334,6 +340,7 @@ impl From<State> for StateRecord {
             version: ACTIVATION_RECORD_VERSION,
             binding: state.binding,
             hosted: state.hosted,
+            alias_archive: state.alias_archive,
             grants_closed: state.grants_closed,
             funding_authority: state.funding_authority,
             funded_placement: state.funded_placement,
@@ -370,6 +377,7 @@ impl State {
                 revision: 1,
             },
             hosted,
+            alias_archive: None,
             grants_closed: false,
             funding_authority: None,
             funded_placement: None,
@@ -756,6 +764,7 @@ impl ActivationAuthority {
             revision: predecessor.revision.checked_add(1).ok_or_else(conflict)?,
         };
         next.grants_closed = false;
+        next.alias_archive = None;
         next.funding_authority = None;
         next.funded_placement = None;
         next.funding_order = 0;
@@ -901,6 +910,7 @@ impl ActivationAuthority {
             || !state.valid_predecessor_retirement()
             || !state.valid_ranked()
             || !state.valid_hosted_installation()
+            || state.alias_archive.is_some_and(|alias| !alias.valid_for(state))
             || !state.valid_placement()
             || !state.valid_recovery()
             || !state.valid_prepared_move()
@@ -965,6 +975,7 @@ impl ActivationAuthority {
             }
             history::index_retired_incarnation(shard, stream, head, prior, &mut state).await?;
             history::index_change(shard, stream, head, prior, &mut state).await?;
+            if state.alias_archive.is_some_and(|alias| !alias.valid_for(&state)) { return Err(conflict()); }
             let bytes = serde_json::to_vec(&state)
                 .map(Bytes::from)
                 .map_err(|_| corrupt())?;

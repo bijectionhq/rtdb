@@ -63,6 +63,7 @@ rtdb-flight-sql = { workspace = true, features = ["testing"] }
 rtdb-format.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-plan.workspace = true
+rtdb-tx.workspace = true
 rtdb-stream-journal = { package = "rtdb-journal-logkeeper", path = "../journal-logkeeper", features = ["testing"] }
 tokio = { workspace = true, features = ["process", "test-util"] }
 tokio-postgres = "0.7"

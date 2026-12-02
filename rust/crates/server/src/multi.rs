@@ -55,6 +55,8 @@ mod portable_backup;
 mod provider_http;
 pub mod root_stream;
 pub use portable_backup::{MULTI_BACKUP_HELP, MultiBackupOptions};
+#[cfg(feature = "backup-object-holds")]
+pub use portable_backup::alias_archive::{AliasArchivePlacement, AliasDestination, RecoverAlias};
 #[cfg(all(unix, feature = "backup-object-holds"))]
 pub use {activation::recovery_work::{HostedMoveWork, HostedRecoveryCursor, HostedSourceDrainWork}, portable_backup::{HostedRecovery, HostedRecoveryPass, PlannedStandby}};
 use activation::ActivationAuthority;

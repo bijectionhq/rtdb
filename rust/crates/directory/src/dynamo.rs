@@ -900,6 +900,10 @@ impl Directory for DynamoDirectory {
         }
     }
 
+    async fn admit_archive_alias(&self, record: DeploymentRecord, limit: u64, attempt: NonZeroU64) -> Result<DeploymentRecord> {
+        self.insert_deployment(record, Some(limit), Some(attempt)).await
+    }
+
     async fn fleet_creation_closed(&self, name: &str, attempt: NonZeroU64) -> Result<bool> {
         if reserved_deployment_name(name) { return Ok(false); }
         let Some(named) = self.get(&self.tables.deployment_names, NAME, name).await? else { return Ok(false); };
@@ -1160,6 +1164,27 @@ mod tests {
     async fn installed_writer_handoff_pin_on_dynamodb() {
         let Some(directory) = local().await else { return };
         contract::installed_writer_handoff_pin(&directory).await;
+    }
+
+    #[tokio::test]
+    async fn dynamodb_archive_admission_retains_closed_attempts_and_retries_full_cells() {
+        let Some(directory) = local().await else { return };
+        let mut filler = directory.create_deployment(DeploymentRecord::new("filler", "acme", 0)).await.unwrap();
+        let attempt = NonZeroU64::MIN;
+        let mut archive = DeploymentRecord::new("archive", "acme", 0);
+        archive.install_attempt = Some(attempt);
+        archive.lifecycle = crate::Lifecycle::Restoring;
+        let mut closed = archive.clone();
+        closed.name = "closed".into();
+        closed.id = uuid::Uuid::new_v4().to_string();
+        assert_eq!(directory.admit_fleet_deployment(closed.clone(), 1, attempt).await.unwrap_err().code, "rtdb.multi/cell-admission-closed");
+        assert_eq!(directory.admit_archive_alias(archive.clone(), 1, attempt).await.unwrap_err().code, "rtdb.multi/cell-full");
+        assert!(!directory.fleet_creation_closed(&archive.name, attempt).await.unwrap());
+        filler.lifecycle = crate::Lifecycle::Vacant;
+        let version = filler.version;
+        directory.replace_deployment(filler, version).await.applied().unwrap();
+        assert_eq!(directory.admit_archive_alias(closed, 1, attempt).await.unwrap_err().code, "rtdb.multi/cell-admission-closed");
+        assert!(directory.admit_archive_alias(archive, 1, attempt).await.is_ok());
     }
 
     #[tokio::test]
