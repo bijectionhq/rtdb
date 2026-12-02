@@ -1,0 +1,227 @@
+import RTDB.Reclaim.Exec
+import Lean.Data.Json
+
+namespace RTDB.Reclaim.Native
+
+open Lean (Json FromJson fromJson?)
+
+structure Identity where
+  name : Name
+  digest : Option Digest
+  deriving DecidableEq, Repr
+
+inductive Edit where
+  | install
+  | advanceHead
+  | retain
+  | grant (names : List Identity)
+  | settle (name : Identity)
+  deriving Repr
+
+structure CAS where
+  sequence : Nat
+  expected : Nat
+  replacement : Nat
+  epoch : Option Epoch
+  head : Position
+  edit : Edit
+  deriving Repr
+
+structure Issuance where
+  identity : Identity
+  revision : Nat
+  sequence : Nat
+  deriving Repr
+
+structure Ledger where
+  revision : Nat := 0
+  epoch : Option Epoch := none
+  head : Position := 0
+  issued : List Issuance := []
+
+structure Readback where
+  sequence : Nat
+  revision : Nat
+  identity : Identity
+
+structure Deletion where
+  sequence : Nat
+  identity : Identity
+
+inductive Observation where
+  | committed (database : String) (value : CAS)
+  | readback (database : String) (value : Readback)
+  | deletion (database : String) (value : Deletion)
+
+def Observation.database : Observation → String
+  | .committed database _ | .readback database _ | .deletion database _ => database
+
+def guard (condition : Bool) (refusal : String) : Except String Unit :=
+  if condition then pure () else throw refusal
+
+def Ledger.commit (ledger : Ledger) (cas : CAS) : Except String Ledger := do
+  guard (cas.expected == ledger.revision && cas.replacement == cas.expected + 1)
+    "committed revisions do not form a consecutive ledger history"
+  let next := { ledger with revision := cas.replacement }
+  if let .install := cas.edit then
+    let some epoch := cas.epoch | throw "install lacks a writer epoch"
+    guard (ledger.epoch.all (· ≤ epoch) && cas.head == ledger.head)
+      "install regresses the epoch or changes the head"
+    return { next with epoch := some epoch }
+  guard (cas.epoch.isSome && cas.epoch == ledger.epoch) "mutation lacks its installed epoch"
+  if let .advanceHead := cas.edit then
+    guard (decide (ledger.head ≤ cas.head)) "applied head regressed"
+    return { next with head := cas.head }
+  guard (cas.head == ledger.head) "mutation disagrees with the applied head"
+  match cas.edit with
+  | .grant names =>
+    guard (!names.isEmpty) "grant batch is empty"
+    let issued ← names.foldlM (fun issued identity => do
+      guard (!(issued.any fun old => decide (old.identity.name = identity.name)))
+        "allocation has multiple grant revisions"
+      return ⟨identity, cas.replacement, cas.sequence⟩ :: issued) ledger.issued
+    return { next with issued }
+  | .settle identity =>
+    guard (ledger.issued.any fun issued => decide (issued.identity = identity))
+      "settlement has no exact grant"
+    return next
+  | _ => return next
+
+def verifyLedger (rows : List Observation) : Except String Unit := do
+  let writes := rows.filterMap fun row => match row with
+    | .committed _ cas => some cas
+    | _ => none
+  let writes := writes.mergeSort fun left right => decide (left.replacement ≤ right.replacement)
+  let ledger ← writes.foldlM Ledger.commit {}
+  guard (ledger.revision > 0) "no committed ledger history"
+  let readbacks := rows.filterMap fun row => match row with
+    | .readback _ read => some read
+    | _ => none
+  let deletions := rows.filterMap fun row => match row with
+    | .deletion _ deletion => some deletion
+    | _ => none
+  for read in readbacks do
+    guard (decide (read.revision ≤ ledger.revision) &&
+      (ledger.issued.any fun issued =>
+        decide (issued.identity = read.identity ∧ issued.revision ≤ read.revision)))
+      "readback has no exact committed grant at its revision"
+  for deletion in deletions do
+    let observedGrant := ledger.issued.any fun issued =>
+      decide (issued.identity = deletion.identity ∧ issued.sequence < deletion.sequence)
+    let observedRead := readbacks.any fun read =>
+      decide (read.identity = deletion.identity ∧ read.sequence < deletion.sequence)
+    guard (observedGrant || observedRead) "provider effect precedes its exact grant observation"
+  for cas in writes do
+    if let .settle identity := cas.edit then
+      guard (deletions.any fun deletion =>
+        decide (deletion.identity = identity ∧ deletion.sequence < cas.sequence))
+        "settlement precedes its exact provider confirmation"
+
+def verify (rows : List Observation) : Except String Nat := do
+  guard (!rows.isEmpty) "no reclamation observations"
+  let databases := (rows.map (·.database)).eraseDups
+  for database in databases do
+    (verifyLedger (rows.filter (fun row => row.database == database))).mapError
+      (fun issue => s!"ledger {database}: {issue}")
+  return databases.length
+
+private def nibble (digit : Char) : Option Nat :=
+  if '0' ≤ digit ∧ digit ≤ '9' then some (digit.toNat - '0'.toNat)
+  else if 'a' ≤ digit ∧ digit ≤ 'f' then some (digit.toNat - 'a'.toNat + 10)
+  else none
+
+private def hexBytes : List Char → Option (List UInt8)
+  | [] => some []
+  | first :: second :: rest => do
+    let high ← nibble first
+    let low ← nibble second
+    return UInt8.ofNat (16 * high + low) :: (← hexBytes rest)
+  | [_] => none
+
+private def decodeBytes (width : Nat) (text : String) : Except String Digest := do
+  guard (text.length == width) "wrong identity width"
+  let some bytes := hexBytes text.toList | throw "identity is not lowercase hexadecimal"
+  let array := (if width == 32 then bytes ++ List.replicate 16 0 else bytes).toArray
+  if size : array.size = 32 then return ⟨array, size⟩
+  else throw "identity is neither legacy nor canonical width"
+
+private def decodeIdentity (database : String) (value : Json) : Except String Identity := do
+  let name ← value.getObjVal? "name"
+  let tagged ← name.getObj?
+  let [(tag, fields)] := tagged.toList | throw "grant must name one object or key"
+  let digestText : Option String ← value.getObjValAs? (Option String) "digest"
+  match tag with
+  | "object" =>
+    let producer ← fields.getObjValAs? String "producer"
+    let bytes ← decodeBytes database.length producer
+    let sequence ← fields.getObjValAs? Nat "sequence"
+    let some text := digestText | throw "object grant has no content digest"
+    let digest ← decodeBytes 64 text
+    return ⟨.obj ⟨⟨bytes⟩, sequence⟩, some digest⟩
+  | "key" =>
+    let domain ← fields.getObjValAs? String "domain"
+    guard (domain == database && digestText.isNone) "invalid key domain or digest"
+    let bytes ← decodeBytes database.length domain
+    let generation ← fields.getObjValAs? Nat "generation"
+    return ⟨.key ⟨⟨bytes⟩, generation⟩, none⟩
+  | _ => throw "grant must name an object or key"
+
+private def decodeCAS (sequence : Nat) (database : String) (row : Json) : Except String CAS := do
+  let expected ← row.getObjValAs? Nat "expected_revision"
+  let replacement ← row.getObjValAs? Nat "replacement_revision"
+  let epoch ← row.getObjValAs? (Option Epoch) "epoch"
+  let head ← row.getObjValAs? Position "head"
+  let change ← row.getObjValAs? String "change"
+  let entries ← row.getObjValAs? (List Json) "grants"
+  let names ← entries.mapM (decodeIdentity database)
+  let edit ← match change, names with
+    | "install", [] => pure .install
+    | "advance_head", [] => pure .advanceHead
+    | "allocate", [] | "release_allocation", [] | "retain_checkpoint", [] => pure .retain
+    | "grant", batch => pure (.grant batch)
+    | "settle", [name] => pure (.settle name)
+    | _, _ => throw "invalid reclamation CAS edit"
+  return ⟨sequence, expected, replacement, epoch, head, edit⟩
+
+private def decode (sequence : Nat) (kind : String) (row : Json) : Except String (Option Observation) := do
+  if kind == "reclamation_cas" then
+    let outcome ← row.getObjValAs? String "outcome"
+    guard (["committed", "conflict", "unknown"].contains outcome) "invalid CAS outcome"
+    if outcome != "committed" then return none
+  let database ← row.getObjValAs? String "database"
+  let _ ← decodeBytes database.length database
+  match kind with
+  | "reclamation_cas" =>
+    return some (.committed database (← decodeCAS sequence database row))
+  | "reclamation_grant_readback" =>
+    let revision ← row.getObjValAs? Nat "revision"
+    let actual ← decodeIdentity database (← row.getObjVal? "grant")
+    return some (.readback database ⟨sequence, revision, actual⟩)
+  | "reclamation_delete_confirmed" =>
+    let outcome ← row.getObjValAs? String "outcome"
+    guard (["deleted", "absent"].contains outcome) "provider effect has no confirmation"
+    let actual ← decodeIdentity database (← row.getObjVal? "grant")
+    return some (.deletion database ⟨sequence, actual⟩)
+  | _ => throw "unknown worker observation"
+
+def check (input : String) : Except String Nat := do
+  let mut rows : List Observation := []
+  let mut previous : Nat := 0
+  for (line, offset) in (input.splitOn "\n").zipIdx do
+    let line := line.trimAscii.toString
+    let prefixed := line.startsWith "RTDB_DST "
+    let payload := if prefixed then (line.drop 9).toString else line
+    if prefixed || payload.startsWith "{" then
+      let context (reason : String) := s!"line {offset + 1}: {reason}"
+      let row ← (Json.parse payload).mapError context
+      let kind ← (row.getObjValAs? String "event").mapError context
+      if ["reclamation_cas", "reclamation_grant_readback", "reclamation_delete_confirmed"].contains kind then
+        let schema ← (row.getObjValAs? Nat "schema_version").mapError context
+        let sequence ← (row.getObjValAs? Nat "seq").mapError context
+        (guard (schema == 1 && previous < sequence) "invalid trace schema or sequence").mapError context
+        previous := sequence
+        if let some observation ← (decode sequence kind row).mapError context then
+          rows := observation :: rows
+  verify rows.reverse
+
+end RTDB.Reclaim.Native

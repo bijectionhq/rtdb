@@ -14,6 +14,8 @@ import RTDB.Reclaim.Minimality
 import RTDB.Reclaim.Policy
 import RTDB.Reclaim.Exec
 import RTDB.Reclaim.Trace
+import RTDB.Reclaim.Native
+import RTDB.Reclaim.NativeControls
 import RTDB.Reclaim.Controls
 import RTDB.Reclaim.Liveness
 import RTDB.Reclaim.Refines.Default
