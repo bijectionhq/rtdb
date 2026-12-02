@@ -41,6 +41,14 @@ The link:future/README.md[future studies] are outside the kernel release gate.
 |ER-1–ER-22, the timed erasure proof and the erasure configurations.
 |===
 
+The link:kernel/3-temporal.md#35-traceability-old--new[temporal crosswalk] maps TIME01–TIME12, and the link:kernel/4-compaction.md#15-traceability-old--new[compaction crosswalk] maps COMP01–COMP12.
+The link:kernel/5-fencing.md#72-traceability-old--new[fencing crosswalk] maps the writer, activation and tenure properties to their replacements.
+TIME07 and TIME08 map to TR9 and TR10 for the logical effect, and TD1–TD5 and ER-6–ER-8 for admission and timed disclosure.
+GC09 maps to those logical laws and ER-9–ER-11, ER-15 and ER-19 for physical completion.
+GC10 maps to ER-15, ER-16 and the disposal-plan and completion evidence in X33.
+STORE12 maps to ER-1 and ER-2 for sealed identity and key lifecycle, ER-9 and ER-10 for recovery and physical completeness, and ER-14 and ER-15 for fork custody and disposal.
+The unified design's X6–X8 and X27–X28 give the final deadline and admission rules.
+
 == Independent derivations
 
 Three isolated GPT-6.2 Astra designers received the same requirements brief, with the production source and the other reports withheld.

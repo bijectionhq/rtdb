@@ -66,6 +66,16 @@ Disposal applies the corresponding bound to the whole incarnation, accounting fo
 The engine records an erasure receipt in a system batch.
 For disposal it records a plan receipt before the terminal `End` in Multi or `Detach` in default mode, derives the receipt from that plan and terminal evidence, and obtains completion status from `KeyService`.
 
+=== Default-mode erasure inventory
+
+Source and replica frames carry generation references, and recovery roots retain the generations required for exact replay of their suffixes.
+Checkpoints, derived artefacts, object versions and in-domain backups carry generation references through their manifests.
+The manifest and log edges extend reclamation reachability to their keys.
+The writer records a fresh generation at arm, rewrites tainted material and verifies a clean rotation before clipping older roots.
+An artefact with an opaque summary is treated as tainted.
+Live query, I/O and cache state follows its process-local root and drops plaintext at release or clip.
+Key destruction runs only after the ledger grants the now-unreachable generation, and completion requires the corresponding destruction evidence.
+
 == Incarnations and scope
 
 G15 Database noninterference::
