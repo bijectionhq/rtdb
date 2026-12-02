@@ -470,7 +470,7 @@ contract HostedMulti {
         -- A planned cross-domain move records its operation and pre-freeze deadline in signed activation with durable destination reaper work.
         -- The destination reaper verifies a live source export, advances the watermark when needed, and reserves the exact charged standby before pausing source admission.
         -- A replacement reaper resumes the same reservation check or reserved cut from signed activation.
-        -- A pause persisted with only its attempt requires fresh grant expiry or drain evidence.
+        -- A pause without a recorded grant expiry or certified drain requires fresh evidence for that attempt.
         -- Expiry cancels an unfrozen operation, releases source admission, and queues retirement of its standby and staged custody.
         -- A committed freeze wins over expiry and recovery continues through the reserved cut.
         -- A bounded cutover binds its budget to the exact predecessor, recovery operation and verified destination replay base version.

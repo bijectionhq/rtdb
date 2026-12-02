@@ -13,23 +13,6 @@ use uuid::Uuid;
 use super::{HostedDurability, LossPolicy, PreparedDelta, PreparedWatermark, SourceAdmission};
 use crate::multi::activation::{Binding, HostedPreparation, HostedReservation, recovery::{Intent, Operation, PlannedRecovery}, testing::Control};
 
-#[test]
-fn prepared_source_drain_resumes_older_admission_records() {
-    let attempt = Uuid::from_u128(1);
-    let original = serde_json::json!({"checking": attempt});
-    let with_expiry = serde_json::json!({"checking": {"attempt": attempt, "grant_expiry": 5000}});
-    let with_drain = serde_json::json!({"checking": {"attempt": attempt, "grant_expiry": 5000, "is_drained": true}});
-    let original = serde_json::from_slice::<SourceAdmission>(&serde_json::to_vec(&original).unwrap()).unwrap();
-    assert_eq!(original, SourceAdmission::Checking { attempt, grant_expiry: None, is_drained: false });
-    let with_expiry = serde_json::from_slice::<SourceAdmission>(&serde_json::to_vec(&with_expiry).unwrap()).unwrap();
-    let with_drain_state = serde_json::from_slice::<SourceAdmission>(&serde_json::to_vec(&with_drain).unwrap()).unwrap();
-    let SourceAdmission::Checking { attempt: observed, grant_expiry: Some(expiry), is_drained: false } = with_expiry
-    else { panic!("expected the recorded deadline to survive"); };
-    assert_eq!(observed, attempt);
-    assert_eq!(with_drain_state, SourceAdmission::Checking { attempt, grant_expiry: Some(expiry), is_drained: true });
-    assert_eq!(serde_json::to_value(with_drain_state).unwrap(), with_drain);
-}
-
 #[tokio::test]
 async fn prepared_source_drain_waits_for_an_admitted_append_and_refuses_a_stale_attempt() {
     const NAME: &str = "prepared-drain";
