@@ -1,0 +1,128 @@
+namespace OrdinaryStampedEffectComposition
+
+abbrev Write := OrdinaryStoreStamp.Write
+abbrev Effect := OrdinaryStoreSelection.Effect
+abbrev Cut := OrdinaryStoreSelection.Cut
+abbrev Group := OrderedEffectSupplier.Group Effect
+
+structure Candidate where
+  incarnation : List Nat
+  order : OrdinaryStoreStamp.OrderingPoint
+  systemTime : Int
+
+structure Receipt where
+  address : OrderedEffectPublication.Address
+  cut : Cut
+  deriving DecidableEq
+
+-- insert source projections
+
+def asSelectedWrite (entry : List Nat × Option (List Nat)) : OrdinaryStoreSelection.Write :=
+  ⟨entry.1, entry.2⟩
+
+def selectedGroup (candidate : Candidate) (writes : List Write) : Group :=
+  let stamped := stampHandoff (OrdinaryStoreStamp.stampWrites candidate.order writes)
+  let operations := (stamped.map asSelectedWrite).foldl OrdinaryStoreSelection.accept []
+  ⟨appendPosition candidate, OrdinaryStoreSelection.execute (candidateCut candidate) operations⟩
+
+def originalCut (candidate : Candidate) : Cut :=
+  ⟨candidate.incarnation, candidate.order.position, candidate.systemTime⟩
+
+def originalGroup (candidate : Candidate) (writes : List Write) : Group :=
+  let stamp := OrdinaryStoreStamp.encode ⟨candidate.order.sample, candidate.order.position⟩
+  ⟨candidate.order.position, writes.map fun write =>
+    OrdinaryStoreSelection.expected (originalCut candidate) (asSelectedWrite (OrdinaryStoreStamp.stampWrite stamp write))⟩
+
+def supplyAndPublish {Index Error : Type}
+    (encode : OrderedEffectSupplier.Record Effect → Option OrderedEffectSupplier.Payload)
+    (decode : OrderedEffectSupplier.Payload → Option (OrderedEffectSupplier.Record Effect))
+    (advance recordReading : Index → Receipt → Except Error Index)
+    (dispatch : Index → List Effect → Except Error Index)
+    (candidate : Candidate) (writes : List Write) (live : OrderedEffectPublication.LiveState Index Receipt)
+    (receipt : Receipt) : Option (OrderedEffectPublication.LiveState Index Receipt ×
+      Except Error (OrderedEffectPublication.Publication Receipt Effect)) :=
+  (OrderedEffectSupplier.supplied encode decode (selectedGroup candidate writes)).map fun group =>
+    OrderedEffectPublication.publish advance recordReading dispatch live receipt.address receipt group.effects
+
+-- begin universal theorems
+
+theorem selected_group_is_the_exact_stamped_original_sequence (candidate : Candidate) (writes : List Write) :
+    selectedGroup candidate writes = originalGroup candidate writes := by
+  dsimp only [selectedGroup]
+  rw [OrdinaryStoreSelection.batching_keeps_the_prefix_and_every_new_write_in_order]
+  simp [stampHandoff, OrdinaryStoreStamp.stampWrites, OrdinaryStoreStamp.writeOrder,
+    OrdinaryStoreStamp.the_stamp_uses_the_original_sample_and_ordered_position, OrdinaryStoreSelection.execute,
+    originalGroup, originalCut, candidateCut, appendPosition, List.map_map, Function.comp_def]
+
+theorem selection_keeps_the_count_and_every_original_slot (candidate : Candidate) (writes : List Write)
+    (slot : Nat) :
+    (selectedGroup candidate writes).effects.length = writes.length ∧
+    (selectedGroup candidate writes).effects[slot]? = writes[slot]?.map (fun write =>
+      OrdinaryStoreSelection.expected (originalCut candidate) (asSelectedWrite
+        (OrdinaryStoreStamp.stampWrite (OrdinaryStoreStamp.encode ⟨candidate.order.sample, candidate.order.position⟩) write))) := by
+  simp [selected_group_is_the_exact_stamped_original_sequence, originalGroup]
+
+theorem both_stamp_fields_reach_the_original_effect_slot (candidate : Candidate) (writes : List Write) (slot : Nat)
+    (keyPrefix keyGap keySuffix valuePrefix valueGap valueSuffix : List Nat)
+    (keyWidth : keyGap.length = OrdinaryStoreStamp.stampWidth)
+    (valueWidth : valueGap.length = OrdinaryStoreStamp.stampWidth)
+    (input : writes[slot]? = some ⟨keyPrefix ++ keyGap ++ keySuffix, some (valuePrefix ++ valueGap ++ valueSuffix),
+      some keyPrefix.length, some valuePrefix.length⟩) :
+    let stamp := OrdinaryStoreStamp.encode ⟨candidate.order.sample, candidate.order.position⟩
+    (selectedGroup candidate writes).effects[slot]? = some
+      (OrdinaryStoreSelection.expected (originalCut candidate)
+        ⟨keyPrefix ++ stamp ++ keySuffix, some (valuePrefix ++ stamp ++ valueSuffix)⟩) := by
+  dsimp only
+  rw [(selection_keeps_the_count_and_every_original_slot candidate writes slot).2, input, Option.map_some,
+    OrdinaryStoreStamp.key_and_value_replace_only_their_own_slots _ keyPrefix keyGap keySuffix
+      valuePrefix valueGap valueSuffix (OrdinaryStoreStamp.encoded_stamp_has_the_native_width _) keyWidth valueWidth] <;> rfl
+
+theorem selected_effects_share_the_receipt_cut (candidate : Candidate) (writes : List Write)
+    (receipt : Receipt) (sameCut : receipt.cut = originalCut candidate) :
+    (selectedGroup candidate writes).position = receipt.cut.position ∧
+      ∀ effect ∈ (selectedGroup candidate writes).effects, effect.cut = receipt.cut := by
+  rw [selected_group_is_the_exact_stamped_original_sequence, sameCut]
+  simp [originalGroup, originalCut, OrdinaryStoreSelection.expected]
+
+theorem the_supplier_delivers_the_original_stamped_group (candidate : Candidate) (writes : List Write)
+    (encode : OrderedEffectSupplier.Record Effect → Option OrderedEffectSupplier.Payload)
+    (decode : OrderedEffectSupplier.Payload → Option (OrderedEffectSupplier.Record Effect))
+    (payload : OrderedEffectSupplier.Payload)
+    (encoded : encode (.tx (selectedGroup candidate writes)) = some payload)
+    (decoded : decode payload = some (.tx (selectedGroup candidate writes))) :
+    OrderedEffectSupplier.supplied encode decode (selectedGroup candidate writes) = some (originalGroup candidate writes) := by
+  rw [OrderedEffectSupplier.exact_codec_carries_every_selected_effect_in_order encode decode
+    (selectedGroup candidate writes) payload encoded decoded,
+    selected_group_is_the_exact_stamped_original_sequence]
+
+theorem the_live_publication_keeps_the_original_stamped_vector_and_receipt {Index Error : Type}
+    (candidate : Candidate) (writes : List Write) (receipt : Receipt)
+    (encode : OrderedEffectSupplier.Record Effect → Option OrderedEffectSupplier.Payload)
+    (decode : OrderedEffectSupplier.Payload → Option (OrderedEffectSupplier.Record Effect))
+    (payload : OrderedEffectSupplier.Payload)
+    (encoded : encode (.tx (selectedGroup candidate writes)) = some payload)
+    (decoded : decode payload = some (.tx (selectedGroup candidate writes)))
+    (advance recordReading : Index → Receipt → Except Error Index)
+    (dispatch : Index → List Effect → Except Error Index)
+    (live : OrderedEffectPublication.LiveState Index Receipt) (advanced prepared final : Index)
+    (advancedExact : advance live.index receipt = .ok advanced)
+    (preparedExact : recordReading advanced receipt = .ok prepared)
+    (complete : dispatch prepared (originalGroup candidate writes).effects = .ok final)
+    (sameCut : receipt.cut = originalCut candidate) :
+    let result := supplyAndPublish encode decode advance recordReading dispatch candidate writes live receipt
+    result.map (fun (state, published) => (state.index, state.receipts receipt.address, published)) =
+      some (final, some receipt, .ok ⟨receipt, (originalGroup candidate writes).effects⟩) ∧
+    (originalGroup candidate writes).position = receipt.cut.position ∧
+    ∀ effect ∈ (originalGroup candidate writes).effects, effect.cut = receipt.cut := by
+  have supplied := the_supplier_delivers_the_original_stamped_group candidate writes encode decode payload encoded decoded
+  have installed := OrderedEffectPublication.completed_group_installs_its_terminal_candidate_and_original_receipt
+    advance recordReading dispatch live receipt.address receipt (originalGroup candidate writes).effects
+    advanced prepared final advancedExact preparedExact complete
+  refine ⟨?_, ?_⟩
+  · simp [supplyAndPublish, supplied, installed.1, installed.2.1, installed.2.2.2]
+  · simpa only [selected_group_is_the_exact_stamped_original_sequence] using
+      selected_effects_share_the_receipt_cut candidate writes receipt sameCut
+
+-- insert witness assertions
+
+end OrdinaryStampedEffectComposition
