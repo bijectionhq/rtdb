@@ -224,6 +224,18 @@ impl PartitionLogs {
         })
     }
 
+    pub(crate) async fn fresh_replica_target(
+        &self,
+        seen: Term,
+        applied_at_request: rtdb_types::kernel::Pos,
+        requested: rtdb_types::kernel::Pos,
+    ) -> Result<rtdb_types::kernel::Pos> {
+        let observed = self.replica_barrier(seen).await?;
+        let head = rtdb_types::kernel::Pos::from_zero_based_offset(observed.position.after_offset(self.replica_epoch))
+            .ok_or_else(|| Anomaly::fault("rtdb/journal-regressed", "The replica barrier has no position"))?;
+        admit_fresh_replica_target(applied_at_request, requested, head)
+    }
+
     pub(crate) async fn append_replica_claim(&self, header: rtdb_types::kernel::Header, term: Term, nonce: [u8; 16], now: Timestamp) -> Result<rtdb_storage::log::StoredAppend> {
         use rtdb_format::envelope::chained::{ChainedBody, ChainedReplicaFrame};
 
@@ -641,6 +653,34 @@ fn inspection_offsets(from: i64, to: i64, epoch: StorageEpoch) -> Result<(LogOff
     match (from, to) {
         (Some(from), Some(to)) => Ok((LogOffset(from), LogOffset(to))),
         _ => Err(Anomaly::incorrect("xtdb/log-epoch-mismatch", "Inspection bounds must belong to the configured log epoch")),
+    }
+}
+
+fn admit_fresh_replica_target(
+    applied_at_request: rtdb_types::kernel::Pos,
+    requested: rtdb_types::kernel::Pos,
+    head: rtdb_types::kernel::Pos,
+) -> Result<rtdb_types::kernel::Pos> {
+    rtdb_fold::token::admit_fresh_token(applied_at_request.max(requested).0, head.0)
+        .map_err(|error| Anomaly::fault(
+            "rtdb/journal-regressed",
+            format!("Replica barrier at {} is behind required cut {}", error.head, error.requested),
+        ))?;
+    Ok(head)
+}
+
+#[cfg(test)]
+mod fresh_target_tests {
+    use rtdb_types::kernel::Pos;
+    use super::admit_fresh_replica_target;
+
+    #[test]
+    fn recovery_fresh_target_refuses_a_barrier_behind_the_token_or_invocation() {
+        for (installed, requested) in [(Pos(2), Pos(3)), (Pos(3), Pos(2))] {
+            let refused = admit_fresh_replica_target(installed, requested, Pos(2)).unwrap_err();
+            assert_eq!(refused.code, "rtdb/journal-regressed");
+        }
+        assert_eq!(admit_fresh_replica_target(Pos(2), Pos(3), Pos(3)).unwrap(), Pos(3));
     }
 }
 
