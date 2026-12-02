@@ -454,7 +454,8 @@ contract HostedMulti {
         -- A superseded operation cannot reopen, and its selected destination remains available by its exact operation identity.
         -- A recovery uses a fresh successor and an eligible certified source cut.
         -- Closing open grants for a funded lossless recovery to another custody cell records that its source incarnation must close permanently.
-        -- Superseding that operation preserves the lossless requirement and any certified source cut.
+        -- The signed freeze of a funded permanent close fixes the exact recovery operation and destination until publication.
+        -- A restarted coordinator resumes that operation at the selected destination.
         -- The source keepers recover the exact committed prefix and certify a close that prevents further appends under every writer epoch.
         -- A permanent close proof verifies the cut and retained floor under the same certified authority chain, including the terminal close at that cut.
         -- The close preserves the retained recovery records until independent predecessor disposal.
