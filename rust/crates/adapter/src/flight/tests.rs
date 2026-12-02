@@ -795,3 +795,114 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
     });
     assert!(validate::change_page(&page, &rows, &request).is_err());
 }
+
+#[test]
+fn adapter_grouped_fallback_rejects_empty_and_duplicate_counter_cells() {
+    let rows = Rows::new(
+        RecordBatch::try_new(
+            Rows::schema(),
+            vec![
+                Arc::new(BinaryArray::from_vec(vec![b"same", b"same", b"else"])),
+                Arc::new(BinaryArray::from_opt_vec(vec![None, None, None])),
+                Arc::new(Int64Array::new_null(3)),
+            ],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let add = |row| proto::BoundedAdd {
+        key: Some(proto::Key {
+            table: Some(proto::Table {
+                schema: "public".into(),
+                name: "items".into(),
+            }),
+            row,
+        }),
+        delta: 1,
+        min: 0,
+        max: 10,
+    };
+    let valid = |adds| {
+        let mut request = submit(52);
+        request.alternative = Some(proto::Alternative {
+            condition: Some(proto::alternative::Condition::AddGroup(
+                proto::BoundedAddGroup { adds },
+            )),
+            on_false: vec![],
+        });
+        validate::submit(&request, &rows).is_ok()
+    };
+    assert!(valid(vec![add(0), add(2)]));
+    assert!(!valid(vec![add(0), add(1)]));
+    assert!(!valid(vec![]));
+}
+
+#[tokio::test]
+async fn adapter_grouped_fallback_carries_all_assertions_in_one_submit() {
+    fn guard(start: &'static [u8], since: u64) -> proto::Guard {
+        proto::Guard {
+            predicate: Some(proto::guard::Predicate::Unchanged(proto::Unchanged {
+                range: Some(proto::KeyRange {
+                    table: Some(proto::Table {
+                        schema: "public".into(),
+                        name: "items".into(),
+                    }),
+                    start: Bytes::from_static(start),
+                    end: None,
+                }),
+                since,
+            })),
+        }
+    }
+    let backend = TestBackend::new();
+    let mut request = submit(52);
+    let alternative = proto::Alternative {
+        condition: Some(proto::alternative::Condition::AssertAll(
+            proto::AssertionGroup {
+                guards: vec![guard(b"a", 27), guard(b"c", 30)],
+            },
+        )),
+        on_false: vec![proto::Mutation {
+            op: Some(proto::mutation::Op::Put(proto::Key {
+                table: Some(proto::Table {
+                    schema: "public".into(),
+                    name: "items".into(),
+                }),
+                row: 0,
+            })),
+        }],
+    };
+    request.alternative = Some(alternative);
+    request.mutations = vec![proto::Mutation {
+        op: Some(proto::mutation::Op::Put(proto::Key {
+            table: Some(proto::Table {
+                schema: "public".into(),
+                name: "items".into(),
+            }),
+            row: 1,
+        })),
+    }];
+    let mut output = exchange(
+        backend.clone(),
+        schema("rtdb.adapter.v1.submit"),
+        stream::iter([frame(request.clone(), opaque_rows())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    assert!(output.next().await.unwrap().is_ok());
+    assert!(output.next().await.is_none());
+    assert_eq!(*backend.started.lock().unwrap(), vec![request]);
+}
+
+#[test]
+fn adapter_grouped_fallback_rejects_empty_assertions() {
+    let mut request = submit(52);
+    request.alternative = Some(proto::Alternative {
+        condition: Some(proto::alternative::Condition::AssertAll(
+            proto::AssertionGroup { guards: vec![] },
+        )),
+        on_false: vec![],
+    });
+    let error = validate::submit(&request, &Rows::empty()).unwrap_err();
+    assert_eq!(error.code(), tonic::Code::InvalidArgument);
+}

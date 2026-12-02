@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use tonic::Status;
 
 use crate::{Rows, proto};
@@ -49,6 +51,33 @@ fn add(add: &proto::BoundedAdd, rows: &Rows) -> Result<(), Status> {
     require(add.min <= add.max, "adapter counter bounds are reversed")
 }
 
+fn add_group(group: &proto::BoundedAddGroup, rows: &Rows) -> Result<(), Status> {
+    require(
+        !group.adds.is_empty(),
+        "adapter counter group must be nonempty",
+    )?;
+    let mut cells = BTreeSet::new();
+    for update in &group.adds {
+        add(update, rows)?;
+        let key = update
+            .key
+            .as_ref()
+            .ok_or_else(|| Status::invalid_argument("missing adapter counter key"))?;
+        let table = key
+            .table
+            .as_ref()
+            .ok_or_else(|| Status::invalid_argument("missing adapter counter table"))?;
+        let row = rows
+            .get(key.row as usize)
+            .ok_or_else(|| Status::invalid_argument("missing adapter counter row"))?;
+        require(
+            cells.insert((&table.schema, &table.name, row.key)),
+            "adapter counter group contains a duplicate cell",
+        )?;
+    }
+    Ok(())
+}
+
 fn guard(guard: &proto::Guard, rows: &Rows) -> Result<(), Status> {
     use proto::guard::Predicate;
     match &guard.predicate {
@@ -56,6 +85,14 @@ fn guard(guard: &proto::Guard, rows: &Rows) -> Result<(), Status> {
         Some(Predicate::Absent(absent)) => key(Some(absent), rows, false),
         None => Err(Status::invalid_argument("missing adapter guard predicate")),
     }
+}
+
+fn assert_all(group: &proto::AssertionGroup, rows: &Rows) -> Result<(), Status> {
+    require(
+        !group.guards.is_empty(),
+        "adapter assertion group must be nonempty",
+    )?;
+    group.guards.iter().try_for_each(|check| guard(check, rows))
 }
 
 fn permit(digest: &[u8]) -> Result<(), Status> {
@@ -114,6 +151,8 @@ pub(super) fn submit(request: &proto::SubmitRequest, rows: &Rows) -> Result<(), 
         match &alternative.condition {
             Some(Condition::Assert(predicate)) => guard(predicate, rows)?,
             Some(Condition::Add(update)) => add(update, rows)?,
+            Some(Condition::AddGroup(group)) => add_group(group, rows)?,
+            Some(Condition::AssertAll(group)) => assert_all(group, rows)?,
             None => {
                 return Err(Status::invalid_argument(
                     "missing adapter alternative condition",

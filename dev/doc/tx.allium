@@ -2118,6 +2118,9 @@ surface ConnectionLifecycle {
 -- An admitted submit exchange fixes its writer incarnation and epoch for its lifetime.
 -- A handoff reply at a cut fences every already opened submit exchange from applying a batch above that cut.
 -- Each batch carries its guards and requested history time into the same ordered resolution as its effects.
+-- A fallback can test a group of distinct bounded counters or a group of assertions at the same predecessor.
+-- A group with a false condition selects the alternative effects and discards all tentative counter deltas.
+-- Unavailable or retired group evidence refuses the full submission.
 -- The session reaches an applied or definite refused outcome for the current batch before dispatching its successor.
 -- An ambiguous outcome, writer fence, journal regression or declared history loss ends the session after the typed refusal.
 -- An identical retry uses the original body and retry key under the same authenticated principal.

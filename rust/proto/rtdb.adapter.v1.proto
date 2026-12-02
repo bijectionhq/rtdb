@@ -111,6 +111,18 @@ message Mutation {
   }
 }
 
+message BoundedAddGroup {
+  // Nonempty, with distinct logical cells. Check every add at one
+  // predecessor. A false bound discards all the group's deltas.
+  repeated BoundedAdd adds = 1;
+}
+
+message AssertionGroup {
+  // Nonempty. Check every guard at one predecessor, using its own basis.
+  // A false guard selects the common fallback.
+  repeated Guard guards = 1;
+}
+
 message Alternative {
   // Common guards must pass. If this condition evaluates false, the
   // alternative mutations run in place of the primary mutations, atomically.
@@ -119,6 +131,8 @@ message Alternative {
   oneof condition {
     Guard assert = 1;
     BoundedAdd add = 2;
+    BoundedAddGroup add_group = 4;
+    AssertionGroup assert_all = 5;
   }
   repeated Mutation on_false = 3;
 }

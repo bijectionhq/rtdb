@@ -42,6 +42,9 @@ The backend must check this incarnation and epoch at ordered append and return a
 The handoff backend orders publication of the new writer binding with its reply at the committed cut.
 It returns domain refusals as `proto::refusal::Reason`.
 Submit supplies the complete batch, including conditions and fallbacks, to the resolver in a single call.
+A grouped condition checks every bounded add or every assertion at the same predecessor.
+The resolver refuses unavailable or retired group evidence.
+A definite false result selects one fallback and discards all tentative counter deltas.
 `select_changes` calls the fold's range-selected or first-touch primitive with the snapshot's applied head.
 It lowers the requested ranges and caps the group count at the backend's configured maximum.
 Supply `FeedValue` for selected point effects to encode a reply with `FeedPage::into_wire`.
