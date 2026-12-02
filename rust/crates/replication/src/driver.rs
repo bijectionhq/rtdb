@@ -44,6 +44,7 @@ mod claim;
 mod db_op;
 mod erasure;
 mod intake;
+mod kafka_fold;
 mod source_cursor;
 mod replay_frame;
 

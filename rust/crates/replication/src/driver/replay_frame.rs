@@ -34,7 +34,7 @@ pub(super) enum KafkaReplay<V> {
 }
 
 impl KafkaReplayFrame {
-    pub(super) fn decode(record: StoredLogRecord) -> Result<Self> {
+    pub(super) fn decode(record: &StoredLogRecord) -> Result<Self> {
         let metadata = record.record.metadata;
         let at = Pos::from_zero_based_offset(metadata.offset.0).ok_or_else(|| {
             Anomaly::fault(
@@ -44,7 +44,7 @@ impl KafkaReplayFrame {
         })?;
         let frame = match Barrier::decode(&record.record.payload)? {
             Some(barrier) => KafkaFrame::Barrier(barrier),
-            None => KafkaFrame::Entry(ChainedReplicaFrame::decode(record.record.payload)?),
+            None => KafkaFrame::Entry(ChainedReplicaFrame::decode(record.record.payload.clone())?),
         };
         Ok(Self {
             at,
@@ -229,14 +229,14 @@ mod tests {
                 },
             ),
         ] {
-            let frame = KafkaReplayFrame::decode(record(offset, payload)).unwrap();
+            let frame = KafkaReplayFrame::decode(&record(offset, payload)).unwrap();
             assert_eq!(frame.at, Pos(offset as u64 + 1));
             assert_eq!(frame.metadata.offset, LogOffset(offset));
             assert_eq!(frame.metadata.timestamp, Timestamp(11));
             assert_eq!(frame.stored, [0x12; 32]);
             assert_eq!(frame.term_record(), term_record);
         }
-        let sentinel = KafkaReplayFrame::decode(record(-1, Bytes::copy_from_slice(&barrier)));
+        let sentinel = KafkaReplayFrame::decode(&record(-1, Bytes::copy_from_slice(&barrier)));
         assert_eq!(sentinel.err().unwrap().code, "rtdb/journal-regressed");
     }
 
@@ -305,7 +305,7 @@ mod tests {
         fence: &TermFence,
         record: StoredLogRecord,
     ) -> (Folded<ReplayState>, TermFence) {
-        let replay = KafkaReplayFrame::decode(record).unwrap();
+        let replay = KafkaReplayFrame::decode(&record).unwrap();
         let KafkaReplay::Advance { delivery, fence } =
             replay.stage(state.cursor(), fence, project).unwrap()
         else {
@@ -338,7 +338,7 @@ mod tests {
         assert_eq!(fence.highest_term(), Term(2));
         let old_delivery = || entry_record(2, tentative_basis, 1, 1);
         assert!(matches!(
-            KafkaReplayFrame::decode(old_delivery()).unwrap().stage(
+            KafkaReplayFrame::decode(&old_delivery()).unwrap().stage(
                 state.cursor(),
                 &fence,
                 project
@@ -349,7 +349,7 @@ mod tests {
             digest: [0x34; 32],
             ..old_delivery()
         };
-        let verdict = KafkaReplayFrame::decode(different_bytes).unwrap().stage(
+        let verdict = KafkaReplayFrame::decode(&different_bytes).unwrap().stage(
             state.cursor(),
             &fence,
             project,
@@ -362,7 +362,7 @@ mod tests {
         let state = Folded::start(Incarnation([1; 32]), ReplayState);
         let fence = TermFence::default();
         let record = entry_record(1, header(state.cursor()), 4, 1);
-        let replay = KafkaReplayFrame::decode(record).unwrap();
+        let replay = KafkaReplayFrame::decode(&record).unwrap();
         let KafkaReplay::Advance {
             delivery,
             fence: next_fence,
