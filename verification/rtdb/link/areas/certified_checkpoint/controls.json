@@ -8,8 +8,8 @@
   },
   {
     "name": "lean_same_publication_digest_mismatch",
-    "find": "sameRoot selected observed",
-    "replace": "sameRoot selected (0 :: observed)",
+    "find": "sameRoot selected.toList observed.toList",
+    "replace": "sameRoot selected.toList (0 :: observed.toList)",
     "theorem": "link_same_publication_digest"
   }
 ]
