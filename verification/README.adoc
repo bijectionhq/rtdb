@@ -166,7 +166,14 @@ The startup replay test also covers a selected checkpoint whose first required r
 The native recovery trace records committed directory revisions and the logkeeper's reported floors during a concurrent subscriber recovery and trim.
 The checker requires a covering published manifest and preserves each recorded replay hold.
 It checks each observed physical floor against the authorization held at that observation.
-Run `python3 verification/recovery_trace.py /path/to/rust-recovery-trace.json` to check the capture again.
+Run the Lake executable from `verification/rtdb` to check the capture again.
+
+[source,sh]
+----
+BIJECTION_LOCAL_EXECUTION=owner-authorized "$HOME/code/lk-kernel-wave/heavy.sh" \
+  "$HOME/.elan/bin/lake" +leanprover/lean4:v4.35.0 exe rtdb-tracecheck /path/to/rust-recovery-trace.json
+----
+
 The same fixture supplies scoped Multi observations to the residence validator, which compares physical trim with its exact directory authorization.
 The joined replay also requires the exact published root and manifest at or before each authorization, while the negative control substitutes the manifest.
 The standalone checker accepts additional per-process captures with repeated `--join PATH` arguments.
@@ -404,7 +411,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `tla/CompactionGroup.tla` checks durable, complete sibling publication for one replacement.
   `tla/CompactionOverlap.tla` compares exact sibling membership with a high-water mark across two interleaved generations.
   The Rust catalog regression checks the corresponding admission behavior.
-* `alloy/Reclamation.als` independently checks the structural last-reference rule over a finite scope, including one deliberately faulty collector.
+* link:rtdb/RTDB/Reclaim/Collection.lean[`RTDB.Reclaim.Collection`] proves that collection preserves every remaining root's closure.
+  The shared-object and first-removal laws show that retiring one reference leaves an object protected by any surviving reference.
 * `smt/rank-bound.smt2` checks the exact-real inequalities behind the binary64 score bound under the normal-rounding model and its two negative controls.
   `smt/rank-witness.smt2` checks the concrete counterexample with exact binary64 operations.
   `smt/rank-cutoff-order.smt2` checks strict score order on all admitted binary64 encodings, with a control that distinguishes the two signed zeroes.
