@@ -727,29 +727,36 @@ fn value_of(event: &BranchEvent) -> Result<&[u8]> {
     }
 }
 
-pub(super) fn committed_put(effect: &BranchEffect, at: Timestamp) -> Option<BranchEvent> {
-    let BranchEffect::Write { branch, table, event } = effect else { return None; };
-    watch::store_key(watch::StoreEffectScope::Write(branch), table, &event.id)?;
-    let image = event.image.as_ref()?;
-    (event.written == WrittenVersion::Branch && event.valid.contains(at)
-        && image.expires_at.is_none() && image.custody_group.is_none()
-        && image.custody_payload.is_none()).then(|| event.clone())
+fn requires_committed_readback(event: &BranchEvent, at: Timestamp) -> bool {
+    let image = event.image.as_ref().map(|image| (
+        image.expires_at.is_some(), image.custody_group.is_some(), image.custody_payload.is_some(),
+    ));
+    replayed_row::requires_check(event.written == WrittenVersion::Branch, event.valid.contains(at), image)
 }
 
-pub(super) fn require_committed_put(index: &BranchIndex, expected: &BranchEvent) -> Result<()> {
-    fn row(event: &BranchEvent, written: Basis) -> Result<replayed_row::Row<'_>> {
+pub(super) fn committed_write(effect: &BranchEffect, at: Timestamp) -> Option<BranchEvent> {
+    let BranchEffect::Write { branch, table, event } = effect else { return None; };
+    watch::store_key(watch::StoreEffectScope::Write(branch), table, &event.id)?;
+    requires_committed_readback(event, at).then(|| event.clone())
+}
+
+pub(super) fn require_committed_write(index: &BranchIndex, expected: &BranchEvent) -> Result<()> {
+    fn row(event: &BranchEvent, at: Timestamp) -> Result<replayed_row::Row<'_>> {
         let EntityId::Binary(key) = &event.id else { return Err(invalid_store_value()); };
+        if !requires_committed_readback(event, at) { return Err(invalid_store_value()); }
+        let value = event.image.as_ref().map(|_| value_of(event)).transpose()?;
         Ok(replayed_row::Row {
-            key, value: value_of(event)?, incarnation: written.incarnation(), written: written.position(),
+            key, value, incarnation: event.cut.basis.incarnation(), written: event.cut.basis.position(),
+            system_time: event.cut.system_time.0,
         })
     }
 
     let cut = expected.cut;
     let view = index.view(MAIN_BRANCH, At::Exactly(cut.basis), Layer::Merged, cut.system_time)?;
-    let observed = view.row(&store_table(), &expected.id, cut.system_time)
-        .map(|event| row(event, event.written_basis().ok_or_else(invalid_store_value)?))
+    let observed = view.selected_event(&store_table(), &expected.id, cut.system_time)
+        .map(|event| row(event, cut.system_time))
         .transpose()?;
-    if !replayed_row::same_row(row(expected, cut.basis)?, observed) {
+    if !replayed_row::same_row(row(expected, cut.system_time)?, observed) {
         return Err(Anomaly::fault("rtdb.store/replayed-entry", "The committed store row differs from its ordered effect"));
     }
     Ok(())
@@ -868,6 +875,30 @@ mod tests {
                 image: Some(Arc::new(RowImage { cells, expires_at: None, custody_group: None, custody_payload: None })),
             },
         })
+    }
+
+    #[test]
+    fn replay_checks_the_ordered_tombstone_and_masks_the_previous_put() -> Result<()> {
+        let mut index = BranchIndex::new(INCARNATION);
+        index.advance(cut(1))?;
+        put(&mut index, cut(1), b"deleted", b"")?;
+        index.advance(cut(2))?;
+        let tombstone = BranchEvent {
+            id: EntityId::Binary(b"deleted".to_vec()),
+            valid: Interval::new(cut(2).system_time, Timestamp::MAX)?,
+            cut: cut(2), image: None, written: WrittenVersion::Branch,
+        };
+        assert!(require_committed_write(&index, &tombstone).is_err());
+        let mut index = index.apply_committed(BranchEffect::Write {
+            branch: MAIN_BRANCH.into(), table: store_table(), event: tombstone.clone(),
+        })?;
+        assert_eq!(index.view(MAIN_BRANCH, At::Exactly(cut(1).basis), Layer::Merged, cut(2).system_time)?
+            .store_value(b"deleted")?, Some(b"".as_slice()));
+        assert_eq!(index.view(MAIN_BRANCH, At::Exactly(cut(2).basis), Layer::Merged, cut(2).system_time)?
+            .store_value(b"deleted")?, None);
+        index.advance(cut(3))?;
+        assert!(require_committed_write(&index, &BranchEvent { cut: cut(3), ..tombstone }).is_err());
+        Ok(())
     }
 
     #[test]

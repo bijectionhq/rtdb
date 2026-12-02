@@ -1,0 +1,129 @@
+{
+  "summary": "The ordered Root Store tombstone remains identifiable at its own cut and can settle only when the exact selected event has no value.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "min_verified_functions": 15,
+  "controls": {
+    "skip_committed_delete": {
+      "defect": "Both the readback selector and its contract drop genuine Root tombstones.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "find": "    out == (branch_written && current && match image {\n        None => true,",
+          "replace": "    out == (branch_written && current && match image {\n        None => false,"
+        },
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "find": "    branch_written && current && match image {\n        None => true,",
+          "replace": "    branch_written && current && match image {\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_store_tombstone/proof.rs",
+          "function": "root_tombstone_requires_readback",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 14
+    },
+    "lose_the_selected_event": {
+      "defect": "Erase the selected raw event before readback while maintaining the weakened projection contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/winner.rs",
+          "find": "&& candidate.image == Some(event),",
+          "replace": "&& candidate.image.is_none(),"
+        },
+        {
+          "file": "rust/crates/index/src/branches/winner.rs",
+          "find": "Candidate { generation, basis_applies, lower, upper, image: Some(event) }",
+          "replace": "Candidate { generation, basis_applies, lower, upper, image: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_store_tombstone/proof.rs",
+          "function": "chosen_event_survives_write_selection",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 14
+    },
+    "infer_delete_from_missing_row": {
+      "defect": "Treat a missing readback as evidence of the committed deletion.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "find": "let Some(row) = observed else { return false; };",
+          "replace": "let Some(row) = observed else { return true; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "function": "same_row",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 14
+    },
+    "accept_same_version_at_other_clock": {
+      "defect": "Accept a selected row at the right position with a different system time.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "find": "        && row.system_time == expected.system_time\n}",
+          "replace": "}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "function": "same_row",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 14
+    },
+    "confuse_empty_put_with_delete": {
+      "defect": "Accept a live zero-byte value as the expected tombstone.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "find": "(Some(expected), Some(observed)) => bytes_match(expected, observed),\n        _ => false,",
+          "replace": "(Some(expected), Some(observed)) => bytes_match(expected, observed),\n        (None, Some(observed)) => observed.is_empty(),\n        _ => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/replayed_row.rs",
+          "function": "values_match",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 14
+    },
+    "allow_foreign_branch": {
+      "defect": "Read a binary Store key as a Root effect from a foreign branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/branches/store/effect_key.rs",
+          "find": "StoreEffectScope::Write(branch) | StoreEffectScope::Erase(Some(branch)) => branch == main,",
+          "replace": "StoreEffectScope::Write(_) => true,\n        StoreEffectScope::Erase(Some(branch)) => branch == main,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/branches/store/effect_key.rs",
+          "function": "select",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 14
+    }
+  }
+}

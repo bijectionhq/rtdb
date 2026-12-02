@@ -26,8 +26,8 @@
       "mutate": [
         {
           "file": "rust/crates/index/src/branches/store/replayed_row.rs",
-          "find": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
-          "replace": "    row.value == expected.value\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written"
+          "find": "    bytes_match(row.key, expected.key)\n        && values_match(expected.value, row.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
+          "replace": "    values_match(expected.value, row.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written"
         }
       ],
       "expect": [
@@ -43,7 +43,7 @@
       "mutate": [
         {
           "file": "rust/crates/index/src/branches/store/replayed_row.rs",
-          "find": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
+          "find": "    bytes_match(row.key, expected.key)\n        && values_match(expected.value, row.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
           "replace": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written"
         }
       ],
@@ -60,8 +60,8 @@
       "mutate": [
         {
           "file": "rust/crates/index/src/branches/store/replayed_row.rs",
-          "find": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
-          "replace": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && row.written == expected.written"
+          "find": "    bytes_match(row.key, expected.key)\n        && values_match(expected.value, row.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
+          "replace": "    bytes_match(row.key, expected.key)\n        && values_match(expected.value, row.value)\n        && row.written == expected.written"
         }
       ],
       "expect": [
@@ -77,8 +77,8 @@
       "mutate": [
         {
           "file": "rust/crates/index/src/branches/store/replayed_row.rs",
-          "find": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
-          "replace": "    bytes_match(row.key, expected.key)\n        && bytes_match(row.value, expected.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())"
+          "find": "    bytes_match(row.key, expected.key)\n        && values_match(expected.value, row.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.written == expected.written",
+          "replace": "    bytes_match(row.key, expected.key)\n        && values_match(expected.value, row.value)\n        && bytes_match(row.incarnation.as_slice(), expected.incarnation.as_slice())\n        && row.system_time == expected.system_time"
         }
       ],
       "expect": [

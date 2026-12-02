@@ -966,13 +966,12 @@ impl BranchIndex {
         }
     }
 
-    /// Applies a journal effect to the private publication candidate. A live
-    /// Store put must be visible at its exact ordered cut before it can settle.
+    /// Check ordered Store writes on the private publication candidate.
     pub fn apply_committed(mut self, effect: BranchEffect) -> Result<Self> {
-        let expected = store::committed_put(&effect, self.head.system_time);
+        let expected = store::committed_write(&effect, self.head.system_time);
         self.apply(effect)?;
         if let Some(expected) = expected {
-            store::require_committed_put(&self, &expected)?;
+            store::require_committed_write(&self, &expected)?;
         }
         Ok(self)
     }
@@ -1195,17 +1194,18 @@ impl<'a> BranchView<'a> {
     }
 
     pub fn row(&self, table: &TableRef, id: &EntityId, valid_at: Timestamp) -> Option<&'a BranchEvent> {
+        self.selected_event(table, id, valid_at).filter(|event| event.image_at(valid_at).is_some())
+    }
+
+    /// Preserve the winning event when its image masks the visible row.
+    fn selected_event(&self, table: &TableRef, id: &EntityId, valid_at: Timestamp) -> Option<&'a BranchEvent> {
         let generation = self.table(table)?.generation;
         for (basis, data) in self.layers() {
             let Some(rows) = data.tables.get(table) else { continue; };
             let events = rows.events.get(id).into_iter().flat_map(|events| events.iter().rev());
-            let candidates = events.map(|(generation, event)| winner::Candidate {
-                generation: *generation,
-                basis_applies: event.cut.basis <= basis,
-                lower: event.valid.lower().0,
-                upper: event.valid.upper().0,
-                image: event.image_at(valid_at).map(|_| event),
-            });
+            let candidates = events.map(|(generation, event)| winner::event_candidate(
+                *generation, event.cut.basis <= basis, event.valid.lower().0, event.valid.upper().0, event,
+            ));
             match winner::first_at(candidates, generation, valid_at.0) {
                 winner::Winner::Visible(event) => return Some(event),
                 winner::Winner::Masked => return None,
