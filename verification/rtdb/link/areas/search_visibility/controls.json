@@ -22,8 +22,8 @@
   },
   {
     "name": "lean_merge_requires_same_valid_endpoint_twice",
-    "find": "RTDB.Query.SearchVisibility.merge leftFrom leftTo leftSystemFrom leftSystemTo rightFrom rightTo rightSystemFrom rightSystemTo",
-    "replace": "RTDB.Query.SearchVisibility.merge leftFrom leftTo leftSystemFrom leftSystemTo leftTo rightTo rightSystemFrom rightSystemTo",
+    "find": "  change _ = RTDB.Query.SearchVisibility.merge leftFrom leftTo leftSystemFrom leftSystemTo\n    rightFrom rightTo rightSystemFrom rightSystemTo",
+    "replace": "  change _ = RTDB.Query.SearchVisibility.merge leftFrom leftTo leftSystemFrom leftSystemTo\n    leftTo rightTo rightSystemFrom rightSystemTo",
     "theorem": "link_merge_rule"
   },
   {
