@@ -1,94 +1,221 @@
 ------------------------------ MODULE RTDB ------------------------------
 EXTENDS Naturals, Sequences
 
-CONSTANT MaxPosition
+CONSTANTS MaxPosition, MaxEpoch, MaxTime, Quiet, Window, Drain,
+          TakeoverMode, TakeoverScenario, ReclaimProfile,
+          TakeoverControl, ReclaimMutation, CompactionMutation, EraseMutation
 
-VARIABLES history, applied, acknowledged, reclaim, compaction, erasure, takeover
+VARIABLES history, authority, nodes, acknowledged, sealed, clock, lease,
+          reclaim, compaction, publication, publishedCut, erasure
 
-LogVars == <<history, applied, acknowledged>>
-FragmentVars == <<reclaim, compaction, erasure, takeover>>
-Vars == <<LogVars, FragmentVars>>
+TakeoverVars == <<history, authority, nodes, acknowledged, sealed, clock, lease>>
+Vars == <<TakeoverVars, reclaim, compaction, publication, publishedCut, erasure>>
 
-Erase == INSTANCE RTDBErase WITH state <- erasure, Mutation <- "none"
+Takeover == INSTANCE RTDBTakeover WITH journal <- history,
+    Mode <- TakeoverMode, Scenario <- TakeoverScenario, Control <- TakeoverControl,
+    MaxHead <- MaxPosition
+Reclaiming == INSTANCE RTDBReclaim WITH state <- reclaim,
+    Profile <- ReclaimProfile, Mutation <- ReclaimMutation
+Compacting == INSTANCE RTDBCompaction WITH Mutation <- CompactionMutation
+Erasing == INSTANCE RTDBErase WITH state <- erasure, Mutation <- EraseMutation
 
 LogHead == Len(history)
-AppliedPrefix == SubSeq(history, 1, applied)
+PublicationPosition == 2
+AppliedCut ==
+    LET positions == {nodes[w].applied : w \in Takeover!Writers}
+    IN CHOOSE largest \in positions : \A p \in positions : p <= largest
 
-LogInit ==
-    /\ history = <<>>
-    /\ applied = 0
-    /\ acknowledged = {}
-
-ReclaimInit == reclaim = 0
-CompactionInit == compaction = 0
-EraseInit == erasure = 0
-TakeoverInit == takeover = 0
+CompactionEnabled == 0 < AppliedCut
+\* Reclamation's two recovery images represent the cuts before and after the publication.
+ReclaimableCut == IF publishedCut > 0 THEN 1 ELSE 0
+OldRootCleared == "old" \notin Reclaiming!ActualReach
+ErasureEnabled == 0 < Reclaiming!head
 
 Init ==
-    /\ LogInit
-    /\ ReclaimInit
-    /\ CompactionInit
-    /\ EraseInit
-    /\ TakeoverInit
+    /\ Takeover!Init
+    /\ Reclaiming!Init
+    /\ Compacting!Init
+    /\ publication = [position |-> 0, output |-> Compacting!Idle]
+    /\ publishedCut = 0
+    /\ Erasing!Init
 
-AppendEntry ==
-    /\ LogHead < MaxPosition
-    /\ history' = Append(history, LogHead + 1)
-    /\ UNCHANGED <<applied, acknowledged>>
+WriterStep(action) ==
+    /\ action
+    /\ history' # history => LogHead = 0 /\ reclaim.ledger.epoch = authority.epoch
+    /\ IF authority'.epoch > reclaim.term THEN Reclaiming!Seal ELSE UNCHANGED reclaim
+    /\ IF AppliedCut' > 0 /\ ~compaction.erased THEN Compacting!Erase
+        ELSE IF compaction.pending # Compacting!Idle /\ publication.position <= AppliedCut'
+             THEN Compacting!Apply(publication.output)
+             ELSE UNCHANGED compaction
+    /\ publishedCut' =
+        IF compaction.published = Compacting!Idle /\ compaction'.published # Compacting!Idle
+        THEN publication.position ELSE publishedCut
+    /\ UNCHANGED <<publication, erasure>>
 
-Apply ==
-    /\ applied < LogHead
-    /\ applied' = applied + 1
-    /\ UNCHANGED <<history, acknowledged>>
+PreparePublication == \E output \in Compacting!Outputs:
+    Compacting!Allocate(output) \/ Compacting!PutData(output) \/ Compacting!PutMetadata(output)
+    \/ Compacting!Submit(output) \/ Compacting!Discard(output)
 
-Acknowledge ==
-    /\ \E position \in 1..applied:
-        /\ position \notin acknowledged
-        /\ acknowledged' = acknowledged \cup {position}
-    /\ UNCHANGED <<history, applied>>
+AppendPublication ==
+    /\ CompactionEnabled /\ LogHead + 1 = PublicationPosition
+    /\ reclaim.ledger.epoch = authority.epoch
+    /\ \E writer \in Takeover!Writers : Takeover!AppendBatch(writer, 0)
+    /\ \E output \in Compacting!Outputs:
+        /\ Compacting!Admit(output)
+        /\ publication' = [position |-> Len(history'), output |-> output]
+    /\ UNCHANGED <<reclaim, publishedCut, erasure>>
 
-\* A fragment action frames the log variables it leaves unchanged.
-ReclaimNext == FALSE /\ UNCHANGED <<LogVars, reclaim>>
-CompactionNext == FALSE /\ UNCHANGED <<LogVars, compaction>>
-EraseNext == FALSE /\ UNCHANGED <<LogVars, erasure>>
-TakeoverNext == FALSE /\ UNCHANGED <<LogVars, takeover>>
+ReclaimStep(action) ==
+    /\ action
+    /\ reclaim'.term = reclaim.term
+    /\ reclaim'.ledger.epoch # reclaim.ledger.epoch =>
+        ~authority.custody /\ reclaim'.ledger.epoch = authority.epoch
+    /\ reclaim'.ledger.granted # reclaim.ledger.granted =>
+        ~authority.custody /\ reclaim.ledger.epoch = authority.epoch
+    /\ erasure.granted => OldRootCleared'
+    /\ UNCHANGED <<TakeoverVars, compaction, publication, publishedCut, erasure>>
 
-LogNext ==
-    /\ AppendEntry \/ Apply \/ Acknowledge
-    /\ UNCHANGED FragmentVars
+CompactionStep(action) ==
+    /\ CompactionEnabled
+    /\ action
+    /\ UNCHANGED <<TakeoverVars, reclaim, publication, publishedCut, erasure>>
+
+EraseStep ==
+    /\ ErasureEnabled
+    /\ Erasing!NextAt(AppliedCut)
+    /\ erasure'.granted => OldRootCleared
+    /\ UNCHANGED <<TakeoverVars, reclaim, compaction, publication, publishedCut>>
 
 Next ==
-    \/ LogNext
-    \/ /\ ReclaimNext
-       /\ UNCHANGED <<compaction, erasure, takeover>>
-    \/ /\ CompactionNext
-       /\ UNCHANGED <<reclaim, erasure, takeover>>
-    \/ /\ EraseNext
-       /\ UNCHANGED <<reclaim, compaction, takeover>>
-    \/ /\ TakeoverNext
-       /\ UNCHANGED <<reclaim, compaction, erasure>>
-    \/ UNCHANGED Vars
+    \/ WriterStep(Takeover!Next)
+    \/ ReclaimStep(Reclaiming!NextAt(ReclaimableCut))
+    \/ CompactionStep(PreparePublication
+        \/ (\E output \in Compacting!Outputs : Compacting!EndProducer(output))
+        \/ (\E name \in Compacting!Names : Compacting!Grant(name) \/ Compacting!Settle(name))
+        \/ Compacting!Capture \/ Compacting!Release)
+    \/ AppendPublication
+    \/ EraseStep
 
 Safety == Init /\ [][Next]_Vars
-Fairness == WF_Vars(AppendEntry /\ UNCHANGED FragmentVars)
-         /\ WF_Vars(Apply /\ UNCHANGED FragmentVars)
-         /\ WF_Vars(Acknowledge /\ UNCHANGED FragmentVars)
-Spec == Safety /\ Fairness
+ErasureFair ==
+    /\ WF_erasure(ErasureEnabled /\ Erasing!Tick)
+    /\ WF_erasure(ErasureEnabled /\ 0 < AppliedCut /\ Erasing!Sample)
+    /\ WF_erasure(ErasureEnabled /\ Erasing!Publish)
+    /\ WF_erasure(ErasureEnabled /\ Erasing!Confirm)
+    /\ WF_erasure(ErasureEnabled /\ Erasing!Pull)
+    /\ WF_erasure(ErasureEnabled /\ Erasing!Apply)
+    /\ WF_erasure(ErasureEnabled /\ Erasing!Rotate)
+    /\ WF_erasure(ErasureEnabled /\ Erasing!Clip)
+    /\ WF_erasure(ErasureEnabled /\ OldRootCleared /\ Erasing!Grant)
+    /\ WF_erasure(ErasureEnabled /\ Erasing!Destroy)
+    /\ WF_erasure(ErasureEnabled /\ Erasing!Receipt)
+
+Spec ==
+    /\ Safety
+    /\ WF_TakeoverVars(Takeover!Tick)
+    /\ WF_TakeoverVars(Takeover!Promote)
+    /\ WF_reclaim(ReclaimStep(Reclaiming!EndSession))
+    /\ \A x \in Reclaiming!Names:
+        /\ WF_reclaim(ReclaimStep(Reclaiming!Collect(x)))
+        /\ WF_reclaim(ReclaimStep(Reclaiming!Delete(x)))
+        /\ WF_reclaim(ReclaimStep(Reclaiming!Settle(x)))
+    /\ WF_compaction(CompactionStep(PreparePublication))
+    /\ WF_Vars(AppendPublication)
+    /\ WF_Vars(WriterStep(\E writer \in Takeover!Writers : Takeover!Apply(writer)))
+    /\ ErasureFair
 
 TypeOK ==
     /\ LogHead <= MaxPosition
-    /\ \A position \in 1..LogHead: history[position] = position
-    /\ applied \in 0..LogHead
-    /\ acknowledged \subseteq 1..LogHead
-    /\ FragmentVars = <<0, 0, 0, 0>>
+    /\ AppliedCut <= LogHead
+    /\ Reclaiming!head <= ReclaimableCut
+    /\ publication.position <= LogHead
+    /\ publishedCut <= publication.position
+    /\ Reclaiming!TypeOK
+    /\ Compacting!TypeOK
+    /\ Erasing!TypeOK
 
 AcknowledgedIsApplied ==
-    \A position \in acknowledged:
-        IF position \in 1..applied THEN AppliedPrefix[position] = position ELSE FALSE
-Completes == <>(acknowledged = 1..MaxPosition)
-\* Smoke configuration before the fragment instances land.
-\* @smoke CONSTANT MaxPosition = 3
-\* @smoke SPECIFICATION Spec
-\* @smoke INVARIANT TypeOK AcknowledgedIsApplied
-\* @smoke PROPERTY Completes
+    \A ack \in acknowledged: ack.at \in 1..ack.applied /\ ack.applied <= LogHead
+
+WriterSafety ==
+    /\ Takeover!OneEffectiveTenure
+    /\ Takeover!AcksCovered
+    /\ Takeover!ResolveBasis
+    /\ Takeover!StampsIncreasing
+    /\ Takeover!AppendAfterInstall
+    /\ Takeover!ServeAfterCatchUp
+    /\ Takeover!CustodyNoRecords
+    /\ Takeover!FreshReadCovers
+    /\ Takeover!GuardedSealWaited
+    /\ Takeover!StartIndependentOfRecordedStamp
+    /\ Takeover!LeaseClearedOnRestart
+    /\ Takeover!NoLateService
+    /\ Takeover!LiveReaderHasObject
+
+ReclaimSafety ==
+    /\ Reclaiming!NoGrantInReach
+    /\ Reclaiming!LiveObjectsPresent
+    /\ Reclaiming!RecoveryKept
+    /\ Reclaiming!EpochFencesGrants
+    /\ Reclaiming!AppendAfterInstall
+
+CompactionSafety ==
+    /\ Compacting!AtomicReplacement
+    /\ Compacting!PublishedOutputReadable
+    /\ Compacting!NoGrantedInCatalog
+    /\ Compacting!HeldInputReadable
+    /\ Compacting!NoPendingGrant
+    /\ Compacting!ErasureFresh
+    /\ Compacting!ExactCoverage
+    /\ compaction.pending # Compacting!Idle =>
+        publication.position = PublicationPosition /\ compaction.pending = publication.output
+    /\ compaction.published # Compacting!Idle =>
+        publishedCut = PublicationPosition /\ publishedCut = publication.position /\ compaction.published = publication.output
+
+ErasureSafety ==
+    /\ Erasing!NoLateDisclosure
+    /\ Erasing!KeySafe
+    /\ Erasing!ReceiptSettled
+    /\ Erasing!NoLostCleanup
+    /\ Erasing!NoForeignLedgerWrites
+    /\ erasure.granted => OldRootCleared
+
+\* The first record applies an erasure marker and the second publishes replacement files.
+\* The old key is destroyed before the collector deletes its ciphertext in this workload.
+SmokeNext ==
+    IF acknowledged = {} THEN
+        WriterStep(Takeover!Next)
+    ELSE IF compaction.published = Compacting!Idle THEN
+        \/ CompactionStep(PreparePublication)
+        \/ AppendPublication
+        \/ (publication.position > 0 /\ WriterStep(Takeover!Apply(Takeover!Preferred)))
+    ELSE IF reclaim.ledger.floor = 0 THEN
+        ReclaimStep((Reclaiming!head < ReclaimableCut /\ Reclaiming!Publish)
+                    \/ Reclaiming!ReleaseRecovery \/ Reclaiming!Trim)
+    ELSE IF erasure.receipt /\ "old" \notin reclaim.ledger.dead THEN
+        ReclaimStep(Reclaiming!Collect("old") \/ Reclaiming!Delete("old") \/ Reclaiming!Settle("old"))
+    ELSE EraseStep
+
+SmokeErasureEnabled == acknowledged # {} /\ publishedCut > 0 /\ reclaim.ledger.floor = 1
+
+SmokeErasureFair ==
+    /\ WF_erasure(SmokeErasureEnabled /\ Erasing!Tick)
+    /\ WF_erasure(SmokeErasureEnabled /\ 0 < AppliedCut /\ Erasing!Sample)
+    /\ WF_erasure(SmokeErasureEnabled /\ Erasing!Publish)
+    /\ WF_erasure(SmokeErasureEnabled /\ Erasing!Confirm)
+    /\ WF_erasure(SmokeErasureEnabled /\ Erasing!Pull)
+    /\ WF_erasure(SmokeErasureEnabled /\ Erasing!Apply)
+    /\ WF_erasure(SmokeErasureEnabled /\ Erasing!Rotate)
+    /\ WF_erasure(SmokeErasureEnabled /\ Erasing!Clip)
+    /\ WF_erasure(SmokeErasureEnabled /\ OldRootCleared /\ Erasing!Grant)
+    /\ WF_erasure(SmokeErasureEnabled /\ Erasing!Destroy)
+    /\ WF_erasure(SmokeErasureEnabled /\ Erasing!Receipt)
+
+SmokeSpec == Init /\ [][SmokeNext]_Vars /\ WF_Vars(SmokeNext) /\ SmokeErasureFair
+Serving == Takeover!EventuallyServing
+Collected == Reclaiming!EventuallySettled
+Compacted == Compacting!EventuallyCompacted
+Erased == Erasing!EventuallyComplete
+Completes == <>(erasure.receipt /\ reclaim.ledger.floor = 1 /\ acknowledged # {})
+
 =============================================================================
