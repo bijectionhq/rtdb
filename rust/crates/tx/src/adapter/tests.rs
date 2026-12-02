@@ -13,6 +13,7 @@ struct View {
     changes: BTreeMap<TableRef, Vec<Change>>,
     floor: Pos,
     receipt: Option<RetainedReceipt>,
+    unavailable: Option<Key>,
     value_reads: Cell<usize>,
     change_reads: Cell<usize>,
 }
@@ -25,6 +26,7 @@ impl Default for View {
             changes: BTreeMap::new(),
             floor: Pos(0),
             receipt: None,
+            unavailable: None,
             value_reads: Cell::new(0),
             change_reads: Cell::new(0),
         }
@@ -57,6 +59,9 @@ impl Predecessor for View {
 
     fn value(&self, key: &Key) -> Result<Option<&Value>, Refusal> {
         self.value_reads.set(self.value_reads.get() + 1);
+        if self.unavailable.as_ref() == Some(key) {
+            return Err(Refusal::EvidenceUnavailable);
+        }
         Ok(self.values.get(key))
     }
 }
@@ -368,4 +373,95 @@ fn nonadvancing_and_excessive_times_refuse_at_the_ordered_fallback() {
         resolve(&view, PRINCIPAL, &request, Timestamp::MAX, 0),
         Err(Refusal::ClockExhausted)
     );
+}
+
+#[test]
+fn a_group_applies_all_counter_writes_before_the_primary_program() {
+    let mut request = submit();
+    let first = bounded(1, 0, 9);
+    let second = BoundedAdd {
+        key: key(b"other"),
+        ..first.clone()
+    };
+    request.alternative = Some(Alternative {
+        condition: Condition::AddGroup(BoundedAddGroup::new(vec![first, second]).unwrap()),
+        on_false: vec![put(b"denied")],
+    });
+    request.ops.push(Op::Add(bounded(2, 0, 9)));
+    let mut view = View::default();
+    view.values.insert(key(b"other"), Value::Counter(4));
+    let writes = [(b"counter".as_slice(), 1), (b"other", 5), (b"counter", 3)]
+        .into_iter()
+        .map(|(bytes, value)| Write {
+            key: key(bytes),
+            value: Some(Value::Counter(value)),
+        })
+        .collect();
+    assert_eq!(
+        append(decide(&view, &request)).outcome,
+        BatchOutcome::Writes {
+            branch: Branch::Primary,
+            writes
+        }
+    );
+}
+
+#[test]
+fn a_group_applies_only_the_fallback_if_any_counter_fails_its_bound() {
+    let mut request = submit();
+    let first = bounded(1, 0, 9);
+    let second = BoundedAdd {
+        key: key(b"other"),
+        ..first.clone()
+    };
+    request.alternative = Some(Alternative {
+        condition: Condition::AddGroup(BoundedAddGroup::new(vec![first, second]).unwrap()),
+        on_false: vec![put(b"denied")],
+    });
+    request.ops.push(put(b"primary"));
+    let mut view = View::default();
+    view.values.insert(key(b"other"), Value::Counter(i64::MAX));
+    assert_eq!(
+        append(decide(&view, &request)).outcome,
+        BatchOutcome::Writes {
+            branch: Branch::Alternative,
+            writes: vec![Write {
+                key: key(b"denied"),
+                value: Some(Value::Bytes(vec![1, 2, 3])),
+            }]
+        }
+    );
+    request.alternative.as_mut().unwrap().on_false.clear();
+    assert_eq!(
+        decide(&view, &request),
+        Ok(Resolution::Validated {
+            head: view.head,
+            branch: Branch::Alternative,
+            requested: request.requested,
+        })
+    );
+}
+
+#[test]
+fn a_group_refuses_later_unavailable_or_invalid_typed_evidence_after_a_bound_failure() {
+    let mut request = submit();
+    let first = bounded(10, 0, 9);
+    let second = BoundedAdd {
+        key: key(b"other"),
+        ..first.clone()
+    };
+    assert!(BoundedAddGroup::new(vec![first.clone(), first.clone()]).is_none());
+    assert!(BoundedAddGroup::new(Vec::new()).is_none());
+    request.alternative = Some(Alternative {
+        condition: Condition::AddGroup(BoundedAddGroup::new(vec![first, second]).unwrap()),
+        on_false: vec![put(b"denied")],
+    });
+    let mut view = View::default();
+    view.values.insert(key(b"other"), Value::Bytes(vec![0; 8]));
+    assert_eq!(
+        decide(&view, &request),
+        Err(Refusal::CounterType { mutation: 1 })
+    );
+    view.unavailable = Some(key(b"other"));
+    assert_eq!(decide(&view, &request), Err(Refusal::EvidenceUnavailable));
 }

@@ -2274,7 +2274,10 @@ open question "Which Flight SQL sessions may use a transaction or prepared-state
 -- A false alternative condition selects its fallback, and unavailable evidence refuses the submission.
 -- A bounded increment starts at zero when absent and requires an RTDB-owned signed 64-bit counter.
 -- Its result must fit a signed 64-bit integer and lie within the inclusive requested bounds.
--- A successful bounded alternative applies its checked increment before the primary operations.
+-- A grouped bounded alternative names one or more distinct counter keys and checks each against the same predecessor.
+-- If every increment fits, the resolver applies all checked increments before the primary operations.
+-- If an increment would overflow or cross its bounds, the resolver selects the fallback and applies none of the checked increments.
+-- Unavailable authorized evidence or an invalid counter type anywhere in the group refuses the submission.
 -- An empty selected program returns Validated at the confirmed predecessor and commits no batch or durable receipt.
 -- A resend revalidates at the current confirmed predecessor and returns that position.
 -- A writing adapter batch uses its exact requested time when it advances the predecessor and lies within the authorized lead.

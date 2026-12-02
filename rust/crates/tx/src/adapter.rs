@@ -1,6 +1,6 @@
 //! Resolves adapter submissions against one authenticated journal predecessor.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_types::kernel::{Cut, Digest, Pos};
 use rtdb_types::{TableRef, Timestamp};
@@ -69,6 +69,16 @@ impl BoundedAdd {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct BoundedAddGroup(Vec<BoundedAdd>);
+
+impl BoundedAddGroup {
+    pub fn new(adds: Vec<BoundedAdd>) -> Option<Self> {
+        let keys = adds.iter().map(|add| &add.key).collect::<BTreeSet<_>>();
+        (!adds.is_empty() && keys.len() == adds.len()).then_some(Self(adds))
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Op {
     Put { key: Key, value: Vec<u8> },
     Delete(Key),
@@ -79,6 +89,7 @@ pub enum Op {
 pub enum Condition {
     Assert(Guard),
     Add(BoundedAdd),
+    AddGroup(BoundedAddGroup),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -339,11 +350,22 @@ fn counter(
     }))
 }
 
+fn conditional_adds(
+    view: &impl Predecessor,
+    adds: &[BoundedAdd],
+) -> Result<Option<Vec<Write>>, Refusal> {
+    let mut writes = Vec::with_capacity(adds.len());
+    for (mutation, spec) in adds.iter().enumerate() {
+        writes.extend(counter(view.value(&spec.key)?, spec, mutation)?);
+    }
+    Ok((writes.len() == adds.len()).then_some(writes))
+}
+
 fn selected<'a>(
     view: &impl Predecessor,
     head: Head,
     submit: &'a Submit,
-) -> Result<(Branch, Option<Write>, &'a [Op]), Refusal> {
+) -> Result<(Branch, Vec<Write>, &'a [Op]), Refusal> {
     let mut first_conflict = None;
     for (index, guard) in submit.guards.iter().enumerate() {
         if let Some(at) = guard_conflict(view, head, guard, index)? {
@@ -355,33 +377,31 @@ fn selected<'a>(
         return Err(Refusal::AssertFailed { guard });
     }
     let Some(alternative) = &submit.alternative else {
-        return Ok((Branch::Primary, None, &submit.ops));
+        return Ok((Branch::Primary, Vec::new(), &submit.ops));
     };
-    match &alternative.condition {
-        Condition::Assert(guard) => {
-            if guard_conflict(view, head, guard, submit.guards.len())?.is_some() {
-                Ok((Branch::Alternative, None, &alternative.on_false))
-            } else {
-                Ok((Branch::Primary, None, &submit.ops))
-            }
-        }
-        Condition::Add(spec) => match counter(view.value(&spec.key)?, spec, 0)? {
-            Some(write) => Ok((Branch::Primary, Some(write), &submit.ops)),
-            None => Ok((Branch::Alternative, None, &alternative.on_false)),
-        },
-    }
+    let conditional_writes = match &alternative.condition {
+        Condition::Assert(guard) => guard_conflict(view, head, guard, submit.guards.len())?
+            .is_none()
+            .then(Vec::new),
+        Condition::Add(spec) => conditional_adds(view, std::slice::from_ref(spec))?,
+        Condition::AddGroup(group) => conditional_adds(view, &group.0)?,
+    };
+    Ok(match conditional_writes {
+        Some(writes) => (Branch::Primary, writes, &submit.ops),
+        None => (Branch::Alternative, Vec::new(), &alternative.on_false),
+    })
 }
 
 fn materialize(
     view: &impl Predecessor,
-    first: Option<Write>,
+    mut writes: Vec<Write>,
     ops: &[Op],
 ) -> Result<Vec<Write>, Refusal> {
-    let mut writes: Vec<_> = first.into_iter().collect();
-    let mut latest = BTreeMap::new();
-    if let Some(write) = writes.first() {
-        latest.insert(write.key.clone(), 0);
-    }
+    let mut latest: BTreeMap<_, _> = writes
+        .iter()
+        .enumerate()
+        .map(|(index, write)| (write.key.clone(), index))
+        .collect();
     for (mutation, op) in ops.iter().enumerate() {
         let current = |key| match latest.get(key) {
             Some(&index) => Ok(writes[index].value.as_ref()),
@@ -454,8 +474,8 @@ pub fn resolve(
     if head.time == Some(Timestamp::MAX) {
         return Err(Refusal::EvidenceUnavailable);
     }
-    let (branch, first, ops) = selected(view, head, submit)?;
-    if first.is_none() && ops.is_empty() {
+    let (branch, writes, ops) = selected(view, head, submit)?;
+    if writes.is_empty() && ops.is_empty() {
         return Ok(Resolution::Validated {
             head,
             branch,
@@ -471,7 +491,7 @@ pub fn resolve(
         .ok_or(Refusal::EvidenceUnavailable)?;
     let (time, outcome) = match assigned_time(head.time, submit.requested, observed, lead_micros) {
         Ok(time) => {
-            let writes = materialize(view, first, ops)?;
+            let writes = materialize(view, writes, ops)?;
             (time, BatchOutcome::Writes { branch, writes })
         }
         Err(refusal) => {
