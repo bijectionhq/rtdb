@@ -120,14 +120,16 @@ Sharing forks stay within one tenant, and an ERASE capability covers every membe
 == Bijection guarantees
 
 G21 Funded call at most once::
-Bijection owns authorization, original effect submission and settlement, and relates those laws to this guarantee through `Bijection.Scope.g21`.
+Bijection owns authorization, original effect submission and settlement.
+Its `Scope.g21` law combines the funded cutoff and at-most-once laws.
 RTDB applies Bijection's transaction records as ordinary batches and provides its transport retry receipts.
 
 G22 Legal holds and custody policy::
-Bijection owns legal holds, pins, custody permits and proof of destruction, and relates those laws to this guarantee through `Bijection.Scope.g22`.
+Bijection owns legal holds, pins, custody permits and proof of destruction.
+Its `Scope.g22` law combines the legal-hold, erasure and key-custody laws.
 RTDB supplies `KeyService` milestones, ordered erasure and disposal, and the sharing-fork domain.
 The RTDB `Hold` used by Bijection retains a feed cursor and expires in recorded history time.
 The adapter principal is the authority for `ERASE`, `Floor`, `DropTable` and disposal in Bijection databases and their sharing domains.
 
-The joint decisions name `rtdb.adapter.v1` as the persistence boundary and Bijection W7 S10 as the cutoff for the legacy Store server.
+The joint decisions name link:../../rust/proto/rtdb.adapter.v1.proto[`rtdb.adapter.v1`] as the persistence boundary and Bijection W7 S10 as the cutoff for the legacy Store server.
 See link:../../verification/kernel/DECISIONS.md[the joint decisions].
