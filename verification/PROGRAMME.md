@@ -215,9 +215,12 @@ TH1 and TR5 give the sub-cut rule, including the effect of ERASE at every cap.
 TR18 and TF3 require canonical valid-time fragments for each origin, preserving the visible region and coalescing adjacent fragments with the same system interval.
 The [temporal traceability table](kernel/3-temporal.md#35-traceability-old--new) maps the previous TIME properties and obligations to the kernel laws.
 
-**Already in place:** Lean proves the oracle, erase projection, captured history and projected ceiling. Both Rust resolvers and the visibility rectangles agree with the reference on 4,096 generated observations. Verus checks the temporal, interval and ceiling decisions and the fragment refinement.
+The [Lean temporal oracle](rtdb/RTDB/Trace/Temporal.lean) generates explicit-cut and cap fixtures, including reads that refuse after an erasure.
+The Rust replay checks resolver and point-cell rows and visibility rectangle membership against 4,096 point and 1,024 range observations.
+The [oracle gate](rtdb/evidence/W4-temporal-oracle-audit.md) confirms exact regeneration and audits the Lean trace.
+Verus checks the temporal, interval and ceiling decisions and the fragment refinement.
 
-**Start from:** `rust/crates/temporal`; `lean/{History,Trace}.lean`; Verus areas `ceiling`, `temporal_admission`, `interval_intersection`.
+The native decision sources are in `rust/crates/temporal`, with Verus areas `temporal`, `ceiling`, `temporal_admission` and `interval_intersection`.
 
 **Kernel obligations:**
 

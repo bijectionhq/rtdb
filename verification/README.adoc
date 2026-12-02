@@ -166,8 +166,7 @@ The head-selection control checks the affected branch through its order assertio
 The unmodified proof checks all branches for arbitrary ordered input runs. https://www.openjml.org/tutorial/SplittingProofs[OpenJML proof splitting]
 The pinned Verus release replaces the earlier proposed source build of 31e44e6.
 The optional Rust boundary check compiles an unchanged copy and two mutated copies of the replica driver imported from the current Git commit.
-The optional native replay reads the same seeded 4,096-observation trace that the Lean evaluator checks, exercising both temporal resolvers and the unbounded visibility rectangles.
-It also compiles the unmodified and unpadded text scorer to replay the binary64 boundary witness.
+The optional native replay compiles the unmodified and unpadded text scorer to replay the binary64 boundary witness.
 The same option runs the local checkpoint interruption, partial compaction, overlapping collection and manifest-recovery tests.
 The production controls publish the root too early and stop on a missing checkpoint without refreshing discovery.
 The native collection replay checks that live and pending trie files remain protected until the installed checkpoint is replaced.
@@ -227,8 +226,11 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The link:rtdb/RTDB/Core/Temporal/Laws.lean[reference laws] establish cap and cut agreement and show when settled rows stay unchanged as the history grows.
   The link:rtdb/RTDB/Core/Temporal/Fold.lean[ordered fold] and link:rtdb/RTDB/Core/Temporal/Refusal.lean[reference refusal laws] agree on whether a view refuses due to erasure.
   The link:rtdb/RTDB/Core/Temporal/Controls.lean[temporal controls] demonstrate why the model needs both the admission horizon and the intra-batch order.
+  The link:rtdb/RTDB/Trace/Temporal.lean[kernel oracle] generates the link:traces/temporal.tsv[tracked fixture] read by the Rust temporal replay.
+  The fixture contains 4,096 point and 1,024 range observations and separate recorded clock cases.
+  The link:rtdb/evidence/W4-temporal-oracle-audit.md[clean oracle gate] checks byte-for-byte regeneration and audits the trace module.
 * `lean/History.lean` proves laws over a mathematical history and audits the axioms used.
-  `lean/Trace.lean` and the Rust temporal tests read the same fixture in `traces/temporal.tsv`.
+  The legacy `lean/Trace.lean` checks its embedded smoke observations and accepts the legacy generated fixture format.
   `lean/Minimality.lean` exhibits requirements that need a distinct admission horizon, a private resolution prefix, a whole batch boundary, or intra-batch order.
   `lean/Ceiling.lean` proves that the system-time ceiling at a valid coordinate emits the reference answer exactly once, including after ordinary out-of-range events are dropped.
   `lean/SearchWindows.lean` checks coverage of conjunctive matches by complete window summaries, the extrema of each summary, and the assignment to half-open window ranges.
