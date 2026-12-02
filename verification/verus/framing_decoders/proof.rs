@@ -3,6 +3,9 @@
 #[path = "../../../rust/crates/format/src/envelope/wire.rs"]
 mod wire;
 mod laws;
+mod native_append;
+
+mod bounds;
 
 fn main() {}
 

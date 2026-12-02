@@ -1,6 +1,8 @@
-use crate::{PROTOBUF_LOG_HEADER, PlacedAttempt, RTDB_EXTENSION_LOG_HEADER, ReplicaBody, SourceBody, XTDB_REFUSAL_PREFIX};
+use crate::{
+    PROTOBUF_LOG_HEADER, PlacedAttempt, RTDB_EXTENSION_LOG_HEADER, ReplicaBody, SourceBody,
+    XTDB_REFUSAL_PREFIX,
+};
 use vstd::prelude::*;
-
 
 verus! {
 
@@ -20,9 +22,9 @@ pub open spec fn replica_wire_body(bytes: Seq<u8>) -> Option<Seq<u8>> {
     if bytes.len() > 0 && bytes[0] == PROTOBUF_LOG_HEADER {
         Some(bytes.skip(1))
     } else if bytes.len() >= 1 + XTDB_REFUSAL_PREFIX@.len() && bytes[0] == RTDB_EXTENSION_LOG_HEADER
-        && bytes.subrange(1, 1 + XTDB_REFUSAL_PREFIX@.len()) == XTDB_REFUSAL_PREFIX@
+        && bytes.subrange(1, 1 + XTDB_REFUSAL_PREFIX@.len() as int) == XTDB_REFUSAL_PREFIX@
     {
-        Some(bytes.skip(1 + XTDB_REFUSAL_PREFIX@.len()))
+        Some(bytes.skip(1 + XTDB_REFUSAL_PREFIX@.len() as int))
     } else {
         None
     }
@@ -45,8 +47,8 @@ pub proof fn framed_replica_body(term: i64, sequence: Option<i64>, body: Replica
     let inner = replica_bytes(term, sequence, body);
     if replica_extension(body) {
         crate::log_headers::the_extension_header_is_not_a_protocol_header();
-        assert(bytes.subrange(1, 1 + XTDB_REFUSAL_PREFIX@.len()) =~= XTDB_REFUSAL_PREFIX@);
-        assert(bytes.skip(1 + XTDB_REFUSAL_PREFIX@.len()) =~= inner);
+        assert(bytes.subrange(1, 1 + XTDB_REFUSAL_PREFIX@.len() as int) =~= XTDB_REFUSAL_PREFIX@);
+        assert(bytes.skip(1 + XTDB_REFUSAL_PREFIX@.len() as int) =~= inner);
     } else {
         assert(bytes.skip(1) =~= inner);
     }

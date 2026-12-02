@@ -1,13 +1,39 @@
 {
-  "summary": "Source and replica envelope decoding and protobuf wire limits.",
+  "summary": "Source and replica framing bounds, round trips, and complete native append projection.",
   "flags": [
     "--no-external-by-default"
   ],
   "foreign_contracts": [
-    "prost-log-message",
-    "prost-journal-record"
+    "prost-log-message"
   ],
-  "min_verified_functions": 35,
+  "required_functions": {
+    "proof::bounds::framing_bounds_project": "verification/verus/framing_decoders/bounds.rs",
+    "proof::decoder::ReplicaFrame::into_envelope": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder::decode_replica_envelope": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder::decode_replica_frame": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder::decode_replica_outcome_attempt": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder::decode_source_wire": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder::encode_replica_envelope": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder::encode_replica_outcome_attempt": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder::encode_source_wire": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder::has_external_payload": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder::replica_coordinates": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder::replica_payload": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder::retirement_marker_keeps_its_protocol_spelling": "rust/crates/format/src/envelope/decoder.rs",
+    "proof::decoder_leaves::framed_replica_body": "verification/verus/framing_decoders/decoder_leaves.rs",
+    "proof::laws::a_marked_attempt_round_trips": "verification/verus/framing_decoders/laws.rs",
+    "proof::laws::a_valid_encoded_replica_envelope_round_trips": "verification/verus/framing_decoders/laws.rs",
+    "proof::laws::a_valid_encoded_source_envelope_round_trips": "verification/verus/framing_decoders/laws.rs",
+    "proof::log_headers::log_headers_keep_their_protocol_values": "rust/crates/format/src/envelope/log_headers.rs",
+    "proof::log_headers::the_extension_header_is_not_a_protocol_header": "rust/crates/format/src/envelope/log_headers.rs",
+    "proof::native_append::decode_chosen_frame": "verification/verus/framing_decoders/native_append.rs",
+    "proof::native_append::decoded_acknowledgement_preserves_body": "verification/verus/framing_decoders/native_append.rs",
+    "proof::wire::field_end": "rust/crates/format/src/envelope/wire.rs",
+    "proof::wire::scan_external_payload": "rust/crates/format/src/envelope/wire.rs",
+    "proof::wire::skip_wire": "rust/crates/format/src/envelope/wire.rs",
+    "proof::wire::wire_key": "rust/crates/format/src/envelope/wire.rs",
+    "proof::wire::wire_varint": "rust/crates/format/src/envelope/wire.rs"
+  },
   "controls": {
     "ignore-delimited-length": {
       "defect": "A short length-delimited field is clipped to the available bytes.",
@@ -24,8 +50,7 @@
           "function": "field_end",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "stop-after-external-field": {
       "defect": "A recognized external payload hides a malformed suffix.",
@@ -42,8 +67,7 @@
           "function": "scan_external_payload",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "drop-group-depth-check": {
       "defect": "Nested groups can recurse past the protobuf depth ceiling.",
@@ -65,8 +89,7 @@
           "function": "skip_wire",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "no-progress-in-group": {
       "defect": "Group traversal processes the same nested field without advancing.",
@@ -83,8 +106,7 @@
           "function": "skip_wire",
           "category": "decreases not satisfied at end of loop"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "discard-high-key-bits": {
       "defect": "A key beyond the maximum field number can alias an in-range field.",
@@ -101,34 +123,15 @@
           "function": "wire_key",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
-    },
-    "discard-round-trip-certification": {
-      "defect": "The composed writer and located reader return a record with its certification bit cleared.",
-      "mutate": [
-        {
-          "file": "verification/verus/framing_decoders/laws.rs",
-          "find": "    decode_located_record(&bytes)\n",
-          "replace": "    let decoded = decode_located_record(&bytes)?;\n    Some(Record { certified: false, ..decoded })\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/framing_decoders/laws.rs",
-          "function": "a_written_journal_frame_round_trips",
-          "category": "postcondition not satisfied"
-        }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "discard-replica-term": {
       "defect": "Decoding an encoded replica envelope replaces its term with a default.",
       "mutate": [
         {
           "file": "rust/crates/format/src/envelope/decoder.rs",
-          "find": "    let term = match term { Some(term) => term, None => 0 };",
-          "replace": "    let term = 0;"
+          "find": "Ok(ReplicaFrame { term, term_sequence, message })",
+          "replace": "Ok(ReplicaFrame { term: Term(0), term_sequence, message })"
         }
       ],
       "expect": [
@@ -137,8 +140,7 @@
           "function": "decode_replica_frame",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "drop-refusal-prefix-check": {
       "defect": "An RTDB extension replica record is accepted without its XTDB refusal prefix.",
@@ -155,8 +157,7 @@
           "function": "replica_payload",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "reverse-external-classification": {
       "defect": "The envelope substitutes the opposite of the completed scan's answer.",
@@ -173,8 +174,7 @@
           "function": "has_external_payload",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "discard-decoded-envelope-term": {
       "defect": "The decoded frame loses its retained term when converted into an envelope.",
@@ -191,8 +191,7 @@
           "function": "into_envelope",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "omit-encoded-source-body": {
       "defect": "A source protobuf encode loses the message it must round-trip.",
@@ -209,8 +208,7 @@
           "function": "encode_source_wire",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "bypass-replica-stage": {
       "defect": "An invalid timed stage may enter a decoded replica frame.",
@@ -227,8 +225,7 @@
           "function": "decode_replica_frame",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "refuse-encoded-retirement": {
       "defect": "A canonical tagged retirement no longer round-trips.",
@@ -245,8 +242,7 @@
           "function": "encode_replica_outcome_attempt",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "accept-unmarked-outcome": {
       "defect": "A bare attempt is admitted as a placed outcome.",
@@ -263,8 +259,7 @@
           "function": "decode_replica_outcome_attempt",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "change-log-version-byte": {
       "defect": "The protobuf framing header changes its wire identity.",
@@ -281,8 +276,7 @@
           "function": "log_headers_keep_their_protocol_values",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "change-extension-header-byte": {
       "defect": "The RTDB extension framing header changes its wire identity.",
@@ -299,8 +293,7 @@
           "function": "the_extension_header_is_not_a_protocol_header",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 34
+      ]
     },
     "change-retirement-marker": {
       "defect": "The fixed retirement marker changes its wire identity.",
@@ -317,8 +310,68 @@
           "function": "retirement_marker_keeps_its_protocol_spelling",
           "category": "postcondition not satisfied"
         }
+      ]
+    },
+    "discard_frame_sequence": {
+      "defect": "A decoded frame discards its assigned sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/envelope/decoder.rs",
+          "find": "Ok(ReplicaFrame { term, term_sequence, message })",
+          "replace": "Ok(ReplicaFrame { term, term_sequence: None, message })"
+        }
       ],
-      "min_verified_functions": 34
+      "expect": [
+        {
+          "file": "rust/crates/format/src/envelope/decoder.rs",
+          "function": "decode_replica_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_recognized_body": {
+      "defect": "Forming an envelope erases the decoded event even when the replica body is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/envelope/decoder.rs",
+          "find": "            (out is None) == (self.message is None),",
+          "replace": "            out is None,"
+        },
+        {
+          "file": "rust/crates/format/src/envelope/decoder.rs",
+          "find": "            Some(message) => Some(ReplicaEnvelope { term: self.term, term_sequence: self.term_sequence, message }),",
+          "replace": "            Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/framing_decoders/native_append.rs",
+          "function": "decoded_acknowledgement_preserves_body",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/envelope/decoder.rs",
+          "function": "decode_replica_envelope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "discard-round-trip-replica": {
+      "defect": "The envelope round trip loses the complete replica body.",
+      "mutate": [
+        {
+          "file": "verification/verus/framing_decoders/laws.rs",
+          "find": "    decode_replica_envelope(&bytes)\n",
+          "replace": "    let _ = decode_replica_envelope(&bytes)?;\n    Ok(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/framing_decoders/laws.rs",
+          "function": "a_valid_encoded_replica_envelope_round_trips",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

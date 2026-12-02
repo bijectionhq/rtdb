@@ -1,0 +1,15 @@
+[
+  {
+    "name": "rust_bounded_field_end_mismatch",
+    "file": "verification/verus/framing_decoders/bounds.rs",
+    "find": "if body + length <= available",
+    "replace": "if body + length < available",
+    "theorem": "link_bounded_field_end"
+  },
+  {
+    "name": "lean_bounded_field_end_mismatch",
+    "find": "boundedFieldEnd available body length",
+    "replace": "boundedFieldEnd available body (length + 1)",
+    "theorem": "link_bounded_field_end"
+  }
+]

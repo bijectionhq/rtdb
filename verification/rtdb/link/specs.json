@@ -81,6 +81,11 @@
       "matching_sequence": "RTDB.Read.Readback.sequenceMatches"
     }
   },
+  "framing_decoders": {
+    "verification/verus/framing_decoders/bounds.rs": {
+      "bounded_field_end": "RTDB.Recovery.Framing.boundedFieldEnd"
+    }
+  },
   "retained_change_history": {
     "rust/crates/fold/src/changes.rs": {
       "pending": "RTDB.Read.Changes.shouldWait"

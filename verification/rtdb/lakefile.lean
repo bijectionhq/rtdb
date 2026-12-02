@@ -39,6 +39,7 @@ lean_lib RTDB.Recovery where
     .one `RTDB.Recovery.Cover,
     .one `RTDB.Recovery.CoverLedger,
     .one `RTDB.Recovery.Cursor,
+    .one `RTDB.Recovery.Framing,
     .one `RTDB.Recovery.Image,
     .one `RTDB.Recovery.Install,
     .one `RTDB.Recovery.Oracle,

@@ -1,18 +1,22 @@
 use vstd::prelude::*;
 
-use crate::{PlacedAttempt, TermSequence};
 use crate::decoder::{
-    RETIREMENT_MARKER, ReplicaEnvelope, SourceMessage, decode_replica_envelope, decode_replica_outcome_attempt, decode_source_wire,
-    encode_replica_envelope, encode_replica_outcome_attempt, encode_source_wire,
+    RETIREMENT_MARKER, ReplicaEnvelope, SourceMessage, decode_replica_envelope,
+    decode_replica_outcome_attempt, decode_source_wire, encode_replica_envelope,
+    encode_replica_outcome_attempt, encode_source_wire,
 };
-use crate::decoder_leaves::{framed_replica_body, prost_replica_round_trips, prost_source_round_trips, source_bytes, valid_stage};
+use crate::decoder_leaves::{
+    framed_replica_body, prost_replica_round_trips, prost_source_round_trips, source_bytes,
+    valid_stage,
+};
+use crate::{PlacedAttempt, TermSequence};
 
 #[verus_spec(out =>
     ensures out matches Ok(decoded) && decoded == attempt,
 )]
-fn a_marked_attempt_round_trips(attempt: PlacedAttempt)
-    -> crate::decoder_leaves::Result<PlacedAttempt>
-{
+fn a_marked_attempt_round_trips(
+    attempt: PlacedAttempt,
+) -> crate::decoder_leaves::Result<PlacedAttempt> {
     let bytes = encode_replica_outcome_attempt(attempt);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -27,12 +31,12 @@ fn a_marked_attempt_round_trips(attempt: PlacedAttempt)
         original.term_sequence matches Some(value) ==> value.0 >= 0,
     ensures out matches Ok(Some(decoded)) && decoded == *original,
 )]
-fn a_valid_encoded_replica_envelope_round_trips(original: &ReplicaEnvelope)
-    -> crate::decoder_leaves::Result<Option<ReplicaEnvelope>>
-{
+fn a_valid_encoded_replica_envelope_round_trips(
+    original: &ReplicaEnvelope,
+) -> crate::decoder_leaves::Result<Option<ReplicaEnvelope>> {
     let bytes = encode_replica_envelope(original);
     proof! {
-        let sequence = match original.term_sequence { Some(sequence) => Some(sequence.0), None => Some(-1) };
+        let sequence = match original.term_sequence { Some(sequence) => Some(sequence.0), None => Some((-1) as i64) };
         prost_replica_round_trips(original.term.0, sequence, original.message);
         framed_replica_body(original.term.0, sequence, original.message);
         assert(original.term_sequence == (match sequence { Some(value) if value >= 0 => Some(TermSequence(value)), _ => None }));
@@ -45,9 +49,9 @@ fn a_valid_encoded_replica_envelope_round_trips(original: &ReplicaEnvelope)
         (SourceMessage::Protobuf(original), SourceMessage::Protobuf(decoded)) => *original == decoded,
     },
 )]
-fn a_valid_encoded_source_envelope_round_trips(original: &SourceMessage)
-    -> crate::decoder_leaves::Result<Option<SourceMessage>>
-{
+fn a_valid_encoded_source_envelope_round_trips(
+    original: &SourceMessage,
+) -> crate::decoder_leaves::Result<Option<SourceMessage>> {
     let bytes = encode_source_wire(original)?;
     proof! {
         crate::log_headers::log_headers_keep_their_protocol_values();
