@@ -129,6 +129,12 @@ impl JournalTrustAnchor {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct AuthenticatedCut(pub(crate) Cut);
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct VerifiedClosure {
+    pub floor: Lsn,
+    pub destination: Option<[u8; 32]>,
+}
+
 impl AuthenticatedCut {
     pub fn verify(&self, anchor: &JournalTrustAnchor) -> std::result::Result<(), InvalidProof> {
         self.0.verify(&anchor.0).map_err(|_| InvalidProof)
@@ -148,8 +154,13 @@ impl AuthenticatedCut {
     }
 
     pub fn verified_closed_floor(&self, anchor: &JournalTrustAnchor) -> std::result::Result<Option<Lsn>, InvalidProof> {
+        Ok(self.verified_closure(anchor)?.map(|closure| closure.floor))
+    }
+
+    pub fn verified_closure(&self, anchor: &JournalTrustAnchor) -> std::result::Result<Option<VerifiedClosure>, InvalidProof> {
         let terminal = self.0.verified(&anchor.0).map_err(|_| InvalidProof)?.checkpoint();
-        Ok(terminal.closed_floor.filter(|_| terminal.at == self.end()))
+        Ok(terminal.closed_floor.filter(|_| terminal.at == self.end())
+            .map(|floor| VerifiedClosure { floor, destination: terminal.close_destination }))
     }
 
     pub fn journal(&self) -> JournalId {
@@ -398,18 +409,32 @@ impl StreamJournal {
     /// Reconcile the writer epoch and close only at the selected head and retained floor.
     pub async fn close_at(&self, stream: StreamId, head: Lsn, floor: Lsn) -> Result<AuthenticatedCut> {
         let closed = self.writer.close_at(stream, head, floor).await?;
-        let (cut, closed_floor) = self.closed_cut(stream, closed).await?;
-        if cut.end() != head || closed_floor != floor { return Err(JournalError::Corrupted); }
+        let (cut, closure) = self.closed_cut(stream, closed).await?;
+        if cut.end() != head || closure.floor != floor { return Err(JournalError::Corrupted); }
         Ok(cut)
     }
 
-    async fn closed_cut(&self, stream: StreamId, head: Lsn) -> Result<(AuthenticatedCut, Lsn)> {
-        let AuthenticatedCut(cut) = self.cut(stream, head).await?;
+    pub async fn close_for(&self, stream: StreamId, at: Option<(Lsn, Lsn)>, destination: [u8; 32]) -> Result<AuthenticatedCut> {
+        let closed = self.writer.close_for(stream, at, destination).await?;
+        let (cut, closure) = self.closed_cut(stream, closed).await?;
+        if closure.destination != Some(destination) || at.is_some_and(|at| at != (cut.end(), closure.floor)) {
+            return Err(JournalError::Corrupted);
+        }
+        Ok(cut)
+    }
+
+    async fn closed_cut(&self, stream: StreamId, head: Lsn) -> Result<(AuthenticatedCut, VerifiedClosure)> {
+        let cut = self.cut(stream, head).await?;
+        if let Some(closure) = cut.verified_closure(&self.anchor).map_err(|_| JournalError::Corrupted)? {
+            return Ok((cut, closure));
+        }
         let (authority, _) = self.writer.verified_authority(stream).await?;
+        let AuthenticatedCut(cut) = cut;
+        if authority.links.len() < cut.authority.links.len() { return Err(JournalError::Unavailable); }
         let terminal = AuthenticatedCut(Cut { authority, ..cut });
-        let floor = terminal.verified_closed_floor(&self.anchor).map_err(|_| JournalError::Corrupted)?
+        let closure = terminal.verified_closure(&self.anchor).map_err(|_| JournalError::Corrupted)?
             .ok_or(JournalError::Unavailable)?;
-        Ok((terminal, floor))
+        Ok((terminal, closure))
     }
 
     /// A verified cut of `stream` at exactly `size`, once some certified head
