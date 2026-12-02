@@ -493,17 +493,33 @@ async fn load(
             )
         })
         .transpose()?;
-    let bytes = store.get(root.digest, root.length).await?;
-    if bytes.len() as u64 != root.length || digest(&bytes) != root.digest {
-        return Err(invalid("Page digest or length differs from its reference"));
-    }
-    let page = decode(bytes, root.height)?;
+    let page = decode_referenced(store.get(root.digest, root.length).await?, root)?;
     if let Some(edge) = edge
         && page.fences() != (edge.first.as_slice(), edge.last.as_slice())
     {
         return Err(invalid("Child contents differ from their branch fences"));
     }
     Ok((page, charge))
+}
+
+fn decode_referenced(bytes: Bytes, root: &RootRef) -> Result<DecodedPage> {
+    if bytes.len() as u64 != root.length || digest(&bytes) != root.digest {
+        return Err(invalid("Page digest or length differs from its reference"));
+    }
+    decode(bytes, root.height)
+}
+
+/// Returns immediate child references from a page that matches the recorded length, digest and height.
+pub fn page_children(bytes: Bytes, root: &RootRef) -> Result<Vec<RootRef>> {
+    root.validate()?;
+    match decode_referenced(bytes, root)? {
+        DecodedPage::Leaf(_) => Ok(Vec::new()),
+        DecodedPage::Branch(children) => Ok(children
+            .into_edges(None)
+            .into_iter()
+            .map(|edge| edge.root)
+            .collect()),
+    }
 }
 
 fn digest(bytes: &[u8]) -> PageDigest {
@@ -1034,6 +1050,40 @@ mod tests {
             key: key(i),
             value: key(i),
         })
+    }
+
+    #[tokio::test]
+    async fn reclamation_page_edges_require_authenticated_page_bytes() {
+        let store = Pages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        let (root, written) = apply(
+            &store,
+            None,
+            (0..=MAX_LEAF_ROWS).map(put).collect(),
+            &NoSummary,
+            &memory,
+        )
+        .await
+        .unwrap();
+        let root = root.unwrap();
+        let bytes = store.get(root.digest, root.length).await.unwrap();
+        let children = page_children(bytes.clone(), &root).unwrap();
+        let mut closure = BTreeSet::from([root.digest]);
+        assert_eq!(children.len(), 2);
+        for child in children {
+            let bytes = store.get(child.digest, child.length).await.unwrap();
+            assert!(page_children(bytes, &child).unwrap().is_empty());
+            closure.insert(child.digest);
+        }
+        assert_eq!(closure.into_iter().collect::<Vec<_>>(), written);
+
+        assert!(page_children(bytes.slice(1..), &root).is_err());
+        let mut corrupt = bytes.to_vec();
+        *corrupt.last_mut().unwrap() ^= 1;
+        assert!(page_children(corrupt.clone().into(), &root).is_err());
+        let mut malformed = root;
+        malformed.digest = digest(&corrupt);
+        assert!(page_children(corrupt.into(), &malformed).is_err());
     }
 
     #[tokio::test]

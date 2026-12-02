@@ -1,3 +1,4 @@
+pub mod allocation;
 pub mod attestation;
 pub mod cow_pages;
 pub mod cache;

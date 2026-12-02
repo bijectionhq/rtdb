@@ -3,6 +3,7 @@ use std::str::FromStr;
 
 use rtdb_types::{Anomaly, BlockIndex, CivilDate, Result, StorageEpoch, StorageVersion, TableRef};
 use serde::Serialize;
+use uuid::Uuid;
 
 pub const CURRENT_STORAGE_VERSION: StorageVersion = StorageVersion(6);
 
@@ -54,6 +55,43 @@ fn signed_position(value: &str) -> Result<i64> {
 
 fn invalid_key(value: &str) -> Anomaly {
     Anomaly::incorrect("rtdb.format/invalid-key", format!("Invalid storage key: {value}"))
+}
+
+/// The immutable address of an allocation within one storage root.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct PhysicalObjectName {
+    pub incarnation: Uuid,
+    pub sequence: u64,
+}
+
+impl fmt::Display for PhysicalObjectName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "~objects/{}/{}",
+            self.incarnation.simple(),
+            lex_hex(self.sequence),
+        )
+    }
+}
+
+impl FromStr for PhysicalObjectName {
+    type Err = Anomaly;
+
+    fn from_str(key: &str) -> Result<Self> {
+        let (incarnation, sequence) = key
+            .strip_prefix("~objects/")
+            .and_then(|tail| tail.split_once('/'))
+            .ok_or_else(|| invalid_key(key))?;
+        let name = Self {
+            incarnation: Uuid::parse_str(incarnation).map_err(|_| invalid_key(key))?,
+            sequence: parse_lex_hex(sequence).map_err(|_| invalid_key(key))?,
+        };
+        if name.to_string() != key {
+            return Err(invalid_key(key));
+        }
+        Ok(name)
+    }
 }
 
 pub fn storage_root(version: StorageVersion, epoch: StorageEpoch, partition: u32, partitions: u32) -> Result<String> {
@@ -492,6 +530,30 @@ pub fn oversized_block_index(key: &str) -> Option<BlockIndex> {
 #[cfg(test)]
 mod catalog_retirement_tests {
     use super::*;
+
+    #[test]
+    fn physical_keys_have_one_encoding_per_allocation() {
+        let incarnation = Uuid::from_u128(0xa);
+        for sequence in [0, 15, 16, u64::MAX] {
+            let name = PhysicalObjectName {
+                incarnation,
+                sequence,
+            };
+            assert_eq!(
+                name.to_string().parse::<PhysicalObjectName>().unwrap(),
+                name
+            );
+        }
+        for alias in [
+            "~objects/0000000000000000000000000000000A/00",
+            "~objects/00000000-0000-0000-0000-00000000000a/00",
+            "~objects/0000000000000000000000000000000a/100",
+            "~objects/0000000000000000000000000000000a/00/extra",
+            "tables/public$docs/data/l00-rc-b00.arrow",
+        ] {
+            assert!(alias.parse::<PhysicalObjectName>().is_err(), "{alias}");
+        }
+    }
 
     #[test]
     fn compacted_artifact_scope_covers_only_its_recorded_trie() {
