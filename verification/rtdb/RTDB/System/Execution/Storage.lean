@@ -201,4 +201,54 @@ theorem collection_path_enabled {Value : Type} {backend : Backend Value} {before
   exact ⟨grantedState, removed, final, grantStep, removeStep, Next.ledger (s := removed) running settleAllowed settleCAS,
     update_at grantedState.store.objects key none, ⟨_, update_at removed.store.ledgers key.incarnation _, dead⟩⟩
 
+private theorem granted_absence_persists {Value : Type} {backend : Backend Value}
+    {before after : State backend} {action : Action backend} (step : Next before action after)
+    {key : ObjectKey} (absent : before.store.objects key = none)
+    (grant : HasGrant (before.store.ledgers key.incarnation) key) :
+    after.store.objects key = none := by
+  cases step with
+  | @object _ _ _ _ _ _ accepted =>
+    cases accepted with
+    | read _ | «exists» _ _ => exact absent
+    | @create target ledger bytes matching _ notGranted _ =>
+      by_cases same : key = target
+      · subst target
+        obtain ⟨authorized, recorded, held⟩ := grant
+        rw [matching] at recorded
+        cases recorded
+        exact False.elim (notGranted held)
+      · simpa only [update_elsewhere _ same] using absent
+    | @delete target _ _ _ =>
+      by_cases same : key = target
+      · subst target
+        exact update_at _ _ _
+      · simpa only [update_elsewhere _ same] using absent
+  | _ => exact absent
+
+private theorem next_deletion_removes_exact_object {Value : Type} {backend : Backend Value}
+    {before after : State backend} {node : NodeId} {key : ObjectKey}
+    (step : Next before (.object node (.delete key)) after) :
+    after.store.objects key = none := by
+  cases step with
+  | object _ accepted =>
+    cases accepted
+    exact update_at _ _ _
+
+/-- A provider deletion cannot be undone by a new put at the same object identity. -/
+theorem deleted_object_cannot_reappear {Value : Type} {backend : Backend Value}
+    (run : Run (machine backend)) {key : ObjectKey} {start later node : Nat}
+    (deleted : run.action start = .object node (.delete key)) (afterDelete : start < later) :
+    (run.state later).store.objects key = none := by
+  have removed := run.next start
+  rw [deleted] at removed
+  have holds : ∀ time, start + 1 ≤ time →
+      (run.state time).store.objects key = none ∧ HasGrant ((run.state time).store.ledgers key.incarnation) key := by
+    intro time ordered
+    induction ordered with
+    | refl => exact ⟨next_deletion_removes_exact_object removed,
+        published_grant_persists removed (object_deletion_requires_grant removed)⟩
+    | @step time earlier ih =>
+      exact ⟨granted_absence_persists (run.next time) ih.1 ih.2, published_grant_persists (run.next time) ih.2⟩
+  exact (holds later (Nat.succ_le_of_lt afterDelete)).1
+
 end RTDB.System.Execution
