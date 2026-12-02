@@ -1939,7 +1939,7 @@ mod tests {
     }
 
     async fn assert_funded_recovery_requires_terminal_close(loss_policy: LossPolicy) {
-        use super::super::{FundedCandidate, FundedPlacement, HostedPreparation, HostedReservation};
+        use super::super::{FundedCandidate, FundedPlacement, FundingPlan, HostedPreparation, HostedReservation};
         use rtdb_stream_journal::{GrantChange, GrantOutcome, Journal as _, testing::{Cluster, Options}};
         use std::num::NonZeroU64;
 
@@ -1988,13 +1988,21 @@ mod tests {
             replay_bytes: NonZeroU64::new(1 << 20).unwrap(),
         };
         let roster = funding.roster(identity, NAME, predecessor, stream, admin_identity).unwrap();
+        let plan = FundingPlan { placement: funding, administrator: admin_identity };
+        source.plan_funded_placement(NAME, predecessor, &worker, plan).await.unwrap();
+        source.plan_funded_placement(NAME, predecessor, &worker, plan).await.unwrap();
+        let stale = FundedPlacement { route_revision: NonZeroU64::new(2).unwrap(), ..funding };
+        assert!(source.plan_funded_placement(NAME, predecessor, &worker, FundingPlan { placement: stale, ..plan }).await.is_err());
+        let reader = control.reader(identity).await;
+        assert_eq!(reader.planned_funding(NAME, predecessor).await.unwrap(), Some(plan));
+        assert!(source.commission_funded_placement(NAME, predecessor, &worker, admin_identity, funding).await.is_err());
         let cut = worker.ordered_writer_cut(stream).await.unwrap();
         assert!(matches!(worker.change_writer_grant(&cut, 2, GrantChange::SetRoster(roster)).await, Ok(GrantOutcome::Applied(_))));
-        let stale = FundedPlacement { route_revision: NonZeroU64::new(2).unwrap(), ..funding };
         assert!(source.commission_funded_placement(NAME, predecessor, &worker, admin_identity, stale).await.is_err());
         let unseparated = FundedPlacement { standby: FundedCandidate { principal: admin_identity, ..funding.standby }, ..funding };
         assert!(source.commission_funded_placement(NAME, predecessor, &worker, admin_identity, unseparated).await.is_err());
         source.commission_funded_placement(NAME, predecessor, &worker, admin_identity, funding).await.unwrap();
+        assert_eq!(reader.planned_funding(NAME, predecessor).await.unwrap(), None);
         let commissioned = source.serving_application(NAME, worker.anchor()).await.unwrap().unwrap();
         assert_eq!(commissioned.funding_authority, Some(admin_identity));
         assert_eq!(commissioned.funded_placement, Some(funding));

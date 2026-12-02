@@ -42,6 +42,19 @@ pub struct FundedPlacement {
     pub replay_bytes: NonZeroU64,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct FundingPlan {
+    pub placement: FundedPlacement,
+    pub administrator: [u8; 32],
+}
+
+impl FundingPlan {
+    pub(super) fn valid_for(self, state: &State) -> bool {
+        self.administrator != [0; 32] && self.placement.valid_with_administrator(state, self.administrator)
+    }
+}
+
 impl FundedPlacement {
     fn valid(self) -> bool {
         !self.installation.is_nil() && self.primary.valid() && self.standby.valid()
@@ -50,9 +63,11 @@ impl FundedPlacement {
     }
 
     pub(super) fn valid_for(self, state: &State) -> bool {
-        self.valid() && state.funding_authority.is_some_and(|administrator| {
-            self.primary.principal != administrator && self.standby.principal != administrator
-        })
+        state.funding_authority.is_some_and(|administrator| self.valid_with_administrator(state, administrator))
+    }
+
+    fn valid_with_administrator(self, state: &State, administrator: [u8; 32]) -> bool {
+        self.valid() && self.primary.principal != administrator && self.standby.principal != administrator
             && state.regional_seal_epoch.is_none()
             && state.serving_epoch() == self.serving_epoch
             && state.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref())
