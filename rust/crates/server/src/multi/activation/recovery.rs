@@ -413,6 +413,15 @@ fn installation_custody(
 }
 
 impl State {
+    fn without_pending_recovery(&self) -> Self {
+        let mut next = self.clone();
+        next.recovery = None;
+        next.prepared_move = None;
+        next.recovery_target = None;
+        if next.publication.is_none() { next.custody = Custody::Unused; }
+        next
+    }
+
     pub(super) fn signed_installation_anchor(&self) -> Option<SignedInstallationAnchor> {
         Some(self.publication.as_ref()?.recovery.signed_anchor)
     }
@@ -1167,12 +1176,10 @@ impl ActivationAuthority {
             if state.grants_closed || state.retirement.is_some() || pending.target.installation().is_some() {
                 return Err(conflict());
             }
-            let mut next = state.clone();
-            next.recovery = None;
-            next.prepared_move = None;
-            next.recovery_target = None;
-            if next.publication.is_none() { next.custody = Custody::Unused; }
-            Ok(Some(next))
+            if state.prepared_move.as_ref().is_some_and(PreparedMove::has_funding_pause) {
+                return state.queue_funded_delta_resume(true);
+            }
+            Ok(Some(state.without_pending_recovery()))
         }).await;
         if result.is_err() {
             let (head, state) = self.read(name).await?;
@@ -1180,7 +1187,12 @@ impl ActivationAuthority {
                 return Ok(());
             }
         }
-        result.map(drop)
+        let state = result?;
+        if state.prepared_move.as_ref().is_some_and(PreparedMove::funding_resume_pending) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/recovery-resume-pending",
+                "The funded source is waiting to resume application admission"));
+        }
+        Ok(())
     }
 
     pub(crate) async fn record_recovery_installation(

@@ -14,6 +14,13 @@ impl HostedRecovery {
         let Status::Pending { grants_closed, prepared_move, .. } = authority.recovery_status(name, operation).await?
         else { return Ok(false); };
         if grants_closed { return Ok(true); }
+        if let Some(prepared) = &prepared_move
+            && prepared.funding_resume_pending()
+        {
+            let journal = super::root_stream::connect_journal(&self.source)?;
+            authority.finish_funded_delta_resume(name, operation, &journal).await?;
+            return Ok(false);
+        }
 
         let remaining = plan.remaining();
         if !remaining.is_zero() {
@@ -41,7 +48,12 @@ impl HostedRecovery {
             if let Ok(result) = tokio::time::timeout(remaining, step).await { return result; }
         }
 
-        authority.cancel_recovery(name, operation).await?;
+        if authority.queue_funded_delta_resume(name, operation).await? {
+            let journal = super::root_stream::connect_journal(&self.source)?;
+            authority.finish_funded_delta_resume(name, operation, &journal).await?;
+        } else {
+            authority.cancel_recovery(name, operation).await?;
+        }
         tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id, "Planned recovery expired before freeze");
         Ok(false)
     }

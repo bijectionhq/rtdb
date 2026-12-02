@@ -188,6 +188,7 @@ struct State {
     hosted: Option<HostedInstallation>,
     grants_closed: bool,
     funding_authority: Option<[u8; 32]>,
+    funding_order: u64,
     placement: Option<placement::Placement>,
     prepared_wake: Option<HostedWakeOrder>,
     source_grant_drain: Option<placement::SourceGrantDrain>,
@@ -218,6 +219,8 @@ struct StateRecord {
     grants_closed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     funding_authority: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    funding_order: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     placement: Option<placement::Placement>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -261,6 +264,8 @@ fn is_unused(custody: &Custody) -> bool {
     *custody == Custody::Unused
 }
 
+fn is_zero(number: &u64) -> bool { *number == 0 }
+
 impl TryFrom<StateRecord> for State {
     type Error = &'static str;
 
@@ -270,6 +275,7 @@ impl TryFrom<StateRecord> for State {
         }
         if record.funding_authority.is_some_and(|authority| authority == [0; 32]
             || record.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).is_none())
+            || record.funding_authority.is_none() && record.funding_order != 0
         {
             return Err("application funding requires a hosted installation and a funding authority");
         }
@@ -283,6 +289,7 @@ impl TryFrom<StateRecord> for State {
             hosted: record.hosted,
             grants_closed: record.grants_closed,
             funding_authority: record.funding_authority,
+            funding_order: record.funding_order,
             placement: record.placement,
             prepared_wake: record.prepared_wake,
             source_grant_drain: record.source_grant_drain,
@@ -312,6 +319,7 @@ impl From<State> for StateRecord {
             hosted: state.hosted,
             grants_closed: state.grants_closed,
             funding_authority: state.funding_authority,
+            funding_order: state.funding_order,
             placement: state.placement,
             prepared_wake: state.prepared_wake,
             source_grant_drain: state.source_grant_drain,
@@ -345,6 +353,7 @@ impl State {
             hosted,
             grants_closed: false,
             funding_authority: None,
+            funding_order: 0,
             placement: None,
             prepared_wake: None,
             source_grant_drain: None,
@@ -722,6 +731,7 @@ impl ActivationAuthority {
         };
         next.grants_closed = false;
         next.funding_authority = None;
+        next.funding_order = 0;
         next.placement = None;
         next.source_grant_drain = None;
         next.recovery_grant_drain = None;
