@@ -40,6 +40,14 @@ impl PlacementResources {
         }
     }
 
+    fn above(self, baseline: Self) -> Self {
+        Self {
+            memory_bytes: self.memory_bytes.saturating_sub(baseline.memory_bytes),
+            cpu_millis_per_second: self.cpu_millis_per_second.saturating_sub(baseline.cpu_millis_per_second),
+            replay_bytes: self.replay_bytes.saturating_sub(baseline.replay_bytes),
+        }
+    }
+
     pub fn pressure(self, capacity: Self) -> f64 {
         (self.memory_bytes as f64 / capacity.memory_bytes as f64)
             .max(self.cpu_millis_per_second as f64 / capacity.cpu_millis_per_second as f64)
@@ -58,6 +66,61 @@ pub struct PlacementPair {
 
 impl PlacementPair {
     fn uses(&self, member: &MemberId) -> bool { &self.primary == member || &self.backup == member }
+}
+
+#[derive(Clone, Copy)]
+struct RouteDemand<'a> {
+    pair: &'a PlacementPair,
+    primary_zone: &'a str,
+}
+
+impl<'a> RouteDemand<'a> {
+    fn for_pair(pair: &'a PlacementPair, members: &'a BTreeMap<MemberId, MemberRecord>) -> Option<Self> {
+        Some(Self { pair, primary_zone: &members.get(&pair.primary)?.availability_zone })
+    }
+
+    fn assignment(self, lost: Option<&str>) -> (&'a MemberId, PlacementResources) {
+        let worker = if lost == Some(self.primary_zone) { &self.pair.backup } else { &self.pair.primary };
+        (worker, self.pair.demand)
+    }
+
+    fn assignments(self, other: Self, lost: Option<&str>) -> [Option<(&'a MemberId, PlacementResources)>; 2] {
+        let (worker, demand) = self.assignment(lost);
+        let (other_worker, other_demand) = other.assignment(lost);
+        if worker == other_worker {
+            [Some((worker, demand.max(other_demand))), None]
+        } else {
+            [Some((worker, demand)), Some((other_worker, other_demand))]
+        }
+    }
+}
+
+#[derive(Default)]
+struct WorkerDemand<'a> {
+    normal: PlacementResources,
+    zone: Option<&'a str>,
+    failover: BTreeMap<&'a str, PlacementResources>,
+}
+
+impl<'a> WorkerDemand<'a> {
+    fn add_normal(&mut self, zone: &'a str, demand: PlacementResources) -> Option<()> {
+        self.zone = Some(zone);
+        self.normal = self.normal.add(demand)?;
+        Some(())
+    }
+
+    fn add_failover(&mut self, lost: &'a str, demand: PlacementResources) -> Option<()> {
+        let current = self.failover.entry(lost).or_default();
+        *current = current.add(demand)?;
+        Some(())
+    }
+
+    fn peak_demand(&self) -> Option<PlacementResources> {
+        self.failover.iter().try_fold(self.normal, |largest, (&lost, &demand)| {
+            let surviving = if self.zone == Some(lost) { PlacementResources::default() } else { self.normal };
+            Some(largest.max(surviving.add(demand)?))
+        })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -169,46 +232,39 @@ impl PlacementCapacityState {
     }
 
     pub fn projected_pressure(
-        &self, members: &BTreeMap<MemberId, MemberRecord>, deployment: &str, pair: &PlacementPair, retain_old: bool,
+        &self, members: &BTreeMap<MemberId, MemberRecord>, deployment: &str, proposed: &PlacementPair, retain_old: bool,
     ) -> Option<f64> {
-        self.project(members, Some((deployment, pair, retain_old)))
-    }
-
-    fn project(&self, members: &BTreeMap<MemberId, MemberRecord>, extra: Option<(&str, &PlacementPair, bool)>) -> Option<f64> {
-        let zones: BTreeSet<_> = self.workers.keys().filter_map(|id| members.get(id))
-            .map(|worker| worker.availability_zone.as_str()).collect();
-        let mut maximum = 0.0_f64;
-        for failed in std::iter::once(None).chain(zones.into_iter().map(Some)) {
-            let destination = |pair: &PlacementPair| {
-                let primary = members.get(&pair.primary)?;
-                if Some(primary.availability_zone.as_str()) == failed { Some(pair.backup.clone()) } else { Some(pair.primary.clone()) }
+        let mut workers = BTreeMap::<&MemberId, WorkerDemand<'_>>::new();
+        for (id, pair) in self.routes.iter().map(|(id, pair)| (id.as_str(), pair))
+            .filter(|(id, _)| *id != deployment).chain(std::iter::once((deployment, proposed)))
+        {
+            let next = RouteDemand::for_pair(pair, members)?;
+            let previous = (retain_old && id == deployment).then(|| self.routes.get(id)).flatten();
+            let Some(previous) = previous else {
+                workers.entry(&pair.primary).or_default().add_normal(next.primary_zone, pair.demand)?;
+                workers.entry(&pair.backup).or_default().add_failover(next.primary_zone, pair.demand)?;
+                continue;
             };
-            let mut used = BTreeMap::<MemberId, PlacementResources>::new();
-            for (id, pair) in &self.routes {
-                if extra.is_some_and(|(deployment, _, retain_old)| deployment == id && !retain_old) { continue; }
-                let target = destination(pair)?;
-                let delta = match extra {
-                    Some((deployment, next, _)) if deployment == id && destination(next).as_ref() == Some(&target) => pair.demand.max(next.demand),
-                    _ => pair.demand,
-                };
-                let current = used.entry(target).or_default();
-                *current = current.add(delta)?;
+            let previous = RouteDemand::for_pair(previous, members)?;
+            let normal = previous.assignments(next, None);
+            let zone = |worker| if worker == &pair.primary { next.primary_zone } else { previous.primary_zone };
+            for (worker, demand) in normal.into_iter().flatten() {
+                workers.entry(worker).or_default().add_normal(zone(worker), demand)?;
             }
-            if let Some((id, pair, retain_old)) = extra {
-                let target = destination(pair)?;
-                let covered = retain_old && self.routes.get(id).and_then(destination).as_ref() == Some(&target);
-                if !covered {
-                    let current = used.entry(target).or_default();
-                    *current = current.add(pair.demand)?;
+            for lost in std::iter::once(previous.primary_zone).chain((next.primary_zone != previous.primary_zone).then_some(next.primary_zone)) {
+                for (worker, demand) in previous.assignments(next, Some(lost)).into_iter().flatten() {
+                    let surviving = normal.into_iter().flatten().find(|&(current, _)| current == worker && zone(current) != lost)
+                        .map_or_else(PlacementResources::default, |(_, normal)| normal);
+                    let added = demand.above(surviving);
+                    workers.entry(worker).or_default().add_failover(lost, added)?;
                 }
             }
-            for (worker, demand) in used {
-                let capacity = *self.workers.get(&worker)?;
-                if !demand.fits(capacity) { return None; }
-                maximum = maximum.max(demand.pressure(capacity));
-            }
         }
-        Some(maximum)
+        workers.into_iter().try_fold(0_f64, |maximum, (worker, used)| {
+            let capacity = *self.workers.get(worker)?;
+            let demand = used.peak_demand()?;
+            demand.fits(capacity).then(|| maximum.max(demand.pressure(capacity)))
+        })
     }
 
     pub(crate) fn apply(
@@ -342,6 +398,57 @@ mod tests {
 
     fn vector(bytes: u64) -> PlacementResources {
         PlacementResources { memory_bytes: bytes, cpu_millis_per_second: bytes, replay_bytes: bytes }
+    }
+
+    #[test]
+    fn worker_demands_match_explicit_zone_failure_for_every_overlapping_move() {
+        let workers = ["a1", "a2", "b", "c"].map(|worker| MemberId(worker.into()));
+        let members: BTreeMap<_, _> = workers.iter().zip(["a", "a", "b", "c"]).map(|(id, zone)| {
+            let record = MemberRecord {
+                id: id.clone(), role: MemberRole::Node, assigned_writer: None, address: String::new(),
+                control_address: None, availability_zone: zone.into(), engine_version: "test".into(),
+                lease_expires_at_ms: 0, state: MemberState::Eligible, drain_target_engine: None,
+                pool: MemberPool::General, storage_namespaces: None, version: 0,
+            };
+            (id.clone(), record)
+        }).collect();
+        let pair = |primary: usize, backup: usize, demand| PlacementPair {
+            incarnation: 1, primary: workers[primary].clone(), backup: workers[backup].clone(), demand,
+        };
+        let mut state = PlacementCapacityState {
+            workers: workers.iter().cloned().map(|worker| (worker, vector(100))).collect(), ..Default::default()
+        };
+        let background = pair(3, 0, PlacementResources { memory_bytes: 37, cpu_millis_per_second: 61, replay_bytes: 29 });
+        state.routes.insert("background".into(), background.clone());
+        let routes: Vec<_> = (0..workers.len()).flat_map(|primary| (0..workers.len()).filter(move |&backup| primary != backup)
+            .map(move |backup| (primary, backup))).collect();
+        for &(primary, backup) in &routes {
+            let previous = pair(primary, backup, PlacementResources { memory_bytes: 33, cpu_millis_per_second: 52, replay_bytes: 47 });
+            state.routes.insert("moving".into(), previous.clone());
+            for &(primary, backup) in &routes {
+                let next = pair(primary, backup, PlacementResources { memory_bytes: 67, cpu_millis_per_second: 35, replay_bytes: 59 });
+                for retain_old in [false, true] {
+                    let expected = [None, Some("a"), Some("b"), Some("c")].into_iter().try_fold(0_f64, |maximum, lost| {
+                        let destination = |route: &PlacementPair| {
+                            if lost == Some(members[&route.primary].availability_zone.as_str()) { route.backup.clone() } else { route.primary.clone() }
+                        };
+                        let mut moving = BTreeMap::from([(destination(&next), next.demand)]);
+                        if retain_old {
+                            let demand = moving.entry(destination(&previous)).or_default();
+                            *demand = demand.max(previous.demand);
+                        }
+                        let demand = moving.entry(destination(&background)).or_default();
+                        *demand = demand.add(background.demand)?;
+                        moving.into_iter().try_fold(maximum, |maximum, (worker, demand)| {
+                            let capacity = state.workers[&worker];
+                            demand.fits(capacity).then(|| maximum.max(demand.pressure(capacity)))
+                        })
+                    });
+                    assert_eq!(state.projected_pressure(&members, "moving", &next, retain_old), expected,
+                        "{previous:?} → {next:?}, retain_old={retain_old}");
+                }
+            }
+        }
     }
 
     #[tokio::test]
