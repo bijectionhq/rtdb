@@ -1,4 +1,4 @@
-use std::{collections::HashMap, convert::Infallible, io, net::IpAddr, pin::Pin, sync::{Arc, Mutex}, task::{Context, Poll}, time::Duration};
+use std::{collections::HashMap, convert::Infallible, io, net::IpAddr, pin::Pin, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, task::{Context, Poll}, time::Duration};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use bytes::{Bytes, BytesMut};
@@ -37,6 +37,7 @@ const MAXIMUM_HEADER_BYTES: u32 = 8 * 1024;
 const MAXIMUM_ROUTE_BYTES: usize = 4096;
 const MAXIMUM_FAILOVER_BODY_BYTES: usize = 256 * 1024;
 const MAXIMUM_FAILOVER_ALIASES: usize = 4096;
+const EXACT_REPLICA_REBALANCE_INTERVAL: Duration = Duration::from_millis(500);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -90,26 +91,71 @@ struct SessionRoute {
     exact_failover_principal: Option<String>,
 }
 
-/// Monitor Object tracking active post-failover `(Target, Uuid)` bindings for
-/// unmodified Flight clients that keep presenting their original handshake token.
+#[derive(Clone)]
+struct FailoverBinding {
+    target: Target,
+    session: Uuid,
+    recheck_replica_after: Option<tokio::time::Instant>,
+}
+
+/// Monitor Object tracking active post-failover `(Target, Uuid)` bindings and
+/// debounced holder-to-replica rebalance timers for unmodified Flight clients.
 #[derive(Default)]
 struct FailoverAliases {
-    entries: Mutex<HashMap<Uuid, (Target, Uuid)>>,
+    entries: Mutex<HashMap<Uuid, FailoverBinding>>,
 }
 
 impl FailoverAliases {
     fn get(&self, origin: Uuid) -> Option<(Target, Uuid)> {
-        self.entries.lock().unwrap_or_else(|e| e.into_inner()).get(&origin).cloned()
+        self.entries.lock().unwrap_or_else(|e| e.into_inner())
+            .get(&origin)
+            .map(|entry| (entry.target.clone(), entry.session))
     }
 
     fn insert(&self, origin: Uuid, target: Target, session: Uuid) {
+        self.insert_at(origin, target, session, tokio::time::Instant::now());
+    }
+
+    fn insert_at(&self, origin: Uuid, target: Target, session: Uuid, now: tokio::time::Instant) {
+        let recheck_replica_after = (target.route == TargetRoute::ExactHolder)
+            .then_some(now + EXACT_REPLICA_REBALANCE_INTERVAL);
         let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         if entries.len() >= MAXIMUM_FAILOVER_ALIASES && !entries.contains_key(&origin)
             && let Some(evict) = entries.keys().next().copied()
         {
             entries.remove(&evict);
         }
-        entries.insert(origin, (target, session));
+        entries.insert(origin, FailoverBinding { target, session, recheck_replica_after });
+    }
+
+    /// Atomically claims one rebalance probe slot when a failover session is on
+    /// `ExactHolder` and its debounce window has elapsed.
+    fn take_due_rebalance(&self, origin: Uuid, active_target: &Target, active_session: Uuid, now: tokio::time::Instant) -> bool {
+        if active_target.route != TargetRoute::ExactHolder {
+            return false;
+        }
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entry) = entries.get_mut(&origin) {
+            if entry.target.route != TargetRoute::ExactHolder {
+                return false;
+            }
+            if entry.recheck_replica_after.is_none_or(|due| now >= due) {
+                entry.recheck_replica_after = Some(now + EXACT_REPLICA_REBALANCE_INTERVAL);
+                return true;
+            }
+            return false;
+        }
+        if entries.len() >= MAXIMUM_FAILOVER_ALIASES
+            && let Some(evict) = entries.keys().next().copied()
+        {
+            entries.remove(&evict);
+        }
+        entries.insert(origin, FailoverBinding {
+            target: active_target.clone(),
+            session: active_session,
+            recheck_replica_after: Some(now + EXACT_REPLICA_REBALANCE_INTERVAL),
+        });
+        false
     }
 
     fn remove(&self, origin: Uuid) {
@@ -135,6 +181,7 @@ struct Router {
     timeout: Duration,
     placement_clock: crate::lease::PlacementClock,
     failover_aliases: FailoverAliases,
+    exact_replica_cursor: AtomicUsize,
 }
 
 /// Owns the dedicated upstream HTTP/2 socket for one isolated Store reply
@@ -239,7 +286,8 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
         calls: Arc::new(Semaphore::new(limit)),
         deployments: Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment)),
         timeout: options.startup_timeout, placement_clock: options.placement_clock.clone(),
-        failover_aliases: FailoverAliases::default() });
+        failover_aliases: FailoverAliases::default(),
+        exact_replica_cursor: AtomicUsize::new(0) });
     if let Some(load) = &options.load {
         load.observe_flight(limit, router.calls.clone())?;
     }
@@ -372,8 +420,9 @@ impl Router {
         Ok(target)
     }
 
-    /// Route exact-basis reads to an enrolled warm replica independently of the writer when available.
-    async fn exact_target(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<Target, Status> {
+    /// Find a live, enrolled, non-draining warm replica for exact-basis reads, rotating
+    /// probe order round-robin across all eligible warm replicas.
+    async fn exact_replica_target(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<Option<Target>, Status> {
         let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
             .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
             .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
@@ -381,10 +430,11 @@ impl Router {
             return Err(moved());
         }
         let now = self.placement_clock.now_ms();
-        if let Some(residences) = &record.serving_residences
-            && let Ok(state) = self.directory.capacity_state().await
-        {
-            let mut candidates = Vec::new();
+        let Some(residences) = &record.serving_residences else { return Ok(None); };
+        if residences.is_empty() { return Ok(None); }
+        let state = self.directory.capacity_state().await.ok();
+        let mut candidates = Vec::new();
+        if let Some(state) = &state {
             if let Some(pair) = state.routes.get(&record.id).filter(|pair| pair.incarnation == record.slot_generation) {
                 candidates.push(pair.backup.clone());
             }
@@ -393,26 +443,49 @@ impl Router {
             }) && !candidates.contains(&pending.next.primary) {
                 candidates.push(pending.next.primary.clone());
             }
-            for candidate in candidates {
-                if record.holder.as_ref() == Some(&candidate) || state.draining.contains(&candidate) { continue; }
-                let Ok(Some(member)) = self.directory.member(&candidate).await else { continue; };
-                if !record.may_place_on(&member, now) || member.storage_namespaces != record.storage_namespaces { continue; }
-                let Some(control) = member.control_address.as_deref() else { continue; };
-                if !residences.iter().any(|entry| entry.control_address == control) { continue; }
-                let request = control::Request::WarmReplicaStatus { name: record.name.clone() };
-                if let Ok(control::Response::WarmReplicaStatus { replica: Some(status) }) =
-                    control::call(control, &request, self.timeout, &self.control).await
-                    && let Some(address) = status.flight_endpoint
-                    && residences.iter().any(|entry| entry.control_address == control && entry.instance == status.instance)
+        }
+        if let Ok(members) = self.directory.members().await {
+            for member in members {
+                if candidates.contains(&member.id) { continue; }
+                if let Some(control) = member.control_address.as_deref()
+                    && residences.iter().any(|entry| entry.control_address == control)
                 {
-                    let target = Target {
-                        name: record.name, deployment: record.id, holder: member.id, epoch: record.epoch,
-                        address, route: TargetRoute::ExactReplica { instance: status.instance },
-                    };
-                    self.validate(&target).await?;
-                    return Ok(target);
+                    candidates.push(member.id);
                 }
             }
+        }
+        let eligible: Vec<MemberId> = candidates.into_iter().filter(|candidate| {
+            record.holder.as_ref() != Some(candidate)
+                && state.as_ref().is_none_or(|state| !state.draining.contains(candidate))
+        }).collect();
+        for index in rotated_probe_order(eligible.len(), &self.exact_replica_cursor) {
+            let candidate = &eligible[index];
+            let Ok(Some(member)) = self.directory.member(candidate).await else { continue; };
+            if !record.may_place_on(&member, now) || member.storage_namespaces != record.storage_namespaces { continue; }
+            let Some(control) = member.control_address.as_deref() else { continue; };
+            if !residences.iter().any(|entry| entry.control_address == control) { continue; }
+            let request = control::Request::WarmReplicaStatus { name: record.name.clone() };
+            if let Ok(control::Response::WarmReplicaStatus { replica: Some(status) }) =
+                control::call(control, &request, self.timeout, &self.control).await
+                && let Some(address) = status.flight_endpoint
+                && residences.iter().any(|entry| entry.control_address == control && entry.instance == status.instance)
+            {
+                let target = Target {
+                    name: record.name.clone(), deployment: record.id.clone(), holder: member.id, epoch: record.epoch,
+                    address, route: TargetRoute::ExactReplica { instance: status.instance },
+                };
+                if self.validate(&target).await.is_ok() {
+                    return Ok(Some(target));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Route exact-basis reads to an enrolled warm replica independently of the writer when available.
+    async fn exact_target(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<Target, Status> {
+        if let Some(target) = self.exact_replica_target(name, installation).await? {
+            return Ok(target);
         }
         self.holder_target(name, installation, TargetRoute::ExactHolder).await
     }
@@ -682,18 +755,49 @@ impl Router {
             return Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline, close_only: false })));
         }
 
+        let installation = Uuid::parse_str(&route.target.deployment).ok();
+        if self.failover_aliases.take_due_rebalance(route.session, &active_target, active_session, tokio::time::Instant::now())
+            && let Ok(Ok(Some(replica_target))) = tokio::time::timeout(
+                self.timeout.min(EXACT_REPLICA_REBALANCE_INTERVAL),
+                self.exact_replica_target(&route.target.name, installation),
+            ).await
+            && let TargetRoute::ExactReplica { instance } = replica_target.route
+        {
+            let resume_proof = self.secret.flight_exact_replica_resume(
+                &replica_target.deployment, instance, remote, &failover_principal,
+            );
+            let upstream_req = build_exact_request(&parts, &path, &body_bytes, &replica_target, None, Some(&resume_proof), has_bearer)?;
+            if let Ok(mut response) = self.transport.request(upstream_req).await
+                && !is_failover_status(response.headers())
+            {
+                let answer_deadline = self.apply_response_deadline(&mut response, egress)?;
+                let minted_session = self.rewrite_response(
+                    response.headers_mut(), replica_target.clone(), false, false, Some(failover_principal), has_bearer,
+                )?;
+                if response.headers().get("grpc-status").is_none_or(|status| status == "0") {
+                    replica_target.acknowledge_route(response.headers_mut());
+                }
+                if let Some(new_session) = minted_session {
+                    self.failover_aliases.insert(route.session, replica_target, new_session);
+                }
+                return Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline: answer_deadline, close_only: false })));
+            }
+        }
+
         if tokio::time::timeout(self.timeout, self.validate(&active_target)).await.ok().and_then(std::result::Result::ok).is_some() {
             let upstream_req = build_exact_request(&parts, &path, &body_bytes, &active_target, Some(active_session), None, has_bearer)?;
             if let Ok(mut response) = self.transport.request(upstream_req).await
                 && !is_failover_status(response.headers())
             {
                 let deadline = self.apply_response_deadline(&mut response, egress)?;
-                self.rewrite_response(response.headers_mut(), active_target, false, false, Some(failover_principal), has_bearer)?;
+                self.rewrite_response(response.headers_mut(), active_target.clone(), false, false, Some(failover_principal), has_bearer)?;
+                if response.headers().get("grpc-status").is_none_or(|status| status == "0") {
+                    active_target.acknowledge_route(response.headers_mut());
+                }
                 return Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline, close_only: false })));
             }
         }
 
-        let installation = Uuid::parse_str(&route.target.deployment).ok();
         let deadline = tokio::time::Instant::now() + self.timeout.min(Duration::from_secs(3));
         let mut last_target = active_target;
         let (new_target, mut response) = loop {
@@ -729,6 +833,9 @@ impl Router {
         let minted_session = self.rewrite_response(
             response.headers_mut(), new_target.clone(), false, false, Some(failover_principal), has_bearer,
         )?;
+        if response.headers().get("grpc-status").is_none_or(|status| status == "0") {
+            new_target.acknowledge_route(response.headers_mut());
+        }
         if let Some(new_session) = minted_session {
             self.failover_aliases.insert(route.session, new_target, new_session);
         }
@@ -1051,5 +1158,54 @@ fn flight_drain_and_data_routes_use_disjoint_cipher_domains() {
     assert!(cipher.open(DRAIN_CONTEXT, &route).is_err());
 }
 
+fn rotated_probe_order(len: usize, cursor: &AtomicUsize) -> impl Iterator<Item = usize> {
+    let start = if len == 0 { 0 } else { cursor.fetch_add(1, Ordering::Relaxed) % len };
+    (0..len).map(move |offset| (start + offset) % len)
+}
+
 fn directory_error(_: Anomaly) -> Status { Status::unavailable("The Flight SQL directory is unavailable") }
 fn network(error: std::io::Error) -> Anomaly { Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/flight-gateway", error.to_string()) }
+
+#[cfg(test)]
+#[test]
+fn failover_aliases_schedule_rebalance_only_for_holder_and_debounce_concurrent_probes() {
+    let aliases = FailoverAliases::default();
+    let origin = Uuid::new_v4();
+    let replica_target = Target {
+        name: "db".into(), deployment: "dep".into(), holder: MemberId("r1".into()),
+        epoch: 1, address: "127.0.0.1:4001".into(), route: TargetRoute::ExactReplica { instance: Uuid::new_v4() },
+    };
+    let holder_target = Target {
+        name: "db".into(), deployment: "dep".into(), holder: MemberId("w1".into()),
+        epoch: 1, address: "127.0.0.1:4002".into(), route: TargetRoute::ExactHolder,
+    };
+    let t0 = tokio::time::Instant::now();
+
+    assert!(!aliases.take_due_rebalance(origin, &replica_target, origin, t0));
+
+    let s1 = Uuid::new_v4();
+    aliases.insert_at(origin, holder_target.clone(), s1, t0);
+    assert!(!aliases.take_due_rebalance(origin, &holder_target, s1, t0 + Duration::from_millis(200)));
+    assert!(aliases.take_due_rebalance(origin, &holder_target, s1, t0 + EXACT_REPLICA_REBALANCE_INTERVAL));
+    assert!(!aliases.take_due_rebalance(origin, &holder_target, s1, t0 + EXACT_REPLICA_REBALANCE_INTERVAL));
+    assert!(aliases.take_due_rebalance(origin, &holder_target, s1, t0 + 2 * EXACT_REPLICA_REBALANCE_INTERVAL));
+
+    let s2 = Uuid::new_v4();
+    aliases.insert_at(origin, replica_target.clone(), s2, t0 + 2 * EXACT_REPLICA_REBALANCE_INTERVAL);
+    assert!(!aliases.take_due_rebalance(origin, &replica_target, s2, t0 + 10 * EXACT_REPLICA_REBALANCE_INTERVAL));
+
+    let origin2 = Uuid::new_v4();
+    assert!(!aliases.take_due_rebalance(origin2, &holder_target, origin2, t0));
+    assert!(aliases.take_due_rebalance(origin2, &holder_target, origin2, t0 + EXACT_REPLICA_REBALANCE_INTERVAL));
+}
+
+#[cfg(test)]
+#[test]
+fn exact_replica_probe_order_fans_out_round_robin() {
+    let cursor = AtomicUsize::new(0);
+    assert_eq!(rotated_probe_order(0, &cursor).collect::<Vec<_>>(), Vec::<usize>::new());
+    assert_eq!(rotated_probe_order(3, &cursor).collect::<Vec<_>>(), vec![0, 1, 2]);
+    assert_eq!(rotated_probe_order(3, &cursor).collect::<Vec<_>>(), vec![1, 2, 0]);
+    assert_eq!(rotated_probe_order(3, &cursor).collect::<Vec<_>>(), vec![2, 0, 1]);
+    assert_eq!(rotated_probe_order(3, &cursor).collect::<Vec<_>>(), vec![0, 1, 2]);
+}
