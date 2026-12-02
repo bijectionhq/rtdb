@@ -2,6 +2,7 @@ import RTDB.Repr.Catalog
 import RTDB.Repr.Catalog.CheckpointManifest
 import RTDB.Repr.Catalog.LiveContents
 import RTDB.Repr.Catalog.PublicationObservation
+import RTDB.Repr.Catalog.RangeRefinement
 import RTDB.Repr.Catalog.Representation
 import RTDB.Repr.Controls
 import RTDB.Repr.Den
@@ -15,6 +16,8 @@ import RTDB.Repr.HistoryTime
 import RTDB.Repr.Layout
 import RTDB.Repr.Merge
 import RTDB.Repr.PointTrace
+import RTDB.Repr.Range
+import RTDB.Repr.Range.Coalescence
 import RTDB.Repr.Range.Normal
 import RTDB.Repr.Recency
 import RTDB.Repr.Refinement
