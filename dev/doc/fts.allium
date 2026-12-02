@@ -591,6 +591,9 @@ contract SearchCorrectness {
         -- A packed point query can batch complete IID histories from the held packs and live segments into that same resolver.
         -- If a relevant source lacks complete version evidence, the primary history resolves those candidates.
 
+    @invariant DelegatedScanRefusal
+        -- A delegated fragment's definite erasure or retired-basis refusal ends the query at its selected cut.
+
     @invariant LiveSearchSharesTheCommitCut
         -- A committed native snapshot holds its admitted search postings alongside the primary live rows of that cut.
         -- A live posting page is admitted before construction and its reservation survives cache eviction while the page or its tokens remain in use.

@@ -138,11 +138,11 @@ async fn delegated_scan_refuses_a_later_erase_horizon_and_falls_back() {
 }
 
 #[tokio::test]
-async fn a_fragment_reads_locally_only_when_declined_or_unavailable() {
+async fn a_delegated_scan_preserves_definite_refusals() {
     use rtdb_query::{FragmentDepth, ScanFragment, ScanFragmenter};
     use rtdb_types::{Anomaly, AnomalyCategory};
 
-    enum Answer { Declined, Unavailable, Faulted, Corrupt }
+    enum Answer { Declined, Unavailable, Refused(&'static str), Faulted, Corrupt }
     struct Peer(Answer);
 
     #[async_trait::async_trait]
@@ -153,6 +153,7 @@ async fn a_fragment_reads_locally_only_when_declined_or_unavailable() {
             match self.0 {
                 Answer::Declined => Ok(None),
                 Answer::Unavailable => Err(Anomaly::new(AnomalyCategory::Unavailable, "test/peer-down", "The fragment's reader is down")),
+                Answer::Refused(code) => Err(Anomaly::new(AnomalyCategory::Unavailable, code, "The captured cut refused the read")),
                 Answer::Faulted => Err(Anomaly::fault("test/peer-fault", "The fragment's reader failed")),
                 Answer::Corrupt => Ok(Some(vec![0, 0, 0, 0, 0, 0, 0, 4, 0xff, 0xff, 0xff, 0xff])),
             }
@@ -178,6 +179,9 @@ async fn a_fragment_reads_locally_only_when_declined_or_unavailable() {
     let local = vec![vec![Value::Utf8("persisted".into())]];
     assert_eq!(run(Answer::Declined).await.unwrap(), local);
     assert_eq!(run(Answer::Unavailable).await.unwrap(), local);
+    for code in ["rtdb/erased-under-view", "rtdb/basis-retired"] {
+        assert_eq!(run(Answer::Refused(code)).await.unwrap_err().code, code);
+    }
     assert_eq!(run(Answer::Faulted).await.unwrap_err().code, "test/peer-fault");
     assert!(run(Answer::Corrupt).await.is_err(), "a corrupt reply must not be replaced by a local read");
 }

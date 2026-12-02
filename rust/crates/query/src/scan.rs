@@ -1672,7 +1672,6 @@ impl Fragment {
             FragmentState::Failed => Err(invalid("fragment-state", "A failed fragment has no further rows")),
         }
     }
-    /// Only a declined fragment or an unavailable reader leaves the fragment to this node; every other failure fails the scan.
     async fn answered(dispatch: &mut Dispatch, memory: &Arc<MemoryBudget>, observe: bool) -> Result<FragmentState> {
         let answer = (&mut dispatch.0).await
             .map_err(|error| Anomaly::fault("rtdb.query/fragment-dispatch", format!("A fragment dispatch did not complete: {error}")))?;
@@ -1691,6 +1690,7 @@ impl Fragment {
                 };
                 Ok(FragmentState::Remote { batches: batches.into(), evidence })
             }
+            Err(error) if matches!(error.code.as_str(), "rtdb/erased-under-view" | "rtdb/basis-retired") => Err(error),
             Err(error) if error.category == rtdb_types::AnomalyCategory::Unavailable => Ok(FragmentState::Local),
             Err(error) => Err(error),
         }
