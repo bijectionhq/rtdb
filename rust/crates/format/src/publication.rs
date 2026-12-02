@@ -5,9 +5,14 @@ use sha2::{Digest as _, Sha256};
 use crate::log::proto::publication;
 
 impl publication::File {
+    /// The exact descriptor bytes retained by a catalog image.
+    pub fn descriptor_body(&self) -> Vec<u8> {
+        self.encode_to_vec()
+    }
+
     /// Commits to the canonical Rust protobuf body of one published file descriptor.
     pub fn descriptor_digest(&self) -> Digest {
-        Sha256::digest(self.encode_to_vec()).into()
+        Sha256::digest(self.descriptor_body()).into()
     }
 }
 
@@ -21,7 +26,9 @@ mod tests {
             trie_key: Some("test".into()),
             ..Default::default()
         };
-        assert_eq!(file.encode_to_vec().as_slice(), b"\x22\x04test");
+        let body = file.descriptor_body();
+        assert_eq!(body.as_slice(), b"\x22\x04test");
+        assert_eq!(publication::File::decode(body.as_slice()).unwrap(), file);
         assert_eq!(
             file.descriptor_digest(),
             [
