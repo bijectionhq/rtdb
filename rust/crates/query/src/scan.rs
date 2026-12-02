@@ -4200,6 +4200,9 @@ fn page_temporal(columns: &rtdb_format::metadata::LeafStatistics<'_>) -> Option<
 
 #[cfg(test)]
 mod tests {
+    mod basis;
+    mod recency;
+
     struct SemanticPages {
         batches: crate::columnar::BoxBatchCursor,
         memory: Arc<MemoryBudget>,
