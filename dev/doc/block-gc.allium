@@ -357,3 +357,16 @@ surface BlockGcAdmin {
 open question "Per-table sweep enumerates ObjectStore directories per table. On a database with thousands of tables this scales linearly with table count per cycle. Earlier versions sampled at most 100 tables per cycle (randomised) — that cap is gone in the current implementation. Fine for now; revisit if table counts grow."
 
 open question "Block GC has no replica-log coordination on the assumption that block files are consumed only at startup/catch-up. If a future feature ever causes a follower to read a block file online (e.g. for cross-block range scans, or for some new replication mode), this assumption breaks silently. Worth marking the assumption load-bearing in TableCatalog/BufferPool so a future change can spot it."
+
+contract LedgerBackedRecoveryRetention {
+    @invariant ConfirmedRecoveryCoverage
+        -- Each ledger-backed recovery root records a confirmed checkpoint, its authenticated closure and the required replica suffix.
+        -- The writer verifies the replacement's closure under its installed epoch before changing the retained recovery set.
+        -- From the first recovery admission onward, the ledger retains a usable recovery root.
+
+    @invariant ReplaceRecoveryRoots
+        -- The newest configured number of confirmed checkpoints retain recovery roots, with a default of two.
+        -- Checkpoints are ordered by replica cut and then by ordered checkpoint identity.
+        -- Admission of the replacement and release of its superseded recovery roots share one ledger revision.
+        -- Independent read, session and replay roots keep their own coverage.
+}

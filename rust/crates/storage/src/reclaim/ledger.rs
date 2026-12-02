@@ -1,6 +1,7 @@
 use std::{
     fs::{self, File, OpenOptions},
     io::{ErrorKind, Write},
+    num::NonZeroUsize,
     path::PathBuf,
     sync::Arc,
 };
@@ -18,10 +19,12 @@ mod authenticated;
 mod remote;
 pub use authenticated::{
     CommittedGrant, GrantOutcome, InstalledEpoch, ReclamationLedger, ReclamationSnapshot,
+    RecoveryCheckpoint,
 };
 
 pub(crate) const LEDGER_KEY: &str = "reclaim-ledger";
 const MAGIC: &[u8] = b"RTDBRECLAIM\x01";
+pub const DEFAULT_RECOVERY_ROOTS: NonZeroUsize = NonZeroUsize::new(2).unwrap();
 
 /// The compare-and-swap object in one database's storage root.
 #[derive(Clone)]

@@ -1,8 +1,11 @@
-use std::sync::Arc;
+use std::{cmp::Reverse, num::NonZeroUsize, sync::Arc};
 
 use bytes::{BufMut, Bytes, BytesMut};
 use rtdb_format::keys::PhysicalObjectName;
-use rtdb_reclaim::{Digest, Edge, Edges, Epoch, Grant, Incarnation, Name, Refusal, Settled, State};
+use rtdb_reclaim::{
+    Digest, Edge, Edges, Epoch, Grant, Incarnation, Name, Owner, Position, Reason, RecoveryEdges,
+    Refusal, RootId, Settled, State,
+};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::{CasOutcome, Ledger, LedgerSnapshot};
@@ -25,6 +28,15 @@ pub struct ReclamationSnapshot {
     state: State,
     erasure: Bytes,
     cipher: Arc<Cipher>,
+}
+
+/// A confirmed checkpoint and its authenticated recovery closure at a replica cut.
+pub struct RecoveryCheckpoint<'a> {
+    /// Stable ordered identity from this checkpoint's applied history confirmation.
+    pub id: u128,
+    pub root: RootId,
+    pub through: Position,
+    pub cover: &'a (dyn RecoveryEdges + Sync),
 }
 
 /// Evidence that the writer epoch was installed in this database's ledger.
@@ -234,11 +246,65 @@ impl ReclamationSnapshot {
     pub async fn advance_head(
         self,
         epoch: Epoch,
-        head: rtdb_reclaim::Position,
+        head: Position,
         edges: &(dyn Edges + Sync),
     ) -> Result<CasOutcome> {
         let installed = self.state.require_installed(epoch).map_err(refused)?;
         let state = rtdb_reclaim::advance_head(installed, edges, head).map_err(refused)?;
+        self.cas(state).await
+    }
+
+    /// Admits the replacement before dropping any older recovery roots in the same revision.
+    /// The caller holds the writer publication lock and binds the ID, cut and authenticated cover to the same applied confirmation.
+    pub async fn retain_checkpoint(
+        self,
+        epoch: Epoch,
+        checkpoint: RecoveryCheckpoint<'_>,
+        keep: NonZeroUsize,
+        history: &(dyn Edges + Sync),
+    ) -> Result<CasOutcome> {
+        let installed = self.state.require_installed(epoch).map_err(refused)?;
+        if self
+            .state
+            .roots()
+            .any(|(_, root)| root.owner == Owner::Recovery(checkpoint.id))
+        {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.storage/reclaim-checkpoint-held",
+                "The checkpoint already has an active recovery root",
+            ));
+        }
+        let mut state = rtdb_reclaim::retain_recovery(
+            installed,
+            history,
+            checkpoint.id,
+            checkpoint.root,
+            checkpoint.through,
+            checkpoint.cover,
+        )
+        .map_err(refused)?;
+        let mut checkpoints: Vec<_> = state
+            .roots()
+            .filter_map(|(id, root)| {
+                let Owner::Recovery(checkpoint) = root.owner else {
+                    return None;
+                };
+                Some((root.target.cuts?.first(), checkpoint, id))
+            })
+            .collect();
+        checkpoints.sort_unstable_by_key(|&coordinate| Reverse(coordinate));
+        let superseded = checkpoints.into_iter().skip(keep.get()).collect::<Vec<_>>();
+        if superseded.iter().any(|&(_, _, id)| id == checkpoint.root) {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.storage/reclaim-checkpoint-stale",
+                "The proposed checkpoint precedes the retained recovery set",
+            ));
+        }
+        for (_, _, id) in superseded {
+            state = rtdb_reclaim::release(&state, id, Reason::Released).map_err(refused)?;
+        }
         self.cas(state).await
     }
 
@@ -325,6 +391,14 @@ mod tests {
 
     struct EmptyEdges;
 
+    struct CheckpointEdges(Edge);
+
+    impl RecoveryEdges for CheckpointEdges {
+        fn cover_edges(&self) -> EdgeSet {
+            EdgeSet::Known(vec![self.0])
+        }
+    }
+
     impl SourceWatermarks for EmptyEdges {
         fn intake_at(&self, _: Src, _: Position) -> Option<SourcePosition> {
             None
@@ -348,6 +422,85 @@ mod tests {
             static EMPTY_HEADS: BTreeMap<Src, SourcePosition> = BTreeMap::new();
             Some(&EMPTY_HEADS)
         }
+    }
+
+    #[tokio::test]
+    async fn ledger_keeps_the_newest_confirmed_recovery_roots() {
+        let ledger = Arc::new(ReclamationLedger::new(
+            Ledger::memory(),
+            Incarnation(3),
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        ));
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let writer = AllocationWriter::new(Arc::clone(&ledger), store);
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        ledger
+            .read()
+            .await
+            .unwrap()
+            .advance_head(1, 3, &EmptyEdges)
+            .await
+            .unwrap();
+        let keep = super::super::DEFAULT_RECOVERY_ROOTS;
+        let mut covers = Vec::new();
+        for (coordinate, root, through) in [(1, 100, 1), (2, 90, 2), (3, 80, 2), (4, 70, 2)] {
+            let allocation = writer
+                .put_at(3, &EmptyEdges, &[], Bytes::from(vec![through as u8]))
+                .await
+                .unwrap();
+            let cover = CheckpointEdges(Edge {
+                name: ObjectCoordinate::Default(allocation.name).name(),
+                digest: allocation.digest,
+            });
+            let checkpoint = RecoveryCheckpoint {
+                id: coordinate,
+                root: RootId(root),
+                through,
+                cover: &cover,
+            };
+            assert!(matches!(
+                ledger
+                    .read()
+                    .await
+                    .unwrap()
+                    .retain_checkpoint(1, checkpoint, keep, &EmptyEdges)
+                    .await
+                    .unwrap(),
+                CasOutcome::Committed { .. }
+            ));
+            writer.release(&allocation).await.unwrap();
+            covers.push(cover);
+        }
+        let snapshot = ledger.read().await.unwrap();
+        let revision = snapshot.revision();
+        assert_eq!(
+            snapshot
+                .state()
+                .roots()
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>(),
+            [RootId(70), RootId(80)]
+        );
+        for (id, through, code) in [
+            (2, 2, "rtdb.storage/reclaim-checkpoint-stale"),
+            (4, 2, "rtdb.storage/reclaim-checkpoint-held"),
+        ] {
+            let checkpoint = RecoveryCheckpoint {
+                id,
+                root: RootId(id + 10),
+                through,
+                cover: &covers[id as usize - 1],
+            };
+            let error = ledger
+                .read()
+                .await
+                .unwrap()
+                .retain_checkpoint(1, checkpoint, keep, &EmptyEdges)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, code);
+        }
+        assert_eq!(ledger.read().await.unwrap().revision(), revision);
     }
 
     #[tokio::test]
