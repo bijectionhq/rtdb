@@ -31,30 +31,21 @@ def installVerdict : Except Refusal CutPlan → String
 def advanceSeed (seed : Nat) : Nat :=
   (1664525 * seed + 1013904223) % 4294967296
 
-def numberBytes (number : Nat) : List Nat :=
-  (List.range 8).map (fun index => (number / 256 ^ (7 - index)) % 256)
-
-def textBytes (value : String) : List Nat :=
-  let bytes := value.toUTF8.toList.map UInt8.toNat
-  numberBytes bytes.length ++ bytes
-
-def hexBytes (bytes : List Nat) : String :=
+def hexBytes (bytes : List UInt8) : String :=
   let digit := fun value => Char.ofNat (if value < 10 then 48 + value else 87 + value)
-  String.ofList (bytes.flatMap (fun byte => [digit (byte / 16), digit (byte % 16)]))
+  String.ofList (bytes.flatMap (fun byte => [digit (byte.toNat / 16), digit (byte.toNat % 16)]))
 
-def sigmaBytes (through variation : Nat) : List Nat :=
-  let catalog := List.replicate 32 variation
-  let receipts := if variation % 2 = 0 then
-    numberBytes 1 ++ textBytes "tenant" ++ textBytes "request" ++ List.replicate 32 19
-    else numberBytes 0
-  let source := if variation % 2 = 0 then [0] else [1] ++ textBytes "pg"
-  let signedTime := if variation % 2 = 0 then through else 2 ^ 64 - (through + 1)
-  let intake := numberBytes 1 ++ source ++ numberBytes signedTime ++ numberBytes variation
-  let armed := if 5 ≤ variation then
-    numberBytes 1 ++ List.replicate 32 27 ++ numberBytes through ++ List.replicate 32 29
-    else numberBytes 0
-  "rtdb.fold.catalog.v1".toUTF8.toList.map UInt8.toNat ++
-    catalog ++ numberBytes through ++ receipts ++ intake ++ armed
+def sigmaBytes (through variation : Nat) : List UInt8 :=
+  let internal := variation % 2 = 0
+  let src : Core.Src := if internal then .source else .external "pg"
+  let time : Int := if internal then through else -(Int.ofNat through + 1)
+  Image.catalogBytes {
+    catalog := Vector.replicate 32 (UInt8.ofNat variation)
+    historyFloor := through
+    receipts := if internal then [(⟨"tenant", "request"⟩, Vector.replicate 32 19)] else []
+    intake := [(src, ⟨time, variation⟩)]
+    armed := if 5 ≤ variation then [(⟨⟨Vector.replicate 32 27⟩, through⟩, Vector.replicate 32 29)] else []
+  }
 
 def addRecord (state : Nat) (entry : Option Nat) : Nat :=
   state + entry.getD 0
