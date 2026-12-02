@@ -177,12 +177,15 @@ pub fn exchange(
                     }
                     Err(reason) => Outcome::Refusal(refusal(reason)),
                 };
-                let ambiguous = matches!(&outcome, Outcome::Refusal(proto::Refusal {
-                    reason: Some(proto::refusal::Reason::Unavailable(_)
-                        | proto::refusal::Reason::HistoryTruncated(_)), ..
+                use proto::refusal::Reason;
+                let end_session = matches!(&outcome, Outcome::Refusal(proto::Refusal {
+                    reason: Some(Reason::Unavailable(_)
+                        | Reason::Fenced(_)
+                        | Reason::JournalRegressed(_)
+                        | Reason::HistoryTruncated(_)), ..
                 }));
                 yield encode_frame(proto::SubmitReply { outcome: Some(outcome) }, Rows::empty(), &options)?;
-                if ambiguous {
+                if end_session {
                     break;
                 }
             }
@@ -300,8 +303,16 @@ async fn unary(
             use proto::hold_reply::Outcome;
             let request = decode_control(frame)?;
             validate::hold(&request)?;
+            let incarnation = request.incarnation.clone();
+            let after = request.after;
             let outcome = match backend.hold(request).await {
-                Ok(cut) => Outcome::Recorded(cut),
+                Ok(cut) => {
+                    validate::outcome_cut(Some(&cut), &incarnation)?;
+                    if cut.position <= after {
+                        return Err(Status::internal("adapter hold did not follow its cursor"));
+                    }
+                    Outcome::Recorded(cut)
+                }
                 Err(reason) => Outcome::Refusal(refusal(reason)),
             };
             encode_frame(
@@ -316,8 +327,18 @@ async fn unary(
             use proto::handoff_reply::Outcome;
             let request = decode_control(frame)?;
             validate::handoff(&request)?;
+            let incarnation = request.incarnation.clone();
+            let predecessor = request.from_epoch;
             let outcome = match backend.handoff(request).await {
-                Ok(handoff) => Outcome::HandedOff(handoff),
+                Ok(handoff) => {
+                    validate::outcome_cut(handoff.cut.as_ref(), &incarnation)?;
+                    if predecessor.is_none_or(|epoch| handoff.epoch <= epoch) {
+                        return Err(Status::internal(
+                            "adapter handoff did not advance its epoch",
+                        ));
+                    }
+                    Outcome::HandedOff(handoff)
+                }
                 Err(reason) => Outcome::Refusal(refusal(reason)),
             };
             encode_frame(

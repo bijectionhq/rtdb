@@ -59,19 +59,27 @@ fn cut(position: u64) -> proto::Cut {
 struct TestBackend {
     started: Arc<Mutex<Vec<proto::SubmitRequest>>>,
     release_first: Arc<Semaphore>,
-    ambiguous: bool,
+    first_refusal: Option<proto::refusal::Reason>,
     changed_read_cut: bool,
     change_ready: Option<Arc<AtomicBool>>,
+    recorded_hold: proto::Cut,
+    handed_off: proto::Handoff,
 }
 
 impl TestBackend {
-    fn new(ambiguous: bool) -> Self {
+    fn new() -> Self {
         Self {
             started: Default::default(),
             release_first: Arc::new(Semaphore::new(0)),
-            ambiguous,
+            first_refusal: None,
             changed_read_cut: false,
             change_ready: None,
+            recorded_hold: cut(2),
+            handed_off: proto::Handoff {
+                cut: Some(cut(2)),
+                epoch: 8,
+                last_writer: None,
+            },
         }
     }
 
@@ -92,8 +100,8 @@ impl Backend for TestBackend {
         self.started.lock().unwrap().push(request);
         if time == 51 {
             self.release_first.acquire().await.unwrap().forget();
-            if self.ambiguous {
-                return Err(proto::refusal::Reason::Unavailable(proto::Empty {}));
+            if let Some(reason) = &self.first_refusal {
+                return Err(reason.clone());
             }
         }
         Ok(SubmitSuccess::Validated(proto::Validated {
@@ -178,16 +186,12 @@ impl Backend for TestBackend {
 
     async fn hold(&self, request: proto::HoldRequest) -> Outcome<proto::Cut> {
         assert_eq!(request.until_micros, Some(99));
-        Ok(cut(2))
+        Ok(self.recorded_hold.clone())
     }
 
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<proto::Handoff> {
         assert_eq!(request.from_epoch, Some(7));
-        Ok(proto::Handoff {
-            cut: Some(cut(2)),
-            epoch: 8,
-            last_writer: None,
-        })
+        Ok(self.handed_off.clone())
     }
 }
 
@@ -210,7 +214,7 @@ fn adapter_contract_opaque_values_share_the_received_ipc_buffer() {
 async fn adapter_contract_pipelined_submissions_wait_for_previous_outcome() {
     use proto::submit_reply::Outcome;
 
-    let backend = TestBackend::new(false);
+    let backend = TestBackend::new();
     let mut output = exchange(
         backend.clone(),
         schema("rtdb.adapter.v1.submit"),
@@ -239,33 +243,44 @@ async fn adapter_contract_pipelined_submissions_wait_for_previous_outcome() {
 }
 
 #[tokio::test]
-async fn adapter_contract_ambiguous_submission_ends_the_session() {
-    let backend = TestBackend::new(true);
-    backend.release_first.add_permits(1);
-    let mut output = exchange(
-        backend.clone(),
-        schema("rtdb.adapter.v1.submit"),
-        stream::iter([
-            frame(submit(51), Rows::empty()),
-            frame(submit(52), Rows::empty()),
-        ]),
-    )
-    .unwrap();
-    assert!(output.next().await.unwrap().is_ok());
-    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
-    assert!(matches!(
-        reply.outcome,
-        Some(proto::submit_reply::Outcome::Refusal(proto::Refusal {
-            reason: Some(proto::refusal::Reason::Unavailable(_))
-        }))
-    ));
-    assert!(output.next().await.is_none());
-    assert_eq!(backend.started_times(), vec![51]);
+async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() {
+    use proto::refusal::Reason;
+
+    let refusals = [
+        Reason::Unavailable(proto::Empty {}),
+        Reason::Fenced(proto::refusal::Fenced { epoch: Some(9) }),
+        Reason::JournalRegressed(proto::refusal::JournalRegressed { head: Some(cut(7)) }),
+        Reason::HistoryTruncated(cut(7)),
+    ];
+
+    for reason in refusals {
+        let mut backend = TestBackend::new();
+        backend.first_refusal = Some(reason.clone());
+        backend.release_first.add_permits(1);
+        let mut output = exchange(
+            backend.clone(),
+            schema("rtdb.adapter.v1.submit"),
+            stream::iter([
+                frame(submit(51), Rows::empty()),
+                frame(submit(52), Rows::empty()),
+            ]),
+        )
+        .unwrap();
+        assert!(output.next().await.unwrap().is_ok());
+        let reply: proto::SubmitReply =
+            decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            reply.outcome,
+            Some(proto::submit_reply::Outcome::Refusal(refusal(reason)))
+        );
+        assert!(output.next().await.is_none());
+        assert_eq!(backend.started_times(), vec![51]);
+    }
 }
 
 #[tokio::test]
 async fn adapter_contract_invalid_operation_never_reaches_resolver() {
-    let backend = TestBackend::new(false);
+    let backend = TestBackend::new();
     let mut request = submit(51);
     request.mutations.push(proto::Mutation {
         op: Some(proto::mutation::Op::Put(proto::Key {
@@ -292,7 +307,7 @@ async fn adapter_contract_invalid_operation_never_reaches_resolver() {
 
 async fn one<M: Message + Default>(verb: &'static str, request: impl Message) -> M {
     let mut output = exchange(
-        TestBackend::new(false),
+        TestBackend::new(),
         schema(verb),
         stream::iter([frame(request, Rows::empty())]),
     )
@@ -357,8 +372,60 @@ async fn adapter_feed_single_request_verbs_return_typed_replies() {
 }
 
 #[tokio::test]
+async fn adapter_control_replies_reject_a_hold_at_or_before_its_cursor() {
+    let mut backend = TestBackend::new();
+    backend.recorded_hold = cut(1);
+    let request = proto::HoldRequest {
+        incarnation: Bytes::from_static(&INCARNATION),
+        hold_id: 3,
+        after: 1,
+        until_micros: Some(99),
+    };
+    let mut output = exchange(
+        backend,
+        schema("rtdb.adapter.v1.hold"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+    let error = output.next().await.unwrap().unwrap_err();
+    assert_eq!(error.code(), tonic::Code::Internal);
+    assert_eq!(error.message(), "adapter hold did not follow its cursor");
+}
+
+#[tokio::test]
+async fn adapter_control_replies_reject_handoffs_for_another_incarnation_or_epoch() {
+    let request = proto::HandoffRequest {
+        incarnation: Bytes::from_static(&INCARNATION),
+        from_epoch: Some(7),
+    };
+    let mut backend = TestBackend::new();
+    backend.handed_off.cut.as_mut().unwrap().incarnation = Bytes::from_static(&[19; 32]);
+    let mut output = exchange(
+        backend,
+        schema("rtdb.adapter.v1.handoff"),
+        stream::iter([frame(request.clone(), Rows::empty())]),
+    )
+    .unwrap();
+    let error = output.next().await.unwrap().unwrap_err();
+    assert_eq!(error.code(), tonic::Code::Internal);
+    assert_eq!(error.message(), "adapter outcome has the wrong incarnation");
+
+    let mut backend = TestBackend::new();
+    backend.handed_off.epoch = 7;
+    let mut output = exchange(
+        backend,
+        schema("rtdb.adapter.v1.handoff"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+    let error = output.next().await.unwrap().unwrap_err();
+    assert_eq!(error.code(), tonic::Code::Internal);
+    assert_eq!(error.message(), "adapter handoff did not advance its epoch");
+}
+
+#[tokio::test]
 async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
-    let backend = TestBackend::new(false);
+    let backend = TestBackend::new();
     let mut request = submit(52);
     let table = Some(proto::Table {
         schema: "public".into(),
@@ -432,7 +499,7 @@ fn streamed_read() -> proto::ReadRequest {
 #[tokio::test]
 async fn adapter_contract_ranked_read_streams_multiple_chunks_at_one_cut() {
     let mut output = exchange(
-        TestBackend::new(false),
+        TestBackend::new(),
         schema("rtdb.adapter.v1.read"),
         stream::iter([frame(streamed_read(), Rows::empty())]),
     )
@@ -455,7 +522,7 @@ async fn adapter_contract_ranked_read_streams_multiple_chunks_at_one_cut() {
 
 #[tokio::test]
 async fn adapter_contract_read_cannot_complete_at_a_different_cut() {
-    let mut backend = TestBackend::new(false);
+    let mut backend = TestBackend::new();
     backend.changed_read_cut = true;
     let mut output = exchange(
         backend,
@@ -487,7 +554,7 @@ fn adapter_contract_applied_receipt_requires_exact_time_and_frame_digest() {
 
 #[tokio::test]
 async fn adapter_feed_reply_advances_coverage_in_one_exchange() {
-    let mut backend = TestBackend::new(false);
+    let mut backend = TestBackend::new();
     backend.change_ready = Some(Arc::new(AtomicBool::new(false)));
     let request = proto::ChangesRequest {
         incarnation: Bytes::from_static(&INCARNATION),
