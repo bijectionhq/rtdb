@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/TrieWirePaths.lean"
+      "verification/rtdb/RTDB/Repr/Layout/WirePaths.lean"
     ],
     "files": [
-      "verification/lean/TrieWirePaths.lean"
+      "verification/rtdb/RTDB/Repr/Layout/WirePaths.lean"
     ]
   },
   "cases": [
@@ -13,7 +13,7 @@
       "order": 109,
       "name": "lean-trie-wire-paths-baseline",
       "expect": {
-        "axiom_reports": 6
+        "axiom_reports": 7
       }
     },
     {
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/TrieWirePaths.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/WirePaths.lean",
           "find": "if rootPath.isEmpty then none else some rootPath, encode root",
           "replace": "none, encode root"
         }
@@ -43,7 +43,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/TrieWirePaths.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/WirePaths.lean",
           "find": "(decode (path ++ [.one]) one)",
           "replace": "(decode (path ++ [.two]) one)"
         }

@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/MemoryTrie.lean"
+      "verification/rtdb/RTDB/Repr/Layout/MemoryTrie.lean"
     ],
     "files": [
-      "verification/lean/MemoryTrie.lean"
+      "verification/rtdb/RTDB/Repr/Layout/MemoryTrie.lean"
     ]
   },
   "cases": [
@@ -13,7 +13,7 @@
       "order": 79,
       "name": "lean-memory-trie-baseline",
       "expect": {
-        "axiom_reports": 5
+        "axiom_reports": 10
       }
     },
     {
@@ -27,7 +27,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/MemoryTrie.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/MemoryTrie.lean",
           "find": "| 0 => .leaf rows",
           "replace": "| 0 => .leaf []"
         }
@@ -44,7 +44,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/MemoryTrie.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/MemoryTrie.lean",
           "find": "| .three => lookup iidOf route target (depth + 1) three",
           "replace": "| .three => lookup iidOf route target (depth + 1) two"
         }

@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/LiveRowAddress.lean"
+      "verification/rtdb/RTDB/Repr/Layout/LiveRowAddress.lean"
     ],
     "files": [
-      "verification/lean/LiveRowAddress.lean"
+      "verification/rtdb/RTDB/Repr/Layout/LiveRowAddress.lean"
     ]
   },
   "cases": [
@@ -13,7 +13,7 @@
       "order": 98,
       "name": "lean-live-row-address-baseline",
       "expect": {
-        "axiom_reports": 5
+        "axiom_reports": 9
       }
     },
     {
@@ -22,13 +22,14 @@
       "expect": {
         "failed_theorems": [
           "chunk_read_matches_flat_history",
+          "chunk_start_monotone",
           "last_start_locates_a_row",
           "next_chunk_starts_at_exclusive_end"
         ]
       },
       "mutations": [
         {
-          "file": "verification/lean/LiveRowAddress.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/LiveRowAddress.lean",
           "find": "(chunks.take index).flatten.length",
           "replace": "(chunks.take (index + 1)).flatten.length"
         }
@@ -44,7 +45,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/LiveRowAddress.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/LiveRowAddress.lean",
           "find": "prior ++ (left ++ right) :: suffix",
           "replace": "prior ++ (right ++ left) :: suffix"
         }

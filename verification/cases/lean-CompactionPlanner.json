@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/CompactionPlanner.lean"
+      "verification/rtdb/RTDB/Repr/Layout/Planner.lean"
     ],
     "files": [
-      "verification/lean/CompactionPlanner.lean"
+      "verification/rtdb/RTDB/Repr/Layout/Planner.lean"
     ]
   },
   "cases": [
@@ -13,7 +13,7 @@
       "order": 278,
       "name": "lean-compaction-planner-baseline",
       "expect": {
-        "axiom_reports": 3
+        "axiom_reports": 8
       }
     },
     {
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CompactionPlanner.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/Planner.lean",
           "find": "| .leaf rows => .leaf rows",
           "replace": "| .leaf _ => .empty"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CompactionPlanner.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/Planner.lean",
           "find": "then readTask iid (depth + 1) remaining one",
           "replace": "then readTask iid (depth + 1) remaining zero"
         }
@@ -58,7 +58,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CompactionPlanner.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/Planner.lean",
           "find": "if admitsPrefix iid 0 part then",
           "replace": "if true || admitsPrefix iid 0 part then"
         }

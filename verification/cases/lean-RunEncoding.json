@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/RunEncoding.lean"
+      "verification/rtdb/RTDB/Repr/Layout/RunEncoding.lean"
     ],
     "files": [
-      "verification/lean/RunEncoding.lean"
+      "verification/rtdb/RTDB/Repr/Layout/RunEncoding.lean"
     ]
   },
   "cases": [
@@ -13,7 +13,7 @@
       "order": 70,
       "name": "lean-run-encoding-baseline",
       "expect": {
-        "axiom_reports": 9
+        "axiom_reports": 13
       }
     },
     {
@@ -31,7 +31,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/RunEncoding.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/RunEncoding.lean",
           "find": "if logicalIndex < stop",
           "replace": "if logicalIndex ≤ stop"
         }
@@ -48,7 +48,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/RunEncoding.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/RunEncoding.lean",
           "find": "firstEndAfter (start + row) runs",
           "replace": "firstEndAfter (0 + row) runs"
         }
@@ -65,7 +65,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/RunEncoding.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/RunEncoding.lean",
           "find": "| .found j => j + 1",
           "replace": "| .found j => j"
         }
@@ -82,7 +82,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/RunEncoding.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/RunEncoding.lean",
           "find": "| .absent j => j",
           "replace": "| .absent j => j - 1"
         }
@@ -98,7 +98,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/RunEncoding.lean",
+          "file": "verification/rtdb/RTDB/Repr/Layout/RunEncoding.lean",
           "find": "(BitVec.ofNat width (start + row)).toInt = Int.ofNat (start + row)",
           "replace": "(BitVec.ofNat width row).toInt = Int.ofNat (start + row)"
         }

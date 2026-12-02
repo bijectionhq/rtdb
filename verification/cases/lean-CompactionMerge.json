@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/CompactionMerge.lean"
+      "verification/rtdb/RTDB/Repr/Heap.lean"
     ],
     "files": [
-      "verification/lean/CompactionMerge.lean"
+      "verification/rtdb/RTDB/Repr/Heap.lean"
     ]
   },
   "cases": [
@@ -13,7 +13,7 @@
       "order": 282,
       "name": "lean-compaction-merge-baseline",
       "expect": {
-        "axiom_reports": 5
+        "axiom_reports": 12
       }
     },
     {
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CompactionMerge.lean",
+          "file": "verification/rtdb/RTDB/Repr/Heap.lean",
           "find": "key row ≤ key candidate\n",
           "replace": "key row ≤ key candidate + 1\n"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CompactionMerge.lean",
+          "file": "verification/rtdb/RTDB/Repr/Heap.lean",
           "find": "pages.flatten.length ≤ 0",
           "replace": "pages.flatten.length ≤ 1"
         }
