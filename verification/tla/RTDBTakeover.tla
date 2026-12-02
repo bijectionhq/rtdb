@@ -220,6 +220,10 @@ AcksCovered ==
 ResolveBasis == \A i \in 1..LogHead : journal[i].basis = i - 1
 StartIndependentOfRecordedStamp == GuardPermits(LastStamp) = GuardPermits(0)
 StampsIncreasing == \A i, j \in 1..LogHead : i < j => journal[i].stamp < journal[j].stamp
+NoTakeoverAfterUnacknowledgedCommit ==
+    ~\E p \in 1..LogHead, s \in sealed :
+        /\ journal[p].epoch < s.epoch /\ p <= s.cover
+        /\ ~\E ack \in acknowledged : ack.at = p
 AppendAfterInstall == \A i \in 1..LogHead : journal[i].installed = journal[i].epoch
 ServeAfterCatchUp == \A w \in Writers : nodes[w].phase = "writable" => nodes[w].cover <= nodes[w].applied
 GuardedSealWaited == \A s \in sealed : s.quiet

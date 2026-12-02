@@ -30,7 +30,7 @@ RECEIPT_CONTROLS = {
     "_control_apply": "BasisAppearsAfterApply",
 }
 
-
+WITNESSES = {"_witness_hidden_commit": "NoTakeoverAfterUnacknowledgedCommit"}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -39,7 +39,8 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     checks = (
-        *(("RTDBTakeover", case, CONTROLS.get(case)) for case in (*BASELINES, *CONTROLS)),
+        *(("RTDBTakeover", case, CONTROLS.get(case) or WITNESSES.get(case))
+          for case in (*BASELINES, *CONTROLS, *WITNESSES)),
         *(("RTDBTakeoverReceipts", case, RECEIPT_CONTROLS.get(case))
           for case in ("", *RECEIPT_CONTROLS)),
     )
@@ -55,7 +56,10 @@ def main():
         if violated:
             if not result.returncode or f"Invariant {violated} is violated" not in result.stdout:
                 raise SystemExit(f"{config}: expected a counterexample to {violated}\n{result.stdout}")
-            print(f"{config}: rejected by {violated}", flush=True)
+            if case in WITNESSES:
+                print(f"{config}: reached witness against {violated}", flush=True)
+            else:
+                print(f"{config}: rejected by {violated}", flush=True)
         else:
             states = re.search(r"([\d,]+) distinct states found, 0 states left on queue", result.stdout)
             if result.returncode or not states or "No error has been found." not in result.stdout:
