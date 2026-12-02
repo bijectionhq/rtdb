@@ -213,6 +213,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   Both journal readers preserve the record's certified publication mode, and the composed writer and located reader round-trip it under the Prost contract.
   The protobuf wire scanner validates the suffix after an external reference, enforces the field bounds, and terminates with at most 100 nested groups.
   Round-trip and canonical-spelling checks cover the applicable source, replica, journal and retirement decisions.
+  The merged append proof binds the selected frame's term, sequence and body and preserves the full recognized body in the replica envelope.
+  The link:rtdb/evidence/W2-framing-merged-proof.md[merged framing gate] checks the named functions and the independent decoder and append-projection controls.
   The link:verus/foreign_contracts/prost.md[Prost contract] supplies generated decode behavior, and its authored conformance cases remain unverified by native execution.
   See the link:../dev/doc/rtdb-multi-bijection.md#framing-decoder-evidence[production correspondence and premises].
 * link:verus/guarded_tail_recovery/area.json[Guarded-tail recovery] imports the Rust decisions called by the Logkeeper writer.
