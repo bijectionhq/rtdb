@@ -17,7 +17,7 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 mod funding;
-pub use funding::{FundedCandidate, FundedPlacement};
+pub use funding::{FundedCandidate, FundedPlacement, FundingPlan};
 
 use crate::config::JournalFile;
 
@@ -195,6 +195,7 @@ struct State {
     grants_closed: bool,
     funding_authority: Option<[u8; 32]>,
     funded_placement: Option<FundedPlacement>,
+    funding_plan: Option<FundingPlan>,
     funding_order: u64,
     portable_pages_since: Option<NonZeroU64>,
     placement: Option<placement::Placement>,
@@ -229,6 +230,8 @@ struct StateRecord {
     funding_authority: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     funded_placement: Option<FundedPlacement>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    funding_plan: Option<FundingPlan>,
     #[serde(default, skip_serializing_if = "is_zero")]
     funding_order: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -305,6 +308,7 @@ impl TryFrom<StateRecord> for State {
             grants_closed: record.grants_closed,
             funding_authority: record.funding_authority,
             funded_placement: record.funded_placement,
+            funding_plan: record.funding_plan,
             funding_order: record.funding_order,
             portable_pages_since: record.portable_pages_since,
             placement: record.placement,
@@ -337,6 +341,7 @@ impl From<State> for StateRecord {
             grants_closed: state.grants_closed,
             funding_authority: state.funding_authority,
             funded_placement: state.funded_placement,
+            funding_plan: state.funding_plan,
             funding_order: state.funding_order,
             portable_pages_since: state.portable_pages_since,
             placement: state.placement,
@@ -373,6 +378,7 @@ impl State {
             grants_closed: false,
             funding_authority: None,
             funded_placement: None,
+            funding_plan: None,
             funding_order: 0,
             portable_pages_since: None,
             placement: None,
@@ -758,6 +764,7 @@ impl ActivationAuthority {
         next.grants_closed = false;
         next.funding_authority = None;
         next.funded_placement = None;
+        next.funding_plan = None;
         next.funding_order = 0;
         next.placement = None;
         next.source_grant_drain = None;
@@ -904,6 +911,7 @@ impl ActivationAuthority {
             || !state.valid_recovery()
             || !state.valid_prepared_move()
             || state.funded_placement.is_some_and(|allocation| !allocation.valid_for(state))
+            || state.funding_plan.is_some_and(|plan| state.funded_placement.is_some() || !plan.valid_for(state))
         {
             return Err(corrupt());
         }

@@ -132,6 +132,8 @@ contract HostedMulti {
         -- The authenticated application scope uses the custody cell selected for the stream.
         -- Activation records the application roster's funding authority before that incarnation can serve with application-only admission.
         -- A funded placement binds the exact capacity reservation and both residences to the application roster's signed commitment.
+        -- Activation records the proposed placement and administrator before the installer orders the application roster.
+        -- A retry observes the same proposal until it is certified.
         -- The funding administrator is separate from the application principal of either enrolled residence.
         -- An incumbent can order the initial roster or repeat it.
         -- Only its funding administrator can replace the roster after the incumbent's grant has expired.

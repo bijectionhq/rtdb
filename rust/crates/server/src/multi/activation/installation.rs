@@ -143,6 +143,45 @@ impl State {
 }
 
 impl ActivationAuthority {
+    pub async fn plan_funded_placement(
+        &self, name: &str, binding: Binding, application: &StreamJournal, plan: super::FundingPlan,
+    ) -> Result<()> {
+        self.access.require_operator()?;
+        self.require_independent_application(name, application.anchor())?;
+        if application.funding_authority() == plan.administrator { return Err(conflict()); }
+        self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            state.require(binding)?;
+            let selected = state.selected_application(application.anchor())?.ok_or_else(conflict)?;
+            if !plan.valid_for(state) || selected.handoff_fence.is_some() || !self.can_commission_funding(state)
+                || state.funding_authority.is_some_and(|administrator| administrator != plan.administrator)
+                || state.funded_placement.is_some_and(|placement| placement != plan.placement)
+                || state.funding_plan.is_some_and(|previous| previous != plan)
+            {
+                return Err(conflict());
+            }
+            if state.funded_placement == Some(plan.placement) || state.funding_plan == Some(plan) { return Ok(None); }
+            let mut next = state.clone();
+            next.funding_plan = Some(plan);
+            Ok(Some(next))
+        }).await.map(drop)
+    }
+
+    pub async fn planned_funding(&self, name: &str, expected: Binding) -> Result<Option<super::FundingPlan>> {
+        let (at, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        state.require(expected)?;
+        if state.funding_plan.is_some() { self.control_proof(name, self.control_stream(name)?, at, &bytes).await?; }
+        Ok(state.funding_plan)
+    }
+
+    fn can_commission_funding(&self, state: &State) -> bool {
+        !state.grants_closed && state.prepared_move.is_none() && state.recovery.is_none()
+            && state.retirement.is_none() && state.prepared_wake.is_none() && !state.placement_is_unassigned()
+            && state.serving_cell() == self.serving_cell
+            && state.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).is_some()
+    }
+
     /// Certifies that the selected application uses a separately authenticated funding authority.
     pub async fn commission_writer_funding(
         &self, name: &str, binding: Binding, application: &StreamJournal, funding_authority: [u8; 32],
@@ -174,7 +213,10 @@ impl ActivationAuthority {
         let expected = placement.map(|placement| placement.roster(self.identity, name, binding, selected.stream, funding_authority)).transpose()?;
         let grant = application.verified_writer_grant(selected.stream).await.map_err(journal_error)?
             .filter(|grant| grant.pause.is_none() && grant.holder.is_some()
-                && placement.is_none_or(|placement| observed.funded_placement == Some(placement) || grant.holder == Some(placement.primary.proposer))
+                && placement.is_none_or(|placement| observed.funded_placement == Some(placement)
+                    || grant.holder == Some(placement.primary.proposer)
+                    || observed.funding_plan == Some(super::FundingPlan { administrator: funding_authority, placement })
+                        && grant.holder == Some(placement.standby.proposer))
                 && grant.roster.is_some_and(|roster| roster.authority() == funding_authority && expected.is_none_or(|expected| expected == roster)))
             .ok_or_else(conflict)?;
         self.change(name, |state| {
@@ -182,15 +224,14 @@ impl ActivationAuthority {
             state.require(binding)?;
             let selected_now = state.selected_application(application.anchor())?.ok_or_else(conflict)?;
             if selected_now.stream != selected.stream || placement.is_some() && selected_now.handoff_fence.is_some()
-                || state.grants_closed || state.prepared_move.is_some()
-                || state.recovery.is_some() || state.retirement.is_some() || state.prepared_wake.is_some()
-                || state.placement_is_unassigned() || state.serving_cell() != self.serving_cell
-                || state.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).is_none()
+                || !self.can_commission_funding(state)
             {
                 return Err(conflict());
             }
             if state.funding_authority.is_some_and(|previous| previous != funding_authority)
                 || state.funded_placement.zip(placement).is_some_and(|(previous, requested)| previous != requested)
+                || state.funding_plan.is_some_and(|plan| plan.administrator != funding_authority
+                    || Some(plan.placement) != placement)
             {
                 return Err(conflict());
             }
@@ -200,6 +241,7 @@ impl ActivationAuthority {
             let mut next = state.clone();
             next.funding_authority = Some(funding_authority);
             next.funded_placement = placement.or(state.funded_placement);
+            next.funding_plan = None;
             if next.funded_placement.is_some_and(|placement| !placement.valid_for(&next)) { return Err(conflict()); }
             next.funding_order = next.funding_order.max(grant.admission_order);
             Ok(Some(next))
