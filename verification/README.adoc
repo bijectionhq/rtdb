@@ -418,8 +418,10 @@ It also exercises the Azure adapter against a loopback provider and separately m
   `verus/read_lease` verifies that a provider request begins only strictly before its read lease deadline.
 * The link:tla/RTDBCompaction.cfg[compaction publication configuration] checks one durable, complete output group per replacement.
   The link:rtdb/evidence/W5-group-landed.md[standalone and composed gate] rejects an early child, a missing child and a child from another generation.
-  `tla/CompactionOverlap.tla` compares exact sibling membership with a high-water mark across two interleaved generations.
-  The Rust catalog regression checks the corresponding admission behavior.
+  The link:tla/RTDBCompactionOverlap.cfg[overlap configuration] stages sibling writes independently across two generations.
+  Its link:tla/RTDBCompactionOverlap_control_watermark.cfg[watermark control] exposes activation without every sibling from the selected generation.
+  The link:rtdb/RTDB/Repr/Catalog.lean[catalog laws] establish live membership for an applied publication.
+  The link:rtdb/RTDB/Repr/Catalog/Representation.lean[representation refinement] preserves admitted points and file selection for earlier cuts under the stated retention and erasure conditions.
 * link:rtdb/RTDB/Reclaim/Collection.lean[`RTDB.Reclaim.Collection`] proves that collection preserves every remaining root's closure.
   The shared-object and first-removal laws show that retiring one reference leaves an object protected by any surviving reference.
 * `smt/rank-bound.smt2` checks the exact-real inequalities behind the binary64 score bound under the normal-rounding model and its two negative controls.
