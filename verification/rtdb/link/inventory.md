@@ -53,8 +53,10 @@ These names come from the current area manifests and their matching equivalence 
 | `activation` | `link_at_inspected_head`, `link_can_publish`, `link_fresh`, `link_drained` |
 | `certified_checkpoint` | `link_same_publication_digest` |
 | `codec` | `link_supported_codec` |
+| `envelope` | `link_context_suffix` |
 | `erase_kernel` | `link_arm_timely_spec`, `link_withheld_decision`, `link_inherited_bound_spec`, `link_rearm_due_spec`, `link_publication_tag_spec`, `link_receipt_order_spec` |
 | `fold` | `link_may_acknowledge`, `link_announced_in_evidence`, `link_first_suffix_position`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_eligible_position`, `link_readiness_code`, `link_decision_code`, `link_claim_code` |
+| `key_state` | `link_creation_tag`, `link_destruction_tag` |
 | `maintenance_class` | `link_remaining_checkpoint_records` |
 | `readback_identity` | `link_matching_sequence` |
 | `reclaim_kernel` | `link_grantable`, `link_installed`, `link_may_install`, `link_interval_live`, `link_admit`, `link_classify_fault`, `link_clip_first`, `link_history_hold_due`, `link_history_floor_refuses`, `link_source_trim_bound`, `link_recovery_suffix` |
