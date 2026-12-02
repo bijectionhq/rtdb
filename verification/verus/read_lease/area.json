@@ -7,7 +7,10 @@
     "--verify-module",
     "laws"
   ],
-  "min_verified_functions": 2,
+  "required_functions": {
+    "proof::production::lease_admits": "rust/crates/storage/src/lease_decision.rs",
+    "proof::laws::a_read_at_its_deadline_is_refused": "verification/verus/read_lease/laws.rs"
+  },
   "controls": {
     "inclusive_deadline": {
       "defect": "A request may begin at the deadline itself.",
@@ -24,8 +27,7 @@
           "function": "lease_admits",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 1
+      ]
     },
     "inclusive_deadline_with_weakened_contract": {
       "defect": "Both the runtime and its contract admit a request at the deadline.",
@@ -47,8 +49,7 @@
           "function": "a_read_at_its_deadline_is_refused",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 1
+      ]
     }
   }
 }

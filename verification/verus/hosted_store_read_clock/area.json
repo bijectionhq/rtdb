@@ -3,7 +3,13 @@
   "flags": [
     "--no-external-by-default"
   ],
-  "min_verified_functions": 7,
+  "required_functions": {
+    "proof::read_reply::match_page_basis": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+    "proof::read_reply::same_bytes": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+    "proof::read_reply::header": "rust/crates/flight-sql/src/v1/store/read_reply.rs",
+    "proof::admitted_batch_reply": "verification/verus/hosted_store_read_clock/proof.rs",
+    "proof::wire_clock_preserves_zero_and_regressions": "verification/verus/hosted_store_read_clock/proof.rs"
+  },
   "controls": {
     "omit_the_raw_clock": {
       "mutate": [
@@ -19,8 +25,7 @@
           "function": "header",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 6
+      ]
     },
     "raise_the_raw_clock": {
       "mutate": [
@@ -36,8 +41,7 @@
           "function": "header",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 6
+      ]
     },
     "encode_a_different_basis": {
       "mutate": [
@@ -53,8 +57,7 @@
           "function": "header",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 6
+      ]
     },
     "admit_a_later_page_at_the_wrong_basis": {
       "mutate": [
@@ -75,8 +78,7 @@
           "function": "match_page_basis",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 6
+      ]
     },
     "admit_a_foreign_incarnation_at_the_same_position": {
       "mutate": [
@@ -97,8 +99,7 @@
           "function": "match_page_basis",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 6
+      ]
     }
   }
 }
