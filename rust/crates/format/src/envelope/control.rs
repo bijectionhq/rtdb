@@ -34,6 +34,16 @@ impl ControlBatch {
             || outcome.acceptance_stage.is_some()
             || outcome.placed_slot_terminal.is_some()
             || outcome.placed_direct_admission.is_some()
+            || outcome.search_delta.is_some()
+            || outcome.table_data.keys().any(|name| {
+                !matches!(
+                    name.as_str(),
+                    "xt/txs"
+                        | "xt/idempotency_receipts"
+                        | "xt/bounded_retry_receipts"
+                        | "xt/rtdb_replay_keys"
+                )
+            })
         {
             return Err(super::invalid("Invalid committed database control outcome"));
         }
@@ -205,6 +215,37 @@ mod tests {
             assert_eq!(observed.db_op, Some(legacy));
             assert_eq!(observed.tx_id, outcome.tx_id);
         }
+    }
+
+    #[test]
+    fn envelope_chained_db_op_accepts_receipt_effects_only() {
+        let operation = ControlOp::Detach(proto::DetachDatabase {
+            db_name: Some("inventory".into()),
+        });
+        let mut outcome = proto::ResolvedTx {
+            committed: Some(true),
+            tx_id: Some(8),
+            src_msg_id: Some(8),
+            system_time_micros: Some(100),
+            ..Default::default()
+        };
+        let receipt = Bytes::from_static(b"receipt payload");
+        for table in [
+            "xt/txs",
+            "xt/idempotency_receipts",
+            "xt/bounded_retry_receipts",
+            "xt/rtdb_replay_keys",
+        ] {
+            outcome.table_data.insert(table.into(), receipt.clone());
+        }
+        assert!(ControlBatch::new(outcome.clone(), operation.clone()).is_ok());
+        for table in ["public/inventory", "xt/placed_attempt_outcomes"] {
+            let mut mixed = outcome.clone();
+            mixed.table_data.insert(table.into(), receipt.clone());
+            assert!(ControlBatch::new(mixed, operation.clone()).is_err());
+        }
+        outcome.search_delta = Some(Bytes::from_static(b"search delta"));
+        assert!(ControlBatch::new(outcome, operation).is_err());
     }
 
     #[test]
