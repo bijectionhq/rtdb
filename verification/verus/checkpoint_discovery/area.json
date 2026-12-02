@@ -7,7 +7,17 @@
     "--verify-module",
     "laws"
   ],
-  "min_verified_functions": 9,
+  "required_functions": {
+    "proof::production::newer_checkpoint": "rust/crates/replication/src/checkpoint_discovery.rs",
+    "proof::production::accepts_published_checkpoint": "rust/crates/replication/src/checkpoint_discovery.rs",
+    "proof::laws::same_or_older_checkpoint_cannot_retry": "verification/verus/checkpoint_discovery/laws.rs",
+    "proof::laws::a_newer_checkpoint_can_be_tried": "verification/verus/checkpoint_discovery/laws.rs",
+    "proof::laws::an_empty_listing_cannot_retry": "verification/verus/checkpoint_discovery/laws.rs",
+    "proof::laws::the_published_block_requires_its_exact_boundary": "verification/verus/checkpoint_discovery/laws.rs",
+    "proof::laws::a_later_block_requires_a_later_boundary": "verification/verus/checkpoint_discovery/laws.rs",
+    "proof::laws::a_candidate_without_a_boundary_in_the_journal_is_refused": "verification/verus/checkpoint_discovery/laws.rs",
+    "proof::laws::an_exact_match_and_an_advancing_successor_are_admitted": "verification/verus/checkpoint_discovery/laws.rs"
+  },
   "controls": {
     "accept_changed_published_boundary": {
       "defect": "The published block number is enough to admit a changed replica boundary.",
@@ -24,8 +34,7 @@
           "function": "accepts_published_checkpoint",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "accept_changed_published_boundary_with_weakened_contract": {
       "defect": "The published block number is enough to admit a changed replica boundary.",
@@ -47,8 +56,7 @@
           "function": "the_published_block_requires_its_exact_boundary",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "accept_unchanged_successor_boundary": {
       "defect": "A larger block number is enough even when the boundary does not advance.",
@@ -65,8 +73,7 @@
           "function": "accepts_published_checkpoint",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "accept_unchanged_successor_boundary_with_weakened_contract": {
       "defect": "A larger block number is enough even when the boundary does not advance.",
@@ -88,8 +95,7 @@
           "function": "a_later_block_requires_a_later_boundary",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "repeat_same_checkpoint": {
       "defect": "An unchanged listing can cause a retry without progress.",
@@ -111,8 +117,7 @@
           "function": "newer_checkpoint",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     },
     "repeat_same_checkpoint_with_weakened_contract": {
       "defect": "Both the decision and its contract allow an unchanged listing to cause a retry.",
@@ -139,8 +144,7 @@
           "function": "same_or_older_checkpoint_cannot_retry",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     },
     "refuse_newer_checkpoint": {
       "defect": "A newer advertised checkpoint can never be tried.",
@@ -157,8 +161,7 @@
           "function": "newer_checkpoint",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     },
     "refuse_newer_checkpoint_with_weakened_contract": {
       "defect": "The Rust function and its contract agree to refuse every listing.",
@@ -180,8 +183,7 @@
           "function": "a_newer_checkpoint_can_be_tried",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     }
   }
 }
