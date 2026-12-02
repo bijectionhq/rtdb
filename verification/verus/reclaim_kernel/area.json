@@ -11,7 +11,35 @@
     "--verify-module",
     "provider_laws"
   ],
-  "min_verified_functions": 27,
+  "required_functions": {
+    "proof::production::grantable": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::installed": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::may_install": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::interval_live": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::admit": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::classify_fault": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::clip_first": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::feed_hold_due": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::below_history_floor": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::source_trim_bound": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::recovery_suffix": "rust/crates/reclaim/src/decision.rs",
+    "proof::laws::reachable_names_cannot_be_granted": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::uninstalled_epoch_cannot_admit": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::epoch_cannot_regress": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::retirement_cut_is_excluded": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::admission_protects_both_proposals": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::missing_covered_name_is_fault": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::clip_excludes_all_older_cuts": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::a_feed_hold_expires_at_its_deadline": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::a_cap_below_the_floor_refuses_at_the_floor_cut": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::the_first_source_coordinate_has_no_prior_trim": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::source_trim_keeps_the_first_required_coordinate": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::the_last_replica_position_has_no_suffix_anchor": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::provider_version::valid_object_version": "rust/crates/storage/src/remote_version_step.rs",
+    "proof::provider_laws::an_empty_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
+    "proof::provider_laws::a_null_version_refuses": "verification/verus/reclaim_kernel/provider_laws.rs",
+    "proof::provider_laws::other_nonempty_versions_are_accepted": "verification/verus/reclaim_kernel/provider_laws.rs"
+  },
   "controls": {
     "grant_skips_reach": {
       "defect": "A live name is admitted to collection.",
@@ -28,8 +56,7 @@
           "function": "grantable",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 6
+      ]
     },
     "no_epoch_fence": {
       "defect": "The installed epoch no longer fences grants and durable admission.",
@@ -46,8 +73,7 @@
           "function": "installed",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 6
+      ]
     },
     "admit_stale": {
       "defect": "A cut below the unacknowledged range can admit without an exact root.",
@@ -64,8 +90,7 @@
           "function": "admit",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 6
+      ]
     },
     "inclusive_retirement": {
       "defect": "The retirement cut is counted inside the lifetime.",
@@ -82,8 +107,7 @@
           "function": "interval_live",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 6
+      ]
     },
     "s3_allow_empty": {
       "defect": "An empty provider header is counted as evidence of an immutable version.",
@@ -100,8 +124,7 @@
           "function": "valid_object_version",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 17
+      ]
     },
     "s3_allow_empty_and_contract": {
       "defect": "An empty provider header is counted as evidence of an immutable version.",
@@ -123,8 +146,7 @@
           "function": "an_empty_version_refuses",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 17
+      ]
     },
     "s3_allow_null": {
       "defect": "A replaceable null version is counted as evidence of an immutable version.",
@@ -141,8 +163,7 @@
           "function": "valid_object_version",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 17
+      ]
     },
     "s3_allow_null_and_contract": {
       "defect": "A replaceable null version is counted as evidence of an immutable version.",
@@ -164,8 +185,7 @@
           "function": "a_null_version_refuses",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 17
+      ]
     },
     "feed_hold_expires_strictly": {
       "defect": "At equal applied history time, the feed hold is still live.",
@@ -182,8 +202,7 @@
           "function": "feed_hold_due",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 21
+      ]
     },
     "floor_ignores_cap": {
       "defect": "A system-time cap below a table floor is still admitted.",
@@ -200,8 +219,7 @@
           "function": "below_history_floor",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 21
+      ]
     },
     "source_trim_includes_genesis": {
       "defect": "The first reachable source coordinate can be trimmed.",
@@ -218,8 +236,7 @@
           "function": "source_trim_bound",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 22
+      ]
     },
     "recovery_suffix_missing": {
       "defect": "A checkpoint with no replay suffix anchor qualifies as a recovery root.",
@@ -236,8 +253,7 @@
           "function": "recovery_suffix",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 22
+      ]
     }
   }
 }
