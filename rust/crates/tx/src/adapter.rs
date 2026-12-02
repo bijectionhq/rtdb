@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bytes::Bytes;
 use rtdb_types::kernel::{Cut, Digest, Pos};
 use rtdb_types::{TableRef, Timestamp};
 use serde::Serialize;
@@ -12,7 +13,7 @@ use crate::{system_time, transact::encoding};
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Key {
     pub table: TableRef,
-    pub bytes: Vec<u8>,
+    pub bytes: Bytes,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -80,7 +81,7 @@ impl BoundedAddGroup {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Op {
-    Put { key: Key, value: Vec<u8> },
+    Put { key: Key, value: Bytes },
     Delete(Key),
     Add(BoundedAdd),
 }
@@ -162,7 +163,7 @@ pub enum RetainedReceipt {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub enum Value {
-    Bytes(Vec<u8>),
+    Bytes(Bytes),
     Counter(i64),
 }
 
@@ -430,6 +431,13 @@ fn materialize(
     Ok(writes)
 }
 
+fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.adapter.v1/submit\0");
+    encoding::encode_into(&mut digest, submit).map_err(|_| Refusal::EvidenceUnavailable)?;
+    Ok(digest.finalize().into())
+}
+
 /// Resolve without applying state or sampling a clock.
 /// The journal driver must confirm the same predecessor before appending, and publish an applied receipt only after read-back and application.
 /// A validation answers at this head and leaves its retry key available for revalidation.
@@ -447,29 +455,22 @@ pub fn resolve(
     if !(16..=64).contains(&submit.retry_key.len()) {
         return Err(Refusal::InvalidKey);
     }
-    let receipt = view.receipt(&principal, &submit.retry_key, observed)?;
-    match receipt {
+    match view.receipt(&principal, &submit.retry_key, observed)? {
+        None => {}
         Some(RetainedReceipt::Redacted { position }) => {
             return Err(Refusal::RetryUnverifiable { position });
         }
         Some(RetainedReceipt::Expired) => return Err(Refusal::KeyExpired),
-        _ => {}
-    }
-    let encoded = encoding::encode(submit).map_err(|_| Refusal::EvidenceUnavailable)?;
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.adapter.v1/submit\0");
-    digest.update(encoded);
-    let fingerprint: Digest = digest.finalize().into();
-    if let Some(RetainedReceipt::Comparable {
-        fingerprint: original,
-        recorded,
-    }) = receipt
-    {
-        return if original == fingerprint {
-            Ok(Resolution::Replay(recorded))
-        } else {
-            Err(Refusal::KeyConflict)
-        };
+        Some(RetainedReceipt::Comparable {
+            fingerprint: original,
+            recorded,
+        }) => {
+            return if original == fingerprint(submit)? {
+                Ok(Resolution::Replay(recorded))
+            } else {
+                Err(Refusal::KeyConflict)
+            };
+        }
     }
     if head.time == Some(Timestamp::MAX) {
         return Err(Refusal::EvidenceUnavailable);
@@ -509,7 +510,7 @@ pub fn resolve(
         observed,
         principal,
         retry_key: submit.retry_key.clone(),
-        fingerprint,
+        fingerprint: fingerprint(submit)?,
         outcome,
     }))
 }

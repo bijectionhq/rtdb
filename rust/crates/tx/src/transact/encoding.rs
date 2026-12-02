@@ -18,12 +18,19 @@ pub fn encode<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, bincode::Erro
     options().serialize(value)
 }
 
+pub(crate) fn encode_into<T: Serialize + ?Sized>(
+    writer: impl std::io::Write,
+    value: &T,
+) -> Result<(), bincode::Error> {
+    options().serialize_into(writer, value)
+}
+
 /// Encodes `value` after one leading `version` byte, in a single allocation.
 pub fn encode_versioned<T: Serialize + ?Sized>(version: u8, value: &T) -> Result<Vec<u8>, bincode::Error> {
     let size = usize::try_from(options().serialized_size(value)?).map_err(|_| bincode::ErrorKind::SizeLimit)?;
     let mut bytes = Vec::with_capacity(size + 1);
     bytes.push(version);
-    options().serialize_into(&mut bytes, value)?;
+    encode_into(&mut bytes, value)?;
     Ok(bytes)
 }
 

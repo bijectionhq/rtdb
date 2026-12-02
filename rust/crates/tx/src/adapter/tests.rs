@@ -79,7 +79,7 @@ fn head(position: u64, time: Option<i64>) -> Head {
 fn key(bytes: &[u8]) -> Key {
     Key {
         table: TableRef::new("public", "shared"),
-        bytes: bytes.to_vec(),
+        bytes: Bytes::copy_from_slice(bytes),
     }
 }
 
@@ -109,7 +109,7 @@ fn submit() -> Submit {
 fn put(bytes: &[u8]) -> Op {
     Op::Put {
         key: key(bytes),
-        value: vec![1, 2, 3],
+        value: Bytes::from_static(&[1, 2, 3]),
     }
 }
 
@@ -212,7 +212,8 @@ fn failed_assert_selects_only_the_fallback_and_unavailable_evidence_refuses() {
         })
     );
     let mut view = View::default();
-    view.values.insert(key(b"present"), Value::Bytes(vec![]));
+    view.values
+        .insert(key(b"present"), Value::Bytes(Bytes::new()));
     request.alternative.as_mut().unwrap().condition =
         Condition::Assert(Guard::Absent(key(b"present")));
     assert_eq!(
@@ -221,7 +222,7 @@ fn failed_assert_selects_only_the_fallback_and_unavailable_evidence_refuses() {
             branch: Branch::Alternative,
             writes: vec![Write {
                 key: key(b"fallback"),
-                value: Some(Value::Bytes(vec![1, 2, 3]))
+                value: Some(Value::Bytes(Bytes::from_static(&[1, 2, 3])))
             }],
         }
     );
@@ -265,7 +266,7 @@ fn a_conditional_add_applies_before_primary_adds_and_starts_at_zero() {
         Err(Refusal::CounterBound { mutation: 0 })
     );
     view.values
-        .insert(key(b"counter"), Value::Bytes(vec![0; 8]));
+        .insert(key(b"counter"), Value::Bytes(Bytes::from_static(&[0; 8])));
     assert_eq!(
         decide(&view, &request),
         Err(Refusal::CounterType { mutation: 0 })
@@ -331,7 +332,7 @@ fn an_explicit_time_is_recorded_exactly_and_replays_before_guard_or_clock() {
         fingerprint: prepared.fingerprint,
         recorded,
     });
-    view.values.insert(key(b"body"), Value::Bytes(vec![]));
+    view.values.insert(key(b"body"), Value::Bytes(Bytes::new()));
     view.value_reads.set(0);
     assert_eq!(decide(&view, &request), Ok(Resolution::Replay(recorded)));
     assert_eq!(view.value_reads.get(), 0);
@@ -427,7 +428,7 @@ fn a_group_applies_only_the_fallback_if_any_counter_fails_its_bound() {
             branch: Branch::Alternative,
             writes: vec![Write {
                 key: key(b"denied"),
-                value: Some(Value::Bytes(vec![1, 2, 3])),
+                value: Some(Value::Bytes(Bytes::from_static(&[1, 2, 3]))),
             }]
         }
     );
@@ -457,11 +458,56 @@ fn a_group_refuses_later_unavailable_or_invalid_typed_evidence_after_a_bound_fai
         on_false: vec![put(b"denied")],
     });
     let mut view = View::default();
-    view.values.insert(key(b"other"), Value::Bytes(vec![0; 8]));
+    view.values
+        .insert(key(b"other"), Value::Bytes(Bytes::from_static(&[0; 8])));
     assert_eq!(
         decide(&view, &request),
         Err(Refusal::CounterType { mutation: 1 })
     );
     view.unavailable = Some(key(b"other"));
     assert_eq!(decide(&view, &request), Err(Refusal::EvidenceUnavailable));
+}
+
+#[test]
+fn a_prepared_write_shares_the_submitted_key_and_value_storage() {
+    let mut request = submit();
+    let key = Key {
+        table: TableRef::new("public", "shared"),
+        bytes: Bytes::from(vec![42; 256]),
+    };
+    let value = Bytes::from(vec![90; 1_024]);
+    request.ops.push(Op::Put {
+        key: key.clone(),
+        value: value.clone(),
+    });
+    let prepared = append(decide(&View::default(), &request));
+    let BatchOutcome::Writes { writes, .. } = prepared.outcome() else {
+        panic!("expected a prepared write");
+    };
+    assert_eq!(writes[0].key.bytes.as_ptr(), key.bytes.as_ptr());
+    let Some(Value::Bytes(retained)) = &writes[0].value else {
+        panic!("expected an opaque value");
+    };
+    assert_eq!(retained.as_ptr(), value.as_ptr());
+}
+
+#[test]
+fn shared_bytes_and_streaming_preserve_the_canonical_receipt_fingerprint() {
+    let mut request = submit();
+    let value = vec![42; 320];
+    let encoded = encoding::encode(&value).unwrap();
+    let shared = Bytes::from(value);
+    assert_eq!(encoding::encode(&shared).unwrap(), encoded);
+    request.ops.push(Op::Put {
+        key: key(b"body"),
+        value: shared,
+    });
+    let mut previous = Sha256::new();
+    previous.update(b"rtdb.adapter.v1/submit\0");
+    previous.update(encoding::encode(&request).unwrap());
+    let expected: Digest = previous.finalize().into();
+    assert_eq!(
+        *append(decide(&View::default(), &request)).fingerprint(),
+        expected
+    );
 }
