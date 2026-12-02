@@ -95,5 +95,16 @@
       "publication_tag_spec": "RTDB.Erase.Ledger.publication_tag",
       "receipt_order_spec": "RTDB.Erase.Receipts.receipt_order"
     }
+  },
+  "reclaim_kernel": {
+    "rust/crates/reclaim/src/decision.rs": {
+      "grantable": "RTDB.Reclaim.LinkReference.mayGrant",
+      "installed": "RTDB.Reclaim.LinkReference.installed",
+      "may_install": "RTDB.Reclaim.LinkReference.mayInstall",
+      "interval_live": "RTDB.Reclaim.LinkReference.intervalLive",
+      "admit": "RTDB.Reclaim.LinkReference.mayAdmit",
+      "classify_fault": "RTDB.Reclaim.LinkReference.missingIsFault",
+      "clip_first": "RTDB.Reclaim.LinkReference.clipFirst"
+    }
   }
 }

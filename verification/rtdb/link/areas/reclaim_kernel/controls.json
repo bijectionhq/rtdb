@@ -1,0 +1,9 @@
+[
+  {
+    "name": "grant-skips-reach",
+    "theorem": "link_grantable",
+    "file": "rust/crates/reclaim/src/decision.rs",
+    "find": "ensures out == (born && !reachable && !closed),",
+    "replace": "ensures out == (born && !closed),"
+  }
+]

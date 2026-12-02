@@ -1,0 +1,80 @@
+import RTDB.Reclaim.Safety
+
+namespace RTDB.Reclaim
+
+inductive ReadOutcome where
+  | fault
+  | refusal (reason : Reason)
+  deriving DecidableEq, Repr
+
+def Root.covers (root : Root) (cut : Position) : Prop :=
+  Name.cut cut ∈ root.target.names ∨ ∃ cuts, root.target.cuts = some cuts ∧ cuts.covers cut
+
+noncomputable def classify (s : State) (clipReason : Position → Reason) (id : RootId)
+    (cut : Position) : ReadOutcome := by
+  classical
+  exact if cut < s.cutFloor then .refusal (clipReason cut) else
+    match s.roots id with
+    | none => .refusal .released
+    | some root =>
+      match (s.released id).or (s.ended root.owner) with
+      | some reason => .refusal reason
+      | none => if cut ≤ s.head ∧ root.covers cut then .fault else .refusal .floor
+
+theorem classify_exact {s : State} {clipReason : Position → Reason} {id : RootId}
+    {root : Root} {cut : Position} (live : s.live id root) (retained : s.cutFloor ≤ cut)
+    (applied : cut ≤ s.head) (covers : root.covers cut) :
+    classify s clipReason id cut = .fault := by
+  classical
+  simp [classify, Nat.not_lt_of_ge retained, live.1, live.2.1, live.2.2, applied, covers]
+
+theorem missing_implies_ended {s : State} (inv : s.inv) (store : Physical s)
+    {id : RootId} {root : Root} {x : Name} (member : s.expand root.target x)
+    (written : store.put x) (absent : ¬ store.present x) :
+    ¬ s.live id root := by
+  intro live
+  have reached : s.reach x := .seed (Or.inr (Or.inr ⟨id, root, live, member⟩))
+  exact absent (live_roots_present inv store reached written)
+
+theorem clip_classifies {s : State} {clipReason : Position → Reason}
+    {id : RootId} {cut : Position} (removed : cut < s.cutFloor) :
+    classify s clipReason id cut = .refusal (clipReason cut) := by
+  simp [classify, removed]
+
+theorem clip_unreaches_below {s : State} {rotation erased cut : Position}
+    (rotationApplied : rotation ≤ s.head) (older : cut < rotation)
+    (virtual : ∀ x, ¬ (s.clipped rotation erased).edges x (.cut cut))
+    (noAllocation : s.allocations (.cut cut) = none) :
+    ¬ (s.clipped rotation erased).reach (.cut cut) := by
+  intro reached
+  cases reached with
+  | edge _ incoming => exact virtual _ incoming
+  | seed seeded =>
+    rcases seeded with current | inflight | ⟨id, root, live, expanded⟩
+    · have eq := Name.cut.inj current
+      exact (Nat.not_lt_of_ge rotationApplied) (eq ▸ older)
+    · obtain ⟨_, _, producer, identified, _⟩ := inflight
+      change s.allocations (.cut cut) = some producer at identified
+      rw [noAllocation] at identified
+      contradiction
+    · rcases expanded with explicit | ⟨range, c, selected, eq, retained, _, _⟩ |
+        ⟨position, p, suffix, eq, _, _⟩
+      · have clippedRoot := live.1
+        unfold State.clipped at clippedRoot
+        cases before : s.roots id with
+        | none => simp [before] at clippedRoot
+        | some old =>
+          cases clipped : old.target.clip rotation with
+          | none => simp [before, clipped] at clippedRoot
+          | some target =>
+            simp [before, clipped] at clippedRoot
+            subst root
+            rw [Target.clipped_names clipped] at explicit
+            have retained := (List.mem_filter.mp explicit).2
+            exact (Nat.not_le_of_lt older) (by simpa using retained)
+      · have eq := Name.cut.inj eq
+        subst c
+        exact (Nat.not_le_of_lt older) (Nat.le_trans (Nat.le_max_right _ _) retained)
+      · contradiction
+
+end RTDB.Reclaim
