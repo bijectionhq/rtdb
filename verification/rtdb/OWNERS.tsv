@@ -796,6 +796,9 @@ verification/rtdb/link/areas/trie_removal_receipt/**	r-w3-reclaim
 verification/rtdb/link/areas/trie_retirement_intent/**	r-w3-reclaim
 verification/rtdb/link/areas/writer_session/**	r-w6-tenure
 verification/rtdb/oracle/**	r-w1-log-link
+verification/rtdb/recovery_controls.py	r-w2-fold
+verification/rtdb/recovery_fixtures/**	r-w2-fold
+verification/rtdb/recovery_trace_controls.py	r-w2-fold
 verification/rtdb/run_area.py	r-w0-infra
 verification/rtdb/shell_gate.py	r-w0-infra
 verification/rtdb/shells/activation.json	codex/funded-recovery-hosted-integration
@@ -877,6 +880,11 @@ verification/tla/ExactTemporalCutTie.cfg	r-w4-temporal
 verification/tla/ExactTemporalCutTieReach.cfg	r-w4-temporal
 verification/tla/ExternalConfirmation.cfg	r-w9-retire-docs
 verification/tla/ExternalConfirmation.tla	r-w9-retire-docs
+verification/tla/FoldReplayCheck.cfg	r-w2-fold
+verification/tla/FoldReplayCheck.tla	r-w2-fold
+verification/tla/FoldReplayEarlyAck.cfg	r-w2-fold
+verification/tla/FoldReplayUncoveredTrim.cfg	r-w2-fold
+verification/tla/FoldReplayWitness.cfg	r-w2-fold
 verification/tla/ForkPublication.cfg	r-w7-erase
 verification/tla/ForkPublication.tla	r-w7-erase
 verification/tla/FragmentResidence.cfg	r-w3-reclaim
@@ -975,6 +983,12 @@ verification/tla/RecoveryDiscovery.cfg	r-w9-retire-docs
 verification/tla/RecoveryDiscovery.tla	r-w9-retire-docs
 verification/tla/RecoveryReplay.cfg	r-w2-fold
 verification/tla/RecoveryReplay.tla	r-w2-fold
+verification/tla/RecoveryReplayFailFast.cfg	r-w2-fold
+verification/tla/RecoveryReplayPostProbeLossWitness.cfg	r-w2-fold
+verification/tla/RecoveryReplayReplacementWitness.cfg	r-w2-fold
+verification/tla/RecoveryReplayRetrySame.cfg	r-w2-fold
+verification/tla/RecoveryReplaySkipProbe.cfg	r-w2-fold
+verification/tla/RecoveryReplayTrustProbe.cfg	r-w2-fold
 verification/tla/ReferenceDisposalPublication.cfg	r-w9-retire-docs
 verification/tla/ReferenceDisposalPublication.tla	r-w9-retire-docs
 verification/tla/ReferenceReadDisposal.cfg	r-w9-retire-docs

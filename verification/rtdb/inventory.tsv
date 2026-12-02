@@ -465,6 +465,11 @@ verification/tla/ExactTemporalCutTie.cfg	-	tla	port	r-w4-temporal	RTDB.Core.Hist
 verification/tla/ExactTemporalCutTieReach.cfg	-	tla	port	r-w4-temporal	RTDB.Core.History.Time / RTDB.Trace.Temporal	design	active
 verification/tla/ExternalConfirmation.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
 verification/tla/ExternalConfirmation.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
+verification/tla/FoldReplayCheck.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
+verification/tla/FoldReplayCheck.tla	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
+verification/tla/FoldReplayEarlyAck.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
+verification/tla/FoldReplayUncoveredTrim.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
+verification/tla/FoldReplayWitness.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
 verification/tla/ForkPublication.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	inferred	active
 verification/tla/ForkPublication.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	inferred	active
 verification/tla/FragmentResidence.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
@@ -558,6 +563,12 @@ verification/tla/RecoveryDiscovery.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla re
 verification/tla/RecoveryDiscovery.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/RecoveryReplay.cfg	-	tla	keep	r-w2-fold	RTDB.tla bounded refinement	design	active
 verification/tla/RecoveryReplay.tla	-	tla	keep	r-w2-fold	RTDB.tla bounded refinement	design	active
+verification/tla/RecoveryReplayFailFast.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
+verification/tla/RecoveryReplayPostProbeLossWitness.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
+verification/tla/RecoveryReplayReplacementWitness.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
+verification/tla/RecoveryReplayRetrySame.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
+verification/tla/RecoveryReplaySkipProbe.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
+verification/tla/RecoveryReplayTrustProbe.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
 verification/tla/ReferenceDisposalPublication.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/ReferenceDisposalPublication.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/ReferenceReadDisposal.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active

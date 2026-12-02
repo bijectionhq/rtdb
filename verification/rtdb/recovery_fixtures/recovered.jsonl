@@ -1,0 +1,11 @@
+{"append":{"atPosition":1}}
+{"apply":{"atPosition":1}}
+{"ack":{"atPosition":1,"durable":1,"readbackMatches":true}}
+{"announce":{"atPosition":2,"through":1}}
+{"trim":{"newFloor":2}}
+{"install":{"announceAt":2,"target":2}}
+{"ready":{"head":2,"linearizable":true,"reported":"fresh","sealedMine":null,"target":2,"writer":false}}
+{"append":{"atPosition":3}}
+{"apply":{"atPosition":3}}
+{"ready":{"head":3,"linearizable":true,"reported":"writable","sealedMine":3,"target":3,"writer":true}}
+{"ack":{"atPosition":3,"durable":3,"readbackMatches":true}}
