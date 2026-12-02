@@ -372,9 +372,9 @@ impl MultiDatabase {
         self.capture_point_facts(cold, request.receipt_namespace(None), &request.key, keys)
     }
 
-    pub(super) fn capture_point_status(&self, key: &[u8]) -> Result<Option<PointRead>> {
+    pub(super) fn capture_point_status(&self, key: &[u8], mode: rtdb_tx::transact::ReceiptMode) -> Result<Option<PointRead>> {
         let Some(cold) = &self.cold_sql else { return Ok(None); };
-        self.capture_point_facts(cold, None, key, BTreeSet::new())
+        self.capture_point_facts(cold, mode.namespace(), key, BTreeSet::new())
     }
 
     fn capture_point_facts(
@@ -399,9 +399,11 @@ impl MultiDatabase {
         self.confirm_cold_sql().await?.ok_or_else(no_writer)
     }
 
-    pub(super) async fn finish_point_status(&mut self, key: &[u8], facts: PointFacts) -> Result<Receipt> {
+    pub(super) async fn finish_point_status(&mut self, key: &[u8], mode: rtdb_tx::transact::ReceiptMode, facts: PointFacts) -> Result<Receipt> {
         self.confirm_point_facts(&facts).await?;
-        let receipt = facts.state.tx_status(key)?;
+        let now = (self.clock)();
+        mode.check_clock(key, facts.state.index().head().system_time, now, self.options.drift_micros)?;
+        let receipt = facts.state.tx_status_in_mode(key, mode, now)?;
         if receipt.erasure == Some(rtdb_tx::transact::Erasure::Pending) { return Err(super::erasure_pending()); }
         Ok(receipt)
     }
@@ -415,7 +417,11 @@ impl MultiDatabase {
         let resolved = std::time::Instant::now();
         let cold = self.cold_sql.as_ref().expect("confirmed cold writer");
         let lease = cold.lease;
-        let transaction = match facts.state.resolve(request, cold.prefix.coordinates.position(position)?, (self.clock)(), features, claims)? {
+        let now = (self.clock)();
+        if request.bounded_retry() {
+            rtdb_tx::transact::ReceiptMode::Bounded.check_clock(&request.key, facts.state.index().head().system_time, now, self.options.drift_micros)?;
+        }
+        let transaction = match facts.state.resolve(request, cold.prefix.coordinates.position(position)?, now, features, claims)? {
             Resolution::Answer(receipt) => return Ok(Some(receipt)),
             Resolution::Append(append) => append.into_record(),
         };

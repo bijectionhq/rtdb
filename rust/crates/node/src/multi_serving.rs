@@ -379,6 +379,18 @@ pub enum MultiWriteAdmission<'a> {
 }
 
 impl MultiServing {
+    async fn transaction_status(
+        &self, key: &[u8], mode: rtdb_tx::transact::ReceiptMode, cancellation: &CancellationToken,
+    ) -> Result<Receipt> {
+        let point = self.database.lock().await.accepts_checkpoint_status();
+        self.serve_transaction(point, Some(cancellation), async {
+            cancellation.run_until_cancelled(async {
+                if point { self.writes.tx_status_in_mode(key, mode).await }
+                else { self.recovered_database().await?.tx_status_in_mode(key, mode).await }
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     async fn recovered_database(&self) -> Result<tokio::sync::MutexGuard<'_, MultiDatabase>> {
         loop {
             let database = self.database.lock().await;
@@ -1651,13 +1663,11 @@ impl ServingDriver for MultiServing {
     }
 
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
-        let point = self.database.lock().await.accepts_checkpoint_status();
-        self.serve_transaction(point, Some(cancellation), async {
-            cancellation.run_until_cancelled(async {
-                if point { self.writes.tx_status(key).await }
-                else { self.recovered_database().await?.tx_status(key).await }
-            }).await.ok_or_else(interrupted)?
-        }).await
+        self.transaction_status(key, rtdb_tx::transact::ReceiptMode::Durable, cancellation).await
+    }
+
+    async fn bounded_tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
+        self.transaction_status(key, rtdb_tx::transact::ReceiptMode::Bounded, cancellation).await
     }
 
     async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {

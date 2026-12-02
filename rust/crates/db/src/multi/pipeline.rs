@@ -10,7 +10,7 @@ use rtdb_stream_journal::{Epoch, JournalError, Lsn};
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::journal::{Record, StoreWatchReceiver};
 use rtdb_tx::transact::{
-    COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
+    BOUNDED_RETRY, COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ReceiptMode, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
     TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
 };
 use rtdb_index::branches::{BranchCut, BranchIndex, store::{KeyRange, StoreWriterClaim}};
@@ -34,11 +34,11 @@ use super::timed_store::{TimedStoreAppend, TimedStoreReceipt};
 
 const CAPACITY: usize = 64;
 const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE, COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility", "branches",
-    rtdb_types::rtdb_v1::RANKED_INDEX_DECLARATIONS];
+    rtdb_types::rtdb_v1::RANKED_INDEX_DECLARATIONS, BOUNDED_RETRY];
 const CUSTODY_FEATURES: &[&str] = &[
     LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME, PHYSICAL_ERASURE,
     COUNT_RANGE_CONSTRAINT, GROUPED_COUNT_CONSTRAINT, "row-visibility", "branches",
-    rtdb_types::rtdb_v1::RANKED_INDEX_DECLARATIONS, ROW_CUSTODY,
+    rtdb_types::rtdb_v1::RANKED_INDEX_DECLARATIONS, ROW_CUSTODY, BOUNDED_RETRY,
 ];
 const SCOPED_FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, PHYSICAL_ERASURE, "row-visibility"];
 const MANAGED_APPOINTMENT_FEATURES: &[&str] = &[TIMED_TRANSACT, TRANSACT_REQUIRES, RELATIVE_VALID_TIME];
@@ -58,7 +58,7 @@ enum Command {
     },
     Workload(workload::Request, Reply<workload::Reply>),
     PrepareState(Reply<()>),
-    Status(Vec<u8>, Reply<Receipt>),
+    Status(Vec<u8>, ReceiptMode, Reply<Receipt>),
     ConfirmRead(Reply<()>),
     Shutdown { hold: Option<[u8; 16]>, reply: Reply<Option<super::ReleasedHolding>> },
     SettleHolding(super::ReleasedHolding, Reply<()>),
@@ -123,7 +123,7 @@ impl Command {
         }
         match self {
             Self::Transact(work) => { reject!(work.reply); }
-            Self::Status(_, reply) => { reject!(reply); }
+            Self::Status(_, _, reply) => { reject!(reply); }
             Self::TimedStore(_, reply) => { reject!(reply); }
             Self::Workload(_, reply) => { reject!(reply); }
             Self::Funded { reply, .. } => { reject!(reply); }
@@ -314,7 +314,11 @@ impl WritePipeline {
     }
 
     pub async fn tx_status(&self, key: &[u8]) -> Result<Receipt> {
-        self.request(|reply| Command::Status(key.to_vec(), reply)).await
+        self.tx_status_in_mode(key, ReceiptMode::Durable).await
+    }
+
+    pub async fn tx_status_in_mode(&self, key: &[u8], mode: ReceiptMode) -> Result<Receipt> {
+        self.request(|reply| Command::Status(key.to_vec(), mode, reply)).await
     }
 
     pub async fn workload(&self, request: workload::Request) -> Result<workload::Reply> {
@@ -803,7 +807,7 @@ async fn run(
         let point = match &command {
             Command::Transact(work) if work.scope.is_none() =>
                 database.lock().await.capture_point_read(&work.request),
-            Command::Status(key, _) => database.lock().await.capture_point_status(key),
+            Command::Status(key, mode, _) => database.lock().await.capture_point_status(key, *mode),
             _ => Ok(None),
         };
         let point = match point {
@@ -818,7 +822,7 @@ async fn run(
                         let features = database.write_features();
                         Box::pin(database.finish_point_write(&work.request, facts, &work.claims, features)).await
                     }
-                    Command::Status(key, _) => database.finish_point_status(key, facts).await.map(Some),
+                    Command::Status(key, mode, _) => database.finish_point_status(key, *mode, facts).await.map(Some),
                     _ => unreachable!("only transactions and status can capture a point"),
                 }
             }
@@ -829,7 +833,7 @@ async fn run(
             Ok(Some(receipt)) => {
                 match command {
                     Command::Transact(work) => { let _ = work.reply.send(Ok(receipt)); }
-                    Command::Status(_, reply) => { let _ = reply.send(Ok(receipt)); }
+                    Command::Status(_, _, reply) => { let _ = reply.send(Ok(receipt)); }
                     _ => unreachable!("only transactions and status can produce a receipt here"),
                 }
                 continue;
@@ -884,8 +888,8 @@ async fn run(
                 }).await;
                 let _ = reply.send(result);
             }
-            Command::Status(key, reply) => {
-                let result = database.lock().await.tx_status(&key).await;
+            Command::Status(key, mode, reply) => {
+                let result = database.lock().await.tx_status_in_mode(&key, mode).await;
                 let _ = reply.send(result);
             }
             Command::PrepareState(reply) => {
@@ -1468,6 +1472,9 @@ impl MultiDatabase {
     ) -> Result<Planned> {
         self.hydrate_cold_sql().await?;
         let now = self.sample_ordering_clock(request).await;
+        if request.bounded_retry() {
+            ReceiptMode::Bounded.check_clock(&request.key, self.durable_transactions().index().head().system_time, now, self.options.drift_micros)?;
+        }
         let features = self.write_features();
         let decide = |pipeline: &mut TransactPipeline| match scope {
             Some(scope) => {
@@ -1511,6 +1518,9 @@ impl MultiDatabase {
             let now = self.sample_ordering_clock(request).await;
             let decision = self.authority().and_then(|current| {
                 if current.epoch != lease.epoch { return Err(no_writer()); }
+                if request.bounded_retry() {
+                    ReceiptMode::Bounded.check_clock(&request.key, self.durable_transactions().index().head().system_time, now, self.options.drift_micros)?;
+                }
                 self.writer.as_mut().ok_or_else(no_writer)?.pipeline.decide(request, now, features, claims)
             });
             decisions.push(decision.and_then(|decision| plan(decision, lease, generation, coordinates)));

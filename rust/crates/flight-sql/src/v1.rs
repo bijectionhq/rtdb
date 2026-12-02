@@ -46,17 +46,21 @@ pub(crate) const CAPABILITIES: &str = "rtdb.v1.Capabilities";
 pub(crate) const MANAGED_CREATE: &str = "rtdb.admin.v1.CreateDeployment";
 pub(crate) const MANAGED_WORKLOAD: &str = "rtdb.v1.ManagedWorkload";
 pub(crate) const TRANSACT: &str = "rtdb.v1.Transact";
+pub(crate) const BOUNDED_TRANSACT: &str = "rtdb.v1.BoundedTransact";
 pub(crate) const TX_STATUS: &str = "rtdb.v1.TxStatus";
+pub(crate) const BOUNDED_TX_STATUS: &str = "rtdb.v1.BoundedTxStatus";
 pub(crate) const OFFER_DECISION_CLOCK: &str = "rtdb.v1.OfferDecisionClock";
 pub(crate) use store::ACTIONS as STORE_ACTIONS;
 pub(crate) use store::WRITER_FENCE_HEADER;
 pub(crate) use store::access as store_access;
-pub(crate) const ACTIONS: [&str; 6] = [
+pub(crate) const ACTIONS: [&str; 8] = [
     CAPABILITIES,
     exact_read::OPEN,
     exact_read::CLOSE,
     TRANSACT,
+    BOUNDED_TRANSACT,
     TX_STATUS,
+    BOUNDED_TX_STATUS,
     MANAGED_WORKLOAD,
 ];
 
@@ -343,10 +347,15 @@ impl Service {
             original_family_landing::ACTION => rtdb_types::boxed(|| self.original_family_landing(&call, &action.body)).await,
             original_family_landing::private_replay::ACTION => rtdb_types::boxed(|| self.original_private_replay(&call, &action.body)).await,
             name if store::ACTIONS.contains(&name) => rtdb_types::boxed(|| self.store_action(&call, name, action.body)).await,
-            TRANSACT => rtdb_types::boxed(|| self.v1_transact(&call, action.body)).await,
+            TRANSACT => rtdb_types::boxed(|| self.v1_transact(&call, action.body, false)).await,
+            BOUNDED_TRANSACT => rtdb_types::boxed(|| self.v1_transact(&call, action.body, true)).await,
             MANAGED_WORKLOAD => rtdb_types::boxed(|| self.managed_workload_action(&call, action.body)).await,
             TX_STATUS => match decode(action.body) {
                 Ok(request) => rtdb_types::boxed(|| self.v1_tx_status(&call, request)).await,
+                Err(status) => Err(status),
+            },
+            BOUNDED_TX_STATUS => match decode::<proto::TxStatusRequest>(action.body) {
+                Ok(request) => rtdb_types::boxed(|| self.v1_bounded_tx_status(&call, request)).await,
                 Err(status) => Err(status),
             },
             #[cfg(feature = "multi")]
@@ -374,8 +383,15 @@ impl Service {
         .map_err(error::map_status)
     }
 
-    async fn v1_transact(&self, call: &Call, source: Bytes) -> Result<Vec<u8>, Status> {
-        let request: proto::TransactRequest = decode(source)?;
+    async fn v1_transact(&self, call: &Call, source: Bytes, bounded: bool) -> Result<Vec<u8>, Status> {
+        let mut request: proto::TransactRequest = decode(source)?;
+        let retry = rtdb_tx::transact::BOUNDED_RETRY;
+        if request.require.iter().any(|feature| feature == retry) && !bounded {
+            return Err(error::unsupported(BOUNDED_TRANSACT));
+        }
+        if bounded && !request.require.iter().any(|feature| feature == retry) {
+            request.require.push(retry.into());
+        }
         if self.0.config.store_only {
             return Err(if requests_funding(&request) {
                 error::funding_kernel_unavailable()
@@ -406,6 +422,7 @@ impl Service {
         let driver = database.serving_driver().ok_or_else(|| {
             error::unsupported(request.require.first().map_or("transact", String::as_str))
         })?;
+        if bounded && !driver.features().contains(&retry) { return Err(error::unsupported(retry)); }
         let mut transaction = transact::request(request, call.memory())?;
         transaction.request_memory = Some(call.request_reservation());
         if transaction.uses_reviewed_custody() {
@@ -458,6 +475,22 @@ impl Service {
             return Ok(appointment::terminal(call, receipt)?.encode_to_vec());
         }
         Ok(self.funded_wire_receipt(call, receipt).encode_to_vec())
+    }
+
+    async fn v1_bounded_tx_status(&self, call: &Call, request: proto::TxStatusRequest) -> Result<Vec<u8>, Status> {
+        check_key(&request.key)?;
+        let database = self.wire_attachment(call, DatabaseAccess::Write).await?;
+        let feature = rtdb_tx::transact::BOUNDED_RETRY;
+        let driver = database.serving_driver().filter(|driver| driver.features().contains(&feature))
+            .ok_or_else(|| error::unsupported(feature))?;
+        if self.serving_scope(call, driver)?.is_some() || appointment::is_managed(call)
+            || call.session.caller.principal.workload_grant().is_some()
+        {
+            return Err(error::unsupported(feature));
+        }
+        let receipt = driver.bounded_tx_status(&request.key, &call.cancellation).await.map_err(error::anomaly)?;
+        self.check_attachment(call, &database)?;
+        Ok(transact::receipt(receipt).encode_to_vec())
     }
 
     pub(crate) async fn v1_get(

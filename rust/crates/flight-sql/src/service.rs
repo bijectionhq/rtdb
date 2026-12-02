@@ -917,7 +917,7 @@ impl FlightService for Service {
                 crate::v1::exact_read::OPEN | crate::v1::exact_read::CLOSE => CallKind::V1ExactRead,
                 crate::v1::MANAGED_CREATE => CallKind::ManagedCreate,
                 crate::v1::MANAGED_WORKLOAD => CallKind::ManagedWorkload,
-                crate::v1::TX_STATUS => CallKind::TxStatus,
+                crate::v1::TX_STATUS | crate::v1::BOUNDED_TX_STATUS => CallKind::TxStatus,
                 crate::v1::custody::RELEASE => CallKind::V1CustodyRelease,
                 crate::v1::original_family_landing::ACTION => CallKind::V1OriginalFamily,
                 crate::v1::original_family_readback::ACTION => CallKind::V1OriginalFamilyReadback,

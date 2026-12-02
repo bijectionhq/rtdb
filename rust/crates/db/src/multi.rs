@@ -961,6 +961,18 @@ impl MultiDatabase {
         self.tx_status_in(key, None).await
     }
 
+    pub async fn tx_status_in_mode(&mut self, key: &[u8], mode: rtdb_tx::transact::ReceiptMode) -> Result<Receipt> {
+        if mode == rtdb_tx::transact::ReceiptMode::Durable { return self.tx_status(key).await; }
+        self.refresh().await?;
+        self.require_active()?;
+        let now = (self.clock)();
+        mode.check_clock(key, self.durable_transactions().index().head().system_time, now, self.options.drift_micros)?;
+        match self.writer.as_ref().filter(|writer| !writer.recovering) {
+            Some(writer) => writer.pipeline.tx_status_in_mode(key, mode, now),
+            None => self.state().transactions.tx_status_in_mode(key, mode, now),
+        }
+    }
+
     pub async fn tx_status_scoped(
         &mut self,
         key: &[u8],

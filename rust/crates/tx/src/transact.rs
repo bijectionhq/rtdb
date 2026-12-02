@@ -36,6 +36,7 @@ mod funding;
 mod operations;
 mod pipeline;
 mod publication;
+mod retry;
 mod store_apply;
 mod store_bound_group;
 mod store_clock;
@@ -47,6 +48,7 @@ use workload::Family as WorkloadFamily;
 pub use address_close::{ClosureRoute, FactClosePolicy, FactCloseRetirementRequest, LogicalFactId, OriginalFactClose, StoreAddressClose, StoreClose, StoreFactClose};
 pub use custody_prepare::prepare_custody;
 pub use custody_release::{CUSTODY_RELEASE_NAMESPACE, CustodyWriterFence, TrustedCustodyAdmission, TrustedCustodyCommand, TrustedCustodyRelease};
+pub use retry::{BOUNDED_RETRY, ReceiptMode};
 pub use pipeline::{Decision, Terminal, TransactPipeline, TxKey};
 pub use funding::{DECISION_CLOCK_OFFER, FundedReceipt, FundingCommand, FundingInput, funding_invalid, funding_kernel_unavailable, funding_unsupported};
 pub use funding::appointment::{AppointmentCommand, FUNDED_APPOINTMENT, appointment_invalid, appointment_unavailable};
@@ -162,9 +164,25 @@ impl Transact {
     }
 
     pub fn receipt_namespace(&self, scope: Option<[u8; 32]>) -> Option<[u8; 32]> {
-        scope.or_else(|| self.is_response_release().then_some(CUSTODY_RELEASE_NAMESPACE))
+        scope.or_else(|| self.bounded_retry().then_some(retry::NAMESPACE))
+            .or_else(|| self.is_response_release().then_some(CUSTODY_RELEASE_NAMESPACE))
             .or_else(|| self.contains_native_custody_transfer().then(native_checkpoint_namespace))
             .or_else(|| self.store_writer_change().map(|_| store_writer::receipt_namespace()))
+    }
+
+    pub fn bounded_retry(&self) -> bool {
+        self.require.iter().any(|feature| feature == BOUNDED_RETRY)
+    }
+
+    fn check_bounded_retry_shape(&self) -> Result<()> {
+        let operations = || self.ops.iter().chain(&self.otherwise);
+        if self.window != Window::default() || self.validates_only() || self.custody_request_digest.is_some()
+            || operations().any(|op| !matches!(op, Op::Put { .. } | Op::Delete { .. }))
+            || operations().flat_map(Op::put_rows).any(|row| row.custody_group.is_some())
+        {
+            return Err(Anomaly::incorrect("rtdb/bounded-retry-shape", "Bounded retries require ordinary row writes"));
+        }
+        Ok(())
     }
 
     pub fn contains_native_custody_transfer(&self) -> bool {
@@ -866,6 +884,19 @@ impl ResolvedTransact {
         if self.workload_digest.is_some() && (self.workload.is_none() || self.request.is_none()) {
             return Err(invalid_record());
         }
+        if self.receipt_namespace == Some(retry::NAMESPACE) {
+            let request = self.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
+            if !request.bounded_retry() || request.key != self.receipt.key || request.logical_sha256()? != self.fingerprint
+                || self.workload.is_some() || self.before.is_some() || self.timed_store.is_some() || self.receipt.erasure.is_some()
+                || self.receipt.store_reading.is_some() || self.receipt.decision_clock.is_some()
+                || self.admitted_at > self.receipt.system_time
+            {
+                return Err(invalid_record());
+            }
+            request.check_bounded_retry_shape().map_err(|_| invalid_record())?;
+            let deadline = retry::RetryDeadline::from_key(&self.receipt.key).map_err(|_| invalid_record())?;
+            deadline.admit(self.admitted_at).and_then(|_| deadline.require_open(self.receipt.system_time)).map_err(|_| invalid_record())?;
+        }
         if let Some(reading) = self.receipt.store_reading {
             let canonical = self.request.as_ref().ok_or_else(invalid_record)?;
             let request = canonical.decode().map_err(|_| invalid_record())?;
@@ -1106,7 +1137,7 @@ impl TransactState {
         if self.pending.is_some() { return Err(pending_error()); }
         if self.pending_erasure.is_some() { return Err(erasure_pending()); }
         let unsupported_receipt = self.receipts.values().flat_map(|scope| scope.values()).any(|stored| {
-            stored.receipt_namespace.is_some_and(|namespace| namespace != store_writer::receipt_namespace())
+            stored.receipt_namespace.is_some_and(|namespace| namespace != store_writer::receipt_namespace() && namespace != retry::NAMESPACE)
                 || stored.receipt.decision_clock.is_some()
                 || stored.installed.is_some() || stored.workload.is_some()
         });
@@ -1258,8 +1289,14 @@ impl TransactState {
 
     fn checkpoint_receipts(&self, index: &BranchIndex) -> (u8, Vec<std::borrow::Cow<'_, StoredReceipt>>) {
         use std::borrow::Cow;
-        let cut = index.head().basis;
+        let head = index.head();
+        let cut = head.basis;
         let receipts = self.receipts.values().flat_map(|namespace| namespace.values()).filter_map(|stored| {
+            if stored.receipt_namespace == Some(retry::NAMESPACE)
+                && ReceiptMode::Bounded.require_open(&stored.receipt.key, head.system_time).is_err()
+            {
+                return None;
+            }
             if stored.receipt.basis <= cut { return Some(Cow::Borrowed(stored)); }
             stored.receipt.decision_clock?.appointment_checkpoint(stored, cut).map(Cow::Owned)
         }).collect::<Vec<_>>();
@@ -1330,6 +1367,10 @@ impl TransactState {
         for stored in receipts {
             let receipt = &stored.receipt;
             validate_key(&receipt.key).map_err(|_| invalid())?;
+            if stored.receipt_namespace == Some(retry::NAMESPACE) {
+                retry::RetryDeadline::from_key(&receipt.key).and_then(|deadline| deadline.admit(receipt.system_time))
+                    .map_err(|_| invalid())?;
+            }
             if receipt.replayed || state.index.exact(receipt.basis)?.system_time != receipt.system_time
                 || receipt.basis.position() >= state.index.store_history_floor()
                     && state.index.store_reading_at(receipt.basis.position()) != receipt.store_reading
@@ -1393,6 +1434,16 @@ impl TransactState {
     }
 
     fn store_receipt(&mut self, stored: StoredReceipt) -> Option<StoredReceipt> {
+        let now = self.index.head().system_time;
+        if let Some(bounded) = self.receipts.get_mut(&Some(retry::NAMESPACE)) {
+            for _ in 0..16 {
+                let Some((key, _)) = bounded.get_min().filter(|(key, _)| ReceiptMode::Bounded.require_open(key, now).is_err())
+                else { break; };
+                let key = key.clone();
+                bounded.remove(&key);
+            }
+            if bounded.is_empty() { self.receipts.remove(&Some(retry::NAMESPACE)); }
+        }
         let key = stored.receipt.key.clone();
         if let Some(address) = stored.receipt.decision_clock.and_then(FundedReceipt::appointment_address) {
             self.appointment_addresses.insert(address);
@@ -1428,6 +1479,11 @@ impl TransactState {
 
     pub fn tx_status(&self, key: &[u8]) -> Result<Receipt> {
         self.tx_status_with_namespace(key, None)
+    }
+
+    pub fn tx_status_in_mode(&self, key: &[u8], mode: ReceiptMode, now: Timestamp) -> Result<Receipt> {
+        mode.require_open(key, now.max(self.index.head().system_time))?;
+        self.tx_status_with_namespace(key, mode.namespace())
     }
 
     pub fn tx_status_scoped(&self, key: &[u8], authority: ScopedTransact<'_>) -> Result<Receipt> {
@@ -1551,6 +1607,17 @@ impl TransactState {
             }
             Some(command)
         } else { None };
+        let retry = if request.bounded_retry() {
+            if !features.contains(&BOUNDED_RETRY) || workload.is_some() || authority.is_some() || funded_request || timed_store.is_some() {
+                return Err(feature_required(BOUNDED_RETRY));
+            }
+            request.check_bounded_retry_shape()?;
+            let deadline = retry::RetryDeadline::from_key(&request.key)?;
+            deadline.require_open(view.durable_index.head().system_time.max(now))?;
+            Some(deadline)
+        } else {
+            None
+        };
         let receipt_namespace = request.receipt_namespace(
             workload.map(|admission| admission.namespace).or(authority.map(|authority| authority.receipt_namespace))
                 .or(appointment.and_then(FundingInput::managed_appointment_namespace))
@@ -1626,6 +1693,7 @@ impl TransactState {
         }
 
         if view.pending { return Err(pending_error()); }
+        if let Some(deadline) = retry { deadline.admit(now)?; }
         let head = view.index.head();
         let validation = !funded_request && workload.is_none() && request.ops.is_empty() && request.otherwise.is_empty();
         let before = if funded_request {
@@ -1659,6 +1727,7 @@ impl TransactState {
                 system_time: now.max(head.system_time.next()?).max(receiver_time),
             }
         };
+        if let Some(deadline) = retry { deadline.require_stageable(cut.system_time)?; }
         let appointment = match appointment {
             Some(FundingInput::Appointment { owner, command, sample, .. }) => {
                 match resolve_appointment(&view, request, owner, command, sample, stored, cut, fingerprint)? {
@@ -2354,7 +2423,9 @@ impl TransactState {
         match record {
             TransactionRecord::Tx(tx) => {
                 let receipt = &tx.receipt;
-                if receipt.decision_clock.is_some() || tx.timed_store.is_some() { tx.validate_admission()?; }
+                if receipt.decision_clock.is_some() || tx.timed_store.is_some() || tx.receipt_namespace == Some(retry::NAMESPACE) {
+                    tx.validate_admission()?;
+                }
                 if receipt.outcome == Outcome::StoreDenied {
                     let canonical = tx.request.as_ref().ok_or_else(invalid_record)?;
                     let request = canonical.decode().map_err(|_| invalid_record())?;
