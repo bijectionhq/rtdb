@@ -48,6 +48,7 @@ impl Default for ServeOptions {
 enum Op {
     CapacityState,
     WarmPlacements { member: MemberId, after: Option<String> },
+    WarmCandidates { deployment: String, incarnation: u64 },
     ChangeCapacity { change: crate::CapacityChange },
     CapacityAdmission { deployment: String, incarnation: u64, member: MemberId },
     ClaimWithCapacity { record: DeploymentRecord, expected: Version, revision: u64 },
@@ -79,7 +80,7 @@ enum Op {
 impl Op {
     /// A read may be resent after a lost connection; a write may already have applied.
     fn is_read(&self) -> bool {
-        matches!(self, Self::CapacityState | Self::WarmPlacements { .. } | Self::CapacityAdmission { .. } | Self::ReceiverClock { .. } | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::FleetCreationClosed { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members)
+        matches!(self, Self::CapacityState | Self::WarmPlacements { .. } | Self::WarmCandidates { .. } | Self::CapacityAdmission { .. } | Self::ReceiverClock { .. } | Self::Deployment { .. } | Self::DeploymentByName { .. } | Self::DeploymentOccupancy | Self::FleetCreationClosed { .. } | Self::Deployments | Self::DeploymentsHeldBy { .. } | Self::Member { .. } | Self::Members)
     }
 }
 
@@ -88,6 +89,7 @@ impl Op {
 enum Reply {
     CapacityState(crate::PlacementCapacityState),
     WarmPlacements(crate::WarmPlacementPage),
+    WarmCandidates(Vec<MemberId>),
     CapacityChanged(bool),
     CapacityAdmission(Option<crate::PlacementAdmission>),
     ReceiverClock(Option<crate::ReceiverClockSample>),
@@ -141,6 +143,7 @@ struct Response { id: u64, result: std::result::Result<Reply, Anomaly> }
 async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
     Ok(match op {
         Op::WarmPlacements { member, after } => Reply::WarmPlacements(directory.warm_placements(&member, after.as_deref()).await?),
+        Op::WarmCandidates { deployment, incarnation } => Reply::WarmCandidates(directory.warm_candidates(&deployment, incarnation).await?),
         Op::CapacityState => Reply::CapacityState(directory.capacity_state().await?),
         Op::ChangeCapacity { change } => Reply::CapacityChanged(directory.change_capacity(change).await?),
         Op::CapacityAdmission { deployment, incarnation, member } => {
@@ -597,6 +600,17 @@ impl Directory for RemoteDirectory {
 
     async fn capacity_state(&self) -> Result<crate::PlacementCapacityState> {
         match self.call(Op::CapacityState).await? { Reply::CapacityState(state) => Ok(state), other => Err(protocol(other)) }
+    }
+
+    async fn warm_candidates(&self, deployment: &str, incarnation: u64) -> Result<Vec<MemberId>> {
+        match self.call(Op::WarmCandidates { deployment: deployment.to_owned(), incarnation }).await {
+            Ok(Reply::WarmCandidates(members)) => Ok(members),
+            Ok(other) => Err(protocol(other)),
+            Err(error) if error.code == "rtdb.directory/malformed-request" => {
+                Ok(self.capacity_state().await?.warm_candidates(deployment, incarnation))
+            }
+            Err(error) => Err(error),
+        }
     }
 
     async fn change_capacity(&self, change: crate::CapacityChange) -> Result<bool> {
