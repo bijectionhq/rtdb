@@ -6030,6 +6030,30 @@ async fn ordered_writer_grants_only_let_the_named_rtdb_candidate_claim_a_release
 }
 
 #[tokio::test]
+async fn an_expired_commissioning_writer_keeps_its_proposer_and_yields_to_the_enrolled_standby() {
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut primary = cluster.signed_node(&keepers, stream, 1).with_ordered_writer_grants();
+    let mut standby = cluster.signed_node(&keepers, stream, 2).with_ordered_writer_grants();
+    primary.create().await.unwrap();
+    assert_eq!(primary.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let first = primary.ordered_writer_actor().unwrap();
+    let second = standby.ordered_writer_actor().unwrap();
+    primary.pin_commissioning_proposer(first).unwrap();
+    standby.pin_commissioning_proposer(second).unwrap();
+
+    cluster.at(2 * LEASE);
+    assert_eq!(primary.tick(&live(1)).await.unwrap(), Role::Follower);
+    assert_eq!(primary.ordered_writer_actor(), Some(first));
+    assert_eq!(standby.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(2)));
+    let roster = rtdb_stream_journal::WriterRoster::new(first, second, [8; 32], [9; 32]).unwrap();
+    standby.order_writer_roster(130, roster).await.unwrap();
+    let grant = standby.stream.history.as_ref().unwrap().verified_writer_grant(stream).await.unwrap().unwrap();
+    assert_eq!(grant.roster, Some(roster));
+    assert_eq!(grant.holder, Some(second));
+}
+
+#[tokio::test]
 async fn ordered_writer_grants_can_reacquire_with_a_new_proposer_after_expiry() {
     let (keepers, stream) = signed_keepers().await;
     let cluster = Cluster::new();

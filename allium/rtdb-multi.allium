@@ -142,6 +142,7 @@ contract HostedMulti {
         -- A retry observes the same proposal until it is certified.
         -- A funded application stream has a certified keeper ensemble across three failure domains.
         -- A pinned standby retains its allocated residence through commissioning and can order the recorded roster after the incumbent grant expires.
+        -- A residence keeps its recorded proposer while commissioning is pending.
         -- The funding administrator is separate from the application principal of either enrolled residence.
         -- An incumbent can order the initial roster or repeat it.
         -- Only its funding administrator can replace the roster after the incumbent's grant has expired.

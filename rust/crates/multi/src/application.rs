@@ -180,6 +180,9 @@ impl CellApplication {
         if self.authority.planned_funding(name, selected.binding).await? != Some(plan) { return Err(not_held()); }
         let roster = placement.roster(self.authority.identity(), name, selected.binding, selected.stream, administrator)?;
         if directory_funding != Some(roster.funding()) { return Err(not_held()); }
+        let candidate = [placement.primary, placement.standby].into_iter().find(|candidate| candidate.residence == residence.instance)
+            .ok_or_else(not_held)?;
+        residence.driver.pin_commissioning_proposer(candidate.proposer).await?;
         let mut operation = [0; 16];
         operation.copy_from_slice(&roster.funding()[..16]);
         let operation = u128::from_be_bytes(operation);

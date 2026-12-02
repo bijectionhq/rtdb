@@ -88,19 +88,33 @@ impl NodeAgent {
 
     pub(super) async fn protects_commissioning_standby(&self, record: &DeploymentRecord, residence: &FundingResidence) -> Result<bool> {
         let Some(route) = self.directory.committed_placement(&record.id, record.slot_generation).await? else { return Ok(false); };
-        let Some((commitment, bytes)) = route.funding.zip(route.funding_intent) else { return Ok(false); };
-        let plan: FundingPlan = serde_json::from_slice(&bytes).map_err(|_| not_held())?;
-        if plan.placement.directory_epoch.get() != record.epoch || route.pair.backup != self.member()
-            || plan.placement.standby != self.funding_candidate(residence).await?
+        if route.pair.backup != self.member() { return Ok(false); }
+        self.pin_commissioning_residence(record, residence, &route).await
+    }
+
+    async fn pin_commissioning_residence(
+        &self, record: &DeploymentRecord, residence: &FundingResidence, route: &CommittedPlacement,
+    ) -> Result<bool> {
+        let Some((commitment, bytes)) = route.funding.zip(route.funding_intent.as_deref()) else { return Ok(false); };
+        let plan: FundingPlan = serde_json::from_slice(bytes).map_err(|_| not_held())?;
+        let actual = self.funding_candidate(residence).await?;
+        let Some(expected) = [plan.placement.primary, plan.placement.standby].into_iter().find(|candidate| {
+            candidate.member == actual.member && candidate.residence == actual.residence && candidate.principal == actual.principal
+                && candidate.zone_sha256 == actual.zone_sha256
+        }) else { return Ok(false); };
+        if plan.placement.directory_epoch.get() != record.epoch
+            || !self.application.confirms_funding_intent(&record.name, residence, plan, commitment).await?
         {
             return Ok(false);
         }
-        self.application.confirms_funding_intent(&record.name, residence, plan, commitment).await
+        residence.driver.pin_commissioning_proposer(expected.proposer).await?;
+        Ok(true)
     }
 
     pub(super) async fn reconcile_funding(&self, record: &DeploymentRecord, residence: FundingResidence) -> Result<bool> {
-        let placement = self.directory.committed_placement(&record.id, record.slot_generation).await?;
-        let Some(commitment) = placement.and_then(|placement| placement.funding) else { return Ok(false); };
+        let Some(placement) = self.directory.committed_placement(&record.id, record.slot_generation).await? else { return Ok(false); };
+        let Some(commitment) = placement.funding else { return Ok(false); };
+        self.pin_commissioning_residence(record, &residence, &placement).await?;
         if self.application.serving_funding(&record.name, &residence).await? != commitment {
             return Err(not_held());
         }

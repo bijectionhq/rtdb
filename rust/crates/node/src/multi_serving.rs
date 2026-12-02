@@ -774,6 +774,10 @@ impl MultiServing {
         self.database.lock().await.ordered_writer_identity()
     }
 
+    pub async fn pin_commissioning_proposer(&self, proposer: [u8; 32]) -> Result<()> {
+        self.database.lock().await.pin_commissioning_proposer(proposer)
+    }
+
     pub async fn order_writer_roster(&self, operation: u128, roster: rtdb_db::WriterRoster) -> Result<()> {
         self.database.lock().await.order_writer_roster(operation, roster).await
     }

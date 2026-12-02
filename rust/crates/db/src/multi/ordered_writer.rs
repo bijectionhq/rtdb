@@ -91,6 +91,19 @@ impl MultiDatabase {
         Some(OrderedWriterIdentity { actor: journal.grant_actor(), principal: journal.funding_authority() })
     }
 
+    pub fn pin_commissioning_proposer(&mut self, proposer: [u8; 32]) -> Result<()> {
+        if proposer == [0; 32] || self.commissioning_proposer.is_some_and(|pinned| pinned != proposer) {
+            return Err(no_writer());
+        }
+        let actual = self.ordered_writer_actor().ok_or_else(no_writer)?;
+        self.commissioning_proposer = Some(proposer);
+        if actual != proposer {
+            self.withdraw_writer();
+            return Err(no_writer());
+        }
+        Ok(())
+    }
+
     /// Present the exact release token previously issued to this writer.
     pub fn with_ordered_writer_handoff(mut self, token: u128) -> Self {
         self.ordered_handoff = Some(token);
@@ -179,6 +192,10 @@ impl MultiDatabase {
         assignment: &dyn WriterAssignment,
     ) -> Result<Role> {
         let history = self.stream.history.as_ref().ok_or_else(no_writer)?.clone();
+        if self.commissioning_proposer.is_some_and(|proposer| proposer != history.grant_actor()) {
+            self.withdraw_writer();
+            return Ok(self.defer_grant_retry());
+        }
         let selected = self.assigned_follower.strong_count() == 0
             && (assignment.preferred(self.options.database) == Some(self.options.node)
                 || !assignment.is_known() && self.stream.writer_funding.is_some());
@@ -233,7 +250,7 @@ impl MultiDatabase {
                 if let Some(grant) = grant.filter(|grant| grant.holder == Some(actor))
                     && self.observed_lapse()
                 {
-                    if grant.roster.is_some() {
+                    if grant.roster.is_some() || self.commissioning_proposer.is_some() {
                         return Ok(self.defer_grant_retry());
                     }
                     actor = self.rotate_expired_proposer()?;
@@ -277,7 +294,7 @@ impl MultiDatabase {
                 self.confirm_clock().await?;
                 return self.activate_ordered_writer(Lease { epoch, until }).await;
             }
-            if self.observed_lapse() && prior.roster.is_none() {
+            if self.observed_lapse() && prior.roster.is_none() && self.commissioning_proposer.is_none() {
                 self.rotate_expired_proposer()?;
             }
             return Ok(self.defer_grant_retry());
