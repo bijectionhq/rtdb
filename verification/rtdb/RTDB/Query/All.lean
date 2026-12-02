@@ -1,3 +1,4 @@
+import RTDB.Query.ByteKeyRange
 import RTDB.Query.Controls
 import RTDB.Query.DelegatedScan
 import RTDB.Query.ExplicitSession
