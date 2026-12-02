@@ -1,0 +1,239 @@
+import RTDB.System.Compose.Deployment
+
+set_option autoImplicit false
+
+namespace RTDB.System.Compose
+
+private theorem Request.consume_subsets {pending required remaining : List Request}
+    (ok : Request.consume pending required = some remaining) :
+    required ⊆ pending ∧ remaining ⊆ pending := by
+  induction required generalizing pending with
+  | nil =>
+    simp [Request.consume] at ok
+    subst remaining
+    exact ⟨List.nil_subset _, List.Subset.refl _⟩
+  | cons request rest ih =>
+    by_cases present : request ∈ pending
+    · have consumes : Request.consume (pending.erase request) rest = some remaining := by
+        simpa [Request.consume, present] using ok
+      obtain ⟨demand, left⟩ := ih consumes
+      exact ⟨List.cons_subset.mpr ⟨present, List.Subset.trans demand List.erase_subset⟩,
+        List.Subset.trans left List.erase_subset⟩
+    · simp [Request.consume, present] at ok
+
+def emitted {Value : Type} {backend : Backend Value} (s : State backend) : Action backend → List Request
+  | .replica db node command =>
+    match s.nodes node with
+    | .running boot replicas => (command.step (replicas db) s.nextProposal).2.map (Request.mk db ⟨node, boot⟩)
+    | .stopped _ => []
+  | _ => []
+
+theorem Next.pending_source {Value : Type} {backend : Backend Value}
+    {s t : State backend} {action : Action backend} (step : Next s action t) {request : Request}
+    (present : request ∈ t.pending) : request ∈ s.pending ∨ request ∈ emitted s action := by
+  cases step with
+  | log _ consumed => exact .inl ((Request.consume_subsets consumed).2 present)
+  | replica running _ _ => simpa [State.applyCommand, emitted, running] using present
+  | _ => exact .inl present
+
+theorem Next.required_pending {Value : Type} {backend : Backend Value} {s t : State backend}
+    {action : backend.Action} (step : Next s (.log action) t) : backend.requires s.log action t.log ⊆ s.pending := by
+  cases step with
+  | log _ consumed => exact (Request.consume_subsets consumed).1
+
+theorem pending_previously_emitted {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    {time : Nat} {request : Request} (present : request ∈ (run.state time).pending) :
+    ∃ earlier < time, request ∈ emitted (run.state earlier) (run.action earlier) := by
+  induction time with
+  | zero =>
+    have initiallyEmpty := run.initial.2.1
+    simp [initiallyEmpty] at present
+  | succ time ih =>
+    rcases (run.next time).pending_source present with prior | justEmitted
+    · obtain ⟨earlier, before, issued⟩ := ih prior
+      exact ⟨earlier, Nat.lt_trans before (Nat.lt_succ_self _), issued⟩
+    · exact ⟨time, Nat.lt_succ_self _, justEmitted⟩
+
+theorem required_previously_emitted {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    {time : Nat} {action : backend.Action} {request : Request}
+    (label : run.action time = .log action)
+    (required : request ∈ backend.requires (run.state time).log action (run.state (time + 1)).log) :
+    ∃ earlier < time, request ∈ emitted (run.state earlier) (run.action earlier) := by
+  have step := run.next time
+  rw [label] at step
+  exact pending_previously_emitted run (step.required_pending required)
+
+private theorem Database.Command.claim_source {command : Database.Command} {replica : Database.Replica}
+    {allocated epoch proposal : Nat} {guard : Writer.Guard}
+    (issued : Request.Kind.claim epoch guard proposal ∈ (command.step replica allocated).2) :
+    proposal = allocated ∧ ∃ event, command.event = some event ∧
+      Writer.Session.Effect.claim epoch guard ∈ (Writer.Session.step replica.writer event).2 := by
+  cases input : command.event with
+  | none => simp [Database.Command.step, input] at issued
+  | some event =>
+    simp only [Database.Command.step, input, List.mem_filterMap] at issued
+    obtain ⟨effect, occurs, projected⟩ := issued
+    cases effect with
+    | claim actualEpoch actualGuard =>
+      cases projected
+      exact ⟨rfl, event, rfl, occurs⟩
+    | append actualEpoch position =>
+      cases command <;> simp [Database.Command.logRequest, Option.bind_eq_some_iff] at projected
+    | _ => simp [Database.Command.logRequest] at projected
+
+theorem Next.proposal_mono {Value : Type} {backend : Backend Value} {s t : State backend}
+    {action : Action backend} (step : Next s action t) : s.nextProposal ≤ t.nextProposal := by
+  cases step with
+  | replica =>
+    unfold State.applyCommand
+    split
+    simp only
+    split <;> omega
+  | _ => exact Nat.le_refl _
+
+theorem Next.emitted_claim_ticket {Value : Type} {backend : Backend Value} {s t : State backend}
+    {action : Action backend} (step : Next s action t) {db : DatabaseId} {issuer : SessionId}
+    {epoch proposal : Nat} {guard : Writer.Guard}
+    (issued : Request.mk db issuer (.claim epoch guard proposal) ∈ emitted s action) :
+    proposal = s.nextProposal ∧ proposal < t.nextProposal ∧ proposal ≤ maxProposal := by
+  cases step with
+  | @replica database node boot replicas command online _ within =>
+    simp only [emitted, online, List.mem_map] at issued
+    obtain ⟨kind, actionEmitted, same⟩ := issued
+    have sameKind := congrArg Request.kind same
+    change kind = .claim epoch guard proposal at sameKind
+    subst kind
+    have source := Database.Command.claim_source actionEmitted
+    have allocated : ((command.step (replicas database) s.nextProposal).2.any Request.Kind.opens) = true :=
+      List.any_eq_true.mpr ⟨_, actionEmitted, rfl⟩
+    have bound := within allocated
+    refine ⟨source.1, ?_, by simpa only [source.1] using bound⟩
+    simp [State.applyCommand, allocated, source.1]
+  | _ => simp [emitted] at issued
+
+theorem proposal_monotone {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    {earlier later : Nat} (ordered : earlier ≤ later) :
+    (run.state earlier).nextProposal ≤ (run.state later).nextProposal := by
+  induction ordered with
+  | refl => exact Nat.le_refl _
+  | @step later _ ih => exact Nat.le_trans ih (run.next later).proposal_mono
+
+theorem claim_tickets_are_fresh {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    {earlier later : Nat} (ordered : earlier < later) {dbA dbB : DatabaseId} {issuerA issuerB : SessionId}
+    {epochA epochB proposalA proposalB : Nat} {guardA guardB : Writer.Guard}
+    (first : Request.mk dbA issuerA (.claim epochA guardA proposalA) ∈ emitted (run.state earlier) (run.action earlier))
+    (second : Request.mk dbB issuerB (.claim epochB guardB proposalB) ∈ emitted (run.state later) (run.action later)) :
+    proposalA < proposalB := by
+  have firstTicket := (run.next earlier).emitted_claim_ticket first
+  have secondTicket := (run.next later).emitted_claim_ticket second
+  rw [secondTicket.1]
+  exact Nat.lt_of_lt_of_le firstTicket.2.1 (proposal_monotone run ordered)
+
+private theorem Database.Command.ballot_source {command : Database.Command} {replica : Database.Replica}
+    {allocated : Nat} {ticket : ClaimTicket} (active : (command.step replica allocated).1.ballot = some ticket) :
+    replica.ballot = some ticket ∨ ∃ guard,
+      Request.Kind.claim ticket.epoch guard ticket.proposal ∈ (command.step replica allocated).2 := by
+  cases input : command.event with
+  | none => exact .inl (by simpa [Database.Command.step, input] using active)
+  | some event =>
+    simp only [Database.Command.step, input] at active ⊢
+    split at active
+    · exact .inl active
+    · rename_i selected found
+      cases active
+      obtain ⟨kind, issued, selects⟩ := List.exists_of_findSome?_eq_some found
+      cases kind with
+      | claim epoch guard proposal =>
+        cases selects
+        exact .inr ⟨guard, issued⟩
+      | _ => cases selects
+
+private theorem Database.Command.append_ballot {command : Database.Command} {replica : Database.Replica}
+    {allocated epoch position proposal : Nat} {digest : Core.Digest}
+    (issued : Request.Kind.append epoch position proposal digest ∈ (command.step replica allocated).2) :
+    replica.ballot = some ⟨epoch, proposal⟩ := by
+  cases input : command.event with
+  | none => simp [Database.Command.step, input] at issued
+  | some event =>
+    simp only [Database.Command.step, input, List.mem_filterMap] at issued
+    obtain ⟨effect, _, projected⟩ := issued
+    cases effect with
+    | append actualEpoch actualPosition =>
+      cases command <;> simp [Database.Command.logRequest, Option.bind_eq_some_iff] at projected
+      obtain ⟨ticket, owned, admitted⟩ := projected
+      cases ticket
+      simp_all
+    | _ => simp [Database.Command.logRequest] at projected
+
+private theorem Next.ballot_source {Value : Type} {backend : Backend Value}
+    {s t : State backend} {action : Action backend} (step : Next s action t) {node : NodeId}
+    {boot : Nat} {replicas : DatabaseId → Database.Replica} {db : DatabaseId} {ticket : ClaimTicket}
+    (live : t.nodes node = .running boot replicas) (active : (replicas db).ballot = some ticket) :
+    (∃ earlier, s.nodes node = .running boot earlier ∧ (earlier db).ballot = some ticket) ∨
+      ∃ guard, Request.mk db ⟨node, boot⟩ (.claim ticket.epoch guard ticket.proposal) ∈ emitted s action := by
+  cases step with
+  | @crash target previous apps _ =>
+    change update s.nodes target (.stopped previous) node = _ at live
+    by_cases same : node = target
+    · simp [same] at live
+    · exact .inl ⟨replicas, by simpa [same] using live, active⟩
+  | @restart target previous _ =>
+    change update s.nodes target (.running (previous + 1) (fun _ => Database.freshReplica)) node = _ at live
+    by_cases same : node = target
+    · subst node
+      rw [update_at] at live
+      cases live
+      cases active
+    · exact .inl ⟨replicas, by simpa [same] using live, active⟩
+  | @replica target key bootAt apps command online _ _ =>
+    change update s.nodes key (.running bootAt
+      (update apps target (command.step (apps target) s.nextProposal).1)) node = _ at live
+    by_cases sameNode : node = key
+    · subst node
+      rw [update_at] at live
+      cases live
+      by_cases sameDb : db = target
+      · subst db
+        rw [update_at] at active
+        rcases Database.Command.ballot_source active with earlier | ⟨guard, justEmitted⟩
+        · exact .inl ⟨apps, online, earlier⟩
+        · exact .inr ⟨guard, by simp only [emitted, online, List.mem_map]; exact ⟨_, justEmitted, rfl⟩⟩
+      · rw [update_elsewhere _ sameDb] at active
+        exact .inl ⟨apps, online, active⟩
+    · exact .inl ⟨replicas, by simpa [sameNode] using live, active⟩
+  | _ => exact .inl ⟨replicas, live, active⟩
+
+theorem ballot_previously_claimed {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    {time : Nat} {node : NodeId} {boot : Nat} {replicas : DatabaseId → Database.Replica}
+    {db : DatabaseId} {ticket : ClaimTicket} (live : (run.state time).nodes node = .running boot replicas)
+    (active : (replicas db).ballot = some ticket) :
+    ∃ earlier < time, ∃ guard,
+      Request.mk db ⟨node, boot⟩ (.claim ticket.epoch guard ticket.proposal) ∈
+        emitted (run.state earlier) (run.action earlier) := by
+  induction time generalizing replicas with
+  | zero =>
+    rw [run.initial.2.2.2 node] at live
+    contradiction
+  | succ time ih =>
+    rcases (run.next time).ballot_source live active with ⟨_, prior, earlier⟩ | newlyClaimed
+    · obtain ⟨start, bound, issued⟩ := ih prior earlier
+      exact ⟨start, Nat.lt_trans bound (Nat.lt_succ_self _), issued⟩
+    · exact ⟨time, Nat.lt_succ_self _, newlyClaimed⟩
+
+theorem append_follows_claim {Value : Type} {backend : Backend Value} (run : Run (machine backend))
+    {time : Nat} {db : DatabaseId} {issuer : SessionId} {epoch position proposal : Nat} {digest : Core.Digest}
+    (issued : Request.mk db issuer (.append epoch position proposal digest) ∈ emitted (run.state time) (run.action time)) :
+    ∃ earlier < time, ∃ guard,
+      Request.mk db issuer (.claim epoch guard proposal) ∈ emitted (run.state earlier) (run.action earlier) := by
+  cases action : run.action time with
+  | replica target node command =>
+    cases live : (run.state time).nodes node with
+    | stopped _ => simp [emitted, live, action] at issued
+    | running boot replicas =>
+      simp only [action, emitted, live, List.mem_map] at issued
+      obtain ⟨kind, submitted, attributed⟩ := issued
+      cases attributed
+      exact ballot_previously_claimed run live (Database.Command.append_ballot submitted)
+  | _ => simp [emitted, action] at issued
+
+end RTDB.System.Compose
