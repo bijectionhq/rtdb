@@ -6,6 +6,7 @@ VARIABLE compaction
 
 Source == 0
 Outputs == 1..3
+OverlapGenerations == 1..2
 Buckets == 0..3
 Names == {Source} \cup Outputs
 Idle == 0
@@ -15,6 +16,7 @@ Init ==
     compaction = [
         live |-> {Source},
         members |-> {},
+        staged |-> {},
         data |-> {Source},
         metadata |-> {Source},
         allocated |-> {},
@@ -27,7 +29,7 @@ Init ==
         unmasked |-> {},
         erased |-> FALSE,
         crashed |-> FALSE,
-        reader |-> FALSE
+        reader |-> {}
     ]
 
 Allocate(name) ==
@@ -52,6 +54,7 @@ PutMetadata(name) ==
     /\ name \notin compaction.metadata
     /\ compaction' = [compaction EXCEPT
            !.metadata = @ \cup {name},
+           !.live = IF Mutation = "retire_early_parent" THEN {} ELSE @,
            !.members = IF Mutation = "expose_early_group_member" THEN @ \cup {<<name, 0>>} ELSE @]
 
 EndProducer(name) ==
@@ -111,19 +114,20 @@ Erase ==
     /\ compaction' = [compaction EXCEPT !.erased = TRUE]
 
 Capture ==
-    /\ Source \in compaction.live
-    /\ ~compaction.reader
-    /\ compaction' = [compaction EXCEPT !.reader = TRUE]
+    /\ compaction.reader = {}
+    /\ Cardinality(compaction.live) = 1
+    /\ compaction' = [compaction EXCEPT !.reader = compaction.live]
 
 Release ==
-    /\ compaction.reader
-    /\ compaction' = [compaction EXCEPT !.reader = FALSE]
+    /\ compaction.reader # {}
+    /\ compaction' = [compaction EXCEPT !.reader = {}]
 
 Grant(name) ==
     /\ name \notin compaction.live
     /\ name \notin compaction.granted
     /\ compaction.pending = Idle \/ name # compaction.pending
-    /\ IF name = Source THEN ~compaction.reader ELSE name \in compaction.ended
+    /\ name \notin compaction.reader
+    /\ name = Source \/ name \in compaction.ended
     /\ compaction' = [compaction EXCEPT !.granted = @ \cup {name}]
 
 Settle(name) ==
@@ -144,9 +148,36 @@ Next ==
 
 Spec == Init /\ [][Next]_compaction /\ WF_compaction(Progress)
 
+StageMember(generation, bucket) ==
+    /\ ~ (\E later \in OverlapGenerations:
+              later >= generation /\ <<later, bucket>> \in compaction.staged)
+    /\ compaction' = [compaction EXCEPT !.staged = @ \cup {<<generation, bucket>>}]
+
+ActivateStaged(generation) ==
+    /\ generation > compaction.published
+    /\ IF Mutation = "trust_bucket_watermark"
+        THEN \A bucket \in Buckets: \E later \in OverlapGenerations:
+                 later >= generation /\ <<later, bucket>> \in compaction.staged
+        ELSE Group(generation) \subseteq compaction.staged
+    /\ compaction' = [compaction EXCEPT
+           !.live = {generation},
+           !.members = compaction.staged \cap Group(generation),
+           !.data = @ \cup {generation},
+           !.metadata = @ \cup {generation},
+           !.allocated = @ \cup {generation},
+           !.unmasked = @ \cup {generation},
+           !.published = generation]
+
+OverlapNext ==
+    \/ \E generation \in OverlapGenerations, bucket \in Buckets: StageMember(generation, bucket)
+    \/ \E generation \in OverlapGenerations: ActivateStaged(generation)
+
+OverlapSpec == Init /\ [][OverlapNext]_compaction
+
 TypeOK ==
     /\ compaction.live \in SUBSET Names
     /\ compaction.members \in SUBSET (Outputs \X Buckets)
+    /\ compaction.staged \in SUBSET (OverlapGenerations \X Buckets)
     /\ compaction.data \in SUBSET Names
     /\ compaction.metadata \in SUBSET Names
     /\ compaction.allocated \in SUBSET Outputs
@@ -159,7 +190,8 @@ TypeOK ==
     /\ compaction.unmasked \in SUBSET compaction.allocated
     /\ compaction.erased \in BOOLEAN
     /\ compaction.crashed \in BOOLEAN
-    /\ compaction.reader \in BOOLEAN
+    /\ compaction.reader \in SUBSET Names
+    /\ Cardinality(compaction.reader) <= 1
 
 AtomicReplacement ==
     IF compaction.published = Idle
@@ -186,7 +218,10 @@ ExactCoverage ==
     /\ \A bucket \in Buckets: CopiesFor(bucket) = 1
     /\ compaction.members = (IF compaction.published = Idle THEN {} ELSE Group(compaction.published))
 HeldInputReadable ==
-    compaction.reader => Source \in ((compaction.data \cap compaction.metadata) \ compaction.granted)
+    compaction.reader \subseteq ((compaction.data \cap compaction.metadata) \ compaction.granted)
+
+OnlyParentsCaptured == compaction.reader \subseteq {Source}
+NoReplacementActivated == compaction.published = Idle
 
 EventuallyCompacted == (Source \in compaction.live) ~> (compaction.published # Idle)
 =============================================================================

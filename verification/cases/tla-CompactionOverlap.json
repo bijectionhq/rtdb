@@ -1,8 +1,8 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/CompactionOverlap.cfg",
-    "source": "verification/tla/CompactionOverlap.tla"
+    "config": "verification/tla/RTDBCompactionOverlap.cfg",
+    "source": "verification/tla/RTDBCompaction.tla"
   },
   "cases": [
     {
@@ -12,20 +12,14 @@
     {
       "order": 475,
       "name": "tlc-compaction-overlap-watermarks",
-      "violation": "CompleteCoverage",
-      "mutation": {
-        "find": "Mode = \"complete\"",
-        "replace": "Mode = \"watermark\""
-      }
+      "violation": "ExactCoverage",
+      "config": "verification/tla/RTDBCompactionOverlap_control_watermark.cfg"
     },
     {
       "order": 476,
       "name": "tlc-compaction-overlap-reachable",
       "violation": "NoReplacementActivated",
-      "mutation": {
-        "find": "INVARIANTS TypeOK CompleteCoverage",
-        "replace": "INVARIANT NoReplacementActivated"
-      }
+      "check_only": "NoReplacementActivated"
     }
   ]
 }

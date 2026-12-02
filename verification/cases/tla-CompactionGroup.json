@@ -1,8 +1,8 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/CompactionGroup.cfg",
-    "source": "verification/tla/CompactionGroup.tla"
+    "config": "verification/tla/RTDBCompaction.cfg",
+    "source": "verification/tla/RTDBCompaction.tla"
   },
   "cases": [
     {
@@ -13,37 +13,25 @@
       "order": 470,
       "name": "tlc-compaction-group-early-child",
       "violation": "ExactCoverage",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"early_child\""
-      }
+      "config": "verification/tla/RTDBCompaction_control_early_child.cfg"
     },
     {
       "order": 471,
       "name": "tlc-compaction-group-early-parent",
       "violation": "ExactCoverage",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"early_parent\""
-      }
+      "config": "verification/tla/RTDBCompaction_control_early_parent.cfg"
     },
     {
       "order": 472,
       "name": "tlc-compaction-group-pending-write",
       "violation": "PublishedOutputReadable",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"pending_write\""
-      }
+      "config": "verification/tla/RTDBCompaction_control_metadata.cfg"
     },
     {
       "order": 473,
       "name": "tlc-compaction-group-reachable",
       "violation": "OnlyParentsCaptured",
-      "mutation": {
-        "find": "INVARIANTS TypeOK ExactCoverage PublishedOutputReadable",
-        "replace": "INVARIANT OnlyParentsCaptured"
-      }
+      "check_only": "OnlyParentsCaptured"
     }
   ]
 }
