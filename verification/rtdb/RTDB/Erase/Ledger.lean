@@ -15,17 +15,23 @@ structure ManifestEntry (Unit : Type) where
   name : Unit
   generation : Nat
 
-def admit_publish (tainted : Unit → Bool) (nextGeneration : Nat)
-    (entries : List (ManifestEntry Unit)) : Bool := entries.all fun entry =>
-  decide (entry.generation < nextGeneration) || !tainted entry.name
+def publication_tag (current generation : Nat) (dirty : Bool) : Nat :=
+  if current ≠ generation then 1 else if dirty then 2 else 0
 
-theorem publish_clean_after_arm {tainted : Unit → Bool} {nextGeneration : Nat}
-    {entries : List (ManifestEntry Unit)} (admitted : admit_publish tainted nextGeneration entries = true)
-    {entry : ManifestEntry Unit} (published : entry ∈ entries) (new : nextGeneration ≤ entry.generation) :
-    tainted entry.name = false := by
+def admit_publish (tainted : Unit → Bool) (generation : Nat)
+    (entries : List (ManifestEntry Unit)) : Bool := entries.all fun entry =>
+  publication_tag generation entry.generation (tainted entry.name) == 0
+
+theorem publish_clean_after_arm {tainted : Unit → Bool} {generation : Nat}
+    {entries : List (ManifestEntry Unit)} (admitted : admit_publish tainted generation entries = true)
+    {entry : ManifestEntry Unit} (published : entry ∈ entries) :
+    entry.generation = generation ∧ tainted entry.name = false := by
   unfold admit_publish at admitted
   have clean := List.all_eq_true.mp admitted entry published
-  simpa [Nat.not_lt.mpr new] using clean
+  by_cases same : generation = entry.generation
+  · refine ⟨same.symm, ?_⟩
+    cases dirty : tainted entry.name <;> simp [publication_tag, same, dirty] at clean ⊢
+  · simp [publication_tag, same] at clean
 
 inductive ClipAction where
   | keep | retargetFork | endOwner

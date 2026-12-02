@@ -85,5 +85,15 @@
     "verification/verus/retained_change_history/kernel_laws.rs": {
       "changes_erasure_refused": "RTDB.Read.Changes.erasureRefuses"
     }
+  },
+  "erase_kernel": {
+    "rust/crates/reclaim/src/erase.rs": {
+      "arm_timely_spec": "RTDB.Erase.Timed.arm_timely",
+      "withheld_decision": "RTDB.Erase.Timed.withheld_decision",
+      "inherited_bound_spec": "RTDB.Erase.Forks.inherited_bound",
+      "rearm_due_spec": "RTDB.Erase.Timed.rearm_due",
+      "publication_tag_spec": "RTDB.Erase.Ledger.publication_tag",
+      "receipt_order_spec": "RTDB.Erase.Receipts.receipt_order"
+    }
   }
 }

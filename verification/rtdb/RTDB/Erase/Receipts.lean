@@ -39,20 +39,24 @@ theorem receipt_deterministic (plan : ErasureReceipt Key) (firstState laterState
   have laterMatches := ((receipt_exact plan laterState later).mp laterIssue).1
   exact firstMatches.trans laterMatches.symm
 
+def receipt_order (eraseAt rotationCut receiptAt : Nat) : Prop :=
+  eraseAt ≤ rotationCut ∧ rotationCut < receiptAt
+
 structure ReceiptHistory (Key : Type) where
   erasures : Nat → Prop
   rotationGeneration : Nat → Nat → Prop
-  receiptCommitted : ErasureReceipt Key → Prop
+  receiptCommitted : Nat → ErasureReceipt Key → Prop
 
-def verified (history : ReceiptHistory Key) (receipt : ErasureReceipt Key) : Prop :=
+def verified (history : ReceiptHistory Key) (receipt : ErasureReceipt Key) (receiptAt : Nat) : Prop :=
   history.erasures receipt.eraseAt ∧
     history.rotationGeneration receipt.rotatedAt receipt.generation ∧
-    receipt.eraseAt ≤ receipt.rotatedAt ∧ history.receiptCommitted receipt
+    receipt_order receipt.eraseAt receipt.rotatedAt receiptAt ∧
+    history.receiptCommitted receiptAt receipt
 
-theorem verify_sound {history : ReceiptHistory Key} {receipt : ErasureReceipt Key}
-    (verifiedReceipt : verified history receipt) :
+theorem verify_sound {history : ReceiptHistory Key} {receipt : ErasureReceipt Key} {receiptAt : Nat}
+    (verifiedReceipt : verified history receipt receiptAt) :
     history.erasures receipt.eraseAt ∧ history.rotationGeneration receipt.rotatedAt receipt.generation ∧
-      history.receiptCommitted receipt :=
-  ⟨verifiedReceipt.1, verifiedReceipt.2.1, verifiedReceipt.2.2.2⟩
+      receipt_order receipt.eraseAt receipt.rotatedAt receiptAt ∧ history.receiptCommitted receiptAt receipt :=
+  verifiedReceipt
 
 end RTDB.Erase.Receipts

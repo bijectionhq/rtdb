@@ -5,6 +5,7 @@
 mod classify;
 mod decision;
 mod edges;
+pub mod erase;
 mod grant;
 mod graph;
 mod image;

@@ -106,6 +106,24 @@ theorem deadline_confirmed_for_exact_attempt {openAttempt attempt : Nat} {due : 
 theorem confirmed_deadline_stable (attempt : Nat) (due candidate : Int) :
     (Deadline.acknowledged attempt due).rearm candidate = .acknowledged attempt due := rfl
 
+theorem commit_deadline_bound_of_certificate
+    {commit lowerBound delay slack deadline : Int}
+    (coversCommit : lowerBound ≤ commit) (within : deadline ≤ lowerBound + delay + slack) :
+    deadline ≤ commit + delay + slack := by
+  omega
+
+theorem bounded_readback_preserves_commit_bound_under_rearm
+    {commit actualSample wallSample skew delay slack previous : Int}
+    (wallUpper : wallSample ≤ actualSample + skew)
+    (readbackUpper : actualSample ≤ commit + slack - skew)
+    (previousBound : previous ≤ commit + delay + slack) :
+    rearm_due previous (wallSample + delay) ≤ commit + delay + slack := by
+  unfold rearm_due
+  by_cases earlier : wallSample + delay ≤ previous
+  · rwa [Int.max_eq_left earlier]
+  · rw [Int.max_eq_right (by omega : previous ≤ wallSample + delay)]
+    omega
+
 theorem slow_arm_can_leave_stale_lease :
     ∃ (p : ClockBound) (x : ArmAttempt) (requestedAt now : Int),
       0 < p.budget ∧ x.anchored p ∧ x.deadline + p.skew ≤ now ∧

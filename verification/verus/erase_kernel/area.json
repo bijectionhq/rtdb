@@ -1,0 +1,112 @@
+{
+  "summary": "Arming checks the elapsed-time budget and preserves earlier deadlines. Withholding includes lagging and pending-inherited readers. Inheritance is bounded by the captured prefix.",
+  "flags": [
+    "--no-external-by-default",
+    "--crate-type=lib"
+  ],
+  "min_verified_functions": 13,
+  "controls": {
+    "gate_ignores_unapplied": {
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "find": "    now >= due && (inherited || cut < erase_at || applied < erase_at)\n}",
+          "replace": "    now >= due && (inherited || cut < erase_at)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "function": "should_withhold",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "inherit_past_the_fork_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "find": "    if bound <= fork_at { bound } else { fork_at + 1 }\n}",
+          "replace": "    bound\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "function": "inherited_bound",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "accept_late_arm_cas": {
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "find": "    (elapsed_ns as u128) * PPM <= budget_ns_scaled\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "function": "arm_timely",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "allow_rearm_to_shorten_the_window": {
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "find": "    if previous >= candidate {\n        previous\n    } else {\n        candidate\n    }\n}",
+          "replace": "    candidate\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "function": "rearm_due",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 7
+    },
+    "allow_an_old_wrapping_generation": {
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "find": "if current != generation {\n        PublicationDecision::Stale",
+          "replace": "if false {\n        PublicationDecision::Stale"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "function": "classify_publication",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 12
+    },
+    "receipt_at_the_rotation": {
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "find": "\n    erase_at <= rotation_cut && rotation_cut < receipt_at\n}",
+          "replace": "\n    erase_at <= rotation_cut && rotation_cut <= receipt_at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/erase.rs",
+          "function": "receipt_is_after_rotation",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 12
+    }
+  }
+}

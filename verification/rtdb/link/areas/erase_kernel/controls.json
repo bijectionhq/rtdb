@@ -1,0 +1,9 @@
+[
+  {
+    "name": "rearm-with-an-earlier-deadline",
+    "file": "rust/crates/reclaim/src/erase.rs",
+    "find": "        if previous >= candidate { previous } else { candidate }",
+    "replace": "        candidate",
+    "theorem": "link_rearm_due_spec"
+  }
+]

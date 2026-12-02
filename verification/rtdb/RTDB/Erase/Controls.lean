@@ -10,6 +10,12 @@ theorem arm_untimed :
       Timed.leaseValid p requestedAt now ∧ requestedAt < x.committedAt ∧ x.committedAt ≤ now :=
   Timed.slow_arm_can_leave_stale_lease
 
+theorem a_timely_cas_can_follow_a_late_commit_readback :
+    ∃ (p : Timed.ClockBound) (x : Timed.ArmAttempt) (commit : Int),
+      commit ≤ x.sampledAt ∧ x.timely p ∧ x.anchored p ∧ commit + p.delay + p.budget < x.deadline := by
+  exact ⟨⟨3, 1, 8⟩, ⟨10, 10, 10, 18⟩, 0, by decide,
+    ⟨by decide, by decide, by decide⟩, ⟨by decide, by decide⟩, by decide⟩
+
 def gate_ignores_unapplied (cut eraseAt : Nat) (touches due inherited : Bool) : Bool :=
   touches && due && (inherited || decide (cut < eraseAt))
 
