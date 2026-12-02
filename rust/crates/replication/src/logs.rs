@@ -251,9 +251,8 @@ impl PartitionLogs {
         requested: rtdb_types::kernel::Pos,
     ) -> Result<rtdb_types::kernel::Pos> {
         let observed = self.replica_barrier(seen).await?;
-        let head = rtdb_types::kernel::Pos::from_zero_based_offset(observed.position.after_offset(self.replica_epoch))
-            .ok_or_else(|| Anomaly::fault("rtdb/journal-regressed", "The replica barrier has no position"))?;
-        admit_fresh_replica_target(applied_at_request, requested, head)
+        let barrier = LogOffset(observed.position.after_offset(self.replica_epoch));
+        admit_fresh_replica_target(applied_at_request, requested, barrier)
     }
 
     pub(crate) async fn append_replica_claim(&self, header: rtdb_types::kernel::Header, term: Term, nonce: [u8; 16], now: Timestamp) -> Result<rtdb_storage::log::StoredAppend> {
@@ -678,28 +677,52 @@ fn inspection_offsets(from: i64, to: i64, epoch: StorageEpoch) -> Result<(LogOff
 fn admit_fresh_replica_target(
     applied_at_request: rtdb_types::kernel::Pos,
     requested: rtdb_types::kernel::Pos,
-    head: rtdb_types::kernel::Pos,
+    barrier: LogOffset,
 ) -> Result<rtdb_types::kernel::Pos> {
-    rtdb_fold::token::admit_fresh_token(applied_at_request.max(requested).0, head.0)
-        .map_err(|error| Anomaly::fault(
+    use rtdb_types::kernel::Pos;
+
+    let target = Pos::from_zero_based_offset(barrier.0).ok_or_else(|| {
+        Anomaly::fault(
             "rtdb/journal-regressed",
-            format!("Replica barrier at {} is behind required cut {}", error.head, error.requested),
-        ))?;
-    Ok(head)
+            "The replica barrier has no position",
+        )
+    })?;
+    let predecessor = barrier.0.cast_unsigned();
+    rtdb_fold::token::admit_fresh_token(applied_at_request.max(requested).0, predecessor).map_err(
+        |error| {
+            Anomaly::fault(
+                "rtdb/journal-regressed",
+                format!(
+                    "Replica barrier at {} is behind required cut {}",
+                    error.head, error.requested
+                ),
+            )
+        },
+    )?;
+    Ok(target)
 }
 
 #[cfg(test)]
 mod fresh_target_tests {
+    use super::{LogOffset, admit_fresh_replica_target};
     use rtdb_types::kernel::Pos;
-    use super::admit_fresh_replica_target;
 
     #[test]
     fn recovery_fresh_target_refuses_a_barrier_behind_the_token_or_invocation() {
         for (installed, requested) in [(Pos(2), Pos(3)), (Pos(3), Pos(2))] {
-            let refused = admit_fresh_replica_target(installed, requested, Pos(2)).unwrap_err();
+            let refused =
+                admit_fresh_replica_target(installed, requested, LogOffset(2)).unwrap_err();
             assert_eq!(refused.code, "rtdb/journal-regressed");
         }
-        assert_eq!(admit_fresh_replica_target(Pos(2), Pos(3), Pos(3)).unwrap(), Pos(3));
+        assert_eq!(
+            admit_fresh_replica_target(Pos(2), Pos(3), LogOffset(3)).unwrap(),
+            Pos(4)
+        );
+        assert_eq!(
+            admit_fresh_replica_target(Pos(0), Pos(0), LogOffset(0)).unwrap(),
+            Pos(1)
+        );
+        assert!(admit_fresh_replica_target(Pos(0), Pos(0), LogOffset(-1)).is_err());
     }
 }
 
