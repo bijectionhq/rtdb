@@ -356,9 +356,9 @@ impl TableBlock {
         let mut files = self.checkpoint_trie_files(entry, contents)?;
         if contents == CheckpointContents::Replay && let Some(directory) = &self.wire.entity_directory {
             let prefix = crate::entity_directory::prefix(&entry.slug);
-            for page in crate::cow_tree::reachable(pages, &directory.reference()?).await? {
-                files.insert(crate::cow_tree::page_key(&prefix, page));
-            }
+            let root = directory.reference()?;
+            let reachable = crate::cow_tree::reachable_references(pages, &root).await?;
+            files.extend(reachable.iter().map(|page| page.object_key(&prefix)));
         }
         Ok(files)
     }
