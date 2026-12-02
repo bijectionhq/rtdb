@@ -1,4 +1,5 @@
 import RTDB.Erase.Views
+import RTDB.Log.Port
 import RTDB.System.Assumptions
 
 set_option autoImplicit false
@@ -66,5 +67,33 @@ private def diskBackedKafka : KafkaConfig := {
 theorem unqualified_kafka_is_refused_at_open : diskBackedKafka.admitsOpen = true ∧
     ({diskBackedKafka with flushMessages := none} : KafkaConfig).admitsOpen = false ∧
     ({diskBackedKafka with acknowledgementsAll := false} : KafkaConfig).admitsOpen = false := by decide
+
+private structure ReplicaImage where
+  durable : List Nat
+  pending : List Nat
+
+private def ReplicaImage.visible (image : ReplicaImage) : List Nat :=
+  image.durable ++ image.pending
+
+private def acknowledgesAll (replicas : List ReplicaImage) (minInSync : Nat) (record : Nat) : Bool :=
+  decide (minInSync ≤ replicas.length) && replicas.all (fun image => image.visible[0]? == some record)
+
+private def powersOff (replicas : List ReplicaImage) : List ReplicaImage :=
+  replicas.map fun image => { image with pending := [] }
+
+private def inSync : List ReplicaImage := [⟨[], [7]⟩, ⟨[], [7]⟩]
+
+private def acknowledgedView : Log.View Nat := ⟨[7], 0, Nat.zero_le _⟩
+
+private def restartedView : Log.View Nat := ⟨[], 0, Nat.zero_le _⟩
+
+theorem x38_rejects_an_isr_whose_ack_can_disappear :
+    ({diskBackedKafka with flushMessages := none} : KafkaConfig).admitsOpen = false ∧
+      acknowledgesAll inSync diskBackedKafka.minInSyncReplicas 7 = true ∧
+      (powersOff inSync).map ReplicaImage.visible = [restartedView.history, restartedView.history] ∧
+      ¬ acknowledgedView.Grows restartedView := by
+  refine ⟨rfl, rfl, rfl, ?_⟩
+  intro grows
+  exact (by decide : ¬ 1 ≤ 0) grows.1.length_le
 
 end RTDB.System.Controls
