@@ -520,6 +520,8 @@ For transfers to independent custody with a charged standby, activation closes n
 The source quorum certifies the final readable cut and rejects every later append.
 The close settles an unresolved accepted tail before certifying the final cut.
 The journal adapter verifies that the certified authority chain ends at that cut with a permanent close.
+Before reusing a funded application's name, activation waits for bounded source read permits to expire after that terminal certificate.
+Upgrade recovery publishers before enabling application-funded public serving.
 A conditional close also verifies the retained floor against the exact floor requested by the caller.
 Final staging can use that cut while outstanding serving grants drain.
 
