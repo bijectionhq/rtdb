@@ -4,14 +4,17 @@ use rtdb_fold::{
     history::{self, Folded, Machine, StepError, Stepped},
     kafka::{TermFence, TermPosition},
 };
-use rtdb_format::envelope::chained::ChainedReplicaFrame;
+use rtdb_format::envelope::{chained::ChainedReplicaFrame, intake::ExternalResume};
 use rtdb_storage::log::{LogMetadata, StoredLogRecord};
 use rtdb_types::{
     Anomaly, Result, Term, TermSequence,
     kernel::{Digest, Entry, Incarnation, Pos, Time},
 };
 
-use super::replay_frame::{KafkaReplay, KafkaReplayFrame, WriteStamp};
+use super::{
+    external_checkpoint::ExternalResumes,
+    replay_frame::{KafkaReplay, KafkaReplayFrame, WriteStamp},
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct KafkaReplayAnchor {
@@ -106,6 +109,7 @@ fn invalid_anchor() -> Anomaly {
 
 pub(super) struct KafkaFold<M> {
     history: Folded<M>,
+    external_resumes: ExternalResumes,
     fence: TermFence,
     effective: Pos,
 }
@@ -149,15 +153,22 @@ impl<M: Machine> KafkaFold<M> {
     pub(super) fn start(incarnation: Incarnation, machine: M) -> Self {
         Self {
             history: Folded::start(incarnation, machine),
+            external_resumes: ExternalResumes::default(),
             fence: TermFence::default(),
             effective: Pos(0),
         }
     }
 
-    pub(super) fn restore(history: Folded<M>, anchor: KafkaReplayAnchor) -> Result<Self> {
+    pub(super) fn restore(
+        history: Folded<M>,
+        anchor: KafkaReplayAnchor,
+        external_resumes: ExternalResumes,
+    ) -> Result<Self> {
         let fence = anchor.reopen(history.cursor())?;
+        external_resumes.require_watermarks(history.intake())?;
         Ok(Self {
             history,
+            external_resumes,
             fence,
             effective: anchor.effective,
         })
@@ -171,8 +182,16 @@ impl<M: Machine> KafkaFold<M> {
         &self.history
     }
 
+    pub(super) fn external_resume(&self, source: &str) -> Option<&ExternalResume> {
+        self.external_resumes.get(source)
+    }
+
+    pub(super) fn external_checkpoint(&self) -> Result<Vec<u8>> {
+        self.external_resumes.checkpoint(self.history.intake())
+    }
+
     pub(super) fn apply(
-        self,
+        mut self,
         delivery: &StoredLogRecord,
         project: impl FnOnce(ChainedReplicaFrame) -> Result<Entry<M::Value>>,
     ) -> std::result::Result<(Self, Option<AppliedDelivery>), KafkaStepError<M>> {
@@ -186,7 +205,12 @@ impl<M: Machine> KafkaFold<M> {
         let staged = frame
             .stage(self.history.cursor(), &self.fence, project)
             .map_err(KafkaStepError::Fault)?;
-        let KafkaReplay::Advance { delivery, fence } = staged else {
+        let KafkaReplay::Advance {
+            delivery,
+            fence,
+            resume,
+        } = staged
+        else {
             return Ok((self, None));
         };
         let stamp = match delivery.entry() {
@@ -198,8 +222,14 @@ impl<M: Machine> KafkaFold<M> {
             next_effective(self.effective, identity.is_some()).map_err(KafkaStepError::Fault)?;
         match history::step(self.history, &delivery) {
             Ok((history, stepped)) => {
+                if stepped == Stepped::AppliedBatch
+                    && let Some(resume) = resume
+                {
+                    self.external_resumes.observe(resume);
+                }
                 let folded = Self {
                     history,
+                    external_resumes: self.external_resumes,
                     fence,
                     effective,
                 };
@@ -466,7 +496,6 @@ mod tests {
 
     #[test]
     fn intake_resume_applies_an_external_coordinate_only_once() {
-        use rtdb_format::{envelope::intake::ExternalBatch, log::proto};
         use rtdb_types::kernel::{Coord, Src};
 
         let fold = start();
@@ -475,30 +504,37 @@ mod tests {
             t: Timestamp(i64::MIN + 50),
             ord: u64::MAX,
         };
-        let external = ExternalBatch::new(
-            "pg-slot".into(),
-            coordinate,
-            proto::ResolvedTx {
-                tx_id: Some(12),
-                system_time_micros: Some(42),
-                committed: Some(true),
-                src_msg_id: Some(-1),
-                external_source_token: Some(vec![1, 2, 3]),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let body = ChainedBody::External(external);
-        let original = record(&fold, 1, 1, body.clone());
+        let original = record(&fold, 1, 1, external(coordinate, vec![1, 2, 3]));
         let (fold, applied) = fold.apply(&original, project).ok().unwrap();
         assert_eq!(applied.unwrap().stamp, Some(Timestamp(42)));
         assert_eq!(fold.history().intake().hw(&source), Some(&coordinate));
 
-        let retry = record(&fold, 2, 2, body);
+        let retry = record(&fold, 2, 2, external(coordinate, vec![4]));
         let (fold, retried) = fold.apply(&retry, project).ok().unwrap();
         assert_eq!(retried.unwrap().stamp, None);
         assert_eq!(fold.history().machine().count, 1);
         assert_eq!(fold.history().intake().hw(&source), Some(&coordinate));
+        assert_eq!(fold.external_resume("pg-slot").unwrap().token(), &[1, 2, 3]);
+    }
+
+    fn external(coordinate: rtdb_types::kernel::Coord, token: Vec<u8>) -> ChainedBody {
+        use rtdb_format::{envelope::intake::ExternalBatch, log::proto};
+
+        ChainedBody::External(
+            ExternalBatch::new(
+                "pg-slot".into(),
+                coordinate,
+                proto::ResolvedTx {
+                    tx_id: Some(12),
+                    system_time_micros: Some(42),
+                    committed: Some(true),
+                    src_msg_id: Some(-1),
+                    external_source_token: Some(token),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        )
     }
 
     const BASE_IMAGE_ROOT: [u8; 32] = [4; 32];
@@ -508,6 +544,7 @@ mod tests {
         head: u64,
         announcement: rtdb_types::kernel::Announce,
         anchor: KafkaReplayAnchor,
+        external_checkpoint: &[u8],
     ) -> std::result::Result<
         super::super::recovery::KafkaRestart<AppliedCounter>,
         super::super::recovery::RecoveryError<AppliedCounter>,
@@ -516,29 +553,37 @@ mod tests {
         use rtdb_fold::{
             codec::Decoded,
             install::{Evidence, EvidenceKind, capture},
-            intake::Watermarks,
         };
 
         let cursor = base.history().cursor();
         let image = Decoded {
             capture: capture(cursor).into_anchor(),
             machine: AppliedCounter {
-                count: 0,
+                count: base.history().machine().count,
                 available: Rc::new(Cell::new(true)),
             },
-            intake: Watermarks::default(),
+            intake: base.history().intake().clone(),
             version: announcement.codec,
             keys: announcement.keys.clone(),
             root: BASE_IMAGE_ROOT,
             fold: announcement.fold,
         };
+        let announce_at = Pos(announcement.through.0.checked_add(1).unwrap());
         let evidence = Evidence {
             kind: EvidenceKind::Restart,
             incarnation: cursor.incarnation(),
-            floor: 2,
+            floor: announce_at.0,
             head,
         };
-        KafkaRestart::open(evidence, Pos(2), announcement, 1, image, anchor)
+        KafkaRestart::open(
+            evidence,
+            announce_at,
+            announcement,
+            1,
+            image,
+            anchor,
+            external_checkpoint,
+        )
     }
 
     fn restart_from(
@@ -546,16 +591,21 @@ mod tests {
         head: u64,
         announcement: rtdb_types::kernel::Announce,
     ) -> super::super::recovery::KafkaRestart<AppliedCounter> {
-        open_restart(base, head, announcement, base.anchor())
+        open_restart(base, head, announcement, base.anchor(), &[])
             .ok()
             .unwrap()
     }
 
     fn announcement(base: &KafkaFold<AppliedCounter>) -> rtdb_types::kernel::Announce {
+        let checkpoint = base.external_checkpoint().unwrap();
         rtdb_types::kernel::Announce {
-            through: Pos(1),
+            through: base.anchor().raw,
             chain: base.history().cursor().chain(),
-            root: super::super::recovery::kafka_image_root(BASE_IMAGE_ROOT, base.anchor()),
+            root: super::super::recovery::kafka_image_root(
+                BASE_IMAGE_ROOT,
+                base.anchor(),
+                &checkpoint,
+            ),
             codec: 1,
             keys: vec![],
             fold: [5; 32],
@@ -595,6 +645,70 @@ mod tests {
     }
 
     #[test]
+    fn recovery_kafka_certifies_external_resume_and_preserves_the_first_token_at_each_coordinate() {
+        use super::super::recovery::{RecoveryError, kafka_image_root};
+        use rtdb_fold::install::Refusal;
+        use rtdb_types::kernel::Coord;
+
+        let fresh = start();
+        let first = Coord {
+            t: Timestamp(10),
+            ord: u64::MAX,
+        };
+        let next = Coord {
+            t: Timestamp(11),
+            ord: 0,
+        };
+        let applied = record(&fresh, 1, 1, external(first, vec![1]));
+        let (base, _) = fresh.apply(&applied, project).ok().unwrap();
+        let bytes = base.external_checkpoint().unwrap();
+        let announced = announcement(&base);
+        let mut substituted = bytes.clone();
+        *substituted.last_mut().unwrap() ^= 1;
+        assert!(matches!(
+            open_restart(&base, 5, announced.clone(), base.anchor(), &substituted),
+            Err(RecoveryError::Refused(Refusal::RootMismatch))
+        ));
+        let missing = rtdb_types::kernel::Announce {
+            root: kafka_image_root(BASE_IMAGE_ROOT, base.anchor(), &[]),
+            ..announced.clone()
+        };
+        let Err(RecoveryError::Fault(mismatch)) =
+            open_restart(&base, 5, missing, base.anchor(), &[])
+        else {
+            panic!("expected a checkpoint without external resume evidence to be refused");
+        };
+        assert_eq!(mismatch.code, "rtdb.replication/external-resume-mismatch");
+
+        let mut restart = open_restart(&base, 5, announced.clone(), base.anchor(), &bytes)
+            .ok()
+            .unwrap();
+        let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        let announce = record(&base, 2, 2, ChainedBody::Announce(announced));
+        restart.push(&announce, &memory, project).ok().unwrap();
+        let (live, _) = base.apply(&announce, project).ok().unwrap();
+        let apply = record(&live, 3, 3, external(next, vec![2]));
+        restart.push(&apply, &memory, project).ok().unwrap();
+        let (live, _) = live.apply(&apply, project).ok().unwrap();
+        let retry = record(&live, 4, 4, external(next, vec![3]));
+        restart.push(&retry, &memory, project).ok().unwrap();
+        let (live, _) = live.apply(&retry, project).ok().unwrap();
+
+        let installed = restart.install().ok().unwrap();
+        assert_eq!(installed.history().machine().count, 2);
+        assert_eq!(installed.anchor(), live.anchor());
+        let resume = installed.external_resume("pg-slot").unwrap();
+        assert_eq!(
+            (resume.coordinate(), resume.token()),
+            (next, [2].as_slice())
+        );
+        assert_eq!(
+            installed.external_checkpoint().unwrap(),
+            live.external_checkpoint().unwrap()
+        );
+    }
+
+    #[test]
     fn recovery_kafka_refuses_an_image_without_its_own_in_band_announcement() {
         use super::super::recovery::RecoveryError;
         use rtdb_fold::install::Refusal;
@@ -630,7 +744,7 @@ mod tests {
             },
         ] {
             assert!(matches!(
-                open_restart(&base, 2, announcement(&base), changed),
+                open_restart(&base, 2, announcement(&base), changed, &[]),
                 Err(RecoveryError::Refused(Refusal::RootMismatch)),
             ));
         }
@@ -643,14 +757,18 @@ mod tests {
         let encoded = saved.encode();
         let decoded = KafkaReplayAnchor::decode(&encoded).unwrap();
         assert_eq!(decoded, saved);
-        let restored = KafkaFold::restore(fold.history, decoded).unwrap();
+        let restored = KafkaFold::restore(fold.history, decoded, fold.external_resumes).unwrap();
         assert_eq!(restored.anchor(), saved);
         let mut changed = encoded;
         changed[1] ^= 0x80;
         let other_incarnation = KafkaReplayAnchor::decode(&changed).unwrap();
-        let refused = KafkaFold::restore(restored.history, other_incarnation)
-            .err()
-            .unwrap();
+        let refused = KafkaFold::restore(
+            restored.history,
+            other_incarnation,
+            restored.external_resumes,
+        )
+        .err()
+        .unwrap();
         assert_eq!(refused.code, "rtdb.replication/invalid-kafka-checkpoint");
     }
 
@@ -688,7 +806,9 @@ mod tests {
         let (installed, _) = state.apply(&write, project).ok().unwrap();
         let mut bad = installed.anchor();
         bad.raw = Pos(3);
-        let refusal = KafkaFold::restore(installed.history, bad).err().unwrap();
+        let refusal = KafkaFold::restore(installed.history, bad, installed.external_resumes)
+            .err()
+            .unwrap();
         assert_eq!(refusal.code, "rtdb.replication/invalid-kafka-checkpoint");
     }
 }

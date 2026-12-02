@@ -46,6 +46,18 @@ impl ExternalBatch {
         }
     }
 
+    pub fn resume(&self) -> ExternalResume {
+        ExternalResume {
+            source: self.source.clone(),
+            coordinate: self.coordinate,
+            token: self
+                .outcome
+                .external_source_token
+                .clone()
+                .expect("validated resume token"),
+        }
+    }
+
     pub fn into_parts(self) -> (Intake, proto::ResolvedTx) {
         let intake = Intake {
             src: Src::External(self.source),

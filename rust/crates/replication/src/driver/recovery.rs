@@ -17,6 +17,7 @@ use rtdb_types::{
 use sha2::{Digest as _, Sha256};
 
 use super::{
+    external_checkpoint::ExternalResumes,
     kafka_fold::{KafkaFold, KafkaReplayAnchor, next_effective},
     replay_frame::{KafkaReplay, KafkaReplayFrame},
 };
@@ -27,11 +28,20 @@ pub(super) enum RecoveryError<M: Machine> {
     Install(InstallError<M::Retry, M::Invalid>),
 }
 
-pub(super) fn kafka_image_root(image_root: Digest, anchor: KafkaReplayAnchor) -> Digest {
+pub(super) fn kafka_image_root(
+    image_root: Digest,
+    anchor: KafkaReplayAnchor,
+    external: &[u8],
+) -> Digest {
     let mut hash = Sha256::new();
-    hash.update(b"rtdb.kafka.checkpoint.v1");
+    if external.is_empty() {
+        hash.update(b"rtdb.kafka.checkpoint.v1");
+    } else {
+        hash.update(b"rtdb.kafka.checkpoint.v2");
+    }
     hash.update(image_root);
     hash.update(anchor.encode());
+    hash.update(external);
     hash.finalize().into()
 }
 
@@ -46,6 +56,7 @@ pub(super) struct KafkaRestart<M: Machine> {
     effective: Pos,
     suffix: Vec<Delivery<M::Value>>,
     reservations: Vec<Arc<MemoryReservation>>,
+    external_resumes: ExternalResumes,
 }
 
 impl<M: Machine> KafkaRestart<M> {
@@ -56,6 +67,7 @@ impl<M: Machine> KafkaRestart<M> {
         codec: u64,
         mut image: Decoded<M>,
         anchor: KafkaReplayAnchor,
+        external_checkpoint: &[u8],
     ) -> std::result::Result<Self, RecoveryError<M>> {
         let position = AnnouncePosition {
             at: announcement_at.0,
@@ -64,12 +76,14 @@ impl<M: Machine> KafkaRestart<M> {
         if bases(evidence.floor, evidence.head, &[position]).is_empty() {
             return Err(RecoveryError::Refused(Refusal::Unannounced));
         }
-        image.root = kafka_image_root(image.root, anchor);
+        image.root = kafka_image_root(image.root, anchor, external_checkpoint);
         let header = announced(&evidence, &announcement);
         let cursor = install::replay_cursor(evidence, announcement_at.0, &header, codec, &image)
             .map_err(RecoveryError::Refused)?;
         let fence = anchor
             .reopen(cursor.cursor())
+            .map_err(RecoveryError::Fault)?;
+        let external_resumes = ExternalResumes::restore(external_checkpoint, &image.intake)
             .map_err(RecoveryError::Fault)?;
         Ok(Self {
             evidence,
@@ -82,6 +96,7 @@ impl<M: Machine> KafkaRestart<M> {
             effective: anchor.effective,
             suffix: Vec::new(),
             reservations: Vec::new(),
+            external_resumes,
         })
     }
 
@@ -98,7 +113,12 @@ impl<M: Machine> KafkaRestart<M> {
         let staged = frame
             .stage(self.cursor.cursor(), &self.fence, project)
             .map_err(RecoveryError::Fault)?;
-        let KafkaReplay::Advance { delivery, fence } = staged else {
+        let KafkaReplay::Advance {
+            delivery,
+            fence,
+            resume,
+        } = staged
+        else {
             return Err(RecoveryError::Refused(Refusal::InexactSuffix));
         };
         let effective = next_effective(self.effective, delivery.entry().is_some())
@@ -108,6 +128,9 @@ impl<M: Machine> KafkaRestart<M> {
             .map_err(RecoveryError::Refused)?;
         self.effective = effective;
         self.fence = fence;
+        if let Some(resume) = resume {
+            self.external_resumes.observe(resume);
+        }
         self.suffix.push(delivery);
         self.reservations.push(reservation);
         Ok(())
@@ -130,7 +153,7 @@ impl<M: Machine> KafkaRestart<M> {
         )
         .map_err(RecoveryError::Refused)?;
         let installed = install::install(verified).map_err(RecoveryError::Install)?;
-        KafkaFold::restore(installed, anchor).map_err(RecoveryError::Fault)
+        KafkaFold::restore(installed, anchor, self.external_resumes).map_err(RecoveryError::Fault)
     }
 }
 

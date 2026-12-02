@@ -43,6 +43,7 @@ mod catalog_apply;
 mod claim;
 mod db_op;
 mod erasure;
+mod external_checkpoint;
 mod fork;
 mod intake;
 mod kafka_fold;

@@ -6,12 +6,13 @@ use rtdb_fold::{
 use rtdb_format::envelope::{
     barrier::Barrier,
     chained::{ChainedBody, ChainedReplicaFrame},
+    intake::ExternalResume,
     seal_header::SealCoordinate,
 };
 use rtdb_storage::log::{LogMetadata, StoredLogRecord};
 use rtdb_types::{
     Anomaly, Result, Term, TermSequence,
-    kernel::{Claim, Digest, Entry, Epoch, Framed, Pos, StoredEntry, TenureKind},
+    kernel::{Claim, Digest, Entry, Epoch, Framed, Pos, Src, StoredEntry, TenureKind},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -37,6 +38,7 @@ pub(super) enum KafkaReplay<V> {
     Advance {
         delivery: Delivery<V>,
         fence: TermFence,
+        resume: Option<ExternalResume>,
     },
 }
 
@@ -113,6 +115,7 @@ impl KafkaReplayFrame {
                     return Ok(KafkaReplay::Advance {
                         delivery: inert,
                         fence: fence.clone(),
+                        resume: None,
                     });
                 }
                 ClaimDecision::Duplicate => return Ok(KafkaReplay::Duplicate),
@@ -134,26 +137,31 @@ impl KafkaReplayFrame {
 
         let mut next_fence = fence.clone();
         let admission = next_fence.admit(term_record)?;
-        let delivery = match (admission.verdict, entry, identity) {
+        let (delivery, resume) = match (admission.verdict, entry, identity) {
             (Verdict::Apply, Some(frame), Some(identity))
                 if cursor.decide(identity) == Decision::Apply =>
             {
                 let header = frame.header;
-                Delivery::Admitted(Framed {
-                    at: self.at,
-                    header,
-                    stored: StoredEntry {
-                        entry: project_entry(frame, project)?,
-                        digest: self.stored,
-                    },
-                })
+                let (entry, resume) = project_entry(frame, project)?;
+                (
+                    Delivery::Admitted(Framed {
+                        at: self.at,
+                        header,
+                        stored: StoredEntry {
+                            entry,
+                            digest: self.stored,
+                        },
+                    }),
+                    resume,
+                )
             }
             (Verdict::Apply, _, _) => return Err(regressed()),
-            _ => inert,
+            _ => (inert, None),
         };
         Ok(KafkaReplay::Advance {
             delivery,
             fence: next_fence,
+            resume,
         })
     }
 
@@ -194,15 +202,19 @@ impl KafkaFrame {
 fn project_entry<V>(
     frame: ChainedReplicaFrame,
     project: impl FnOnce(ChainedReplicaFrame) -> Result<Entry<V>>,
-) -> Result<Entry<V>> {
+) -> Result<(Entry<V>, Option<ExternalResume>)> {
     match frame.body {
-        ChainedBody::Claim(_) => Ok(Entry::Claim(Claim {
-            epoch: Epoch(u64::try_from(frame.term.0).map_err(|_| regressed())?),
-            tenure: TenureKind::Writer,
-        })),
-        ChainedBody::Announce(announce) => Ok(Entry::Announce(announce)),
+        ChainedBody::Claim(_) => Ok((
+            Entry::Claim(Claim {
+                epoch: Epoch(u64::try_from(frame.term.0).map_err(|_| regressed())?),
+                tenure: TenureKind::Writer,
+            }),
+            None,
+        )),
+        ChainedBody::Announce(announce) => Ok((Entry::Announce(announce), None)),
         ChainedBody::External(ref batch) => {
             let intake = batch.intake();
+            let resume = batch.resume();
             let Entry::Batch(mut projected) = project(frame)? else {
                 return Err(regressed());
             };
@@ -214,11 +226,19 @@ fn project_entry<V>(
                 return Err(regressed());
             }
             projected.intake = Some(intake);
-            Ok(Entry::Batch(projected))
+            Ok((Entry::Batch(projected), Some(resume)))
         }
         _ => match project(frame)? {
             Entry::Claim(_) | Entry::Announce(_) => Err(regressed()),
-            entry => Ok(entry),
+            Entry::Batch(batch)
+                if batch
+                    .intake
+                    .as_ref()
+                    .is_some_and(|intake| matches!(intake.src, Src::External(_))) =>
+            {
+                Err(regressed())
+            }
+            entry => Ok((entry, None)),
         },
     }
 }
@@ -382,8 +402,9 @@ mod tests {
         record: StoredLogRecord,
     ) -> (Folded<ReplayState>, TermFence) {
         let replay = KafkaReplayFrame::decode(&record).unwrap();
-        let KafkaReplay::Advance { delivery, fence } =
-            replay.stage(state.cursor(), fence, project).unwrap()
+        let KafkaReplay::Advance {
+            delivery, fence, ..
+        } = replay.stage(state.cursor(), fence, project).unwrap()
         else {
             panic!("expected a new slot");
         };
@@ -442,6 +463,7 @@ mod tests {
         let KafkaReplay::Advance {
             delivery,
             fence: next_fence,
+            ..
         } = replay
             .stage::<()>(state.cursor(), &fence, |_| {
                 panic!("voided writes are never projected")

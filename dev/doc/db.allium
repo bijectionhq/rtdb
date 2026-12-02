@@ -23,6 +23,8 @@
 -- Replay at the same position recomputes that digest before opening a sealed payload.
 -- A chained external transaction binds the source identity and ordered intake coordinate to its original resume token.
 -- Replaying an external coordinate already covered by the installed watermark skips that batch.
+-- A certified Kafka checkpoint binds the original resume token for every installed external intake watermark in its image root.
+-- Recovery through the retained suffix preserves the token of the first batch applied at each external coordinate.
 -- The sealed Kafka provider can close key admission below an ordered native recovery cut on the original topic.
 -- The cut binds the clean checkpoint digest, the exclusive offset and the receipt deadline.
 -- Arming requires an exact position census through the observed broker tip and preserves every key in the retained suffix.
