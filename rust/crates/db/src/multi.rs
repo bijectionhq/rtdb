@@ -49,6 +49,7 @@ pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, Hold
 pub(crate) use backup::PreparedRestore;
 pub use handoff::ReleasedHolding;
 pub use keeper_clock::{KeeperClock, KeeperTime};
+pub use ordered_writer::FundedServing;
 pub use pin::{NativeCheckpointInstallation, NativeDependentCarrier, NativeDependentOriginal, PinnedExport};
 pub use pipeline::WritePipeline;
 pub use ranked::{RankedBuild, RankedFiles, RankedPublication};

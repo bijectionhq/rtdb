@@ -72,7 +72,18 @@ impl rtdb_storage::sealing::PlaintextReleaseCheck for MultiSqlDelivery {
 enum ServingAccess {
     Unscoped,
     Activated(Arc<dyn ServingAuthority>),
+    Funded { application: rtdb_db::FundedServing, activation: Option<Arc<dyn ServingAuthority>> },
     Offline,
+}
+
+impl ServingAccess {
+    fn activation(&self) -> Option<&dyn ServingAuthority> {
+        match self {
+            Self::Activated(authority) => Some(authority.as_ref()),
+            Self::Funded { activation, .. } => activation.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 struct FreshViewReply {
@@ -454,6 +465,7 @@ impl MultiServing {
     async fn serving_permit(&self) -> Result<Option<rtdb_db::ServingPermit>> {
         match &self.access {
             ServingAccess::Activated(authority) => authority.acquire().await.map(Some),
+            ServingAccess::Funded { application, .. } => application.acquire().await.map(Some),
             ServingAccess::Unscoped => Ok(None),
             ServingAccess::Offline => Err(Anomaly::new(
                 AnomalyCategory::Unavailable,
@@ -470,6 +482,10 @@ impl MultiServing {
         if let Some(permit) = permit
             && let Err(error) = permit.check()
         {
+            if matches!(self.access, ServingAccess::Funded { .. }) {
+                self.serving_permit().await?;
+                return Ok(result);
+            }
             if let Some((started, initial_window)) = timing {
                 tracing::debug!(incarnation = %uuid::Uuid::from_bytes(self.incarnation),
                     ?initial_window, elapsed_micros = started.elapsed().as_micros(),
@@ -690,10 +706,11 @@ impl MultiServing {
     pub fn new(database: MultiDatabase, memory: Arc<MemoryBudget>) -> Self {
         let database = database.with_manifest_budget(Arc::clone(&memory)).with_sql_checkpoints(Arc::clone(&memory));
         let incarnation = database.incarnation();
-        let access = match database.serving_authority() {
-            Some(authority) => ServingAccess::Activated(authority),
-            None if database.activation_required() => ServingAccess::Offline,
-            None => ServingAccess::Unscoped,
+        let access = match (database.funded_serving(), database.serving_authority()) {
+            (Some(application), activation) => ServingAccess::Funded { application, activation },
+            (None, Some(authority)) => ServingAccess::Activated(authority),
+            (None, None) if database.activation_required() => ServingAccess::Offline,
+            (None, None) => ServingAccess::Unscoped,
         };
         let tokens = database.token_authority();
         let mut features = database.write_features().to_vec();
@@ -789,7 +806,7 @@ impl MultiServing {
     async fn open_query_view(
         &self, mut source: QuerySource, track: bool, sql: bool, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
-        if let ServingAccess::Activated(authority) = &self.access {
+        if let Some(authority) = self.access.activation() {
             source.at = match source.at {
                 At::AtLeast(basis) if basis.incarnation() != self.incarnation => At::AtLeast(cancellation.run_until_cancelled(
                     authority.translate_read_floor(basis)
@@ -1471,20 +1488,24 @@ impl ServingDriver for MultiServing {
     }
 
     async fn supports_timed_store_append(&self) -> bool {
-        matches!(self.access, ServingAccess::Activated(_))
+        self.access.activation().is_some()
             && self.database.lock().await.supports_timed_store_append()
     }
 
     async fn append_timed_store(
         &self, request: TimedStoreAppend, cancellation: &CancellationToken,
     ) -> Result<TimedStoreReceipt> {
-        if !matches!(self.access, ServingAccess::Activated(_)) {
-            return Err(rtdb_tx::transact::funding_kernel_unavailable());
-        }
-        self.serve_after_recovery(Some(cancellation), async {
+        let activation = match &self.access {
+            ServingAccess::Activated(_) => None,
+            ServingAccess::Funded { activation: Some(authority), .. } => Some(authority.acquire().await?),
+            _ => return Err(rtdb_tx::transact::funding_kernel_unavailable()),
+        };
+        let receipt = self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(self.writes.append_timed_store(request))
                 .await.ok_or_else(interrupted)?
-        }).await
+        }).await?;
+        if let Some(activation) = activation { activation.check()?; }
+        Ok(receipt)
     }
 
     async fn check_custody_delivery(&self, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
@@ -1517,13 +1538,16 @@ impl ServingDriver for MultiServing {
             }
             if serving.is_none() && work.is_none() && residence.is_none() { return Ok(None); }
             let window = rtdb_storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
-            let deadline = if let Some(permit) = serving {
+            let deadline = if let Some(permit) = &serving {
                 let sampled = std::time::Instant::now();
                 (sampled + permit.remaining()?).min(started + window)
             } else {
                 started + window
             };
-            Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, residence))))
+            Ok(Some(match serving {
+                Some(permit) => rtdb_storage::sealing::ReleasePermit::guarded(deadline, (work, residence), move || permit.check().is_ok()),
+                None => rtdb_storage::sealing::ReleasePermit::new(deadline, (work, residence)),
+            }))
         }).await.ok_or_else(interrupted)?
     }
 
@@ -1884,6 +1908,87 @@ mod tests {
             }],
             otherwise: vec![],
         }
+    }
+
+    #[tokio::test]
+    async fn funded_public_serving_uses_application_grants_during_control_outages() {
+        use std::sync::atomic::AtomicBool;
+        use rtdb_stream_journal::{Epoch, GrantChange, GrantOutcome, StreamJournal, WriterRoster, testing::{Cluster, Options, genesis}};
+
+        struct Activation(Arc<AtomicBool>);
+        impl ServingAuthority for Activation {
+            fn acquire(&self) -> rtdb_stream_journal::BoxFuture<'_, Result<rtdb_db::ServingPermit>> {
+                Box::pin(async {
+                    if self.0.load(Ordering::Acquire) {
+                        return Err(Anomaly::new(AnomalyCategory::Unavailable, "test/activation-offline", "Activation unavailable"));
+                    }
+                    rtdb_db::ServingPermit::bounded(Duration::ZERO, Duration::from_secs(30), Arc::new(|| Some(Duration::ZERO)))
+                })
+            }
+        }
+
+        const WORKER: &str = "urn:logkeeper:client:funded-serving-worker";
+        const ADMIN: &str = "urn:logkeeper:client:funded-serving-admin";
+        let cluster = Cluster::in_memory(Options::new([WORKER, ADMIN])).await.unwrap();
+        let genesis = genesis(&cluster, 31);
+        let journal = Arc::new(StreamJournal::for_cluster(&cluster, WORKER).unwrap());
+        let reserve = Arc::new(journal.new_proposer().unwrap());
+        let administrator = StreamJournal::for_cluster(&cluster, ADMIN).unwrap();
+        let id = Uuid::from_u128(genesis.stream_id().0);
+        let clock = Arc::new(AtomicI64::new(100));
+        let activation_offline = Arc::new(AtomicBool::new(false));
+        let kms = Arc::new(LocalKms::new(|| 0));
+        let store = Arc::new(MemoryStore::default());
+        let make = |node, journal: Arc<StreamJournal>| {
+            let clock = clock.clone();
+            MultiDatabase::new(MultiOptions { database: id, stream: genesis.stream_id(), node,
+                lease_micros: 3_000_000, drift_micros: 10_000 }, journal.clone(), store.clone(), kms.clone(),
+                Arc::new(move || Timestamp(clock.load(Ordering::Acquire)))).unwrap()
+                .with_history_journal(journal).with_stream_genesis(genesis.clone()).unwrap()
+                .with_ordered_writer_grants().with_serving_authority(Arc::new(Activation(activation_offline.clone())))
+        };
+        let primary_node = IpAddr::from([127, 0, 0, 1]);
+        let standby_node = IpAddr::from([127, 0, 0, 2]);
+        let mut primary = make(primary_node, journal.clone());
+        let standby = make(standby_node, reserve);
+        primary.create().await.unwrap();
+        assert_eq!(primary.tick(&BTreeSet::from([primary_node])).await.unwrap(), Role::Writer(Epoch(1)));
+        let funding = [7; 32];
+        let roster = WriterRoster::new(primary.ordered_writer_actor().unwrap(), standby.ordered_writer_actor().unwrap(),
+            funding, administrator.funding_authority()).unwrap();
+        primary.order_writer_roster(11, roster).await.unwrap();
+        let memory = MemoryBudget::new(64 << 20);
+        let primary = MultiServing::new(primary.with_funded_application_writer(funding).await.unwrap(), memory.clone());
+        let standby = MultiServing::new(standby.with_funded_application_writer(funding).await.unwrap(), memory);
+        let cancellation = CancellationToken::new();
+        activation_offline.store(true, Ordering::Release);
+        let no_placement = rtdb_db::Assigned { preferred: None, known: false };
+        assert_eq!(primary.tick(&no_placement).await.unwrap(), Role::Writer(Epoch(1)));
+        let request = write(1, "incumbent", None);
+        let initial = primary.transact(request.clone(), &cancellation).await.unwrap();
+        assert_eq!(standby.tick(&no_placement).await.unwrap(), Role::Follower);
+
+        clock.store(4_000_000, Ordering::Release);
+        assert_eq!(standby.tick(&no_placement).await.unwrap(), Role::Writer(Epoch(2)));
+        let retry = standby.transact(request, &cancellation).await.unwrap();
+        assert_eq!(initial.basis, retry.basis);
+        let newer = standby.transact(write(2, "standby", None), &cancellation).await.unwrap();
+        assert!(newer.basis > initial.basis);
+        let exact = QuerySource { branch: MAIN_BRANCH.into(), at: At::Exactly(initial.basis), layer: Layer::Merged };
+        let cut = administrator.stabilize_writer_grant(genesis.stream_id()).await.unwrap();
+        assert!(matches!(administrator.change_writer_grant(&cut, 20, GrantChange::Pause { order: 1 }).await.unwrap(), GrantOutcome::Applied(_)));
+        assert!(standby.query(exact.clone(), false, Timestamp(4_000_000), &cancellation).await.is_err());
+        let cut = administrator.ordered_writer_cut(genesis.stream_id()).await.unwrap();
+        assert!(matches!(administrator.change_writer_grant(&cut, 21, GrantChange::Resume { order: 2, pause: 20 }).await.unwrap(), GrantOutcome::Applied(_)));
+        let read = standby.query(exact.clone(), false, Timestamp(4_000_000), &cancellation).await.unwrap();
+        assert_eq!(read.cut.basis, initial.basis);
+        let delivery = standby.release_read(read.key_generation, &BTreeSet::new(), &cancellation).await.unwrap().unwrap();
+        delivery.check().unwrap();
+        administrator.close_for(genesis.stream_id(), None, [9; 32]).await.unwrap();
+        assert!(standby.query(exact, false, Timestamp(4_000_000), &cancellation).await.is_err());
+        assert!(standby.check_read_delivery(read.key_generation, &BTreeSet::new(), &cancellation).await.is_err());
+        assert!(delivery.check().is_err());
+        assert!(standby.transact(write(3, "after close", None), &cancellation).await.is_err());
     }
 
     #[tokio::test]

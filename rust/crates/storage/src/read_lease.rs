@@ -7,12 +7,34 @@ use crate::{Error, LeaseCutoff, Result};
 
 pub use crate::lease_decision::lease_admits;
 
+/// A monotonic elapsed clock that continues across system suspend.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn continuous_now() -> Option<Duration> {
+    #[cfg(target_os = "linux")]
+    let clock = libc::CLOCK_BOOTTIME;
+    #[cfg(target_os = "macos")]
+    let clock = libc::CLOCK_MONOTONIC_RAW;
+
+    let mut sample = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // clock_gettime writes only to the live, uniquely borrowed timespec.
+    if unsafe { libc::clock_gettime(clock, &mut sample) } != 0 {
+        return None;
+    }
+    let seconds = u64::try_from(sample.tv_sec).ok()?;
+    let nanos = u32::try_from(sample.tv_nsec).ok()?;
+    (nanos < 1_000_000_000).then(|| Duration::new(seconds, nanos))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn continuous_now() -> Option<Duration> { None }
+
 /// A reader's entitlement to begin provider requests for files its catalog references, until a cutoff.
 /// Checked when each request is admitted; a request already admitted runs to completion.
 /// Collection never waits for a lease: it bounds work that holds plaintext or a provider's grant, not file retention.
 pub struct ReadLease {
     clocked: Option<ClockedCutoff>,
     provider: Option<Instant>,
+    guards: Vec<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 /// A cutoff on a monotonic clock the caller supplies, such as the node's, so simulated time can drive it.
@@ -25,13 +47,20 @@ struct ClockedCutoff {
 impl ReadLease {
     /// A lease that admits requests strictly before `deadline` on `clock`'s monotonic microseconds.
     pub fn new(deadline: i64, clock: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
-        Self { clocked: Some(ClockedCutoff { deadline, clock }), provider: None }
+        Self { clocked: Some(ClockedCutoff { deadline, clock }), provider: None, guards: Vec::new() }
     }
 
     /// A provider's monotonic cutoff can shorten a serving view across clock origins.
     pub fn until(deadline: Instant) -> Self {
-        Self { clocked: None, provider: Some(deadline) }
+        Self { clocked: None, provider: Some(deadline), guards: Vec::new() }
     }
+
+    pub(crate) fn with_guard(mut self, check: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        self.guards.push(Arc::new(check));
+        self
+    }
+
+    fn guards_live(&self) -> bool { self.guards.iter().all(|check| check()) }
 
     /// The provider's original monotonic cutoff, if this lease carries one.
     pub fn provider_cutoff(&self) -> Option<Instant> { self.provider }
@@ -44,6 +73,7 @@ impl ReadLease {
     }
 
     pub(crate) fn remaining(&self) -> Duration {
+        if !self.guards_live() { return Duration::ZERO; }
         let clocked = self.clocked.as_ref().map_or(Duration::MAX, |cutoff| {
             Duration::from_micros(u64::try_from(cutoff.deadline.saturating_sub((cutoff.clock)())).unwrap_or_default())
         });
@@ -64,7 +94,8 @@ impl ReadLease {
             (Some(mine), Some(theirs)) => Some(mine.min(theirs)),
             (mine, theirs) => mine.or(theirs),
         };
-        Arc::new(Self { clocked, provider })
+        let guards = self.guards.iter().chain(&other.guards).cloned().collect();
+        Arc::new(Self { clocked, provider, guards })
     }
 
     /// A request admitted in time may still find its object gone if it ran past the cutoff.
@@ -84,7 +115,7 @@ impl ReadLease {
         if !self.clocked.as_ref().is_none_or(|cutoff| lease_admits((cutoff.clock)(), cutoff.deadline)) {
             return Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Clocked });
         }
-        if !self.provider.is_none_or(|deadline| Instant::now() < deadline) {
+        if !self.guards_live() || self.provider.is_some_and(|deadline| Instant::now() >= deadline) {
             return Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider });
         }
         Ok(())
@@ -149,6 +180,24 @@ mod tests {
         let combined = clocked.earlier(expired_provider);
         assert!(combined.remaining().is_zero());
         assert!(matches!(combined.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider })), "an expired provider lease raises the typed expiry");
+    }
+
+    #[test]
+    fn a_combined_lease_preserves_the_longer_permits_revocation_guard() {
+        use std::sync::atomic::AtomicBool;
+
+        let live = Arc::new(AtomicBool::new(true));
+        let guarded = {
+            let live = live.clone();
+            Arc::new(ReadLease::until(Instant::now() + Duration::from_secs(60))
+                .with_guard(move || live.load(Ordering::Acquire)))
+        };
+        let shorter = Arc::new(ReadLease::until(Instant::now() + Duration::from_secs(30)));
+        let combined = shorter.earlier(guarded);
+        assert!(combined.check().is_ok());
+        live.store(false, Ordering::Release);
+        assert!(combined.remaining().is_zero());
+        assert!(matches!(combined.check(), Err(Error::ReadLeaseExpired { cutoff: LeaseCutoff::Provider })));
     }
 
     #[test]

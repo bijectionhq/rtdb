@@ -251,6 +251,10 @@ impl StreamJournal {
         self.writer.historical_read_cut(stream).await.map(Into::into)
     }
 
+    pub async fn grant_admission_cut(&self, stream: StreamId) -> Result<HistoricalPublishedCut> {
+        self.writer.grant_admission_cut(stream).await.map(Into::into)
+    }
+
     /// Verify a retained record against the supplied historical cut.
     pub async fn read_historical_record(&self, cut: &AuthenticatedCut, at: Lsn) -> Result<(Bytes, VerifiedLeaf)> {
         let (bytes, leaf) = self.writer.read_historical_record(&cut.0, at).await?;
