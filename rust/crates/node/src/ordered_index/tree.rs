@@ -1910,7 +1910,7 @@ mod count_tests {
         let root = tree.edit(None, edits).await?.unwrap();
         let mut pointer = tree.persist(&root, 0, &mut BTreeMap::new(), &token).await?;
         let bytes = storage.object_store().get(&tree.page_key(pointer.generation, &pointer.digest)?).await?;
-        assert!(bytes.starts_with(b"{\"Branch\"") && bytes.len() >= MIN_PARALLEL_BRANCH_BYTES);
+        assert!(bytes.starts_with(&ipc::CONTINUATION) && bytes.len() >= MIN_PARALLEL_BRANCH_BYTES);
         let tree = Tree::new(&storage, &directory, &memory, 0).await?;
         let valid = tree.open_page(&Link::Stored(Arc::clone(&pointer)), false, true).await?;
         assert_eq!(valid.entries, 1200);
