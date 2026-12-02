@@ -465,3 +465,180 @@ fn wrong_catalog_digest_cannot_enable_collection() {
     ));
     assert!(plan(&state, &history, &[otherwise_unused]).is_empty());
 }
+
+#[test]
+fn differential_lean_reclamation_traces() {
+    fn encode(state: &State, history: &History, result: Option<Refusal>) -> u64 {
+        let image = state.to_image();
+        let closure = reach(state, history);
+        let phase = |index| match image.allocations.get(&Name::Obj(PRODUCER, index)) {
+            None => 0,
+            Some(record) => match record.status {
+                AllocationStatus::Allocated => 1,
+                AllocationStatus::Released => 2,
+                AllocationStatus::Granted => 3,
+                AllocationStatus::Settled => 4,
+            },
+        };
+        let object_phases = (0..3).map(|id| phase(id) << (3 * id)).sum::<u64>();
+        let reachable = (0..3)
+            .filter(|&id| closure.contains(Name::Obj(PRODUCER, id)))
+            .map(|id| 1u64 << id)
+            .sum::<u64>();
+        let active = state.roots().map(|(id, _)| 1u64 << id.0).sum::<u64>();
+        let verdict = match result {
+            None => 0,
+            Some(Refusal::Ended(Reason::SessionExpired)) => 1,
+            Some(Refusal::Reused(_)) => 2,
+            Some(Refusal::Retired(_)) => 3,
+            Some(Refusal::ReusedRoot(_)) => 4,
+            Some(Refusal::NotInstalled { .. }) => 5,
+            Some(Refusal::InvalidGrant) => 6,
+            Some(unexpected) => panic!("unexpected refusal {unexpected:?}"),
+        };
+        let children = image
+            .allocations
+            .iter()
+            .map(|(name, allocation)| {
+                let Name::Obj(PRODUCER, id) = name else {
+                    panic!("unexpected fixture name {name:?}")
+                };
+                match &allocation.edges {
+                    EdgeSet::Known(edges) if edges.is_empty() => 0,
+                    EdgeSet::Known(edges) => {
+                        let [
+                            Edge {
+                                name: Name::Obj(PRODUCER, child),
+                                digest,
+                            },
+                        ] = edges.as_slice()
+                        else {
+                            panic!("unexpected fixture edges {edges:?}")
+                        };
+                        assert_eq!(*digest, [0; 32]);
+                        (child + 1) << (2 * id)
+                    }
+                    EdgeSet::Unknown(scope) => panic!("unexpected fixture scope {scope:?}"),
+                }
+            })
+            .sum::<u64>();
+        let root_targets = image
+            .roots
+            .iter()
+            .map(|(id, root)| {
+                assert_eq!(root.owner, Owner::Session(PRODUCER));
+                let (1, Some(Name::Obj(PRODUCER, target))) =
+                    (root.target.names.len(), root.target.names.first())
+                else {
+                    panic!("unexpected fixture root {root:?}")
+                };
+                assert!(root.target.cuts.is_none() && root.target.from.is_none());
+                (target + 1 + u64::from(root.released.is_some()) * 4) << (3 * id.0)
+            })
+            .sum::<u64>();
+        object_phases
+            + (reachable << 9)
+            + (active << 12)
+            + (state.epoch().unwrap_or(0) << 15)
+            + (u64::from(image.ended.contains_key(&Owner::Session(PRODUCER))) << 17)
+            + (verdict << 18)
+            + (children << 21)
+            + (root_targets << 27)
+    }
+
+    #[derive(Debug)]
+    enum Action {
+        Install(Epoch),
+        Create(u64, Option<u64>),
+        ReleaseObject(u64),
+        Retain(u128, u64),
+        ReleaseRoot(u128),
+        EndSession,
+        Grant(Epoch, u64),
+        Settle(u64),
+    }
+
+    fn step(state: &State, history: &History, action: &Action) -> Result<State, Refusal> {
+        let name = |id| Name::Obj(PRODUCER, id);
+        match *action {
+            Action::Install(epoch) => install(state, epoch),
+            Action::Create(id, child) => {
+                let children: Vec<_> = child.map(|id| edge(name(id))).into_iter().collect();
+                create(state, history, PRODUCER, name(id), [0; 32], &children)
+            }
+            Action::ReleaseObject(id) => release_allocation(state, PRODUCER, name(id)),
+            Action::Retain(id, target) => retain_session(
+                state,
+                history,
+                PRODUCER,
+                RootId(id),
+                hold_object(name(target)),
+            ),
+            Action::ReleaseRoot(id) => release(state, RootId(id), Reason::Released),
+            Action::EndSession => end(state, Owner::Session(PRODUCER), Reason::SessionExpired),
+            Action::Grant(epoch, mask) => {
+                let candidates = (0..3)
+                    .filter(|id| mask & (1 << id) != 0)
+                    .map(name)
+                    .collect::<Vec<_>>();
+                let installed = state.require_installed(epoch)?;
+                Ok(grant(installed, history, &candidates).0)
+            }
+            Action::Settle(id) => match state.retry_grant(name(id)) {
+                Some(grant) => settle(state, &grant, Settled::Deleted),
+                None => Err(Refusal::InvalidGrant),
+            },
+        }
+    }
+
+    let fixture = include_str!("fixtures/reclaim.tsv");
+    let history = History::default();
+    assert_eq!(fixture.lines().count(), 4096);
+    for (seed, line) in fixture.lines().enumerate() {
+        let seed = seed as u64;
+        let mut expected = line.split('\t').map(|value| value.parse::<u64>().unwrap());
+        assert_eq!(expected.next(), Some(seed));
+        let actions = [
+            Action::Install(1),
+            Action::Create(0, None),
+            Action::Create(1, (seed & 1 != 0).then_some(0)),
+            Action::Create(2, Some(if seed & 2 != 0 { 1 } else { 0 })),
+            Action::Retain(0, seed / 4 % 3),
+            Action::ReleaseObject(0),
+            Action::ReleaseObject(1),
+            Action::ReleaseObject(2),
+            Action::Grant(1, seed / 16 % 8),
+            Action::Retain(1, seed / 128 % 3),
+            Action::ReleaseRoot(u128::from(seed / 512 % 2)),
+            Action::Grant(if seed & 1024 != 0 { 0 } else { 1 }, 7),
+            Action::Settle(seed % 3),
+            Action::Install(2),
+            Action::Grant(1, 7),
+            Action::EndSession,
+            Action::Retain(2, 0),
+            Action::Grant(2, 7),
+            Action::Settle(0),
+            Action::Settle(1),
+            Action::Settle(2),
+            Action::Create(0, None),
+            Action::Install(1),
+        ];
+        let mut state = State::new(DATABASE);
+        for action in actions {
+            let result = step(&state, &history, &action);
+            let refusal = match result {
+                Ok(next) => {
+                    state = next;
+                    None
+                }
+                Err(refusal) => Some(refusal),
+            };
+            assert_eq!(
+                Some(encode(&state, &history, refusal)),
+                expected.next(),
+                "seed {seed}: {action:?}"
+            );
+        }
+        assert_eq!(expected.next(), None);
+    }
+}
