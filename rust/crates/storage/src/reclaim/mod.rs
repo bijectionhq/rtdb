@@ -4,6 +4,7 @@ pub mod erase;
 mod image;
 pub mod ledger;
 pub mod names;
+pub mod roots;
 mod trace;
 
 pub use rtdb_reclaim::{self as kernel, Settled};

@@ -21,8 +21,9 @@ mod authenticated;
 mod remote;
 pub use authenticated::{
     CommittedGrant, GrantOutcome, InstalledEpoch, ReclamationLedger, ReclamationSnapshot,
-    RecoveryCheckpoint,
+    RecoveryCheckpoint, SessionRenewal,
 };
+pub(super) use authenticated::{SessionWrite, refused as refusal};
 
 pub(crate) const LEDGER_KEY: &str = "reclaim-ledger";
 const MAGIC: &[u8] = b"RTDBRECLAIM\x01";

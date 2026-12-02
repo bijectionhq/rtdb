@@ -689,6 +689,13 @@ contract LedgerBackedObjectCollection {
         -- The provider prevents that comparison from replacing changed ledger bytes.
         -- Each locked ledger replacement compares the same authenticated entry under the residence lock.
 
+    @invariant DrainedViewRelease
+        -- A process admits provider work at cuts covered by its acknowledged session roots.
+        -- A pending change requires both the acknowledged and proposed coverage for new admission.
+        -- Closing a process-local view stops new admission and keeps its root until its last admitted provider operation drains.
+        -- The session records a new renewal coordinate in the ledger while a view or admitted operation holds its coverage.
+        -- Each renewal identifies its complete process incarnation.
+
     @invariant GrantFromAppliedHead
         -- Each ledger-backed cycle holds the writer publication lock through capture of the applied head, the ledger read and the grant comparison.
         -- The ledger epoch matches the installed writer epoch.

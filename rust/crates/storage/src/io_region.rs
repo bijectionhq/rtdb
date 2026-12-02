@@ -1,7 +1,10 @@
-use std::sync::Arc;
+use crate::{Error, IoClass, IoLane, ReadLease, Result, reclaim::roots::ReadRoot};
 use parking_lot::Mutex;
-use tokio_util::{sync::CancellationToken, task::{TaskTracker, task_tracker::TaskTrackerToken}};
-use crate::{Error, IoClass, IoLane, ReadLease, Result};
+use std::sync::Arc;
+use tokio_util::{
+    sync::CancellationToken,
+    task::{TaskTracker, task_tracker::TaskTrackerToken},
+};
 
 tokio::task_local! {
     static RETAINED_OWNER: Arc<dyn Send + Sync>;
@@ -11,35 +14,69 @@ tokio::task_local! {
     static IO_CLASS: IoClass;
 }
 
-/// The owners an execution keeps alive while it reads the physical catalogs it captured: the captured values themselves
-/// and any custody a hosted storage owner granted for them. No reader registers with local or object-store storage.
+/// Keeps captured catalogs and their read authority alive through provider operations.
 pub struct HeldView {
     _owners: Arc<[Arc<dyn Send + Sync>]>,
+    roots: Arc<[Arc<ReadRoot>]>,
 }
 
 impl HeldView {
     pub fn new(catalog: Arc<dyn Send + Sync>, admissions: Vec<Arc<dyn Send + Sync>>) -> Self {
-        Self { _owners: std::iter::once(catalog).chain(admissions).collect() }
+        Self {
+            _owners: std::iter::once(catalog).chain(admissions).collect(),
+            roots: Arc::from([]),
+        }
     }
 
     /// Carries a recovery registration issued by the owner of the opened storage residence.
     pub fn recovery(registration: Arc<dyn Send + Sync>) -> Arc<Self> {
-        Arc::new(Self { _owners: Arc::from([registration]) })
+        Arc::new(Self {
+            _owners: Arc::from([registration]),
+            roots: Arc::from([]),
+        })
+    }
+
+    /// The caller pairs the local root with a catalog captured at that root's cut.
+    pub fn rooted(owner: Arc<dyn Send + Sync>, root: Arc<ReadRoot>) -> Arc<Self> {
+        Arc::new(Self {
+            _owners: Arc::from([owner]),
+            roots: Arc::from([root]),
+        })
+    }
+
+    fn nested(parent: Arc<Self>, view: Arc<Self>) -> Arc<Self> {
+        let mut roots = parent.roots.to_vec();
+        for root in view.roots.iter() {
+            if !roots.iter().any(|existing| Arc::ptr_eq(existing, root)) {
+                roots.push(root.clone());
+            }
+        }
+        Arc::new(Self {
+            _owners: Arc::from([parent as Arc<dyn Send + Sync>, view]),
+            roots: roots.into(),
+        })
     }
 
     /// Admits the captured catalog with its storage owner before reading files selected from it.
     pub async fn catalog(
-        store: &dyn crate::ObjectStore, owner: Arc<dyn Send + Sync>, cut: Option<rtdb_types::CatalogCut>,
+        store: &dyn crate::ObjectStore,
+        owner: Arc<dyn Send + Sync>,
+        cut: Option<rtdb_types::CatalogCut>,
     ) -> rtdb_types::Result<Arc<Self>> {
         Self::catalog_at(store, owner, cut, None).await
     }
 
     pub async fn catalog_at(
-        store: &dyn crate::ObjectStore, owner: Arc<dyn Send + Sync>, cut: Option<rtdb_types::CatalogCut>,
+        store: &dyn crate::ObjectStore,
+        owner: Arc<dyn Send + Sync>,
+        cut: Option<rtdb_types::CatalogCut>,
         checkpoint: Option<rtdb_types::CatalogCheckpoint>,
     ) -> rtdb_types::Result<Arc<Self>> {
         let admission = store.admit_catalog(cut, checkpoint).await?;
-        Ok(Arc::new(Self { _owners: std::iter::once(owner).chain(admission).collect() }))
+        Ok(Arc::new(Self {
+            _owners: std::iter::once(owner).chain(admission).collect(),
+            roots: Arc::from([]),
+        }))
     }
 }
 
@@ -96,14 +133,15 @@ impl IoRegion {
         RETAINED_OWNER.scope(owner, work).await
     }
     /// Carries a held view into both synchronous and provider-backed reads in this execution.
-    pub fn reading<F: std::future::Future>(view: Arc<HeldView>, work: F) -> impl std::future::Future<Output = F::Output> {
+    pub async fn reading<F: std::future::Future>(
+        view: Arc<HeldView>,
+        work: F,
+    ) -> F::Output {
         let view = match HELD_VIEW.try_with(Arc::clone) {
-            Ok(parent) if !Arc::ptr_eq(&parent, &view) => {
-                Arc::new(HeldView { _owners: Arc::from([parent as Arc<dyn Send + Sync>, view]) })
-            }
+            Ok(parent) if !Arc::ptr_eq(&parent, &view) => HeldView::nested(parent, view),
             _ => view,
         };
-        HELD_VIEW.scope(view, work)
+        HELD_VIEW.scope(view, work).await
     }
 
     /// Transfers this read's held authority before spawning work that may admit reads of its own.
@@ -195,13 +233,30 @@ impl IoRegion {
         let closed = self.closed.lock();
         if *closed { return Err(Error::Closed("I/O region is closed".into())); }
         let lease = if self.parent.is_none() { READ_LEASE.try_with(Arc::clone).ok() } else { None };
-        if let Some(lease) = &lease { lease.check()?; }
-        let mut admission = self.parent.as_ref().map(|parent| parent.admit()).transpose()?
-            .unwrap_or_else(|| {
-                let mut lifetimes: Vec<Arc<dyn Send + Sync>> = RETAINED_OWNER.try_with(Arc::clone).ok().into_iter().collect();
-                if let Ok(view) = HELD_VIEW.try_with(Arc::clone) { lifetimes.push(view); }
-                IoAdmission { tokens: Vec::new(), lifetimes, lease }
-            });
+        if let Some(lease) = &lease {
+            lease.check()?;
+        }
+        let mut admission = match &self.parent {
+            Some(parent) => parent.admit()?,
+            None => {
+                let mut lifetimes: Vec<Arc<dyn Send + Sync>> = RETAINED_OWNER
+                    .try_with(Arc::clone)
+                    .ok()
+                    .into_iter()
+                    .collect();
+                if let Ok(view) = HELD_VIEW.try_with(Arc::clone) {
+                    for root in view.roots.iter() {
+                        lifetimes.push(root.begin_io()?);
+                    }
+                    lifetimes.push(view);
+                }
+                IoAdmission {
+                    tokens: Vec::new(),
+                    lifetimes,
+                    lease,
+                }
+            }
+        };
         admission.tokens.push(self.tasks.token());
         admission.lifetimes.extend(self.lifetime.iter().cloned());
         Ok(admission)

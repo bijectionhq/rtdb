@@ -1,12 +1,13 @@
-use std::{cmp::Reverse, num::NonZeroUsize, sync::Arc};
+use std::{cmp::Reverse, collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
 use bytes::{BufMut, Bytes, BytesMut};
 use rtdb_format::keys::PhysicalObjectName;
 use rtdb_reclaim::{
     Digest, Edge, Edges, Epoch, Grant, Incarnation, Name, Owner, Position, Reason, RecoveryEdges,
-    Refusal, RootId, Settled, State,
+    Refusal, RootId, Settled, State, Target,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use uuid::Uuid;
 
 use super::{CasOutcome, Ledger, LedgerSnapshot};
 use crate::{
@@ -30,8 +31,31 @@ pub struct ReclamationLedger {
 pub struct ReclamationSnapshot {
     storage: LedgerSnapshot,
     state: State,
+    renewals: BTreeMap<Incarnation, u64>,
     erasure: Bytes,
     cipher: Arc<Cipher>,
+}
+
+/// The latest renewal of a process session in one database incarnation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SessionRenewal {
+    database: Incarnation,
+    session: Incarnation,
+    revision: u64,
+}
+
+impl SessionRenewal {
+    pub fn database(self) -> Incarnation {
+        self.database
+    }
+
+    pub fn session(self) -> Incarnation {
+        self.session
+    }
+
+    pub fn revision(self) -> u64 {
+        self.revision
+    }
 }
 
 /// A confirmed checkpoint and its authenticated recovery closure at a replica cut.
@@ -112,12 +136,21 @@ impl ReclamationLedger {
         let sealed = storage
             .bytes()
             .ok_or_else(|| invalid("The database's reclamation ledger is missing"))?;
-        let binding = associated(self.database, storage.revision());
-        let plaintext = self.cipher.open(&binding, sealed).map_err(invalid)?;
-        let (state, erasure) = decode(self.database, plaintext)?;
+        let revision = storage.revision();
+        let binding = associated(self.database, revision);
+        let (state, renewals, erasure) = match self.cipher.open(&binding, sealed) {
+            Ok(plaintext) => decode(self.database, revision, plaintext)?,
+            Err(_) => {
+                let binding = associated_legacy(self.database, revision);
+                let plaintext = self.cipher.open(&binding, sealed).map_err(invalid)?;
+                let (state, erasure) = decode_legacy(self.database, plaintext)?;
+                (state, BTreeMap::new(), erasure)
+            }
+        };
         Ok(ReclamationSnapshot {
             storage,
             state,
+            renewals,
             erasure,
             cipher: Arc::clone(&self.cipher),
         })
@@ -134,6 +167,7 @@ impl ReclamationLedger {
         let snapshot = ReclamationSnapshot {
             storage,
             state,
+            renewals: BTreeMap::new(),
             erasure,
             cipher: Arc::clone(&self.cipher),
         };
@@ -172,7 +206,7 @@ fn install_state(state: &State, epoch: Epoch) -> Result<State> {
     rtdb_reclaim::install(state, epoch).map_err(refused)
 }
 
-fn refused(refusal: Refusal) -> Anomaly {
+pub(in crate::reclaim) fn refused(refusal: Refusal) -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Conflict,
         "rtdb.storage/reclaim-ledger-refused",
@@ -186,6 +220,11 @@ fn already_initialized() -> Anomaly {
         "rtdb.storage/reclaim-ledger-exists",
         "The reclamation ledger already exists for this incarnation",
     )
+}
+
+pub(in crate::reclaim) enum SessionWrite {
+    Written(CasOutcome),
+    Refused(Refusal),
 }
 
 impl ReclamationSnapshot {
@@ -321,6 +360,112 @@ impl ReclamationSnapshot {
         self.cas(state, "retain_checkpoint", &[]).await
     }
 
+    pub(in crate::reclaim) fn has_session_root(
+        &self,
+        session: Incarnation,
+        id: RootId,
+        target: &Target,
+    ) -> bool {
+        self.session_cut_roots(session)
+            .any(|(own, root)| own == id && &root.target == target)
+    }
+
+    pub(in crate::reclaim) async fn register_session(
+        mut self,
+        session: Incarnation,
+        root: RootId,
+        target: Target,
+        edges: &(dyn Edges + Sync),
+    ) -> Result<CasOutcome> {
+        let state = rtdb_reclaim::retain_session(&self.state, edges, session, root, target)
+            .map_err(refused)?;
+        self.renewals.insert(session, self.storage.next_revision()?);
+        self.cas(state, "register_session", &[]).await
+    }
+
+    pub fn session_renewals(&self) -> impl Iterator<Item = SessionRenewal> + '_ {
+        self.renewals
+            .iter()
+            .map(|(&session, &revision)| SessionRenewal {
+                database: self.state.database(),
+                session,
+                revision,
+            })
+    }
+
+    pub(in crate::reclaim) async fn renew_session(
+        mut self,
+        session: Incarnation,
+    ) -> Result<CasOutcome> {
+        if !self.renewals.contains_key(&session) || self.session_cut_roots(session).next().is_none()
+        {
+            return Err(Anomaly::new(
+                AnomalyCategory::Conflict,
+                "rtdb.storage/reclaim-session-ended",
+                "The session has no live registration",
+            ));
+        }
+        self.renewals.insert(session, self.storage.next_revision()?);
+        let same = self.state.clone();
+        self.cas(same, "renew_session", &[]).await
+    }
+
+    pub(in crate::reclaim) fn has_session_coverage(
+        &self,
+        session: Incarnation,
+        targets: &[Target],
+    ) -> bool {
+        let current = self
+            .session_cut_roots(session)
+            .map(|(_, entry)| &entry.target)
+            .collect::<Vec<_>>();
+        current.len() == targets.len() && targets.iter().all(|target| current.contains(&target))
+    }
+
+    pub(in crate::reclaim) async fn replace_session(
+        mut self,
+        session: Incarnation,
+        edges: &(dyn Edges + Sync),
+        targets: &[Target],
+    ) -> Result<SessionWrite> {
+        let mut state = self.state.clone();
+        for target in targets {
+            let root = RootId(Uuid::new_v4().as_u128());
+            state = match rtdb_reclaim::retain_session(&state, edges, session, root, target.clone())
+            {
+                Ok(state) => state,
+                Err(reason) => return Ok(SessionWrite::Refused(reason)),
+            };
+        }
+        for (root, _) in self.session_cut_roots(session) {
+            state = match rtdb_reclaim::release(&state, root, Reason::Released) {
+                Ok(state) => state,
+                Err(reason) => return Ok(SessionWrite::Refused(reason)),
+            };
+        }
+        self.renewals.insert(session, self.storage.next_revision()?);
+        Ok(SessionWrite::Written(
+            self.cas(state, "replace_session", &[]).await?,
+        ))
+    }
+
+    pub(in crate::reclaim) async fn fence_session_attempt(self) -> Result<CasOutcome> {
+        let same = self.state.clone();
+        self.cas(same, "fence_session", &[]).await
+    }
+
+    fn session_cut_roots(
+        &self,
+        session: Incarnation,
+    ) -> impl Iterator<Item = (RootId, &rtdb_reclaim::Root)> {
+        self.state.roots().filter(move |(_, entry)| {
+            entry.owner == Owner::Session(session)
+                && entry.target.cuts.is_some()
+                && entry.target.names.is_empty()
+                && entry.target.from.is_none()
+        })
+    }
+
     /// Commits grants against the supplied applied head.
     /// The writer holds its publication lock from the ledger and history reads through this CAS.
     pub async fn grant(
@@ -353,7 +498,7 @@ impl ReclamationSnapshot {
         let database = self.state.database();
         let revision = self.storage.next_revision()?;
         let binding = associated(database, revision);
-        let plaintext = encode(&state, &self.erasure)?;
+        let plaintext = encode(&state, &self.renewals, &self.erasure)?;
         let sealed = self.cipher.seal(&binding, &plaintext)?;
         let observation = rtdb_types::dst_trace::enabled().then(|| CasObservation {
             database,
@@ -368,31 +513,84 @@ impl ReclamationSnapshot {
 
 fn associated(database: Incarnation, revision: u64) -> String {
     format!(
+        "rtdb.reclaim/ledger-v2/session-policy/{}/{revision}",
+        rtdb_types::dst_trace::hex(&database.0)
+    )
+}
+
+fn associated_legacy(database: Incarnation, revision: u64) -> String {
+    format!(
         "rtdb.reclaim/ledger-v2/{}/{revision}",
         rtdb_types::dst_trace::hex(&database.0)
     )
 }
 
-fn encode(state: &State, erasure: &[u8]) -> Result<Bytes> {
+fn decode_legacy(database: Incarnation, plaintext: Bytes) -> Result<(State, Bytes)> {
+    let end = plaintext
+        .first_chunk::<8>()
+        .copied()
+        .map(u64::from_be_bytes)
+        .and_then(|length| usize::try_from(length).ok())
+        .and_then(|length| length.checked_add(8))
+        .filter(|&end| end <= plaintext.len())
+        .ok_or_else(|| invalid("The authenticated ledger has an invalid legacy state extent"))?;
+    let state = image::decode(database, &plaintext[8..end])?;
+    Ok((state, plaintext.slice(end..)))
+}
+
+const SESSION_RECORD_BYTES: usize = 40;
+
+fn encode(state: &State, renewals: &BTreeMap<Incarnation, u64>, erasure: &[u8]) -> Result<Bytes> {
     let state = image::encode(state)?;
     let mut buffer = BytesMut::new();
     buffer.put_u64(state.len() as u64);
+    buffer.put_u64(renewals.len() as u64);
     buffer.put_slice(&state);
+    for (session, revision) in renewals {
+        buffer.put_slice(&session.0);
+        buffer.put_u64(*revision);
+    }
     buffer.put_slice(erasure);
     Ok(buffer.freeze())
 }
 
-fn decode(database: Incarnation, plaintext: Bytes) -> Result<(State, Bytes)> {
-    let size = plaintext
-        .first_chunk::<8>()
-        .copied()
-        .map(u64::from_be_bytes)
-        .and_then(|size| usize::try_from(size).ok())
-        .and_then(|size| size.checked_add(8))
+fn decode(
+    database: Incarnation,
+    revision: u64,
+    plaintext: Bytes,
+) -> Result<(State, BTreeMap<Incarnation, u64>, Bytes)> {
+    let header = plaintext
+        .first_chunk::<16>()
+        .ok_or_else(|| invalid("The authenticated ledger header is incomplete"))?;
+    let read_size = |bytes: &[u8]| {
+        usize::try_from(u64::from_be_bytes(
+            bytes.try_into().expect("header field width"),
+        ))
+    };
+    let state_end = read_size(&header[..8])
+        .ok()
+        .and_then(|size| size.checked_add(header.len()))
         .filter(|&end| end <= plaintext.len())
         .ok_or_else(|| invalid("The authenticated ledger has an invalid state extent"))?;
-    let state = image::decode(database, &plaintext[8..size])?;
-    Ok((state, plaintext.slice(size..)))
+    let renewals_end = read_size(&header[8..])
+        .ok()
+        .and_then(|count| count.checked_mul(SESSION_RECORD_BYTES))
+        .and_then(|length| state_end.checked_add(length))
+        .filter(|&end| end <= plaintext.len())
+        .ok_or_else(|| invalid("The authenticated ledger has an invalid session renewal extent"))?;
+    let mut renewals = BTreeMap::new();
+    for record in plaintext[state_end..renewals_end].chunks_exact(SESSION_RECORD_BYTES) {
+        let (identity, coordinate) = record.split_at(32);
+        let session = Incarnation(identity.try_into().expect("session identity width"));
+        let renewed = u64::from_be_bytes(coordinate.try_into().expect("session revision width"));
+        if renewed == 0 || renewed > revision || renewals.insert(session, renewed).is_some() {
+            return Err(invalid(
+                "The authenticated ledger has an invalid session renewal",
+            ));
+        }
+    }
+    let state = image::decode(database, &plaintext[header.len()..state_end])?;
+    Ok((state, renewals, plaintext.slice(renewals_end..)))
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
@@ -401,19 +599,21 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeMap, ops::RangeInclusive};
+    use std::ops::RangeInclusive;
 
     use rtdb_reclaim::{
-        EdgeSet, Position, SourcePosition, SourceWatermarks, Src, create, release_allocation,
+        Cuts, EdgeSet, Position, RootError, SourcePosition, SourceWatermarks, Src, create,
+        release_allocation,
     };
     use rtdb_types::kernel::ObjectName;
 
     use super::*;
     use crate::{
-        LocalStore, MemoryStore, ObjectStore,
+        HeldView, IoRegion, LocalStore, MemoryStore, ObjectStore,
         reclaim::{
             allocate::{AllocationWriter, CompletedFile},
             deletion::ReclamationDeleter,
+            roots::{CoverageUpdate, SessionRegistration, SessionRoots},
         },
     };
 
@@ -450,6 +650,192 @@ mod tests {
             static EMPTY_HEADS: BTreeMap<Src, SourcePosition> = BTreeMap::new();
             Some(&EMPTY_HEADS)
         }
+    }
+
+    async fn acknowledged_session() -> (Arc<ReclamationLedger>, Arc<SessionRoots>) {
+        let ledger = Arc::new(ReclamationLedger::new(
+            Ledger::memory(),
+            Incarnation([10; 32]),
+            Arc::new(Cipher::new(&[1; 32]).unwrap()),
+        ));
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        let snapshot = ledger.read().await.unwrap();
+        let installed = snapshot.state().require_installed(1).unwrap();
+        let advanced = rtdb_reclaim::advance_head(installed, &EmptyEdges, 4).unwrap();
+        let installed = advanced.require_installed(1).unwrap();
+        let state = rtdb_reclaim::clip(installed, 2, 2).unwrap();
+        snapshot.cas(state, "fixture", &[]).await.unwrap();
+        let roots = SessionRegistration::new(Arc::clone(&ledger), 2)
+            .register(4, &EmptyEdges)
+            .await
+            .unwrap();
+        (ledger, roots)
+    }
+
+    #[tokio::test]
+    async fn io_region_releases_a_closed_root_after_cancelled_provider_work_drains() {
+        let (_, roots) = acknowledged_session().await;
+        let root = roots.admit(2, 0).unwrap();
+        let view = HeldView::rooted(Arc::new(()), root.clone());
+        let region = IoRegion::new();
+        let (entered, started) = tokio::sync::oneshot::channel();
+        let (finish, finished) = tokio::sync::oneshot::channel();
+        let read = tokio::spawn(IoRegion::reading(view.clone(), {
+            let region = region.clone();
+            async move {
+                region
+                    .run_async(async {
+                        entered.send(()).unwrap();
+                        finished.await.unwrap();
+                        Ok(())
+                    })
+                    .await
+            }
+        }));
+        started.await.unwrap();
+        read.abort();
+        assert!(read.await.unwrap_err().is_cancelled());
+        root.close();
+        assert!(roots.holds_local());
+        let inner = HeldView::rooted(Arc::new(()), roots.admit(2, 0).unwrap());
+        let retry = IoRegion::reading(
+            view,
+            IoRegion::reading(inner, region.run_async(async { Ok(()) })),
+        )
+        .await;
+        assert!(matches!(retry, Err(crate::Error::Closed(_))));
+        finish.send(()).unwrap();
+        region.close_and_wait().await;
+        assert!(!roots.holds_local());
+    }
+
+    #[tokio::test]
+    async fn io_region_published_coverage_keeps_active_cuts_as_exact_roots() {
+        let (_, roots) = acknowledged_session().await;
+        assert!(matches!(roots.admit(1, 0), Err(RootError::NeedsExact)));
+        assert!(roots.refresh(4, 10, 5, Some(1), &EmptyEdges).await.is_err());
+        let root = roots.admit(2, 0).unwrap();
+        assert_eq!(
+            roots.refresh(4, 10, 5, None, &EmptyEdges).await.unwrap(),
+            CoverageUpdate::Adopted
+        );
+        assert!(roots.admit(2, 10).is_ok());
+        assert!(roots.admit(4, 10).is_ok());
+        assert!(matches!(roots.admit(3, 10), Err(RootError::NeedsExact)));
+        root.close();
+        assert!(!roots.holds_local());
+        assert_eq!(
+            roots.refresh(4, 10, 5, None, &EmptyEdges).await.unwrap(),
+            CoverageUpdate::Adopted
+        );
+        assert!(matches!(roots.admit(2, 10), Err(RootError::NeedsExact)));
+    }
+
+    #[tokio::test]
+    async fn io_region_coverage_write_requires_edges_at_the_ledger_head() {
+        let (ledger, roots) = acknowledged_session().await;
+        let before = ledger.read().await.unwrap().revision();
+        let mut another = SessionRegistration::new(Arc::clone(&ledger), 2);
+        assert!(another.register(3, &EmptyEdges).await.is_err());
+        assert_eq!(
+            roots.refresh(3, 10, 5, None, &EmptyEdges).await.unwrap(),
+            CoverageUpdate::Conflict
+        );
+        assert_eq!(ledger.read().await.unwrap().revision(), before);
+        assert!(another.register(4, &EmptyEdges).await.is_ok());
+        assert_eq!(
+            roots.refresh(4, 10, 5, None, &EmptyEdges).await.unwrap(),
+            CoverageUpdate::Adopted
+        );
+    }
+
+    #[tokio::test]
+    async fn ledger_renewals_preserve_the_entire_session_incarnation() {
+        let ledger = ReclamationLedger::new(
+            Ledger::memory(),
+            Incarnation([4; 32]),
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        );
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        let same_suffix = [8; 32];
+        let mut distinct = same_suffix;
+        distinct[0] = 9;
+        let first = Incarnation(same_suffix);
+        let second = Incarnation(distinct);
+        for (root, session) in [(RootId(1), first), (RootId(2), second)] {
+            let target = Target {
+                cuts: Some(Cuts::suffix(0)),
+                ..Target::default()
+            };
+            assert!(matches!(
+                ledger
+                    .read()
+                    .await
+                    .unwrap()
+                    .register_session(session, root, target, &EmptyEdges)
+                    .await
+                    .unwrap(),
+                CasOutcome::Committed { .. }
+            ));
+        }
+        let read_back = ledger.read().await.unwrap();
+        let sessions = read_back
+            .session_renewals()
+            .map(|renewal| renewal.session())
+            .collect::<Vec<_>>();
+        assert_eq!(sessions, vec![first, second]);
+    }
+
+    #[tokio::test]
+    async fn io_region_session_renewal_uses_durable_coordinates_only_while_holding_roots() {
+        let (ledger, roots) = acknowledged_session().await;
+        let old = ledger.read().await.unwrap();
+        let initial = old.session_renewals().next().unwrap();
+        assert_eq!(roots.renew().await.unwrap(), None);
+        let read = roots.admit(2, 0).unwrap();
+        assert!(matches!(
+            roots.renew().await.unwrap(),
+            Some(CasOutcome::Committed { .. })
+        ));
+        let next = ledger.read().await.unwrap();
+        let renewed = next.session_renewals().next().unwrap();
+        assert_eq!(renewed.database(), ledger.database());
+        assert_eq!(renewed.session(), initial.session());
+        assert_eq!(renewed.revision(), next.revision());
+        assert!(renewed.revision() > initial.revision());
+        read.close();
+        assert_eq!(roots.renew().await.unwrap(), None);
+        assert_eq!(ledger.read().await.unwrap().revision(), next.revision());
+    }
+
+    #[tokio::test]
+    async fn io_region_refused_coverage_fences_a_delayed_replace() {
+        let (ledger, roots) = acknowledged_session().await;
+        let delayed = ledger.read().await.unwrap();
+        let fence = ledger.read().await.unwrap();
+        assert_eq!(fence.revision(), delayed.revision());
+        assert!(matches!(
+            fence.fence_session_attempt().await.unwrap(),
+            CasOutcome::Committed { .. }
+        ));
+        let newer = Target {
+            cuts: Some(Cuts::suffix(4)),
+            ..Target::default()
+        };
+        assert!(matches!(
+            delayed
+                .replace_session(roots.session(), &EmptyEdges, &[newer])
+                .await
+                .unwrap(),
+            SessionWrite::Written(CasOutcome::Conflict)
+        ));
+        let original = Target {
+            cuts: Some(Cuts::suffix(2)),
+            ..Target::default()
+        };
+        let snapshot = ledger.read().await.unwrap();
+        assert!(snapshot.has_session_coverage(roots.session(), &[original]));
+        assert!(roots.admit(2, 0).is_ok());
     }
 
     #[tokio::test]
@@ -751,6 +1137,31 @@ mod tests {
             Err(crate::Error::MissingObject(_))
         ));
         assert_eq!(store.get(&survivor.key().unwrap()).await.unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn ledger_reopens_an_authenticated_revision_with_no_session_subrecord() {
+        let storage = Ledger::memory();
+        let database = Incarnation([10; 32]);
+        let cipher = Arc::new(Cipher::new(&[2; 32]).unwrap());
+        let state = image::encode(&install_state(&State::new(database), 1).unwrap()).unwrap();
+        let erasure = Bytes::from_static(b"erasure subrecord");
+        let mut body = BytesMut::new();
+        body.put_u64(state.len() as u64);
+        body.put_slice(&state);
+        body.put_slice(&erasure);
+        let sealed = cipher.seal(&associated_legacy(database, 1), &body).unwrap();
+        assert_eq!(
+            storage.read().await.unwrap().cas(sealed).await.unwrap(),
+            CasOutcome::Committed { revision: 1 }
+        );
+
+        let ledger = ReclamationLedger::new(storage, database, cipher);
+        let reopened = ledger.read().await.unwrap();
+        assert_eq!(reopened.erasure(), &erasure);
+        assert_eq!(reopened.session_renewals().count(), 0);
+        assert_eq!(ledger.install(2).await.unwrap().revision(), 2);
+        assert_eq!(ledger.read().await.unwrap().erasure(), &erasure);
     }
 
     #[tokio::test]
