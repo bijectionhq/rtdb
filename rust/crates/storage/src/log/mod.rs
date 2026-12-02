@@ -112,6 +112,13 @@ pub struct StoredLogRecord {
     pub digest: [u8; 32],
 }
 
+/// The position and frame digest returned by one durable append.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StoredAppend {
+    pub metadata: LogMetadata,
+    pub digest: [u8; 32],
+}
+
 /// Hashes the payload as stored, before a provider opens its encryption envelope.
 pub fn stored_frame_digest(stored: &[u8]) -> [u8; 32] {
     ring::digest::digest(&ring::digest::SHA256, stored)
@@ -266,6 +273,14 @@ pub trait SharedLog: Send + Sync {
     /// Accepts one record and fixes its append order.
     /// The receipt reports the durable position and the provider's recorded timestamp.
     async fn append(&self, payload: Bytes, timestamp: Timestamp) -> Result<AppendReceipt>;
+
+    /// Appends a record and attests the digest of the bytes written at its durable position.
+    async fn append_stored(&self, _payload: Bytes, _timestamp: Timestamp) -> rtdb_types::Result<StoredAppend> {
+        Err(rtdb_types::Anomaly::unsupported(
+            "rtdb.storage/stored-append-unsupported",
+            "The log provider cannot attest the appended frame bytes",
+        ))
+    }
 
     /// Observes the latest durable record position, or the start sentinel for an empty log.
     fn latest(&self) -> Result<LogOffset>;

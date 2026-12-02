@@ -366,3 +366,30 @@ async fn kafka_barrier_reads_back_after_the_previous_acknowledged_record() {
     cancellation.cancel();
     driver.await.unwrap().unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kafka_stored_append_returns_the_exact_replayed_frame_identity() {
+    let cluster = MockCluster::new(1).unwrap();
+    cluster.create_topic("stored-append", 1, 1).unwrap();
+    let configuration = KafkaClusterConfig::new(cluster.bootstrap_servers());
+    let mut options = KafkaLogOptions::new("stored-append");
+    options.auto_create_topic = false;
+    let memory = MemoryBudget::new(64 << 20);
+    let opened = KafkaLog::open(
+        &configuration, options, Arc::new(Warnings::default()), Arc::clone(&memory),
+    ).await.unwrap();
+    let cancellation = CancellationToken::new();
+    let driver = tokio::spawn(opened.driver.unwrap().run(cancellation.clone()));
+    let log = opened.log.shared().unwrap();
+    let payload = Bytes::from_static(b"stored frame");
+    let expected = log.append_stored(payload.clone(), Timestamp(0)).await.unwrap();
+    let mut replay = log.read_after(LogOffset(-1)).await.unwrap();
+    let head = replay.poll_head(Duration::from_secs(3)).await.unwrap().unwrap();
+    let reservation = ReadReservation::new(head.allocation_bound, memory.reserve(head.allocation_bound).unwrap());
+    let returned = replay.read_stored_head(head, reservation).await.unwrap();
+    assert_eq!(returned.record.metadata.offset, expected.metadata.offset);
+    assert_eq!(returned.record.payload, payload);
+    assert_eq!(returned.digest, expected.digest);
+    cancellation.cancel();
+    driver.await.unwrap().unwrap();
+}
