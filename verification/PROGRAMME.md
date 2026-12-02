@@ -162,6 +162,15 @@ Iteration over the concrete BranchIndex tables, replica decoding and async appli
 A later effect in the same ordered group can replace the selected key again.
 The native regression fixture exercises the old and new exact cuts and remains unrun.
 
+The refreshed source tuple pins Bijection Store, Geo and Text at `c7aecef5b4a983228893ff908c13f3e91cb97bd1`, which includes the exact shared budget address with both original UTC endpoints.
+RTDB proof source `b672a65cd683eebbc810096aa737dd4465d48ffe` retains Logkeeper `521ad12d20b3a9b8d550e3d43ffd5668bb0abad1`.
+The local Verus baselines checked 88 functions across ordered replay, the Store append judge, Store append application and exact Root tombstone readback.
+All 19 controls failed at their declared sites.
+Raw evidence is retained under `target/root-store-tombstone/shared-budget-pin-checked/` and `target/root-store-tombstone/shared-budget-pin-tombstones/`.
+The two acceptance logs have SHA-256 values `ae78aeedec8e9e8cd69f7adf6e2ecf8e3275f8ae7fe7273c2f7b26f259d97abf` and `905f992ece0c8b0a428a2496f97a929589e26c203c6c0141fcf9f00a10da0782`.
+The pin fixes source identity for this tuple.
+Compiler, release and installed journal correspondence remain open.
+
 ## W4 · Temporal composition end to end
 
 Goal: every point and range read in production agrees with the bitemporal reference, including precedence, clipping, interval endpoints, DELETE and ERASE.
