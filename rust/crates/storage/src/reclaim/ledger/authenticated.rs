@@ -4,7 +4,7 @@ use bytes::{BufMut, Bytes, BytesMut};
 use rtdb_format::keys::PhysicalObjectName;
 use rtdb_reclaim::{
     Digest, Edge, Edges, Epoch, Grant, Incarnation, Name, Owner, Position, Reason, RecoveryEdges,
-    Refusal, RootId, Settled, State, Target,
+    Refusal, RootId, State, Target,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
@@ -13,6 +13,7 @@ use super::{CasOutcome, Ledger, LedgerSnapshot};
 use crate::{
     Error, ObjectKey,
     reclaim::{
+        deletion::ConfirmedDeletion,
         image,
         names::{ObjectCoordinate, legacy_incarnation},
         trace::{CasObservation, observe_grant},
@@ -488,10 +489,11 @@ impl ReclamationSnapshot {
         }
     }
 
-    pub async fn settle(self, grant: &CommittedGrant, outcome: Settled) -> Result<CasOutcome> {
-        let state = rtdb_reclaim::settle(&self.state, grant.grant(), outcome).map_err(refused)?;
-        self.cas(state, "settle", std::slice::from_ref(grant.grant()))
-            .await
+    pub async fn settle(self, deletion: &ConfirmedDeletion) -> Result<CasOutcome> {
+        let grant = deletion.grant();
+        let state =
+            rtdb_reclaim::settle(&self.state, grant, deletion.outcome()).map_err(refused)?;
+        self.cas(state, "settle", std::slice::from_ref(grant)).await
     }
 
     async fn cas(self, state: State, change: &'static str, grants: &[Grant]) -> Result<CasOutcome> {
@@ -606,6 +608,8 @@ mod tests {
         release_allocation,
     };
     use rtdb_types::kernel::ObjectName;
+
+    use rtdb_reclaim::Settled;
 
     use super::*;
     use crate::{
@@ -1117,14 +1121,9 @@ mod tests {
 
         let deleter = ReclamationDeleter::new(&ledger, Arc::clone(&store));
         let deleted = deleter.delete_grant(grant).await.unwrap();
+        assert_eq!(deleted.outcome(), Settled::Deleted);
         assert!(matches!(
-            ledger
-                .read()
-                .await
-                .unwrap()
-                .settle(grant, deleted)
-                .await
-                .unwrap(),
+            ledger.read().await.unwrap().settle(&deleted).await.unwrap(),
             CasOutcome::Committed { .. }
         ));
         store.put(&retired_key, body.clone()).await.unwrap();

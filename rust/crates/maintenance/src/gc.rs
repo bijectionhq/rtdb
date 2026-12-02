@@ -221,13 +221,13 @@ impl ReclamationCollector {
         grant: &CommittedGrant,
         cancellation: &CancellationToken,
     ) -> Result<()> {
-        let outcome = self.deleter.delete_grant(grant).await?;
+        let deletion = self.deleter.delete_grant(grant).await?;
         loop {
             let snapshot = self.ledger.read().await?;
             if snapshot.state().is_settled(grant.grant().name()) {
                 return Ok(());
             }
-            match snapshot.settle(grant, outcome).await? {
+            match snapshot.settle(&deletion).await? {
                 CasOutcome::Committed { .. } => return Ok(()),
                 CasOutcome::Conflict if cancellation.is_cancelled() => return Err(crate::closed()),
                 CasOutcome::Conflict => {}

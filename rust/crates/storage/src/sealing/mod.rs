@@ -1097,7 +1097,7 @@ impl ObjectStore for EncryptingStore {
     async fn delete_granted(
         &self,
         deletion: crate::reclaim::deletion::GrantedDeletion,
-    ) -> crate::Result<crate::reclaim::Settled> {
+    ) -> crate::Result<crate::reclaim::deletion::ConfirmedDeletion> {
         self.inner.delete_granted(deletion).await
     }
     async fn forget(&self, key: &ObjectKey) -> crate::Result<()> {

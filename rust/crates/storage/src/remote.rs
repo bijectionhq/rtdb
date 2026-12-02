@@ -1,6 +1,6 @@
 use crate::object_store::{ScanFetch, ScanSink};
 use crate::reclaim::allocate::ReservedAllocation;
-use crate::reclaim::{Settled, deletion::GrantedDeletion};
+use crate::reclaim::{Settled, deletion::{ConfirmedDeletion, GrantedDeletion}};
 use crate::{
     Error, IoRegion, ObjectKey, ObjectObservation, ObjectStore, ReadReservation, Result,
     RetainedBytes, StoredObject,
@@ -636,7 +636,10 @@ impl ObjectStore for RemoteStore {
         self.io.run_async(async move { objects.delete(&key).await }).await
     }
 
-    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<Settled> {
+    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {
+        if self.cell {
+            return Err(Error::Closed("Cell storage requires provider retirement authority".into()));
+        }
         let inventory = self.classic_versions.clone().ok_or_else(|| {
             Error::Closed("The remote store has no exact-version retirement provider".into())
         })?;

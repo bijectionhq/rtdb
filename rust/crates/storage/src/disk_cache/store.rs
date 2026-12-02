@@ -310,7 +310,7 @@ impl ObjectStore for CachedStore {
     async fn delete_granted(
         &self,
         deletion: crate::reclaim::deletion::GrantedDeletion,
-    ) -> Result<crate::reclaim::Settled> {
+    ) -> Result<crate::reclaim::deletion::ConfirmedDeletion> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
         let key = self.key(deletion.key())?;

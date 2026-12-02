@@ -1,5 +1,5 @@
 use crate::reclaim::allocate::ReservedAllocation;
-use crate::reclaim::{Settled, deletion::GrantedDeletion};
+use crate::reclaim::{Settled, deletion::{ConfirmedDeletion, GrantedDeletion}};
 use crate::{AppleSync, Error, IoRegion, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -635,7 +635,7 @@ pub trait ObjectStore: Send + Sync {
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>>;
     async fn delete(&self, key: &ObjectKey) -> Result<()>;
     /// Deletes the granted address and reports the confirmed provider outcome.
-    async fn delete_granted(&self, _deletion: GrantedDeletion) -> Result<Settled> {
+    async fn delete_granted(&self, _deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {
         Err(Error::Closed(
             "The store has no reclamation provider".into(),
         ))
@@ -760,7 +760,7 @@ impl ObjectStore for MemoryStore {
         Ok(())
     }
 
-    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<Settled> {
+    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {
         let key = deletion.key();
         let outcome = if self.objects.write().remove(key).is_some() {
             Settled::Deleted
@@ -1278,11 +1278,11 @@ impl LocalStore {
             .await
     }
 
-    async fn remove_in_region(
+    async fn remove_in_region<T: Send + 'static>(
         &self,
         key: ObjectKey,
-        deletion: Option<GrantedDeletion>,
-    ) -> Result<Settled> {
+        confirmed: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T> {
         check_key(&key)?;
         let path = self.path(&key);
         let root = self.root.clone();
@@ -1292,8 +1292,7 @@ impl LocalStore {
         self.io
             .run(move || {
                 remove_object(&segments, &root, &key, &path, &mapped, apple_sync)?;
-                let outcome = Settled::Deleted;
-                Ok(deletion.map_or(outcome, |deletion| deletion.confirm(outcome)))
+                Ok(confirmed())
             })
             .await
     }
@@ -1644,12 +1643,12 @@ impl ObjectStore for LocalStore {
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
-        self.remove_in_region(key.clone(), None).await.map(drop)
+        self.remove_in_region(key.clone(), || ()).await
     }
 
-    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<Settled> {
+    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<ConfirmedDeletion> {
         let key = deletion.key().clone();
-        self.remove_in_region(key, Some(deletion)).await
+        self.remove_in_region(key, move || deletion.confirm(Settled::Deleted)).await
     }
 
     async fn forget(&self, key: &ObjectKey) -> Result<()> {

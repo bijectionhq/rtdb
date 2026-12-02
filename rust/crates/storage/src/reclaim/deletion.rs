@@ -22,15 +22,35 @@ pub struct GrantedDeletion {
     grant: Grant,
 }
 
+/// The provider has confirmed deletion or conclusive absence for this exact grant.
+#[derive(Debug)]
+pub struct ConfirmedDeletion {
+    grant: Grant,
+    outcome: Settled,
+}
+
+impl ConfirmedDeletion {
+    pub(in crate::reclaim) fn grant(&self) -> &Grant {
+        &self.grant
+    }
+
+    pub fn outcome(&self) -> Settled {
+        self.outcome
+    }
+}
+
 impl GrantedDeletion {
     pub fn key(&self) -> &ObjectKey {
         &self.key
     }
 
     /// Records a provider confirmation while the worker still owns this operation.
-    pub fn confirm(self, outcome: Settled) -> Settled {
+    pub fn confirm(self, outcome: Settled) -> ConfirmedDeletion {
         observe_delete(&self.grant, outcome);
-        outcome
+        ConfirmedDeletion {
+            grant: self.grant,
+            outcome,
+        }
     }
 }
 
@@ -45,7 +65,7 @@ impl ReclamationDeleter {
 
     /// Executes the provider effect after the caller reads back the grant's history mirror.
     /// The caller commits the returned outcome to the ledger.
-    pub async fn delete_grant(&self, grant: &CommittedGrant) -> Result<Settled> {
+    pub async fn delete_grant(&self, grant: &CommittedGrant) -> Result<ConfirmedDeletion> {
         if self.database != grant.grant().database() {
             return Err(Error::Closed(
                 "The grant belongs to another database incarnation".into(),
