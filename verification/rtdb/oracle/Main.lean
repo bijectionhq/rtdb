@@ -3,6 +3,9 @@ import RTDB.Erase.Exec
 import RTDB.Log.Kafka
 import RTDB.Reclaim.Exec
 import RTDB.Recovery.Oracle
+import RTDB.Repr.Exec
+import RTDB.Repr.Exec.MergeKeys
+import RTDB.Repr.Exec.MergeStream
 import RTDB.Writer.Replay
 
 set_option autoImplicit false
@@ -43,6 +46,9 @@ def selftest : Fixture :=
 
 def fixtures : List Fixture :=
   [selftest,
+   ⟨"catalog_publish", "RTDB/Repr/fixtures/catalog.tsv", RTDB.Repr.Exec.catalogFixture⟩,
+   ⟨"compaction_heap", "RTDB/Repr/fixtures/merge-key.tsv", RTDB.Repr.Exec.MergeKeys.fixture⟩,
+   ⟨"compaction_step", "RTDB/Repr/fixtures/merge-stream.tsv", RTDB.Repr.Exec.MergeStream.fixture⟩,
    ⟨"erase", "link/areas/erase_kernel/fixtures.tsv", RTDB.Erase.Exec.emit⟩,
    ⟨"fold", "../../rust/crates/fold/tests/fixtures/fold.json", RTDB.Recovery.Oracle.fixture⟩,
    ⟨"reclaim", "../../rust/crates/reclaim/tests/fixtures/reclaim.tsv", RTDB.Reclaim.Exec.fixtures⟩,
