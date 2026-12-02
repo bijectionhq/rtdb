@@ -143,6 +143,7 @@ contract HostedMulti {
         -- A deployment's canonical name selects its activation shard for the lifetime of the authority, including across application cell moves.
         -- The selected namespace certifies the first placement for the deployment's stable control stream key.
         -- Activation reads, transitions and proofs address that key directly under the selected journal anchor.
+        -- An activation transition retries transient journal contention by rereading the committed state before proposing another append.
         -- Certified keeper movement preserves the namespace, stream key and signed history.
         -- Each shard bounds its epoch cache and learns evicted epochs from journal fences.
         -- A hosted recovery queue is scoped to the deployment's activation shard, source cell and destination cell.

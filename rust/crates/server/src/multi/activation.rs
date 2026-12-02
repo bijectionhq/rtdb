@@ -60,6 +60,7 @@ const RENEW_AHEAD: Duration = Duration::from_secs(1);
 pub const HOSTED_WRITER_LEASE_MICROS: i64 = 3_000_000;
 pub const HOSTED_WRITER_DRIFT_MICROS: i64 = 250_000;
 const ATTEMPTS: usize = 8;
+const UNAVAILABLE: &str = "rtdb/activation-unavailable";
 /// How much longer each retry of a contested change waits, so two operators
 /// that keep sealing over one another stop duelling.
 const CONTENTION_BACKOFF: Duration = Duration::from_millis(4);
@@ -614,9 +615,17 @@ impl ActivationAuthority {
         self.access.require_operator()?;
         let shard = &self.shards[self.shard_number(name)?];
         let key = shard.key(control_key(self.identity, name)?)?;
-        let stream = shard.connect().await?.journal.open_keyed(key).await.map_err(journal_error)?;
-        if stream != key.stream_id() { return Err(corrupt()); }
-        Ok(())
+        let journal = &shard.connect().await?.journal;
+        for attempt in 0..ATTEMPTS {
+            wait_for_contention(attempt).await;
+            match journal.open_keyed(key).await {
+                Ok(stream) if stream == key.stream_id() => return Ok(()),
+                Ok(_) => return Err(corrupt()),
+                Err(JournalError::Unavailable | JournalError::Fenced { .. } | JournalError::Conflict { .. }) => (),
+                Err(error) => return Err(journal_error(error)),
+            }
+        }
+        Err(unavailable())
     }
 
     pub async fn binding(&self, name: &str) -> Result<Binding> {
@@ -873,12 +882,11 @@ impl ActivationAuthority {
         let shard = self.shard(name).await?;
         let stream = self.control_stream(name)?;
         for attempt in 0..ATTEMPTS {
-            if attempt > 0 {
-                // Jitter keeps two operators from retrying in step.
-                let jitter = (Uuid::new_v4().as_u128() % 4) as u32;
-                tokio::time::sleep(CONTENTION_BACKOFF * (attempt as u32 + jitter)).await;
-            }
-            let (head, observed) = self.read_record(name).await?;
+            wait_for_contention(attempt).await;
+            let (head, observed) = match self.read_record(name).await {
+                Err(error) if error.code == UNAVAILABLE => continue,
+                result => result?,
+            };
             let prior = observed.as_ref().map(|(state, _)| state);
             let retirement = match (read, prior) {
                 (TransitionRead::Begin(intent), Some(state)) if state.binding == intent.operation.predecessor => {
@@ -907,13 +915,23 @@ impl ActivationAuthority {
             let bytes = serde_json::to_vec(&state)
                 .map(Bytes::from)
                 .map_err(|_| corrupt())?;
-            if shard.append_control_records(stream, head, vec![bytes], None).await? {
-                return Ok(state);
+            match shard.append_control_records(stream, head, vec![bytes], None).await {
+                Ok(true) => return Ok(state),
+                Ok(false) => (),
+                Err(error) if error.code == UNAVAILABLE => (),
+                Err(error) => return Err(error),
             }
         }
         Err(unavailable())
     }
 
+}
+
+async fn wait_for_contention(attempt: usize) {
+    if attempt > 0 {
+        let jitter = (Uuid::new_v4().as_u128() % 4) as u32;
+        tokio::time::sleep(CONTENTION_BACKOFF * (attempt as u32 + jitter)).await;
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -1105,7 +1123,7 @@ impl ServingAuthority for ServingBinding {
 fn unavailable() -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Unavailable,
-        "rtdb/activation-unavailable",
+        UNAVAILABLE,
         "The database serving authority is unavailable",
     )
 }
