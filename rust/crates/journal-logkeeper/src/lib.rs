@@ -11,7 +11,7 @@ use signed_logkeeper::stream::{
     writer::{GrantCut, HistoricalPublishedCut as WitnessedCut, ObservedHead, Writer},
 };
 
-pub use journal_history::{GrantChange, ReleasedGrant, WriterGrant};
+pub use journal_history::{GrantChange, ReleasedGrant, WriterGrant, WriterRoster, funding_identity};
 pub use signed_logkeeper::stream::{transport::Credentials, wire::ReplayBookmark, writer::GrantOutcome};
 
 /// Upper bound on a keeper's record payload on the installed transport.
