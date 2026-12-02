@@ -1018,8 +1018,14 @@ mod model {
             &next,
             plan.at,
             plan.now_micros,
-            plan.scoped_generations,
+            plan.scoped_generations.clone(),
         )?;
+        for generation in plan.scoped_generations {
+            let name = Name::Key(next.database(), generation);
+            let producer = next.allocations[&name].producer;
+            next = crate::release_allocation(&next, producer, name)
+                .map_err(EraseProgressError::Reclaim)?;
+        }
         Ok((next, erasure))
     }
 
@@ -1301,6 +1307,24 @@ mod model {
                 }
                 _ => None,
             })
+    }
+
+    /// The collector still checks each candidate against the current rooted graph.
+    pub fn clipped_key_candidates(
+        state: &ErasureState,
+        ledger: &crate::State,
+    ) -> BTreeSet<crate::Name> {
+        if state.identity.ledger != ledger.database() {
+            return BTreeSet::new();
+        }
+        state
+            .armed
+            .values()
+            .filter_map(|arm| arm.clip.as_ref())
+            .flat_map(|clip| clip.scoped_generations.iter())
+            .map(|&generation| crate::Name::Key(ledger.database(), generation))
+            .filter(|&key| !ledger.is_settled(key))
+            .collect()
     }
 
     pub fn disposal_inventory(
@@ -2330,7 +2354,7 @@ mod model {
             use crate::{
                 Cuts, Edge, EdgeSet, Edges, Incarnation, Name, Owner, RecoveryEdges, RootId,
                 Settled, SourcePosition, SourceWatermarks, Src, State, Target, advance_head,
-                create, grant, install, release_allocation, retain, retain_recovery, settle,
+                create, grant, install, retain, retain_recovery, settle,
             };
 
             struct Edgeless(BTreeMap<Src, SourcePosition>);
@@ -2422,7 +2446,6 @@ mod model {
                 },
             )
             .unwrap();
-            ledger = release_allocation(&ledger, producer, old).unwrap();
             ledger = retain_recovery(
                 ledger.require_installed(1).unwrap(),
                 &edges,
@@ -2549,10 +2572,23 @@ mod model {
                     .any(|(id, root)| (id, root.owner) == (RootId(4), fork))
             );
             assert!(!ledger.roots().any(|(id, _)| id == RootId(3)));
+            assert_eq!(
+                ledger.allocations[&old].status,
+                crate::AllocationStatus::Released
+            );
+            assert_eq!(
+                ledger.allocations[&next_key].status,
+                crate::AllocationStatus::Allocated
+            );
+            assert!(clipped_key_candidates(&rotated, &ledger).is_empty());
+            assert_eq!(clipped_key_candidates(&clipped, &ledger), [old].into());
+            assert!(clipped_key_candidates(&clipped, &State::new(producer)).is_empty());
             assert!(receipt(&clipped, &ledger, 9, |_| Some(10)).is_none());
             let (granted, grants) = grant(ledger.require_installed(1).unwrap(), &edges, &[old]);
             assert!(receipt(&clipped, &granted, 9, |_| Some(10)).is_none());
+            assert_eq!(clipped_key_candidates(&clipped, &granted), [old].into());
             let ledger = settle(&granted, &grants[0], Settled::Deleted).unwrap();
+            assert!(clipped_key_candidates(&clipped, &ledger).is_empty());
             let receipt = receipt(&clipped, &ledger, 9, |_| Some(10)).unwrap();
             assert_eq!(
                 status(&clipped, 9, 121_000_000, 1_000_000),
