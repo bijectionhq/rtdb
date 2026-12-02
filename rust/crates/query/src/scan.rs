@@ -1,4 +1,5 @@
-mod basis;
+pub(crate) mod admission;
+pub(crate) mod basis;
 pub(crate) mod erase_gate;
 mod heap_key;
 mod retained_metadata;
@@ -1738,6 +1739,7 @@ impl ScanCursor {
         if !execution.context.catalog.permits_table(&scan.table.name) {
             return Err(Anomaly::incorrect("rtdb.owned/scan-scope", "The relation is outside the admitted scan scope"));
         }
+        admission::require_scan(&scan, &execution.context, execution.parameters.evaluator())?;
         let archive_history = projects_archive_history(&scan);
         if archive_history && (!execution.context.catalog.admits_archive_history(&scan.table.name)
             || !matches!(&scan.system_time, TemporalFilter::All)
@@ -1792,7 +1794,8 @@ impl ScanCursor {
             let scorer = constants.search_query(&top.query, top.analyzer).await?.map(|query| Arc::clone(query.scorer()));
             Some(RankProjection { output, source: source.name.clone(), scorer, verified: None, live: None })
         } else { None };
-        let fragmenter = if virtual_metadata || archive_history || !scan.nullness.is_empty() { None } else { execution.context.catalog.fragmenter.clone() };
+        let exact_admission = execution.context.catalog.read_admission(&scan.table.name.database)?.is_some();
+        let fragmenter = if exact_admission || virtual_metadata || archive_history || !scan.nullness.is_empty() { None } else { execution.context.catalog.fragmenter.clone() };
         use futures::TryStreamExt;
         let _verifier_charge = execution.context.memory.reserve(database_partitions.len().saturating_mul(size_of::<ScanVerifier<'_>>()))?;
         let ranked_projection_memory = (accelerate && scan.top_k.is_some()).then(|| {
@@ -1820,7 +1823,7 @@ impl ScanCursor {
                     let bounds = bounds(request.scan, snapshot, verifier.execution).await?;
                     if !bounds.valid_time.is_point() || !bounds.system_time.is_point() { return Ok(None); }
                     let request = crate::ScanRequest { snapshot, bounds, verifier, ..request };
-                    for accelerator in context.accelerators.iter() {
+                    for accelerator in context.accelerators_for(request.database)? {
                         if let Some(source) = accelerator.rank_source(request).await? { return Ok(Some(source)); }
                     }
                     Ok(None)
@@ -1848,6 +1851,7 @@ impl ScanCursor {
             let (partition, counts) = async move {
                 let mut parts = VecDeque::new();
                 let bounds = bounds(scan, snapshot, execution).await?;
+                let accelerators = execution.context.accelerators_for(name)?;
                 let mut ranking = ranking.clone();
                 // An unsatisfiable SQL interval leaves an explicit empty scan.
                 let mut candidate_iids = restricted_iids.filter(|_| scan.iids.is_none()).cloned();
@@ -1877,7 +1881,7 @@ impl ScanCursor {
                         return Ok((parts, *verifier.counts.lock()));
                     }
                 }
-                for accelerator in execution.context.accelerators.iter().filter(|_| accelerate && !fixed_iids && !ranked_here) {
+                for accelerator in accelerators.clone().filter(|_| accelerate && !fixed_iids && !ranked_here) {
                     let legacy = legacy_candidate_scan(scan, candidate_iids.as_ref(), accelerator.as_ref());
                     let request = crate::ScanRequest { database: name, scan: legacy.as_ref().unwrap_or(scan),
                         candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds, memory: &execution.context.memory,
@@ -1936,7 +1940,7 @@ impl ScanCursor {
                 let request = crate::ScanRequest { database: name, scan, candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds,
                     memory: &execution.context.memory, current_time: execution.context.current_time,
                     cancellation: &execution.context.cancellation, constants, verifier, partitions: database_partitions };
-                let live_terms = |column: &str, analyzer| execution.context.accelerators.iter().filter(|_| accelerate)
+                let live_terms = |column: &str, analyzer| accelerators.clone().filter(|_| accelerate)
                     .find_map(|accelerator| accelerator.live_search_terms(&request, column, analyzer));
                 let ranked_analyzer = ranking.as_ref().and_then(|ranking| ranking.scorer.as_ref()).map(|scorer| scorer.query().analyzer());
                 if let Some(ranking) = &mut ranking && let Some(analyzer) = ranked_analyzer { ranking.live = live_terms(&ranking.source, analyzer); }
@@ -1947,7 +1951,7 @@ impl ScanCursor {
                         live = ranking.as_ref().filter(|ranking| ranking.source == evaluated.column && ranked_analyzer == Some(evaluated.analyzer))
                             .and_then(|ranking| ranking.live.clone())
                             .or_else(|| live_terms(&evaluated.column, evaluated.analyzer));
-                        for accelerator in execution.context.accelerators.iter().filter(|_| accelerate && !ranked_here) {
+                        for accelerator in accelerators.clone().filter(|_| accelerate && !ranked_here) {
                             let legacy = legacy_candidate_scan(scan, candidate_iids.as_ref(), accelerator.as_ref());
                             let request = crate::ScanRequest { database: name, scan: legacy.as_ref().unwrap_or(scan),
                                 candidate_iids: candidate_iids.as_ref(), snapshot, storage, bounds, memory: &execution.context.memory,
@@ -2144,7 +2148,7 @@ async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usi
         candidate_iids: None, constants,
         verifier: &verifier, partitions: &database.partitions,
     };
-    for accelerator in context.accelerators.iter() {
+    for accelerator in context.accelerators_for(request.database)? {
         if let Some(output) = accelerator.ordered(&request, window.clone(), projection).await? {
             return Ok(Some(output));
         }
@@ -2512,7 +2516,7 @@ impl ScanVerifier<'_> {
         let mut resolved = crate::entity_history::table_point_rows_with_pages(&request, iids, pages.as_ref()).await?;
         if resolved.is_none() {
             if let Some(pages) = &pages { pages.clear(); }
-            for accelerator in execution.context.accelerators.iter() {
+            for accelerator in execution.context.accelerators_for(request.database)? {
                 resolved = accelerator.point_rows(&request, iids).await?;
                 if resolved.is_some() { break; }
             }
@@ -2539,6 +2543,11 @@ impl ScanVerifier<'_> {
 
 #[async_trait]
 impl crate::CandidateVerifier for ScanVerifier<'_> {
+    fn temporal_basis(&self, exclusive_cap: Timestamp) -> Result<Option<rtdb_temporal::basis::Basis>> {
+        self.execution.context.catalog.read_admission(&self.scan.table.name.database)?
+            .map(|read| read.for_window(exclusive_cap)).transpose()
+    }
+
     async fn score_visible(&self, mut iids: BTreeSet<Iid>, column: rtdb_plan::ColumnId, ascending_id: Option<rtdb_plan::ColumnId>, scorer: &rtdb_text::Scorer) -> Result<crate::CandidateScores> {
         iids.retain(|&iid| self.within_pushdowns(iid));
         self.score_iids(iids, column, ascending_id, scorer).await
@@ -2950,7 +2959,7 @@ impl ScanVerifier<'_> {
             if reused_position(evaluated.id).is_some() { continue; }
             let query = self.constants.search_query(&evaluated.query, evaluated.analyzer).await?;
             let live = if query.is_none() { None } else {
-                self.execution.context.accelerators.iter().find_map(|accelerator| accelerator.live_search_terms(&request, &evaluated.column, evaluated.analyzer))
+                self.execution.context.accelerators_for(database)?.find_map(|accelerator| accelerator.live_search_terms(&request, &evaluated.column, evaluated.analyzer))
             };
             matches.insert(evaluated.id, (&evaluated.column, query, live));
         }
@@ -3626,9 +3635,22 @@ impl PartitionScan {
             // resolve the system dimension by transaction position.
             resolver_bounds.system_time = Interval::ALL;
         }
-        let mut resolver = HistoryResolver::new_in(resolver_bounds, self.scan.clamp_valid_time, Arc::clone(&self.execution.context.memory));
+        let admitted = if archive_history { None } else {
+            self.execution.context.catalog.read_admission(&self.scan.table.name.database)?
+                .map(|read| read.for_window(resolver_bounds.system_time.upper())).transpose()?
+        };
+        let new_resolver = |bounds| {
+            let memory = Arc::clone(&self.execution.context.memory);
+            match admitted {
+                Some(basis) => HistoryResolver::new_with_basis(bounds, self.scan.clamp_valid_time, memory, basis),
+                None => Ok(HistoryResolver::new_in(bounds, self.scan.clamp_valid_time, memory)),
+            }
+        };
+        let mut resolver = new_resolver(resolver_bounds)?;
         let keyed = self.scan.table.name.table.is_owned_event_data();
-        let mut as_of = if keyed || archive_history { None } else { AsOfResolver::new(self.bounds, self.scan.clamp_valid_time) };
+        let mut as_of = if keyed || archive_history { None } else {
+            basis::point_resolver(self.bounds, self.scan.clamp_valid_time, admitted)?
+        };
         let position_mask = self.execution.context.catalog.owned_position_mask;
         let transaction_cut = self.execution.context.catalog.owned_transaction_cut;
         let requested_key = if keyed { self.execution.context.catalog.owned_identity().map(EntityId::handle_bytes) } else { None };
@@ -3718,9 +3740,7 @@ impl PartitionScan {
                     std::collections::btree_map::Entry::Vacant(entry) => {
                         let reservation = self.execution.context.memory.reserve(key.len().saturating_add(512))?;
                         rtdb_columnar::EntityIdRef::from_handle_bytes(key)?;
-                        &mut entry.insert((HistoryResolver::new_in(
-                            self.bounds, self.scan.clamp_valid_time, Arc::clone(&self.execution.context.memory),
-                        ), reservation)).0
+                        &mut entry.insert((new_resolver(self.bounds)?, reservation)).0
                     }
                 }
             } else {
@@ -3759,7 +3779,10 @@ impl PartitionScan {
                 emit(fragment.valid_time, fragment.system_time)?;
             } else {
                 resolver.resolve_fragments(&header, emit)?;
-                if covers_history(head.header, self.bounds) && (!keyed || requested_key.is_some()) {
+                if covers_history(head.header, self.bounds) && (!keyed || requested_key.is_some())
+                    && admitted.is_none_or(|basis| basis.admit(head.header.system_from, head.header.op == EventOp::Erase, false)
+                        == rtdb_temporal::basis::Admission::Apply)
+                {
                     next = skip_entity(next, &mut heads, &active, head.header.iid, range_upper)?;
                 }
             }
@@ -4201,6 +4224,7 @@ fn page_temporal(columns: &rtdb_format::metadata::LeafStatistics<'_>) -> Option<
 #[cfg(test)]
 mod tests {
     mod basis;
+    mod erased_under_view;
     mod recency;
 
     struct SemanticPages {

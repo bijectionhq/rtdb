@@ -73,6 +73,12 @@ pub struct ScanRequest<'a> {
 }
 
 impl<'a> ScanRequest<'a> {
+    /// Resolves complete histories for the admitted candidates of this scan.
+    pub fn resolve_point<W: Copy>(&self, history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>) -> Result<Option<Vec<(ResolvedSearchRow, Option<W>)>>> {
+        let basis = self.verifier.temporal_basis(self.bounds.system_time.upper())?;
+        resolve_located_point_in(history, self.bounds, self.scan.clamp_valid_time, basis)
+    }
+
     pub fn iid_scope(&self) -> Option<IidScope<'a>> {
         self.candidate_iids.map(IidScope::Arrow).or_else(|| self.scan.iids.as_ref().map(IidScope::Set))
     }
@@ -140,6 +146,11 @@ impl<'a> ScanRequest<'a> {
 
 #[async_trait]
 pub trait CandidateVerifier: Send + Sync {
+    #[doc(hidden)]
+    fn temporal_basis(&self, _exclusive_cap: rtdb_types::Timestamp) -> Result<Option<rtdb_temporal::basis::Basis>> {
+        Ok(None)
+    }
+
     /// Resolves the scan, applies its predicates, and scores each surviving UTF-8 cell.
     async fn score_visible(&self, iids: BTreeSet<Iid>, column: ColumnId, ascending_id: Option<ColumnId>, scorer: &rtdb_text::Scorer) -> Result<CandidateScores>;
 
@@ -184,9 +195,14 @@ pub struct LocatedHistoryEvent<W> {
     pub witness: Option<W>,
 }
 
-pub fn resolve_located_point<W: Copy>(mut history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>, bounds: TemporalBounds,
+pub fn resolve_located_point<W: Copy>(history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>, bounds: TemporalBounds,
     clamp_valid_time: bool, _memory: &Arc<MemoryBudget>) -> Result<Option<Vec<(ResolvedSearchRow, Option<W>)>>> {
-    let Some(mut resolver) = crate::scan::AsOfResolver::new(bounds, clamp_valid_time) else { return Ok(None); };
+    resolve_located_point_in(history, bounds, clamp_valid_time, None)
+}
+
+fn resolve_located_point_in<W: Copy>(mut history: BTreeMap<Iid, Vec<LocatedHistoryEvent<W>>>, bounds: TemporalBounds,
+    clamp_valid_time: bool, basis: Option<rtdb_temporal::basis::Basis>) -> Result<Option<Vec<(ResolvedSearchRow, Option<W>)>>> {
+    let Some(mut resolver) = crate::scan::basis::point_resolver(bounds, clamp_valid_time, basis)? else { return Ok(None); };
     let mut visible = Vec::new();
     for events in history.values_mut() {
         events.sort_unstable_by_key(|event| (std::cmp::Reverse(event.header.precedence()), event.header.valid_time.lower()));
@@ -533,6 +549,9 @@ pub trait OrderedBatches: Send {
 /// The ranked point path may emit the matching rows its verifier already resolved.
 #[async_trait]
 pub trait ScanAccelerator: Send + Sync {
+    /// Whether this accelerator can serve the scan's captured logical cut and admission head.
+    fn supports_captured_admission(&self) -> bool { false }
+
     fn accepts_arrow_iids(&self) -> bool { false }
 
     async fn candidate_iids(&self, request: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>>;

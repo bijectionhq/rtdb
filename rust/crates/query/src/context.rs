@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     invalid,
+    read_capture::{AdmittedDatabase, DatabaseCapture, ReadAdmission},
     parameters::{ArrowBinding, OverlayValue, ParameterTypes},
     runtime_schema::RuntimeSchema,
     spill::SpillRegion,
@@ -54,7 +55,7 @@ pub trait OrderedIndexInventory: Send + Sync {
 #[derive(Clone)]
 pub struct CatalogSnapshot {
     pub(crate) default_database: String,
-    databases: Arc<BTreeMap<String, DatabaseSnapshot>>,
+    databases: Arc<BTreeMap<String, DatabaseCapture>>,
     transaction_scoped: bool,
     archive_history: bool,
     owned_relation: Option<(QualifiedTable, OwnedSelection)>,
@@ -87,10 +88,19 @@ pub(crate) struct OwnedArtefactKeys {
 
 impl CatalogSnapshot {
     pub fn new(default_database: impl Into<String>, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Result<Self> {
-        let default_database = default_database.into();
+        let databases = databases.into_iter().map(|(name, snapshot)| (name, DatabaseCapture::Legacy(snapshot))).collect();
+        Self::from_captures(default_database.into(), databases, transaction_scoped)
+    }
+
+    pub fn new_admitted(default_database: impl Into<String>, databases: BTreeMap<String, AdmittedDatabase>) -> Result<Self> {
+        let databases = databases.into_iter().map(|(name, database)| (name, DatabaseCapture::Admitted(database))).collect();
+        Self::from_captures(default_database.into(), databases, false)
+    }
+
+    fn from_captures(default_database: String, databases: BTreeMap<String, DatabaseCapture>, transaction_scoped: bool) -> Result<Self> {
         if !databases.contains_key(&default_database) { return Err(invalid("missing-default-database", "Default database has no pinned snapshot")); }
         if transaction_scoped && databases.len() != 1 { return Err(invalid("transaction-catalog-scope", "An index-time query must contain exactly its transaction's database")); }
-        if transaction_scoped && databases.get(&default_database).is_none_or(|database| database.partitions.len() != 1) {
+        if transaction_scoped && databases.get(&default_database).is_none_or(|database| database.snapshot().partitions.len() != 1) {
             return Err(invalid("transaction-partition-scope", "An index-time query must contain exactly its resolving partition"));
         }
         Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, archive_history: false, owned_relation: None, owned_position_mask: None, owned_transaction_cut: None, owned_read_guard: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_residence: None, read_lease: None, read_view: Arc::default(), delivery_owner: None })
@@ -103,6 +113,7 @@ impl CatalogSnapshot {
 
     pub(crate) fn admits_archive_history(&self, name: &QualifiedTable) -> bool {
         self.archive_history && self.owned_relation.is_none()
+            && self.read_admission(&name.database).is_ok_and(|admission| admission.is_none())
             && name.database == self.default_database
             && name.table.schema == "public"
             && name.table.table.starts_with("bj_")
@@ -126,7 +137,7 @@ impl CatalogSnapshot {
     /// Provider requests for this catalog's files begin only while the lease admits them.
     pub fn with_read_lease(mut self, lease: Arc<rtdb_storage::ReadLease>) -> Self { self.read_lease = Some(lease); self }
     pub fn read_lease(&self) -> Option<Arc<rtdb_storage::ReadLease>> {
-        let cutoff = self.databases.values().flat_map(|database| &database.partitions)
+        let cutoff = self.databases.values().flat_map(|database| &database.snapshot().partitions)
             .filter_map(Snapshot::read_custody_deadline)
             .chain(self.delivery_owner.as_ref().map(|(_, cutoff)| *cutoff)).min();
         match (self.read_lease.clone(), cutoff) {
@@ -135,9 +146,24 @@ impl CatalogSnapshot {
             (None, Some(cutoff)) => Some(Arc::new(rtdb_storage::ReadLease::until(cutoff))),
         }
     }
-    pub(crate) fn database_snapshots(&self) -> &Arc<BTreeMap<String, DatabaseSnapshot>> { &self.databases }
-    pub(crate) fn databases_mut(&mut self) -> &mut BTreeMap<String, DatabaseSnapshot> {
-        Arc::make_mut(&mut self.databases)
+    pub(crate) fn database_snapshots(&self) -> impl Iterator<Item = (&String, &DatabaseSnapshot)> {
+        self.databases.iter().map(|(name, capture)| (name, capture.snapshot()))
+    }
+    pub(crate) fn database_snapshots_mut(&mut self) -> impl Iterator<Item = (&String, &mut DatabaseSnapshot)> {
+        Arc::make_mut(&mut self.databases).iter_mut().map(|(name, capture)| (name, capture.snapshot_mut()))
+    }
+    pub(crate) fn database_capture_mut(&mut self, name: &str) -> Option<&mut DatabaseCapture> {
+        Arc::make_mut(&mut self.databases).get_mut(name)
+    }
+    pub fn read_admission(&self, database: &str) -> Result<Option<&ReadAdmission>> {
+        Ok(self.database_capture(database)?.admission())
+    }
+    pub(crate) fn has_read_admission(&self) -> bool {
+        self.databases.values().any(|capture| capture.admission().is_some())
+    }
+    #[cfg(test)]
+    pub(crate) fn shares_database_snapshots(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.databases, &other.databases)
     }
     pub(crate) fn reset_sql_snapshot_view(&mut self) {
         self.read_view = Arc::default();
@@ -152,17 +178,17 @@ impl CatalogSnapshot {
 
     pub(crate) async fn held_view(&self) -> Result<Arc<rtdb_storage::HeldView>> {
         self.check_view_lease()?;
-        crate::scan::erase_gate::require_erasure_catalogs(self.databases.values()).await?;
+        crate::scan::erase_gate::require_erasure_catalogs(self.databases.values().map(DatabaseCapture::snapshot)).await?;
         self.read_view.get_or_try_init(|| async {
             let mut admissions = Vec::new();
-            for database in self.databases.values() {
+            for database in self.databases.values().map(DatabaseCapture::snapshot) {
                 for snapshot in &database.partitions {
                     if snapshot.catalog_cut().is_some() || snapshot.read_custody_deadline().is_none() {
                         admissions.extend(admit_snapshot(snapshot, &database.storage, self.transaction_scoped).await?);
                     }
                 }
             }
-            let storage_and_custody: Vec<_> = self.databases.values().map(|database| {
+            let storage_and_custody: Vec<_> = self.databases.values().map(DatabaseCapture::snapshot).map(|database| {
                 let custody: Vec<_> = database.partitions.iter().map(Snapshot::delivery_custody).collect();
                 (Arc::clone(&database.storage), custody)
             }).collect();
@@ -249,6 +275,9 @@ impl CatalogSnapshot {
         Ok(rtdb_plan::CatalogRows::new(self.tables(database)?, reservation))
     }
     pub fn database(&self, name: &str) -> Result<&DatabaseSnapshot> {
+        Ok(self.database_capture(name)?.snapshot())
+    }
+    fn database_capture(&self, name: &str) -> Result<&DatabaseCapture> {
         self.databases.get(name).ok_or_else(|| Anomaly::incorrect("xtdb/unknown-db", format!("Unknown database: {name}")))
     }
     pub(crate) fn runtime_scan_type(&self, table: &TableBinding, field: &rtdb_plan::Field) -> LogicalType {
@@ -363,7 +392,7 @@ impl CatalogSnapshot {
 
 impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
     fn relations(&self, allocation: &rtdb_expr::EvaluationScope, visit: &mut dyn FnMut(i32, &TableRef) -> Result<()>) -> Result<()> {
-        for (name, database) in self.databases.iter() {
+        for (name, database) in self.database_snapshots() {
             let mut bytes = crate::system_schema::allocation_bound(name)?;
             for partition in &database.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(name)?).ok_or_else(|| invalid("catalog-size", "Relation lookup exceeds addressable memory"))?; }
             allocation.reserve(bytes)?;
@@ -376,7 +405,7 @@ impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
     // relation of the same identity answers over an earlier one's.
     fn relation_name(&self, oid: i32, allocation: &rtdb_expr::EvaluationScope) -> Result<Option<String>> {
         let mut found = None;
-        for (database, snapshot) in self.databases.iter() {
+        for (database, snapshot) in self.database_snapshots() {
             for (schema, table) in self.table_name_sources(database)? {
                 let table = TableRef::new(schema, table);
                 if Self::relation_oid_in(snapshot, &table)? == oid { found = Some(table); }
@@ -390,7 +419,7 @@ impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
             allocation.reserve(schema.len().saturating_add(table.len()).saturating_add(256))?;
             let table = TableRef::new(schema, table);
             let mut found = None;
-            for (database, snapshot) in self.databases.iter() {
+            for (database, snapshot) in self.database_snapshots() {
                 if self.lists_relation(database, snapshot, &table) { found = Some(Self::relation_oid_in(snapshot, &table)?); }
             }
             Ok(found)
@@ -485,7 +514,7 @@ impl QueryContext {
             return Err(invalid("invalid-options", "Batch rows and sort bytes must be positive"));
         }
         // Under local erasure custody no readable copy of an erased row may outlive the query, so its spill files are sealed.
-        let spill = Arc::new(if catalog.databases.values().any(|database| database.storage.object_store().local_erasure_custody().is_some()) {
+        let spill = Arc::new(if catalog.database_snapshots().any(|(_, database)| database.storage.object_store().local_erasure_custody().is_some()) {
             SpillRegion::sealed(options.spill_limit_bytes)?
         } else {
             SpillRegion::new(options.spill_limit_bytes)?
@@ -581,6 +610,12 @@ impl QueryContext {
         self
     }
 
+    pub(crate) fn accelerators_for<'a>(&'a self, database: &str)
+        -> Result<impl Iterator<Item = &'a Arc<dyn crate::ScanAccelerator>> + Clone + use<'a>> {
+        let admitted = self.catalog.read_admission(database)?.is_some();
+        Ok(self.accelerators.iter().filter(move |accelerator| !admitted || accelerator.supports_captured_admission()))
+    }
+
     /// Holds the selected catalogs from before the first read through answer production.
     pub async fn reading<T>(self: &Arc<Self>, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
         // Each wrapper below moves `work`; boxing it first keeps those moves pointer-sized.
@@ -593,7 +628,7 @@ impl QueryContext {
         let work = rtdb_storage::IoRegion::retaining(self.clone(), rtdb_storage::IoRegion::leased(lease.clone(), work));
         let plaintext = self.plaintext.clone().unwrap_or_else(|| PlaintextView::new(Arc::clone(&self.memory)));
         let work = plaintext.reading(async {
-            for partition in self.catalog.databases.values().flat_map(|database| &database.partitions) {
+            for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
                 if let Some(read) = partition.certified_read() {
                     PlaintextView::track_certified_read(read)?;
                 }
@@ -621,7 +656,7 @@ impl QueryContext {
         let lease = catalog.earlier(cutoff);
         lease.check()?;
         let view = self.catalog.held_view().await?;
-        for partition in self.catalog.databases.values().flat_map(|database| &database.partitions) {
+        for partition in self.catalog.database_snapshots().flat_map(|(_, database)| &database.partitions) {
             if let Some(read) = partition.certified_read() {
                 PlaintextView::track_certified_read(read)?;
             }

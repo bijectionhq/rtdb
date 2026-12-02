@@ -6,7 +6,7 @@ use rtdb_index::{CatalogTrie, TrieState};
 use rtdb_storage::{ObjectKey, cache::{BufferPool, CacheLease}};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, BlockIndex, EventHeader, EventOp, Iid, MemoryBudget, Result};
 
-use crate::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation, resolve_located_point};
+use crate::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
 
 pub struct HistoryObject<'a> {
     storage: &'a BufferPool,
@@ -154,7 +154,7 @@ async fn read_history(
             }
         }
     }
-    resolve_located_point(histories, request.bounds, request.scan.clamp_valid_time, request.memory)
+    request.resolve_point(histories)
         .map(|rows| rows.map(|rows| rows.into_iter().map(|(row, _)| row).collect()))
 }
 

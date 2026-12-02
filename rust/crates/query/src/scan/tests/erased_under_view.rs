@@ -1,0 +1,247 @@
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+use rtdb_index::{PartitionState, TransactionBuffer};
+use rtdb_plan::{Relation, RelationNode, SetOperator, TemporalFilter};
+use rtdb_sql::PrepareOptions;
+use rtdb_storage::{cache::BufferPool, object_store::MemoryStore};
+use rtdb_trie::TrieConfig;
+use rtdb_types::{
+    AnomalyCategory, EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp,
+    TransactionKey, TxId, Value,
+    kernel::{Cut, Incarnation, Pos},
+};
+use tokio_util::sync::CancellationToken;
+
+use super::{descriptor_scan, live_table};
+use crate::{
+    AdmittedDatabase, CatalogSnapshot, DatabaseSnapshot, ErasureWitness, PreparedQuery,
+    QueryContext, QueryOptions, ReadAdmission, ScanAccelerator, ScanRequest, SqlSnapshotView,
+};
+
+struct LegacyAccelerator;
+
+#[async_trait::async_trait]
+impl ScanAccelerator for LegacyAccelerator {
+    async fn candidate_iids(&self, _: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>> {
+        panic!("legacy accelerator called for a captured admission")
+    }
+
+    async fn point_rows(
+        &self,
+        _: &ScanRequest<'_>,
+        _: &BTreeSet<Iid>,
+    ) -> Result<Option<Vec<crate::ResolvedSearchRow>>> {
+        panic!("legacy point accelerator called for a captured admission")
+    }
+}
+
+#[test]
+fn erased_under_view_admission_allows_control_positions_without_batch_times() -> Result<()> {
+    let cut = |position| Cut {
+        incarnation: Incarnation([3; 32]),
+        through: Pos(position),
+    };
+    let empty = ReadAdmission::from_capture(cut(1), None, Pos(2), None, Arc::from([]))?;
+    assert_eq!(empty.cut_time(), None);
+    let batch = Some(Timestamp(100));
+    let same_batch = ReadAdmission::from_capture(cut(3), batch, Pos(4), batch, Arc::from([]))?;
+    assert_eq!(same_batch.cut_time(), batch);
+    assert_eq!(same_batch.seen_time(), batch);
+    Ok(())
+}
+
+#[tokio::test]
+async fn erased_under_view_uses_admission_before_any_union_rows() -> Result<()> {
+    let state = PartitionState::empty(TrieConfig::default())?;
+    let table = TableRef::new("public", "docs");
+    let keys = [EntityId::Integer(1).iid(), EntityId::Integer(2).iid()];
+    let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+    let key = TransactionKey {
+        tx_id: TxId(0),
+        system_time: Timestamp(100),
+    };
+    let mut write = TransactionBuffer::new(state.value().snapshot(), key, memory)?;
+    for value in [Value::I64(1), Value::I64(2)] {
+        write.put(
+            table.clone(),
+            StructFields::from([("_id".into(), value.clone()), ("v".into(), value)]),
+            Interval::ALL,
+        )?;
+    }
+    state.apply(&write.stage()?)?;
+    let snapshot = state.value().snapshot();
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let (scan, _, memory) = descriptor_scan(snapshot.clone(), table.clone(), Arc::clone(&storage));
+    let cut = Cut {
+        incarnation: Incarnation([3; 32]),
+        through: Pos(1),
+    };
+    let erase = ErasureWitness {
+        table,
+        iid: keys[1],
+        at: Pos(2),
+        time: Timestamp(110),
+    };
+    let database = |seen, seen_time, erasures| -> Result<_> {
+        Ok(AdmittedDatabase::from_capture(
+            DatabaseSnapshot {
+                partitions: vec![snapshot.clone()],
+                storage: Arc::clone(&storage),
+            },
+            ReadAdmission::from_capture(
+                cut,
+                Some(Timestamp(100)),
+                Pos(seen),
+                Some(Timestamp(seen_time)),
+                erasures,
+            )?,
+        ))
+    };
+    let old = database(1, 100, Arc::from([erase.clone()]))?;
+    let reopened = database(2, 110, Arc::from([erase]))?;
+    let catalog = CatalogSnapshot::new_admitted("xtdb", BTreeMap::from([("xtdb".into(), old)]))?;
+    let context = QueryContext::new(
+        catalog,
+        memory,
+        Timestamp(100),
+        "UTC",
+        QueryOptions::default(),
+        &CancellationToken::new(),
+    )?
+    .with_accelerators(Arc::from([
+        Arc::new(LegacyAccelerator) as Arc<dyn ScanAccelerator>
+    ]));
+    let mut unbounded = PreparedQuery::new(Arc::new(Relation::scan(scan.clone())?))?
+        .execute(Arc::clone(&context), Vec::new())
+        .await?;
+    assert!(unbounded.next_batch().await?.is_some());
+    let as_scan = |iid: Iid| -> Result<Arc<Relation>> {
+        let mut scan = scan.clone();
+        scan.iids = Some([iid].into());
+        Ok(Arc::new(Relation::scan(scan)?))
+    };
+    let left = as_scan(keys[0])?;
+    let right = as_scan(keys[1])?;
+    let union = Arc::new(Relation::new(
+        left.schema().clone(),
+        RelationNode::Set {
+            left: Arc::clone(&left),
+            right,
+            operator: SetOperator::Union,
+            all: true,
+        },
+    )?);
+    let query = PreparedQuery::new(union)?;
+    let mut before = query
+        .execute_pages(Arc::clone(&context), Vec::new())
+        .await?;
+    assert!(before.next_batch().await?.is_some());
+
+    let view = SqlSnapshotView::from_admitted_databases(
+        &context,
+        BTreeMap::from([("xtdb".into(), reopened)]),
+    )?;
+    let after = context.with_snapshot_view(view, "same-logical-cut".into())?;
+    let mut unrelated = PreparedQuery::new(left)?
+        .execute(Arc::clone(&after), Vec::new())
+        .await?;
+    assert!(unrelated.next_batch().await?.is_some());
+
+    let prepared = rtdb_sql::prepare_in(
+        "SELECT v FROM docs WHERE _id = ?",
+        &after.catalog,
+        &PrepareOptions::default(),
+        &after.memory,
+    )?;
+    let mut unsigned = PreparedQuery::from_prepared(prepared, &after.memory)?
+        .execute(Arc::clone(&after), vec![Value::U8(1)])
+        .await?;
+    let row = unsigned.next_batch().await?.unwrap();
+    assert_eq!(
+        rtdb_columnar::read_value(
+            row.batch().schema_ref().field(0),
+            row.batch().column(0).as_ref(),
+            0
+        )?,
+        Value::I64(1)
+    );
+    let capped = after.with_wire_cut(Timestamp(90), Timestamp(100).into())?;
+    let refused = query.execute(capped, Vec::new()).await.err().unwrap();
+    assert_eq!(refused.category, AnomalyCategory::Incorrect);
+    assert_eq!(refused.code, "rtdb/erased-under-view");
+    assert!(before.next_batch().await?.is_some());
+    assert!(before.next_batch().await?.is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn erased_under_view_cap_cannot_mask_an_erasure_in_the_cut() -> Result<()> {
+    let (state, table, events) = live_table();
+    let before = state.value().snapshot();
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let (scan, _, memory) = descriptor_scan(before.clone(), table.clone(), Arc::clone(&storage));
+    let erasure = ErasureWitness {
+        table: table.clone(),
+        iid: events[1].iid,
+        at: Pos(2),
+        time: Timestamp(110),
+    };
+    let mut write = TransactionBuffer::new(
+        before,
+        TransactionKey {
+            tx_id: TxId(1),
+            system_time: erasure.time,
+        },
+        Arc::clone(&memory),
+    )?;
+    write.erase_iid(&table, erasure.iid)?;
+    state.apply(&write.stage()?)?;
+
+    let cut = Cut {
+        incarnation: Incarnation([3; 32]),
+        through: erasure.at,
+    };
+    let time = Some(erasure.time);
+    let database = AdmittedDatabase::from_capture(
+        DatabaseSnapshot {
+            partitions: vec![state.value().snapshot()],
+            storage,
+        },
+        ReadAdmission::from_capture(cut, time, cut.through, time, Arc::from([erasure]))?,
+    );
+    let catalog =
+        CatalogSnapshot::new_admitted("xtdb", BTreeMap::from([("xtdb".into(), database)]))?;
+    let context = QueryContext::new(
+        catalog,
+        memory,
+        Timestamp(110),
+        "UTC",
+        QueryOptions::default(),
+        &CancellationToken::new(),
+    )?
+    .with_wire_cut(Timestamp(100), Timestamp(110).into())?;
+
+    for selection in [TemporalFilter::Default, TemporalFilter::All] {
+        let mut scan = scan.clone();
+        scan.iids = Some([events[0].iid, events[1].iid].into());
+        scan.valid_time = selection.clone();
+        scan.system_time = selection;
+        let query = PreparedQuery::new(Arc::new(Relation::scan(scan)?))?;
+        let mut rows = query.execute(Arc::clone(&context), Vec::new()).await?;
+        let batch = rows.next_batch().await?.unwrap();
+        assert_eq!(batch.batch().num_rows(), 1);
+        assert_eq!(
+            rtdb_columnar::read_value(
+                batch.batch().schema_ref().field(0),
+                batch.batch().column(0).as_ref(),
+                0
+            )?,
+            Value::I64(1),
+        );
+        assert!(rows.next_batch().await?.is_none());
+    }
+    Ok(())
+}

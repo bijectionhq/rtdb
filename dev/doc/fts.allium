@@ -594,6 +594,13 @@ contract SearchCorrectness {
     @invariant DelegatedScanRefusal
         -- A delegated fragment's definite erasure or retired-basis refusal ends the query at its selected cut.
 
+    @invariant CapturedReadAdmission
+        -- An authenticated read captures each database's requested cut and the applied head that supplied the admission history.
+        -- The system-time cap filters the read within that cut.
+        -- Erasure after the cut and at or before the captured head refuses the whole query with rtdb/erased-under-view when its scoped IID domain intersects the erasure.
+        -- Erasure in the cut removes that IID's prior rows from every capped answer.
+        -- A reopened snapshot token preserves its requested cut and captures the applied head again at admission.
+
     @invariant LiveSearchSharesTheCommitCut
         -- A committed native snapshot holds its admitted search postings alongside the primary live rows of that cut.
         -- A live posting page is admitted before construction and its reservation survives cache eviction while the page or its tokens remain in use.

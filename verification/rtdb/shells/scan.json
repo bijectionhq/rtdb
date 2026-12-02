@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/query/src/cursor.rs"
+      ],
+      "require": {
+        "value parameters gate the reopened admission with execution values": "(?s)async fn open_retained\\b.*?reopen_sql_snapshot\\(.*?parameters\\.iter_mut\\(\\)\\.try_for_each\\(rtdb_columnar::admit_execution_value\\)\\?.*?self\\.require_read_admission\\(&context,\\s*arguments\\)\\?.*?self\\.open_bound\\(",
+        "Arrow parameters gate the reopened admission before dependency reads": "(?s)reopen_sql_snapshot\\(&self\\.settings,\\s*parameters\\.evaluator\\(\\)\\).*?self\\.require_read_admission\\(&context,\\s*parameters\\.evaluator\\(\\)\\)\\?.*?self\\.check_dependencies\\(&context\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/scan/admission.rs"
+      ],
+      "require": {
+        "erasure intersects the frozen admission through the temporal decision": "\\.admit\\(erase\\.time,\\s*true,\\s*false\\)\\s*==\\s*Admission::Refuse"
+      },
+      "forbid": {
+        "admission-time observation during replay": "\\b(?:SystemTime|Instant|Utc|OffsetDateTime)::now(?:_utc)?\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/scan/basis.rs"
+      ],
+      "require": {
+        "admitted selectors share the temporal kernel window": "\\bwindow\\(system_limit,\\s*clock,\\s*system,\\s*Selector::All\\)",
+        "admitted point resolution shares the temporal point-cell fold": "\\bAsOfResolver::new_with_basis\\(bounds,\\s*clamp_valid_time,\\s*basis\\)"
+      },
+      "forbid": {
+        "separate cut successor arithmetic in the scan": "\\b(?:t_cut|system_limit)\\s*\\+"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/scan.rs"
+      ],
+      "require": {
+        "direct scan checks admission before selecting accelerators": "(?s)async fn over_with_queries\\b.*?admission::require_scan\\(.*?\\)\\?;.*?\\.accelerators_for\\(",
+        "range scan uses the shared admitted fold": "\\bHistoryResolver::new_with_basis\\(bounds,"
+      }
+    }
+  ]
+}

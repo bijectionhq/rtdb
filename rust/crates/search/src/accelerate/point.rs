@@ -5,7 +5,7 @@ use futures::{FutureExt, TryStreamExt};
 use rtdb_format::{entity_history::{self, HistoryRoot}, keys::TrieKey};
 use rtdb_storage::ObjectKey;
 use rtdb_index::{RowSource, TrieState};
-use rtdb_query::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation, resolve_located_point};
+use rtdb_query::{LocatedHistoryEvent, ResolvedSearchRow, ScanRequest, SearchRowLocation};
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef};
 
 use super::{covers, search_cancelled, tree::RecordedTree};
@@ -152,7 +152,7 @@ impl PackedVisibility {
                 }
             }
         }
-        resolve_located_point(histories, request.bounds, request.scan.clamp_valid_time, request.memory)
+        request.resolve_point(histories)
             .map(|resolved| resolved.map(|rows| rows.into_iter().map(|(row, witness)| ResolvedVersion { row, witness }).collect()))
     }
     async fn forward_witnesses(&self, request: &ScanRequest<'_>, definition: &SearchDefinition, trie: &TrieKey,

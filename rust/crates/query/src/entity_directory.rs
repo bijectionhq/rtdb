@@ -20,7 +20,6 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     LocatedHistoryEvent, ObjectPageStore, ResolvedSearchRow, ScanRequest, SearchRowLocation,
     entity_history::{self, cancelled, charge_history, contains},
-    resolve_located_point,
 };
 
 pub use rtdb_format::entity_directory::LogicalEvent;
@@ -246,12 +245,7 @@ pub async fn resolve_points(
         if previous.replace(iid) == Some(iid) {
             return Ok(None);
         }
-        let Some(rows) = resolve_located_point(
-            BTreeMap::from([(iid, events)]),
-            request.bounds,
-            request.scan.clamp_valid_time,
-            request.memory,
-        )?
+        let Some(rows) = request.resolve_point(BTreeMap::from([(iid, events)]))?
         else {
             return Ok(None);
         };
