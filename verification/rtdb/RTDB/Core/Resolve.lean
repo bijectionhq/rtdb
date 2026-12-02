@@ -87,6 +87,50 @@ def Pipeline.publish (p : Pipeline V) (seen : ReadBack) : Option (Pipeline V) :=
 
 def Pipeline.discard (p : Pipeline V) : Pipeline V := { p with pending := [] }
 
+def linkedFrom (predecessor : Pos) : List (Staged V) → Prop
+  | [] => True
+  | head :: tail => head.predecessor = predecessor ∧ linkedFrom (predecessor + 1) tail
+
+def Pipeline.Linked (p : Pipeline V) : Prop := linkedFrom p.applied.length p.pending
+
+private theorem linkedFrom_snoc (predecessor : Pos) (pending : List (Staged V)) (next : Staged V) :
+    linkedFrom predecessor (pending ++ [next]) ↔
+      linkedFrom predecessor pending ∧ next.predecessor = predecessor + pending.length := by
+  induction pending generalizing predecessor with
+  | nil => simp [linkedFrom]
+  | cons head tail ih => simp [linkedFrom, ih, Nat.add_assoc, Nat.add_comm, and_assoc]
+
+theorem staging_requires_linked_predecessor (p : Pipeline V) (batch : Staged V) :
+    (p.stage batch).isSome = true ↔ batch.predecessor = p.resolverView.length := by
+  by_cases current : batch.predecessor = p.resolverView.length <;> simp [Pipeline.stage, current]
+
+theorem staging_admits_exactly_the_linked_extension (p : Pipeline V) (batch : Staged V) (linked : p.Linked) :
+    (p.stage batch).isSome = true ↔ linkedFrom p.applied.length (p.pending ++ [batch]) := by
+  have alreadyLinked : linkedFrom p.applied.length p.pending := linked
+  rw [staging_requires_linked_predecessor, linkedFrom_snoc]
+  simp [Pipeline.resolverView, alreadyLinked]
+
+theorem resolver_reads_newest_staged_batches_first (p : Pipeline V) :
+    p.resolverView.reverse = p.pending.reverse.map (some ∘ Entry.batch ∘ Staged.batch) ++ p.applied.reverse := by
+  rw [Pipeline.resolverView, List.reverse_append, List.map_reverse]
+
+theorem staging_extends_resolver_view (p next : Pipeline V) (batch : Staged V)
+    (staged : p.stage batch = some next) : next.resolverView = p.resolverView ++ [some (.batch batch.batch)] := by
+  unfold Pipeline.stage at staged
+  split at staged
+  · cases staged
+    simp [Pipeline.resolverView, List.append_assoc]
+  · cases staged
+
+theorem staging_preserves_linked (p next : Pipeline V) (batch : Staged V) (linked : p.Linked)
+    (staged : p.stage batch = some next) : next.Linked := by
+  unfold Pipeline.stage at staged
+  split at staged
+  · rename_i predecessor
+    cases staged
+    exact (linkedFrom_snoc _ _ _).mpr ⟨linked, by simpa [Pipeline.resolverView] using predecessor⟩
+  · cases staged
+
 theorem staging_preserves_applied (p next : Pipeline V) (batch : Staged V)
     (staged : p.stage batch = some next) : next.applied = p.applied := by
   unfold Pipeline.stage at staged
@@ -116,6 +160,14 @@ theorem publication_preserves_resolver_view (p next : Pipeline V) (seen : ReadBa
   obtain ⟨head, rest, pending, _, _, appliedNext, pendingNext⟩ :=
     publication_consumes_confirmed_head p next seen published
   simp [Pipeline.resolverView, pending, appliedNext, pendingNext, List.append_assoc]
+
+theorem publication_preserves_linked (p next : Pipeline V) (seen : ReadBack)
+    (linked : p.Linked) (published : p.publish seen = some next) : next.Linked := by
+  obtain ⟨head, rest, pending, _, _, appliedNext, pendingNext⟩ :=
+    publication_consumes_confirmed_head p next seen published
+  have current : linkedFrom p.applied.length (head :: rest) := by
+    simpa only [Pipeline.Linked, pending] using linked
+  simpa [Pipeline.Linked, appliedNext, pendingNext] using current.2
 
 theorem discard_preserves_applied (p : Pipeline V) : p.discard.resolverView = p.applied := by
   simp [Pipeline.discard, Pipeline.resolverView]
@@ -191,6 +243,36 @@ theorem first_execution_records_receipt (s : State Result) (ticket : Ticket) (t 
     (unused : s ticket.key = none) (openWindow : t < ticket.expiresAt) :
     record s ticket t body pos result writes ticket.key = some (.intact pos ticket.expiresAt body result writes) := by
   simp [record, admit, unused, Int.not_le.mpr openWindow]
+
+theorem record_preserves_existing (s : State Result) (ticket : Ticket) (t : Time)
+    (body : Digest) (pos : Pos) (result : Result) (writes : List (TableRef × Iid))
+    (known : s ticket.key = some saved) : record s ticket t body pos result writes = s := by
+  by_cases expired : saved.expiresAt ≤ t
+  · simp [record, admit, known, expired]
+  · cases saved with
+    | redacted => simp [record, admit, known, expired]
+    | intact _ _ original _ _ =>
+      by_cases same : body = original <;> simp [record, admit, known, expired, same]
+
+theorem reply_identifies_committed_receipt (s : State Result) (ticket : Ticket) (t : Time)
+    (body : Digest) (reply : admit s ticket t body = .original pos result) :
+    ∃ expires writes, s ticket.key = some (.intact pos expires body result writes) := by
+  cases known : s ticket.key with
+  | none =>
+    by_cases expired : ticket.expiresAt ≤ t <;> simp [admit, known, expired] at reply
+  | some saved =>
+    cases saved with
+    | redacted _ expires =>
+      by_cases expired : expires ≤ t <;> simp [admit, known, Record.expiresAt, expired] at reply
+    | intact savedPos expires savedBody savedResult writes =>
+      by_cases expired : expires ≤ t
+      · simp [admit, known, Record.expiresAt, expired] at reply
+      · by_cases sameBody : body = savedBody
+        · subst savedBody
+          simp [admit, known, Record.expiresAt, expired] at reply
+          obtain ⟨rfl, rfl⟩ := reply
+          exact ⟨expires, writes, rfl⟩
+        · simp [admit, known, Record.expiresAt, expired, sameBody] at reply
 
 theorem retry_one_effect (s : State Result) (ticket : Ticket) (t : Time) (body : Digest)
     (original : s ticket.key = some (.intact pos expires body result writes)) (openWindow : t < expires) :

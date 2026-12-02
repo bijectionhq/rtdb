@@ -1,4 +1,5 @@
 import RTDB.Core.Resolve
+import RTDB.Core.Values
 
 namespace RTDB.Core.Controls
 
@@ -23,6 +24,36 @@ theorem resume_from_intake_hw_restarts_at_an_applied_submission :
 
 theorem fresh_intake_starts_at_the_source_beginning :
     Intake.resumePoint Intake.empty = none := rfl
+
+private def stagedBatch : Batch Unit := ⟨-1, [], none, none⟩
+
+private def stagedDigest : Digest := Vector.replicate 32 0
+
+private def appliedSlot : Option (Entry Unit) := none
+
+theorem staging_keeps_empty_batch_after_the_applied_cut :
+    let pipe : Resolve.Pipeline Unit := ⟨[appliedSlot], []⟩
+    let ready : Resolve.Staged Unit := ⟨1, stagedDigest, stagedBatch⟩
+    let wrong : Resolve.Staged Unit := ⟨0, stagedDigest, stagedBatch⟩
+    (pipe.stage wrong).isNone = true ∧
+      (pipe.stage ready).map Resolve.Pipeline.applied = some [appliedSlot] ∧
+      (pipe.stage ready).map Resolve.Pipeline.resolverView = some [appliedSlot, some (.batch stagedBatch)] := by
+  decide
+
+theorem signed_iid_comparison_inverts_the_unsigned_boundary :
+    Values.arrowWordBefore 0#64 0x8000000000000000#64 ∧
+      (0#64).slt 0x8000000000000000#64 = false := by
+  unfold Values.arrowWordBefore
+  decide
+
+theorem iid_leaf_comparison_uses_head_order_and_descending_row :
+    Values.arrowRowBefore 0#64 1#64 0#64 0#64 0 0 ∧
+      ¬ Values.arrowRowBefore 1#64 0#64 0#64 0#64 0 0 ∧
+      Values.arrowRowBefore 0#64 0#64 0#64 0#64 1 0 ∧
+      ¬ Values.arrowRowBefore 0#64 0#64 0#64 0#64 0 1 ∧
+      Values.iidRowRank [] 1 < Values.iidRowRank [] 0 := by
+  unfold Values.arrowRowBefore Values.arrowWordBefore
+  decide
 
 private def redacted : Resolve.Receipt.State Unit := fun _ => some (.redacted 3 10)
 
