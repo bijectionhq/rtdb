@@ -260,7 +260,7 @@ verification/lean/ordinary_stamped_held_composition.py	-	lean	move	r-w9-retire-d
 verification/lean/ordinary_store_bound_supply.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/ordinary_store_selection.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/lean/ordinary_store_stamp.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
-verification/maude/Resolution.maude	-	maude	port	r-w1-log-link	RTDB.Core.Resolve	design	active
+verification/maude/Resolution.maude	-	maude	port	r-w1-core	RTDB.Core.Resolve	design	retired
 verification/mcrl2/CheckpointDiscovery.mcrl2	-	mcrl2	retire	r-w9-retire-docs	L15	design	active
 verification/multi/check.sh	-	lean	keep	codex/funded-recovery-hosted-integration	Multi model harness until ports land	inferred	active
 verification/multi/check_journal_trace.lean	-	lean	keep	codex/funded-recovery-hosted-integration	Multi model harness until ports land	inferred	active
