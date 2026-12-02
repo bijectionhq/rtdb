@@ -1,0 +1,15 @@
+[
+  {
+    "name": "rust_changes_erasure_refused_mismatch",
+    "file": "verification/verus/retained_change_history/kernel_laws.rs",
+    "find": "cut < position && position <= seen",
+    "replace": "cut <= position && position <= seen",
+    "theorem": "link_changes_erasure_refused"
+  },
+  {
+    "name": "lean_changes_erasure_refused_mismatch",
+    "find": "erasureRefuses cut seen erasure visible withheld",
+    "replace": "erasureRefuses cut seen erasure false withheld",
+    "theorem": "link_changes_erasure_refused"
+  }
+]

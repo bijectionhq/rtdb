@@ -1,0 +1,15 @@
+[
+  {
+    "name": "rust_remaining_checkpoint_records_mismatch",
+    "file": "verification/verus/maintenance_class/laws.rs",
+    "find": "if announced { 0 } else if prepared { 1 } else { 2 }",
+    "replace": "if announced { 0 } else if prepared { 0 } else { 2 }",
+    "theorem": "link_remaining_checkpoint_records"
+  },
+  {
+    "name": "lean_remaining_checkpoint_records_mismatch",
+    "find": "remainingCheckpointRecords prepared announced",
+    "replace": "remainingCheckpointRecords false announced",
+    "theorem": "link_remaining_checkpoint_records"
+  }
+]

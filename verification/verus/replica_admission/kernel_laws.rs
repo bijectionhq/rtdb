@@ -1,0 +1,33 @@
+use crate::{
+    kernel::{TermPosition, TermRecord, confirm_barrier, initial_fence},
+    term_types::{Term, TermSequence},
+};
+use vstd::prelude::*;
+
+verus! {
+
+pub fn any_barrier_is_inert(observed: i64) {
+    let mut fence = initial_fence();
+    let result = fence.admit(TermRecord::Barrier { term: Term(observed) });
+    assert(result matches Ok(info) && info.verdict is Discarded);
+    assert(fence.observed_highest() == 0 && fence.observed_position() is Voided);
+}
+
+pub fn claim_advances_the_fence(epoch: i64)
+    requires epoch > 0,
+{
+    let mut fence = initial_fence();
+    let claimed = fence.admit(TermRecord::Claim { term: Term(epoch) });
+    assert(claimed matches Ok(info) && info.verdict is Apply);
+    assert(fence.observed_position() == TermPosition::Expecting(TermSequence(1)));
+    assert(fence.observed_highest() == epoch);
+}
+
+pub fn readback_confirms_only_the_assigned_barrier(
+    append_at: u64, read_at: u64, exact_frame: bool,
+) {
+    let covered = confirm_barrier(append_at, read_at, exact_frame);
+    assert(covered is Some ==> append_at > 0 && append_at == read_at && exact_frame);
+}
+
+}

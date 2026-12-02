@@ -1,0 +1,15 @@
+[
+  {
+    "name": "rust_matching_sequence_mismatch",
+    "file": "verification/verus/readback_identity/projection.rs",
+    "find": "observed == Some(expected)",
+    "replace": "observed == Some(expected + 1)",
+    "theorem": "link_matching_sequence"
+  },
+  {
+    "name": "lean_matching_sequence_mismatch",
+    "find": "sequenceMatches observed expected",
+    "replace": "sequenceMatches observed (expected + 1)",
+    "theorem": "link_matching_sequence"
+  }
+]

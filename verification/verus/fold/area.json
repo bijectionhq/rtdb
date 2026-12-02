@@ -1,8 +1,28 @@
 {
-  "summary": "Check recovery readiness and acknowledgement against applied cuts and journal evidence.",
-  "flags": ["--no-external-by-default"],
-  "min_verified_functions": 5,
+  "summary": "Check applied-prefix admission, overlap, recovery readiness and acknowledgement against journal evidence.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "min_verified_functions": 16,
   "controls": {
+    "claim_opens_from_stale_tip": {
+      "defect": "A Kafka claim based on a superseded tip can open a term.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "find": "        Decision::Apply => ClaimDecision::Inert,",
+          "replace": "        Decision::Apply => ClaimDecision::Eligible,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "function": "classify_claim",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 15
+    },
     "writable_below_sealed": {
       "defect": "A writer reports writable below the cut named by its own seal.",
       "mutate": [
@@ -19,7 +39,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 4
+      "min_verified_functions": 15
     },
     "regressed_on_acknowledged_view": {
       "defect": "A head without linearizable evidence can trigger regression.",
@@ -37,7 +57,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 4
+      "min_verified_functions": 15
     },
     "ack_before_apply": {
       "defect": "A durable matching record can be acknowledged before it is applied.",
@@ -55,7 +75,115 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 4
+      "min_verified_functions": 15
+    },
+    "skip_unchecked_overlap": {
+      "defect": "A rewritten retained position is accepted as a duplicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "find": "Some(false) => Decision::Regressed,",
+          "replace": "Some(false) => Decision::Skip,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 15
+    },
+    "skip_gap": {
+      "defect": "A gap ahead of the installed cut is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "find": "return Decision::Gap;",
+          "replace": "return Decision::Skip;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 15
+    },
+    "ignore_predecessor": {
+      "defect": "An immediate successor bypasses its predecessor and replay bookmark.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "find": "\n    if extends_tip {",
+          "replace": "\n    if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/cursor_decision.rs",
+          "function": "classify",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 15
+    },
+    "suffix_off_by_one": {
+      "defect": "The replay interval starts at the covered position again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "find": "            } else if first == through + 1 && last == target {",
+          "replace": "            } else if first == through && last == target {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/admission_bounds.rs",
+          "function": "suffix_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 15
+    },
+    "stale_source_resolves_again": {
+      "defect": "A duplicate source coordinate is accepted for a second logical application.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/intake.rs",
+          "find": "    next_ordinal: u64,\n) -> bool {\n    previous_time < next_time || (previous_time == next_time && previous_ordinal < next_ordinal)\n}",
+          "replace": "    next_ordinal: u64,\n) -> bool {\n    previous_time < next_time || (previous_time == next_time && previous_ordinal <= next_ordinal)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/intake.rs",
+          "function": "advances_coordinate",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 15
+    },
+    "bases_cover_below_floor": {
+      "defect": "An announcement whose suffix has already been trimmed is eligible.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/select.rs",
+          "find": "floor > 0 && floor - 1 <= through && through < at && at <= head",
+          "replace": "floor > 0 && through < at && at <= head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/select.rs",
+          "function": "eligible_position",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 15
     }
   }
 }

@@ -1,0 +1,21 @@
+{
+  "summary": "Checkpoint replay accepts the current and previous image versions.",
+  "flags": ["--no-external-by-default"],
+  "min_verified_functions": 3,
+  "controls": {
+    "accept_old_codec": {
+      "defect": "The codec considers every past version supported.",
+      "mutate": [{
+        "file": "rust/crates/fold/src/codec.rs",
+        "find": "observed == current || (observed < current && current - observed == 1)",
+        "replace": "observed <= current"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold/src/codec.rs",
+        "function": "supported_codec",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 2
+    }
+  }
+}

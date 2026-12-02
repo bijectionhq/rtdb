@@ -1,0 +1,15 @@
+[
+  {
+    "name": "rust_confirm_barrier_mismatch",
+    "file": "rust/crates/fold/src/kafka.rs",
+    "find": "ensures out == (if appended_at > 0 && appended_at == read_at && exact_frame",
+    "replace": "ensures out == (if appended_at > 0 && exact_frame",
+    "theorem": "link_confirm_barrier"
+  },
+  {
+    "name": "lean_confirm_barrier_mismatch",
+    "find": "confirmBarrier appendedAt readAt exactFrame",
+    "replace": "confirmBarrier appendedAt readAt false",
+    "theorem": "link_confirm_barrier"
+  }
+]

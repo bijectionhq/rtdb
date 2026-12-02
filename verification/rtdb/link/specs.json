@@ -29,5 +29,58 @@
       "fresh": "RTDB.Serve.Lease.valid",
       "drained": "RTDB.Serve.Lease.drainElapsed"
     }
+  },
+  "fold": {
+    "rust/crates/fold/src/ack.rs": {
+      "may_acknowledge": "RTDB.Read.Ack.mayAcknowledge"
+    },
+    "rust/crates/fold/src/admission_bounds.rs": {
+      "announced_in_evidence": "RTDB.Recovery.Install.announcedInEvidence"
+    },
+    "rust/crates/fold/src/cover.rs": {
+      "first_suffix_position": "RTDB.Recovery.Cover.firstPosition"
+    },
+    "rust/crates/fold/src/intake.rs": {
+      "advances_coordinate_order": "RTDB.Core.Intake.admit",
+      "next_ordinal": "RTDB.Core.Intake.resumePoint"
+    },
+    "rust/crates/fold/src/select.rs": {
+      "eligible_position": "RTDB.Recovery.Select.eligible"
+    },
+    "verification/verus/fold/projections.rs": {
+      "readiness_code": "RTDB.Recovery.Readiness.readiness",
+      "decision_code": "RTDB.Recovery.Cursor.decide",
+      "claim_code": "RTDB.Recovery.Cursor.decideClaim"
+    }
+  },
+  "codec": {
+    "rust/crates/fold/src/codec.rs": {
+      "supported_codec": "RTDB.Recovery.Image.supported"
+    }
+  },
+  "certified_checkpoint": {
+    "rust/crates/format/src/publication_identity.rs": {
+      "same_publication_digest": "RTDB.Recovery.Image.sameRoot"
+    }
+  },
+  "replica_admission": {
+    "rust/crates/fold/src/kafka.rs": {
+      "confirm_barrier": "RTDB.Read.Fresh.confirmBarrier"
+    }
+  },
+  "maintenance_class": {
+    "verification/verus/maintenance_class/laws.rs": {
+      "remaining_checkpoint_records": "RTDB.Recovery.Image.remainingCheckpointRecords"
+    }
+  },
+  "readback_identity": {
+    "verification/verus/readback_identity/projection.rs": {
+      "matching_sequence": "RTDB.Read.Readback.sequenceMatches"
+    }
+  },
+  "retained_change_history": {
+    "verification/verus/retained_change_history/kernel_laws.rs": {
+      "changes_erasure_refused": "RTDB.Read.Changes.erasureRefuses"
+    }
   }
 }

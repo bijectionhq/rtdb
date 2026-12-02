@@ -42,6 +42,9 @@ fn deps_stay_within_the_kernel_dag() {
             if kind == Some("dev") && target == "serde_json" {
                 continue;
             }
+            if name == "rtdb-fold" && kind.is_none() && target == "sha2" {
+                continue;
+            }
             assert!(
                 allowed[name].contains(&target),
                 "unexpected edge {name} -> {target}"

@@ -1,0 +1,119 @@
+[
+  {
+    "name": "acknowledges_unapplied_record",
+    "file": "rust/crates/fold/src/ack.rs",
+    "find": "ensures out == (at > 0 && at <= durable_through && at <= applied_through && readback_matches)",
+    "replace": "ensures out == (at > 0 && at <= durable_through && readback_matches)",
+    "theorem": "link_may_acknowledge"
+  },
+  {
+    "name": "negated_lean_acknowledgement",
+    "find": "applied readback = true",
+    "replace": "applied readback = false",
+    "theorem": "link_may_acknowledge"
+  },
+  {
+    "name": "readiness_regresses_at_the_head",
+    "file": "verification/verus/fold/projections.rs",
+    "find": "linearizable && head < cut",
+    "replace": "linearizable && head <= cut",
+    "theorem": "link_readiness_code"
+  },
+  {
+    "name": "lean_freshness_without_head_evidence",
+    "find": "tagReadiness (RTDB.Recovery.Readiness.readiness cut head linearizable sealedMine target writer)",
+    "replace": "tagReadiness (RTDB.Recovery.Readiness.readiness cut head false sealedMine target writer)",
+    "theorem": "link_readiness_code"
+  },
+  {
+    "name": "gap_at_the_immediate_successor",
+    "file": "verification/verus/fold/projections.rs",
+    "find": "cut as int + 1 < at as int",
+    "replace": "cut as int + 1 <= at as int",
+    "theorem": "link_decision_code"
+  },
+  {
+    "name": "lean_gap_projects_to_skip",
+    "find": "| .gap => 2",
+    "replace": "| .gap => 1",
+    "theorem": "link_decision_code"
+  },
+  {
+    "name": "stale_claim_projects_to_eligible",
+    "file": "verification/verus/fold/projections.rs",
+    "find": "if extends_tip { 0 } else { 1 }",
+    "replace": "if extends_tip { 0 } else { 0 }",
+    "theorem": "link_claim_code"
+  },
+  {
+    "name": "lean_stale_claim_projects_to_duplicate",
+    "find": "| .inert => 1",
+    "replace": "| .inert => 2",
+    "theorem": "link_claim_code"
+  },
+  {
+    "name": "unretained_announcement_in_evidence",
+    "file": "rust/crates/fold/src/admission_bounds.rs",
+    "find": "ensures out == (floor > 0 && floor <= at && at <= head && through < at)",
+    "replace": "ensures out == (floor > 0 && at <= head && through < at)",
+    "theorem": "link_announced_in_evidence"
+  },
+  {
+    "name": "inconsistent_lean_announcement_head",
+    "find": "announcedInEvidence floor head position through = true",
+    "replace": "announcedInEvidence floor (head + 1) position through = true",
+    "theorem": "link_announced_in_evidence"
+  },
+  {
+    "name": "uncovered_floor_candidate",
+    "file": "rust/crates/fold/src/select.rs",
+    "find": "floor as int <= through as int + 1",
+    "replace": "floor as int <= through as int + 2",
+    "theorem": "link_eligible_position"
+  },
+  {
+    "name": "lean_base_ignores_head",
+    "find": "Select.eligible floor head \u27e8position, through\u27e9",
+    "replace": "Select.eligible floor (head + 1) \u27e8position, through\u27e9",
+    "theorem": "link_eligible_position"
+  },
+  {
+    "name": "coverage_starts_at_the_image_position",
+    "file": "rust/crates/fold/src/cover.rs",
+    "find": "Some((through + 1) as u64)",
+    "replace": "Some(through)",
+    "theorem": "link_first_suffix_position"
+  },
+  {
+    "name": "lean_suffix_starts_one_position_too_late",
+    "find": "RTDB.Recovery.Cover.firstPosition through head :=",
+    "replace": "RTDB.Recovery.Cover.firstPosition (through + 1) head :=",
+    "theorem": "link_first_suffix_position"
+  },
+  {
+    "name": "duplicate_intake_advances_watermark",
+    "file": "rust/crates/fold/src/intake.rs",
+    "find": "previous_ordinal < next_ordinal)\n}\n}",
+    "replace": "previous_ordinal <= next_ordinal)\n}\n}",
+    "theorem": "link_advances_coordinate_order"
+  },
+  {
+    "name": "lean_intake_ignores_next_ordinal",
+    "find": "⟨.source, ⟨nextTime, nextOrd⟩⟩ = true",
+    "replace": "⟨.source, ⟨nextTime, previousOrd⟩⟩ = true",
+    "theorem": "link_advances_coordinate_order"
+  },
+  {
+    "name": "resume_at_exhausted_ordinal",
+    "file": "rust/crates/fold/src/intake.rs",
+    "find": "if ordinal < u64::MAX",
+    "replace": "if ordinal <= u64::MAX",
+    "theorem": "link_next_ordinal"
+  },
+  {
+    "name": "lean_resume_exhausts_before_the_last_ordinal",
+    "find": "if resume.ord < 2 ^ 64",
+    "replace": "if resume.ord + 1 < 2 ^ 64",
+    "theorem": "link_next_ordinal"
+  }
+]

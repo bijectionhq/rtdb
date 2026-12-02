@@ -1,0 +1,15 @@
+[
+  {
+    "name": "previous_codec_excluded",
+    "file": "rust/crates/fold/src/codec.rs",
+    "find": "observed == current || observed as int + 1 == current as int",
+    "replace": "observed == current",
+    "theorem": "link_supported_codec"
+  },
+  {
+    "name": "negated_lean_codec_window",
+    "find": "RTDB.Recovery.Image.supported current observed = true",
+    "replace": "RTDB.Recovery.Image.supported current observed = false",
+    "theorem": "link_supported_codec"
+  }
+]

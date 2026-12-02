@@ -1,6 +1,9 @@
 #![feature(proc_macro_hygiene)]
 
 mod laws;
+mod kernel_laws;
+#[path = "../../../rust/crates/fold/src/kafka.rs"]
+mod kernel;
 #[path = "../../../rust/crates/replication/src/promotion.rs"]
 mod promotion;
 #[path = "../../../rust/crates/replication/src/recovery_promotion.rs"]

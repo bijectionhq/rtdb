@@ -1,0 +1,55 @@
+use crate::changes::{Basis, GroupAdmission, Refusal, admit_window, expected_visibility, group_visible};
+use vstd::prelude::*;
+
+verus! {
+
+pub open spec fn changes_erasure_refused(
+    cut: u64, seen: u64, erasure: Option<u64>, visible: bool, withheld: bool,
+) -> bool {
+    visible && !withheld
+        && (erasure matches Some(position) && cut < position && position <= seen)
+}
+
+pub proof fn erasure_refusal_projects(
+    cut: u64, seen: u64, erasure: Option<u64>, visible: bool, withheld: bool,
+)
+    ensures changes_erasure_refused(cut, seen, erasure, visible, withheld) ==
+        (expected_visibility(Basis { cut, seen }, cut,
+            GroupAdmission { visible, withheld, latest_erasure: erasure })
+            == Err(Refusal::ErasedUnderView)),
+{}
+
+pub fn group_inside_the_latest_erasure_is_refused(
+    cut: u64, seen: u64, at: u64, erasure: u64,
+)
+    requires cut < erasure <= seen,
+{
+    let decision = group_visible(
+        Basis { cut, seen }, at,
+        GroupAdmission { visible: true, withheld: false, latest_erasure: Some(erasure) },
+    );
+    assert(decision matches Err(refusal) && refusal is ErasedUnderView);
+}
+
+pub fn group_before_an_applied_erasure_is_elided(
+    cut: u64, seen: u64, at: u64, erasure: u64,
+)
+    requires at < erasure <= cut <= seen,
+{
+    let decision = group_visible(
+        Basis { cut, seen }, at,
+        GroupAdmission { visible: true, withheld: false, latest_erasure: Some(erasure) },
+    );
+    assert(decision == Ok(false));
+}
+
+pub fn admission_needs_every_position_through_the_observed_head(
+    trimmed: u64, floor: u64, entries: u64, after: u64, through: u64, seen: u64,
+) {
+    let candidate = admit_window(trimmed, floor, entries, after, through, seen);
+    assert(candidate matches Ok(basis) ==>
+        trimmed <= after <= through <= seen && floor <= after &&
+        entries == seen - trimmed && basis.cut == through && basis.seen == seen);
+}
+
+}

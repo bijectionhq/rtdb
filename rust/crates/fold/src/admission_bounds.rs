@@ -1,0 +1,61 @@
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub enum SuffixVerdict {
+    Exact,
+    Trimmed,
+    Inexact,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (floor > 0 && floor <= at && at <= head && through < at),
+))]
+pub(crate) fn announced_in_evidence(floor: u64, head: u64, at: u64, through: u64) -> bool {
+    floor > 0 && floor <= at && at <= head && through < at
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn expected_suffix(
+    through: u64, target: u64, floor: u64, range: Option<(u64, u64)>,
+) -> SuffixVerdict {
+    match range {
+        None => if through == target { SuffixVerdict::Exact } else { SuffixVerdict::Inexact },
+        Some((first, last)) => if target <= through {
+            SuffixVerdict::Inexact
+        } else if first < floor || through as int + 1 < floor as int {
+            SuffixVerdict::Trimmed
+        } else if first as int == through as int + 1 && last == target {
+            SuffixVerdict::Exact
+        } else {
+            SuffixVerdict::Inexact
+        },
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == expected_suffix(through, target, floor, range),
+))]
+pub(crate) fn suffix_verdict(
+    through: u64,
+    target: u64,
+    floor: u64,
+    range: Option<(u64, u64)>,
+) -> SuffixVerdict {
+    match range {
+        None if target == through => SuffixVerdict::Exact,
+        Some((first, last)) if target > through => {
+            if first < floor || through + 1 < floor {
+                SuffixVerdict::Trimmed
+            } else if first == through + 1 && last == target {
+                SuffixVerdict::Exact
+            } else {
+                SuffixVerdict::Inexact
+            }
+        }
+        _ => SuffixVerdict::Inexact,
+    }
+}

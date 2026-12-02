@@ -1,0 +1,15 @@
+[
+  {
+    "name": "rust_same_publication_digest_mismatch",
+    "file": "rust/crates/format/src/publication_identity.rs",
+    "find": "ensures out == (left@ == right@)",
+    "replace": "ensures out == (left@ != right@)",
+    "theorem": "link_same_publication_digest"
+  },
+  {
+    "name": "lean_same_publication_digest_mismatch",
+    "find": "sameRoot selected observed",
+    "replace": "sameRoot selected (0 :: observed)",
+    "theorem": "link_same_publication_digest"
+  }
+]

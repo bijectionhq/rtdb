@@ -11,9 +11,13 @@
     "--verify-module",
     "term_types",
     "--verify-module",
-    "recovery_promotion"
+    "recovery_promotion",
+    "--verify-module",
+    "kernel",
+    "--verify-module",
+    "kernel_laws"
   ],
-  "min_verified_functions": 29,
+  "min_verified_functions": 37,
   "controls": {
     "ignore_sequence_gap": {
       "defect": "A record past a missing predecessor is discarded without voiding the term.",
@@ -31,7 +35,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 28
+      "min_verified_functions": 36
     },
     "forget_term_fence_with_weakened_contract": {
       "defect": "Both the function and its contract permit records from a displaced leader.",
@@ -62,14 +66,9 @@
           "file": "rust/crates/replication/src/admission_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "rust/crates/replication/src/admission_step.rs",
-          "function": "admit",
-          "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 27
+      "min_verified_functions": 35
     },
     "apply_from_superseded_term": {
       "defect": "The admission fold applies a lower-term record.",
@@ -92,7 +91,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 28
+      "min_verified_functions": 36
     },
     "promote_before_empty_read": {
       "defect": "A nonempty poll authorizes promotion.",
@@ -115,7 +114,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 28
+      "min_verified_functions": 36
     },
     "promote_without_grant": {
       "defect": "A worker can promote without a positive grant observation.",
@@ -138,7 +137,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 28
+      "min_verified_functions": 36
     },
     "promote_after_unrecognized_prefix": {
       "defect": "A worker can promote after an unrecognized replica frame.",
@@ -161,7 +160,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 28
+      "min_verified_functions": 36
     },
     "promote_with_unapplied_prefix": {
       "defect": "A worker can promote while a record it has read is still unapplied.",
@@ -184,7 +183,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 28
+      "min_verified_functions": 36
     },
     "start_fenced_term_at_one": {
       "defect": "The first fenced append skips sequence zero.",
@@ -207,7 +206,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 28
+      "min_verified_functions": 36
     },
     "reuse_highest_term": {
       "defect": "Promotion reuses the current term.",
@@ -230,7 +229,7 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 28
+      "min_verified_functions": 36
     },
     "permit_claim_on_fenced_log": {
       "defect": "The legacy claim path admits a fenced journal.",
@@ -253,7 +252,25 @@
           "category": "postcondition not satisfied"
         }
       ],
-      "min_verified_functions": 28
+      "min_verified_functions": 36
+    },
+    "barrier_opens_a_term": {
+      "defect": "A follower read barrier opens a writer term.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/kafka.rs",
+          "find": "                    verdict: Verdict::Discarded,",
+          "replace": "                    verdict: Verdict::Apply,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/kafka.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 36
     }
   }
 }

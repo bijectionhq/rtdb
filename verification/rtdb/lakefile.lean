@@ -16,3 +16,21 @@ lean_lib RTDB.Core where
     .one `RTDB.Core.Values,
     .one `RTDB.Core.Controls,
   ]
+
+lean_lib RTDB.Recovery where
+  globs := #[
+    .one `RTDB.Recovery.Controls,
+    .one `RTDB.Recovery.Cover,
+    .one `RTDB.Recovery.Cursor,
+    .one `RTDB.Recovery.Image,
+    .one `RTDB.Recovery.Install,
+    .one `RTDB.Recovery.Oracle,
+    .one `RTDB.Recovery.Readiness,
+    .one `RTDB.Recovery.Select,
+    .one `RTDB.Recovery.Successor,
+    .one `RTDB.Recovery.Trace,
+    .one `RTDB.Recovery.TraceLegacy,
+  ]
+
+lean_exe «rtdb-tracecheck» where
+  root := `RTDB.Recovery.TraceMain

@@ -1,3 +1,9 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/fold/src/changes.rs"]
+mod changes;
+mod kernel_laws;
+
 #[path = "../../../rust/crates/db/src/replay/change_history.rs"]
 mod change_history;
 #[path = "../../../rust/crates/node/src/serving/store_watch_window.rs"]
