@@ -783,6 +783,8 @@ after ATTEMPTS                                 -> Unavailable
 A linearizable read admitted by the writer confirms its sealed epoch on a fresh quorum before serving its acknowledged head.
 A higher seal fences the old writer even when both epochs have the same committed LSN.
 A follower obtains an observer head and applies through it before serving a linearizable read.
+For `Exactly` and `AtLeast`, a replica can replay the quorum-confirmed published prefix when an unresolved tail blocks a fresh head observation.
+The requested exact cut must still be retained, and the published prefix must reach any minimum requested basis.
 
 An unscoped native `Exactly` query can use a predecessor basis after lossless recovery.
 The serving authority verifies every intervening publication and preserves the requested position.

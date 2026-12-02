@@ -225,6 +225,42 @@ async fn an_unknown_assignment_keeps_the_current_writer_without_promoting_a_foll
 }
 
 #[tokio::test]
+async fn basis_reads_replay_the_quorum_confirmed_prefix_when_a_fresh_head_is_unavailable() {
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut writer = cluster.signed_node(&keepers, stream, 1);
+    writer.create().await.unwrap();
+    assert!(matches!(writer.tick(&live(1)).await.unwrap(), Role::Writer(_)));
+    let first = writer.transact(&put(1, 1, "first")).await.unwrap();
+
+    let history = Arc::new(StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[1]).unwrap());
+    let faults = Arc::new(FaultJournal::new(history.clone()));
+    let mut replica = cluster.node_on(DATABASE, stream, 2, faults.clone());
+    replica.stream.stream_quota_bytes = Some(history.stream_quota_bytes());
+    replica.stream.history = Some(history);
+    assert_eq!(replica.fresh_view().await.unwrap().0.head().basis, first.basis);
+    cluster.at(50);
+    let second = writer.transact(&put(2, 2, "second")).await.unwrap();
+    writer.checkpoint_retained_suffix(1).await.unwrap().unwrap();
+
+    faults.inject(Call::Head, Fault::Unavailable);
+    assert_eq!(replica.fresh_view().await.err().unwrap().code, "rtdb/journal-unavailable");
+    faults.inject(Call::Head, Fault::Unavailable);
+    let (index, _) = replica.view_for(At::Exactly(first.basis)).await.unwrap();
+    assert_eq!(index.exact(first.basis).unwrap().basis, first.basis);
+    assert_eq!(index.head().basis, second.basis);
+
+    faults.inject(Call::Head, Fault::Unavailable);
+    let (index, _) = replica.view_for(At::AtLeast(second.basis)).await.unwrap();
+    assert_eq!(index.head().basis, second.basis);
+    faults.inject(Call::Head, Fault::Unavailable);
+    let ahead = Basis::new(second.basis.incarnation(), second.basis.position() + 1);
+    let error = replica.view_for(At::Exactly(ahead)).await.err().unwrap();
+    assert!(error.is(rtdb_types::AnomalyKind::BasisAhead));
+    assert_eq!(replica.role(), Role::Follower);
+}
+
+#[tokio::test]
 async fn assigned_follower_observes_settled_writer_progress_without_admitting_writes() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
