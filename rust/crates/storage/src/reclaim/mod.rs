@@ -1,5 +1,6 @@
 pub mod allocate;
 pub mod deletion;
+pub mod erase;
 mod image;
 pub mod ledger;
 pub mod names;

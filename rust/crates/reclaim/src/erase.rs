@@ -1151,6 +1151,10 @@ mod model {
     }
 
     impl CommittedReceipt {
+        pub fn stored_evidence(&self) -> (u64, crate::Digest) {
+            (self.receipt_position, self.evidence)
+        }
+
         pub fn from_erasure_op<V>(
             erase: CommittedErase,
             rotation_cut: u64,
