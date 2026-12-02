@@ -1174,16 +1174,14 @@ impl TransactState {
         key: &[u8],
         commitment: Commitment,
     ) -> Result<Option<Receipt>> {
-        match self.find_receipt(key, Some(namespace))? {
-            Some(stored)
-                if stored.workload == Some(commitment.family)
-                    && stored.matches_workload_digest(commitment.digest) =>
-            {
-                Ok(Some(replay(&stored.receipt)))
-            }
-            Some(_) => Err(conflicting_key()),
-            None => Ok(None),
+        let Some(stored) = self.find_receipt(key, Some(namespace))? else {
+            return Ok(None);
+        };
+        stored.require_comparable_body()?;
+        if stored.workload != Some(commitment.family) || !stored.matches_workload_digest(commitment.digest) {
+            return Err(conflicting_key());
         }
+        Ok(Some(replay(&stored.receipt)))
     }
 
     fn has_applied_workload_placement(&self) -> bool {

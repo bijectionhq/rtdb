@@ -2,9 +2,30 @@ use rtdb_columnar::read_value;
 use rtdb_types::{Anomaly, AnomalyCategory, PlacedAttemptScope, Result, StructFields, TimeUnit, Timestamp, TransactionKey, TxId, Value};
 use sha2::{Digest, Sha256};
 
-use crate::bounded_retry::{BoundedRetry, bounded_receipts_table, duplicate};
-use crate::idempotency_window::{BoundedWindow, bounded_window};
-use crate::{SourceTransaction, resolver::{OpenTransaction, interval, time_value}};
+use crate::bounded_retry::{BoundedRetry, bounded_receipts_table, duplicate, retry_unverifiable};
+use crate::idempotency_window::{BoundedWindow, RetryBody, bounded_window, classify_retry_body};
+use crate::{
+    SourceTransaction,
+    resolver::{OpenTransaction, interval, time_value},
+};
+
+pub(super) fn receipt_body(
+    stored: Value,
+    supplied: &str,
+    error_code: &'static str,
+) -> Result<RetryBody> {
+    let matches = match stored {
+        Value::Utf8(digest) => Some(digest == supplied),
+        Value::Null | Value::Undefined => None,
+        _ => {
+            return Err(Anomaly::fault(
+                error_code,
+                "A retry receipt has an invalid body digest",
+            ));
+        }
+    };
+    Ok(classify_retry_body(matches))
+}
 
 pub(super) struct RetryScope(String);
 
@@ -40,7 +61,11 @@ pub(super) struct BoundedReceipt {
 
 impl OpenTransaction<'_> {
     pub(super) async fn admit_bounded_retry(
-        &self, scope: &RetryScope, request: &SourceTransaction, retry: BoundedRetry, observed: Timestamp,
+        &self,
+        scope: &RetryScope,
+        request: &SourceTransaction,
+        retry: BoundedRetry,
+        observed: Timestamp,
     ) -> Result<Result<Option<BoundedReceipt>>> {
         let cutoff = retry.cutoff();
         match bounded_window(observed.0, cutoff.0) {
@@ -63,13 +88,18 @@ impl OpenTransaction<'_> {
                 let batch = batch.batch();
                 if batch.num_rows() == 0 { continue; }
                 let cell = |index: usize| read_value(batch.schema().field(index), batch.column(index).as_ref(), 0);
-                let (Value::Utf8(stored), Value::I64(tx_id), Value::Timestamp { value: system_time, unit: TimeUnit::Microsecond, .. }) =
-                    (cell(0)?, cell(1)?, cell(2)?) else {
-                        return Err(Anomaly::fault("rtdb.tx/bounded-retry-receipt", "A bounded retry receipt has no digest or original transaction key"));
+                let (Value::I64(tx_id), Value::Timestamp { value: system_time, unit: TimeUnit::Microsecond, .. }) =
+                    (cell(1)?, cell(2)?) else {
+                        return Err(Anomaly::fault("rtdb.tx/bounded-retry-receipt", "A bounded retry receipt has no original transaction key"));
                     };
                 let original = TransactionKey { tx_id: TxId(tx_id), system_time: Timestamp(system_time) };
-                let error = if stored == digest { duplicate(original) } else {
-                    Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-conflict", "This bounded retry identity already names another transaction")
+                let error = match receipt_body(cell(0)?, &digest, "rtdb.tx/bounded-retry-receipt")? {
+                    RetryBody::Duplicate => duplicate(original),
+                    RetryBody::Conflict => Anomaly::new(
+                        AnomalyCategory::Conflict, "rtdb/idempotency-conflict",
+                        "This bounded retry identity already names another transaction",
+                    ),
+                    RetryBody::Unverifiable => retry_unverifiable(original.tx_id.0),
                 };
                 return Ok(Err(error));
             }
@@ -87,5 +117,4 @@ impl OpenTransaction<'_> {
         ]);
         self.buffer.put(bounded_receipts_table(), row, interval(observed, receipt.cutoff)?)
     }
-
 }

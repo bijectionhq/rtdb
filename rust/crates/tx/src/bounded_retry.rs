@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp, TransactionKey, TxId, Value};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, TransactionKey, TxId, Value};
 
 use crate::UserMetadata;
 
@@ -48,6 +48,14 @@ pub(crate) fn duplicate(original: TransactionKey) -> Anomaly {
     Anomaly::incorrect(DUPLICATE, "The bounded retry identity already has a terminal outcome")
         .with_context("original-tx-id", original.tx_id.0.into())
         .with_context("original-system-time-micros", original.system_time.0.into())
+}
+
+pub(crate) fn retry_unverifiable(position: impl Into<serde_json::Value>) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Conflict,
+        "rtdb/retry-unverifiable",
+        "A batch with this key committed at the recorded position and its body comparison has been erased",
+    ).with_context("position", position.into())
 }
 
 pub fn bounded_retry_original(error: &Anomaly) -> Result<Option<TransactionKey>> {

@@ -1,0 +1,9 @@
+[
+  {
+    "name": "redacted_retry_compares",
+    "theorem": "link_redacted_retry",
+    "file": "verification/verus/idempotency_window/link_projection.rs",
+    "find": "None => true,",
+    "replace": "None => false,"
+  }
+]

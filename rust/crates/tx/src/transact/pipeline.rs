@@ -141,7 +141,7 @@ impl TransactPipeline {
         }
         let record = TransactionRecord::Tx(tx.clone()).encode()?;
         let next = position.checked_add(1).ok_or_else(exhausted)?;
-        let receipt = StoredReceipt { receipt: tx.receipt, fingerprint: tx.fingerprint, receipt_namespace: tx.receipt_namespace,
+        let receipt = StoredReceipt { receipt: tx.receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace,
             installed: None, workload: None, workload_digest: None, timed_store: None };
         self.speculative = after.clone();
         self.next_position = next;
@@ -378,7 +378,7 @@ impl TransactPipeline {
         } else {
             let TransactionRecord::Tx(tx) = prepared.record else { unreachable!("checked above") };
             Entry::Untimed { after: after.clone(), receipt: StoredReceipt {
-                receipt: tx.receipt, fingerprint: tx.fingerprint, receipt_namespace: tx.receipt_namespace,
+                receipt: tx.receipt, fingerprint: tx.fingerprint.into(), receipt_namespace: tx.receipt_namespace,
                 installed: None, workload: tx.workload, workload_digest: tx.workload_digest, timed_store: tx.timed_store,
             } }
         };

@@ -1168,6 +1168,110 @@ async fn historical_union_tags_distinguish_retry_bodies_after_replica_replay() {
 }
 
 #[tokio::test]
+async fn redacted_receipts_refuse_matching_and_different_bodies_without_effects() -> Result<()> {
+    use rtdb_index::TransactionBuffer;
+    use rtdb_types::{TransactionKey, TxId};
+
+    for bounded in [false, true] {
+        let context = context();
+        let state = PartitionState::empty(Default::default())?;
+        let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory)?;
+        let metadata = if bounded {
+            StructFields::from([(
+                rtdb_tx::BOUNDED_RETRY_METADATA_KEY.into(),
+                Value::Struct(StructFields::from([
+                    (
+                        "nonce".into(),
+                        Value::Utf8("0123456789abcdef0123456789abcdef".into()),
+                    ),
+                    ("not_after_micros".into(), Value::I64(1000)),
+                ])),
+            )])
+        } else {
+            StructFields::from([(
+                "idempotency_key".into(),
+                Value::Utf8("redacted-retry".into()),
+            )])
+        };
+        let request = |body| {
+            let options = SubmitOptions {
+                user: Some("alice".into()),
+                user_metadata: Some(UserMetadata::new(
+                    Value::Struct(metadata.clone()),
+                    &context.memory,
+                )?),
+                ..Default::default()
+            };
+            SourceTransaction::new(
+                vec![put(&context, body, 0, i64::MAX)],
+                options,
+                &context.memory,
+            )
+        };
+        let original = resolver
+            .resolve_source(
+                state.snapshot(),
+                SourcePosition(0),
+                Timestamp(100),
+                request(1)?,
+                &context,
+            )
+            .await?;
+        assert!(original.result().committed());
+        state.apply(resolver.take_head().unwrap().writes())?;
+
+        let receipts = TableRef::new(
+            "xt",
+            if bounded {
+                "bounded_retry_receipts"
+            } else {
+                "idempotency_receipts"
+            },
+        );
+        let receipt_event = original.writes().tables()[&receipts]
+            .batch()
+            .unwrap()
+            .view()
+            .read_event(0)?;
+        let StoredOperation::Put(mut row) = receipt_event.operation else {
+            panic!("expected an applied receipt");
+        };
+        row.insert("digest".into(), Value::Null);
+        let redaction = TransactionKey {
+            tx_id: TxId(1),
+            system_time: Timestamp(101),
+        };
+        let mut redact =
+            TransactionBuffer::new(state.snapshot(), redaction, Arc::clone(&context.memory))?;
+        redact.put(receipts, row, receipt_event.valid_time)?;
+        state.apply(&redact.stage()?)?;
+        let mut successor =
+            TxResolver::new(Some(redaction), SourcePosition(1), None, &context.memory)?;
+
+        for (position, body) in [(2, 1), (3, 2)] {
+            let retry = successor
+                .resolve_source(
+                    state.snapshot(),
+                    SourcePosition(position),
+                    Timestamp(102),
+                    request(body)?,
+                    &context,
+                )
+                .await?;
+            let refusal = retry.result().error().unwrap();
+            assert_eq!(refusal.code, "rtdb/retry-unverifiable");
+            assert_eq!(
+                refusal.context["position"],
+                original.result().tx_key().tx_id.0
+            );
+            assert!(!retry.writes().tables().contains_key(&table()));
+            state.apply(successor.take_head().unwrap().writes())?;
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_retry_identity_answers_its_own_body_and_refuses_another_within_its_window() {
     let state = PartitionState::empty(Default::default()).unwrap();
     let context = context();

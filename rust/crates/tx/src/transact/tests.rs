@@ -2574,6 +2574,35 @@ fn native_apply_rejects_an_equal_or_open_system_time() {
     assert_eq!(apply(&mut state, 2, prepared.record()).unwrap().system_time, Timestamp(20));
 }
 
+#[test]
+fn native_redacted_receipts_retain_status_and_refuse_body_retries() {
+    let mut state = TransactState::new(INCARNATION);
+    let original = request(1, vec![put(MAIN_BRANCH, 1, "original")]);
+    let changed = request(1, vec![put(MAIN_BRANCH, 2, "changed")]);
+    let receipt = commit(&mut state, 1, &original);
+    let head = state.index().head();
+    let bytes = state.encode_checkpoint().unwrap();
+    let mut encoded: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(encoded[2][0]["fingerprint"].is_array());
+    encoded[2][0]["fingerprint"] = serde_json::Value::Null;
+    let restored = TransactState::decode_checkpoint(&serde_json::to_vec(&encoded).unwrap(), head).unwrap();
+    let binary = restored.encode_binary_checkpoint().unwrap();
+    let restored = TransactState::decode_binary_checkpoint(&binary, head).unwrap();
+
+    assert_eq!(restored.tx_status(&original.key).unwrap(), replay(&receipt));
+    for incoming in [original, changed] {
+        let fingerprint = Sha256::digest(incoming.canonical_request().unwrap().as_bytes()).into();
+        let exact = restored.recover_exact(&incoming.key, None, fingerprint).unwrap_err();
+        let retried = restored.resolve(&incoming, 2, Timestamp(20), DEFAULT, &claims()).err().unwrap();
+        for error in [exact, retried] {
+            assert_eq!(error.code, "rtdb/retry-unverifiable");
+            assert_eq!(error.context, BTreeMap::from([("position".into(), 1.into())]));
+        }
+    }
+    assert_eq!(restored.index().head(), head);
+    assert_eq!(visible(&restored, MAIN_BRANCH, Layer::Merged, 20), [1]);
+}
+
 #[tokio::test]
 async fn sql_aggregate_and_lineage_share_the_selected_branch_snapshot() {
     use rtdb_columnar::MemoryBudget;

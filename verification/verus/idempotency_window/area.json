@@ -7,9 +7,11 @@
     "--verify-module",
     "laws",
     "--verify-module",
-    "guard_attribution"
+    "guard_attribution",
+    "--verify-module",
+    "link_projection"
   ],
-  "min_verified_functions": 10,
+  "min_verified_functions": 12,
   "controls": {
     "expire_one_microsecond_early": {
       "mutate": [
@@ -119,24 +121,30 @@
       "min_verified_functions": 5
     },
     "regress_bounded_admission_clock": {
-      "mutate": [{
-        "file": "rust/crates/tx/src/idempotency_window.rs",
-        "find": "    previous.max(appended)",
-        "replace": "    appended"
-      }],
-      "expect": [{
-        "file": "rust/crates/tx/src/idempotency_window.rs",
-        "function": "advance_retry_clock",
-        "category": "postcondition not satisfied"
-      }],
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/idempotency_window.rs",
+          "find": "    previous.max(appended)",
+          "replace": "    appended"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/idempotency_window.rs",
+          "function": "advance_retry_clock",
+          "category": "postcondition not satisfied"
+        }
+      ],
       "min_verified_functions": 9
     },
     "admit_bounded_cutoff_equality": {
-      "mutate": [{
-        "file": "rust/crates/tx/src/idempotency_window.rs",
-        "find": "    if not_after <= observed {",
-        "replace": "    if not_after < observed {"
-      }],
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/idempotency_window.rs",
+          "find": "    if not_after <= observed {",
+          "replace": "    if not_after < observed {"
+        }
+      ],
       "expect": [
         {
           "file": "rust/crates/tx/src/idempotency_window.rs",
@@ -150,6 +158,22 @@
         }
       ],
       "min_verified_functions": 9
+    },
+    "redacted_retry_claims_success": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/idempotency_window.rs",
+          "find": "None => RetryBody::Unverifiable,",
+          "replace": "None => RetryBody::Duplicate,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/idempotency_window.rs",
+          "function": "classify_retry_body",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

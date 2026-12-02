@@ -1024,6 +1024,10 @@ impl TransactState {
             workload.map(|admission| admission.namespace).or(authority.map(|authority| authority.receipt_namespace))
                 .or(appointment.and_then(FundingInput::managed_appointment_namespace))
         );
+        let stored = view.receipts.get(&receipt_namespace).and_then(|namespace| namespace.get(&request.key));
+        if let Some(stored) = stored {
+            stored.require_comparable_body()?;
+        }
         let family = workload.map(workload::Admission::family);
         let workload_digest = workload.map(workload::Admission::authorization_digest);
         let canonical_request = request.canonical_request()?;
@@ -1045,7 +1049,6 @@ impl TransactState {
             }
             return store_writer::resolve_change(view, request, command, position, now, fingerprint, canonical_request);
         }
-        let stored = view.receipts.get(&receipt_namespace).and_then(|namespace| namespace.get(&request.key));
         if let Some(stored) = stored && appointment.is_none() {
             let same_request = match workload_digest {
                 Some(digest) => stored.matches_workload_digest(digest)
@@ -2046,7 +2049,7 @@ impl TransactState {
         })?;
         self.index = candidate;
         self.store_receipt(StoredReceipt {
-            fingerprint, receipt: applied.receipt.clone(), receipt_namespace, installed: None, workload, workload_digest, timed_store,
+            fingerprint: fingerprint.into(), receipt: applied.receipt.clone(), receipt_namespace, installed: None, workload, workload_digest, timed_store,
         });
         Ok(applied)
     }

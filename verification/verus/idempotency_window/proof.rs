@@ -7,5 +7,6 @@ mod production;
 mod guard_attribution;
 
 mod laws;
+mod link_projection;
 
 fn main() {}

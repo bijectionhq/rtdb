@@ -81,3 +81,24 @@ pub(crate) fn bounded_window(observed: i64, not_after: i64) -> BoundedWindow {
         BoundedWindow::Open
     }
 }
+
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+pub(crate) enum RetryBody {
+    Duplicate,
+    Conflict,
+    Unverifiable,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Duplicate) == (matches_body == Some(true)),
+        (out is Conflict) == (matches_body == Some(false)),
+        (out is Unverifiable) == (matches_body == None),
+))]
+pub(crate) fn classify_retry_body(matches_body: Option<bool>) -> RetryBody {
+    match matches_body {
+        Some(true) => RetryBody::Duplicate,
+        Some(false) => RetryBody::Conflict,
+        None => RetryBody::Unverifiable,
+    }
+}

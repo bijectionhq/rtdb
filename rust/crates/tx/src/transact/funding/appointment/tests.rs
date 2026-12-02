@@ -133,7 +133,14 @@ fn check_appointment_order(managed_until: Option<Timestamp>) -> Result<()> {
     let prior_cut = state.index().exact(activated.basis)?;
     let prior = TransactState::decode_checkpoint(&state.encode_checkpoint_at(activated.basis)?, prior_cut)?;
     assert_eq!(prior.tx_status_with_namespace(&prepare.key, namespace).unwrap_err().code, "rtdb/transaction-pending");
-    let state = TransactState::decode_checkpoint(&state.encode_checkpoint()?, state.index().head())?;
+    let checkpoint = state.encode_checkpoint()?;
+    let mut redacted: serde_json::Value = serde_json::from_slice(&checkpoint).unwrap();
+    redacted[2][0]["fingerprint"] = serde_json::Value::Null;
+    let redacted = TransactState::decode_checkpoint(&serde_json::to_vec(&redacted).unwrap(), state.index().head())?;
+    let projected: serde_json::Value = serde_json::from_slice(&redacted.encode_checkpoint_at(activated.basis)?).unwrap();
+    assert!(projected[2][0]["fingerprint"].is_null());
+
+    let state = TransactState::decode_checkpoint(&checkpoint, state.index().head())?;
     assert_eq!(state.tx_status_with_namespace(&prepare.key, namespace)?, replay(&terminal));
     if namespace.is_some() {
         assert_eq!(state.tx_status(&prepare.key).unwrap_err().code, "rtdb/unknown-transaction");

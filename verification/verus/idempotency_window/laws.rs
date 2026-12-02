@@ -1,4 +1,4 @@
-use crate::production::{BoundedWindow, ReplayWindow, advance_retry_clock, bounded_window, expiration, replay_window};
+use crate::production::{BoundedWindow, ReplayWindow, RetryBody, advance_retry_clock, classify_retry_body, bounded_window, expiration, replay_window};
 use vstd::prelude::*;
 
 #[verus_spec(out =>
@@ -33,4 +33,11 @@ fn regressed_append_cannot_reopen_a_bounded_identity(previous: i64, appended: i6
 )]
 fn the_bounded_retry_cutoff_is_exclusive(cutoff: i64) -> BoundedWindow {
     bounded_window(cutoff, cutoff)
+}
+
+#[verus_spec(out =>
+    ensures out is Unverifiable,
+)]
+fn redacted_retry_is_a_definite_refusal() -> RetryBody {
+    classify_retry_body(None)
 }

@@ -1,10 +1,32 @@
 use super::*;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(super) struct ReceiptFingerprint(Option<[u8; 32]>);
+
+impl ReceiptFingerprint {
+    pub(super) fn project_retained(self, digest: [u8; 32]) -> Self {
+        Self(self.0.map(|_| digest))
+    }
+}
+
+impl From<[u8; 32]> for ReceiptFingerprint {
+    fn from(digest: [u8; 32]) -> Self {
+        Self(Some(digest))
+    }
+}
+
+impl PartialEq<[u8; 32]> for ReceiptFingerprint {
+    fn eq(&self, digest: &[u8; 32]) -> bool {
+        self.0.as_ref() == Some(digest)
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StoredReceipt {
     pub(super) receipt: Receipt,
-    pub(super) fingerprint: [u8; 32],
+    pub(super) fingerprint: ReceiptFingerprint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) receipt_namespace: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -18,9 +40,18 @@ pub(crate) struct StoredReceipt {
 }
 
 impl StoredReceipt {
+    pub(super) fn require_comparable_body(&self) -> Result<()> {
+        if self.fingerprint.0.is_none() {
+            return Err(crate::bounded_retry::retry_unverifiable(self.receipt.basis.position()));
+        }
+        Ok(())
+    }
+
     pub(super) fn matches_workload_digest(&self, digest: [u8; 32]) -> bool {
         // Older workload receipts used the signed action digest as their fingerprint.
-        self.workload_digest.unwrap_or(self.fingerprint) == digest
+        self.fingerprint.0.is_some_and(|fingerprint| {
+            self.workload_digest.unwrap_or(fingerprint) == digest
+        })
     }
 }
 
@@ -158,6 +189,7 @@ impl TransactState {
         fingerprint: [u8; 32],
     ) -> Result<Receipt> {
         let stored = self.lookup_receipt(key, namespace)?;
+        stored.require_comparable_body()?;
         if stored.fingerprint != fingerprint {
             return Err(conflicting_key());
         }

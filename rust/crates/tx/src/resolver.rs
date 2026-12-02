@@ -1214,8 +1214,13 @@ impl<'a> OpenTransaction<'a> {
         Ok((mutation, query, context, syntax))
     }
 
-    /// Whether a live receipt names this retry identity: the same body is a duplicate of the original, a different one a conflict.
-    async fn receipt_outcome(&self, id: &str, digest: &str, log_time: Timestamp) -> Result<Result<()>> {
+    /// Looks up the definite retry outcome for the scoped identity.
+    async fn receipt_outcome(
+        &self,
+        id: &str,
+        digest: &str,
+        log_time: Timestamp,
+    ) -> Result<Result<()>> {
         if !self.buffer.contains_table(&receipts_table()) { return Ok(Ok(())); }
         let bucket = receipt_bucket(log_time);
         let mut query = self.open_query(
@@ -1226,16 +1231,18 @@ impl<'a> OpenTransaction<'a> {
             let batch = batch.batch();
             if batch.num_rows() == 0 { continue; }
             let cell = |index: usize| rtdb_columnar::read_value(batch.schema().field(index), batch.column(index).as_ref(), 0);
-            let (Value::Utf8(stored), Value::I64(tx_id), Value::Timestamp { value: system_time, .. }) = (cell(0)?, cell(1)?, cell(2)?) else {
-                return Err(Anomaly::fault("rtdb.tx/idempotency-receipt", "A retry receipt has no digest or original transaction"));
+            let (Value::I64(tx_id), Value::Timestamp { value: system_time, .. }) = (cell(1)?, cell(2)?) else {
+                return Err(Anomaly::fault("rtdb.tx/idempotency-receipt", "A retry receipt has no original transaction"));
             };
-            let original = tx_key_context(TransactionKey { tx_id: TxId(tx_id), system_time: Timestamp(system_time) })?;
-            let error = if stored == digest {
-                Anomaly::incorrect("rtdb/idempotency-duplicate", "A transaction with this idempotency key already committed")
-            } else {
-                Anomaly::new(rtdb_types::AnomalyCategory::Conflict, "rtdb/idempotency-conflict", "This idempotency key already committed a different transaction")
+            let original = TransactionKey { tx_id: TxId(tx_id), system_time: Timestamp(system_time) };
+            let error = match retry::receipt_body(cell(0)?, digest, "rtdb.tx/idempotency-receipt")? {
+                crate::idempotency_window::RetryBody::Duplicate =>
+                    Anomaly::incorrect("rtdb/idempotency-duplicate", "A transaction with this idempotency key already committed"),
+                crate::idempotency_window::RetryBody::Conflict =>
+                    Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-conflict", "This idempotency key already committed a different transaction"),
+                crate::idempotency_window::RetryBody::Unverifiable => return Ok(Err(crate::bounded_retry::retry_unverifiable(original.tx_id.0))),
             };
-            return Ok(Err(error.with_context("original", original)
+            return Ok(Err(error.with_context("original", tx_key_context(original)?)
                 .with_context("original-tx-id", tx_id.into()).with_context("original-system-time-micros", system_time.into())));
         }
         Ok(Ok(()))

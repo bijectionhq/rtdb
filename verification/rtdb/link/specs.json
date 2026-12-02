@@ -143,5 +143,10 @@
     "verification/verus/system_time/link_projection.rs": {
       "assign": "RTDB.Core.History.Time.assign"
     }
+  },
+  "idempotency_window": {
+    "verification/verus/idempotency_window/link_projection.rs": {
+      "redacted_retry": "RTDB.Core.Resolve.Receipt.admit"
+    }
   }
 }

@@ -479,7 +479,12 @@ impl FundedReceipt {
         };
         let mut receipt = self.replay_appointment(&stored.receipt.key, order, stage);
         receipt.replayed = false;
-        Some(StoredReceipt { receipt, fingerprint: order.fingerprint, installed: None, ..stored.clone() })
+        Some(StoredReceipt {
+            receipt,
+            fingerprint: stored.fingerprint.project_retained(order.fingerprint),
+            installed: None,
+            ..stored.clone()
+        })
     }
 }
 
