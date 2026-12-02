@@ -1,0 +1,87 @@
+import Lean
+
+set_option autoImplicit false
+
+namespace OrderedEffectPublication
+
+abbrev Address := Option (List Nat) × List Nat
+
+structure LiveState (Index Receipt : Type) where
+  index : Index
+  receipts : Address → Option Receipt
+
+structure Publication (Receipt Effect : Type) where
+  receipt : Receipt
+  effects : List Effect
+  deriving DecidableEq
+
+def storeReceipt {Index Receipt : Type} (live : LiveState Index Receipt)
+    (address : Address) (receipt : Receipt) : LiveState Index Receipt :=
+  { live with receipts := fun slot => if slot = address then some receipt else live.receipts slot }
+
+-- insert source projections
+
+def publish {Index Receipt Effect Error : Type}
+    (advance recordReading : Index → Receipt → Except Error Index)
+    (dispatch : Index → List Effect → Except Error Index)
+    (live : LiveState Index Receipt) (address : Address) (receipt : Receipt) (effects : List Effect) :
+    LiveState Index Receipt × Except Error (Publication Receipt Effect) :=
+  match advance live.index receipt with
+  | .error error => (live, .error error)
+  | .ok advanced =>
+    match recordReading advanced receipt with
+    | .error error => (live, .error error)
+    | .ok prepared =>
+      let before := beforeDispatch live prepared address receipt
+      match dispatch prepared effects with
+      | .error error => (before, .error error)
+      | .ok final => (finish before prepared final address receipt, .ok ⟨receipt, effects⟩)
+
+-- begin universal theorems
+
+theorem rejected_advance_keeps_the_live_index_and_all_receipts {Index Receipt Effect Error : Type}
+    (advance recordReading : Index → Receipt → Except Error Index)
+    (dispatch : Index → List Effect → Except Error Index)
+    (live : LiveState Index Receipt) (address : Address) (receipt : Receipt) (effects : List Effect) (error : Error)
+    (rejected : advance live.index receipt = .error error) :
+    publish advance recordReading dispatch live address receipt effects = (live, .error error) := by
+  simp [publish, rejected]
+
+theorem rejected_reading_discards_the_advanced_candidate {Index Receipt Effect Error : Type}
+    (advance recordReading : Index → Receipt → Except Error Index)
+    (dispatch : Index → List Effect → Except Error Index)
+    (live : LiveState Index Receipt) (address : Address) (receipt : Receipt) (effects : List Effect)
+    (advanced : Index) (error : Error) (advancedExact : advance live.index receipt = .ok advanced)
+    (rejected : recordReading advanced receipt = .error error) :
+    publish advance recordReading dispatch live address receipt effects = (live, .error error) := by
+  simp [publish, advancedExact, rejected]
+
+theorem failed_ordered_group_discards_the_candidate_and_captured_effects {Index Receipt Effect Error : Type}
+    (advance recordReading : Index → Receipt → Except Error Index)
+    (dispatch : Index → List Effect → Except Error Index)
+    (live : LiveState Index Receipt) (address : Address) (receipt : Receipt) (effects : List Effect)
+    (advanced prepared : Index) (error : Error) (advancedExact : advance live.index receipt = .ok advanced)
+    (preparedExact : recordReading advanced receipt = .ok prepared)
+    (rejected : dispatch prepared effects = .error error) :
+    publish advance recordReading dispatch live address receipt effects = (live, .error error) := by
+  simp [publish, advancedExact, preparedExact, rejected, beforeDispatch]
+
+theorem completed_group_installs_its_terminal_candidate_and_original_receipt {Index Receipt Effect Error : Type}
+    (advance recordReading : Index → Receipt → Except Error Index)
+    (dispatch : Index → List Effect → Except Error Index)
+    (live : LiveState Index Receipt) (address : Address) (receipt : Receipt) (effects : List Effect)
+    (advanced prepared final : Index) (advancedExact : advance live.index receipt = .ok advanced)
+    (preparedExact : recordReading advanced receipt = .ok prepared)
+    (completed : dispatch prepared effects = .ok final) :
+    let result := publish advance recordReading dispatch live address receipt effects
+    result.1.index = final ∧ result.1.receipts address = some receipt ∧
+      (∀ other, other ≠ address → result.1.receipts other = live.receipts other) ∧
+      result.2 = .ok ⟨receipt, effects⟩ := by
+  simp only [publish, advancedExact, preparedExact, completed, beforeDispatch, finish]
+  refine ⟨by trivial, by simp [storeReceipt], ?_, by trivial⟩
+  intro other distinct
+  simp [storeReceipt, distinct]
+
+-- insert witness assertions
+
+end OrderedEffectPublication
