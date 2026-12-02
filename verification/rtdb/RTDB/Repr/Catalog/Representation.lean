@@ -221,6 +221,7 @@ inductive AppliedTrace (contents : File → List (Piece Image)) :
   | start (catalog : TableCat) (tail : List (Piece Image)) (floor : Floor) (head : Pos) :
       AppliedTrace contents catalog tail floor head (represented contents catalog tail)
   | batch : AppliedTrace contents catalog tail floor head history →
+      catalog.retired = none → next.retired = none →
       (pieces : List (Piece Image)) → floor.precedes pieces → next.live = catalog.live →
       AppliedTrace contents next (tail ++ pieces) floor head (history.join (den pieces))
   | publication : AppliedTrace contents catalog tail floor head history →
@@ -253,6 +254,10 @@ inductive AppliedTrace (contents : File → List (Piece Image)) :
   | advance : AppliedTrace contents catalog tail floor head history →
       floor.position ≤ nextFloor.position → floor.system ≤ nextFloor.system → head ≤ nextHead →
       AppliedTrace contents catalog tail nextFloor nextHead history
+  | retireHead : AppliedTrace contents catalog tail floor head history →
+      (position : Pos) → head < position → catalog.retired = none →
+      AppliedTrace contents (retire catalog position) []
+        { floor with position := max floor.position position } position (den [])
   | recover : AppliedTrace contents catalog tail floor head history →
       AppliedTrace contents (restore (checkpoint catalog)) tail floor head history
 
@@ -261,7 +266,7 @@ theorem applied_trace_preserves_admitted_points
     SameAfterFloor floor head (represented contents catalog tail) history := by
   induction trace with
   | start catalog tail floor head => exact (SameInContext.refl floor head _).afterFloor
-  | batch _ pieces future files preserved =>
+  | batch _ _ _ pieces future files preserved =>
     simpa only [represented, files, List.append_assoc, ← den_add] using preserved.append pieces future
   | publication _ publication position markers planned known applied output preserved =>
     exact (applied_merge_preserves_admitted_points _ _ _ publication _ position _ _ markers
@@ -274,6 +279,9 @@ theorem applied_trace_preserves_admitted_points
     rw [non_applied_publication_frames_catalog result refused]
     exact preserved
   | advance _ cut system head preserved => exact preserved.advance cut system head
+  | retireHead _ position _ openTable _ =>
+    rw [represented, (retire_table _ position openTable).1]
+    exact (SameInContext.refl _ _ _).afterFloor
   | recover _ preserved => simpa only [checkpoint_roundtrip] using preserved
 
 theorem applied_trace_observation {floor : Floor} {point : Point}
