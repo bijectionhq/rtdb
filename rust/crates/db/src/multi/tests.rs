@@ -5767,15 +5767,18 @@ async fn ordered_writer_grants_exact_quorum_probe_confirms_without_replaying_tai
 
     let seed = holder.transact(&put(1, 1, "seed")).await.unwrap().basis;
     let mut follower = cluster.signed_node(&keepers, stream, 2).with_ordered_writer_grants();
+    let mirror = follower.exact_mirror();
     assert!(follower.exact_quorum_probe(seed).is_none());
+    assert!(mirror.probe(seed).is_none());
 
     let (index1, gen1) = follower.fresh_view().await.unwrap();
     assert_eq!(index1.head().basis, seed);
 
     let later = holder.transact(&put(2, 2, "later-tail")).await.unwrap().basis;
     assert!(follower.exact_quorum_probe(later).is_none());
+    assert!(mirror.probe(later).is_none());
 
-    let (cached_index, cached_gen, committed_head, probe) = follower.exact_quorum_probe(seed).unwrap();
+    let (cached_index, cached_gen, committed_head, probe) = mirror.probe(seed).unwrap();
     assert_eq!(cached_gen, gen1);
     assert_eq!(cached_index.head().basis, seed);
     let live_head = probe.head().await.unwrap();

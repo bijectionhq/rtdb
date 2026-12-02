@@ -84,6 +84,7 @@ struct FreshViewReply {
 pub struct MultiServing {
     database: Arc<Mutex<MultiDatabase>>,
     generations: rtdb_db::GenerationChecker,
+    exact_mirror: rtdb_db::ExactQuorumMirror,
     writes: WritePipeline,
     incarnation: [u8; 16],
     access: ServingAccess,
@@ -708,6 +709,7 @@ impl MultiServing {
             rtdb_types::rtdb_v1::CLEAR_RANK_INPUT, rtdb_types::rtdb_v1::RANKED_ARTEFACT_READINESS,
         ]);
         let generations = database.generation_checker();
+        let exact_mirror = database.exact_mirror();
         let database = Arc::new(Mutex::new(database));
         let writes = WritePipeline::start(Arc::clone(&database));
         Self {
@@ -717,6 +719,7 @@ impl MultiServing {
             features,
             database,
             generations,
+            exact_mirror,
             writes,
             memory,
             placement_cpu: None,
@@ -815,7 +818,7 @@ impl MultiServing {
                     Arc::new(FreshViewReply { index, generation, checkpoint: checkpoint.map(Arc::new) })
                 } else if matches!(self.access, ServingAccess::Activated(_))
                     && let At::Exactly(basis) = source.at
-                    && let Some((index, generation, committed_head, probe)) = self.database.lock().await.exact_quorum_probe(basis)
+                    && let Some((index, generation, committed_head, probe)) = self.exact_mirror.probe(basis)
                 {
                     let live_head = self.quorum_head.run(false, |_| {
                         let probe = probe.clone();

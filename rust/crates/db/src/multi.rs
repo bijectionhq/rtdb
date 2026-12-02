@@ -150,6 +150,38 @@ impl ExactQuorumHeadProbe {
     }
 }
 
+#[derive(Clone)]
+struct VerifiedExactState {
+    incarnation: [u8; 16],
+    index: BranchIndex,
+    generation: u64,
+    committed_head: u64,
+}
+
+/// Monitor Object mirroring the latest verified in-memory `BranchIndex` for
+/// lock-free `At::Exactly(basis)` probes without contending on `MultiDatabase`.
+#[derive(Clone)]
+pub struct ExactQuorumMirror {
+    stream: Stream,
+    snapshot: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
+}
+
+impl ExactQuorumMirror {
+    pub fn probe(&self, basis: Basis) -> Option<(BranchIndex, u64, u64, ExactQuorumHeadProbe)> {
+        let guard = self.snapshot.read().unwrap_or_else(|e| e.into_inner());
+        let state = guard.as_ref()?;
+        if basis.incarnation() != state.incarnation || basis > state.index.head().basis {
+            return None;
+        }
+        Some((
+            state.index.clone(),
+            state.generation,
+            state.committed_head,
+            ExactQuorumHeadProbe { stream: self.stream.clone() },
+        ))
+    }
+}
+
 pub struct MultiOptions {
     pub database: Uuid,
     /// The journal stream holding the database: the one its binding in the
@@ -260,6 +292,7 @@ pub struct MultiDatabase {
     checkpoint_trim_gate: Option<CheckpointTrimGate>,
     cold_sql: Option<cold_sql::ColdWriter>,
     committed: Option<Committed>,
+    exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
     historical_retry_at: Option<i64>,
     ordered_handoff: Option<u128>,
     applied: tokio::sync::watch::Sender<u64>,
@@ -310,6 +343,7 @@ impl MultiDatabase {
             row_custody: false,
             ranked_admission: None,
             committed: None,
+            exact_mirror: Arc::new(std::sync::RwLock::new(None)),
             historical_retry_at: None,
             ordered_handoff: None,
             applied: tokio::sync::watch::channel(0).0,
@@ -1011,6 +1045,42 @@ impl MultiDatabase {
         ))
     }
 
+    /// Returns a lock-free mirror of the latest verified in-memory state for
+    /// `At::Exactly(basis)` reads.
+    pub fn exact_mirror(&self) -> ExactQuorumMirror {
+        ExactQuorumMirror {
+            stream: self.stream.clone(),
+            snapshot: Arc::clone(&self.exact_mirror),
+        }
+    }
+
+    pub(crate) fn clear_exact_mirror(&self) {
+        *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    fn publish_exact_mirror(&self) {
+        let next = if self.cold_sql.is_some() {
+            None
+        } else {
+            self.committed.as_ref().and_then(|state| {
+                if state.retired.is_some() || state.projected {
+                    return None;
+                }
+                let index = self.durable_transactions().index();
+                if index.has_custody_groups() || index.last_erased().is_some() {
+                    return None;
+                }
+                Some(VerifiedExactState {
+                    incarnation: self.incarnation(),
+                    index: index.clone(),
+                    generation: state.generation,
+                    committed_head: state.head.0,
+                })
+            })
+        };
+        *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = next;
+    }
+
     /// Returns an already-verified in-memory view covering `basis` together with a
     /// lock-free quorum head probe, so exact historical cuts do not need to replay
     /// newer writes past `basis` while still verifying live journal quorum.
@@ -1019,7 +1089,7 @@ impl MultiDatabase {
             return None;
         }
         let state = self.committed.as_ref()?;
-        if state.retired.is_some() || state.projected || state.base.is_some() {
+        if state.retired.is_some() || state.projected {
             return None;
         }
         let index = self.durable_transactions().index();
@@ -1307,6 +1377,7 @@ impl MultiDatabase {
         self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.committed = Some(state);
         self.historical_retry_at = None;
+        self.publish_exact_mirror();
     }
 
     /// The journal stream holding this database.
@@ -1746,6 +1817,7 @@ impl MultiDatabase {
             Ok(_) => {
                 self.writer = None;
                 self.committed = None;
+                self.clear_exact_mirror();
                 return Err(Anomaly::fault(
                     "rtdb/journal-position",
                     "The append acknowledged a different position",
@@ -2008,6 +2080,7 @@ impl MultiDatabase {
             Ok(replayed) => replayed,
             Err(ReplayError::Failed { error, .. }) if projection.is_some() => {
                 self.committed = projection;
+                self.publish_exact_mirror();
                 return Err(error);
             }
             Err(ReplayError::Failed { error, .. }) if protected => {
@@ -2028,6 +2101,7 @@ impl MultiDatabase {
         match error {
             ReplayError::Failed { error, resume } => {
                 self.committed = resume.map(|resume| *resume);
+                self.publish_exact_mirror();
                 if self.committed.is_none() {
                     self.withdraw_writer();
                 }

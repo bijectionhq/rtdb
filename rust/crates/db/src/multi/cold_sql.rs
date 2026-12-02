@@ -269,6 +269,7 @@ impl MultiDatabase {
         prefix.head = renewal.at;
         prefix.retained_bytes = prefix.retained_bytes.saturating_add(renewal.charge);
         self.cold_sql = Some(ColdWriter { lease, prefix, renewals: None });
+        self.clear_exact_mirror();
         self.applied.send_replace(renewal.at.0);
         Ok(Some(super::Role::Writer(lease.epoch)))
     }
