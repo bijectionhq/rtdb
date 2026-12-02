@@ -1,0 +1,41 @@
+{
+  "summary": "The original non-restoring binary checkpoint at the certified retained floor installs its separately recorded exact BranchIndex cut and advances only the journal cursor at the checkpoint announcement. The finite authenticated ordinary suffix starts at the next LSN, keeps the checkpoint-owned original at its still-held cut, and supplies a first-suffix-owned original at its own writing position. Authenticated checkpoint images, held completeness, exact decoder, physical IO and installed correspondence stay supplied.",
+  "flags": ["--no-external-by-default", "--triggers-mode", "silent"],
+  "min_verified_functions": 82,
+  "controls": {
+    "checkpoint_index_cut_uses_the_journal_announcement": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_ordinary_checkpoint_prefix/laws.rs",
+          "find": "let observed_checkpoint = start.cut.position;",
+          "replace": "let observed_checkpoint = start.applied;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_ordinary_checkpoint_prefix/laws.rs",
+          "function": "checkpoint_index_cut_and_journal_floor_stay_distinct",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 81
+    },
+    "checkpoint_replay_cursor_uses_the_pre_announcement_position": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_ordinary_checkpoint_prefix/laws.rs",
+          "find": "let observed_journal_start = start.applied;",
+          "replace": "let observed_journal_start = base.through;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_ordinary_checkpoint_prefix/laws.rs",
+          "function": "checkpoint_index_cut_and_journal_floor_stay_distinct",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 81
+    }
+  }
+}
