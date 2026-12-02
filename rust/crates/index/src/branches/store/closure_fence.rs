@@ -11,6 +11,7 @@ pub const QUEUE: &[u8] = b"owned.closure-step.v1";
 pub const CONTRIBUTION: &[u8] = b"owned.closure-contribution.v1";
 pub const FACT_CONTRIBUTION: &[u8] = b"owned.fact-closure-contribution.v1";
 pub const MARKER_PUBLICATION: &[u8] = b"owned.closure-marker-publication.v1";
+pub const SCAN_ROUTES: &[u8] = b"\x00\x04hostowned.closure-scan-route.v1\x00\x01";
 pub const SCAN_PROGRESS: &[u8] = b"\x00\x04hostowned.closure-scan-progress.v1\x00\x01";
 pub const SCANNED: &[u8] = b"\x00\x04hostowned.closure-scan-page.v1\x00\x01";
 const RECEIPT: &[u8] = b"owned.receipt";
@@ -21,7 +22,7 @@ const PARTITIONS: &[u8] = &[0, 16];
 const PARTITIONS_END: &[u8] = &[0, 17];
 const STORE: u8 = 32;
 const PENDING: &[u8] = b"\x00\x04hostowned.closure-pending.v1\x00\x01";
-const PRIVATE_ROWS: &[&[u8]] = &[PENDING, SCAN_PROGRESS, SCANNED];
+const PRIVATE_ROWS: &[&[u8]] = &[PENDING, SCAN_ROUTES, SCAN_PROGRESS, SCANNED];
 const ORDERS: &[&[u8]] = &[EPOCH, CLOSED, FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE, MARKER_PUBLICATION];
 const INVENTORY: &[&[u8]] = &[CONTRIBUTION, FACT_CONTRIBUTION];
 

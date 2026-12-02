@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, fmt};
 
-use rtdb_index::branches::{BranchEffect, BranchView, store::{StoreStamp, StoreWrite, closure_fence::{CLOSED, EPOCH, FACT_CLOSED, FACT_CLOSE_POLICY, PendingClosure, QUEUE, is_contribution_key, owns_address_key}, store_table}};
+use rtdb_index::branches::{BranchEffect, BranchView, store::{StoreStamp, StoreWrite, closure_fence::{CLOSED, EPOCH, FACT_CLOSED, FACT_CLOSE_POLICY, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table}};
 use rtdb_types::{Anomaly, EntityId, Result, rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimVerifier}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -238,6 +238,10 @@ impl ClosureRoute {
         source
     }
 
+    fn scan_key(self, namespace: &[u8]) -> Vec<u8> {
+        [namespace, &self.queue_source()].concat()
+    }
+
     pub(super) fn place_prefix(self, family: u8) -> Vec<u8> {
         let mut key = Vec::new();
         key.extend_from_slice(&16u16.to_be_bytes());
@@ -288,6 +292,7 @@ pub(super) fn stage<'w>(
 ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
     let mut expanded = Vec::new();
     let mut pending = BTreeMap::new();
+    let mut scan_routes = BTreeSet::new();
     for (index, close) in closes.entries().enumerate() {
         let ordinal = u64::try_from(index).ok().and_then(|index| ADDRESS_CLOSE_ORDINAL_BASE.checked_add(index))
             .ok_or_else(|| Anomaly::incorrect("rtdb.store/address-close-shape", "Address close ordinal exceeds the append's ordering space"))?;
@@ -304,6 +309,7 @@ pub(super) fn stage<'w>(
         };
         for route in routes {
             pending.insert(route.partition, ordinal);
+            scan_routes.insert(*route);
         }
     }
     let required = Basis::new(prior.cut().basis.incarnation(), stamp.version);
@@ -311,6 +317,7 @@ pub(super) fn stage<'w>(
         let (key, value) = PendingClosure { partition, required, stamp, ordinal }.bytes();
         (key, Some(value))
     }));
+    expanded.extend(scan_routes.into_iter().map(|route| (route.scan_key(SCAN_ROUTES), Some(required.incarnation().to_vec()))));
     let distinct: BTreeSet<_> = expanded.iter().map(|(key, _)| key.as_slice()).collect();
     if distinct.len() != expanded.len() || written.into_iter().any(|key| distinct.contains(key)) {
         return Err(Anomaly::incorrect("rtdb.store/address-close-overlap", "The primary append overlaps receiver-owned address writes"));

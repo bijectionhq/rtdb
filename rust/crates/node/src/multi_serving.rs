@@ -1802,9 +1802,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn store_close_fences_retained_deliveries_before_follower_applies_it() {
-        use rtdb_index::branches::store::{Projection, StoreWriterFence};
-        use rtdb_tx::transact::{ClosureRoute, Guard, StoreAddressClose, StoreAppend, StoreWrite};
+    async fn store_close_fences_delivery_and_scans_around_a_blocked_route() {
+        use rtdb_index::branches::store::{Projection, StoreWriterFence, closure_fence::SCAN_PROGRESS};
+        use rtdb_tx::transact::{ClosureRoute, FactClosePolicy, Guard, LogicalFactId, StoreAddressClose,
+            StoreAppend, StoreClose, StoreFactClose, StoreWrite};
 
         let journal = MemoryJournal::default();
         let id = Uuid::from_u128(1);
@@ -1848,7 +1849,13 @@ mod tests {
         let (page, delivery) = assigned.read_store(read, At::Exactly(first), Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(page.entries[0].value.as_deref(), Some(&[1][..]));
         let close = StoreAddressClose { family_token: [6; 32], source: route, routes: vec![route] };
-        let closed = writer.transact(request(5, Op::StoreAddressCloses { append: empty, closes: vec![close] }), &cancellation)
+        let blocked_route = ClosureRoute { partition: [1; 16], ..route };
+        let fact = StoreFactClose { logical_fact_id: LogicalFactId::try_from(format!("a1_{}", "A".repeat(64))).unwrap(),
+            source: blocked_route, routes: vec![blocked_route],
+            policy: FactClosePolicy::decode(br#"{"hold_window_micros":100,"canonical_label":"public","covering_member_tags":[]}"#).unwrap() };
+        let closed = writer.transact(request(5, Op::StoreCloses {
+            append: empty, closes: vec![StoreClose::Fact(fact), StoreClose::Address(close)],
+        }), &cancellation)
             .await.unwrap().basis;
 
         let stale = follower.database.lock().await.follower_view(&assigned.owner).unwrap().0.head().basis;
@@ -1862,6 +1869,35 @@ mod tests {
         assert_eq!(writer.watch_store(&watch, &cancellation).await.unwrap_err().code, "rtdb.store/derivative-building");
         let changes = StoreChanges::new(vec![range], first, closed, None, 1).unwrap();
         assert_eq!(writer.changed_store_keys(&changes, &cancellation).await.err().unwrap().code, "rtdb.store/derivative-building");
+
+        let scan_progress = |route: ClosureRoute| StoreRead {
+            range: point(&[SCAN_PROGRESS, &route.partition, &route.world, &route.relation].concat()),
+            after: None, limit: 1, projection: Projection::Keys, filter: None, reverse: false,
+        };
+        let assigned_writer = BTreeSet::from([writer_node]);
+        writer.tick(&assigned_writer).await.unwrap();
+        writer.writes.prepare_state().await.unwrap();
+        let page = writer.read_store(scan_progress(route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
+        assert!(page.entries.is_empty());
+
+        writer.tick(&assigned_writer).await.unwrap();
+        writer.writes.prepare_state().await.unwrap();
+        let progress = writer.read_store(scan_progress(route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
+        let scanned_at = progress.entries[0].written;
+        assert!(scanned_at > closed);
+        let blocked_progress = writer.read_store(scan_progress(blocked_route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
+        assert!(blocked_progress.entries.is_empty());
+        let progress_watch = StoreWatch { ranges: vec![scan_progress(route).range], after: closed, deadline: Instant::now() };
+        let (replayed, _) = assigned.watch_store(&progress_watch, &cancellation).await.unwrap();
+        assert_eq!(replayed.touched, Some(scanned_at));
+        assert_eq!(writer.watch_store(&watch, &cancellation).await.unwrap_err().code, "rtdb.store/derivative-building");
+
+        for _ in 0..2 {
+            writer.tick(&assigned_writer).await.unwrap();
+            writer.writes.prepare_state().await.unwrap();
+        }
+        let progress = writer.read_store(scan_progress(route), At::Latest, Timestamp(10), &cancellation).await.unwrap();
+        assert_eq!(progress.entries[0].written, scanned_at);
     }
 
     #[tokio::test]

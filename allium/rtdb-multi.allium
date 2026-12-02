@@ -334,6 +334,13 @@ contract HostedMulti {
         -- Settlement, checkpoint publication and writer lease establishment each have reserved journal space.
         -- A compute member limits concurrent checkpoint maintenance and queues at most one maintenance operation per attached holding.
 
+    @invariant StoreClosureScanService
+        -- A writer lease turn may order one bounded page from an enrolled Store closure route under the current Store writer claim.
+        -- The next lease turn resumes route selection after the last route visited, wrapping at the end of the enrolled route range.
+        -- A route that cannot advance leaves its closure and cursor pending and the following route can be served on the next turn.
+        -- The route selection hint belongs to the residence and the acknowledged cursor belongs to the Original Store fold.
+        -- Journal acknowledgement publishes scan progress and any exact marker tombstones together.
+
     @invariant HostedObjectIoPreservesReservedCapacity
         -- Hosted database residences on one node share provider admission.
         -- Foreground operations, replay and checkpoint builds each have reserved request and byte credits.

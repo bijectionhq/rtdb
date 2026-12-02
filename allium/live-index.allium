@@ -49,6 +49,7 @@
 --   A later close has a distinct position and preserves the first closure and its hold policy.
 --   A denial publishes none of the close's effects.
 --   An internal address-closure scan takes one bounded immutable contribution page from the exact acknowledged predecessor.
+--   An accepted close retains a dispatch entry for each declared route in the same cut as its queue items.
 --   Its publication binds the current Store writer claim and atomically records the page's digest and exact cursor.
 --   Recovery reconstructs the page at that predecessor before admitting its recorded effects.
 --   An eligible fresh Root marker line records its exact native manifest ordinal and a digest of its emitted marker keys with the contributing assertion.

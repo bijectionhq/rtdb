@@ -97,6 +97,8 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     let mut epoch_key = [store_prefix.as_slice(), b"owned.address-epoch.v1\0\x01"].concat();
     epoch_key.extend_from_slice(&close.family_token);
     assert_eq!(commit(&mut state, 2, &denied).outcome, Outcome::StoreDenied);
+    let scanner = TransactPipeline::new(state.clone(), 3, 1).unwrap();
+    assert!(scanner.next_closure_scan_route(None).unwrap().is_none());
     let prior = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(20)).unwrap();
     assert!(prior.store_value(&epoch_key).unwrap().is_none());
     assert!(prior.store_value(b"forward").unwrap().is_none());

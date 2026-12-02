@@ -1,5 +1,5 @@
 use ::store::order::prefix_successor;
-use rtdb_index::branches::store::{Projection, StoreEntry, StorePage, StoreRead, closure_fence::{SCANNED, SCAN_PROGRESS}};
+use rtdb_index::branches::store::{Projection, StoreEntry, StorePage, StoreRead, closure_fence::{SCANNED, SCAN_PROGRESS, SCAN_ROUTES}};
 
 use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, CLOSE_SOURCE_BYTES, ClosureRoute, QUEUE,
     marker::{ContributionKey, ContributionKind}};
@@ -51,12 +51,36 @@ pub(in crate::transact) fn is_scan(request: &CanonicalRequest) -> bool {
     request.as_bytes().starts_with(CANONICAL)
 }
 
-fn private_route_key(prefix: &[u8], route: ClosureRoute) -> Vec<u8> {
-    [prefix, &route.partition, &route.world, &route.relation].concat()
-}
-
 fn page(view: &BranchView<'_>, range: KeyRange, after: Option<Vec<u8>>, limit: usize) -> Result<StorePage> {
     view.store_page(&StoreRead { range, after, limit, projection: Projection::Values, filter: None, reverse: false })
+}
+
+pub(in crate::transact) fn next_route(index: &BranchIndex, after: Option<ClosureRoute>) -> Result<Option<ClosureRoute>> {
+    let head = index.head();
+    let view = index.view(MAIN_BRANCH, At::Exactly(head.basis), Layer::Merged, head.system_time)?;
+    let range = KeyRange { start: SCAN_ROUTES.to_vec(), end: prefix_successor(SCAN_ROUTES) };
+    let first = page(&view, range.clone(), after.map(|route| route.scan_key(SCAN_ROUTES)), 1)?.entries.into_iter().next();
+    let entry = if first.is_none() && after.is_some() {
+        page(&view, range, None, 1)?.entries.into_iter().next()
+    } else {
+        first
+    };
+    let Some(entry) = entry else { return Ok(None); };
+    let bytes = entry.key.strip_prefix(SCAN_ROUTES).ok_or_else(invalid)?;
+    let (partition, rest) = bytes.split_at_checked(16).ok_or_else(invalid)?;
+    let (world, relation) = rest.split_at_checked(16).ok_or_else(invalid)?;
+    let route = ClosureRoute {
+        partition: partition.try_into().map_err(|_| invalid())?,
+        world: world.try_into().map_err(|_| invalid())?,
+        relation: relation.try_into().map_err(|_| invalid())?,
+    };
+    if entry.value.as_deref() != Some(head.basis.incarnation().as_slice())
+        || entry.written.incarnation() != head.basis.incarnation()
+        || entry.written.position() == 0 || entry.written > head.basis
+    {
+        return Err(invalid());
+    }
+    Ok(Some(route))
 }
 
 fn point(key: &[u8]) -> KeyRange {
@@ -89,9 +113,10 @@ fn original_entry(entry: &StoreEntry, position: OrderedPosition, cut: Basis) -> 
 
 impl PreparedScan {
     pub(in crate::transact) fn take(index: &BranchIndex, route: ClosureRoute) -> Result<Option<Self>> {
+        index.require_local_custody()?;
         let predecessor = index.head();
         let view = index.view(MAIN_BRANCH, At::Exactly(predecessor.basis), Layer::Merged, predecessor.system_time)?;
-        let progress_key = private_route_key(SCAN_PROGRESS, route);
+        let progress_key = route.scan_key(SCAN_PROGRESS);
         let progress = page(&view, point(&progress_key), None, 1)?.entries.into_iter().next();
         let cursor = progress.map(|entry| {
             let raw = entry.value.as_deref().ok_or_else(invalid)?;
@@ -194,9 +219,9 @@ impl PreparedScan {
         let mut after = index.clone();
         after.advance(cut)?;
         let progress = encoding::encode(&self.page.through).map_err(|_| invalid())?;
-        let scanned = private_route_key(SCANNED, self.route);
+        let scanned = self.route.scan_key(SCANNED);
         let scanned_key = [scanned.as_slice(), &self.page.through.closure, &position.to_be_bytes()].concat();
-        let rows = vec![store_row(EntityId::Binary(private_route_key(SCAN_PROGRESS, self.route)), progress),
+        let rows = vec![store_row(EntityId::Binary(self.route.scan_key(SCAN_PROGRESS)), progress),
             store_row(EntityId::Binary(scanned_key), scan)];
         let mut candidate = Candidate::new(after, None);
         let mut ops = Vec::new();

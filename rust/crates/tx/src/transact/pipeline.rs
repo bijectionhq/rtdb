@@ -118,6 +118,10 @@ impl TransactPipeline {
 
     pub fn in_flight(&self) -> usize { self.in_flight.len() }
 
+    pub fn next_closure_scan_route(&self, after: Option<ClosureRoute>) -> Result<Option<ClosureRoute>> {
+        address_close::scan::next_route(self.durable.index(), after)
+    }
+
     /// Stage one private bounded closure inventory page and its exact marker
     /// tombstones at the acknowledged predecessor. The record's acknowledgement
     /// advances scan progress while the serving fence remains in place.

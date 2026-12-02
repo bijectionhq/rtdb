@@ -10,7 +10,7 @@ use rtdb_stream_journal::{Epoch, JournalError, Lsn};
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::journal::{Record, StoreWatchReceiver};
 use rtdb_tx::transact::{
-    COUNT_RANGE_CONSTRAINT, Decision, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
+    COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
     TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, workload,
 };
 use rtdb_index::branches::{BranchCut, BranchIndex, store::{KeyRange, StoreWriterClaim}};
@@ -763,12 +763,23 @@ async fn run(
     let mut barrier = None;
     let mut pending = None;
     let mut build = JoinSet::new();
+    let mut closure_route = None;
     loop {
         let command = if let Some(control) = pending.take() {
             match control {
                 LeaseControl::Tick { assignment, reply } => {
                     let result = database.lock().await.tick(&assignment).await;
+                    let writer = matches!(&result, Ok(Role::Writer(_)));
                     let _ = reply.send(result);
+                    if writer {
+                        let _settlement = append_settlement.lock().await;
+                        let result = Box::pin(async { database.lock().await.scan_store_closure(&mut closure_route).await }).await;
+                        if let Err(error) = result {
+                            tracing::warn!(code = %error.code, "A Store closure scan could not advance");
+                        }
+                    } else {
+                        closure_route = None;
+                    }
                     continue;
                 }
                 LeaseControl::Shutdown { hold, reply } => Command::Shutdown { hold, reply },
@@ -1417,6 +1428,35 @@ impl MultiDatabase {
         let state = self.state();
         let durable = state.transactions.pipeline_seed()?;
         TransactPipeline::new(durable, state.coordinates.position(next(state.head)?)?, CAPACITY)
+    }
+
+    async fn scan_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<()> {
+        let Some(writer) = self.writer.as_ref() else { return Ok(()); };
+        let index = writer.pipeline.durable().index();
+        let Some(claim) = index.store_writer_claim_at(index.head().basis.position()) else { return Ok(()); };
+        let Some(route) = writer.pipeline.next_closure_scan_route(*after)? else { return Ok(()); };
+        *after = Some(route);
+        let lease = self.authority()?;
+        self.require_armed_rotation()?;
+        let generation = self.state().generation;
+        let coordinates = self.state().coordinates;
+        let now = (self.clock)();
+        let Some(decision) = self.writer.as_mut().ok_or_else(no_writer)?.pipeline.decide_closure_scan(route, claim, now)? else {
+            return Ok(());
+        };
+        let result = match plan(decision, lease, generation, coordinates) {
+            Ok(Planned::Append(write)) => self.commit_one(lease, write).await.map(|_| ()),
+            Ok(Planned::Answer(_)) => Err(order_error("A prepared closure scan needs a journal record")),
+            Err(error) => Err(error),
+        };
+        let Err(mut error) = result else { return Ok(()); };
+        if self.writer.as_ref().is_some_and(|writer| !writer.recovering && writer.pipeline.in_flight() != 0) {
+            error = self.begin_write_recovery(AttemptError::Local(error));
+        }
+        if self.writer.as_ref().is_some_and(|writer| writer.recovering) {
+            self.recover_after_failure().await;
+        }
+        Err(error)
     }
 
     pub(super) async fn decide_one(
