@@ -449,6 +449,7 @@ contract HostedMulti {
         -- The old serving slot vacates independently after signed publication while the pool retains its outstanding provider duties.
         -- The activation head addresses each source cell's last serving assignment and predecessor receipt by its exact cell identity.
         -- Predecessor retirement checks the source's last serving assignment at the head it seals.
+        -- Provider disposal of a commissioned retirement requires a permanent close at the exact authorized cut before object purge or key withdrawal.
         -- Quorum loss closes writes on the affected stream.
         -- A recovery operation may begin before its destination chooses a genesis.
         -- Activation selects one destination genesis, journal anchor, object namespace and generation vault before the stager creates the successor.
@@ -524,7 +525,7 @@ contract HostedMulti {
         -- A quorum clock bound taken after the pause fixes a durable expiry for that admission attempt.
         -- A replacement can confirm the recorded expiry through a fresh quorum clock proof.
         -- Without that proof the worker waits a full conservative window from its own observation of the pause.
-        -- The epoch fence settles admitted appends before the final budget check.
+        -- The fence settles admitted appends before the final budget check while activation keeps source admission paused.
         -- A later reservation attempt requires its own drain evidence.
         -- The certified tail must fit the record and byte budgets and preserve the base's reachable object identities.
         -- A fitting reservation pins the read-back version of the destination-encrypted restore package before freeze.

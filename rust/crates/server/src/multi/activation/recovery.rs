@@ -35,7 +35,7 @@ pub(in crate::multi) enum PredecessorStream {
 
 #[derive(Clone, Copy)]
 enum SourceFence {
-    WriterEpoch,
+    SettledPrefix,
     PermanentClose { expected: Option<(SignedApplicationCut, Lsn)>, destination: Option<[u8; 32]> },
 }
 
@@ -1299,7 +1299,7 @@ impl ActivationAuthority {
                 destination: pending.source_close.destination(),
             }
         } else {
-            SourceFence::WriterEpoch
+            SourceFence::SettledPrefix
         };
         let fenced = self.fence_application_prefix(source, stream, floor, fence).await;
         tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
@@ -1317,12 +1317,11 @@ impl ActivationAuthority {
         sealed.map(Some)
     }
 
-    pub(super) async fn seal_application_prefix(
-        &self, source: &rtdb_stream_journal::StreamJournal, stream: StreamId,
-        floor: Option<SignedApplicationCut>,
+    pub(super) async fn settle_retiring_application(
+        &self, source: &StreamJournal, floor: SignedApplicationCut,
     ) -> Result<SignedApplicationCut> {
         clock::wait_out(self.clock.as_ref(), clock::DRAIN_WINDOW).await?;
-        Ok(self.fence_application_prefix(source, stream, floor, SourceFence::WriterEpoch).await?.cut)
+        Ok(self.fence_application_prefix(source, floor.stream, Some(floor), SourceFence::SettledPrefix).await?.cut)
     }
 
     pub(super) async fn close_application_stream(
@@ -1332,35 +1331,47 @@ impl ActivationAuthority {
             SourceFence::PermanentClose { expected: None, destination: None }).await?.cut)
     }
 
+    pub(super) async fn close_retiring_application(
+        &self, source: &StreamJournal, cut: SignedApplicationCut,
+    ) -> Result<()> {
+        let prefix = match source.retained_prefix(cut.stream).await {
+            Ok(prefix) => prefix,
+            Err(rtdb_stream_journal::JournalError::Deleted) => return Ok(()),
+            Err(rtdb_stream_journal::JournalError::Unavailable) => source.historical_read_cut(cut.stream)
+                .await.map_err(super::journal_error)?.prefix,
+            Err(error) => return Err(super::journal_error(error)),
+        };
+        if prefix.head != cut.through {
+            return Err(conflict());
+        }
+        let fence = SourceFence::PermanentClose { expected: Some((cut, prefix.floor)), destination: None };
+        self.fence_application_prefix(source, cut.stream, Some(cut), fence).await.map(drop)
+    }
+
     async fn fence_application_prefix(
         &self, source: &rtdb_stream_journal::StreamJournal, stream: StreamId,
         floor: Option<SignedApplicationCut>,
         fence: SourceFence,
     ) -> Result<FencedApplicationCut> {
-        use rtdb_stream_journal::Journal as _;
-
         let application = rtdb_lineage::ApplicationStream { stream, anchor: source.anchor() };
-        let observed = source.head(stream).await.map_err(super::journal_error)?;
-        let current = source.cut(stream, observed).await.map_err(super::journal_error)?;
-        let current_epoch = current.verified_epoch(source.anchor()).map_err(|_| conflict())?;
         if let Some(floor) = floor {
-            if floor.through > observed {
-                return Err(below_lineage_floor());
-            }
-            let prefix = if floor.through == observed {
-                current.clone()
-            } else {
-                source.cut(stream, floor.through).await.map_err(super::journal_error)?
+            let prefix = match source.cut(stream, floor.through).await {
+                Ok(prefix) => prefix,
+                Err(rtdb_stream_journal::JournalError::Conflict { head }) if head < floor.through => {
+                    return Err(below_lineage_floor());
+                }
+                Err(error) => return Err(super::journal_error(error)),
             };
             if SignedApplicationCut::verify(&prefix, application)? != floor {
                 return Err(conflict());
             }
         }
         if let SourceFence::PermanentClose { expected, destination } = fence {
-            if let Some((cut, _)) = expected
-                && SignedApplicationCut::verify(&current, application)? != cut
-            {
-                return Err(conflict());
+            if let Some((cut, _)) = expected {
+                let expected_prefix = source.cut(stream, cut.through).await.map_err(super::journal_error)?;
+                if SignedApplicationCut::verify(&expected_prefix, application)? != cut {
+                    return Err(conflict());
+                }
             }
             let at = expected.map(|(cut, floor)| (cut.through, floor));
             let closed = match (at, destination) {
@@ -1369,29 +1380,23 @@ impl ActivationAuthority {
                 (None, None) => source.close(stream).await,
             }.map_err(super::journal_error)?;
             let cut = SignedApplicationCut::verify(&closed, application)?;
-            if cut.through < observed || expected.is_some_and(|(expected, _)| expected != cut) {
+            if floor.is_some_and(|floor| cut.through < floor.through)
+                || expected.is_some_and(|(expected, _)| expected != cut)
+            {
                 return Err(conflict());
             }
             return Ok(FencedApplicationCut { cut, closed_for: destination });
         }
-        let mut epoch = Epoch(current_epoch.0.checked_add(1).ok_or_else(conflict)?);
-        for _ in 0..super::ATTEMPTS {
-            match source.seal(stream, epoch).await {
-                Ok(head) => {
-                    let certified = source.cut(stream, head).await.map_err(super::journal_error)?;
-                    let cut = SignedApplicationCut::verify(&certified, application)?;
-                    if cut.through != head || head < observed {
-                        return Err(conflict());
-                    }
-                    return Ok(FencedApplicationCut { cut, closed_for: None });
-                }
-                Err(rtdb_stream_journal::JournalError::Fenced { current }) => {
-                    epoch = Epoch(current.0.checked_add(1).ok_or_else(conflict)?);
-                }
-                Err(error) => return Err(super::journal_error(error)),
-            }
+        let head = source.settle(stream).await.map_err(super::journal_error)?;
+        if floor.is_some_and(|floor| head < floor.through) {
+            return Err(below_lineage_floor());
         }
-        Err(unavailable())
+        let certified = source.cut(stream, head).await.map_err(super::journal_error)?;
+        let cut = SignedApplicationCut::verify(&certified, application)?;
+        if cut.through != head {
+            return Err(conflict());
+        }
+        Ok(FencedApplicationCut { cut, closed_for: None })
     }
 
     async fn record_source_seal(&self, name: &str, operation: Operation, source_cell: Option<Uuid>, fenced: FencedApplicationCut) -> Result<Status> {
@@ -1664,6 +1669,58 @@ mod tests {
     use super::*;
     use bytes::Bytes;
     use std::{sync::Arc, time::Duration};
+
+    #[tokio::test]
+    async fn a_managed_source_can_settle_and_close_an_accepted_tail() {
+        use rtdb_stream_journal::{GrantChange, GrantOutcome, Journal as _, testing::{Cluster, Options, genesis}};
+
+        const WRITER: &str = "urn:logkeeper:client:recovery-managed-writer";
+        const RECOVERY: &str = "urn:logkeeper:client:recovery-managed-closer";
+        let control = Control::start().await;
+        let authority = control.authority(Uuid::new_v4()).await;
+        let keepers = Cluster::in_memory(Options::new([WRITER, RECOVERY])).await.unwrap();
+        let writer = keepers.journal(WRITER).unwrap();
+        let observer = StreamJournal::for_cluster(&keepers, RECOVERY).unwrap();
+        let stream = writer.create(genesis(&keepers, 19)).await.unwrap();
+        let cut = writer.stabilize(stream).await.unwrap();
+        let epoch = Epoch(1);
+        let acquire = GrantChange::Acquire { elapsed: 0, expires: 100, handoff: None };
+        assert!(matches!(writer.change_grant(&cut, 1, acquire).await, Ok(GrantOutcome::Applied(_))));
+        writer.append(stream, epoch, Lsn(1), vec![Bytes::from_static(b"published")]).await.unwrap();
+        let application = rtdb_lineage::ApplicationStream { stream, anchor: observer.anchor() };
+        let before = SignedApplicationCut::verify(&observer.cut(stream, Lsn(1)).await.unwrap(), application).unwrap();
+        let settled = authority.fence_application_prefix(&observer, stream, Some(before), SourceFence::SettledPrefix).await.unwrap();
+        assert_eq!(settled.cut, before);
+        assert_eq!(observer.verified_writer_grant(stream).await.unwrap().unwrap().generation, epoch);
+        writer.resume_grant(stream, epoch).await.unwrap();
+
+        let governing = writer.ensemble(stream).await.unwrap();
+        for keeper in governing {
+            keepers.hold_publication(WRITER, keeper, stream, Lsn(1));
+        }
+        let pending = tokio::spawn(async move {
+            writer.append(stream, epoch, Lsn(2), vec![Bytes::from_static(b"accepted")]).await
+        });
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                let mut accepted = 0;
+                for keeper in governing {
+                    if keepers.keeper_frontiers(keeper, stream).await.is_ok_and(|frontiers| frontiers == (Lsn(2), Lsn(1))) {
+                        accepted += 1;
+                    }
+                }
+                if accepted >= 2 { break; }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.unwrap();
+        let destination = [7; 32];
+        let sealed = authority.fence_application_prefix(&observer, stream, Some(before),
+            SourceFence::PermanentClose { expected: None, destination: Some(destination) }).await.unwrap();
+        assert_eq!(sealed.cut.through, Lsn(2));
+        assert_eq!(sealed.closed_for, Some(destination));
+        assert_eq!(observer.verified_writer_grant(stream).await.unwrap().unwrap().holder, None);
+        pending.abort();
+    }
 
     #[test]
     fn pending_recovery_seals_at_its_signed_cuts_end() {

@@ -54,10 +54,17 @@ impl MultiDatabase {
 
         let mut replay = self.stream.clone();
         replay.verified_archive = Some(Arc::new(archive));
-        let state = Committed::read_through(&replay, self.store.as_ref(), cut.through, None).await
-            .map_err(|error| match error {
-                ReplayError::Regressed(error) | ReplayError::Failed { error, .. } => error,
-            })?;
+        let state = if journal.verified_writer_grant(stream).await.map_err(journal_error)?.is_some() {
+            let historical = journal.historical_published_cut(stream).await.map_err(journal_error)?;
+            if SignedApplicationCut::verify(&historical.proof, application)? != cut {
+                return Err(retirement_cut_conflict());
+            }
+            Committed::read_historical(&replay, self.store.as_ref(), &historical, None).await
+        } else {
+            Committed::read_through(&replay, self.store.as_ref(), cut.through, None).await
+        }.map_err(|error| match error {
+            ReplayError::Regressed(error) | ReplayError::Failed { error, .. } => error,
+        })?;
         let lower = self.lower();
         if state.lease.is_some_and(|(epoch, until)| state.released != Some(epoch) && lower <= until) {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/deployment-lease",
