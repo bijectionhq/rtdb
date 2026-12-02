@@ -1,6 +1,7 @@
 import Lean.Data.Json
 import RTDB.Erase.Exec
 import RTDB.Log.Kafka
+import RTDB.Reclaim.Exec
 import RTDB.Recovery.Oracle
 import RTDB.Writer.Replay
 
@@ -44,6 +45,7 @@ def fixtures : List Fixture :=
   [selftest,
    ⟨"erase", "link/areas/erase_kernel/fixtures.tsv", RTDB.Erase.Exec.emit⟩,
    ⟨"fold", "../../rust/crates/fold/tests/fixtures/fold.json", RTDB.Recovery.Oracle.fixture⟩,
+   ⟨"reclaim", "../../rust/crates/reclaim/tests/fixtures/reclaim.tsv", RTDB.Reclaim.Exec.fixtures⟩,
    ⟨"writer_session", "../../rust/crates/tenure/tests/replay.txt", RTDB.TenureReplay.fixture⟩]
 
 def emit (fixture : Fixture) : IO Unit := do
