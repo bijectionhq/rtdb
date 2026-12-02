@@ -12,7 +12,7 @@ use rtdb_node::{
     serving::custody_release::{
         CustodyCarrierAuthority, CustodyContributors, CustodyProviderInstallation,
         CustodyProviderMount, CustodyReleasePhase, CustodyReleaseRegistration,
-        CustodyResponseAdmission, CustodyResponseOwner, CustodyResponsePart, FactRetirementFrame, OriginalReceipt, RetiredEpochSource,
+        CustodyResponseAdmission, CustodyResponseOwner, CustodyResponsePart, FactRetirementFrame, OriginalReceipt, RetiredEpochSource, RetiredFactCloseRequest,
     },
 };
 use rtdb_tx::transact::{ClosureRoute, CustodyGroupId, CustodyOccurrence, EpochCloseRetirementRequest, FactCloseRetirementRequest, Op, Outcome, Transact};
@@ -337,6 +337,7 @@ enum Request {
     FactCloseDerivativesRetired {
         close: FactCloseRetirementRequest,
     },
+    RetiredFactCloseDerivativesRetired(RetiredFactCloseRequest),
     EpochCloseDerivativesRetired {
         close: EpochCloseRetirementRequest,
     },
@@ -363,6 +364,7 @@ impl Request {
             Self::ResolveScoped { .. } | Self::ResolveScopedOccurrences { .. }
             | Self::CheckScoped(_) | Self::AdmitScoped(_) => Some(OriginalCustodyOperation::Release),
             Self::Dispose { .. } | Self::Drained { .. } | Self::FactCloseDerivativesRetired { .. }
+            | Self::RetiredFactCloseDerivativesRetired(_)
             | Self::EpochCloseDerivativesRetired { .. } | Self::RetiredEpochCloseDerivativesRetired { .. }
             | Self::PredecessorEpochDerivativesRetired { .. } | Self::RetiredPredecessorEpochDerivativesRetired { .. } =>
                 Some(OriginalCustodyOperation::Dispose),
@@ -795,7 +797,7 @@ impl Service {
                 let (route, database, cutoff) = self.managed_custody_control(&call, &request, grant)?;
                 Ok((route, database, Some(cutoff)))
             } else {
-                if matches!(&request, Request::RetiredEpochCloseDerivativesRetired { .. }
+                if matches!(&request, Request::RetiredFactCloseDerivativesRetired(_) | Request::RetiredEpochCloseDerivativesRetired { .. }
                     | Request::PredecessorEpochDerivativesRetired { .. } | Request::RetiredPredecessorEpochDerivativesRetired { .. })
                 {
                     return Err(Status::permission_denied("Retired evidence requires a managed Original custody grant"));
@@ -805,7 +807,7 @@ impl Service {
         }.await.map_err(|status| call.error(status))?;
         let deadline = self.custody_cutoff(cutoff).map_err(|status| call.error(status))?;
 
-        if let Request::FactCloseDerivativesRetired { close } = request {
+        if matches!(&request, Request::FactCloseDerivativesRetired { .. } | Request::RetiredFactCloseDerivativesRetired(_)) {
             let owner = self.with_custody_cutoff(deadline, route.acquire(self, &call, &database)).await
                 .map_err(|status| call.error(status))?;
             let headers = call.response(())?.metadata().clone();
@@ -815,7 +817,11 @@ impl Service {
                 let mounted = owner.response_release(&SystemClock, &call.cancellation)
                     .map_err(error::anomaly).map_err(|status| call.error(status))?;
                 let mut scan = service.with_custody_cutoff(deadline, async {
-                    mounted.open_fact_retirement(close, call.memory()).await.map_err(error::anomaly)
+                    match request {
+                        Request::FactCloseDerivativesRetired { close } => mounted.open_fact_retirement(close, call.memory()).await,
+                        Request::RetiredFactCloseDerivativesRetired(retired) => mounted.open_retired_fact_retirement(retired, call.memory()).await,
+                        _ => unreachable!("Selected a permanent row retirement action"),
+                    }.map_err(error::anomaly)
                 }).await.map_err(|status| call.error(status))?;
                 loop {
                     let frame = match &mut scan {
@@ -1052,7 +1058,7 @@ impl Service {
                     .await
                     .map_err(error::anomaly)?,
             },
-            Request::FactCloseDerivativesRetired { .. } => return Err(unavailable()),
+            Request::FactCloseDerivativesRetired { .. } | Request::RetiredFactCloseDerivativesRetired(_) => return Err(unavailable()),
             Request::EpochCloseDerivativesRetired { close } => Reply::EpochCloseDerivatives {
                 retirement: mounted.epoch_close_derivatives_retired(close).await.map_err(error::anomaly)?,
             },
@@ -1178,7 +1184,8 @@ mod tests {
         let source = rtdb_tx::transact::ClosureRoute { partition: [2; 16], world: [0; 16], relation: [3; 16] };
         for operation in ["resolve_scoped", "resolve_scoped_occurrences", "check_scoped", "admit_scoped",
             "prepare", "stage", "promote", "cancel", "check", "admit", "dispose", "drained",
-            "fact_close_derivatives_retired", "epoch_close_derivatives_retired", "retired_epoch_close_derivatives_retired",
+            "fact_close_derivatives_retired", "retired_fact_close_derivatives_retired",
+            "epoch_close_derivatives_retired", "retired_epoch_close_derivatives_retired",
             "predecessor_epoch_derivatives_retired", "retired_predecessor_epoch_derivatives_retired"]
         {
             let (body, expected) = match operation {
@@ -1202,6 +1209,19 @@ mod tests {
                         "id": format!("a1_{}", "A".repeat(64)), "first_micros": 1,
                         "first_version": 1, "first_ordinal": 1_u64 << 63, "at": 2, "retire_ns": 10_000,
                     }}),
+                    Some(OriginalCustodyOperation::Dispose),
+                ),
+                "retired_fact_close_derivatives_retired" => (
+                    serde_json::json!({ "operation": operation, "retired": {
+                        "original": vec![18u8; 16],
+                        "election": { "capture": vec![19u8; 16], "successor": authority.incarnation },
+                        "confirmed_version": 2, "source": {
+                            "through": { "offset": 1, "ordered_at": 2000 }, "handoff": vec![20u8; 32],
+                        },
+                    }, "close": {
+                        "original": vec![18u8; 16], "source": source, "id": format!("a1_{}", "A".repeat(64)),
+                        "first_micros": 1, "first_version": 1, "first_ordinal": 1_u64 << 63, "at": 2, "retire_ns": 10_000,
+                    }, "hold_window_micros": 1, "policy_sha256": vec![17u8; 32], "routes": [source] }),
                     Some(OriginalCustodyOperation::Dispose),
                 ),
                 "epoch_close_derivatives_retired" => (

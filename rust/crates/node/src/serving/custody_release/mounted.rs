@@ -212,7 +212,7 @@ pub struct MountedResponseRelease<'a> {
 pub struct MountedFactRetirement<'read, 'mount> {
     reader: &'read MountedResponseRelease<'mount>,
     memory: &'read MemoryBudget,
-    original: OriginalFactClose,
+    original: Option<OriginalFactClose>,
     writer: CustodyWriterFence,
     scan: Option<FactRetirementScan>,
     reader_key_backing: Vec<Arc<MemoryReservation>>,
@@ -230,8 +230,11 @@ impl MountedFactRetirement<'_, '_> {
                 let receipt = self.scan.take().and_then(FactRetirementScan::finish);
                 let Some(receipt) = receipt else { return Ok(Some(FactRetirementFrame::Pending)) };
                 let (index, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
-                let exact = self.writer == after && OriginalFactClose::authenticate(&index, self.original.request().clone())?
-                    .as_ref() == Some(&self.original);
+                let original_matches = match &self.original {
+                    Some(original) => OriginalFactClose::authenticate(&index, original.request().clone())?.as_ref() == Some(original),
+                    None => true, // A retired scan used the exact signed provider request on every page.
+                };
+                let exact = self.writer == after && original_matches;
                 reader.owner.with_live_mount(|| release.require_authority(authority))?;
                 return Ok(Some(if exact { FactRetirementFrame::Retired { receipt } } else { FactRetirementFrame::Pending }));
             }
@@ -354,7 +357,18 @@ impl<'mount> MountedResponseRelease<'mount> {
         let Some(original) = OriginalFactClose::authenticate(&index, request)? else { return Ok(None) };
         let Some(scan) = FactRetirementScan::for_original(&original, authority, writer.written) else { return Ok(None) };
         self.owner.with_live_mount(|| release.require_authority(authority))?;
-        Ok(Some(MountedFactRetirement { reader: self, memory, original, writer, scan: Some(scan), reader_key_backing: Vec::new() }))
+        Ok(Some(MountedFactRetirement { reader: self, memory, original: Some(original), writer, scan: Some(scan), reader_key_backing: Vec::new() }))
+    }
+
+    pub async fn open_retired_fact_retirement<'read>(
+        &'read self, request: RetiredFactCloseRequest, memory: &'read MemoryBudget,
+    ) -> Result<Option<MountedFactRetirement<'read, 'mount>>> {
+        let authority = self.owner.provider.installation.authority;
+        let release = self.release();
+        let (_, writer) = self.while_mounted(release.current_with_writer(authority)).await?;
+        let Some(scan) = FactRetirementScan::for_retired(request, authority, writer.written) else { return Ok(None) };
+        self.owner.with_live_mount(|| release.require_authority(authority))?;
+        Ok(Some(MountedFactRetirement { reader: self, memory, original: None, writer, scan: Some(scan), reader_key_backing: Vec::new() }))
     }
 
     pub async fn epoch_close_derivatives_retired(

@@ -1,4 +1,4 @@
-use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, EpochRetirementProfile, OriginalEpochClose};
+use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, EpochRetirementProfile, FactCloseRetirementRequest, OriginalEpochClose};
 use rtdb_types::{Result, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -93,6 +93,11 @@ impl RetiredEpochSource {
     pub fn describes(&self, presenter: [u8; 16], close: &EpochCloseRetirementRequest) -> bool {
         self.has_election(presenter)
             && retired_cut_covers(close.original == self.original, close.close_version, close.at, self.confirmed_version)
+    }
+
+    pub(super) fn describes_fact(&self, presenter: [u8; 16], close: &FactCloseRetirementRequest) -> bool {
+        self.has_election(presenter)
+            && retired_cut_covers(close.original == self.original, close.first_version, close.at, self.confirmed_version)
     }
 
     pub fn describes_predecessor_of(&self, presenter: [u8; 16], close: &EpochCloseRetirementRequest) -> bool {

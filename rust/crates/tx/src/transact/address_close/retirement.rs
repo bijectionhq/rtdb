@@ -31,6 +31,17 @@ pub struct FactCloseRetirementRequest {
     pub retire_ns: u64,
 }
 
+impl FactCloseRetirementRequest {
+    pub fn hold_cutoff_ns(&self, hold_window_micros: i64) -> Option<u64> {
+        if self.original == [0; 16] || self.source.world != ROOT || self.first_version == 0
+            || self.first_version > self.at || self.first_ordinal < ADDRESS_CLOSE_ORDINAL_BASE
+        {
+            return None;
+        }
+        hold_cutoff_ns(self.first_micros, hold_window_micros, self.retire_ns)
+    }
+}
+
 /// The immutable Original control rows as seen at the caller's exact retained cut.
 #[derive(Clone, PartialEq, Eq)]
 pub struct OriginalFactClose {

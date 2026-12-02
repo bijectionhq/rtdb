@@ -3,7 +3,7 @@ use rtdb_types::rtdb_v1::Basis;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{BTreeSet, CustodyCarrierAuthority};
+use super::{BTreeSet, CustodyCarrierAuthority, RetiredEpochSource};
 use super::epoch_retirement::{has_retirement_presenter, page::{completes_retirement_census, confirms_retirement_page, page_end}};
 
 const INVENTORY_DOMAIN: &[u8] = b"rtdb/v1/fact-derivative-inventory\0";
@@ -35,11 +35,30 @@ pub struct DerivativeKeyDisposition {
     pub destruction_sha256: [u8; 32],
 }
 
+/// Physical evidence sources are separate from the Store presenting their receipts.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum FactRetirementSource {
+    Original,
+    Retired { retired: RetiredEpochSource, hold_window_micros: i64 },
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetiredFactCloseRequest {
+    pub retired: RetiredEpochSource,
+    pub close: FactCloseRetirementRequest,
+    pub hold_window_micros: i64,
+    pub policy_sha256: [u8; 32],
+    pub routes: Vec<ClosureRoute>,
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FactDerivativePageRequest {
     pub authority: CustodyCarrierAuthority,
     pub presenter_written: [u8; Basis::WIDTH],
+    pub source: FactRetirementSource,
     pub close: FactCloseRetirementRequest,
     pub policy_sha256: [u8; 32],
     pub routes: Vec<ClosureRoute>,
@@ -49,7 +68,13 @@ pub struct FactDerivativePageRequest {
 
 impl FactDerivativePageRequest {
     pub fn matches_presenter(&self, authority: CustodyCarrierAuthority) -> bool {
-        self.authority == authority && self.close.original == authority.incarnation
+        let observes_original = match self.source {
+            FactRetirementSource::Original => self.close.original == authority.incarnation,
+            FactRetirementSource::Retired { retired, hold_window_micros } =>
+                retired.describes_fact(authority.incarnation, &self.close)
+                    && self.close.hold_cutoff_ns(hold_window_micros).is_some(),
+        };
+        observes_original && self.authority == authority && self.policy_sha256 != [0; 32]
             && self.routes.len() <= 256 && self.routes.windows(2).all(|pair| pair[0] < pair[1])
             && self.routes.binary_search(&self.close.source).is_ok()
             && self.routes_sha256 == OriginalFactClose::route_commitment(&self.routes)
@@ -70,6 +95,8 @@ pub struct FactDerivativePage {
 
 #[derive(Serialize)]
 pub struct FactDerivativeRetirement {
+    presenter: [u8; 16],
+    source: FactRetirementSource,
     close: FactCloseRetirementRequest,
     policy_sha256: [u8; 32],
     routes_sha256: [u8; 32],
@@ -112,11 +139,26 @@ impl FactRetirementScan {
         let close = original.request();
         let closed_ns = u64::try_from(close.first_micros).ok()?.checked_mul(1_000)?;
         let request = FactDerivativePageRequest {
-            authority, presenter_written: writer.to_bytes(), close: close.clone(),
+            authority, presenter_written: writer.to_bytes(), source: FactRetirementSource::Original, close: close.clone(),
             policy_sha256: original.policy_sha256(), routes: original.routes().to_vec(),
             routes_sha256: original.routes_sha256(), after_publication: None,
         };
         request.matches_presenter(authority).then(|| Self::new(request, closed_ns, original.hold_cutoff_ns()))
+    }
+
+    pub(super) fn for_retired(
+        request: RetiredFactCloseRequest, authority: CustodyCarrierAuthority, writer: Basis,
+    ) -> Option<Self> {
+        let closed_ns = u64::try_from(request.close.first_micros).ok()?.checked_mul(1_000)?;
+        let hold_cutoff_ns = request.close.hold_cutoff_ns(request.hold_window_micros)?;
+        let routes_sha256 = OriginalFactClose::route_commitment(&request.routes);
+        let request = FactDerivativePageRequest {
+            authority, presenter_written: writer.to_bytes(),
+            source: FactRetirementSource::Retired { retired: request.retired, hold_window_micros: request.hold_window_micros },
+            close: request.close, policy_sha256: request.policy_sha256, routes: request.routes,
+            routes_sha256, after_publication: None,
+        };
+        request.matches_presenter(authority).then(|| Self::new(request, closed_ns, hold_cutoff_ns))
     }
 
     pub(super) fn advance(&mut self, page: &FactDerivativePage) -> Option<()> {
@@ -154,6 +196,7 @@ impl FactRetirementScan {
             return None;
         }
         Some(FactDerivativeRetirement {
+            presenter: self.request.authority.incarnation, source: self.request.source,
             close: self.request.close, policy_sha256: self.request.policy_sha256, routes_sha256: self.request.routes_sha256,
             generation_count: count, inventory_sha256, disposition_sha256: self.disposition.finalize().into(),
         })
@@ -217,9 +260,43 @@ mod tests {
         let routes = vec![close.source];
         let routes_sha256 = OriginalFactClose::route_commitment(&routes);
         FactRetirementScan::new(FactDerivativePageRequest {
-            authority, presenter_written: Basis::new(authority.incarnation, 1).to_bytes(), close,
+            authority, presenter_written: Basis::new(authority.incarnation, 1).to_bytes(), source: FactRetirementSource::Original, close,
             policy_sha256: [14; 32], routes, routes_sha256, after_publication: None,
         }, 10_000, 15_000)
+    }
+
+    #[test]
+    fn retired_fact_pages_use_the_elected_original_and_current_presenter_separately() {
+        use super::super::{EpochSourceCut, EpochSourceElection, EpochSourceRetirement};
+        let template = scan();
+        let authority = template.request.authority;
+        let writer = Basis::new(authority.incarnation, 1);
+        let original = [9; 16];
+        let retired = RetiredEpochSource {
+            original, election: EpochSourceElection { capture: [10; 16], successor: authority.incarnation },
+            confirmed_version: 20, source: EpochSourceRetirement {
+                through: EpochSourceCut { offset: 4, ordered_at: 30 }, handoff: [11; 32],
+            },
+        };
+        let request = RetiredFactCloseRequest {
+            retired, close: FactCloseRetirementRequest { original, at: 20, ..template.request.close },
+            hold_window_micros: 5, policy_sha256: template.request.policy_sha256, routes: template.request.routes,
+        };
+        let mut valid = FactRetirementScan::for_retired(request.clone(), authority, writer).unwrap();
+        let mut changed = page(&valid, &[1], vec![key(1)], true);
+        let FactRetirementSource::Retired { retired, hold_window_micros } = &mut changed.request.source else { unreachable!() };
+        retired.election.capture = [12; 16];
+        *hold_window_micros = 4;
+        assert!(valid.advance(&changed).is_none());
+        valid.advance(&page(&valid, &[1], vec![key(1)], true)).unwrap();
+        assert!(matches!(valid.finish().unwrap().source, FactRetirementSource::Retired { .. }));
+
+        let foreign = RetiredFactCloseRequest {
+            close: FactCloseRetirementRequest { at: writer.position(), ..request.close.clone() }, ..request.clone()
+        };
+        assert!(FactRetirementScan::for_retired(foreign, authority, writer).is_none());
+        let foreign_writer = Basis::new(original, writer.position());
+        assert!(FactRetirementScan::for_retired(request, authority, foreign_writer).is_none());
     }
 
     fn key(i: u8) -> DerivativeKeyDisposition {

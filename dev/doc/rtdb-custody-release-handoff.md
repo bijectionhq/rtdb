@@ -499,6 +499,13 @@ Each record uses the raw publication and reader-key fingerprints, the exclusion 
 Append a single byte `0` and the raw survivor fingerprint for a rebuilt generation, or a single byte `1` for a retired pending generation.
 The client consumes a retirement receipt after independently checking the expected route commitment, streamed terminals and both census digests, then observing clean end of stream.
 
+The managed `Dispose` grant can call `retired_fact_close_derivatives_retired` from the elected successor.
+Supply the exact `retired` capture and application handoff, the `close` at that Original's confirmed physical version, and the Original `hold_window_micros`, `policy_sha256` and `routes`.
+The page request and terminal receipt carry `source: {"kind":"retired","retired":{...},"hold_window_micros":...}` for this path and `source: {"kind":"original"}` for the live Original.
+The terminal also names `presenter`.
+The provider authenticates the successor's election path and the retired Original's close and frozen inventory before signing each page.
+RTDB keeps that presenter fence through the scan. The successor's subsequently ordered intent has its own version and never substitutes it for the retired physical cut.
+
 Each live, retired or predecessor epoch derivative page also carries `presenter_written` inside its page request.
 A predecessor page uses the same written Basis as the predecessor inventory request, whose retired cuts and physical route roster are joined separately.
 RTDB rechecks the full mounted writer fence and the ordered close after live retirement observations and checks the full presenter fence around retired scans.
