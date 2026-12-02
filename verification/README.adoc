@@ -228,7 +228,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `tla/Kernel.tla` explores a bounded protocol with one durable log and two terms and requests, plus the pinned and copied read variants.
   It assumes durable append is atomic and does not implement a consensus provider.
 * `tla/Resolution.tla` compares serialized, validated and blind optimistic resolution under the same increment program.
-  Apalache checks the same TLA+ transitions symbolically and `maude/Resolution.maude` gives an independent rewrite model.
+  Apalache checks the same TLA+ transitions symbolically.
+  The kernel's link:rtdb/RTDB/Core/Resolve.lean[resolution laws] prove that each accepted batch uses the ordered predecessor and that publishing a confirmed staged head preserves the resolver view.
 * `tla/SystemClock.tla` explores timestamp assignment across staged transactions, ordered publication, crash and restart.
   Its bounds admit two pending outcomes and four timestamps. TLC exhausts the model and Apalache checks the order law through eight transitions.
 * `tla/CacheGeneration.tla` models the cache pathname ownership race independently from the shared artefact reference counts.
