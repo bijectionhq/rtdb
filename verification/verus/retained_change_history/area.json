@@ -23,6 +23,7 @@
     "proof::declares_coverage_only_for_the_intersection": "verification/verus/retained_change_history/proof.rs",
     "proof::indexed_boundary_is_inclusive": "verification/verus/retained_change_history/proof.rs",
     "proof::kernel_laws::admission_needs_every_position_through_the_observed_head": "verification/verus/retained_change_history/kernel_laws.rs",
+    "proof::kernel_laws::changes_projects_window": "verification/verus/retained_change_history/kernel_laws.rs",
     "proof::kernel_laws::erasure_refusal_projects": "verification/verus/retained_change_history/kernel_laws.rs",
     "proof::kernel_laws::group_before_an_applied_erasure_is_elided": "verification/verus/retained_change_history/kernel_laws.rs",
     "proof::kernel_laws::group_inside_the_latest_erasure_is_refused": "verification/verus/retained_change_history/kernel_laws.rs",

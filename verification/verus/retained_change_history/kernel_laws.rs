@@ -1,7 +1,37 @@
-use crate::changes::{Basis, GroupAdmission, Refusal, admit_window, expected_visibility, group_visible};
+use crate::changes::{
+    Basis, GroupAdmission, Refusal, admit_window, expected_visibility, expected_window,
+    group_visible,
+};
 use vstd::prelude::*;
 
 verus! {
+
+pub open spec fn changes(
+    trimmed: u64, floor: u64, entries: u64, after: u64, through: u64, seen: u64,
+) -> nat {
+    if after < trimmed || after < floor {
+        1
+    } else if through < after || seen < through {
+        2
+    } else if entries as int != seen as int - trimmed as int {
+        3
+    } else {
+        0
+    }
+}
+
+pub proof fn changes_projects_window(
+    trimmed: u64, floor: u64, entries: u64, after: u64, through: u64, seen: u64,
+)
+    ensures changes(trimmed, floor, entries, after, through, seen) ==
+        match expected_window(trimmed, floor, entries, after, through, seen) {
+            Ok(_) => 0nat,
+            Err(Refusal::CursorExpired) => 1nat,
+            Err(Refusal::Regressed) => 2nat,
+            Err(Refusal::IncompleteHistory) => 3nat,
+            Err(_) => 4nat,
+        },
+{}
 
 pub open spec fn changes_erasure_refused(
     cut: u64, seen: u64, erasure: Option<u64>, visible: bool, withheld: bool,

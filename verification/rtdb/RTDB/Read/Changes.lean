@@ -43,19 +43,23 @@ def projectBatches (basis : Basis) (admit : Basis → G → GroupAdmission)
       let visible ← groups.filterM (fun group => groupVisible basis atPosition (admit basis group))
       pure (if visible.isEmpty then none else some (atPosition, visible))
 
-def changes (entries : List (Option (List G))) (trimmedThrough historyFloor after through seen : Nat)
-    (admit : Basis → G → GroupAdmission) : Except Refusal (Basis × List (Nat × List G)) :=
+def admitWindow (trimmedThrough historyFloor entryCount after through seen : Nat) : Except Refusal Basis :=
   if after < max trimmedThrough historyFloor then .error .cursorExpired
   else if through < after ∨ seen < through then .error .regressed
-  else if entries.length ≠ seen - trimmedThrough then .error .incompleteHistory
-  else
-    let basis := { cut := through, seen := seen }
+  else if entryCount ≠ seen - trimmedThrough then .error .incompleteHistory
+  else .ok ⟨through, seen⟩
+
+def changes (entries : List (Option (List G))) (trimmedThrough historyFloor after through seen : Nat)
+    (admit : Basis → G → GroupAdmission) : Except Refusal (Basis × List (Nat × List G)) :=
+  match admitWindow trimmedThrough historyFloor entries.length after through seen with
+  | .error refusal => .error refusal
+  | .ok basis =>
     (projectBatches basis admit (segment entries trimmedThrough after through)).map (fun batches => (basis, batches))
 
 theorem cursor_expired_definite (entries : List (Option (List G)))
     (admit : Basis → G → GroupAdmission) (expired : after < max trimmedThrough historyFloor) :
     changes entries trimmedThrough historyFloor after through seen admit = .error .cursorExpired := by
-  simp [changes, expired]
+  simp [changes, admitWindow, expired]
 
 theorem changes_exact (entries : List (Option (List G))) (admit : Basis → G → GroupAdmission)
     (retained : max trimmedThrough historyFloor ≤ after) (ordered : after ≤ through)
@@ -63,7 +67,8 @@ theorem changes_exact (entries : List (Option (List G))) (admit : Basis → G �
     changes entries trimmedThrough historyFloor after through seen admit =
       (projectBatches ⟨through, seen⟩ admit (segment entries trimmedThrough after through)).map
         (fun batches => (⟨through, seen⟩, batches)) := by
-  simp [changes, Nat.not_lt_of_ge retained, Nat.not_lt_of_ge ordered, Nat.not_lt_of_ge applied, complete]
+  simp [changes, admitWindow, Nat.not_lt_of_ge retained, Nat.not_lt_of_ge ordered,
+    Nat.not_lt_of_ge applied, complete]
 
 theorem changes_erasure_basis (basis : Basis) (atPosition erasure : Nat)
     (afterCut : basis.cut < erasure) (withinSeen : erasure ≤ basis.seen) :

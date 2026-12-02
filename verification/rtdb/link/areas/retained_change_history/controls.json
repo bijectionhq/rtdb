@@ -1,5 +1,18 @@
 [
   {
+    "name": "rust_changes_ignores_history_floor",
+    "file": "verification/verus/retained_change_history/kernel_laws.rs",
+    "find": "after < trimmed || after < floor",
+    "replace": "after < trimmed",
+    "theorem": "link_changes"
+  },
+  {
+    "name": "lean_changes_ignores_history_floor",
+    "find": "Read.Changes.admitWindow trimmed floor entries after through seen)",
+    "replace": "Read.Changes.admitWindow trimmed 0 entries after through seen)",
+    "theorem": "link_changes"
+  },
+  {
     "name": "wait_ignores_deadline",
     "file": "rust/crates/fold/src/changes.rs",
     "find": "ensures out == (!touches && !complete && time_remaining)",
