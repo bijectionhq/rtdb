@@ -171,7 +171,7 @@ verification/cases/lean-GenerationRetention.json	r-w3-reclaim
 verification/cases/lean-GroupPublication.json	r-w9-retire-docs
 verification/cases/lean-History.json	r-w4-temporal
 verification/cases/lean-HostedTrieRelease.json	r-w3-reclaim
-verification/cases/lean-IidByteOrder.json	r-w1-log-link
+verification/cases/lean-IidByteOrder.json	r-w1-core
 verification/cases/lean-InstalledJournalGuards.json	codex/funded-recovery-hosted-integration
 verification/cases/lean-JvmTriePendingLogs.json	r-w9-retire-docs
 verification/cases/lean-LeafRuns.json	r-w5-compaction
@@ -190,9 +190,9 @@ verification/cases/lean-PartitionedTopK.json	r-w4-query
 verification/cases/lean-PrivateReplay.json	r-w9-retire-docs
 verification/cases/lean-ProgressWait.json	r-w4-query
 verification/cases/lean-PublishedCheckpoint.json	r-w9-retire-docs
-verification/cases/lean-QueuedReadBack.json	r-w1-log-link
+verification/cases/lean-QueuedReadBack.json	r-w1-core
 verification/cases/lean-ReadBackIdentity.json	r-w2-fold
-verification/cases/lean-ReadBackInterleaving.json	r-w1-log-link
+verification/cases/lean-ReadBackInterleaving.json	r-w1-core
 verification/cases/lean-ReadCurrencyAnchor.json	r-w2-fold
 verification/cases/lean-ReadIndexFrontiers.json	r-w4-temporal
 verification/cases/lean-ReaderReclamationMinimality.json	r-w3-reclaim
@@ -218,7 +218,7 @@ verification/cases/lean-SearchMemberBounds.json	r-w4-query
 verification/cases/lean-SearchWindows.json	r-w4-query
 verification/cases/lean-SharedPlans.json	r-w4-query
 verification/cases/lean-SnapshotOwnership.json	r-w3-reclaim
-verification/cases/lean-StagedPrefix.json	r-w1-log-link
+verification/cases/lean-StagedPrefix.json	r-w1-core
 verification/cases/lean-SurvivorCheckpoint.json	codex/funded-recovery-hosted-integration
 verification/cases/lean-SystemTime.json	r-w4-temporal
 verification/cases/lean-TableSlugs.json	r-w4-query
@@ -360,7 +360,7 @@ verification/lean/GenerationRetention.lean	r-w3-reclaim
 verification/lean/GroupPublication.lean	r-w9-retire-docs
 verification/lean/History.lean	r-w4-temporal
 verification/lean/HostedTrieRelease.lean	r-w3-reclaim
-verification/lean/IidByteOrder.lean	r-w1-log-link
+verification/lean/IidByteOrder.lean	r-w1-core
 verification/lean/JvmTriePendingLogs.lean	r-w9-retire-docs
 verification/lean/LeafRuns.lean	r-w5-compaction
 verification/lean/LimitOpen.lean	r-w4-query
@@ -387,9 +387,9 @@ verification/lean/PartitionedTopK.lean	r-w4-query
 verification/lean/PrivateReplay.lean	r-w9-retire-docs
 verification/lean/ProgressWait.lean	r-w4-query
 verification/lean/PublishedCheckpoint.lean	r-w9-retire-docs
-verification/lean/QueuedReadBack.lean	r-w1-log-link
+verification/lean/QueuedReadBack.lean	r-w1-core
 verification/lean/ReadBackIdentity.lean	r-w2-fold
-verification/lean/ReadBackInterleaving.lean	r-w1-log-link
+verification/lean/ReadBackInterleaving.lean	r-w1-core
 verification/lean/ReadCurrencyAnchor.lean	r-w2-fold
 verification/lean/ReadIndexFrontiers.lean	r-w4-temporal
 verification/lean/ReaderReclamationMinimality.lean	r-w3-reclaim
@@ -412,7 +412,7 @@ verification/lean/SearchWindows.lean	r-w4-query
 verification/lean/SharedPlans.lean	r-w4-query
 verification/lean/SharedReferenceRevision.lean	r-w3-reclaim
 verification/lean/SnapshotOwnership.lean	r-w3-reclaim
-verification/lean/StagedPrefix.lean	r-w1-log-link
+verification/lean/StagedPrefix.lean	r-w1-core
 verification/lean/SystemTime.lean	r-w4-temporal
 verification/lean/TableSlugs.lean	r-w4-query
 verification/lean/Trace.lean	r-w4-temporal
