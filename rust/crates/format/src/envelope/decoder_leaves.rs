@@ -1,11 +1,8 @@
-use crate::generated::xtdb::log::proto::{ReplicaLogMessage, SourceLogMessage};
+pub(super) use super::framing_bytes::{join_bytes, split_header, strip_prefix};
 use super::{PlacedAttempt, ReplicaBody, SourceBody, headered, invalid};
+use crate::generated::xtdb::log::proto::{ReplicaLogMessage, SourceLogMessage};
 use prost::Message;
 pub(super) use rtdb_types::Result;
-
-pub(super) fn split_header(bytes: &[u8]) -> Option<(u8, &[u8])> {
-    bytes.split_first().map(|(&header, body)| (header, body))
-}
 
 pub(super) fn unknown_header(header: u8, kind: &str) -> rtdb_types::Anomaly {
     invalid(format!("Unknown {kind} message header: {header}"))
@@ -43,14 +40,3 @@ pub(super) fn check_stage(message: &Option<ReplicaBody>) -> Result<()> {
 pub(super) fn decode_attempt(bytes: &[u8]) -> Result<PlacedAttempt> { PlacedAttempt::decode(bytes) }
 
 pub(super) fn encode_attempt(attempt: PlacedAttempt) -> [u8; 96] { attempt.encode() }
-
-pub(super) fn strip_prefix<'a>(bytes: &'a [u8], prefix: &[u8]) -> Option<&'a [u8]> {
-    bytes.strip_prefix(prefix)
-}
-
-pub(super) fn join_bytes(prefix: &[u8], body: &[u8]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(prefix.len() + body.len());
-    bytes.extend_from_slice(prefix);
-    bytes.extend_from_slice(body);
-    bytes
-}

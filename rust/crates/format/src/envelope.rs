@@ -35,6 +35,7 @@ mod decoder;
 mod decoder_leaves;
 mod detached;
 mod extension;
+mod framing_bytes;
 pub mod intake;
 mod wire;
 pub use decoder::{ReplicaEnvelope, ReplicaFrame, SourceMessage, decode_replica_outcome_attempt, encode_replica_outcome_attempt};
