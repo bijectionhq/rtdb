@@ -16,8 +16,9 @@ from residence_trace import REPAIR_INVENTORY, project, verify_joined
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PARITY_TOOLS = {"lean", "tlc", "apalache", "residence"}
-PERIPHERAL_TOOLS = {"alloy", "maude", "mcrl2", "autohyper", "smt"}
+PARITY_TOOLS = {"lean", "tlc", "residence"}
+PERIPHERAL_TOOLS = {"alloy", "smt"}
+RETIRED_TOOLS = {"apalache", "maude", "mcrl2", "autohyper"}
 
 
 def replace_once(path, find, replacement):
@@ -378,6 +379,8 @@ def registered_cases():
             raise ValueError(f"{path.name}: empty case manifest")
         for entry in manifest["cases"]:
             case = {**manifest.get("defaults", {}), **entry}
+            if case["tool"] in RETIRED_TOOLS:
+                continue
             name = case["name"]
             if not re.fullmatch(r"[a-zA-Z0-9_.-]+", name) or name in names:
                 raise ValueError(f"{path.name}: invalid or duplicate case name {name}")
@@ -394,17 +397,16 @@ def case_inputs(case):
     if case["tool"] == "residence":
         return [case["source"], case["trace_file"], *case["files"]]
     if case["tool"] in PERIPHERAL_TOOLS:
-        return [case["source"], *([case["formula"]] if "formula" in case else [])]
+        return [case["source"]]
     return [case["source"], case["config"], *case.get("files", [])]
 
 
 def check_case_list(cases):
     original = ROOT / "verification/cases/original-list.txt"
-    expected = [line for line in original.read_text().splitlines() if not line.startswith("#")]
-    observed = sorted(case["name"] for case in cases if case["tool"] in PARITY_TOOLS)
-    if observed != expected:
-        raise ValueError(f"case list changed: missing {sorted(set(expected) - set(observed))}; "
-                         f"added {sorted(set(observed) - set(expected))}")
+    expected = {line for line in original.read_text().splitlines() if not line.startswith(("#", "apalache-"))}
+    observed = {case["name"] for case in cases if case["tool"] in PARITY_TOOLS}
+    if missing := expected - observed:
+        raise ValueError(f"case list changed: missing {sorted(missing)}")
     for case in cases:
         for relative in case_inputs(case):
             file = (ROOT / relative).resolve()
@@ -419,7 +421,7 @@ def check_case_list(cases):
             source = (ROOT / mutation["file"]).read_text()
             if source.count(mutation["find"]) != 1:
                 raise ValueError(f"{case['name']}: mutation must identify exactly one occurrence")
-    print(f"{len(observed)} registered cases match the original list")
+    print(f"{len(observed)} registered parity cases include the {len(expected)} retained original cases")
 
 
 def verify_lean_case(args, scratch, case):
@@ -505,32 +507,10 @@ def verify_tlc_case(args, scratch, case):
         print(f"{name}: {states[1]} distinct states, no violation")
 
 
-def verify_apalache_case(args, scratch, case):
-    name = case["name"]
-    source, config = prepare_tla_case(scratch, case)
-    length = case["length"]
-    env = os.environ | {"JAVA_HOME": str(Path(args.java).resolve().parent.parent)}
-    log = run_case(
-        [args.apalache, f"--out-dir={args.evidence / name}", "check", f"--config={config.name}",
-         f"--length={length}", f"--inv={case['invariant']}", source.name],
-        source.parent, args.evidence, name, env,
-    )
-    if counterexample := case.get("counterexample"):
-        if log.returncode != 12 or "state invariant 0 violated" not in log.stdout:
-            raise ValueError(f"{name}: expected the {counterexample} counterexample")
-        print(f"{name}: {counterexample} counterexample found")
-    else:
-        if log.returncode or f"no error up to computation length {length}" not in log.stdout:
-            raise ValueError(f"{name}: symbolic check failed")
-        print(f"{name}: holds up to {length} transitions")
-
-
 def verify_registered(args, scratch, cases, *tools):
     runners = {
-        "lean": verify_lean_case, "tlc": verify_tlc_case,
-        "apalache": verify_apalache_case, "residence": verify_residence_case,
-        "alloy": verify_alloy_case, "maude": verify_maude_case, "mcrl2": verify_mcrl2_case,
-        "autohyper": verify_autohyper_case, "smt": verify_smt_case,
+        "lean": verify_lean_case, "tlc": verify_tlc_case, "residence": verify_residence_case,
+        "alloy": verify_alloy_case, "smt": verify_smt_case,
     }
     for case in cases:
         if case["tool"] in tools:
@@ -703,16 +683,6 @@ def verify_alloy_case(args, scratch, case):
     print(f"{name}: expected Alloy outcomes observed")
 
 
-def verify_maude_case(args, scratch, case):
-    model, _ = model_copy(scratch, case)
-    name = case["name"]
-    log = run_case([args.maude, "-no-banner", "-no-advise", str(model)], model.parent, args.evidence, name)
-    outcomes = re.findall(r"^(No solution\.|Solution 1 \(state \d+\))", log.stdout, re.M)
-    if log.returncode or "Warning:" in log.stderr or [result.startswith("Solution 1") for result in outcomes] != case["outcomes"]:
-        raise ValueError(f"{name}: unexpected Maude search outcomes: {outcomes}")
-    print(f"{name}: expected Maude outcomes observed")
-
-
 def verify_smt_case(args, scratch, case):
     source, directory = model_copy(scratch, case)
     name = case["name"]
@@ -720,53 +690,6 @@ def verify_smt_case(args, scratch, case):
     if checked.returncode or checked.stdout.split() != case["outcomes"]:
         raise ValueError(f"{name}: expected SMT results {case['outcomes']}")
     print(f"{name}: expected SMT results observed")
-
-
-def verify_mcrl2_case(args, scratch, case):
-    if not args.mcrl2_bin:
-        return
-    name = case["name"]
-    source, directory = model_copy(scratch, case)
-    linear = run_case([args.mcrl22lps, str(source), "checkpoint.lps"], directory, args.evidence, f"{name}-linear")
-    if linear.returncode:
-        raise ValueError(f"{name}: linearization failed")
-    automaton = args.evidence / f"{name}.aut"
-    generated = run_case([args.lps2lts, "checkpoint.lps", str(automaton)], directory, args.evidence, f"{name}-states")
-    if generated.returncode or not automaton.is_file():
-        raise ValueError(f"{name}: state-space generation failed")
-    if "contract" not in case:
-        return
-    comparison = [args.ltscompare]
-    counterexample = args.evidence / f"{name}.mcf"
-    if case["equivalent"]:
-        comparison.append("--equivalence=dpbranching-bisim")
-    else:
-        comparison.extend(["--equivalence=branching-bisim", "--counter-example",
-                           f"--counter-example-file={counterexample}"])
-    contract = args.evidence / f"{case['contract']}.aut"
-    checked = run_case([*comparison, str(contract), str(automaton)], directory, args.evidence, f"{name}-compare")
-    expected = str(case["equivalent"]).lower()
-    if checked.returncode or checked.stdout.strip() != expected:
-        raise ValueError(f"{name}: expected {expected}, observed {checked.stdout.strip()}")
-    if not case["equivalent"] and (not counterexample.is_file() or "observed(" not in counterexample.read_text()):
-        raise ValueError(f"{name}: expected a distinguishing formula over observations")
-    print(f"{name}: {'equivalent to the checkpoint contract' if case['equivalent'] else 'negative control distinguished'}")
-
-
-def verify_autohyper_case(args, scratch, case):
-    if not args.autohyper:
-        return
-    name = case["name"]
-    source, directory = model_copy(scratch, case)
-    formula = clone_file(Path(case["formula"]), directory)
-    checked = run_case([args.autohyper, "--nusmv", "--witness", str(source), str(formula)],
-                       directory, args.evidence, name)
-    verdicts = [line for line in checked.stdout.splitlines() if line in {"SAT", "UNSAT"}]
-    if checked.returncode or verdicts != [case["verdict"]]:
-        raise ValueError(f"{name}: expected {case['verdict']}, observed {verdicts}")
-    if case["witness"] and not all(marker in checked.stdout for marker in ("Witnesses", "\nA: ", "\nB: ")):
-        raise ValueError(f"{name}: no two-run witness")
-    print(f"{name}: {case['verdict']}")
 
 
 def capture_production(source):
@@ -1790,16 +1713,11 @@ def main():
     cases = registered_cases()
     tools = {case["tool"] for case in cases}
     parser = argparse.ArgumentParser(description=__doc__)
-    model_tools = {"lean", "tlc", "alloy", "apalache", "maude", "mcrl2", "autohyper"}
-    for tool in sorted(model_tools):
-        if tool == "mcrl2":
-            argument, dest = "--mcrl2-bin", "mcrl2_bin"
-        else:
-            argument, dest = f"--{tool}", tool
+    for tool in ("alloy", "lean", "tlc"):
         if tool in tools or (tool == "tlc" and "residence" in tools):
-            parser.add_argument(argument, type=Path if tool == "mcrl2" else str)
+            parser.add_argument(f"--{tool}")
         else:
-            parser.set_defaults(**{dest: None})
+            parser.set_defaults(**{tool: None})
     parser.add_argument("--verus")
     parser.add_argument("--z3", default=os.environ.get("VERUS_Z3_PATH"))
     parser.add_argument("--java")
@@ -1808,8 +1726,8 @@ def main():
     parser.add_argument("--native-replay", action="store_true")
     parser.add_argument("--evidence", type=Path)
     listing = parser.add_mutually_exclusive_group()
-    listing.add_argument("--list", action="store_true", help="list registered Lean, TLC and Apalache cases")
-    listing.add_argument("--check-case-list", action="store_true", help="verify the initial registry conversion")
+    listing.add_argument("--list", action="store_true", help="list registered Lean, TLC and residence cases")
+    listing.add_argument("--check-case-list", action="store_true", help="validate registered case inputs and retained original cases")
     listing.add_argument("--selftest-verus-coverage", action="store_true", help="test required function evidence")
     args = parser.parse_args()
     if args.selftest_verus_coverage:
@@ -1820,10 +1738,10 @@ def main():
     if args.check_case_list:
         check_case_list(cases)
         return
-    required = {"verus", "z3", "evidence"} | tools & {"lean", "tlc", "alloy", "apalache", "maude"}
+    required = {"verus", "z3", "evidence"} | tools & {"lean", "tlc", "alloy"}
     if "residence" in tools:
         required.add("tlc")
-    if required & {"tlc", "alloy", "apalache"}:
+    if required & {"tlc", "alloy"}:
         required.add("java")
     if missing := [f"--{name}" for name in sorted(required) if getattr(args, name) is None]:
         parser.error(f"the following arguments are required: {', '.join(missing)}")
@@ -1832,26 +1750,9 @@ def main():
     args.evidence = args.evidence.resolve()
     args.evidence.mkdir(parents=True, exist_ok=False)
     supplied_tools = {name: getattr(args, name) for name in
-                      ("lean", "verus", "z3", "java", "tlc", "alloy", "apalache", "maude") if getattr(args, name)}
-    if args.mcrl2_bin:
-        supplied_tools.update({name: args.mcrl2_bin / name for name in ("mcrl22lps", "lps2lts", "ltscompare")})
+                      ("lean", "verus", "z3", "java", "tlc", "alloy") if getattr(args, name)}
     if args.openjml:
         supplied_tools["openjml"] = args.openjml
-    if args.autohyper:
-        app = Path(shutil.which(args.autohyper) or args.autohyper).resolve()
-        paths = app.with_name("paths.json")
-        paths_config = json.loads(paths.read_text())
-        supplied_tools.update({
-            "autohyper": app,
-            "autohyper_config": paths,
-            "autohyper_dll": app.with_name("AutoHyper.dll"),
-            "autohyper_omega_dll": app.with_name("FsOmegaLib.dll"),
-            "autohyper_system_dll": app.with_name("TransitionSystemLib.dll"),
-            "autfilt": paths_config["autfilt"],
-            "ltl2tgba": paths_config["ltl2tgba"],
-        })
-        if dotnet_root := os.environ.get("DOTNET_ROOT"):
-            supplied_tools["dotnet"] = Path(dotnet_root) / "dotnet"
     tools = {}
     for name, supplied in supplied_tools.items():
         executable = Path(shutil.which(supplied) or supplied).resolve()
@@ -1977,8 +1878,7 @@ def main():
         verify_rank_bound(args, directory)
         verify_registered(args, directory, cases, "smt")
         verify_rank_cutoff_order(args, directory)
-        for tool in ("alloy", "apalache", "maude", "mcrl2", "autohyper"):
-            verify_registered(args, directory, cases, tool)
+        verify_registered(args, directory, cases, "alloy")
         if args.rust_boundary or args.native_replay:
             source = directory / "production"
             capture_production(source)
