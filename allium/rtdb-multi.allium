@@ -121,6 +121,8 @@ contract HostedMulti {
         -- Serving verifies the journal anchor and directory storage namespaces against the current incarnation's signed durability record.
         -- The authenticated application scope uses the custody cell selected for the stream.
         -- Activation records the application roster's funding authority before that incarnation can serve with application-only admission.
+        -- A funded placement binds the exact capacity reservation and both residences to the application roster's signed commitment.
+        -- The funding administrator is separate from the application principal of either enrolled residence.
 
     @invariant RegionalInstallationAdmission
         -- Every regional target checks the same commissioned activation authority and its own exact cell before admission.
