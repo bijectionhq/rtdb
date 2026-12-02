@@ -260,6 +260,66 @@ pub(super) fn read_page(
     Ok(())
 }
 
+pub(super) fn read_provenance(
+    cut: &proto::Cut,
+    evidence: Option<&proto::ReadCutEvidence>,
+    origins: &[proto::RowOrigin],
+    rows: usize,
+    require_cut: bool,
+    require_rows: bool,
+) -> Result<(), Status> {
+    use proto::read_cut_evidence::Anchor;
+
+    let invalid = || Status::internal("invalid adapter read provenance");
+    if !valid_read_cut(cut) {
+        return Err(invalid());
+    }
+    let valid_anchor = match evidence {
+        None => !require_cut,
+        Some(evidence) => match &evidence.anchor {
+            Some(Anchor::Record(record)) => cut.position != 0 && record.frame_digest.len() == 32,
+            Some(Anchor::Genesis(_)) => cut.position == 0,
+            None => false,
+        },
+    };
+    if !valid_anchor || (require_rows || !origins.is_empty()) && origins.len() != rows {
+        return Err(invalid());
+    }
+    if origins.iter().any(|origin| {
+        let incarnation = origin.incarnation.as_ref().unwrap_or(&cut.incarnation);
+        incarnation.len() != 32
+            || origin.position == 0
+            || (incarnation == &cut.incarnation && origin.position > cut.position)
+    }) {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn valid_read_cut(cut: &proto::Cut) -> bool {
+    cut.incarnation.len() == 32 && (cut.position != 0 || cut.time_micros.is_none())
+}
+
+pub(super) fn read_refusal(
+    reason: &proto::refusal::Reason,
+    incarnation: Option<&[u8]>,
+) -> Result<(), Status> {
+    use proto::refusal::Reason;
+
+    let invalid = || Status::internal("invalid adapter read surviving cut");
+    let cut = match reason {
+        Reason::JournalRegressed(event) => event.head.as_ref().ok_or_else(invalid)?,
+        Reason::HistoryTruncated(cut) => cut,
+        _ => return Ok(()),
+    };
+    if !valid_read_cut(cut)
+        || incarnation.is_some_and(|expected| expected != cut.incarnation.as_ref())
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 pub(super) fn change_page(
     page: &proto::ChangePage,
     rows: &Rows,

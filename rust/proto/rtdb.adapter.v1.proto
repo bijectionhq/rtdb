@@ -190,11 +190,33 @@ message ReadRequest {
   bool keys_only = 4;
   // Continue all requested ranges in this exchange using one admitted cut.
   bool stream_all = 5;
+  // Require exact-position evidence with the successful read.
+  bool require_cut_evidence = 6;
+  // Require an original write position for each returned row.
+  bool require_row_origins = 7;
 }
 
 message RangePage {
   uint32 rows = 1;
   optional bytes resume = 2;
+}
+
+message ReadCutEvidence {
+  message Record {
+    // SHA-256 of the exact committed RTDB frame at the read position.
+    bytes frame_digest = 1;
+  }
+  oneof anchor {
+    Record record = 1;
+    Empty genesis = 2;
+  }
+}
+
+message RowOrigin {
+  // Absent for the same incarnation as the page. Ancestor writes carry
+  // the source incarnation authenticated by the admitted lineage.
+  optional bytes incarnation = 1;
+  uint64 position = 2;
 }
 
 message ReadPage {
@@ -205,6 +227,11 @@ message ReadPage {
   // True on the final successful chunk. A refusal or interruption before
   // completion leaves the read incomplete.
   bool complete = 3;
+  // Exact authenticated frame identity of cut, including non-Batch
+  // entries at the position. It stays the same on every chunk.
+  ReadCutEvidence evidence = 4;
+  // Origins follow the Arrow row order across all range slices.
+  repeated RowOrigin origins = 5;
 }
 
 message ReadReply {

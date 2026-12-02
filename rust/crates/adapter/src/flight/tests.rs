@@ -151,6 +151,7 @@ impl Backend for TestBackend {
                                 resume: None,
                             }],
                             complete,
+                            ..Default::default()
                         },
                         Rows(rows.0.slice(index, 1)),
                     ))
@@ -162,6 +163,7 @@ impl Backend for TestBackend {
                     cut: Some(cut(1)),
                     pages: vec![],
                     complete: true,
+                    ..Default::default()
                 },
                 Rows::empty(),
             ))]
@@ -586,6 +588,7 @@ fn adapter_contract_keys_only_pages_refuse_payload_buffers() {
             resume: None,
         }],
         complete: true,
+        ..Default::default()
     };
     assert!(validate::read_page(&page, &opaque_rows(), 1, false).is_ok());
     assert!(validate::read_page(&page, &opaque_rows(), 1, true).is_err());
@@ -905,4 +908,97 @@ fn adapter_grouped_fallback_rejects_empty_assertions() {
     });
     let error = validate::submit(&request, &Rows::empty()).unwrap_err();
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
+}
+
+fn held_evidence(byte: u8) -> proto::ReadCutEvidence {
+    proto::ReadCutEvidence {
+        anchor: Some(proto::read_cut_evidence::Anchor::Record(
+            proto::read_cut_evidence::Record {
+                frame_digest: Bytes::from(vec![byte; 32]),
+            },
+        )),
+    }
+}
+
+#[test]
+fn adapter_held_read_checks_the_surviving_journal_identity() {
+    use proto::refusal::{JournalRegressed, Reason};
+
+    let reason = |head| Reason::JournalRegressed(JournalRegressed { head });
+    let head = cut(4);
+    assert!(validate::read_refusal(&reason(Some(head.clone())), Some(&INCARNATION)).is_ok());
+    assert!(validate::read_refusal(&reason(Some(head)), Some(&[9; 32])).is_err());
+    assert!(validate::read_refusal(&reason(None), Some(&INCARNATION)).is_err());
+}
+
+#[test]
+fn adapter_held_read_checks_evidence_and_original_row_positions() {
+    let cut = cut(8);
+    let anchor = held_evidence(7);
+    let origins = [
+        proto::RowOrigin {
+            incarnation: None,
+            position: 4,
+        },
+        proto::RowOrigin {
+            incarnation: Some(Bytes::from_static(&[9; 32])),
+            position: 10,
+        },
+    ];
+    assert!(validate::read_provenance(&cut, Some(&anchor), &origins, 2, true, true).is_ok());
+    assert!(validate::read_provenance(&cut, None, &origins, 2, true, true).is_err());
+    assert!(validate::read_provenance(&cut, Some(&anchor), &origins, 3, true, true).is_err());
+    let future = [proto::RowOrigin {
+        incarnation: None,
+        position: 9,
+    }];
+    assert!(validate::read_provenance(&cut, Some(&anchor), &future, 1, true, true).is_err());
+}
+
+#[tokio::test]
+async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
+    let request = proto::ReadRequest {
+        incarnation: Some(Bytes::from_static(&INCARNATION)),
+        at: Some(8),
+        stream_all: true,
+        require_cut_evidence: true,
+        ..Default::default()
+    };
+    let reader = |request: proto::ReadRequest| async move {
+        assert!(request.require_cut_evidence);
+        let chunks = [(false, held_evidence(7)), (true, held_evidence(8))]
+            .into_iter()
+            .map(|(complete, evidence)| {
+                Ok((
+                    proto::ReadPage {
+                        cut: Some(cut(8)),
+                        complete,
+                        evidence: Some(evidence),
+                        ..Default::default()
+                    },
+                    Rows::empty(),
+                ))
+            });
+        Ok(stream::iter(chunks).boxed() as ReadStream)
+    };
+    let mut output = read_exchange(
+        reader,
+        schema("rtdb.adapter.v1.read"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(
+        reply.outcome,
+        Some(proto::read_reply::Outcome::Page(page))
+            if page.evidence == Some(held_evidence(7)) && !page.complete
+    ));
+    let error = output.next().await.unwrap().unwrap_err();
+    assert_eq!(error.code(), tonic::Code::Internal);
+    assert_eq!(
+        error.message(),
+        "adapter read changed its admitted cut or evidence"
+    );
+    assert!(output.next().await.is_none());
 }

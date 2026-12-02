@@ -303,10 +303,13 @@ where
         let stream_all = request.stream_all;
         let expected_incarnation = request.incarnation.clone();
         let expected_at = request.at;
+        let require_cut_evidence = request.require_cut_evidence;
+        let require_row_origins = request.require_row_origins;
         let encode = |outcome, rows| encode_frame(proto::ReadReply { outcome: Some(outcome) }, rows, options);
         let mut responses = match reader(request).await {
             Ok(responses) => responses,
             Err(reason) => {
+                validate::read_refusal(&reason, expected_incarnation.as_deref())?;
                 yield encode(Outcome::Refusal(refusal(reason)), Rows::empty())?;
                 return;
             }
@@ -318,6 +321,7 @@ where
             let (page, rows) = match response {
                 Ok(chunk) => chunk,
                 Err(reason) => {
+                    validate::read_refusal(&reason, expected_incarnation.as_deref())?;
                     yield encode(Outcome::Refusal(refusal(reason)), Rows::empty())?;
                     break;
                 }
@@ -325,11 +329,15 @@ where
             validate::read_page(&page, &rows, range_count, keys_only)?;
             let cut = page.cut.as_ref()
                 .ok_or_else(|| Status::internal("adapter read is missing its cut"))?;
+            let evidence = page.evidence.as_ref();
+            validate::read_provenance(cut, evidence, &page.origins, rows.len(), require_cut_evidence, require_row_origins)?;
+            let admitted = basis.get_or_insert_with(|| (cut.clone(), evidence.cloned()));
             if expected_incarnation.as_ref().is_some_and(|incarnation| incarnation != &cut.incarnation)
                 || expected_at.is_some_and(|position| position != cut.position)
-                || &*basis.get_or_insert_with(|| cut.clone()) != cut
+                || &admitted.0 != cut
+                || admitted.1.as_ref() != evidence
             {
-                Err(Status::internal("adapter read changed its admitted cut"))?;
+                Err(Status::internal("adapter read changed its admitted cut or evidence"))?;
             }
             let complete = page.complete;
             if !stream_all && !complete {

@@ -2130,6 +2130,8 @@ surface ConnectionLifecycle {
 -- A successful handoff reports a cut in the requested incarnation and a writer epoch above the requested predecessor epoch.
 -- A streamed adapter read retains one admitted cut and reports complete coverage on its final successful chunk.
 -- An admitted read encountering declared journal regression returns its surviving head in the same exchange.
+-- Requested read evidence identifies the exact authenticated journal position and stays fixed on every chunk.
+-- Requested original write positions follow Arrow row order and retain the authenticated source incarnation for ancestor writes.
 -- The admitted cut meets the logical position and history time floors of every selected table.
 -- A changes exchange reports the interval it inspected and the admission basis used to select visible changes.
 -- Its page belongs to the requested incarnation, table and starting cursor.
