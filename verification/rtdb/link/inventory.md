@@ -64,4 +64,5 @@ These names come from the current area manifests and their matching equivalence 
 | `replica_admission` | `link_confirm_barrier`, `link_fences_superseded` |
 | `retained_change_history` | `link_changes_erasure_refused`, `link_pending` |
 | `takeover_policy` | `link_member_reachable`, `link_handoff_observed`, `link_clock_sample_accurate`, `link_plan_from_inputs` |
+| `temporal` | `link_admit`, `link_step`, `link_window` |
 | `writer_session` | `link_next_epoch`, `link_handoff_ok`, `link_claim_outcome`, `link_may_serve`, `link_may_append`, `link_install_matches`, `link_can_retake`, `link_ack_if_applied`, `link_can_refuse`, `link_accepts_committed`, `link_retry_target` |
