@@ -50,7 +50,9 @@
     "proof::representation::separated": "rust/crates/temporal/src/repr/steps.rs",
     "proof::laws::three_cell_recency_agrees_with_the_direct_maximum": "verification/verus/temporal/laws.rs",
     "proof::link_projection::point_cell_clip_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
-    "proof::link_projection::joined_coverage_projects_to_the_link": "verification/verus/temporal/link_projection.rs"
+    "proof::link_projection::joined_coverage_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
+    "proof::laws::one_split_projects_the_ordered_overlaps": "verification/verus/temporal/laws.rs",
+    "proof::laws::one_split_projects_an_empty_cell_at_every_position": "verification/verus/temporal/laws.rs"
   },
   "controls": {
     "ignore_later_erase": {

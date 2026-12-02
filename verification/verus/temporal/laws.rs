@@ -1,4 +1,4 @@
-use crate::{basis, events, ordering};
+use crate::{Timestamp, basis, ceiling, events, ordering};
 use vstd::prelude::*;
 
 verus! {
@@ -54,6 +54,66 @@ pub fn three_cell_recency_agrees_with_the_direct_maximum(
     let ghost middle_coordinate = events::last_possible_coordinate(second, middle);
     let ghost right_coordinate = events::last_possible_coordinate(end, right);
     assert(best == maximum(maximum(left_coordinate, middle_coordinate), right_coordinate));
+}
+
+fn one_split(split: i64, left: i64, right: i64) -> (out: (Vec<Timestamp>, Vec<Timestamp>))
+    requires i64::MIN < split < i64::MAX,
+    ensures
+        out.0@ == seq![Timestamp(i64::MIN), Timestamp(split), Timestamp(i64::MAX)],
+        out.1@ == seq![Timestamp(left), Timestamp(right)],
+        ceiling::valid_ceiling(out.0@, out.1@),
+{
+    let valid = vec![Timestamp(i64::MIN), Timestamp(split), Timestamp(i64::MAX)];
+    let system = vec![Timestamp(left), Timestamp(right)];
+    proof {
+        assert forall|i: int, j: int| 0 <= i < j < valid@.len()
+            implies #[trigger] valid@[i].0 < #[trigger] valid@[j].0 by {
+            assert(valid@[0] == Timestamp(i64::MIN));
+            assert(valid@[1] == Timestamp(split));
+            assert(valid@[2] == Timestamp(i64::MAX));
+        }
+    }
+    (valid, system)
+}
+
+pub fn one_split_projects_the_ordered_overlaps(
+    split: i64, lower: i64, upper: i64, left: i64, right: i64,
+)
+    requires i64::MIN < split < i64::MAX, lower < upper,
+{
+    let (valid, system) = one_split(split, left, right);
+    let query = (Timestamp(lower), Timestamp(upper));
+    let (first, last) = ceiling::cell_window(valid.as_slice(), system.as_slice(), query.0, query.1);
+    assert((first as int <= 0 <= last as int) == ceiling::meets(valid@, 0, query.0, query.1));
+    assert((first as int <= 1 <= last as int) == ceiling::meets(valid@, 1, query.0, query.1));
+    assert((first == 0) == (lower < split));
+    assert((last == 1) == (split < upper));
+    if first == 0 {
+        let clipped = ceiling::clip_cell((valid[0], valid[1]), query);
+        assert(clipped == (Timestamp(lower), Timestamp(if upper < split { upper } else { split })));
+        assert(system[0] == Timestamp(left));
+    }
+    if last == 1 {
+        let clipped = ceiling::clip_cell((valid[1], valid[2]), query);
+        assert(clipped == (Timestamp(if lower < split { split } else { lower }), Timestamp(upper)));
+        assert(system[1] == Timestamp(right));
+    }
+}
+
+pub fn one_split_projects_an_empty_cell_at_every_position(
+    split: i64, point: i64, left: i64, right: i64,
+)
+    requires i64::MIN < split < i64::MAX,
+{
+    let (valid, system) = one_split(split, left, right);
+    let at = Timestamp(point);
+    let (first, last) = ceiling::cell_window(valid.as_slice(), system.as_slice(), at, at);
+    assert(first == last);
+    assert(first == if point < split { 0usize } else { 1usize });
+    assert(valid@[first as int].0 <= point <= valid@[first as int + 1].0);
+    let clipped = ceiling::clip_cell((valid[first], valid[first + 1]), (at, at));
+    assert(clipped == (at, at));
+    assert(system@[first as int] == Timestamp(if point < split { left } else { right }));
 }
 
 }
