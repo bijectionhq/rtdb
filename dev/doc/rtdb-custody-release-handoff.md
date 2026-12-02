@@ -1,5 +1,31 @@
 # RTDB v1 custody producer handoff
 
+## Retired address epoch derivative evidence
+
+The managed Original custody `Dispose` grant can call
+`retired_epoch_close_derivatives_retired` on `rtdb.custody.v1.Release` at
+the current successor's attachment. Send `retired`, `close`, and the
+canonical `routes`. The `retired` object names the Original, the capture
+and its elected direct successor, the confirmed physical Store version,
+and the separately retired application cut and handoff. The close's
+`at` is the retired physical version.
+
+The commissioned provider handles `retired_epoch_close_derivative_retirement_page`
+under the existing signed challenge protocol. Its `request` contains the
+exact `retired` record, the 24 bytes of `presenter_written`, and the
+`page` selection for the Original close, policy, roster, route and cursor.
+Before signing, the provider authenticates the retired source, the
+presenter's current writer receipt and its elected succession chain, and
+the Original's ordered close, policy, and complete frozen route inventory.
+It returns the ordinary epoch page with the exact `page` selection
+echoed, or signed `null` while evidence is pending. The signature covers
+the full challenge, including the retired source and presenter.
+
+RTDB checks the signed pages and requires the same presenter writer after
+the scan. The result is a `retirement` object containing `retired`,
+`presenter`, and the compact `epoch` receipt. A pending observation
+returns `retirement: null`.
+
 ## Reviewed branch placement
 
 `transact.custody-reviewed-placement` is available to the configured Original owner on routes that already admit native row custody.

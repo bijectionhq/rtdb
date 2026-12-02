@@ -492,6 +492,10 @@ contract HostedMulti {
         -- A replacement installer retains the same committed checkpoint and hold under the same operation.
         -- The broker keeps each abandoned operation's selected destination available through certified control history.
         -- Abandonment closes upload admission and tombstones the selected stream and any uninstalled key generation, including before their first creation.
+        -- A retired address close is observed by the current authenticated successor, at the exact retired physical Store cut.
+        -- The provider authenticates the capture, handoff and successor chain before attesting the Original route's frozen derivative inventory and key terminals.
+        -- Each signed page names the same Original close, retirement, presenter writer receipt, route roster and exact continuation.
+        -- A completed census covers every route and remains scoped to the unchanged presenter writer.
 
     @invariant BoundedPreparedCutover
         -- A planned cross-domain move records its operation and pre-freeze deadline in signed activation with durable destination reaper work.

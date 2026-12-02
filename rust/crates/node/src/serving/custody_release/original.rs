@@ -151,6 +151,16 @@ pub trait OriginalCarrierObservations: Send + Sync {
         Ok(None)
     }
 
+    /// Authenticate the exact retired capture and the presenter's descent
+    /// from it before reading a page of the Original's frozen inventory.
+    async fn retired_epoch_close_derivative_retirement_page(
+        &self,
+        _request: &RetiredEpochDerivativePageRequest,
+        _cancellation: &CancellationToken,
+    ) -> Result<Option<EpochDerivativePage>> {
+        Ok(None)
+    }
+
     async fn inherited_family(
         &self,
         _point: &InheritedFamilyPoint,

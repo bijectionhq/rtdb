@@ -1,11 +1,15 @@
-use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, OriginalEpochClose};
+use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, EpochRetirementProfile, OriginalEpochClose};
+use rtdb_types::{Result, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tokio_util::sync::CancellationToken;
 
-use super::{CustodyCarrierAuthority, DerivativeKeyDisposition, DerivativeRetirementMode};
+use super::{CustodyCarrierAuthority, DerivativeKeyDisposition, DerivativeRetirementMode, OriginalCarrierObservations};
 
 mod page;
 use page::page_end;
+mod retired_cut;
+use retired_cut::retired_cut_covers;
 
 const INVENTORY_DOMAIN: &[u8] = b"rtdb/v1/epoch-route-derivative-inventory\0";
 const DISPOSITION_DOMAIN: &[u8] = b"rtdb/v1/epoch-route-derivative-disposition\0";
@@ -35,6 +39,57 @@ pub struct EpochDerivativePage {
     pub exhausted: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetiredEpochSource {
+    pub original: [u8; 16],
+    pub election: EpochSourceElection,
+    pub confirmed_version: u64,
+    pub source: EpochSourceRetirement,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EpochSourceElection {
+    pub capture: [u8; 16],
+    pub successor: [u8; 16],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EpochSourceRetirement {
+    pub through: EpochSourceCut,
+    pub handoff: [u8; 32],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EpochSourceCut {
+    pub offset: i64,
+    pub ordered_at: u64,
+}
+
+impl RetiredEpochSource {
+    pub fn describes(&self, presenter: [u8; 16], close: &EpochCloseRetirementRequest) -> bool {
+        self.original != [0; 16] && presenter != [0; 16] && presenter != self.original
+            && retired_cut_covers(close.original == self.original, close.close_version, close.at, self.confirmed_version)
+            && self.election.capture != [0; 16] && self.election.successor != [0; 16]
+            && self.election.successor != self.original && self.source.handoff != [0; 32]
+            && self.source.through.offset > 0 && self.source.through.ordered_at > 0
+    }
+}
+
+/// One signed provider challenge scoped to the current presenter and the
+/// Original's elected retirement. The signer authenticates the lineage
+/// from the presenter and obtains the requested Original route's census.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RetiredEpochDerivativePageRequest {
+    pub retired: RetiredEpochSource,
+    pub presenter_written: [u8; Basis::WIDTH],
+    pub page: EpochDerivativePageRequest,
+}
+
 /// Readback contains one commitment for the verified inventory and one for
 /// the matching terminals. Its size does not grow with the route histories.
 #[derive(Serialize)]
@@ -46,10 +101,19 @@ pub struct EpochDerivativeRetirement {
     disposition_sha256: [u8; 32],
 }
 
+#[derive(Serialize)]
+pub struct RetiredEpochDerivativeRetirement {
+    pub retired: RetiredEpochSource,
+    pub presenter: [u8; 16],
+    pub epoch: EpochDerivativeRetirement,
+}
+
 pub(super) struct EpochRetirement {
     close: EpochCloseRetirementRequest,
     policy: [u8; 32],
     routes: [u8; 32],
+    roster: Vec<ClosureRoute>,
+    hold_cutoff_ns: u64,
     next_route: usize,
     inventory: Sha256,
     disposition: Sha256,
@@ -57,7 +121,20 @@ pub(super) struct EpochRetirement {
 
 impl EpochRetirement {
     pub(super) fn new(original: &OriginalEpochClose) -> Self {
-        let routes = original.routes_sha256();
+        Self::from_profile(original.request().clone(), original.routes().to_vec(), EpochRetirementProfile {
+            policy_sha256: original.policy_sha256(),
+            routes_sha256: original.routes_sha256(),
+            hold_cutoff_ns: original.hold_cutoff_ns(),
+        })
+    }
+
+    pub(super) fn for_retired(close: EpochCloseRetirementRequest, routes: Vec<ClosureRoute>) -> Option<Self> {
+        let profile = close.describe_retirement(&routes)?;
+        Some(Self::from_profile(close, routes, profile))
+    }
+
+    fn from_profile(close: EpochCloseRetirementRequest, roster: Vec<ClosureRoute>, profile: EpochRetirementProfile) -> Self {
+        let routes = profile.routes_sha256;
         let mut inventory = Sha256::new();
         inventory.update(b"rtdb/v1/epoch-derivative-inventory\0");
         inventory.update(routes);
@@ -65,21 +142,19 @@ impl EpochRetirement {
         disposition.update(b"rtdb/v1/epoch-derivative-disposition\0");
         disposition.update(routes);
         Self {
-            close: original.request().clone(),
-            policy: original.policy_sha256(),
+            close,
+            policy: profile.policy_sha256,
             routes,
+            roster,
+            hold_cutoff_ns: profile.hold_cutoff_ns,
             next_route: 0,
             inventory,
             disposition,
         }
     }
 
-    pub(super) fn record(
-        &mut self,
-        original: &OriginalEpochClose,
-        route: CompletedRoute,
-    ) -> Option<()> {
-        if original.routes().get(self.next_route) != Some(&route.route) {
+    fn record(&mut self, route: CompletedRoute) -> Option<()> {
+        if self.roster.get(self.next_route) != Some(&route.route) {
             return None;
         }
         self.next_route += 1;
@@ -92,12 +167,8 @@ impl EpochRetirement {
         Some(())
     }
 
-    pub(super) fn finish(self, original: &OriginalEpochClose) -> Option<EpochDerivativeRetirement> {
-        if &self.close != original.request()
-            || self.policy != original.policy_sha256()
-            || self.routes != original.routes_sha256()
-            || self.next_route != original.routes().len()
-        {
+    fn finish(self) -> Option<EpochDerivativeRetirement> {
+        if self.next_route != self.roster.len() {
             return None;
         }
         Some(EpochDerivativeRetirement {
@@ -108,21 +179,58 @@ impl EpochRetirement {
             disposition_sha256: self.disposition.finalize().into(),
         })
     }
+
+    pub(super) async fn collect(
+        mut self, authority: CustodyCarrierAuthority, observations: &dyn OriginalCarrierObservations,
+        retired: Option<(RetiredEpochSource, Basis)>, cancellation: &CancellationToken,
+    ) -> Result<Option<EpochDerivativeRetirement>> {
+        let Some(closed_ns) = u64::try_from(self.close.close_micros).ok().and_then(|at| at.checked_mul(1_000)) else {
+            return Ok(None);
+        };
+        while let Some(&route) = self.roster.get(self.next_route) {
+            let request = EpochDerivativePageRequest {
+                authority, close: self.close.clone(), policy_sha256: self.policy, routes_sha256: self.routes,
+                route, after_reader_key: None,
+            };
+            let mut scan = RouteRetirement::start(request, closed_ns, self.hold_cutoff_ns);
+            loop {
+                let page = match retired {
+                    None => observations.epoch_close_derivative_retirement_page(&scan.request, cancellation).await?,
+                    Some((retired, writer)) => observations.retired_epoch_close_derivative_retirement_page(
+                        &RetiredEpochDerivativePageRequest { retired, presenter_written: writer.to_bytes(), page: scan.request.clone() },
+                        cancellation,
+                    ).await?,
+                };
+                let Some(page) = page else { return Ok(None) };
+                match scan.advance(page) {
+                    Some(RouteAdvance::More) => {},
+                    Some(RouteAdvance::Completed(completed)) => {
+                        if self.record(completed).is_none() {
+                            return Ok(None);
+                        }
+                        break;
+                    }
+                    None => return Ok(None),
+                }
+            }
+        }
+        Ok(self.finish())
+    }
 }
 
-pub(super) struct CompletedRoute {
+struct CompletedRoute {
     route: ClosureRoute,
     generation_count: u64,
     inventory_sha256: [u8; 32],
     disposition_sha256: [u8; 32],
 }
 
-pub(super) enum RouteAdvance {
+enum RouteAdvance {
     More,
     Completed(CompletedRoute),
 }
 
-pub(super) struct RouteRetirement {
+struct RouteRetirement {
     request: EpochDerivativePageRequest,
     closed_ns: u64,
     hold_cutoff_ns: u64,
@@ -133,24 +241,6 @@ pub(super) struct RouteRetirement {
 }
 
 impl RouteRetirement {
-    pub(super) fn new(
-        authority: CustodyCarrierAuthority,
-        original: &OriginalEpochClose,
-        route: ClosureRoute,
-    ) -> Option<Self> {
-        let close = original.request().clone();
-        let closed_ns = u64::try_from(close.close_micros).ok()?.checked_mul(1_000)?;
-        let request = EpochDerivativePageRequest {
-            authority,
-            close,
-            policy_sha256: original.policy_sha256(),
-            routes_sha256: original.routes_sha256(),
-            route,
-            after_reader_key: None,
-        };
-        Some(Self::start(request, closed_ns, original.hold_cutoff_ns()))
-    }
-
     fn start(request: EpochDerivativePageRequest, closed_ns: u64, hold_cutoff_ns: u64) -> Self {
         let mut inventory = Sha256::new();
         inventory.update(INVENTORY_DOMAIN);
@@ -167,11 +257,7 @@ impl RouteRetirement {
         }
     }
 
-    pub(super) fn request(&self) -> &EpochDerivativePageRequest {
-        &self.request
-    }
-
-    pub(super) fn advance(&mut self, page: EpochDerivativePage) -> Option<RouteAdvance> {
+    fn advance(&mut self, page: EpochDerivativePage) -> Option<RouteAdvance> {
         let seal = (page.generation_count, page.inventory_sha256);
         if page.request != self.request
             || seal.1 == [0; 32]
@@ -327,6 +413,43 @@ mod tests {
             scan.advance(page(&scan, &[1, 2], vec![key(2)], true)),
             Some(RouteAdvance::Completed(_))
         ));
+    }
+
+    #[test]
+    fn retired_census_uses_the_exact_original_cut_and_every_declared_route() {
+        let scan = scan();
+        let close = scan.request.close.clone();
+        let presenter = [20; 16];
+        let retired = RetiredEpochSource {
+            original: close.original,
+            election: EpochSourceElection { capture: [21; 16], successor: [22; 16] },
+            confirmed_version: close.at,
+            source: EpochSourceRetirement {
+                through: EpochSourceCut { offset: 1, ordered_at: 20_000 },
+                handoff: [23; 32],
+            },
+        };
+        assert!(retired.describes(presenter, &close));
+        assert!(!retired.describes(close.original, &close));
+        assert!(!retired.describes(presenter, &EpochCloseRetirementRequest { at: close.at - 1, ..close.clone() }));
+        assert!(!retired.describes(presenter, &EpochCloseRetirementRequest { original: [24; 16], ..close.clone() }));
+        assert!(!retired.describes(presenter, &EpochCloseRetirementRequest { close_version: close.at + 1, ..close.clone() }));
+
+        let primary = close.source;
+        let derivative = ClosureRoute { relation: [24; 16], ..primary };
+        assert!(EpochRetirement::for_retired(close.clone(), vec![derivative]).is_none());
+        assert!(EpochRetirement::for_retired(close.clone(), vec![primary, primary]).is_none());
+        let completed = |route| CompletedRoute {
+            route, generation_count: 0, inventory_sha256: [25; 32], disposition_sha256: [26; 32],
+        };
+        let mut partial = EpochRetirement::for_retired(close.clone(), vec![primary, derivative]).unwrap();
+        assert!(partial.record(completed(derivative)).is_none());
+        assert!(partial.record(completed(primary)).is_some());
+        assert!(partial.finish().is_none());
+        let mut complete = EpochRetirement::for_retired(close, vec![primary, derivative]).unwrap();
+        assert!(complete.record(completed(primary)).is_some());
+        assert!(complete.record(completed(derivative)).is_some());
+        assert!(complete.finish().is_some());
     }
 
     #[test]

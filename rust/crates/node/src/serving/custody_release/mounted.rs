@@ -6,7 +6,7 @@ use std::{
 use parking_lot::Mutex;
 use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_tx::transact::{
-    EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
+    ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
     TrustedCustodyAdmission,
 };
 use rtdb_types::Timestamp;
@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::*;
-use super::epoch_retirement::{EpochRetirement, RouteAdvance, RouteRetirement};
+use super::epoch_retirement::EpochRetirement;
 use crate::{
     Database, DatabaseCatalog,
     serving::{QuerySource, QueryView},
@@ -333,29 +333,8 @@ impl MountedResponseRelease<'_> {
                 return Ok(None);
             };
             drop(index);
-            let mut retirement = EpochRetirement::new(&original);
-            for &route in original.routes() {
-                let Some(mut census) = RouteRetirement::new(authority, &original, route) else {
-                    return Ok(None);
-                };
-                loop {
-                    let Some(page) = installed.observations
-                        .epoch_close_derivative_retirement_page(census.request(), self.cancellation).await? else {
-                        return Ok(None);
-                    };
-                    match census.advance(page) {
-                        Some(RouteAdvance::More) => {},
-                        Some(RouteAdvance::Completed(route)) => {
-                            if retirement.record(&original, route).is_none() {
-                                return Ok(None);
-                            }
-                            break;
-                        }
-                        None => return Ok(None),
-                    }
-                }
-            }
-            let Some(confirmed) = retirement.finish(&original) else {
+            let Some(confirmed) = EpochRetirement::new(&original)
+                .collect(authority, installed.observations.as_ref(), None, self.cancellation).await? else {
                 return Ok(None);
             };
             let (index, _) = release.current_with_writer(authority).await?;
@@ -366,6 +345,31 @@ impl MountedResponseRelease<'_> {
         }).await?;
         self.owner.with_live_mount(|| release.require_authority(authority))?;
         Ok(disposition)
+    }
+
+    pub async fn retired_epoch_close_derivatives_retired(
+        &self, retired: RetiredEpochSource, close: EpochCloseRetirementRequest, routes: Vec<ClosureRoute>,
+    ) -> Result<Option<RetiredEpochDerivativeRetirement>> {
+        let installed = &self.owner.provider.installation;
+        let authority = installed.authority;
+        if !retired.describes(authority.incarnation, &close) {
+            return Ok(None);
+        }
+        let Some(retirement) = EpochRetirement::for_retired(close, routes) else { return Ok(None) };
+        let release = self.release();
+        let confirmed = self.while_mounted(async {
+            let (_, before) = release.current_with_writer(authority).await?;
+            let Some(epoch) = retirement.collect(
+                authority, installed.observations.as_ref(), Some((retired, before.written)), self.cancellation,
+            ).await? else { return Ok(None) };
+            let (_, after) = release.current_with_writer(authority).await?;
+            if before != after {
+                return Ok(None);
+            }
+            Ok(Some(RetiredEpochDerivativeRetirement { retired, presenter: authority.incarnation, epoch }))
+        }).await?;
+        self.owner.with_live_mount(|| release.require_authority(authority))?;
+        Ok(confirmed)
     }
 
     pub async fn capture_ranked(&self, source: QuerySource) -> Result<CapturedCustodyRank> {

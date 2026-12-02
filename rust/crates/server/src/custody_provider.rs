@@ -9,7 +9,7 @@ use rtdb_node::serving::custody_release::{
     CustodyReleaseRegistration, CustodyResponsePart, EpochDerivativePage, EpochDerivativePageRequest,
     InheritedFamily, InheritedFamilyPoint,
     OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
-    RegisteredCustodyResponse, same_original_installation,
+    RegisteredCustodyResponse, RetiredEpochDerivativePageRequest, same_original_installation,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -249,6 +249,9 @@ enum Observation {
     EpochCloseDerivativeRetirementPage {
         request: EpochDerivativePageRequest,
     },
+    RetiredEpochCloseDerivativeRetirementPage {
+        request: RetiredEpochDerivativePageRequest,
+    },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -447,6 +450,23 @@ impl OriginalCarrierObservations for Provider {
         }
         self.observe(
             Observation::EpochCloseDerivativeRetirementPage { request: request.clone() },
+            cancellation,
+        ).await
+    }
+
+    async fn retired_epoch_close_derivative_retirement_page(
+        &self,
+        request: &RetiredEpochDerivativePageRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<EpochDerivativePage>> {
+        let current = Basis::from_bytes(&request.presenter_written).map_err(|_| unavailable())?;
+        if request.page.authority != self.authority || current.incarnation() != self.authority.incarnation
+            || current.position() == 0 || !request.retired.describes(self.authority.incarnation, &request.page.close)
+        {
+            return Err(unavailable());
+        }
+        self.observe(
+            Observation::RetiredEpochCloseDerivativeRetirementPage { request: request.clone() },
             cancellation,
         ).await
     }

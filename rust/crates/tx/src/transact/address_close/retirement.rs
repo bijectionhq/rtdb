@@ -150,6 +150,46 @@ pub struct EpochCloseRetirementRequest {
     pub retire_ns: u64,
 }
 
+/// Commitments the Original close must have ordered. These describe the
+/// requested profile. A Store read or the enrolled provider authenticates it.
+pub struct EpochRetirementProfile {
+    pub policy_sha256: [u8; 32],
+    pub routes_sha256: [u8; 32],
+    pub hold_cutoff_ns: u64,
+}
+
+impl EpochCloseRetirementRequest {
+    fn window_value(&self, stamp: StoreStamp) -> Vec<u8> {
+        [stamp.encode().as_slice(), &self.close_ordinal.to_be_bytes(),
+            &self.source.relation, &self.hold_window_micros.to_be_bytes()].concat()
+    }
+
+    fn commitments(window: &[u8], routes: &[u8], hold_cutoff_ns: u64) -> EpochRetirementProfile {
+        let mut policy = Sha256::new();
+        policy.update(b"bijection.owned.address-close-window.v1\0");
+        policy.update(window);
+        let mut roster = Sha256::new();
+        roster.update(b"bijection.owned.address-close-routes.v1\0");
+        roster.update(routes);
+        EpochRetirementProfile { policy_sha256: policy.finalize().into(), routes_sha256: roster.finalize().into(), hold_cutoff_ns }
+    }
+
+    pub fn describe_retirement(&self, routes: &[ClosureRoute]) -> Option<EpochRetirementProfile> {
+        if self.original == [0; 16] || self.source.world != ROOT || self.close_version == 0
+            || self.close_version > self.at || self.close_ordinal < ADDRESS_CLOSE_ORDINAL_BASE
+            || routes.len() > 256 || routes.windows(2).any(|pair| pair[0] >= pair[1])
+            || routes.binary_search(&self.source).is_err()
+        {
+            return None;
+        }
+        let cutoff = hold_cutoff_ns(self.close_micros, self.hold_window_micros, self.retire_ns)?;
+        let stamp = StoreStamp { micros: self.close_micros, version: self.close_version };
+        let window = self.window_value(stamp);
+        let roster = self.source.encode_close_routes(stamp, self.close_ordinal, routes);
+        Some(Self::commitments(&window, &roster, cutoff))
+    }
+}
+
 /// The mask, source queue and hold window of one ordered Original epoch.
 #[derive(Clone, PartialEq, Eq)]
 pub struct OriginalEpochClose {
@@ -221,18 +261,12 @@ impl OriginalEpochClose {
             }
         }
         let window_key = request.source.address_key(EPOCH_CLOSE_WINDOW, &request.family_token, &epoch);
-        let window = [position.as_slice(), &request.close_ordinal.to_be_bytes(),
-            &request.source.relation, &request.hold_window_micros.to_be_bytes()].concat();
+        let window = request.window_value(stamp);
         if exact(&view, window_key, written)?.as_deref() != Some(window.as_slice()) {
             return Ok(None);
         }
-        let mut hash = Sha256::new();
-        hash.update(b"bijection.owned.address-close-window.v1\0");
-        hash.update(window);
-        let mut roster = Sha256::new();
-        roster.update(b"bijection.owned.address-close-routes.v1\0");
-        roster.update(&route_bytes);
-        Ok(Some(Self { request, policy_sha256: hash.finalize().into(), hold_cutoff_ns, routes, routes_sha256: roster.finalize().into() }))
+        let profile = EpochCloseRetirementRequest::commitments(&window, &route_bytes, hold_cutoff_ns);
+        Ok(Some(Self { request, policy_sha256: profile.policy_sha256, hold_cutoff_ns, routes, routes_sha256: profile.routes_sha256 }))
     }
 }
 

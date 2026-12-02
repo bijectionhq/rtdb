@@ -16,7 +16,11 @@ pub use derivative_retirement::{
     DerivativeGeneration, DerivativeKeyDisposition, DerivativeRetirementMode, FactDerivativeRetirement,
     OriginalDerivativeDisposition, OriginalDerivativeInventory, OriginalDerivativeRetirement,
 };
-pub use epoch_retirement::{EpochDerivativeRetirement, EpochDerivativePage, EpochDerivativePageRequest};
+pub use epoch_retirement::{
+    EpochDerivativeRetirement, EpochDerivativePage, EpochDerivativePageRequest,
+    EpochSourceCut, EpochSourceElection, EpochSourceRetirement,
+    RetiredEpochDerivativePageRequest, RetiredEpochDerivativeRetirement, RetiredEpochSource,
+};
 pub(crate) use mounted::CustodyProviderSlot;
 pub use mounted::{
     CapturedCustodyRank, CustodyContributors, CustodyProviderInstallation, CustodyProviderMount,
