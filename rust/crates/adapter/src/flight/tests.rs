@@ -1,4 +1,7 @@
-use std::sync::Mutex;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use futures::{poll, stream};
 use tokio::sync::Semaphore;
@@ -58,6 +61,7 @@ struct TestBackend {
     release_first: Arc<Semaphore>,
     ambiguous: bool,
     changed_read_cut: bool,
+    change_ready: Option<Arc<AtomicBool>>,
 }
 
 impl TestBackend {
@@ -67,6 +71,7 @@ impl TestBackend {
             release_first: Arc::new(Semaphore::new(0)),
             ambiguous,
             changed_read_cut: false,
+            change_ready: None,
         }
     }
 
@@ -136,10 +141,39 @@ impl Backend for TestBackend {
         Ok(stream::iter(chunks).boxed())
     }
 
-    async fn changes(&self, _: proto::ChangesRequest) -> Outcome<(proto::ChangePage, Rows)> {
-        Err(proto::refusal::Reason::CursorExpired(
-            proto::refusal::CursorExpired { floor: 42 },
-        ))
+    async fn changes(
+        &self,
+        request: &proto::ChangesRequest,
+        wait: ChangeWait,
+    ) -> Outcome<ChangePoll> {
+        let Some(ready) = &self.change_ready else {
+            return Err(proto::refusal::Reason::CursorExpired(
+                proto::refusal::CursorExpired { floor: 42 },
+            ));
+        };
+        if !ready.load(Ordering::Acquire) {
+            assert_eq!(wait, ChangeWait::BeforeDeadline);
+            return Ok(Poll::Pending { observed: 4 });
+        }
+        Ok(Poll::Ready((
+            proto::ChangePage {
+                after: request.after,
+                through: Some(cut(7)),
+                seen: 7,
+                admitted_through: 7,
+                groups: vec![],
+            },
+            Rows::empty(),
+        )))
+    }
+
+    async fn wait_for_changes(&self, _: &proto::ChangesRequest, observed: u64) -> Outcome<()> {
+        assert_eq!(observed, 4);
+        self.change_ready
+            .as_ref()
+            .unwrap()
+            .store(true, Ordering::Release);
+        Ok(())
     }
 
     async fn hold(&self, request: proto::HoldRequest) -> Outcome<proto::Cut> {
@@ -270,7 +304,7 @@ async fn one<M: Message + Default>(verb: &'static str, request: impl Message) ->
 }
 
 #[tokio::test]
-async fn adapter_contract_unary_verbs_each_return_one_typed_reply() {
+async fn adapter_feed_single_request_verbs_return_typed_replies() {
     let read: proto::ReadReply = one("rtdb.adapter.v1.read", proto::ReadRequest::default()).await;
     assert!(
         matches!(read.outcome, Some(proto::read_reply::Outcome::Page(page)) if page.cut == Some(cut(1)))
@@ -320,29 +354,6 @@ async fn adapter_contract_unary_verbs_each_return_one_typed_reply() {
         Some(proto::handoff_reply::Outcome::HandedOff(result))
         if result.epoch == 8 && result.cut == Some(cut(2))
     ));
-}
-
-#[test]
-fn adapter_contract_changes_refuses_at_the_effective_cursor_floor() {
-    let entries: [Option<Vec<()>>; 2] = [None, None];
-    let head = cut(8);
-    let result = crate::admit_changes(
-        rtdb_fold::changes::Retained {
-            trimmed_through: 6,
-            history_floor: 7,
-            entries: &entries,
-        },
-        &head,
-        6,
-        8,
-        |_, _| unreachable!(),
-    );
-    assert_eq!(
-        result,
-        Err(proto::refusal::Reason::CursorExpired(
-            proto::refusal::CursorExpired { floor: 7 }
-        ))
-    );
 }
 
 #[tokio::test]
@@ -472,4 +483,34 @@ fn adapter_contract_applied_receipt_requires_exact_time_and_frame_digest() {
     assert!(validate::applied(&applied, &INCARNATION, Some(52)).is_err());
     applied.batch_digest = Bytes::new();
     assert!(validate::applied(&applied, &INCARNATION, Some(51)).is_err());
+}
+
+#[tokio::test]
+async fn adapter_feed_long_poll_advances_coverage_in_one_exchange() {
+    let mut backend = TestBackend::new(false);
+    backend.change_ready = Some(Arc::new(AtomicBool::new(false)));
+    let request = proto::ChangesRequest {
+        incarnation: Bytes::from_static(&INCARNATION),
+        after: 2,
+        projection: proto::ChangeProjection::FirstTouch.into(),
+        table: Some(proto::Table {
+            schema: "public".into(),
+            name: "items".into(),
+        }),
+        wait_millis: 1000,
+        ..Default::default()
+    };
+    let mut output = exchange(
+        backend,
+        schema("rtdb.adapter.v1.changes"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::ChangesReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(
+        matches!(reply.outcome, Some(proto::changes_reply::Outcome::Page(page))
+        if page.after == 2 && page.through == Some(cut(7)) && page.groups.is_empty())
+    );
+    assert!(output.next().await.is_none());
 }

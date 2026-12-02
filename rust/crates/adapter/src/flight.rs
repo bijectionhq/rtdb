@@ -17,9 +17,15 @@ use async_stream::try_stream;
 use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
+use rtdb_fold::changes::feed::Poll;
+use std::time::Duration;
 use tonic::Status;
 
-use crate::{feed::refusal, proto, validate};
+use crate::{
+    ChangeWait,
+    feed::{poll_changes, refusal},
+    proto, validate,
+};
 
 static SCHEMA: LazyLock<SchemaRef> = LazyLock::new(|| {
     Arc::new(Schema::new(vec![
@@ -102,6 +108,7 @@ impl Rows {
 
 pub type Outcome<T> = Result<T, proto::refusal::Reason>;
 pub type ReadStream = BoxStream<'static, Outcome<(proto::ReadPage, Rows)>>;
+pub type ChangePoll = Poll<(proto::ChangePage, Rows)>;
 
 pub enum SubmitSuccess {
     Applied(proto::Applied),
@@ -121,7 +128,15 @@ pub enum SubmitSuccess {
 pub trait Backend: Send + Sync + 'static {
     async fn submit(&self, request: proto::SubmitRequest, rows: Rows) -> Outcome<SubmitSuccess>;
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream>;
-    async fn changes(&self, request: proto::ChangesRequest) -> Outcome<(proto::ChangePage, Rows)>;
+    /// Poll one authorized snapshot with the selected-feed kernel.
+    async fn changes(
+        &self,
+        request: &proto::ChangesRequest,
+        wait: ChangeWait,
+    ) -> Outcome<ChangePoll>;
+    /// Observe an applied position strictly above observed, including one reached before this call.
+    async fn wait_for_changes(&self, request: &proto::ChangesRequest, observed: u64)
+    -> Outcome<()>;
     async fn hold(&self, request: proto::HoldRequest) -> Outcome<proto::Cut>;
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<proto::Handoff>;
 }
@@ -256,10 +271,18 @@ async fn unary(
     match verb {
         Verb::Changes => {
             use proto::changes_reply::Outcome;
-            let request = decode_control(frame)?;
+            let request: proto::ChangesRequest = decode_control(frame)?;
             validate::changes(&request)?;
             let keys_only = request.projection() == proto::ChangeProjection::FirstTouch;
-            let (outcome, rows) = match backend.changes(request).await {
+            let wait =
+                Duration::from_millis(u64::from(request.wait_millis)).min(Duration::from_secs(30));
+            let (outcome, rows) = match poll_changes(
+                wait,
+                |wait| backend.changes(&request, wait),
+                |observed| backend.wait_for_changes(&request, observed),
+            )
+            .await
+            {
                 Ok((page, rows)) => {
                     validate::change_page(&page, &rows, keys_only)?;
                     (Outcome::Page(page), rows)

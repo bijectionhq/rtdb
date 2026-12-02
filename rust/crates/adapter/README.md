@@ -37,5 +37,7 @@ The Flight router matches `Verb::from_descriptor`, binds the authenticated datab
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
 It returns domain refusals as `proto::refusal::Reason`.
 Submit supplies the complete batch, including conditions and fallbacks, to the resolver in a single call.
-`admit_changes` calls the fold's retained-window and group-admission primitive with the snapshot's applied head.
+`select_changes` calls the fold's range-selected or first-touch primitive with the snapshot's applied head.
+The adapter bounds the in-exchange wait to 30 seconds and asks the backend to observe progress strictly above each pending head.
+The final attempt uses the same deadline and returns its covered page.
 Publication of the resulting feed page remains subject to the live serving admission checks.

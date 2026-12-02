@@ -10,5 +10,8 @@ mod feed;
 mod flight;
 mod validate;
 
-pub use feed::admit_changes;
-pub use flight::{Backend, Outcome, ReadStream, Row, Rows, SubmitSuccess, Verb, exchange};
+pub use feed::{FeedPage, FeedProjection, select_changes};
+pub use flight::{
+    Backend, ChangePoll, Outcome, ReadStream, Row, Rows, SubmitSuccess, Verb, exchange,
+};
+pub use rtdb_fold::changes::feed::Wait as ChangeWait;
