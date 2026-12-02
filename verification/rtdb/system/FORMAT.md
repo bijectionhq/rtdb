@@ -115,3 +115,122 @@ The runner checks every emitted file and runs the same checker on a copy with on
 The changed reply keeps its original position and byte count.
 That copy is rejected by the Logkeeper history replay, and the original file remains intact.
 Run `run.py --seeds COUNT --trace-dir DIRECTORY --checker CHECKER` to verify prebuilt inputs without acquiring a build slot.
+
+## Version 2 whole-cell traces
+
+Version 2 uses `{"kind":"start","version":2,"seed":0}` and the same sequence and finish framing.
+It carries the version 1 contract and RTDB rows with the fields below.
+All row references are sequence numbers in the same file.
+A new observation row with a `cause` array lists the preceding rows that supplied its inputs or triggered the observation.
+An empty array represents an observation initiated without a preceding row.
+Producers record actual boundary inputs, outcomes, and scheduled choices for replay.
+
+### Stream declarations and journal calls
+
+Each `stream` row adds `n`, `segment`, `backend`, `authorization`, `writer`, and `reader`.
+The genesis `n` supplies the member count for every version 2 role and equals the number of entries in `members`.
+Each member retains its keeper and zone labels.
+The keeper backend is `{"kind":"keepers"}`.
+The object backend is `{"kind":"object","k":3,"w":2}`, with `k` write destinations and a commit quorum of `w`.
+
+`segment` is `{"base":0,"prev":null}` for a first segment or a legacy stream.
+A successor has `prev` with `stream`, `size`, `head`, and `epoch_floor`.
+`size` is the predecessor's committed record count within that segment, and `head` is the 32-byte history root observed at its certified terminal cut.
+The successor's `base` is the predecessor's base plus its `size`.
+`epoch_floor` is the epoch of the certified `Extend` link.
+The predecessor coordinates describe the terminal evidence used by the trace producer.
+Contract calls and read pages carry the keeper's virtual positions, beginning at `base + 1`.
+
+`authorization` is `principal` for J10, with one `writer` and one `reader` naming the actual holder principals in genesis.
+For `legacy_identity`, both principal fields are `null` and the call records the identity and authorization outcome observed at the legacy boundary.
+A call adds `identity` for the process identity and `principal` for the effective principal presented to the journal, with `null` when it runs under legacy identity authorization.
+`session.proposal` continues to distinguish the call's proposer from other handles using the same identity or principal.
+When a guarded seal returns `Active`, the reply's `result` is `{"kind":"active","quiet_ms":12000}` with the returned quiet period.
+An authorization refusal uses `{"kind":"unauthorized"}` when no keeper of the round may have accepted, and `{"kind":"unavailable"}` otherwise.
+
+```jsonl
+{"kind":"stream","seq":1,"stream":10,"role":"application","database":7,"n":3,"limits":{"max_record":4096,"max_batch_bytes":65536,"quota":1048576},"segment":{"base":0,"prev":null},"backend":{"kind":"keepers"},"authorization":"legacy_identity","writer":null,"reader":null,"members":[{"keeper":0,"zone":"a"},{"keeper":1,"zone":"b"},{"keeper":2,"zone":"c"}]}
+{"kind":"call","seq":2,"stream":10,"identity":"process-0","principal":null,"session":{"proposal":1,"tenure":"writer","authorized":true},"request":null,"op":{"kind":"create","stream":10}}
+```
+
+The Logkeeper adapter emits stream declarations and journal calls and replies.
+For a successful keeper-backend `append` returning `position`, the scheduled fixture's media audit emits one `copies` row for that reply.
+It snapshots durable storage at the reply boundary, before the next scheduled action can change the evidence.
+`records` contains one entry for each acknowledged position from the call's `at` through the returned position, with the distinct keeper and zone pairs on whose synced media the record was found.
+An empty `members` array records a position for which the audit found no durable copy.
+For object-backend appends, the fixture records the conditional commit and its returned version in `object` rows.
+
+```jsonl
+{"kind":"copies","seq":13,"stream":10,"reply":12,"records":[{"position":1,"members":[{"keeper":0,"zone":"a"},{"keeper":1,"zone":"b"}]}]}
+```
+
+### Scheduled phases and faults
+
+A `phase` row marks entry into a named workload phase.
+The scheduler supplies `phase` from the fault registry's workload phases, such as `steady`, `takeover`, or `lossWindow`.
+A `fault` row records the unique injected instance as `fault`, the registry `class`, current `phase`, affected `target`, and `state` of `armed`, `fired`, or `healed`.
+The target contains its `kind` and a stable fixture-local `id`.
+Every row for an instance identifies the same class and target, and a fault can heal in a later phase.
+A `fired` row records an effect that reached the target, with `cause` identifying the observed completion or resolution, including a failure, a dropped delivery, or process loss.
+An armed plan can remain unexercised.
+Coverage uses fired faults and their recorded phases.
+
+```jsonl
+{"kind":"phase","seq":20,"phase":"takeover"}
+{"kind":"fault","seq":21,"fault":4,"class":"FC-NET","phase":"takeover","target":{"kind":"link","id":"node-0/keeper-1"},"state":"armed","cause":[]}
+{"kind":"fault","seq":23,"fault":4,"class":"FC-NET","phase":"takeover","target":{"kind":"link","id":"node-0/keeper-1"},"state":"fired","cause":[22]}
+```
+
+### Effect and client observations
+
+The simulation driver emits these rows at the named port boundaries.
+`identity` identifies the process at that boundary, and `database` is the stable database label or `null` for a deployment-wide effect.
+An `op` or `result` object has a `kind` and the remaining inputs or result fields from the traced port, including typed refusals.
+
+| Kind | Fields in addition to `kind`, `seq`, and `cause` |
+| --- | --- |
+| `object` | `identity`, `database`, `class` (`root`, `catalog`, `data`, `tail`, or `archive`), object `key`, `op`, and `result`, including the conditional and returned versions when supplied by the port. |
+| `route` | `identity`, `database`, `op`, and `result` from the route hint access. |
+| `key` | `identity`, `database`, key generation label `key`, `op`, and `result`, with generations identified by label. |
+| `clock` | `identity`, `clock` (`wall` or `monotonic`), scheduler `virtual_micros`, and sampled `value_micros`, which can be negative for a wall clock. |
+| `request` | `identity`, `database`, `protocol` (`pgwire`, `flight`, or `adapter.v1`), `op`, and the `token` received at the boundary as null or a byte array. |
+| `answer` | `request` referencing a preceding client request, `cut` as `null` or `{incarnation,position}`, and `result`. |
+| `resource` | `identity`, `database`, `at` (`flush` or `admission`), resource `dimension`, and unsigned `configured_bytes` and `accounted_bytes`, one row per configured byte budget at that boundary. |
+| `canary` | `medium`, `canary` as the fixture canary label, and `result` of the scan. |
+| `preamble` | Request `identity`, `target` process, `database`, `mode` (`read` or `write`), `operation` (`connect` or `activate`), and the observed `result`. |
+
+A client request records any supplied fixture authorization identifiers in `op`.
+An answer's `cut` uses the 32-byte `incarnation` and virtual position actually used.
+A returned row set uses `{"kind":"rows","rows":[...]}` with the ordered decoded result values.
+A refusal uses the actual refusal class, for example `{"kind":"refused","class":"rtdb/journal-regressed"}`.
+An unresolved outcome uses `{"kind":"unknown"}`.
+A successful canary scan records `plaintext` and a nullable `decrypting_key` that identifies a live generation that decrypts matching material.
+A failed canary scan records its refusal.
+The preamble verdict kinds are `accept`, `not_holder`, `holder_active`, `overloaded`, and `not_serving`, with `successor`, `dimension`, or `stalled` where supplied.
+
+Route and preamble rows record hints used by the simulator.
+The binding and serving authority come from the applicable journal, RTDB, and client evidence.
+An RTDB `stop` or `release` effect carries `cause` with `kind` and `seq`.
+The kind is `fenced` for a fenced reply, `release` for an observed Release by this writer, `end` for a terminal reply or view, or `control` for the control-plane observation that triggered the effect.
+The last form lets a failing run report its actual trigger for the serving oracle to reject.
+
+```jsonl
+{"kind":"object","seq":31,"identity":"process-0","database":7,"class":"catalog","key":"db-7/root","op":{"kind":"put","expected_version":"4"},"result":{"kind":"ok","version":"5"},"cause":[30]}
+{"kind":"preamble","seq":32,"identity":"router-0","target":"process-0","database":7,"mode":"read","operation":"connect","result":{"kind":"accept"},"cause":[]}
+{"kind":"route","seq":33,"identity":"router-0","database":7,"op":{"kind":"get"},"result":{"kind":"ok","preferred":"process-0"},"cause":[]}
+{"kind":"clock","seq":34,"identity":"process-0","clock":"monotonic","virtual_micros":4000,"value_micros":3998,"cause":[]}
+{"kind":"request","seq":35,"identity":"client-0","database":7,"protocol":"flight","op":{"kind":"point","key":[17]},"token":null,"cause":[32]}
+{"kind":"answer","seq":36,"request":35,"cut":null,"result":{"kind":"refused","class":"rtdb/journal-regressed"},"cause":[30]}
+{"kind":"resource","seq":37,"identity":"process-0","database":7,"at":"admission","dimension":"resident","configured_bytes":4096,"accounted_bytes":512,"cause":[35]}
+{"kind":"key","seq":38,"identity":"process-0","database":7,"key":"generation-3","op":{"kind":"destroy"},"result":{"kind":"ok"},"cause":[]}
+{"kind":"canary","seq":39,"medium":"keeper-1/wal","canary":"row-17","result":{"kind":"scanned","plaintext":false,"decrypting_key":null},"cause":[38]}
+```
+
+A stop after observing a fenced reply uses `{"kind":"stop","cause":{"kind":"fenced","seq":42}}` in the RTDB row's `effects` array.
+
+### Whole-cell driver
+
+The version 2 whole-cell driver belongs to `rtdb-simulation` under OD-RS1 and uses Logkeeper's feature-gated emitter.
+The driver accepts an existing empty output directory, `--first-seed` (default 0), and `--seeds COUNT`.
+It writes one completed `<seed>.jsonl` per seed in the requested interval.
+The replay runner can check completed files with a prebuilt checker while the calling gate holds the build slot.
