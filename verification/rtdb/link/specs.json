@@ -109,7 +109,9 @@
       "classify_fault": "RTDB.Reclaim.LinkReference.missingIsFault",
       "clip_first": "RTDB.Reclaim.LinkReference.clipFirst",
       "history_hold_due": "RTDB.Reclaim.feedHoldDue",
-      "history_floor_refuses": "RTDB.Reclaim.belowHistoryFloor"
+      "history_floor_refuses": "RTDB.Reclaim.belowHistoryFloor",
+      "source_trim_bound": "RTDB.Reclaim.resolvedSourceTrimBound",
+      "recovery_suffix": "RTDB.Reclaim.recoverySuffix"
     }
   }
 }

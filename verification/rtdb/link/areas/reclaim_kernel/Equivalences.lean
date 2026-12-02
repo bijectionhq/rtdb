@@ -1,6 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.Reclaim.LinkReference
 import RTDB.Reclaim.Policy
+import RTDB.Reclaim.Log
 
 namespace RTDB.Link.reclaim_kernel
 
@@ -43,5 +44,36 @@ theorem link_history_hold_due (deadline historyTime : Int) :
 theorem link_history_floor_refuses (cut floor : Position) (cap : Option Int) (floorTime : Int) :
     history_floor_refuses cut floor cap floorTime ↔ RTDB.Reclaim.belowHistoryFloor cut floor cap floorTime := by
   cases cap <;> simp [history_floor_refuses, RTDB.Reclaim.belowHistoryFloor]
+
+theorem link_source_trim_bound (resolved : Nat) (firstRequired : Option Nat)
+    (bounded : ∀ first, firstRequired = some first → first < 2 ^ 128) :
+    source_trim_bound resolved firstRequired = resolvedSourceTrimBound resolved firstRequired := by
+  cases firstRequired with
+  | none => rfl
+  | some first =>
+    cases first with
+    | zero => rfl
+    | succ previous =>
+      by_cases within : previous + 1 ≤ resolved
+      · have ge : previous ≤ resolved := by omega
+        have bits := Nat.lt_of_succ_lt (bounded (previous + 1) rfl)
+        simp [source_trim_bound, resolvedSourceTrimBound, trimBoundSrc, within, Nat.min_eq_right ge, clipUnsigned_nat _ _ bits]
+      · have le : resolved ≤ previous := by omega
+        simp [source_trim_bound, resolvedSourceTrimBound, trimBoundSrc, within, Nat.min_eq_left le]
+
+theorem link_recovery_suffix (through : Position) (suffix : Option Position) :
+    recovery_suffix through suffix ↔ recoverySuffix through suffix := by
+  cases suffix with
+  | none => simp [recovery_suffix, recoverySuffix]
+  | some first =>
+    change (through < first ∧ (first : Int) - (through : Int) = 1) ↔
+      some first = some (through + 1)
+    rw [Option.some.injEq]
+    constructor
+    · intro anchored
+      exact Int.ofNat_inj.mp (Int.sub_eq_iff_eq_add'.mp anchored.2)
+    · intro anchored
+      subst first
+      exact ⟨Nat.lt_succ_self through, Int.sub_eq_iff_eq_add'.mpr rfl⟩
 
 end RTDB.Link.reclaim_kernel

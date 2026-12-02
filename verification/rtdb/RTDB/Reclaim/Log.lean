@@ -43,9 +43,12 @@ theorem trim_bound_max {s : State} {through : Position} (applied : through ≤ s
     (safe : TrimSafe s through) : through ≤ trimBound s :=
   maxPrefix_max (TrimSafe s) s.head through applied safe
 
+def recoverySuffix (through : Position) (suffix : Option Position) : Prop :=
+  suffix = some (through + 1)
+
 structure ClosureComplete (s : State) (id : RootId) (checkpoint : Position) : Prop where
   root : ∃ value ckpt, s.live id value ∧ value.owner = .recovery ckpt ∧
-    value.target.suffix = some (checkpoint + 1) ∧ s.known value.target
+    recoverySuffix checkpoint value.target.suffix ∧ s.known value.target
 
 theorem recovery_suffix_reached {s : State} {id : RootId} {checkpoint p : Position}
     (complete : ClosureComplete s id checkpoint) (later : checkpoint < p)
@@ -138,5 +141,9 @@ theorem trim_bound_src_safe {resolved firstReached : Option Nat} {through : Nat}
         have eq := Option.some.inj same
         subst retained
         exact Nat.lt_succ_of_le (Nat.min_le_right _ _)
+
+
+def resolvedSourceTrimBound (resolved : Nat) (firstRequired : Option Nat) : Option Nat :=
+  trimBoundSrc (some resolved) firstRequired
 
 end RTDB.Reclaim

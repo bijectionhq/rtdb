@@ -32,10 +32,6 @@ impl SourcePosition {
     pub(crate) fn next(self) -> Option<Self> {
         self.0.checked_add(1).map(Self)
     }
-
-    pub(crate) fn previous(self) -> Option<Self> {
-        self.0.checked_sub(1).map(Self)
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]

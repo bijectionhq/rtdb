@@ -122,10 +122,8 @@ pub fn trim_bound(state: &State, edges: &dyn Edges) -> Position {
 
 pub fn trim_bound_src(state: &State, edges: &dyn Edges, source: Src) -> Option<SourcePosition> {
     let through = edges.intake_at(source, state.floor)?;
-    match reach(state, edges).first_source(source) {
-        Some(first) => first.previous().map(|before| through.min(before)),
-        None => Some(through),
-    }
+    let first = reach(state, edges).first_source(source).map(|pos| pos.0);
+    crate::decision::source_trim_bound(through.0, first).map(SourcePosition)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

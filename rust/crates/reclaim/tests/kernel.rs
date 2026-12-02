@@ -257,6 +257,17 @@ fn recovery_covers_the_replica_suffix_and_bounds_source_trim() {
         Some(coord(70))
     );
     assert!(reach(&state, &history).contains(Name::Src(Src::Source, coord(71))));
+    for (held, bound) in [(SourcePosition::FIRST, None), (coord(70), Some(coord(69)))] {
+        let with_hold = retain_session(
+            &state,
+            &history,
+            SESSION,
+            RootId(2),
+            hold_object(Name::Src(Src::Source, held)),
+        )
+        .unwrap();
+        assert_eq!(trim_bound_src(&with_hold, &history, Src::Source), bound);
+    }
     let (state, source) = grant_trim_src(
         state.require_installed(EPOCH).unwrap(),
         &history,

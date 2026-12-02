@@ -205,10 +205,7 @@ pub(crate) fn is_recovery_cover(target: &Target) -> bool {
             .names
             .iter()
             .all(|name| matches!(name, Name::Obj(..) | Name::Key(..)))
-        && cut
-            .first()
-            .checked_add(1)
-            .is_some_and(|from| target.from == Some(from))
+        && crate::decision::recovery_suffix(cut.first(), target.from)
 }
 
 pub(crate) fn validate_target(state: &State, target: &Target) -> Result<(), Refusal> {

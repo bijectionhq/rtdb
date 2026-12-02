@@ -1,6 +1,6 @@
 use crate::production::{
     admit, below_history_floor, classify_fault, clip_first, feed_hold_due, grantable, installed,
-    interval_live, may_install,
+    interval_live, may_install, recovery_suffix, source_trim_bound,
 };
 use vstd::prelude::*;
 
@@ -65,6 +65,25 @@ fn a_cap_below_the_floor_refuses_at_the_floor_cut(floor: u64, cap: i64, floor_ti
 {
     let refused = below_history_floor(floor, floor, Some(cap), floor_time);
     assert(refused);
+}
+
+fn the_first_source_coordinate_has_no_prior_trim(resolved: u128)
+{
+    let chosen = source_trim_bound(resolved, Some(0));
+    assert(chosen.is_none());
+}
+
+fn source_trim_keeps_the_first_required_coordinate(resolved: u128, first: u128)
+{
+    if let Some(chosen) = source_trim_bound(resolved, Some(first)) {
+        assert(chosen < first && chosen <= resolved);
+    }
+}
+
+fn the_last_replica_position_has_no_suffix_anchor(suffix: Option<u64>)
+{
+    let covered = recovery_suffix(u64::MAX, suffix);
+    assert(!covered);
 }
 
 }

@@ -116,3 +116,33 @@ pub(crate) fn below_history_floor(cut: u64, floor: u64, cap: Option<i64>, floor_
             None => false,
         }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match first_required {
+        None => Some(resolved),
+        Some(first) => if first == 0 { None }
+            else if first <= resolved { Some((first - 1) as u128) }
+            else { Some(resolved) },
+    }),
+))]
+pub(crate) fn source_trim_bound(resolved: u128, first_required: Option<u128>) -> Option<u128> {
+    match first_required {
+        None => Some(resolved),
+        Some(0) => None,
+        Some(first) if first <= resolved => Some(first - 1),
+        Some(_) => Some(resolved),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match suffix {
+        Some(first) => through < first && first - through == 1,
+        None => false,
+    }),
+))]
+pub(crate) fn recovery_suffix(through: u64, suffix: Option<u64>) -> bool {
+    match suffix {
+        Some(first) => through < first && first - through == 1,
+        None => false,
+    }
+}

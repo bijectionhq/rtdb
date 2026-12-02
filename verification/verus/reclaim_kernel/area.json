@@ -11,7 +11,7 @@
     "--verify-module",
     "provider_laws"
   ],
-  "min_verified_functions": 22,
+  "min_verified_functions": 27,
   "controls": {
     "grant_skips_reach": {
       "defect": "A live name is admitted to collection.",
@@ -202,6 +202,42 @@
         }
       ],
       "min_verified_functions": 21
+    },
+    "source_trim_includes_genesis": {
+      "defect": "The first reachable source coordinate can be trimmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "        Some(0) => None,",
+          "replace": "        Some(0) => Some(resolved),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "source_trim_bound",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 22
+    },
+    "recovery_suffix_missing": {
+      "defect": "A checkpoint with no replay suffix anchor qualifies as a recovery root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "        Some(first) => through < first && first - through == 1,\n        None => false,\n    }\n}",
+          "replace": "        Some(first) => through < first && first - through == 1,\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "recovery_suffix",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 22
     }
   }
 }
