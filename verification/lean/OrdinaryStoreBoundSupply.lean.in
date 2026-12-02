@@ -1,0 +1,81 @@
+namespace OrdinaryStoreBoundSupply
+
+abbrev Bytes := List Nat
+abbrev Cut := OrdinaryStoreSelection.Cut
+abbrev Write := OrdinaryStoreSelection.Write
+abbrev Effect := OrdinaryStoreSelection.Effect
+
+structure Delta where
+  amount : Int
+  minimum : Int
+  maximum : Int
+
+-- insert source projections
+
+def step (held staged : Option Int) (bound : Delta) : Option Int :=
+  let next := currentCounter held staged + bound.amount
+  if inCounterRange next && inBound bound next then some next else none
+
+def orderBounds (held : Option Int) : Option Int → List Delta → Option (Option Int)
+  | staged, [] => some staged
+  | staged, bound :: rest => (step held staged bound).bind fun next => orderBounds held (some next) rest
+
+def boundStream (key : Bytes) (staged : Option Int) : List Write :=
+  staged.toList.map fun next => ⟨key, some (encodeCounter next)⟩
+
+def selected (cut : Cut) (preceding : List Write) (key : Bytes) (staged : Option Int) : List Effect :=
+  OrdinaryStoreSelection.execute cut ((appendStreams preceding (boundStream key staged)).foldl OrdinaryStoreSelection.accept [])
+
+-- begin universal theorems
+
+theorem a_successful_counter_step_is_exact_and_within_its_inclusive_range (held staged : Option Int)
+    (bound : Delta) (next : Int) (applied : step held staged bound = some next) :
+    next = staged.getD (held.getD 0) + bound.amount ∧ bound.minimum ≤ next ∧ next ≤ bound.maximum := by
+  dsimp only [step] at applied
+  split at applied
+  next admitted =>
+    have same := Option.some.inj applied
+    subst next
+    simp [currentCounter, inBound] at admitted ⊢
+    exact of_decide_eq_true admitted.2
+  next => contradiction
+
+theorem every_successful_bound_uses_the_staged_value (held : Option Int) (bounds : List Delta)
+    (staged final : Option Int) (complete : orderBounds held staged bounds = some final) :
+    final = if bounds.isEmpty then staged else
+      some (staged.getD (held.getD 0) + (bounds.map (·.amount)).sum) := by
+  induction bounds generalizing staged with
+  | nil => simpa [orderBounds, eq_comm] using complete
+  | cons bound rest ih =>
+    cases evaluation : step held staged bound with
+    | none => simp [orderBounds, evaluation] at complete
+    | some next =>
+      have result := a_successful_counter_step_is_exact_and_within_its_inclusive_range held staged bound next evaluation
+      have tail : orderBounds held (some next) rest = some final := by simpa [orderBounds, evaluation] using complete
+      have folded := ih (some next) tail
+      cases rest <;> simpa [result.1, Int.add_assoc] using folded
+
+theorem the_bound_stream_is_one_exact_present_counter_when_the_key_was_updated (key : Bytes) (next : Int) :
+    boundStream key (some next) = [⟨key, some (encodeCounter next)⟩] ∧ (encodeCounter next).length = 8 := by
+  exact ⟨rfl, rfl⟩
+
+theorem ordinary_selection_appends_the_exact_bound_stream (cut : Cut) (preceding : List Write)
+    (key : Bytes) (staged : Option Int) :
+    selected cut preceding key staged = preceding.map (OrdinaryStoreSelection.expected cut) ++
+      (boundStream key staged).map (OrdinaryStoreSelection.expected cut) := by
+  rw [selected, appendStreams, OrdinaryStoreSelection.batching_keeps_the_prefix_and_every_new_write_in_order]
+  simp [OrdinaryStoreSelection.execute]
+
+theorem accepted_same_key_bounds_supply_one_cumulative_effect_at_the_original_cut
+    (cut : Cut) (preceding : List Write) (key : Bytes) (held : Option Int) (bounds : List Delta)
+    (final : Option Int) (nonempty : bounds.isEmpty = false) (complete : orderBounds held none bounds = some final) :
+    selected cut preceding key final = preceding.map (OrdinaryStoreSelection.expected cut) ++
+      [OrdinaryStoreSelection.expected cut ⟨key, some (encodeCounter (held.getD 0 + (bounds.map (·.amount)).sum))⟩] := by
+  have result := every_successful_bound_uses_the_staged_value held bounds none final complete
+  rw [nonempty] at result
+  rw [ordinary_selection_appends_the_exact_bound_stream, result]
+  rfl
+
+-- insert witness assertions
+
+end OrdinaryStoreBoundSupply
