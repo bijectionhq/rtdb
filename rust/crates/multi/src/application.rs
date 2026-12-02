@@ -155,6 +155,18 @@ impl CellApplication {
         placement.commitment(self.authority.identity(), name, selected.binding, selected.stream)
     }
 
+    pub(crate) async fn confirms_funding_intent(
+        &self, name: &str, residence: &FundingResidence,
+        plan: rtdb_server::multi::activation::FundingPlan, commitment: [u8; 32],
+    ) -> Result<bool> {
+        let selected = self.serving_application(name).await?;
+        let Some(selected) = selected.filter(|selected| selected.binding == residence.binding
+            && selected.serving_epoch == residence.serving_epoch && selected.starting.is_none() && selected.handoff_fence.is_none())
+        else { return Ok(false); };
+        let roster = plan.placement.roster(self.authority.identity(), name, selected.binding, selected.stream, plan.administrator)?;
+        Ok(roster.funding() == commitment)
+    }
+
     pub(crate) async fn order_application_funding(
         &self, name: &str, residence: &FundingResidence, placement: rtdb_server::multi::activation::FundedPlacement,
         administrator: [u8; 32], directory_funding: Option<[u8; 32]>,
@@ -164,11 +176,17 @@ impl CellApplication {
                 && selected.starting.is_none() && selected.handoff_fence.is_none()
                 && selected.funded_placement.is_none_or(|previous| previous == placement)
         }).ok_or_else(not_held)?;
+        let plan = rtdb_server::multi::activation::FundingPlan { placement, administrator };
+        if self.authority.planned_funding(name, selected.binding).await? != Some(plan) { return Err(not_held()); }
         let roster = placement.roster(self.authority.identity(), name, selected.binding, selected.stream, administrator)?;
         if directory_funding != Some(roster.funding()) { return Err(not_held()); }
         let mut operation = [0; 16];
         operation.copy_from_slice(&roster.funding()[..16]);
         let operation = u128::from_be_bytes(operation);
+        if residence.instance == placement.standby.residence {
+            let assignment = DirectoryAssignment { application: selected.binding.incarnation };
+            if !matches!(residence.driver.tick(&assignment).await?, rtdb_db::Role::Writer(_)) { return Err(not_held()); }
+        }
         residence.driver.order_writer_roster(operation, roster).await
     }
 

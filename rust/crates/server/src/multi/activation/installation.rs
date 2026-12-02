@@ -149,6 +149,9 @@ impl ActivationAuthority {
         self.access.require_operator()?;
         self.require_independent_application(name, application.anchor())?;
         if application.funding_authority() == plan.administrator { return Err(conflict()); }
+        let selected = self.serving_application(name, application.anchor()).await?.ok_or_else(conflict)?;
+        if selected.binding != binding { return Err(conflict()); }
+        application.verified_failure_domains(selected.stream).await.map_err(journal_error)?;
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.require(binding)?;
@@ -209,7 +212,14 @@ impl ActivationAuthority {
         let observed = observed.ok_or_else(unavailable)?;
         observed.require(binding)?;
         let selected = observed.selected_application(application.anchor())?.ok_or_else(conflict)?;
-        if placement.is_some() && selected.handoff_fence.is_some() { return Err(conflict()); }
+        if let Some(placement) = placement {
+            if selected.handoff_fence.is_some() || observed.funded_placement != Some(placement)
+                && observed.funding_plan != Some(super::FundingPlan { placement, administrator: funding_authority })
+            {
+                return Err(conflict());
+            }
+            application.verified_failure_domains(selected.stream).await.map_err(journal_error)?;
+        }
         let expected = placement.map(|placement| placement.roster(self.identity, name, binding, selected.stream, funding_authority)).transpose()?;
         let grant = application.verified_writer_grant(selected.stream).await.map_err(journal_error)?
             .filter(|grant| grant.pause.is_none() && grant.holder.is_some()

@@ -512,6 +512,14 @@ impl ActivationAuthority {
         Self::from_profile(profile, identity, Access::Operator)
     }
 
+    /// Opens commissioning authority for the exact cell and installed profile.
+    pub fn hosted_cell_operator(path: &Path, identity: Uuid, digest: [u8; 32], cell: Uuid) -> Result<Arc<Self>> {
+        if cell.is_nil() { return Err(configuration()); }
+        let mut authority = Self::pool_custody_operator(path, identity, digest)?;
+        Arc::get_mut(&mut authority).ok_or_else(configuration)?.serving_cell = Some(cell);
+        Ok(authority)
+    }
+
     /// Reads the authority profile selected by `RTDB_ACTIVATION_JOURNAL`.
     pub async fn for_development(
         data_journal: &JournalFile,

@@ -1111,6 +1111,10 @@ Wait for the directory to confirm a cross-zone pair and for the backup to catch 
 Run `rtdb-multi commission-application-funding --name NAME --directory DIR --journal FILE --funding-journal FILE --cell-secret FILE`.
 The application and funding journal profiles address the same keeper group using separate client principals.
 Commissioning binds the exact worker residences and their capacity reservation to the certified application grant.
+Commissioning verifies that the application stream has a keeper in each of three distinct failure domains.
+The directory pins the exact intent with the route, and Activation certifies the intent before either worker orders the application roster.
+Run the same command after an interruption to recover that plan and its pinned pair.
+The enrolled standby can order the initial roster after the original writer grant expires.
 The workers adopt the certified commitment during reconciliation.
 Once armed, either residence can acquire or renew the grant from the application quorum while Directory and Activation are unavailable.
 Flight SQL and PostgreSQL gateways with a discovered route recheck the application writer before opening a session.

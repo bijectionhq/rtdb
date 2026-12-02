@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use super::{CapacityAttemptError, claim_participants, super::{DynamoDirectory, ID, Item, NAME, RECORD, VERSION, blob, build_fault, number, number_attribute, string_attribute}};
 use crate::{CAPACITY_ROUTE_PREFIX, CAPACITY_WORKER_PREFIX, CapacityChange, DeploymentRecord, Directory, MemberId, MemberRecord,
     MemberState, PlacementAdmission, PlacementCapacityState, PlacementResources, Version, now_ms,
-    placement_capacity::{PlacementRoute, RouteProgress, WorkerDemand, contended}};
+    placement_capacity::{FundingPin, PlacementRoute, RouteProgress, WorkerDemand, contended}};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -120,7 +120,7 @@ impl DynamoDirectory {
             if let Some(deployment) = key.strip_prefix(CAPACITY_ROUTE_PREFIX) {
                 let (_, route): (_, PlacementRoute) = decode_row(&item)?;
                 if let Some(stable) = route.stable { state.routes.insert(deployment.to_owned(), stable); }
-                if let Some(funding) = route.funding { state.funding.insert(deployment.to_owned(), funding); }
+                if let Some(funding) = route.funding { state.funding.insert(deployment.to_owned(), FundingPin::Legacy(funding.commitment())); }
                 routes.insert(deployment.to_owned(), RouteProgress { revision: route.revision, pending: route.pending });
             } else if let Some(member) = key.strip_prefix(CAPACITY_WORKER_PREFIX) {
                 let member = MemberId(member.to_owned());
@@ -220,7 +220,8 @@ impl DynamoDirectory {
         Ok(self.point_placement_route(deployment).await?.and_then(|(_, route)| {
             if route.pending.is_some() { return None; }
             let pair = route.stable.filter(|pair| pair.incarnation == incarnation)?;
-            Some(crate::CommittedPlacement { revision: route.revision, pair, funding: route.funding })
+            Some(crate::CommittedPlacement { revision: route.revision, pair, funding: route.funding.as_ref().map(FundingPin::commitment),
+                funding_intent: route.funding.as_ref().and_then(FundingPin::intent).map(<[u8]>::to_vec) })
         }))
     }
 
@@ -364,7 +365,7 @@ fn migrated_rows(
     for (deployment, stable) in &legacy.routes {
         let pending = legacy.pending.as_ref().filter(|pending| pending.deployment == *deployment).cloned();
         let route = PlacementRoute { revision: legacy.revision, stable: Some(stable.clone()), pending,
-            funding: legacy.funding.get(deployment).copied() };
+            funding: legacy.funding.get(deployment).cloned() };
         for (id, charge) in route.charges(members)? {
             accounts.get_mut(id).ok_or_else(contended)?.replace_reservation(None, Some(&charge))?;
         }
