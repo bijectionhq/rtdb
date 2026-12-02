@@ -71,7 +71,7 @@ impl KafkaLog {
 
     pub(super) fn native_prefix_custody(&self) -> Result<(&KafkaFrameKeys, [u8; 16])> {
         match (&self.access, self.keys.as_deref(), self.topic_id) {
-            (Access::Writable { .. }, Some(keys), Some(topic)) => Ok((keys, topic)),
+            (Access::Producer { rights: crate::ProducerRights::Writable, .. }, Some(keys), Some(topic)) => Ok((keys, topic)),
             _ => Err(Anomaly::unsupported(
                 "rtdb.kafka/native-retirement",
                 "Native prefix retirement requires a writable sealed topic",

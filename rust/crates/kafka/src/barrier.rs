@@ -7,7 +7,7 @@ use rtdb_storage::{
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
-use crate::KafkaLog;
+use crate::{AppendPurpose, KafkaLog};
 
 impl KafkaLog {
     /// Acknowledges a barrier after the assigned broker offset returns its exact bytes.
@@ -15,7 +15,11 @@ impl KafkaLog {
     pub(super) async fn read_back_barrier_record(&self, barrier: Barrier) -> Result<LogMetadata> {
         let encoded = barrier.encode();
         let (receipt, stored_frame) = self
-            .append_inspecting(Bytes::copy_from_slice(&encoded), stored_frame_digest)
+            .append_inspecting(
+                AppendPurpose::Barrier,
+                Bytes::copy_from_slice(&encoded),
+                stored_frame_digest,
+            )
             .await?;
         let receipt = receipt.durable().await?;
         let at = record_position(receipt.offset)?;

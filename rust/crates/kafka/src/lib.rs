@@ -41,9 +41,53 @@ impl Progress {
     fn advance(&self, offset: i64) { self.observed_tip.fetch_max(offset, Ordering::AcqRel); }
 }
 
+#[derive(Clone, Copy)]
+enum AppendPurpose {
+    Record,
+    Barrier,
+}
+
+#[derive(Clone, Copy)]
+enum ProducerRights {
+    Writable,
+    BarriersOnly,
+}
+
+impl ProducerRights {
+    fn permits(self, purpose: AppendPurpose) -> bool {
+        matches!(self, Self::Writable) || matches!(purpose, AppendPurpose::Barrier)
+    }
+}
+
 enum Access {
     ReadOnly,
-    Writable { queue: mpsc::Sender<driver::Queued>, bytes: Arc<Semaphore>, records: Arc<Semaphore> },
+    Producer {
+        queue: mpsc::Sender<driver::Queued>,
+        bytes: Arc<Semaphore>,
+        records: Arc<Semaphore>,
+        rights: ProducerRights,
+    },
+}
+
+#[derive(Clone, Copy)]
+enum RecordKind {
+    Source,
+    Replica,
+    ReplicaWithBarriers,
+}
+
+impl RecordKind {
+    fn has_replica_references(self) -> bool {
+        matches!(self, Self::Replica | Self::ReplicaWithBarriers)
+    }
+
+    fn producer_rights(self, read_only: bool) -> Option<ProducerRights> {
+        match (self, read_only) {
+            (_, false) => Some(ProducerRights::Writable),
+            (Self::ReplicaWithBarriers, true) => Some(ProducerRights::BarriersOnly),
+            (_, true) => None,
+        }
+    }
 }
 
 pub struct KafkaLog { configuration: LogConfiguration, options: KafkaLogOptions, progress: Arc<Progress>, access: Access, keys: Option<Arc<KafkaFrameKeys>>, topic_id: Option<[u8; 16]>, replica_references: bool, default_erasure: bool, memory: Arc<MemoryBudget> }
@@ -58,22 +102,45 @@ impl KafkaLog {
     /// The owner must run the returned driver, then cancel and join it before releasing a writable log.
     /// TLS material is admitted against `memory` and remains charged until the last derived native client is destroyed.
     pub async fn open(cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>, memory: Arc<MemoryBudget>) -> Result<OpenedKafkaLog> {
-        Self::open_log(cluster, options, observer, memory, None, false, None).await
+        Self::open_log(cluster, options, observer, memory, None, RecordKind::Source, None).await
     }
 
     pub async fn open_classic(cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>, memory: Arc<MemoryBudget>, vault: ClassicKeyVault) -> Result<OpenedKafkaLog> {
-        Self::open_log(cluster, options, observer, memory, Some(vault), false, None).await
+        Self::open_log(cluster, options, observer, memory, Some(vault), RecordKind::Source, None).await
     }
 
     pub async fn open_classic_replica(cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>, memory: Arc<MemoryBudget>, vault: ClassicKeyVault) -> Result<OpenedKafkaLog> {
-        Self::open_log(cluster, options, observer, memory, Some(vault), true, None).await
+        Self::open_log(cluster, options, observer, memory, Some(vault), RecordKind::Replica, None).await
+    }
+
+    /// Opens a chained replica log whose read-only handle can linearize through a barrier.
+    /// A read-only replica runs the returned driver with barrier-only producer rights.
+    pub async fn open_classic_replica_with_barriers(
+        cluster: &KafkaClusterConfig,
+        options: KafkaLogOptions,
+        observer: Arc<dyn KafkaObserver>,
+        memory: Arc<MemoryBudget>,
+        vault: ClassicKeyVault,
+    ) -> Result<OpenedKafkaLog> {
+        Self::open_log(
+            cluster, options, observer, memory, Some(vault), RecordKind::ReplicaWithBarriers, None,
+        ).await
     }
 
     pub async fn open_classic_erasure(cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>, memory: Arc<MemoryBudget>, vault: ClassicKeyVault, replica: bool, owner: [u8; 16], expected: Option<[u8; 16]>) -> Result<OpenedKafkaLog> {
-        Self::open_log(cluster, options, observer, memory, Some(vault), replica, Some(ErasureTopic { owner, expected })).await
+        let kind = if replica { RecordKind::Replica } else { RecordKind::Source };
+        Self::open_log(cluster, options, observer, memory, Some(vault), kind, Some(ErasureTopic { owner, expected })).await
     }
 
-    async fn open_log(cluster: &KafkaClusterConfig, mut options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>, memory: Arc<MemoryBudget>, vault: Option<ClassicKeyVault>, replica_references: bool, erasure: Option<ErasureTopic>) -> Result<OpenedKafkaLog> {
+    async fn open_log(
+        cluster: &KafkaClusterConfig,
+        mut options: KafkaLogOptions,
+        observer: Arc<dyn KafkaObserver>,
+        memory: Arc<MemoryBudget>,
+        vault: Option<ClassicKeyVault>,
+        kind: RecordKind,
+        erasure: Option<ErasureTopic>,
+    ) -> Result<OpenedKafkaLog> {
         options.validate()?;
         if let Some(erasure) = &erasure {
             if options.read_only { return Err(erasure::incomplete_history()); }
@@ -94,6 +161,7 @@ impl KafkaLog {
         let consumer = consumer(&configuration, &options).map_err(Anomaly::from)?;
         let (start, end) = consumer.fetch_watermarks(&options.topic, 0, options.request_timeout).map_err(|error| Anomaly::from(transport_error(&options.topic, error)))?;
         let topic_id = identity.map(|(topic, _)| topic);
+        let replica_references = kind.has_replica_references();
         let keys = match (vault, identity) {
             (Some(vault), Some((topic, created))) => {
                 let enroll = created && start == 0 && end == 0;
@@ -109,7 +177,7 @@ impl KafkaLog {
             _ => return Err(Anomaly::fault("xtdb.kafka/topic-identity", "The broker did not bind the Classic log's topic")),
         };
         let progress = Arc::new(Progress::new(end - 1));
-        let (access, driver) = if options.read_only { (Access::ReadOnly, None) } else {
+        let (access, driver) = if let Some(rights) = kind.producer_rights(options.read_only) {
             if let Some(configured) = configuration.overridden_acks() { observer.warning(KafkaWarning::AcknowledgementsOverridden { configured: configured.into() }); }
             let producer = configuration.prepare(Role::Producer)?.open(|configuration| {
                 producer_config(&configuration, &options, observer.as_ref(), keys.is_some()).create_with_context(driver::DeliveryContext {
@@ -120,8 +188,10 @@ impl KafkaLog {
             let (queue, receiver) = mpsc::channel(options.queue_capacity);
             let bytes = Arc::new(Semaphore::new(options.queued_bytes));
             let records = Arc::new(Semaphore::new(options.queue_capacity));
-            let access = Access::Writable { queue, bytes: Arc::clone(&bytes), records: Arc::clone(&records) };
+            let access = Access::Producer { queue, bytes: Arc::clone(&bytes), records: Arc::clone(&records), rights };
             (access, Some(KafkaLogDriver::new(producer, receiver, Arc::clone(&progress), options.clone(), bytes, records)))
+        } else {
+            (Access::ReadOnly, None)
         };
         let log = Arc::new(Self { configuration, options, progress, access, keys, topic_id, replica_references, default_erasure: erasure.is_some(), memory });
         if log.default_erasure {
@@ -285,17 +355,23 @@ async fn ensure_topic(configuration: PreparedLogClient, options: &KafkaLogOption
 
 impl KafkaLog {
     async fn append_record(&self, payload: Bytes) -> StorageResult<AppendReceipt> {
-        let (receipt, ()) = self.append_inspecting(payload, |_| ()).await?;
+        let (receipt, ()) = self.append_inspecting(AppendPurpose::Record, payload, |_| ()).await?;
         Ok(receipt)
     }
 
     async fn append_inspecting<R: Send>(
         &self,
+        purpose: AppendPurpose,
         payload: Bytes,
         inspect: fn(&[u8]) -> R,
     ) -> StorageResult<(AppendReceipt, R)> {
         self.progress.check()?;
-        let Access::Writable { queue, bytes, records } = &self.access else { return Err(Error::ReadOnlyLog(self.options.topic.clone().into())); };
+        let Access::Producer { queue, bytes, records, rights } = &self.access else {
+            return Err(Error::ReadOnlyLog(self.options.topic.clone().into()));
+        };
+        if !rights.permits(purpose) {
+            return Err(Error::ReadOnlyLog(self.options.topic.clone().into()));
+        }
         let overhead = if self.keys.is_some() { KAFKA_LOG_SEAL_OVERHEAD } else { 0 };
         let maximum = self.options.maximum_message_bytes - overhead;
         if payload.len() > maximum {
@@ -409,5 +485,54 @@ impl Log for KafkaLog {
             }
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod producer_rights_tests {
+    use rdkafka::mocking::MockCluster;
+    use rtdb_format::envelope::barrier::Barrier;
+    use rtdb_storage::log::{Log, SharedLog};
+    use rtdb_types::Term;
+    use tokio_util::sync::CancellationToken;
+
+    use super::*;
+
+    struct Observer;
+
+    impl KafkaObserver for Observer {
+        fn warning(&self, _: KafkaWarning) {}
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn kafka_barrier_producer_refuses_ordinary_appends_on_a_read_only_replica() {
+        assert!(RecordKind::Source.producer_rights(true).is_none());
+        assert!(RecordKind::Replica.producer_rights(true).is_none());
+        let cluster = MockCluster::new(1).unwrap();
+        cluster.create_topic("barrier-follower", 1, 1).unwrap();
+        let configuration = KafkaClusterConfig::new(cluster.bootstrap_servers());
+        let mut options = KafkaLogOptions::new("barrier-follower");
+        options.auto_create_topic = false;
+        options.read_only = true;
+        let opened = KafkaLog::open_log(
+            &configuration,
+            options,
+            Arc::new(Observer),
+            MemoryBudget::new(64 << 20),
+            None,
+            RecordKind::ReplicaWithBarriers,
+            None,
+        ).await.unwrap();
+        assert!(matches!(
+            opened.log.enqueue(Bytes::from_static(b"ordinary"), Timestamp(0)).await,
+            Err(Error::ReadOnlyLog(_)),
+        ));
+        let cancellation = CancellationToken::new();
+        let driver = tokio::spawn(opened.driver.unwrap().run(cancellation.clone()));
+        let barrier = Barrier::new(Term(0), [3; 16]).unwrap();
+        let read = opened.log.read_back_barrier(barrier).await.unwrap();
+        assert_eq!(read.offset, LogOffset(0));
+        cancellation.cancel();
+        driver.await.unwrap().unwrap();
     }
 }
