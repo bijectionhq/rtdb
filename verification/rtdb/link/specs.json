@@ -196,7 +196,7 @@
   },
   "search_visibility": {
     "verification/verus/search_visibility/laws.rs": {
-      "can_merge_rule": "RTDB.Query.SearchVisibility.canMerge",
+      "merge_rule": "RTDB.Query.SearchVisibility.merge",
       "can_shadow_rule": "RTDB.Query.SearchVisibility.canShadow"
     }
   },

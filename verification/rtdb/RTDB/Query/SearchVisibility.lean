@@ -2,8 +2,11 @@ import Std
 
 namespace RTDB.Query.SearchVisibility
 
-def canMerge (leftTo rightFrom leftSystemFrom rightSystemFrom leftSystemTo rightSystemTo : Int) : Prop :=
-  leftTo = rightFrom ∧ leftSystemFrom = rightSystemFrom ∧ leftSystemTo = rightSystemTo
+def merge (leftFrom leftTo leftSystemFrom leftSystemTo
+    rightFrom rightTo rightSystemFrom rightSystemTo : Int) : Option (Int × Int × Int × Int) :=
+  if leftTo = rightFrom ∧ leftSystemFrom = rightSystemFrom ∧ leftSystemTo = rightSystemTo then
+    some (leftFrom, rightTo, leftSystemFrom, leftSystemTo)
+  else none
 
 def canShadow (systemStart systemEnd eventTime : Int) (erase : Bool) : Prop :=
   systemStart < eventTime ∧ (erase = true ∨ eventTime < systemEnd)

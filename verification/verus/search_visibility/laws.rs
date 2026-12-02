@@ -2,11 +2,15 @@ use crate::production::{can_shadow, cut_has_point, cut_rectangle, merge_adjacent
 use vstd::prelude::*;
 
 verus! {
-    pub open spec fn can_merge_rule(
-        left_to: int, right_from: int, left_system_from: int, right_system_from: int,
-        left_system_to: int, right_system_to: int,
-    ) -> bool {
-        left_to == right_from && left_system_from == right_system_from && left_system_to == right_system_to
+    pub open spec fn merge_rule(
+        left_from: int, left_to: int, left_system_from: int, left_system_to: int,
+        right_from: int, right_to: int, right_system_from: int, right_system_to: int,
+    ) -> Option<(int, int, int, int)> {
+        if left_to == right_from && left_system_from == right_system_from && left_system_to == right_system_to {
+            Some((left_from, right_to, left_system_from, left_system_to))
+        } else {
+            None
+        }
     }
 
     pub open spec fn can_shadow_rule(
@@ -43,9 +47,12 @@ verus! {
 // LAW RTDB-FTS-01.
 #[verus_spec(out =>
     ensures
-        (out is Some) == can_merge_rule(
-            left@[1] as int, right@[0] as int, left@[2] as int, right@[2] as int,
-            left@[3] as int, right@[3] as int,
+        (match out {
+            Some(joined) => Some((joined@[0] as int, joined@[1] as int, joined@[2] as int, joined@[3] as int)),
+            None => None,
+        }) == merge_rule(
+            left@[0] as int, left@[1] as int, left@[2] as int, left@[3] as int,
+            right@[0] as int, right@[1] as int, right@[2] as int, right@[3] as int,
         ),
 )]
 fn merge_preserves_event_origin(left: [i64; 4], right: [i64; 4]) -> Option<[i64; 4]> {

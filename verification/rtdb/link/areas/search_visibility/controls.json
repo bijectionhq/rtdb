@@ -4,20 +4,27 @@
     "file": "verification/verus/search_visibility/laws.rs",
     "find": "left_to == right_from && left_system_from",
     "replace": "left_to != right_from && left_system_from",
-    "theorem": "link_can_merge_rule"
+    "theorem": "link_merge_rule"
   },
   {
     "name": "merge_across_system_ends",
     "file": "verification/verus/search_visibility/laws.rs",
     "find": " && left_system_to == right_system_to",
     "replace": "",
-    "theorem": "link_can_merge_rule"
+    "theorem": "link_merge_rule"
+  },
+  {
+    "name": "merge_keeps_only_the_left_valid_span",
+    "file": "verification/verus/search_visibility/laws.rs",
+    "find": "Some((left_from, right_to, left_system_from, left_system_to))",
+    "replace": "Some((left_from, left_to, left_system_from, left_system_to))",
+    "theorem": "link_merge_rule"
   },
   {
     "name": "lean_merge_requires_same_valid_endpoint_twice",
-    "find": "RTDB.Query.SearchVisibility.canMerge leftTo rightFrom leftSystemFrom rightSystemFrom leftSystemTo rightSystemTo",
-    "replace": "RTDB.Query.SearchVisibility.canMerge leftTo leftTo leftSystemFrom rightSystemFrom leftSystemTo rightSystemTo",
-    "theorem": "link_can_merge_rule"
+    "find": "RTDB.Query.SearchVisibility.merge leftFrom leftTo leftSystemFrom leftSystemTo rightFrom rightTo rightSystemFrom rightSystemTo",
+    "replace": "RTDB.Query.SearchVisibility.merge leftFrom leftTo leftSystemFrom leftSystemTo leftTo rightTo rightSystemFrom rightSystemTo",
+    "theorem": "link_merge_rule"
   },
   {
     "name": "shadow_at_or_after_its_own_time",
