@@ -1,7 +1,13 @@
 {
   "summary": "The sealed stage admits only an absent pair or an ordered journal cutoff with an exact nonzero digest, and audit matches both frame fields against the sealed decision.",
   "flags": ["--no-external-by-default", "--verify-module", "stage_journal", "--verify-module", "journal_evidence", "--verify-module", "laws"],
-  "min_verified_functions": 6,
+  "required_functions": {
+    "proof::stage_journal::checked_journal_fields": "rust/crates/format/src/stage_journal.rs",
+    "proof::journal_evidence::same_digest": "rust/crates/types/src/journal_evidence.rs",
+    "proof::journal_evidence::valid_journal_cutoff": "rust/crates/types/src/journal_evidence.rs",
+    "proof::journal_evidence::journal_frame_matches": "rust/crates/types/src/journal_evidence.rs",
+    "proof::laws::the_audit_accepts_the_writers_sealed_pair": "verification/verus/sealed_stage_audit/laws.rs"
+  },
   "controls": {
     "accept_partial_stage": {
       "defect": "A cutoff or digest on its own is treated as an untimed stage.",
@@ -14,8 +20,7 @@
         "file": "rust/crates/format/src/stage_journal.rs",
         "function": "checked_journal_fields",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "accept_earlier_journal_cutoff": {
       "defect": "The journal cutoff may precede the stage cutoff.",
@@ -28,8 +33,7 @@
         "file": "rust/crates/format/src/stage_journal.rs",
         "function": "checked_journal_fields",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "reject_equal_journal_cutoff": {
       "defect": "A journal cutoff equal to the stage cutoff is refused.",
@@ -42,8 +46,7 @@
         "file": "rust/crates/format/src/stage_journal.rs",
         "function": "checked_journal_fields",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "accept_wrong_digest_width": {
       "defect": "A digest may contain fewer or more than 32 bytes.",
@@ -56,8 +59,7 @@
         "file": "rust/crates/format/src/stage_journal.rs",
         "function": "checked_journal_fields",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "accept_zero_digest": {
       "defect": "The constructor admits an all-zero digest.",
@@ -70,8 +72,7 @@
         "file": "rust/crates/types/src/journal_evidence.rs",
         "function": "valid_journal_cutoff",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "accept_zero_journal_cutoff": {
       "defect": "The constructor admits a cutoff at zero.",
@@ -84,8 +85,7 @@
         "file": "rust/crates/types/src/journal_evidence.rs",
         "function": "valid_journal_cutoff",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "ignore_frame_cutoff": {
       "defect": "Audit accepts a frame with a different cutoff.",
@@ -98,8 +98,7 @@
         "file": "rust/crates/types/src/journal_evidence.rs",
         "function": "journal_frame_matches",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "ignore_frame_digest": {
       "defect": "Audit accepts a frame with a different digest.",
@@ -112,8 +111,7 @@
         "file": "rust/crates/types/src/journal_evidence.rs",
         "function": "journal_frame_matches",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "accept_timed_frame_for_untimed_stage": {
       "defect": "Audit accepts timed frame evidence against an untimed stage.",
@@ -126,8 +124,7 @@
         "file": "rust/crates/types/src/journal_evidence.rs",
         "function": "journal_frame_matches",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "skip_last_digest_byte": {
       "defect": "A frame digest can differ at its last byte.",
@@ -140,8 +137,7 @@
         "file": "rust/crates/types/src/journal_evidence.rs",
         "function": "same_digest",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 5
+      }]
     },
     "refuse_writer_pair_with_weakened_contract": {
       "defect": "Audit and its local contract both refuse the writer's unchanged pair.",
@@ -158,8 +154,7 @@
         "file": "verification/verus/sealed_stage_audit/laws.rs",
         "function": "the_audit_accepts_the_writers_sealed_pair",
         "category": "assertion failed"
-      }],
-      "min_verified_functions": 5
+      }]
     }
   }
 }
