@@ -1108,3 +1108,62 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
     );
     assert!(output.next().await.is_none());
 }
+
+#[tokio::test]
+async fn adapter_held_read_loss_after_a_page_names_that_journal() {
+    use proto::refusal::{JournalRegressed, Reason};
+
+    for (incarnation, matching) in [(INCARNATION, true), ([9; 32], false)] {
+        let request = proto::ReadRequest {
+            stream_all: true,
+            ..Default::default()
+        };
+        let reader = move |_: proto::ReadRequest| async move {
+            let chunks = [
+                Ok((
+                    proto::ReadPage {
+                        cut: Some(cut(8)),
+                        ..Default::default()
+                    },
+                    Rows::empty(),
+                )),
+                Err(Reason::JournalRegressed(JournalRegressed {
+                    head: Some(proto::Cut {
+                        incarnation: Bytes::copy_from_slice(&incarnation),
+                        ..cut(4)
+                    }),
+                })),
+            ];
+            Ok(stream::iter(chunks).boxed() as ReadStream)
+        };
+        let mut output = read_exchange(
+            reader,
+            schema("rtdb.adapter.v1.read"),
+            stream::iter([frame(request, Rows::empty())]),
+        )
+        .unwrap();
+        check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+        let page: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+        assert!(matches!(
+            page.outcome,
+            Some(proto::read_reply::Outcome::Page(_))
+        ));
+        let terminal = output.next().await.unwrap();
+        if matching {
+            let reply: proto::ReadReply = decode_control(terminal.unwrap()).unwrap();
+            assert!(matches!(
+                reply.outcome,
+                Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
+                    reason: Some(Reason::JournalRegressed(JournalRegressed { head: Some(head) })),
+                    ..
+                })) if head == cut(4)
+            ));
+        } else {
+            assert_eq!(
+                terminal.unwrap_err().message(),
+                "invalid adapter read surviving cut"
+            );
+        }
+        assert!(output.next().await.is_none());
+    }
+}

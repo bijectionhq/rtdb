@@ -8,6 +8,7 @@ pub mod proto {
 
 mod feed;
 mod flight;
+mod held;
 mod native;
 mod retention;
 mod validate;
@@ -17,6 +18,7 @@ pub use flight::{
     Backend, ChangePoll, Outcome, ReadStream, Row, Rows, SubmitBackend, SubmitResult, Verb,
     WriterBinding, exchange, read_exchange, submit_exchange,
 };
+pub use held::{HeldCutEvidenceError, held_cut_evidence};
 pub use native::{
     DataSubmitError, SubmitDecision, complete_submit, lower_data_submit, resolve_submit,
 };

@@ -378,14 +378,17 @@ where
                 return;
             }
         };
-        let mut basis = None;
+        let mut basis: Option<(proto::Cut, Option<proto::ReadCutEvidence>)> = None;
         loop {
             let response = responses.next().await
                 .ok_or_else(|| Status::internal("adapter read ended before its terminal chunk"))?;
             let (page, rows) = match response {
                 Ok(chunk) => chunk,
                 Err(reason) => {
-                    validate::read_refusal(&reason, expected_incarnation.as_deref())?;
+                    let incarnation = basis.as_ref()
+                        .map(|(cut, _)| cut.incarnation.as_ref())
+                        .or(expected_incarnation.as_deref());
+                    validate::read_refusal(&reason, incarnation)?;
                     yield encode(Outcome::Refusal(refusal(reason)), Rows::empty())?;
                     break;
                 }

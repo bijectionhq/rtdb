@@ -39,6 +39,8 @@ The router can register Submit separately with `submit_exchange` and a `SubmitBa
 Read returns an explicit journal regression and its surviving cut in the existing exchange.
 A caller can request the frame digest for that read cut and the original write positions of the returned rows.
 The reader obtains both from the same authorized held view, with a genesis anchor for the empty prefix.
+A fold-backed reader can use `held_cut_evidence` to check the retained digest at the admitted cursor.
+A retained digest mismatch requires withdrawing the held view and obtaining the authoritative surviving head.
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
 For Submit, the transport calls `SubmitBackend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
 The backend must check this incarnation and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
