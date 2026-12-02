@@ -5872,6 +5872,7 @@ async fn a_funded_standby_writes_while_both_control_planes_are_unavailable() {
     let closer = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[2]).unwrap();
     closer.close_for(stream, None, [9; 32]).await.unwrap();
     assert!(standby.transact(&put(4, 4, "after permanent close")).await.is_err());
+    assert_eq!(standby.fresh_view().await.err().unwrap().code, "rtdb/deployment-retired");
 }
 
 #[tokio::test]

@@ -730,6 +730,9 @@ impl Committed {
             Ok(grants) => grants,
             Err(_) => return Err(ReplayError::failed(journal_error(JournalError::Corrupted), previous)),
         };
+        if grants.is_closed() && let Some(funding) = &stream.writer_funding {
+            funding.observe_close();
+        }
         let source = ReplaySource { stream, historical: Some(cut), grants: Some(&grants) };
         Self::replay_source(source, store, end, previous, None).await
     }
