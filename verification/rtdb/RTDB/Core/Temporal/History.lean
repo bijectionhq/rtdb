@@ -3,7 +3,7 @@ import RTDB.Core.Temporal.Ref
 namespace RTDB.Core.Temporal
 
 def cutTime (history : List (Entry Value)) (cut : Pos) : Option Time :=
-  ((batches (history.take cut)).getLast?).map (·.t)
+  ((batches (history.take cut)).getLast?).map (·.t_c)
 
 def timeBasis (history : List (Entry Value)) (cut seen : Pos) (cap : Time) : Option Basis :=
   let throughCut := (cutTime history cut).getD (tMin - 1)
@@ -47,7 +47,7 @@ def eventsFor (history : List (Entry Value)) (table : TableRef) :
     match entry with
     | .batch batch =>
       pure (← batch.ops.zipIdx.mapM fun (op, ordinal) =>
-        lowerOperation history table (position + 1) ⟨batch.t, ordinal⟩ op).flatten
+        lowerOperation history table (position + 1) ⟨batch.t_c, ordinal⟩ op).flatten
     | _ => pure []
   return batches.flatten
 
