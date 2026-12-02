@@ -207,11 +207,40 @@ private theorem ceilingSegmentsProper {valid : Span} {later : List (Event Key Va
   obtain ⟨span, included, rfl⟩ := List.mem_map.mp member
   exact cellsProper included
 
+def canonicalCeiling (valid : Span) (later : List (Event Key Value)) : List (Span × Int) :=
+  coalesce (ceilingSegments valid later)
+
+theorem canonicalCeiling_normal (valid : Span) (later : List (Event Key Value)) :
+    (canonicalCeiling valid later).Pairwise
+      (fun left right => left.1.hi ≤ right.1.lo ∧
+        (left.1.hi = right.1.lo → left.2 ≠ right.2)) ∧
+      ∀ cell ∈ canonicalCeiling valid later, cell.1.lo < cell.1.hi :=
+  coalesceNormal _ (ceilingSegmentsOrdered valid later) ceilingSegmentsProper
+
+theorem canonicalCeiling_spec {valid : Span} (proper : valid.lo ≤ valid.hi)
+    (later : List (Event Key Value)) (point limit : Int) :
+    covered point limit (canonicalCeiling valid later) ↔
+      valid.mem point ∧ sysTo later point = limit := by
+  let segments := ceilingSegments valid later
+  rw [canonicalCeiling, coalesceCovered segments (ceilingSegmentsOrdered valid later) ceilingSegmentsProper]
+  constructor
+  · rintro ⟨span, included, inside⟩
+    obtain ⟨cell, cellIn, sameSegment⟩ := List.mem_map.mp included
+    change (cell, sysTo later cell.lo) = (span, limit) at sameSegment
+    obtain ⟨rfl, ceilingEq⟩ := Prod.mk.inj sameSegment
+    exact ⟨cellImpliesValid proper cellIn inside,
+      (sysToConstantInCell proper cellIn point inside).symm.trans ceilingEq⟩
+  · rintro ⟨inside, ceilingEq⟩
+    obtain ⟨cell, cellIn, cellPoint⟩ := (cells_cover point proper).mpr inside
+    have same := sysToConstantInCell proper cellIn point cellPoint
+    exact ⟨cell, List.mem_map.mpr ⟨cell, cellIn,
+      Prod.ext rfl (same.trans ceilingEq)⟩, cellPoint⟩
+
 def rowsFor (event : Event Key Value) (later : List (Event Key Value)) :
     List (Row Key Value) :=
   match event.op with
   | .put value valid =>
-    let runs := coalesce (ceilingSegments valid later)
+    let runs := canonicalCeiling valid later
     runs.filterMap fun (cell, ceiling) =>
       if event.time < ceiling then
         some ⟨event.iid, event.coord, value, cell, ⟨event.time, ceiling⟩⟩
@@ -227,7 +256,7 @@ theorem rowsFor_canonical (event : Event Key Value) (later : List (Event Key Val
   | delete | erase | eraseBefore => simp [rowsFor, operation]
   | put value valid =>
     rw [rowsFor, operation]
-    apply (coalesceNormal _ (ceilingSegmentsOrdered valid later) ceilingSegmentsProper).1.filterMap
+    apply (canonicalCeiling_normal valid later).1.filterMap
     rintro ⟨left, leftCeiling⟩ ⟨right, rightCeiling⟩ normal leftRow leftKept rightRow rightKept
     simp only [Option.ite_none_right_eq_some, Option.some.injEq] at leftKept rightKept
     obtain ⟨_, rfl⟩ := leftKept
@@ -239,33 +268,18 @@ theorem rowsFor_covers {event : Event Key Value} {value : Value} {valid : Span}
     (later : List (Event Key Value)) (point system : Int) :
     (∃ row ∈ rowsFor event later, row.valid.mem point ∧ row.system.mem system) ↔
       valid.mem point ∧ event.time ≤ system ∧ system < sysTo later point := by
-  let segments := ceilingSegments valid later
-  have ordered := ceilingSegmentsOrdered valid later
   rw [rowsFor, operation]
   constructor
   · rintro ⟨row, member, validPoint, systemPoint⟩
     obtain ⟨⟨span, ceiling⟩, included, selection⟩ := List.mem_filterMap.mp member
     simp only [Option.ite_none_right_eq_some, Option.some.injEq] at selection
     obtain ⟨_, rfl⟩ := selection
-    have coveredCell : covered point ceiling (coalesce segments) := ⟨span, included, validPoint⟩
-    obtain ⟨original, originalIn, originalPoint⟩ :=
-      (coalesceCovered segments ordered ceilingSegmentsProper point ceiling).mp coveredCell
-    obtain ⟨cell, cellIn, sameSegment⟩ := List.mem_map.mp originalIn
-    change (cell, sysTo later cell.lo) = (original, ceiling) at sameSegment
-    simp only [Prod.mk.injEq] at sameSegment
-    obtain ⟨rfl, ceilingEq⟩ := sameSegment
-    have same := sysToConstantInCell proper cellIn point originalPoint
-    refine ⟨cellImpliesValid proper cellIn originalPoint, systemPoint.1, ?_⟩
-    rw [← same, ceilingEq]
-    exact systemPoint.2
+    obtain ⟨inside, sameCeiling⟩ :=
+      (canonicalCeiling_spec proper later point ceiling).mp ⟨span, included, validPoint⟩
+    exact ⟨inside, systemPoint.1, sameCeiling ▸ systemPoint.2⟩
   · rintro ⟨validPoint, systemStart, systemEnd⟩
-    obtain ⟨cell, cellIn, cellPoint⟩ := (cells_cover point proper).mpr validPoint
-    have same := sysToConstantInCell proper cellIn point cellPoint
-    have cellKept : covered point (sysTo later point) segments := by
-      refine ⟨cell, List.mem_map.mpr ⟨cell, cellIn, ?_⟩, cellPoint⟩
-      rw [same]
     obtain ⟨span, spanIn, spanPoint⟩ :=
-      (coalesceCovered segments ordered ceilingSegmentsProper point (sysTo later point)).mpr cellKept
+      (canonicalCeiling_spec proper later point (sysTo later point)).mpr ⟨validPoint, rfl⟩
     refine ⟨⟨event.iid, event.coord, value, span, ⟨event.time, sysTo later point⟩⟩,
       List.mem_filterMap.mpr ⟨(span, sysTo later point), spanIn, ?_⟩,
       spanPoint, systemStart, systemEnd⟩

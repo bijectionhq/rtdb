@@ -1,4 +1,4 @@
-import RTDB.Core.Temporal.Ref
+import RTDB.Core.Temporal.PointAnswers
 
 namespace RTDB.Repr.Temporal
 
@@ -40,5 +40,30 @@ theorem coverage_simulates_ceiling (events : List (Event Key Value)) (point : In
     covered (events.filterMap (·.op.valid)) point = true ↔ sysTo events point < tMax := by
   rw [covered_by_operations, sysTo, accumulated_ceiling events point tMax addressable]
   simp
+
+theorem uncovered_at_system (events : List (Event Key Value)) (point system : Int)
+    (addressable : system < tMax) (throughSystem : ∀ event ∈ events, event.time ≤ system) :
+    covered (events.filterMap (·.op.valid)) point = false ↔ system < sysTo events point := by
+  rw [covered_by_operations, sysTo_after]
+  constructor
+  · intro uncovered
+    refine ⟨addressable, ?_⟩
+    intro event member hit
+    have covered : events.any (·.covers point) = true := List.any_eq_true.mpr ⟨event, member, hit⟩
+    rw [uncovered] at covered
+    contradiction
+  · rintro ⟨_, after⟩
+    apply Bool.eq_false_iff.mpr
+    intro hit
+    obtain ⟨event, member, covers⟩ := List.any_eq_true.mp hit
+    exact Int.not_lt.mpr (throughSystem event member) (after event member covers)
+
+theorem coverage_projects_the_point_answer {event : Event Key Value} {value : Value} {span : Span}
+    (operation : event.op = .put value span) (proper : span.lo ≤ span.hi)
+    (later : List (Event Key Value)) (point system : Int)
+    (addressable : system < tMax) (throughSystem : ∀ e ∈ later, e.time ≤ system) :
+    (∃ row ∈ rowsFor event later, row.valid.mem point ∧ row.system.mem system) ↔
+      span.mem point ∧ event.time ≤ system ∧ covered (later.filterMap (·.op.valid)) point = false := by
+  rw [rowsFor_covers operation proper, uncovered_at_system later point system addressable throughSystem]
 
 end RTDB.Repr.Temporal

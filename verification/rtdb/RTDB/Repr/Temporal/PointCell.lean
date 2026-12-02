@@ -1,4 +1,5 @@
 import RTDB.Core.Temporal.Ceiling
+import RTDB.Core.Temporal.Ref
 
 namespace RTDB.Repr.Temporal
 
@@ -37,5 +38,14 @@ theorem point_cell_simulates_ceiling {point candidate : Int} {cell span : Span}
     overwrite ceiling span time candidate = tMax := by
   obtain ⟨original, outside⟩ := clips_to_uncovered_side retained
   rw [overwrite_disjoint outside, openCell _ original]
+
+theorem first_eligible_cover_is_point_winner [DecidableEq Key] [Ord Key]
+    (events : List (Event Key Value)) (basis : Basis) (iid : Key) (system valid : Int)
+    (ordered : (liveEvents events basis).Pairwise (fun left right => newestFirst left right = true)) :
+    winner events basis iid system valid = (liveEvents events basis).find? (fun event =>
+      event.iid == iid && event.time ≤ system && event.covers valid) := by
+  let eligible (event : Event Key Value) := event.iid == iid && event.time ≤ system && event.covers valid
+  change (((liveEvents events basis).filter eligible).mergeSort newestFirst).head? = _
+  rw [List.mergeSort_of_pairwise (ordered.filter eligible), List.head?_filter]
 
 end RTDB.Repr.Temporal

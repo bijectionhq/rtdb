@@ -16,6 +16,11 @@ private theorem foldCeilingAfter (events : List (Event Key Value)) (initial vali
     · simp [cover, Int.lt_min, and_assoc]
     · simp [cover]
 
+theorem sysTo_after (events : List (Event Key Value)) (point system : Int) :
+    system < sysTo events point ↔
+      system < tMax ∧ ∀ event ∈ events, event.covers point = true → system < event.time :=
+  foldCeilingAfter events tMax point system
+
 theorem ceiling_step_matches_later_events (later : List (Event Key Value)) (event : Event Key Value)
     {span : Span} (validSpan : event.op.valid = some span)
     (bounded : event.time ≤ tMax) (ordered : ∀ future ∈ later, event.time ≤ future.time) :
@@ -34,6 +39,14 @@ theorem ceiling_step_matches_later_events (later : List (Event Key Value)) (even
     have priorAtLeast : event.time ≤ sysTo later point := by omega
     simp [covers, Int.min_eq_right priorAtLeast]
   · simp [covers]
+
+theorem canonicalCeiling_overwrite {domain change : Span} (proper : domain.lo ≤ domain.hi)
+    (later : List (Event Key Value)) (event : Event Key Value)
+    (validSpan : event.op.valid = some change) (bounded : event.time ≤ tMax)
+    (ordered : ∀ future ∈ later, event.time ≤ future.time) (point limit : Int) :
+    Segments.covered point limit (canonicalCeiling domain (later ++ [event])) ↔
+      domain.mem point ∧ overwrite (sysTo later) change event.time point = limit := by
+  rw [canonicalCeiling_spec proper, ceiling_step_matches_later_events later event validSpan bounded ordered]
 
 private def eligible [DecidableEq Key] (iid : Key) (system valid : Int)
     (event : Event Key Value) : Bool :=
