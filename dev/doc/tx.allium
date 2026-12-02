@@ -2123,6 +2123,7 @@ surface ConnectionLifecycle {
 -- A write-free validation reports its confirmed cut and the requested time.
 -- A streamed adapter read retains one admitted cut and reports complete coverage on its final successful chunk.
 -- A changes exchange reports the interval it inspected and the admission basis used to select visible changes.
+-- Its page belongs to the requested incarnation, table and starting cursor.
 -- A pending changes exchange can wait for an applied position above its observed head within the request's original deadline.
 -- An empty changes page still reports the positions it covered.
 

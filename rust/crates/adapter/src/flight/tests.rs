@@ -486,7 +486,7 @@ fn adapter_contract_applied_receipt_requires_exact_time_and_frame_digest() {
 }
 
 #[tokio::test]
-async fn adapter_feed_long_poll_advances_coverage_in_one_exchange() {
+async fn adapter_feed_reply_advances_coverage_in_one_exchange() {
     let mut backend = TestBackend::new(false);
     backend.change_ready = Some(Arc::new(AtomicBool::new(false)));
     let request = proto::ChangesRequest {
@@ -513,4 +513,52 @@ async fn adapter_feed_long_poll_advances_coverage_in_one_exchange() {
         if page.after == 2 && page.through == Some(cut(7)) && page.groups.is_empty())
     );
     assert!(output.next().await.is_none());
+}
+
+#[test]
+fn adapter_feed_reply_rejects_mismatched_change_coverage() {
+    let request = proto::ChangesRequest {
+        incarnation: Bytes::from_static(&INCARNATION),
+        after: 4,
+        through: Some(8),
+        projection: proto::ChangeProjection::Full.into(),
+        table: Some(proto::Table {
+            schema: "public".into(),
+            name: "items".into(),
+        }),
+        ..Default::default()
+    };
+    let mut page = proto::ChangePage {
+        after: 4,
+        through: Some(cut(7)),
+        seen: 10,
+        admitted_through: 8,
+        groups: vec![],
+    };
+    let rows = Rows::empty();
+    assert!(validate::change_page(&page, &rows, &request).is_ok());
+
+    page.after = 5;
+    assert!(validate::change_page(&page, &rows, &request).is_err());
+    page.after = 4;
+    page.through.as_mut().unwrap().incarnation = Bytes::from_static(&[2; 32]);
+    assert!(validate::change_page(&page, &rows, &request).is_err());
+    page.through = Some(cut(7));
+    page.admitted_through = 9;
+    assert!(validate::change_page(&page, &rows, &request).is_err());
+    page.admitted_through = 8;
+    page.groups.push(proto::ChangeGroup {
+        at: 7,
+        touches: vec![proto::Touch {
+            target: Some(proto::touch::Target::Erase(proto::EraseScope {
+                table: Some(proto::Table {
+                    schema: "public".into(),
+                    name: "foreign".into(),
+                }),
+                ranges: vec![proto::ByteRange::default()],
+            })),
+        }],
+        matched_ranges: vec![],
+    });
+    assert!(validate::change_page(&page, &rows, &request).is_err());
 }

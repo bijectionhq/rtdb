@@ -224,28 +224,45 @@ pub(super) fn read_page(
 pub(super) fn change_page(
     page: &proto::ChangePage,
     rows: &Rows,
-    keys_only: bool,
+    request: &proto::ChangesRequest,
 ) -> Result<(), Status> {
     use proto::touch::Target;
 
     let invalid = || Status::internal("invalid adapter changes page");
-    let through = page.through.as_ref().ok_or_else(invalid)?.position;
-    if page.admitted_through > page.seen
+    let cut = page.through.as_ref().ok_or_else(invalid)?;
+    let through = cut.position;
+    let keys_only = request.projection() == proto::ChangeProjection::FirstTouch;
+    if page.after != request.after
+        || cut.incarnation != request.incarnation
+        || page.admitted_through > page.seen
+        || request
+            .through
+            .is_some_and(|target| page.admitted_through > target)
         || !(page.after..=page.admitted_through).contains(&through)
         || (keys_only && page.groups.len() > 1)
+        || (request.limit_groups != 0 && page.groups.len() > request.limit_groups as usize)
     {
         return Err(invalid());
     }
     let mut previous = page.after;
     let mut row_index = 0;
     for group in &page.groups {
-        if group.at <= previous || group.at > through {
+        if group.at <= previous
+            || group.at > through
+            || (keys_only && group.at != through)
+            || group.touches.is_empty()
+            || (!keys_only && !group.matched_ranges.is_empty())
+            || group
+                .matched_ranges
+                .iter()
+                .any(|&index| index as usize >= request.ranges.len())
+        {
             return Err(invalid());
         }
         previous = group.at;
         for touch in &group.touches {
             let key = match &touch.target {
-                Some(Target::Erase(_)) => continue,
+                Some(Target::Erase(scope)) if scope.table == request.table => continue,
                 Some(Target::Key(key)) if keys_only => key,
                 Some(Target::Put(key) | Target::Delete(key) | Target::Counter(key))
                     if !keys_only =>
@@ -256,6 +273,7 @@ pub(super) fn change_page(
             };
             if key.row as usize != row_index
                 || row_index >= rows.len()
+                || key.table != request.table
                 || (keys_only && !key_only(rows, row_index))
             {
                 return Err(invalid());

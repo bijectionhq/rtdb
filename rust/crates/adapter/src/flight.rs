@@ -273,7 +273,6 @@ async fn unary(
             use proto::changes_reply::Outcome;
             let request: proto::ChangesRequest = decode_control(frame)?;
             validate::changes(&request)?;
-            let keys_only = request.projection() == proto::ChangeProjection::FirstTouch;
             let wait =
                 Duration::from_millis(u64::from(request.wait_millis)).min(Duration::from_secs(30));
             let (outcome, rows) = match poll_changes(
@@ -284,7 +283,7 @@ async fn unary(
             .await
             {
                 Ok((page, rows)) => {
-                    validate::change_page(&page, &rows, keys_only)?;
+                    validate::change_page(&page, &rows, &request)?;
                     (Outcome::Page(page), rows)
                 }
                 Err(reason) => (Outcome::Refusal(refusal(reason)), Rows::empty()),
