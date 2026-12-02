@@ -4697,8 +4697,12 @@ async fn proof7_exact_read_failover_chaos_drain_sigkill_fail_closed_and_quorum()
     application.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-async fn proof9_multi_replica_horizontal_exact_read_scaling() {
+async fn run_proof9_multi_replica_cell(
+    directory: Arc<dyn Directory>,
+    directory_arg: String,
+    report_tag: &str,
+    stop: CancellationToken,
+) {
     use arrow_flight::{FlightData, Ticket, decode::FlightRecordBatchStream, sql::Any};
     use futures::TryStreamExt as _;
     use prost::Name as _;
@@ -4711,6 +4715,8 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
         let rows = ids.map(|id| v1::Row {
             cells: [
                 ("_id".into(), scalar(Arc::new(Int64Array::from(vec![id])))),
+                ("grp".into(), scalar(Arc::new(Int64Array::from(vec![id % 25])))),
+                ("val".into(), scalar(Arc::new(Int64Array::from(vec![id * 7])))),
                 ("label".into(), scalar(Arc::new(StringArray::from(vec![format!("{prefix}-{id}")])))),
             ].into(),
             ..Default::default()
@@ -4768,18 +4774,19 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
         Ok((client, bearer, source))
     }
 
-    async fn run_agg(
+    async fn run_sql(
         client: &mut FlightServiceClient<tonic::transport::Channel>,
         bearer: &tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
         selection: v1::at::Selection,
-    ) -> Result<(i64, u64, Option<String>), tonic::Status> {
+        sql: &str,
+    ) -> Result<(Vec<arrow_array::RecordBatch>, u64, Option<String>), tonic::Status> {
         let request = v1::QueryRequest {
             source: Some(v1::Source {
                 branch: "main".into(),
                 at: Some(v1::At { selection: Some(selection) }),
                 layer: v1::Layer::Merged as i32,
             }),
-            sql: "SELECT COUNT(*) AS c FROM items".into(),
+            sql: sql.into(),
             ..Default::default()
         };
         let ticket = Any { type_url: v1::QueryRequest::type_url(), value: request.encode_to_vec().into() };
@@ -4799,19 +4806,65 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
             }
         }
         let batches: Vec<_> = FlightRecordBatchStream::new_from_flight_data(futures::stream::iter(frames)).try_collect().await.unwrap();
-        let count = batches[0].column(0).as_any().downcast_ref::<Int64Array>().unwrap().value(0);
         let pos = rtdb_types::rtdb_v1::Basis::from_bytes(&trailer.expect("trailer").basis.expect("basis").value).unwrap().position();
+        Ok((batches, pos, source))
+    }
+
+    async fn run_agg(
+        client: &mut FlightServiceClient<tonic::transport::Channel>,
+        bearer: &tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+        selection: v1::at::Selection,
+    ) -> Result<(i64, u64, Option<String>), tonic::Status> {
+        let (batches, pos, source) = run_sql(client, bearer, selection, "SELECT COUNT(*) AS c FROM items").await?;
+        let count = batches[0].column(0).as_any().downcast_ref::<Int64Array>().unwrap().value(0);
         Ok((count, pos, source))
+    }
+
+    const GROUP_BY_SQL: &str = "SELECT grp, COUNT(*) AS cnt, SUM(val) AS total, MIN(val) AS lo, MAX(val) AS hi FROM items GROUP BY grp ORDER BY grp";
+
+    async fn run_cpu_group_by_arm(
+        sessions: Vec<(FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>)>,
+        seed: v1::Basis,
+        duration: Duration,
+    ) -> (Vec<(FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>)>, serde_json::Value) {
+        let done = Arc::new(AtomicBool::new(false));
+        let started = Instant::now();
+        let mut tasks = Vec::with_capacity(sessions.len());
+        for (mut client, bearer) in sessions {
+            let r_done = done.clone();
+            let seed = seed.clone();
+            tasks.push(tokio::spawn(async move {
+                let mut lats = Vec::new();
+                while !r_done.load(Ordering::Relaxed) {
+                    let t0 = Instant::now();
+                    let (batches, _, source) = run_sql(&mut client, &bearer, v1::at::Selection::Exactly(seed.clone()), GROUP_BY_SQL).await.unwrap();
+                    lats.push(t0.elapsed().as_micros() as u64);
+                    assert_eq!(source.as_deref(), Some("replica"));
+                    let group_rows: usize = batches.iter().map(|b| b.num_rows()).sum();
+                    assert_eq!(group_rows, 25);
+                    let total_items: i64 = batches.iter()
+                        .flat_map(|b| b.column(1).as_any().downcast_ref::<Int64Array>().unwrap().values().iter().copied())
+                        .sum();
+                    assert_eq!(total_items, 2000);
+                }
+                (client, bearer, lats)
+            }));
+        }
+        tokio::time::sleep(duration).await;
+        done.store(true, Ordering::Relaxed);
+        let mut lats = Vec::new();
+        let mut returned = Vec::with_capacity(tasks.len());
+        for task in tasks {
+            let (c, b, l) = task.await.unwrap();
+            lats.extend(l);
+            returned.push((c, b));
+        }
+        (returned, summarize(lats, started.elapsed()))
     }
 
     const DB: &str = "proof9-scale";
     let root = tempfile::tempdir().unwrap();
-    let stop = CancellationToken::new();
     let _stop = stop.clone().drop_guard();
-    let directory = MemoryDirectory::new();
-    let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let directory_address = directory_listener.local_addr().unwrap();
-    let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
 
     let mut application = Cluster::start(Options::new([PRINCIPAL]).seed(99).timed()).await.unwrap();
     let mut activation = Cluster::start(Options::new([PRINCIPAL]).seed(98)).await.unwrap();
@@ -4831,7 +4884,7 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
     let capabilities = Arc::new(CellSecret::from_file(&cell_secret).unwrap());
     let control_key = ControlKey(capabilities.clone());
     let environment = Environment {
-        directory: directory_address.to_string(),
+        directory: directory_arg,
         objects: root.path().join("objects"),
         vault,
         control_binding: profile,
@@ -4849,8 +4902,8 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
     let budgets = root.path().join("worker-budget.json");
     let demand = root.path().join("default-demand.json");
     for (path, data) in [
-        (&budgets, json!({ "memory_bytes": 512 << 20, "cpu_millis_per_second": 4000, "replay_bytes": 64 << 20 })),
-        (&demand, json!({ "memory_bytes": 128 << 20, "cpu_millis_per_second": 1000, "replay_bytes": 32 << 20 })),
+        (&budgets, json!({ "memory_bytes": 512 << 20, "cpu_millis_per_second": 16000, "replay_bytes": 64 << 20 })),
+        (&demand, json!({ "memory_bytes": 128 << 20, "cpu_millis_per_second": 4000, "replay_bytes": 32 << 20 })),
     ] {
         std::fs::write(path, data.to_string()).unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -4863,24 +4916,27 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
     let mut controller = controller.spawn().unwrap();
     drop(sockets);
 
-    let mut nodes: Vec<_> = (0..4).map(|index| {
+    let spawn_worker = |index: usize| {
         let mut command = environment.process("node", &node_config);
         command.arg("--cache").arg(root.path().join(format!("cache-{index}")))
             .args(["--control", &addresses[index], "--zone", zones[index]])
             .arg("--placement-capacity").arg(&budgets)
             .args(["--memory-limit", &(2u64 << 30).to_string(), "--warm-replica-bytes", &(256 << 20).to_string(), "--min-residency", "2"]);
         command.spawn().unwrap()
-    }).collect();
-    let members = tokio::time::timeout(Duration::from_secs(20), async {
+    };
+
+    // Start 2 workers first (primary + 1 warm replica) to measure 1-replica CPU baseline.
+    let mut nodes: Vec<_> = (0..2).map(&spawn_worker).collect();
+    let initial_members = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let members: BTreeMap<_, _> = directory.members().await.unwrap().into_iter()
                 .filter(|member| member.may_receive_placements(rtdb_directory::now_ms()))
                 .map(|member| (member.control_address.unwrap(), member.id)).collect();
-            if members.len() == 4 { break members; }
+            if members.len() == 2 { break members; }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     }).await.unwrap();
-    let control_for: BTreeMap<_, _> = members.iter().map(|(addr, id)| (id.clone(), addr.clone())).collect();
+    let initial_control: BTreeMap<_, _> = initial_members.iter().map(|(addr, id)| (id.clone(), addr.clone())).collect();
 
     let keystore = root.path().join("tls.p12");
     let certificate = tls_identity(&keystore);
@@ -4906,6 +4962,68 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
     })).await;
     assert_eq!(admitted["outcome"], "admitted", "{admitted}");
 
+    let initial_route = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Some(pair) = directory.capacity_state().await.unwrap().routes.get(&installation.to_string()).cloned() {
+                break pair;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.expect("controller did not assign initial primary + backup");
+    assert!(initial_route.read_replicas.is_empty());
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let flight_address = listener.local_addr().unwrap();
+    let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), gateway::GatewayOptions::new(capabilities), stop.clone()));
+
+    let (mut writer, writer_bearer, _) = open_session(flight_address, DB, installation, false).await.unwrap();
+    let mut seed = None;
+    for chunk in 0..10 {
+        let start = chunk * 200 + 1;
+        seed = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", batch_item_transaction(start..(start + 200), "seed"))
+            .await.unwrap().basis;
+    }
+    let seed = seed.unwrap();
+    let seed_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&seed.value).unwrap().position();
+
+    tokio::time::timeout(Duration::from_secs(20), async {
+        let ctrl = &initial_control[&initial_route.backup];
+        loop {
+            if let Ok(Response::WarmReplicaStatus { replica: Some(status) }) =
+                control::call(ctrl, &Request::WarmReplicaStatus { name: DB.into() }, Duration::from_secs(2), &control_key).await
+                && status.through >= seed_pos && status.flight_endpoint.is_some()
+                && directory.deployment_by_name(DB).await.unwrap().and_then(|d| d.serving_residences).is_some_and(|r| r.len() >= 2)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.expect("initial warm backup did not catch up");
+
+    // Measure 1-replica CPU-bound GROUP BY throughput across 8 concurrent readers.
+    let mut one_replica_sessions = Vec::with_capacity(8);
+    for _ in 0..8 {
+        let (client, bearer, source) = open_session(flight_address, DB, installation, true).await.unwrap();
+        assert_eq!(source.as_deref(), Some("replica"));
+        one_replica_sessions.push((client, bearer));
+    }
+    let (_dropped_one_replica, one_replica_cpu_group_by) = run_cpu_group_by_arm(
+        one_replica_sessions, seed.clone(), Duration::from_secs(4),
+    ).await;
+
+    // Scale out dynamically: add workers 3 and 4 so controller promotes placement to 2 warm replicas across 3 zones.
+    nodes.extend((2..4).map(&spawn_worker));
+    let members = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let members: BTreeMap<_, _> = directory.members().await.unwrap().into_iter()
+                .filter(|member| member.may_receive_placements(rtdb_directory::now_ms()))
+                .map(|member| (member.control_address.unwrap(), member.id)).collect();
+            if members.len() == 4 { break members; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    let control_for: BTreeMap<_, _> = members.iter().map(|(addr, id)| (id.clone(), addr.clone())).collect();
+
     let route = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             if let Some(pair) = directory.capacity_state().await.unwrap().routes.get(&installation.to_string()).cloned()
@@ -4915,22 +5033,12 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-    }).await.expect("controller did not assign backup + 1 extra warm replica");
+    }).await.expect("controller did not scale out to backup + 1 extra warm replica");
     let extra_replica = route.read_replicas[0].clone();
     assert_ne!(route.primary, route.backup);
     assert_ne!(route.primary, extra_replica);
     assert_ne!(route.backup, extra_replica);
 
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let flight_address = listener.local_addr().unwrap();
-    let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), gateway::GatewayOptions::new(capabilities), stop.clone()));
-
-    let (mut writer, writer_bearer, _) = open_session(flight_address, DB, installation, false).await.unwrap();
-    let seed = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", batch_item_transaction(1..201, "seed"))
-        .await.unwrap().basis.unwrap();
-    let seed_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&seed.value).unwrap().position();
-
-    // Wait for BOTH warm replicas (backup + extra read replica) to catch up and enroll!
     let enrolled_replicas = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let mut ready = BTreeSet::new();
@@ -4954,7 +5062,7 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
     }).await.expect("both warm replicas did not warm up and enroll");
     assert_eq!(enrolled_replicas, 2);
 
-    // Open 8 failover exact-read sessions (round-robin fans them out across both warm replicas).
+    // Open 8 failover exact-read sessions (round-robin fans them out 4+4 across both warm replicas).
     let mut sessions = Vec::with_capacity(8);
     for _ in 0..8 {
         let (client, bearer, source) = open_session(flight_address, DB, installation, true).await.unwrap();
@@ -4962,7 +5070,15 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
         sessions.push((client, bearer));
     }
 
-    let next_id = Arc::new(AtomicI64::new(201));
+    // Measure 2-replica CPU-bound GROUP BY throughput on the exact same 2,000 rows & 8 readers.
+    let (sessions, two_replica_cpu_group_by) = run_cpu_group_by_arm(
+        sessions, seed.clone(), Duration::from_secs(4),
+    ).await;
+    let one_qps = one_replica_cpu_group_by["ops_per_s"].as_f64().unwrap();
+    let two_qps = two_replica_cpu_group_by["ops_per_s"].as_f64().unwrap();
+    let cpu_scaling_speedup = if one_qps > 0.0 { ((two_qps / one_qps) * 100.0).round() / 100.0 } else { 0.0 };
+
+    let next_id = Arc::new(AtomicI64::new(2001));
     let run_8_reader_arm = |
         sessions: Vec<(FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>)>,
         writer: FlightServiceClient<tonic::transport::Channel>,
@@ -5007,7 +5123,7 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
                     let t0 = Instant::now();
                     let (count, _, source) = run_agg(&mut client, &bearer, sel).await.unwrap();
                     lats.push(t0.elapsed().as_micros() as u64);
-                    assert!(count >= 200);
+                    assert!(count >= 2000);
                     assert_eq!(source.as_deref(), Some("replica"));
                 }
                 (client, bearer, lats)
@@ -5052,7 +5168,7 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
             let mut last_source = None;
             while !stop_flag.load(Ordering::Relaxed) {
                 match run_agg(&mut client, &bearer, v1::at::Selection::AtLeast(basis.clone())).await {
-                    Ok((count, _, source)) if count >= 200 => {
+                    Ok((count, _, source)) if count >= 2000 => {
                         ok.fetch_add(1, Ordering::Relaxed);
                         last_source = source;
                     }
@@ -5098,9 +5214,14 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
     assert_ne!(healed_extra, route.primary);
     assert_ne!(healed_extra, route.backup);
 
-    println!("PROOF9_MULTI_REPLICA_JSON={}", serde_json::to_string_pretty(&json!({
-        "config": { "workers": 4, "warm_replicas": 2, "readers": 8, "arm_seconds": 5 },
+    println!("{report_tag}={}", serde_json::to_string_pretty(&json!({
+        "config": { "workers": 4, "warm_replicas": 2, "readers": 8, "seed_rows": 2000 },
         "enrolled_warm_replicas": enrolled_replicas,
+        "cpu_group_by_scaling": {
+            "one_warm_replica": one_replica_cpu_group_by,
+            "two_warm_replicas": two_replica_cpu_group_by,
+            "speedup_2x_vs_1x": cpu_scaling_speedup,
+        },
         "two_replica_at_least": two_replica_at_least,
         "two_replica_exact_pinned": two_replica_exact,
         "sigkill_one_of_two_replicas": {
@@ -5118,7 +5239,32 @@ async fn proof9_multi_replica_horizontal_exact_read_scaling() {
     stop.cancel();
     controller.kill().await.unwrap();
     flight_task.await.unwrap().unwrap();
-    directory_task.await.unwrap().unwrap();
     activation.shutdown().await.unwrap();
     application.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn proof9_multi_replica_horizontal_exact_read_scaling() {
+    let stop = CancellationToken::new();
+    let directory = MemoryDirectory::new();
+    let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let directory_address = directory_listener.local_addr().unwrap();
+    let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
+    run_proof9_multi_replica_cell(directory, directory_address.to_string(), "PROOF9_MULTI_REPLICA_JSON", stop).await;
+    directory_task.await.unwrap().unwrap();
+}
+
+#[cfg(all(unix, feature = "dynamodb"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+#[ignore = "local release-mode DynamoDB multi-replica scaling and failover proof"]
+async fn proof9_dynamodb_multi_replica_warm_placement_and_failover() {
+    let Ok(endpoint) = std::env::var("RTDB_DYNAMODB_ENDPOINT") else {
+        panic!("RTDB_DYNAMODB_ENDPOINT must be set for proof9_dynamodb_multi_replica_warm_placement_and_failover");
+    };
+    let stop = CancellationToken::new();
+    let prefix = format!("rtdb-p9-{}", Uuid::new_v4().simple());
+    let directory = rtdb_directory::DynamoDirectory::local(&endpoint, rtdb_directory::DynamoTables::with_prefix(&prefix));
+    directory.create_tables().await.unwrap();
+    let directory = Arc::new(directory.follow_admission_slots().await.unwrap());
+    run_proof9_multi_replica_cell(directory, format!("dynamodb:{prefix}"), "PROOF9_DYNAMODB_MULTI_REPLICA_JSON", stop).await;
 }
