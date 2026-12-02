@@ -111,6 +111,94 @@ theorem catalog_receipt_comes_from_checkpoint_or_physical_publication {Value : T
       exact stored
     exact .inr ⟨frame, source, start, by omega, actual, entry, lowered, before, after, cut, applied⟩
 
+
+private theorem catalog_records_append {Value : Type} (decode : Core.Entry Value → List Catalog.Record)
+    (first : Nat) (left right : List (Compose.Database.Slot Value)) :
+    catalogRecords decode first (left ++ right) =
+      catalogRecords decode first left ++ catalogRecords decode (first + left.length) right := by
+  simp [catalogRecords, List.zipIdx_append]
+
+private theorem projected_record_position {Value : Type} {decode : Core.Entry Value → List Catalog.Record}
+    {first : Nat} {slots : List (Compose.Database.Slot Value)} {record : Nat × Catalog.Record}
+    (present : record ∈ catalogRecords decode first slots) : first ≤ record.1 ∧ record.1 < first + slots.length := by
+  obtain ⟨⟨slot, assigned⟩, indexed, included⟩ := List.mem_flatMap.mp present
+  obtain ⟨starts, stored⟩ := List.mem_zipIdx_iff_le_and_getElem?_sub.mp indexed
+  cases slot with
+  | none => exact False.elim (List.not_mem_nil included)
+  | some frame =>
+    obtain ⟨effect, _, rfl⟩ := List.mem_map.mp included
+    have bound := (List.getElem?_eq_some_iff.mp stored).1
+    exact ⟨starts, by dsimp at *; omega⟩
+
+private theorem unique_middle {Item : Type} {middle : Item} {left right before after : List Item}
+    (earliest : middle ∉ left) (latest : middle ∉ right)
+    (same : left ++ middle :: right = before ++ middle :: after) : left = before := by
+  induction left generalizing before with
+  | nil =>
+    cases before with
+    | nil => rfl
+    | cons other before =>
+      have tail := (List.cons.inj same).2
+      exact False.elim (latest (tail ▸ List.mem_append_right _ List.mem_cons_self))
+  | cons other left ih =>
+    cases before with
+    | nil =>
+      have head := (List.cons.inj same).1
+      exact False.elim (earliest (head ▸ List.mem_cons_self))
+    | cons another before =>
+      obtain ⟨rfl, tail⟩ := List.cons.inj same
+      exact congrArg (other :: ·) (ih (fun found => earliest (List.mem_cons_of_mem _ found)) tail)
+
+/-- A receipt from an atomic suffix publication is checked against the exact earlier replay slots. -/
+theorem catalog_receipt_uses_its_physical_predecessor {Value : Type}
+    {view : Log.View (Compose.Database.Slot Value)} (page : Log.Page view) (checkpoint : Catalog.Checkpoint)
+    (decode : Core.Entry Value → List Catalog.Record) (publicationOf : Core.Publication → Option Catalog.Publication)
+    (faithful : ∀ entry publication, Catalog.Record.publication publication ∈ decode entry →
+      ∃ source, entry = .publish source ∧ publicationOf source = some publication)
+    (atomic : ∀ source publication, publicationOf source = some publication →
+      decode (.publish source) = [.publication publication])
+    {publication : Catalog.Publication} {position : Nat}
+    (receipt : Catalog.appliedAt
+      (Catalog.foldCatalog (Catalog.restore checkpoint) (catalogRecords decode (page.after + 1) page.records))
+      publication = some position) :
+    (position, publication) ∈ (Catalog.restore checkpoint).applied ∨
+      ∃ frame source, page.after < position ∧ position ≤ page.through ∧
+        view.history[position - 1]? = some (some frame) ∧ frame.stored.entry = .publish source ∧
+        publicationOf source = some publication ∧
+        Catalog.decide (Catalog.foldCatalog (Catalog.restore checkpoint)
+          (catalogRecords decode (page.after + 1) (page.records.take (position - (page.after + 1)))))
+          position publication = .applied := by
+  rcases catalog_receipt_comes_from_checkpoint_or_physical_publication page checkpoint decode publicationOf
+    faithful receipt with inCheckpoint | ⟨frame, source, afterAnchor, through, slot, entry, lowered, before, after, cut, applied⟩
+  · exact .inl inCheckpoint
+  refine .inr ⟨frame, source, afterAnchor, through, slot, entry, lowered, ?_⟩
+  let offset := position - (page.after + 1)
+  let earlier := page.records.take offset
+  let later := page.records.drop (offset + 1)
+  have within : offset < page.records.length := by rw [Log.page_length]; dsimp [offset]; omega
+  have actual : page.records[offset]? = some (some frame) := by
+    unfold Log.Page.records
+    rw [List.getElem?_take, ite_eq_left (Log.page_length page ▸ within), List.getElem?_drop]
+    rw [show page.after + offset = position - 1 by dsimp [offset]; omega]
+    exact slot
+  have actualValue : page.records[offset] = some frame := (List.getElem?_eq_some_iff.mp actual).2
+  have physicalSplit : page.records = earlier ++ some frame :: later := by
+    dsimp [earlier, later]
+    rw [← actualValue, ← List.drop_eq_getElem_cons within, List.take_append_drop]
+  have earlierLength : earlier.length = offset := by simp [earlier, Nat.min_eq_left (Nat.le_of_lt within)]
+  have middlePos : page.after + 1 + earlier.length = position := by rw [earlierLength]; dsimp [offset]; omega
+  have decodedSplit : catalogRecords decode (page.after + 1) page.records =
+      catalogRecords decode (page.after + 1) earlier ++ (position, .publication publication) ::
+        catalogRecords decode (position + 1) later := by
+    conv => lhs; rw [physicalSplit, catalog_records_append, middlePos]
+    simp [catalogRecords, List.zipIdx_cons, entry, atomic source publication lowered]
+  have samePrefix := unique_middle
+    (fun present => Nat.not_lt_of_ge (Nat.le_of_eq middlePos) (projected_record_position present).2)
+    (fun present => Nat.not_succ_le_self position (projected_record_position present).1)
+    (decodedSplit.symm.trans cut)
+  rw [← samePrefix] at applied
+  exact applied
+
 private def fixturePublication : Catalog.Publication :=
   ⟨0, [], some ⟨0, 1⟩, [], none, none⟩
 
@@ -130,7 +218,9 @@ theorem receipt_keeps_publication_slot_through_retirement :
     let view : Log.View (Compose.Database.Slot Unit) := ⟨[none, none, some apply, some retire], 1, by decide⟩
     let page : Log.Page view := ⟨1, 4, by decide, by decide, by decide⟩
     let catalog := Catalog.foldCatalog {} (catalogRecords fixtureDecode (page.after + 1) page.records)
-    Catalog.appliedAt catalog fixturePublication = some 3 ∧ catalog.retired = some 4 := by
-  exact ⟨rfl, rfl⟩
+    Catalog.appliedAt catalog fixturePublication = some 3 ∧ catalog.retired = some 4 ∧
+      Catalog.decide (Catalog.foldCatalog {} (catalogRecords fixtureDecode (page.after + 1) (page.records.take 1)))
+        3 fixturePublication = .applied := by
+  exact ⟨rfl, rfl, rfl⟩
 
 end RTDB.System.Execution
