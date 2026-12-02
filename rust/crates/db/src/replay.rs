@@ -563,6 +563,8 @@ pub(crate) struct Committed {
     pub(crate) checkpointed_store_history_floor: u64,
     /// The digest of the journal bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
+    /// The authenticated historical cut `(end, root)` whose full prefix through `head` this state verified.
+    verified_cut: Option<(Lsn, [u8; 32])>,
     pub(crate) replay_trace: ReplayTrace,
 }
 
@@ -573,11 +575,12 @@ struct ReplaySource<'a> {
     stream: &'a Stream,
     historical: Option<&'a HistoricalPublishedCut>,
     grants: Option<&'a GrantHistory>,
+    allow_live_pages: bool,
 }
 
 impl<'a> ReplaySource<'a> {
     fn live(stream: &'a Stream) -> Self {
-        Self { stream, historical: None, grants: None }
+        Self { stream, historical: None, grants: None, allow_live_pages: true }
     }
 
     async fn retained_prefix(self) -> rtdb_stream_journal::Result<Option<RetainedPrefix>> {
@@ -589,7 +592,21 @@ impl<'a> ReplaySource<'a> {
 
     async fn read(self, from: Lsn) -> rtdb_stream_journal::Result<Page> {
         match self.historical {
-            Some(cut) => self.read_historical(cut, from).await,
+            Some(cut) => {
+                if self.allow_live_pages
+                    && from >= cut.prefix.floor
+                    && from <= cut.prefix.head
+                    && let Ok(mut page) = self.stream.read(from).await
+                    && page.floor == cut.prefix.floor
+                    && page.head >= cut.prefix.head
+                    && page.records.first().is_some_and(|(lsn, _)| *lsn == from)
+                {
+                    page.records.retain(|(lsn, _)| *lsn <= cut.prefix.head);
+                    page.head = cut.prefix.head;
+                    return Ok(page);
+                }
+                self.read_historical(cut, from).await
+            }
             None => self.stream.read(from).await,
         }
     }
@@ -687,6 +704,7 @@ impl Committed {
             holds: Holds::default(),
             checkpointed_store_history_floor: 0,
             tail: None,
+            verified_cut: None,
             replay_trace: ReplayTrace::default(),
         }
     }
@@ -699,7 +717,7 @@ impl Committed {
     ) -> std::result::Result<Self, ReplayError> {
         if stream.ordered_writer_grants {
             let (cut, previous) = Self::current_grant_history(stream, end, previous).await?;
-            return Self::read_historical_to(stream, store, &cut, end, previous).await;
+            return Self::read_historical_to(stream, store, &cut, end, previous, true).await;
         }
         Self::read_through_retained(stream, store, end, previous, None).await
     }
@@ -714,11 +732,12 @@ impl Committed {
     pub(crate) async fn read_historical(
         stream: &Stream, store: &dyn ObjectStore, cut: &HistoricalPublishedCut, previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
-        Self::read_historical_to(stream, store, cut, cut.prefix.head, previous).await
+        Self::read_historical_to(stream, store, cut, cut.prefix.head, previous, false).await
     }
 
     async fn read_historical_to(
-        stream: &Stream, store: &dyn ObjectStore, cut: &HistoricalPublishedCut, end: Lsn, previous: Option<Self>,
+        stream: &Stream, store: &dyn ObjectStore, cut: &HistoricalPublishedCut, end: Lsn,
+        mut previous: Option<Self>, allow_live_pages: bool,
     ) -> std::result::Result<Self, ReplayError> {
         if cut.proof.stream() != stream.id || cut.proof.end() != cut.prefix.head {
             return Err(ReplayError::failed(journal_error(JournalError::Corrupted), previous));
@@ -730,8 +749,29 @@ impl Committed {
             Ok(grants) => grants,
             Err(_) => return Err(ReplayError::failed(journal_error(JournalError::Corrupted), previous)),
         };
-        let source = ReplaySource { stream, historical: Some(cut), grants: Some(&grants) };
-        Self::replay_source(source, store, end, previous, None).await
+        let cut_identity = (cut.proof.end(), cut.proof.root());
+        if allow_live_pages
+            && end == cut.prefix.head
+            && let Some(mut state) = previous.take_if(|state| {
+                !state.projected
+                    && state.retained_bytes_complete
+                    && state.head == cut.proof.end()
+                    && state.journal_floor == cut.prefix.floor
+                    && state.verified_cut == Some(cut_identity)
+            })
+        {
+            if let Some(grant) = grants.tip() {
+                state.apply_writer_grant(grant);
+            }
+            state.holds.discard_trimmed(state.journal_floor);
+            return Ok(state);
+        }
+        let source = ReplaySource { stream, historical: Some(cut), grants: Some(&grants), allow_live_pages };
+        let mut state = Self::replay_source(source, store, end, previous, None).await?;
+        if state.head == cut.proof.end() {
+            state.verified_cut = Some(cut_identity);
+        }
+        Ok(state)
     }
 
     async fn current_grant_history(stream: &Stream, minimum: Lsn, previous: Option<Self>)
@@ -761,12 +801,25 @@ impl Committed {
         stream: &Stream, store: &dyn ObjectStore, previous: Option<Self>, project: bool,
     ) -> std::result::Result<Self, ReplayError> {
         if stream.ordered_writer_grants {
-            let end = match stream.head().await {
+            let Some(journal) = &stream.history else {
+                return Err(ReplayError::failed(journal_error(JournalError::Unavailable), previous));
+            };
+            let (head, cut) = tokio::join!(
+                stream.head(),
+                journal.historical_published_cut(stream.id),
+            );
+            let end = match head {
                 Ok(end) => end,
                 Err(error) => return Err(ReplayError::failed(error, previous)),
             };
-            let (cut, previous) = Self::current_grant_history(stream, end, previous).await?;
-            return Self::read_historical(stream, store, &cut, previous).await;
+            let cut = match cut {
+                Ok(cut) if cut.prefix.head >= end => cut,
+                _ => {
+                    let (cut, previous) = Self::current_grant_history(stream, end, previous).await?;
+                    return Self::read_historical_to(stream, store, &cut, cut.prefix.head, previous, true).await;
+                }
+            };
+            return Self::read_historical_to(stream, store, &cut, cut.prefix.head, previous, true).await;
         }
         let retained = if previous.is_none() {
             stream.retained_prefix().await.map_err(|error| ReplayError::failed(journal_error(error), None))?
@@ -1457,6 +1510,7 @@ impl Committed {
         self.epoch = entry.epoch;
         self.head = lsn;
         self.tail = None;
+        self.verified_cut = None;
         self.records.push(entry.record);
         self.record_charges.push_back(charge);
         self.retained_bytes += charge;

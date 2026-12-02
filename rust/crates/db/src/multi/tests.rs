@@ -5729,3 +5729,30 @@ async fn ordered_writer_grants_can_reacquire_with_a_new_proposer_after_expiry() 
     assert_ne!(holder.ordered_writer_actor().unwrap(), first);
     assert_eq!(holder.transact(&put(1, 1, "fresh proposer")).await.unwrap().outcome, Outcome::Then);
 }
+
+#[tokio::test]
+async fn ordered_writer_grants_follower_batches_historical_replay_and_reuses_verified_cut() {
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut holder = cluster.signed_node(&keepers, stream, 1).with_ordered_writer_grants();
+    holder.create().await.unwrap();
+    assert_eq!(holder.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+
+    let mut last_receipt = None;
+    for i in 1..=40u8 {
+        last_receipt = Some(holder.transact(&put(i, i64::from(i), &format!("row-{i}"))).await.unwrap());
+    }
+    let last_basis = last_receipt.unwrap().basis;
+
+    let mut follower = cluster.signed_node(&keepers, stream, 2).with_ordered_writer_grants();
+    let (index1, gen1) = follower.fresh_view().await.unwrap();
+    assert_eq!(index1.head().basis, last_basis);
+
+    let (index2, gen2) = follower.fresh_view().await.unwrap();
+    assert_eq!(index2.head().basis, last_basis);
+    assert_eq!(gen1, gen2);
+
+    let after = holder.transact(&put(41, 41, "after-fast-path")).await.unwrap();
+    let (index3, _) = follower.fresh_view().await.unwrap();
+    assert_eq!(index3.head().basis, after.basis);
+}
