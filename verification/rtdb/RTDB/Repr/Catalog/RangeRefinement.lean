@@ -4,7 +4,7 @@ import RTDB.Repr.Range
 namespace RTDB.Repr.Catalog
 
 open PointTrace Refinement
-open RTDB.Core.Temporal (Refusal Window)
+open RTDB.Core.Temporal (Refusal Row Window)
 
 theorem range_refines_history_at_admitted_point [DecidableEq Image]
     (contents : File → List (Piece Image)) (catalog : TableCat)
@@ -58,5 +58,59 @@ theorem range_refines_history_at_admitted_point [DecidableEq Image]
     exact ⟨allowed, (winners allowed).mpr observed⟩
 
 #print axioms range_refines_history_at_admitted_point
+
+theorem admitted_catalog_version_has_the_same_canonical_segments [DecidableEq Image]
+    (contents : File → List (Piece Image)) (catalog : TableCat)
+    (tail history : List (Piece Image)) (floor : Floor) (head cut seen : Pos)
+    (time : Nat → Int) (cap : Int) (meets : Nat → Bool) (window : Window)
+    (version : Range.Version Image) (meetsVersion : meets version.iid = true)
+    (trace : AppliedTrace contents catalog tail floor head (den history))
+    (physicalAligned : Aligned (catalog.live.flatMap contents ++ tail) time)
+    (logicalAligned : Aligned history time)
+    (physicalProper : ∀ piece ∈ catalog.live.flatMap contents ++ tail, piece.span.lower ≤ piece.span.upper)
+    (logicalProper : ∀ piece ∈ history, piece.span.lower ≤ piece.span.upper)
+    (physical logical : List (Row Nat Image))
+    (physicalAnswer : Range.answerPieces (catalog.live.flatMap contents ++ tail)
+      ⟨time cut, time seen, cap⟩ meets window = .ok physical)
+    (logicalAnswer : Range.answerPieces history ⟨time cut, time seen, cap⟩ meets window = .ok logical)
+    (admitted : floor.admits head ⟨cut, seen, version.iid, cap, version.coord.t, 0⟩)
+    (bounded : cap ≤ RTDB.Core.tMax)
+    (physicalStart : ∀ row ∈ physical, version.matches row → row.system.lo = version.coord.t)
+    (logicalStart : ∀ row ∈ logical, version.matches row → row.system.lo = version.coord.t)
+    (physicalNormal : Range.Canonical (version.segments physical))
+    (logicalNormal : Range.Canonical (version.segments logical))
+    (physicalEnds : Range.CeilingsAtCut (version.segments physical) version.coord.t cap RTDB.Core.tMax)
+    (logicalEnds : Range.CeilingsAtCut (version.segments logical) version.coord.t cap RTDB.Core.tMax)
+    (windowCovers : ∀ valid system, version.coord.t ≤ system → system < cap →
+      ((version.probe valid system).observed physical ∨ (version.probe valid system).observed logical) →
+        window.valid.mem valid ∧ window.system.mem system) :
+    version.segments physical = version.segments logical := by
+  obtain ⟨atCut, atStart, headSeen, cutSeen, startBeforeCap⟩ := admitted
+  apply Range.canonical_answer_versions_are_determined_by_points
+    version physical logical version.coord.t cap RTDB.Core.tMax startBeforeCap
+    physicalStart logicalStart physicalNormal logicalNormal physicalEnds logicalEnds
+  intro valid system afterStart beforeCap
+  let probe := version.probe valid system
+  have agrees (visible : probe.observed physical ∨ probe.observed logical) :
+      probe.observed physical ↔ probe.observed logical := by
+    have probeAdmitted : floor.admits head ⟨cut, seen, probe.iid, cap, probe.system, probe.valid⟩ :=
+      ⟨atCut, Int.le_trans atStart afterStart, headSeen, cutSeen, beforeCap⟩
+    obtain ⟨validWindow, systemWindow⟩ := windowCovers valid system afterStart beforeCap visible
+    have observations := (range_refines_history_at_admitted_point contents catalog tail history floor
+      head cut seen time cap meets window probe meetsVersion trace physicalAligned logicalAligned
+      physicalProper logicalProper probeAdmitted (Int.lt_of_lt_of_le beforeCap bounded)
+      validWindow systemWindow).2
+    rw [physicalAnswer, logicalAnswer] at observations
+    constructor
+    · intro present
+      obtain ⟨rows, equal, found⟩ := observations.mp ⟨physical, rfl, present⟩
+      exact (Except.ok.inj equal).symm ▸ found
+    · intro present
+      obtain ⟨rows, equal, found⟩ := observations.mpr ⟨logical, rfl, present⟩
+      exact (Except.ok.inj equal).symm ▸ found
+  exact ⟨fun present => (agrees (Or.inl present)).mp present,
+    fun present => (agrees (Or.inr present)).mpr present⟩
+
+#print axioms admitted_catalog_version_has_the_same_canonical_segments
 
 end RTDB.Repr.Catalog
