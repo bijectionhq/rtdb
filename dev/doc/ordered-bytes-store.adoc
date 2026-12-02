@@ -219,7 +219,9 @@ The writer can then collect superseded manifests outside the retained checkpoint
 
 An installation's appends share one version line.
 Today one holder bounds ordering, resolution and its resident set (object storage is elastic).
-RTDB's target splits an ordering tier from place-sharded resolvers and storage, with epoch-fenced place handoff and no change to commit order (`verification/tla/ShardedOrder.tla`).
+The sharded-resolution study explores an ordering tier separate from place-sharded resolvers and storage, with epoch-fenced place handoff.
+Its model and configurations live in link:../../verification/future/[future verification studies].
+The kernel rollout specifies one order per database.
 A conflict and a validation record the raw sample alongside their SQL coordinate and return their ordinary reply shape.
 A write-free append is therefore not a v1 validation (`Transact::validates_only`), which answers at the acquired basis without a record: it is ordered and appended like a commit, so every append needs write access.
 `Read` reads a branch view at the selected cut.
