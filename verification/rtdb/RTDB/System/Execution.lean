@@ -134,7 +134,7 @@ theorem ledger_stays_ready {Value : Type} {backend : Backend Value} (run : Run (
   | zero => exact initial
   | succ time ih => exact ledger_step_ready (run.next time) db ih
 
-private theorem object_deletion_requires_grant {Value : Type} {backend : Backend Value}
+theorem object_deletion_requires_grant {Value : Type} {backend : Backend Value}
     {before after : State backend} {node : NodeId} {key : ObjectKey}
     (step : Next before (.object node (.delete key)) after) :
     ∃ ledger, before.store.ledgers key.incarnation = some ledger ∧ ledger.image.granted (.obj key) := by
@@ -200,8 +200,8 @@ theorem install_from_retained_page {Value Output : Type} {view : Log.View (Optio
   exact ⟨cut, rfl, rfl, rfl, rfl, (Recovery.Install.install_exact cut).trans (fold_slots fold _)⟩
 
 /-- The native recovery cover names the first retained slot, while the port floor is the last removed one. -/
-def recoveryPage {Value : Type} {view : Log.View (Option (Framed Value))}
-    {base : Recovery.Cover.AnnouncedBase Digest KeyName}
+def recoveryPage {Value ImageRoot Key : Type} {view : Log.View (Option (Framed Value))}
+    {base : Recovery.Cover.AnnouncedBase ImageRoot Key}
     (retained : Recovery.Cover.CoversRetained base (view.floor + 1) view.head) : Log.Page view where
   after := base.edges.through
   through := view.head
