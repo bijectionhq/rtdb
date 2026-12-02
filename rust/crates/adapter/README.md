@@ -1,0 +1,41 @@
+# RTDB adapter v1
+
+The adapter carries ordered byte-table operations in one Arrow Flight DoExchange.
+The versioned descriptor, frame layout, and payloads are defined in [rtdb.adapter.v1.proto](../../proto/rtdb.adapter.v1.proto).
+Stored keys and values are Arrow Binary columns.
+The IPC decoder borrows each byte span from the received Flight body.
+Counters occupy a separate signed i64 column.
+
+| Adapter verb | Store v1 predecessor | Client round trips |
+| --- | --- | --- |
+| `submit` | Append, validation-only Append, and bounded Append | 1 per submitted batch, including guards and alternatives |
+| `read` | Read and Rank | 1 per bounded page or complete streamed selection |
+| `changes` | Watch and ChangedKeys | 1 per page, including key ranges, first-touch projection, and bounded long-poll |
+| `hold` | VersionHold and its renewal operations | 1 to create, then 0 renewals |
+| `handoff` | FenceWriter, ClaimWriter, HandoffWriter, and ReadWriterHandoff | 1 per handoff, including the adopted cut |
+
+The client sends the command schema and request batches without waiting for a response.
+A submit exchange can pipeline independent batches.
+RTDB resolves a submission before dispatching its successor and returns replies in request order.
+An ambiguous write outcome ends the exchange.
+A retry carries the same body, explicit time, and principal-scoped retry key in a new exchange.
+The ordered resolver owns durable receipt comparison.
+The server samples the clock observation used for lead checking at resolution.
+An applied receipt carries the exact requested time and the digest of the committed frame.
+A write-free validation carries both the requested time and the confirmed cut's history time.
+
+Read, changes, hold, and handoff each send one request and half-close their input.
+A streamed read uses one cut for all chunks, and its final successful chunk marks complete coverage.
+A changes page advances to its covered position even when selection returns no visible groups.
+Holds protect feed cursors until history reaches their declared expiry.
+Ranked reads use a read of ranked index rows.
+Budget reads belong to RTDB's budget surface.
+
+## Server integration
+
+The Flight router matches `Verb::from_descriptor`, binds the authenticated database and principal, then calls `exchange` with that binding, the schema frame, and the remaining input.
+The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
+It returns domain refusals as `proto::refusal::Reason`.
+Submit supplies the complete batch, including conditions and fallbacks, to the resolver in a single call.
+`admit_changes` calls the fold's retained-window and group-admission primitive with the snapshot's applied head.
+Publication of the resulting feed page remains subject to the live serving admission checks.

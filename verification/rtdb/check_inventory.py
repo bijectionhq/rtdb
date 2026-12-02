@@ -18,7 +18,7 @@ FIELDS = ("path", "area", "tool", "verdict", "owner", "target", "basis", "state"
 LANES = {
     "r-w0-infra", "r-w1-core", "r-w1-log-link", "r-w2-fold", "r-w2-replication", "r-w3-reclaim",
     "r-w3-storage", "r-w4-query", "r-w4-temporal", "r-w5-compaction", "r-w6-tenure",
-    "r-w7-erase", "codex/funded-recovery-hosted-integration", "r-w9-retire-docs", "lk-w9",
+    "r-w7-erase", "codex/funded-recovery-hosted-integration", "r-w9-retire-docs", "r-w11-adapter", "lk-w9",
 }
 VERDICTS = {"keep", "port", "merge", "rewrite", "retire", "move", "park"}
 

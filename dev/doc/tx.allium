@@ -2112,6 +2112,17 @@ surface ConnectionLifecycle {
 -- A transaction applies the selected effects and receipt atomically.
 -- The ordered receipt records Then, Otherwise with its failed guard positions, or Refused with its error.
 
+---- RTDB adapter v1 (target design)
+
+-- One adapter submit session resolves batches in submission order.
+-- Each batch carries its guards and requested history time into the same ordered resolution as its effects.
+-- The session reaches an applied or definite refused outcome for the current batch before dispatching its successor.
+-- An ambiguous outcome ends the session.
+-- An identical retry uses the original body and retry key under the same authenticated principal.
+-- An applied batch records the requested history time and reports the digest of its committed frame.
+-- A write-free validation reports its confirmed cut and the requested time.
+-- A streamed adapter read retains one admitted cut and reports complete coverage on its final successful chunk.
+
 ---- RTDB v1 row visibility (target design)
 
 -- A verified credential for the admitted database can carry independent sets of opaque read and write labels.

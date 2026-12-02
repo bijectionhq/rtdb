@@ -1,0 +1,414 @@
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock},
+};
+
+use arrow_array::{Array, BinaryArray, Int64Array, RecordBatch};
+use arrow_buffer::Buffer;
+use arrow_flight::{FlightData, FlightDescriptor, SchemaAsIpc, flight_descriptor::DescriptorType};
+use arrow_ipc::{
+    Endianness, Type,
+    reader::read_record_batch,
+    root_as_message,
+    writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions},
+};
+use arrow_schema::{DataType, Field, Schema, SchemaRef};
+use async_stream::try_stream;
+use bytes::Bytes;
+use futures::{Stream, StreamExt, stream::BoxStream};
+use prost::Message;
+use tonic::Status;
+
+use crate::{feed::refusal, proto, validate};
+
+static SCHEMA: LazyLock<SchemaRef> = LazyLock::new(|| {
+    Arc::new(Schema::new(vec![
+        Field::new("key", DataType::Binary, false),
+        Field::new("value", DataType::Binary, true),
+        Field::new("counter", DataType::Int64, true),
+    ]))
+});
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Verb {
+    Submit,
+    Read,
+    Changes,
+    Hold,
+    Handoff,
+}
+
+impl Verb {
+    pub fn from_descriptor(descriptor: &FlightDescriptor) -> Option<Self> {
+        if descriptor.r#type != DescriptorType::Cmd as i32 || !descriptor.path.is_empty() {
+            return None;
+        }
+        match descriptor.cmd.as_ref() {
+            b"rtdb.adapter.v1.submit" => Some(Self::Submit),
+            b"rtdb.adapter.v1.read" => Some(Self::Read),
+            b"rtdb.adapter.v1.changes" => Some(Self::Changes),
+            b"rtdb.adapter.v1.hold" => Some(Self::Hold),
+            b"rtdb.adapter.v1.handoff" => Some(Self::Handoff),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Row<'a> {
+    pub key: &'a [u8],
+    pub value: Option<&'a [u8]>,
+    pub counter: Option<i64>,
+}
+
+/// Arrow-buffer-backed rows. Access borrows the received byte columns.
+pub struct Rows(RecordBatch);
+
+impl Rows {
+    pub fn schema() -> SchemaRef {
+        SCHEMA.clone()
+    }
+
+    pub fn new(batch: RecordBatch) -> Option<Self> {
+        (batch.schema_ref() == &*SCHEMA).then_some(Self(batch))
+    }
+
+    pub fn empty() -> Self {
+        Self(RecordBatch::new_empty(Self::schema()))
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.num_rows()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn get(&self, index: usize) -> Option<Row<'_>> {
+        if index >= self.len() {
+            return None;
+        }
+        let keys = self.0.column(0).as_any().downcast_ref::<BinaryArray>()?;
+        let values = self.0.column(1).as_any().downcast_ref::<BinaryArray>()?;
+        let counters = self.0.column(2).as_any().downcast_ref::<Int64Array>()?;
+        Some(Row {
+            key: keys.value(index),
+            value: (!values.is_null(index)).then(|| values.value(index)),
+            counter: (!counters.is_null(index)).then(|| counters.value(index)),
+        })
+    }
+}
+
+pub type Outcome<T> = Result<T, proto::refusal::Reason>;
+pub type ReadStream = BoxStream<'static, Outcome<(proto::ReadPage, Rows)>>;
+
+pub enum SubmitSuccess {
+    Applied(proto::Applied),
+    Validated(proto::Validated),
+}
+
+/// Kernel execution on one authenticated database route.
+///
+/// Submit evaluates the exact time, retry key, guards, branch and mutations
+/// in one ordered resolver request. Applied means durable and applied.
+/// Validated answers at the confirmed cut. Unavailable leaves the outcome unknown.
+/// Read admits the requested ranges at one cut and carries that cut in every chunk.
+/// Read and Changes enforce serving and erasure admission through row delivery.
+/// Hold orders a durable feed root.
+/// Handoff runs through the epoch-fenced writer port.
+#[async_trait::async_trait]
+pub trait Backend: Send + Sync + 'static {
+    async fn submit(&self, request: proto::SubmitRequest, rows: Rows) -> Outcome<SubmitSuccess>;
+    async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream>;
+    async fn changes(&self, request: proto::ChangesRequest) -> Outcome<(proto::ChangePage, Rows)>;
+    async fn hold(&self, request: proto::HoldRequest) -> Outcome<proto::Cut>;
+    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<proto::Handoff>;
+}
+
+/// Serve an exchange after the Flight router has authenticated the call and
+/// read its command frame. The response stream owns the backend binding.
+pub fn exchange(
+    backend: impl Backend,
+    first: FlightData,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
+    let verb = first
+        .flight_descriptor
+        .as_ref()
+        .and_then(Verb::from_descriptor)
+        .ok_or_else(|| Status::unimplemented("unknown adapter command"))?;
+    check_schema(&first)?;
+    Ok(try_stream! {
+        let options = IpcWriteOptions::default();
+        let mut requests = Box::pin(requests);
+        if verb == Verb::Submit {
+            yield SchemaAsIpc::new(&SCHEMA, &options).into();
+            while let Some(frame) = requests.next().await {
+                let (request, rows) = decode_frame::<proto::SubmitRequest>(frame?)?;
+                validate::submit(&request, &rows)?;
+                use proto::submit_reply::Outcome;
+                let incarnation = request.incarnation.clone();
+                let requested = request.requested_micros;
+                let outcome = match backend.submit(request, rows).await {
+                    Ok(SubmitSuccess::Applied(applied)) => {
+                        validate::applied(&applied, &incarnation, requested)?;
+                        Outcome::Applied(applied)
+                    }
+                    Ok(SubmitSuccess::Validated(mut validated)) => {
+                        validate::outcome_cut(validated.cut.as_ref(), &incarnation)?;
+                        validated.requested_micros = requested;
+                        Outcome::Validated(validated)
+                    }
+                    Err(reason) => Outcome::Refusal(refusal(reason)),
+                };
+                let ambiguous = matches!(&outcome, Outcome::Refusal(proto::Refusal {
+                    reason: Some(proto::refusal::Reason::Unavailable(_)
+                        | proto::refusal::Reason::HistoryTruncated(_)), ..
+                }));
+                yield encode_frame(proto::SubmitReply { outcome: Some(outcome) }, Rows::empty(), &options)?;
+                if ambiguous {
+                    break;
+                }
+            }
+        } else {
+            let frame = requests.next().await
+                .ok_or_else(|| Status::invalid_argument("missing adapter request batch"))??;
+            if requests.next().await.transpose()?.is_some() {
+                Err(Status::invalid_argument("expected one adapter request batch"))?;
+            }
+            if verb == Verb::Read {
+                let request = decode_control(frame)?;
+                validate::read(&request)?;
+                yield SchemaAsIpc::new(&SCHEMA, &options).into();
+                let mut responses = Box::pin(read(&backend, request, &options));
+                while let Some(response) = responses.next().await {
+                    yield response?;
+                }
+            } else {
+                let response = unary(&backend, verb, frame, &options).await?;
+                yield SchemaAsIpc::new(&SCHEMA, &options).into();
+                yield response;
+            }
+        }
+    }.boxed())
+}
+
+fn read<'a>(
+    backend: &'a impl Backend,
+    request: proto::ReadRequest,
+    options: &'a IpcWriteOptions,
+) -> impl Stream<Item = Result<FlightData, Status>> + Send + 'a {
+    use proto::read_reply::Outcome;
+
+    try_stream! {
+        let range_count = request.ranges.len();
+        let keys_only = request.keys_only;
+        let stream_all = request.stream_all;
+        let expected_incarnation = request.incarnation.clone();
+        let expected_at = request.at;
+        let encode = |outcome, rows| encode_frame(proto::ReadReply { outcome: Some(outcome) }, rows, options);
+        let mut responses = match backend.read(request).await {
+            Ok(responses) => responses,
+            Err(reason) => {
+                yield encode(Outcome::Refusal(refusal(reason)), Rows::empty())?;
+                return;
+            }
+        };
+        let mut basis = None;
+        loop {
+            let response = responses.next().await
+                .ok_or_else(|| Status::internal("adapter read ended before its terminal chunk"))?;
+            let (page, rows) = match response {
+                Ok(chunk) => chunk,
+                Err(reason) => {
+                    yield encode(Outcome::Refusal(refusal(reason)), Rows::empty())?;
+                    break;
+                }
+            };
+            validate::read_page(&page, &rows, range_count, keys_only)?;
+            let cut = page.cut.as_ref()
+                .ok_or_else(|| Status::internal("adapter read is missing its cut"))?;
+            if expected_incarnation.as_ref().is_some_and(|incarnation| incarnation != &cut.incarnation)
+                || expected_at.is_some_and(|position| position != cut.position)
+                || &*basis.get_or_insert_with(|| cut.clone()) != cut
+            {
+                Err(Status::internal("adapter read changed its admitted cut"))?;
+            }
+            let complete = page.complete;
+            if !stream_all && !complete {
+                Err(Status::internal("bounded adapter read returned a partial chunk"))?;
+            }
+            yield encode(Outcome::Page(page), rows)?;
+            if complete {
+                break;
+            }
+        }
+    }
+}
+
+async fn unary(
+    backend: &impl Backend,
+    verb: Verb,
+    frame: FlightData,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    match verb {
+        Verb::Changes => {
+            use proto::changes_reply::Outcome;
+            let request = decode_control(frame)?;
+            validate::changes(&request)?;
+            let keys_only = request.projection() == proto::ChangeProjection::FirstTouch;
+            let (outcome, rows) = match backend.changes(request).await {
+                Ok((page, rows)) => {
+                    validate::change_page(&page, &rows, keys_only)?;
+                    (Outcome::Page(page), rows)
+                }
+                Err(reason) => (Outcome::Refusal(refusal(reason)), Rows::empty()),
+            };
+            encode_frame(
+                proto::ChangesReply {
+                    outcome: Some(outcome),
+                },
+                rows,
+                options,
+            )
+        }
+        Verb::Hold => {
+            use proto::hold_reply::Outcome;
+            let request = decode_control(frame)?;
+            validate::hold(&request)?;
+            let outcome = match backend.hold(request).await {
+                Ok(cut) => Outcome::Recorded(cut),
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            encode_frame(
+                proto::HoldReply {
+                    outcome: Some(outcome),
+                },
+                Rows::empty(),
+                options,
+            )
+        }
+        Verb::Handoff => {
+            use proto::handoff_reply::Outcome;
+            let request = decode_control(frame)?;
+            validate::handoff(&request)?;
+            let outcome = match backend.handoff(request).await {
+                Ok(handoff) => Outcome::HandedOff(handoff),
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            encode_frame(
+                proto::HandoffReply {
+                    outcome: Some(outcome),
+                },
+                Rows::empty(),
+                options,
+            )
+        }
+        Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
+    }
+}
+
+fn check_schema(frame: &FlightData) -> Result<(), Status> {
+    let invalid = || Status::invalid_argument("expected adapter Arrow schema");
+    if !frame.data_body.is_empty() || !frame.app_metadata.is_empty() {
+        return Err(invalid());
+    }
+    let message = root_as_message(&frame.data_header).map_err(|_| invalid())?;
+    let schema = message.header_as_schema().ok_or_else(invalid)?;
+    let fields = schema.fields().ok_or_else(invalid)?;
+    if message.bodyLength() != 0
+        || schema.endianness() != Endianness::Little
+        || fields.len() != SCHEMA.fields().len()
+    {
+        return Err(invalid());
+    }
+    for (field, expected) in fields.iter().zip(SCHEMA.fields()) {
+        let matching_type = match expected.data_type() {
+            DataType::Binary => {
+                field.type_type() == Type::Binary && field.type_as_binary().is_some()
+            }
+            DataType::Int64 => field
+                .type_as_int()
+                .is_some_and(|ty| ty.bitWidth() == 64 && ty.is_signed()),
+            _ => false,
+        };
+        if !matching_type
+            || field.name() != Some(expected.name())
+            || field.nullable() != expected.is_nullable()
+            || field.dictionary().is_some()
+            || field
+                .children()
+                .is_some_and(|children| !children.is_empty())
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
+fn decode_frame<M: Message + Default>(frame: FlightData) -> Result<(M, Rows), Status> {
+    let invalid =
+        || Status::invalid_argument("expected an uncompressed adapter Arrow record batch");
+    if frame.flight_descriptor.is_some() {
+        return Err(invalid());
+    }
+    let message = root_as_message(&frame.data_header).map_err(|_| invalid())?;
+    let batch = message.header_as_record_batch().ok_or_else(invalid)?;
+    if batch.compression().is_some()
+        || usize::try_from(message.bodyLength()).ok() != Some(frame.data_body.len())
+        || batch.nodes().is_none_or(|nodes| {
+            nodes.len() != 3
+                || nodes.iter().any(|node| {
+                    node.length() != batch.length()
+                        || !(0..=node.length()).contains(&node.null_count())
+                })
+        })
+        || batch.buffers().is_none_or(|buffers| buffers.len() != 8)
+    {
+        return Err(invalid());
+    }
+    let body = Buffer::from(frame.data_body);
+    let batch = read_record_batch(
+        &body,
+        batch,
+        Rows::schema(),
+        &HashMap::new(),
+        None,
+        &message.version(),
+    )
+    .map_err(|_| invalid())?;
+    let control = M::decode(frame.app_metadata)
+        .map_err(|_| Status::invalid_argument("invalid adapter message"))?;
+    Ok((control, Rows(batch)))
+}
+
+fn decode_control<M: Message + Default>(frame: FlightData) -> Result<M, Status> {
+    let (control, rows) = decode_frame(frame)?;
+    if !rows.is_empty() {
+        return Err(Status::invalid_argument("unexpected adapter request rows"));
+    }
+    Ok(control)
+}
+
+fn encode_frame(
+    control: impl Message,
+    rows: Rows,
+    options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    let (_, encoded) = IpcDataGenerator::default()
+        .encode(
+            &rows.0,
+            &mut DictionaryTracker::new(false),
+            options,
+            &mut CompressionContext::default(),
+        )
+        .map_err(|_| Status::internal("could not encode adapter Arrow record batch"))?;
+    let mut frame: FlightData = encoded.into();
+    frame.app_metadata = Bytes::from(control.encode_to_vec());
+    Ok(frame)
+}
+
+#[cfg(test)]
+mod tests;

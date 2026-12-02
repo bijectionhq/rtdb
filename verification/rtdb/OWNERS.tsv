@@ -43,6 +43,7 @@ dev/tla/RTDBRecoveryRepeatedRestart.cfg	r-w9-retire-docs
 dev/tla/RTDBRecoveryWitness.cfg	r-w9-retire-docs
 rust/Cargo.lock	r-w0-infra
 rust/Cargo.toml	r-w0-infra
+rust/crates/adapter/**	r-w11-adapter
 rust/crates/affinity/**	r-w2-replication
 rust/crates/auth/**	r-w2-replication
 rust/crates/azure/**	r-w2-replication
@@ -134,6 +135,7 @@ rust/crates/types/src/time.rs	r-w4-temporal
 rust/crates/types/tests/proofs.rs	r-w2-replication
 rust/crates/vector/**	r-w4-query
 rust/crates/xtql/**	r-w4-query
+rust/proto/rtdb.adapter.v1.proto	r-w11-adapter
 server/**	codex/funded-recovery-hosted-integration
 server/src/config/**	r-w5-compaction
 server/src/custody_provider.rs	codex/funded-recovery-hosted-integration
@@ -696,6 +698,7 @@ verification/rtdb/check_inventory.py	r-w0-infra
 verification/rtdb/check_owners.py	r-w0-infra
 verification/rtdb/check_retired_names.py	r-w0-infra
 verification/rtdb/evidence/**	r-w0-infra
+verification/rtdb/evidence/W11-*	r-w11-adapter
 verification/rtdb/gate.py	r-w0-infra
 verification/rtdb/inventory.tsv	r-w0-infra
 verification/rtdb/lake-manifest.json	r-w1-core

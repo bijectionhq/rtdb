@@ -4655,6 +4655,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-adapter"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-flight",
+ "arrow-ipc",
+ "arrow-schema",
+ "async-stream",
+ "async-trait",
+ "bytes",
+ "futures",
+ "prost",
+ "prost-build",
+ "protoc-bin-vendored",
+ "rtdb-fold",
+ "tokio",
+ "tonic",
+]
+
+[[package]]
 name = "rtdb-affinity"
 version = "0.1.0"
 dependencies = [

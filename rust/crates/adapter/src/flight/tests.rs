@@ -1,0 +1,475 @@
+use std::sync::Mutex;
+
+use futures::{poll, stream};
+use tokio::sync::Semaphore;
+
+use super::*;
+
+const INCARNATION: [u8; 32] = [17; 32];
+
+fn schema(verb: &'static str) -> FlightData {
+    let mut frame: FlightData = SchemaAsIpc::new(&SCHEMA, &IpcWriteOptions::default()).into();
+    frame.flight_descriptor = Some(FlightDescriptor::new_cmd(verb));
+    frame
+}
+
+fn frame(request: impl Message, rows: Rows) -> Result<FlightData, Status> {
+    encode_frame(request, rows, &IpcWriteOptions::default())
+}
+
+fn opaque_rows() -> Rows {
+    Rows::new(
+        RecordBatch::try_new(
+            Rows::schema(),
+            vec![
+                Arc::new(BinaryArray::from_vec(vec![b"\x00\xfe", b"key"])),
+                Arc::new(BinaryArray::from_opt_vec(vec![
+                    Some(b"\xff\x00\x80"),
+                    Some(b""),
+                ])),
+                Arc::new(Int64Array::new_null(2)),
+            ],
+        )
+        .unwrap(),
+    )
+    .unwrap()
+}
+
+fn submit(time: i64) -> proto::SubmitRequest {
+    proto::SubmitRequest {
+        incarnation: Bytes::from_static(&INCARNATION),
+        retry_key: Bytes::from_static(b"0123456789abcdef"),
+        requested_micros: Some(time),
+        ..Default::default()
+    }
+}
+
+fn cut(position: u64) -> proto::Cut {
+    proto::Cut {
+        incarnation: Bytes::from_static(&INCARNATION),
+        position,
+        time_micros: Some(51),
+    }
+}
+
+#[derive(Clone)]
+struct TestBackend {
+    started: Arc<Mutex<Vec<proto::SubmitRequest>>>,
+    release_first: Arc<Semaphore>,
+    ambiguous: bool,
+    changed_read_cut: bool,
+}
+
+impl TestBackend {
+    fn new(ambiguous: bool) -> Self {
+        Self {
+            started: Default::default(),
+            release_first: Arc::new(Semaphore::new(0)),
+            ambiguous,
+            changed_read_cut: false,
+        }
+    }
+
+    fn started_times(&self) -> Vec<i64> {
+        self.started
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|request| request.requested_micros.unwrap())
+            .collect()
+    }
+}
+
+#[async_trait::async_trait]
+impl Backend for TestBackend {
+    async fn submit(&self, request: proto::SubmitRequest, _: Rows) -> Outcome<SubmitSuccess> {
+        let time = request.requested_micros.unwrap();
+        self.started.lock().unwrap().push(request);
+        if time == 51 {
+            self.release_first.acquire().await.unwrap().forget();
+            if self.ambiguous {
+                return Err(proto::refusal::Reason::Unavailable(proto::Empty {}));
+            }
+        }
+        Ok(SubmitSuccess::Validated(proto::Validated {
+            cut: Some(cut(time as u64)),
+            took_alternative: false,
+            requested_micros: None,
+        }))
+    }
+
+    async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream> {
+        let chunks = if request.stream_all {
+            let rows = opaque_rows();
+            [false, true]
+                .into_iter()
+                .enumerate()
+                .map(|(index, complete)| {
+                    let position = if complete && self.changed_read_cut {
+                        2
+                    } else {
+                        1
+                    };
+                    Ok((
+                        proto::ReadPage {
+                            cut: Some(cut(position)),
+                            pages: vec![proto::RangePage {
+                                rows: 1,
+                                resume: None,
+                            }],
+                            complete,
+                        },
+                        Rows(rows.0.slice(index, 1)),
+                    ))
+                })
+                .collect()
+        } else {
+            vec![Ok((
+                proto::ReadPage {
+                    cut: Some(cut(1)),
+                    pages: vec![],
+                    complete: true,
+                },
+                Rows::empty(),
+            ))]
+        };
+        Ok(stream::iter(chunks).boxed())
+    }
+
+    async fn changes(&self, _: proto::ChangesRequest) -> Outcome<(proto::ChangePage, Rows)> {
+        Err(proto::refusal::Reason::CursorExpired(
+            proto::refusal::CursorExpired { floor: 42 },
+        ))
+    }
+
+    async fn hold(&self, request: proto::HoldRequest) -> Outcome<proto::Cut> {
+        assert_eq!(request.until_micros, Some(99));
+        Ok(cut(2))
+    }
+
+    async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<proto::Handoff> {
+        assert_eq!(request.from_epoch, Some(7));
+        Ok(proto::Handoff {
+            cut: Some(cut(2)),
+            epoch: 8,
+            last_writer: None,
+        })
+    }
+}
+
+#[test]
+fn adapter_contract_opaque_values_share_the_received_ipc_buffer() {
+    let encoded = frame(submit(51), opaque_rows()).unwrap();
+    let flight_body = encoded.data_body.clone();
+    let (_, rows) = decode_frame::<proto::SubmitRequest>(encoded).unwrap();
+    let row = rows.get(0).unwrap();
+    assert_eq!(row.key, b"\x00\xfe");
+    assert_eq!(row.value, Some(&b"\xff\x00\x80"[..]));
+    assert_eq!(rows.get(1).unwrap().value, Some(&b""[..]));
+    for bytes in [row.key, row.value.unwrap()] {
+        let offset = bytes.as_ptr() as usize - flight_body.as_ptr() as usize;
+        assert_eq!(&flight_body[offset..offset + bytes.len()], bytes);
+    }
+}
+
+#[tokio::test]
+async fn adapter_contract_pipelined_submissions_wait_for_previous_outcome() {
+    use proto::submit_reply::Outcome;
+
+    let backend = TestBackend::new(false);
+    let mut output = exchange(
+        backend.clone(),
+        schema("rtdb.adapter.v1.submit"),
+        stream::iter([
+            frame(submit(51), Rows::empty()),
+            frame(submit(52), Rows::empty()),
+        ]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+
+    let mut first = output.next();
+    assert!(poll!(&mut first).is_pending());
+    assert_eq!(backend.started_times(), vec![51]);
+
+    backend.release_first.add_permits(1);
+    let reply: proto::SubmitReply = decode_control(first.await.unwrap().unwrap()).unwrap();
+    assert!(matches!(reply.outcome, Some(Outcome::Validated(value)) if value.cut == Some(cut(51))));
+    assert_eq!(backend.started_times(), vec![51]);
+
+    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(reply.outcome, Some(Outcome::Validated(value))
+        if value.cut == Some(cut(52)) && value.requested_micros == Some(52)));
+    assert_eq!(backend.started_times(), vec![51, 52]);
+    assert!(output.next().await.is_none());
+}
+
+#[tokio::test]
+async fn adapter_contract_ambiguous_submission_ends_the_session() {
+    let backend = TestBackend::new(true);
+    backend.release_first.add_permits(1);
+    let mut output = exchange(
+        backend.clone(),
+        schema("rtdb.adapter.v1.submit"),
+        stream::iter([
+            frame(submit(51), Rows::empty()),
+            frame(submit(52), Rows::empty()),
+        ]),
+    )
+    .unwrap();
+    assert!(output.next().await.unwrap().is_ok());
+    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(
+        reply.outcome,
+        Some(proto::submit_reply::Outcome::Refusal(proto::Refusal {
+            reason: Some(proto::refusal::Reason::Unavailable(_))
+        }))
+    ));
+    assert!(output.next().await.is_none());
+    assert_eq!(backend.started_times(), vec![51]);
+}
+
+#[tokio::test]
+async fn adapter_contract_invalid_operation_never_reaches_resolver() {
+    let backend = TestBackend::new(false);
+    let mut request = submit(51);
+    request.mutations.push(proto::Mutation {
+        op: Some(proto::mutation::Op::Put(proto::Key {
+            table: Some(proto::Table {
+                schema: "public".into(),
+                name: "items".into(),
+            }),
+            row: 1,
+        })),
+    });
+    let mut output = exchange(
+        backend.clone(),
+        schema("rtdb.adapter.v1.submit"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+    assert!(output.next().await.unwrap().is_ok());
+    assert_eq!(
+        output.next().await.unwrap().unwrap_err().code(),
+        tonic::Code::InvalidArgument
+    );
+    assert!(backend.started.lock().unwrap().is_empty());
+}
+
+async fn one<M: Message + Default>(verb: &'static str, request: impl Message) -> M {
+    let mut output = exchange(
+        TestBackend::new(false),
+        schema(verb),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let response = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(output.next().await.is_none());
+    response
+}
+
+#[tokio::test]
+async fn adapter_contract_unary_verbs_each_return_one_typed_reply() {
+    let read: proto::ReadReply = one("rtdb.adapter.v1.read", proto::ReadRequest::default()).await;
+    assert!(
+        matches!(read.outcome, Some(proto::read_reply::Outcome::Page(page)) if page.cut == Some(cut(1)))
+    );
+    let changes: proto::ChangesReply = one(
+        "rtdb.adapter.v1.changes",
+        proto::ChangesRequest {
+            incarnation: Bytes::from_static(&INCARNATION),
+            projection: proto::ChangeProjection::FirstTouch.into(),
+            table: Some(proto::Table {
+                schema: "public".into(),
+                name: "items".into(),
+            }),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(
+        changes.outcome,
+        Some(proto::changes_reply::Outcome::Refusal(refusal(
+            proto::refusal::Reason::CursorExpired(proto::refusal::CursorExpired { floor: 42 }),
+        )))
+    );
+    let hold: proto::HoldReply = one(
+        "rtdb.adapter.v1.hold",
+        proto::HoldRequest {
+            incarnation: Bytes::from_static(&INCARNATION),
+            hold_id: 3,
+            after: 1,
+            until_micros: Some(99),
+        },
+    )
+    .await;
+    assert_eq!(
+        hold.outcome,
+        Some(proto::hold_reply::Outcome::Recorded(cut(2)))
+    );
+    let handoff: proto::HandoffReply = one(
+        "rtdb.adapter.v1.handoff",
+        proto::HandoffRequest {
+            incarnation: Bytes::from_static(&INCARNATION),
+            from_epoch: Some(7),
+        },
+    )
+    .await;
+    assert!(matches!(handoff.outcome,
+        Some(proto::handoff_reply::Outcome::HandedOff(result))
+        if result.epoch == 8 && result.cut == Some(cut(2))
+    ));
+}
+
+#[test]
+fn adapter_contract_changes_refuses_at_the_effective_cursor_floor() {
+    let entries: [Option<Vec<()>>; 2] = [None, None];
+    let head = cut(8);
+    let result = crate::admit_changes(
+        rtdb_fold::changes::Retained {
+            trimmed_through: 6,
+            history_floor: 7,
+            entries: &entries,
+        },
+        &head,
+        6,
+        8,
+        |_, _| unreachable!(),
+    );
+    assert_eq!(
+        result,
+        Err(proto::refusal::Reason::CursorExpired(
+            proto::refusal::CursorExpired { floor: 7 }
+        ))
+    );
+}
+
+#[tokio::test]
+async fn adapter_contract_guards_and_fallback_stay_in_the_single_submit() {
+    let backend = TestBackend::new(false);
+    let mut request = submit(52);
+    let table = Some(proto::Table {
+        schema: "public".into(),
+        name: "items".into(),
+    });
+    let key = proto::Key {
+        table: table.clone(),
+        row: 0,
+    };
+    let guard = proto::Guard {
+        predicate: Some(proto::guard::Predicate::Unchanged(proto::Unchanged {
+            range: Some(proto::KeyRange {
+                table,
+                start: Bytes::new(),
+                end: None,
+            }),
+            since: 27,
+        })),
+    };
+    request.guards = vec![guard.clone()];
+    request.mutations = vec![proto::Mutation {
+        op: Some(proto::mutation::Op::Put(key)),
+    }];
+    request.alternative = Some(proto::Alternative {
+        condition: Some(proto::alternative::Condition::Assert(guard)),
+        on_false: vec![],
+    });
+    let mut output = exchange(
+        backend.clone(),
+        schema("rtdb.adapter.v1.submit"),
+        stream::iter([frame(request.clone(), opaque_rows())]),
+    )
+    .unwrap();
+    assert!(output.next().await.unwrap().is_ok());
+    assert!(output.next().await.unwrap().is_ok());
+    assert!(output.next().await.is_none());
+    assert_eq!(*backend.started.lock().unwrap(), vec![request]);
+}
+
+#[test]
+fn adapter_contract_keys_only_pages_refuse_payload_buffers() {
+    let page = proto::ReadPage {
+        cut: Some(cut(1)),
+        pages: vec![proto::RangePage {
+            rows: 2,
+            resume: None,
+        }],
+        complete: true,
+    };
+    assert!(validate::read_page(&page, &opaque_rows(), 1, false).is_ok());
+    assert!(validate::read_page(&page, &opaque_rows(), 1, true).is_err());
+}
+
+fn streamed_read() -> proto::ReadRequest {
+    proto::ReadRequest {
+        stream_all: true,
+        ranges: vec![proto::ReadRange {
+            range: Some(proto::KeyRange {
+                table: Some(proto::Table {
+                    schema: "public".into(),
+                    name: "items".into(),
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn adapter_contract_ranked_read_streams_multiple_chunks_at_one_cut() {
+    let mut output = exchange(
+        TestBackend::new(false),
+        schema("rtdb.adapter.v1.read"),
+        stream::iter([frame(streamed_read(), Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+
+    for (key, complete) in [(&b"\x00\xfe"[..], false), (&b"key"[..], true)] {
+        let (reply, rows) =
+            decode_frame::<proto::ReadReply>(output.next().await.unwrap().unwrap()).unwrap();
+        assert!(matches!(
+            reply.outcome,
+            Some(proto::read_reply::Outcome::Page(page))
+                if page.cut == Some(cut(1)) && page.complete == complete
+        ));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.get(0).unwrap().key, key);
+    }
+    assert!(output.next().await.is_none());
+}
+
+#[tokio::test]
+async fn adapter_contract_read_cannot_complete_at_a_different_cut() {
+    let mut backend = TestBackend::new(false);
+    backend.changed_read_cut = true;
+    let mut output = exchange(
+        backend,
+        schema("rtdb.adapter.v1.read"),
+        stream::iter([frame(streamed_read(), Rows::empty())]),
+    )
+    .unwrap();
+    assert!(output.next().await.unwrap().is_ok());
+    assert!(output.next().await.unwrap().is_ok());
+    assert_eq!(
+        output.next().await.unwrap().unwrap_err().code(),
+        tonic::Code::Internal
+    );
+    assert!(output.next().await.is_none());
+}
+
+#[test]
+fn adapter_contract_applied_receipt_requires_exact_time_and_frame_digest() {
+    let mut applied = proto::Applied {
+        cut: Some(cut(1)),
+        took_alternative: false,
+        batch_digest: Bytes::from_static(&[9; 32]),
+    };
+    assert!(validate::applied(&applied, &INCARNATION, Some(51)).is_ok());
+    assert!(validate::applied(&applied, &INCARNATION, Some(52)).is_err());
+    applied.batch_digest = Bytes::new();
+    assert!(validate::applied(&applied, &INCARNATION, Some(51)).is_err());
+}
