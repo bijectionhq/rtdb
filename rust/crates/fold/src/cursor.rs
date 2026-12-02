@@ -91,6 +91,14 @@ impl Cursor {
         frame.prev == self.chain && frame.replay_from == self.replay_from
     }
 
+    fn raw_overlap(&self, at: u64, stored: Digest, predecessor: Option<Digest>) -> Option<bool> {
+        self.retained(at)
+            .map(|expected| match expected.inert_frame {
+                Some(frame) => frame == stored,
+                None => predecessor.is_some_and(|prev| chain_link(prev, stored) == expected.chain),
+            })
+    }
+
     pub fn decide(&self, frame: FrameIdentity) -> Decision {
         classify(
             self.cut,
@@ -101,14 +109,24 @@ impl Cursor {
         )
     }
 
+    /// Checks the raw offset and any retained frame identity before term admission.
+    pub fn decide_raw_position(
+        &self,
+        at: u64,
+        stored: Digest,
+        predecessor: Option<Digest>,
+    ) -> Decision {
+        classify(
+            self.cut,
+            at,
+            true,
+            self.raw_overlap(at, stored, predecessor),
+        )
+    }
+
     /// Checks an authenticated Kafka claim before it can open a term.
     pub fn decide_claim(&self, frame: FrameIdentity) -> ClaimDecision {
-        let overlap = self
-            .retained(frame.at)
-            .map(|expected| match expected.inert_frame {
-                Some(stored) => stored == frame.stored,
-                None => expected.chain == frame.chain(),
-            });
+        let overlap = self.raw_overlap(frame.at, frame.stored, Some(frame.prev));
         classify_claim(self.cut, frame.at, self.extends_tip(frame), overlap)
     }
 
@@ -224,6 +242,34 @@ mod tests {
         assert_eq!(cursor.decide_claim(retry), ClaimDecision::Eligible);
         cursor.advance(retry, false);
         assert_eq!(cursor.decide_claim(retry), ClaimDecision::Duplicate);
+    }
+
+    #[test]
+    fn kafka_raw_position_checks_overlap_before_term_admission() {
+        let mut cursor = Cursor::new(Incarnation([1; 32]));
+        let original = frame(&cursor, b"accepted write in an older term");
+        cursor.advance(original, false);
+        let barrier = stored_frame_digest(b"barrier");
+        cursor.advance_inert(2, barrier);
+
+        assert_eq!(
+            cursor.decide_raw_position(1, original.stored, Some(original.prev)),
+            Decision::Skip,
+        );
+        assert_eq!(
+            cursor.decide_raw_position(1, original.stored, None),
+            Decision::Regressed
+        );
+        assert_eq!(cursor.decide_raw_position(2, barrier, None), Decision::Skip);
+        assert_eq!(
+            cursor.decide_raw_position(2, [0; 32], None),
+            Decision::Regressed
+        );
+        assert_eq!(
+            cursor.decide_raw_position(3, barrier, None),
+            Decision::Apply
+        );
+        assert_eq!(cursor.decide_raw_position(4, barrier, None), Decision::Gap);
     }
 
     #[test]
