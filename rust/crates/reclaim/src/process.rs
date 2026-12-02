@@ -6,6 +6,7 @@ pub type Age = u64;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct LocalId {
+    database: Incarnation,
     session: Incarnation,
     sequence: u64,
 }
@@ -37,8 +38,28 @@ struct Coverage {
     exact: BTreeSet<Position>,
 }
 
+impl Coverage {
+    fn targets(&self) -> impl Iterator<Item = Target> + '_ {
+        std::iter::once(Cuts::suffix(self.first))
+            .chain(self.exact.iter().copied().map(Cuts::point))
+            .map(|cuts| Target {
+                cuts: Some(cuts),
+                ..Target::default()
+            })
+    }
+
+    fn acknowledged(&self, session: Incarnation, committed: &State) -> bool {
+        self.targets().all(|target| {
+            committed
+                .roots()
+                .any(|(_, root)| root.owner == Owner::Session(session) && root.target == target)
+        })
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Proposal {
+    database: Incarnation,
     session: Incarnation,
     sequence: u64,
     coverage: Coverage,
@@ -54,20 +75,7 @@ impl Proposal {
     }
 
     pub fn targets(&self) -> impl Iterator<Item = Target> + '_ {
-        std::iter::once(Cuts::suffix(self.first()))
-            .chain(self.exact().iter().copied().map(Cuts::point))
-            .map(|cuts| Target {
-                cuts: Some(cuts),
-                ..Target::default()
-            })
-    }
-
-    fn acknowledged(&self, committed: &State) -> bool {
-        self.targets().all(|target| {
-            committed.roots().any(|(_, root)| {
-                root.owner == Owner::Session(self.session) && root.target == target
-            })
-        })
+        self.coverage.targets()
     }
 }
 
@@ -82,6 +90,7 @@ struct Slot<T> {
 
 #[derive(Debug)]
 pub struct RootTable<T = ()> {
+    database: Incarnation,
     session: Incarnation,
     next_local: u64,
     next_proposal: u64,
@@ -96,23 +105,20 @@ impl<T> RootTable<T> {
         first: Position,
         committed: &State,
     ) -> Result<Self, RootError> {
-        let proposal = Proposal {
-            session,
-            sequence: 0,
-            coverage: Coverage {
-                first,
-                exact: BTreeSet::new(),
-            },
+        let published = Coverage {
+            first,
+            exact: BTreeSet::new(),
         };
-        if !proposal.acknowledged(committed) {
+        if !published.acknowledged(session, committed) {
             return Err(RootError::Unacknowledged);
         }
         Ok(Self {
+            database: committed.database(),
             session,
             next_local: 0,
             next_proposal: 1,
             live: BTreeMap::new(),
-            published: proposal.coverage,
+            published,
             pending: None,
         })
     }
@@ -144,6 +150,7 @@ impl<T> RootTable<T> {
         }
 
         let local = LocalId {
+            database: self.database,
             session: self.session,
             sequence: self.next_local,
         };
@@ -248,6 +255,7 @@ impl<T> RootTable<T> {
             .filter(|&cut| cut < first)
             .collect();
         let proposal = Proposal {
+            database: self.database,
             session: self.session,
             sequence: self.next_proposal,
             coverage: Coverage { first, exact },
@@ -261,14 +269,38 @@ impl<T> RootTable<T> {
     }
 
     pub fn adopt(&mut self, proposal: &Proposal, committed: &State) -> Result<(), RootError> {
+        self.confirm(proposal, committed, &proposal.coverage)?;
+        self.published = proposal.coverage.clone();
+        self.pending = None;
+        Ok(())
+    }
+
+    /// Reopen admission after a fresh ledger read confirms the published cover.
+    /// Resolve any uncertain proposal CAS first and serialize the read and discard
+    /// with all replacements of the published cover.
+    pub fn discard_pending(
+        &mut self,
+        proposal: &Proposal,
+        committed: &State,
+    ) -> Result<(), RootError> {
+        self.confirm(proposal, committed, &self.published)?;
+        self.pending = None;
+        Ok(())
+    }
+
+    fn confirm(
+        &self,
+        proposal: &Proposal,
+        committed: &State,
+        coverage: &Coverage,
+    ) -> Result<(), RootError> {
         if self.pending.as_ref() != Some(proposal) {
             return Err(RootError::StaleProposal);
         }
-        if !proposal.acknowledged(committed) {
+        if self.database != committed.database() || !coverage.acknowledged(self.session, committed)
+        {
             return Err(RootError::Unacknowledged);
         }
-        self.published = proposal.coverage.clone();
-        self.pending = None;
         Ok(())
     }
 

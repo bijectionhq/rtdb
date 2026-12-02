@@ -406,6 +406,57 @@ fn cache_root_blocks_new_io_and_holds_plaintext_through_drain() {
 }
 
 #[test]
+fn discarding_a_pending_root_requires_the_same_ledgers_published_cover() {
+    let history = History::default();
+    let state = boot(&history, 10);
+    let old = RootId(0);
+    let state = retain_session(
+        &state,
+        &history,
+        SESSION,
+        old,
+        Target {
+            cuts: Some(Cuts::suffix(0)),
+            ..Target::default()
+        },
+    )
+    .unwrap();
+    let mut roots = RootTable::<()>::new(SESSION, 0, &state).unwrap();
+    let pending = roots.propose_exact(10, 5, 1, 2).unwrap();
+    assert_eq!(roots.admit(3, 5), Err(RootError::NeedsExact));
+
+    let replaced = release(&state, old, Reason::Released).unwrap();
+    assert_eq!(
+        roots.discard_pending(&pending, &replaced),
+        Err(RootError::Unacknowledged)
+    );
+    let mut other_image = state.to_image();
+    other_image.database = PRODUCER;
+    let other = State::restore(PRODUCER, other_image).unwrap();
+    let mut other_roots = RootTable::<()>::new(SESSION, 0, &other).unwrap();
+    let other_pending = other_roots.propose_exact(10, 5, 1, 2).unwrap();
+    assert_ne!(
+        roots.admit(10, 5).unwrap(),
+        other_roots.admit(10, 5).unwrap()
+    );
+    assert_eq!(
+        roots.discard_pending(&other_pending, &state),
+        Err(RootError::StaleProposal)
+    );
+    assert_eq!(
+        roots.discard_pending(&pending, &other),
+        Err(RootError::Unacknowledged)
+    );
+    assert_eq!(roots.admit(3, 5), Err(RootError::NeedsExact));
+    roots.discard_pending(&pending, &state).unwrap();
+    assert!(roots.admit(3, 5).is_ok());
+    assert_eq!(
+        roots.discard_pending(&pending, &state),
+        Err(RootError::StaleProposal)
+    );
+}
+
+#[test]
 fn differential_interval_reach_matches_per_cut_inventory() {
     let history = History::default();
     let state = boot(&history, 31);
