@@ -100,6 +100,7 @@ impl CellApplication {
             kms: Arc::new(rtdb_crypt::FileKms::open(vault, || SystemClock.now().0)?), storage,
             cached: None, apple_sync: rtdb_server::config::apple_sync(&|key| std::env::var(key).ok())?,
             object_io: rtdb_storage::IoLane::cell(), prepared_checkpoints: Arc::default(),
+            application_grants: false,
             #[cfg(feature = "dst")]
             simulation: None,
         };
@@ -171,6 +172,7 @@ impl CellApplication {
             apple_sync: settings.apple_sync,
             object_io: rtdb_storage::IoLane::cell(),
             prepared_checkpoints: Arc::default(),
+            application_grants: false,
             #[cfg(feature = "dst")]
             simulation: None,
         })

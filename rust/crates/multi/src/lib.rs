@@ -12,6 +12,7 @@ pub use rtdb_storage::sealing::cipher;
 pub mod control;
 pub mod deployment;
 pub mod flight_gateway;
+mod funded_routes;
 pub mod gateway;
 pub mod holder_handoff_evidence;
 pub mod install;

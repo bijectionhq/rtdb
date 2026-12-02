@@ -40,6 +40,7 @@ pub(crate) struct CellApplication {
     apple_sync: rtdb_storage::AppleSync,
     object_io: Arc<IoLane>,
     prepared_checkpoints: Arc<rtdb_db::PreparedCheckpointCache>,
+    application_grants: bool,
     #[cfg(feature = "dst")]
     simulation: Option<crate::process::HostedSimulation>,
 }
@@ -54,6 +55,13 @@ pub(crate) struct ApplicationResidence {
     pub(crate) placement: HoldingPlacement,
     pub(crate) registration: Option<ResidenceRegistration>,
     pub(crate) placement_capacity: Option<crate::placement_capacity::CapacityGrant>,
+}
+
+pub(crate) struct FundingResidence {
+    pub(crate) binding: Binding,
+    pub(crate) serving_epoch: u64,
+    pub(crate) instance: Uuid,
+    pub(crate) driver: Arc<MultiServing>,
 }
 
 #[derive(Clone, Copy)]
@@ -79,6 +87,7 @@ impl CellApplication {
             apple_sync: settings.apple_sync,
             object_io: IoLane::cell(),
             prepared_checkpoints: Arc::default(),
+            application_grants: false,
             #[cfg(feature = "dst")]
             simulation: None,
         })
@@ -95,6 +104,7 @@ impl CellApplication {
             apple_sync: settings.apple_sync,
             object_io: IoLane::cell(),
             prepared_checkpoints: Arc::default(),
+            application_grants: false,
             #[cfg(feature = "dst")]
             simulation: None,
         })
@@ -102,6 +112,10 @@ impl CellApplication {
 
     pub(crate) async fn close_residence(&self, name: &str, residence: &ApplicationResidence) -> Result<()> {
         residence.driver.drain_residence().await?;
+        if residence.driver.application_funding_closed() {
+            residence.drain_provider_io().await;
+            return residence.release_registration().await;
+        }
         let stopped = residence.driver.shutdown_writer().await;
         residence.drain_provider_io().await;
         if let Err(error) = stopped {
@@ -118,6 +132,43 @@ impl CellApplication {
 
     async fn serving_application(&self, name: &str) -> Result<Option<ServingApplication>> {
         self.authority.serving_application(name, self.journal.anchor()).await
+    }
+
+    pub(crate) fn with_application_grants(mut self, enabled: bool) -> Self {
+        self.application_grants = enabled;
+        self
+    }
+
+    pub(crate) async fn serving_funding(&self, name: &str, residence: &FundingResidence) -> Result<[u8; 32]> {
+        let selected = self.serving_application(name).await?.filter(|selected| {
+            selected.binding == residence.binding && selected.serving_epoch == residence.serving_epoch
+                && selected.starting.is_none() && selected.handoff_fence.is_none()
+        }).ok_or_else(not_held)?;
+        let placement = selected.funded_placement.ok_or_else(not_held)?;
+        let identity = residence.driver.ordered_writer_identity().await.ok_or_else(not_held)?;
+        if ![placement.primary, placement.standby].iter().any(|candidate| candidate.proposer == identity.actor
+            && candidate.principal == identity.principal && candidate.residence == residence.instance)
+        {
+            return Err(not_held());
+        }
+        placement.commitment(self.authority.identity(), name, selected.binding, selected.stream)
+    }
+
+    pub(crate) async fn order_application_funding(
+        &self, name: &str, residence: &FundingResidence, placement: rtdb_server::multi::activation::FundedPlacement,
+        administrator: [u8; 32], directory_funding: Option<[u8; 32]>,
+    ) -> Result<()> {
+        let selected = self.serving_application(name).await?.filter(|selected| {
+            selected.binding == residence.binding && selected.serving_epoch == residence.serving_epoch
+                && selected.starting.is_none() && selected.handoff_fence.is_none()
+                && selected.funded_placement.is_none_or(|previous| previous == placement)
+        }).ok_or_else(not_held)?;
+        let roster = placement.roster(self.authority.identity(), name, selected.binding, selected.stream, administrator)?;
+        if directory_funding != Some(roster.funding()) { return Err(not_held()); }
+        let mut operation = [0; 16];
+        operation.copy_from_slice(&roster.funding()[..16]);
+        let operation = u128::from_be_bytes(operation);
+        residence.driver.order_writer_roster(operation, roster).await
     }
 
     async fn objects(&self, deployment: Option<&str>, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
@@ -299,7 +350,7 @@ impl CellApplication {
         let journal_unavailable = |error: JournalError| {
             Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, error.to_string())
         };
-        let managed = self.journal.verified_writer_grant(stream).await.map_err(journal_unavailable)?.is_some();
+        let managed = self.application_grants || self.journal.verified_writer_grant(stream).await.map_err(journal_unavailable)?.is_some();
         // The directory's legacy wake and handoff tickets still name a seal.
         if managed && (selected.starting.is_some() || selected.handoff_fence.is_some()) {
             return Err(not_held());
@@ -434,6 +485,16 @@ fn application_keys(settings: &NodeConfiguration, storage: &CellStorage) -> Resu
 }
 
 impl ApplicationResidence {
+    pub(crate) fn funding_residence(&self) -> Option<FundingResidence> {
+        if self.starting { return None; }
+        Some(FundingResidence {
+            binding: Binding { incarnation: self.incarnation(), revision: self.activation_revision },
+            serving_epoch: self.serving_epoch,
+            instance: self.registration.as_ref()?.instance(),
+            driver: self.driver.clone(),
+        })
+    }
+
     pub(crate) async fn tick(&self, assignment: &dyn WriterAssignment) -> Result<rtdb_db::Role> {
         if self.starting {
             self.driver.tick_starting_writer(assignment).await
@@ -463,6 +524,9 @@ pub(crate) struct HoldingPlacement {
 }
 
 impl HoldingPlacement {
+    pub(crate) fn epoch(&self) -> u64 { self.epoch }
+    pub(crate) fn version(&self) -> Version { self.version }
+
     pub(crate) fn new(record: &DeploymentRecord) -> Self {
         Self {
             deployment: record.id.clone(),

@@ -56,9 +56,37 @@ struct Target {
     epoch: u64,
     address: String,
     route: TargetRoute,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    funded: Option<TargetFunding>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TargetFunding {
+    commitment: [u8; 32],
+    control: String,
+    writer_epoch: u64,
+}
+
+enum RoutePlacement {
+    Directory(rtdb_directory::DeploymentRecord),
+    Application(crate::funded_routes::FundedRoute),
 }
 
 impl Target {
+    fn funded(name: &str, route: TargetRoute, location: crate::funded_routes::FundedRoute) -> std::result::Result<Self, Status> {
+        let endpoint = location.endpoint;
+        Ok(Self {
+            name: name.into(),
+            deployment: location.deployment.to_string(),
+            holder: endpoint.member,
+            epoch: endpoint.directory_epoch,
+            address: endpoint.flight.ok_or_else(moved)?,
+            route,
+            funded: Some(TargetFunding { commitment: location.commitment, control: location.control, writer_epoch: endpoint.writer_epoch }),
+        })
+    }
+
     fn acknowledge_route(&self, headers: &mut HeaderMap) {
         match self.route {
             TargetRoute::Holder => {}
@@ -135,6 +163,7 @@ struct Router {
     timeout: Duration,
     placement_clock: crate::lease::PlacementClock,
     failover_aliases: FailoverAliases,
+    funded_routes: crate::funded_routes::FundedRoutes,
 }
 
 /// Owns the dedicated upstream HTTP/2 socket for one isolated Store reply
@@ -239,7 +268,7 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
         calls: Arc::new(Semaphore::new(limit)),
         deployments: Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment)),
         timeout: options.startup_timeout, placement_clock: options.placement_clock.clone(),
-        failover_aliases: FailoverAliases::default() });
+        failover_aliases: FailoverAliases::default(), funded_routes: Default::default() });
     if let Some(load) = &options.load {
         load.observe_flight(limit, router.calls.clone())?;
     }
@@ -354,9 +383,10 @@ impl Router {
     }
 
     async fn holder_target(&self, name: &str, installation: Option<Uuid>, route: TargetRoute) -> std::result::Result<Target, Status> {
-        let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
-            .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
-            .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
+        let record = match self.route_placement(name, installation).await? {
+            RoutePlacement::Application(location) => return Target::funded(name, route, location),
+            RoutePlacement::Directory(record) => record,
+        };
         if record.writer_pool().is_none() { return Err(moved()); }
         let holder = admin::ensure_held_with_clock(self.directory.as_ref(), name, &self.control, &self.placement_clock).await
             .map_err(|_| Status::unavailable("The Flight SQL deployment has no available writer"))?;
@@ -368,15 +398,43 @@ impl Router {
             .map_err(|_| Status::unavailable("The holder did not report a Flight SQL endpoint"))?;
         let control::Response::FlightEndpoint { address } = reply else { return Err(Status::unavailable("The holder has no Flight SQL endpoint")); };
         let target = Target { name: current.name.clone(), deployment: current.id.clone(), holder, epoch: current.epoch,
-            address, route };
+            address, route, funded: None };
         Ok(target)
+    }
+
+    async fn route_placement(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<RoutePlacement, Status> {
+        let cached = match self.funded_routes.cached(name, installation, self.timeout, &self.control).await {
+            Ok(Some(location)) => return Ok(RoutePlacement::Application(location)),
+            Ok(None) => None,
+            Err(error) => Some(error),
+        };
+        let record = match self.directory.deployment_by_name(name).await {
+            Ok(record) => record.filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
+                .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?,
+            Err(error) if matches!(error.category, rtdb_types::AnomalyCategory::Unavailable | rtdb_types::AnomalyCategory::Busy) => {
+                if cached.is_some()
+                    && let Some(location) = self.funded_routes.retry_cached(name, installation, self.timeout, &self.control).await
+                {
+                    return Ok(RoutePlacement::Application(location));
+                }
+                return Err(directory_error(cached.unwrap_or(error)));
+            }
+            Err(error) => return Err(directory_error(error)),
+        };
+        let location = if record.lifecycle == Lifecycle::Live {
+            self.funded_routes.resolve(self.directory.as_ref(), &record, self.timeout, &self.control).await.map_err(directory_error)?
+        } else {
+            None
+        };
+        Ok(location.map_or(RoutePlacement::Directory(record), RoutePlacement::Application))
     }
 
     /// Route exact-basis reads to an enrolled warm replica independently of the writer when available.
     async fn exact_target(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<Target, Status> {
-        let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
-            .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
-            .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
+        let record = match self.route_placement(name, installation).await? {
+            RoutePlacement::Application(location) => return Target::funded(name, TargetRoute::ExactHolder, location),
+            RoutePlacement::Directory(record) => record,
+        };
         if record.lifecycle != Lifecycle::Live {
             return Err(moved());
         }
@@ -398,7 +456,7 @@ impl Router {
                 {
                     let target = Target {
                         name: record.name, deployment: record.id, holder: member.id, epoch: record.epoch,
-                        address, route: TargetRoute::ExactReplica { instance: status.instance },
+                        address, route: TargetRoute::ExactReplica { instance: status.instance }, funded: None,
                     };
                     self.validate(&target).await?;
                     return Ok(target);
@@ -410,9 +468,10 @@ impl Router {
 
     /// Bind fresh reads to the current writer and let it establish the read cut.
     async fn fresh_target(&self, name: &str, installation: Option<Uuid>) -> std::result::Result<Target, Status> {
-        let record = self.directory.deployment_by_name(name).await.map_err(directory_error)?
-            .filter(|record| installation.is_none_or(|expected| expected.to_string() == record.id))
-            .ok_or_else(|| Status::not_found("No matching local Flight SQL deployment"))?;
+        let record = match self.route_placement(name, installation).await? {
+            RoutePlacement::Application(location) => return Target::funded(name, TargetRoute::FreshHolder, location),
+            RoutePlacement::Directory(record) => record,
+        };
         if record.lifecycle != Lifecycle::Live {
             return Err(moved());
         }
@@ -422,7 +481,7 @@ impl Router {
         let control = holder.control_address.as_deref().ok_or_else(moved)?;
         let target = Target {
             name: record.name, deployment: record.id, holder: holder.id.clone(), epoch: record.epoch,
-            address: self.reported_flight_endpoint(control).await?, route: TargetRoute::FreshHolder,
+            address: self.reported_flight_endpoint(control).await?, route: TargetRoute::FreshHolder, funded: None,
         };
         self.validate(&target).await?;
         Ok(target)
@@ -436,6 +495,16 @@ impl Router {
     }
 
     async fn validate(&self, target: &Target) -> std::result::Result<(), Status> {
+        if let Some(funding) = &target.funded {
+            let installation = target.deployment.parse().map_err(|_| moved())?;
+            let current = crate::funded_routes::FundedRoutes::verify_endpoint(
+                &target.name, installation, funding.commitment, &target.holder, &funding.control, self.timeout, &self.control,
+            ).await.map_err(directory_error)?;
+            if current.endpoint.directory_epoch != target.epoch || current.endpoint.writer_epoch != funding.writer_epoch {
+                return Err(moved());
+            }
+            return target.confirm_drain_endpoint(current.endpoint.flight.as_deref().ok_or_else(moved)?);
+        }
         let (record, member) = tokio::try_join!(
             self.directory.deployment(&target.deployment), self.directory.member(&target.holder),
         ).map_err(directory_error)?;
@@ -975,7 +1044,7 @@ fn a_fresh_writer_fallback_acknowledges_the_requested_read_route() {
     ] {
         let target = Target {
             name: "db".into(), deployment: "deployment".into(), holder: MemberId("writer".into()),
-            epoch: 1, address: "127.0.0.1:5432".into(), route,
+            epoch: 1, address: "127.0.0.1:5432".into(), route, funded: None,
         };
         let mut headers = HeaderMap::new();
         target.acknowledge_route(&mut headers);
@@ -1004,7 +1073,7 @@ async fn drain_tickets_admit_only_one_canonical_close_action() {
 fn a_close_only_route_keeps_its_original_endpoint() {
     let ticket = Target {
         name: "db".into(), deployment: "deployment".into(), holder: MemberId("original".into()),
-        epoch: 3, address: "127.0.0.1:3000".into(), route: TargetRoute::Holder,
+        epoch: 3, address: "127.0.0.1:3000".into(), route: TargetRoute::Holder, funded: None,
     };
     assert!(ticket.confirm_drain_endpoint("127.0.0.1:3000").is_ok());
     assert!(ticket.confirm_drain_endpoint("127.0.0.1:3001").is_err());

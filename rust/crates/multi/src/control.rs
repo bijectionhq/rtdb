@@ -2,6 +2,7 @@
 //! In a cell with a secret, every request carries a grant signed with it, and a node refuses one that does not.
 
 use std::future::Future;
+pub use crate::funded_routes::{FundedWriterEndpoint, LocateFundedWriter};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -69,6 +70,10 @@ pub enum Request {
     HoldingLoads { measure_query_cpu: bool },
     CapacityDemand { name: String, epoch: u64 },
     WarmReplicaStatus { name: String },
+    ApplicationFundingCandidate { name: String, installation: uuid::Uuid, directory_epoch: u64 },
+    OrderApplicationFunding { name: String, placement: rtdb_server::multi::activation::FundedPlacement, administrator: [u8; 32] },
+    ApplicationFundingReady { name: String, installation: uuid::Uuid, directory_epoch: u64 },
+    LocateFundedWriter(LocateFundedWriter),
     PlacementPressure { measure: crate::load::MeasurePressure },
     PlacementCandidates { generation: uuid::Uuid, dimension: crate::load::LoadDimension, limit: u16 },
     /// A client is using the deployment through a gateway.
@@ -165,6 +170,8 @@ pub enum Response {
     HoldingLoads { holdings: Vec<crate::load::HoldingLoad> },
     CapacityDemand { usage: rtdb_directory::PlacementResources },
     WarmReplicaStatus { replica: Option<WarmReplicaStatus> },
+    ApplicationFundingCandidate { candidate: rtdb_server::multi::activation::FundedCandidate },
+    FundedWriterEndpoint { endpoint: FundedWriterEndpoint, proof: [u8; 32] },
     PlacementPressure { sample: Option<crate::load::PlacementPressure> },
     PlacementCandidates { holdings: Vec<crate::load::HoldingLoad> },
     Done,

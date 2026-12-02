@@ -92,7 +92,7 @@ async fn start_placed_node(
     })?;
     let application = crate::application::CellApplication::connect(
         binding, &settings.configuration, settings.agent.storage.clone(),
-    ).await?;
+    ).await?.with_application_grants(settings.agent.application_grants);
     #[cfg(feature = "dst")]
     let heartbeat = simulation.as_ref().map(|simulation| simulation.heartbeat.clone());
     #[cfg(feature = "dst")]
@@ -162,6 +162,9 @@ async fn start_placed_node(
     {
         return Err(Anomaly::incorrect("rtdb.multi/warm-replica-bytes", "Warm replicas need dynamic placement and a separate allocation within worker execution memory"));
     }
+    if settings.agent.application_grants && settings.agent.warm_replica_bytes.is_none() {
+        return Err(Anomaly::incorrect("rtdb.multi/application-grants", "Application grants require dynamically funded warm replicas"));
+    }
     let lease = MemberLease::register_with_clock(Arc::clone(&directory), Registration {
         writer_assignment: settings.writer_assignment,
         role: MemberRole::Node, address: pgwire_endpoint.clone(), control_address: Some(control_endpoint), availability_zone: settings.availability_zone, pool: settings.pool, engine_version, storage_namespaces: Some(storage_namespaces),
@@ -169,6 +172,7 @@ async fn start_placed_node(
     if let Some(capacity) = settings.agent.placement_capacity {
         directory.change_capacity(rtdb_directory::CapacityChange::Enroll { member: lease.id(), capacity }).await?;
     }
+    let application_grants = settings.agent.application_grants;
     let agent = NodeAgent::new(
         directory, server.node().clone(), Arc::clone(&lease), pgwire_endpoint, flight_endpoint,
         settings.agent, capacity, storage_namespaces, settings.capabilities.clone(), Arc::new(application),
@@ -204,6 +208,11 @@ async fn start_placed_node(
         let agent = agent.clone();
         let cancellation = cancellation.clone();
         tasks.spawn(async move { agent.run_warm_replicas(cancellation).await; Ok(()) });
+    }
+    if application_grants {
+        let agent = agent.clone();
+        let cancellation = cancellation.clone();
+        tasks.spawn(async move { agent.run_funded_standbys(cancellation).await; Ok(()) });
     }
     tasks.spawn(crate::control::serve_with_pgwire(
         control, agent.clone(), crate::control::ControlKey(settings.capabilities.clone()),

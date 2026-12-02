@@ -93,7 +93,7 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
         let mut proposed = None;
         let after = state.is_sharded().then_some(cursor.proposed.as_deref()).flatten();
         for record in rotated_deployments(&deployments, after).filter(|record| record.writer_pool().is_some()
-            && record.active_move(now).is_none() && state.pending_for(&record.id).is_none())
+            && record.active_move(now).is_none() && state.pending_for(&record.id).is_none() && !state.has_application_funding(&record.id))
         {
             let pair = state.routes.get(&record.id);
             let worker_eligible = |id: &MemberId| eligible(&state, &members, record, id, now);

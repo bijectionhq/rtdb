@@ -3,6 +3,7 @@
 //! The directory assigns the deployment. The signed application stream grants the writer epoch.
 
 mod warm;
+mod funding;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::num::NonZeroUsize;
@@ -42,6 +43,7 @@ pub struct AgentOptions {
     pub placement_capacity_plan: Option<Arc<PlacementCapacityPlan>>,
     pub placement_capacity: Option<rtdb_directory::PlacementResources>,
     pub warm_replica_bytes: Option<NonZeroUsize>,
+    pub application_grants: bool,
 }
 
 impl AgentOptions {
@@ -58,6 +60,7 @@ impl AgentOptions {
             placement_capacity_plan: None,
             placement_capacity: None,
             warm_replica_bytes: None,
+            application_grants: false,
         }
     }
 }
@@ -294,7 +297,9 @@ impl NodeAgent {
         Ok(record)
     }
 
-    pub async fn activate(&self, name: &str) -> Result<Response> { self.activate_holding(name, None).await }
+    pub async fn activate(&self, name: &str) -> Result<Response> {
+        self.activate_holding(name, None).await
+    }
 
     async fn prepare_regional_writer(&self, request: &RegionalWriterRequest) -> Result<Response> {
         use crate::application::not_held;
@@ -330,6 +335,22 @@ impl NodeAgent {
         let mut admitted = false;
         for _ in 0..4 {
             let active_turn = turn.lock().await;
+            let funded = self.holdings.lock().get(name)
+                .filter(|holding| holding.application.driver.application_funding().is_some())
+                .map(|holding| (holding.epoch, holding.application.clone()));
+            let funded_warm = self.warm.as_ref().is_some_and(|warm| {
+                warm.matches(name, |residence| residence.driver.application_funding().is_some())
+            });
+            if moving.is_some() && (funded.is_some() || funded_warm) {
+                return Err(stale_handoff(name));
+            }
+            if let Some((epoch, application)) = funded {
+                drop(active_turn);
+                self.confirm_application(&application).await?;
+                self.touch(name);
+                return Ok(Response::Held { epoch, address: self.address.clone() });
+            }
+            if funded_warm { return Err(crate::application::not_held()); }
             let record = self.record(name).await?;
             if moving.is_some_and(|ticket| ticket.deployment != record.id) {
                 return Err(stale_handoff(name));
@@ -553,21 +574,10 @@ impl NodeAgent {
         };
         if let Some(grant) = &mut capacity { grant.replay_complete(); }
         residence.placement_capacity = capacity;
-        let residence = Arc::new(residence);
         let placement = rtdb_directory::watch_deployment(self.directory.clone(), record.id.clone(), self.options.watch_interval);
         let opened = Instant::now();
-        let stop_writer_check = self.lease.lost().child_token();
-        self.holdings.lock().insert(record.name.clone(), LocalHolding {
-            id: record.id.clone(), epoch: record.epoch, active_calls: 0, last_touch: opened, opened,
-            database: Arc::downgrade(&database),
-            application: residence.clone(),
-            claimed_version: record.version, placement: placement.clone(),
-            _stop_writer_check: stop_writer_check.clone().drop_guard(), maintenance: None,
-        });
-        tokio::spawn(Self::watch_live_writer(
-            self.self_weak.clone(), record.name.clone(), residence, placement, assignment,
-            self.options.watch_interval, stop_writer_check,
-        ));
+        let assignment = rtdb_db::Assigned::resolve(&assignment, residence.incarnation());
+        self.register_holding(&record.name, residence, &database, placement, assignment);
         tracing::debug!(target: "rtdb_multi::failover", deployment = %record.id, member = %self.member(), directory_epoch = record.epoch,
             prepare_ms = (prepared - started).as_secs_f64()*1000.0,
             signed_writer_ms = (writer_ready - prepared).as_secs_f64()*1000.0,
@@ -581,6 +591,32 @@ impl NodeAgent {
                 "Regional writer opened");
         }
         Ok(Response::Held { epoch: record.epoch, address: self.address.clone() })
+    }
+
+    fn register_holding(
+        &self, name: &str, residence: ApplicationResidence, database: &Arc<Database>,
+        placement: tokio::sync::watch::Receiver<Option<DeploymentRecord>>, assignment: rtdb_db::Assigned,
+    ) {
+        let residence = Arc::new(residence);
+        let opened = Instant::now();
+        let stop_writer_check = CancellationToken::new();
+        self.holdings.lock().insert(name.to_owned(), LocalHolding {
+            id: residence.placement.deployment.clone(), epoch: residence.placement.epoch(), active_calls: 0, last_touch: opened, opened,
+            database: Arc::downgrade(database), application: residence.clone(),
+            claimed_version: residence.placement.version(), placement: placement.clone(),
+            _stop_writer_check: stop_writer_check.clone().drop_guard(), maintenance: None,
+        });
+        tokio::spawn(Self::watch_live_writer(
+            self.self_weak.clone(), name.to_owned(), residence, placement, assignment,
+            self.options.watch_interval, stop_writer_check,
+        ));
+    }
+
+    fn attach_funded_standby(&self, name: &str, mut residence: ApplicationResidence, database: &Arc<Database>, mut capacity: CapacityGrant) {
+        capacity.replay_complete();
+        residence.placement_capacity = Some(capacity);
+        self.register_holding(name, residence, database, tokio::sync::watch::channel(None).1,
+            rtdb_db::Assigned { preferred: None, known: false });
     }
 
     async fn open_residence(&self, record: &DeploymentRecord, demand: Option<rtdb_directory::PlacementResources>) -> Result<ApplicationResidence> {
@@ -643,7 +679,7 @@ impl NodeAgent {
 
     async fn watch_live_writer(
         agent: Weak<Self>, name: String, residence: Arc<ApplicationResidence>,
-        mut placement: tokio::sync::watch::Receiver<Option<DeploymentRecord>>, assignment: DirectoryAssignment,
+        mut placement: tokio::sync::watch::Receiver<Option<DeploymentRecord>>, assignment: rtdb_db::Assigned,
         fallback: Duration, stop: CancellationToken,
     ) {
         let initial = stop.run_until_cancelled(residence.driver.next_deadline(&assignment)).await;
@@ -657,10 +693,30 @@ impl NodeAgent {
                 return;
             }
             let Ok(_admitted) = agent.work_permit() else { next = fallback; continue; };
+            if residence.driver.application_funding().is_some() {
+                let assignment = rtdb_db::Assigned { preferred: None, known: false };
+                let observed = stop.run_until_cancelled(residence.tick(&assignment)).await;
+                if observed.is_none() { return; }
+                if residence.driver.application_funding_closed() {
+                    if agent.retire_funded_holding(&name, &residence).await.is_ok() { return; }
+                    next = fallback;
+                    continue;
+                }
+                next = residence.driver.next_deadline(&assignment).await.unwrap_or(fallback).min(fallback);
+                continue;
+            }
+            if agent.lease.lost().is_cancelled() { return; }
             let checked = stop.run_until_cancelled(async {
                 let observed = tokio::time::timeout(WRITER_PLACEMENT_READ_TIMEOUT,
                     agent.directory.deployment(&residence.placement.deployment)).await;
                 if stop.is_cancelled() { return None; }
+                if agent.options.application_grants && let Ok(Ok(Some(record))) = &observed
+                    && record.epoch == residence.placement.epoch()
+                    && let Some(candidate) = residence.funding_residence()
+                    && matches!(tokio::time::timeout(Duration::from_secs(2), agent.reconcile_funding(record, candidate)).await, Ok(Ok(true)))
+                {
+                    return Some(Duration::ZERO);
+                }
                 let member = agent.lease.record();
                 let now = agent.lease.now_ms();
                 let application = residence.incarnation();
@@ -731,12 +787,20 @@ impl NodeAgent {
             .filter(|holding| std::ptr::eq(holding.database.as_ptr(), database))
             .map(|holding| holding.application.clone())
             .ok_or_else(crate::application::not_held)?;
+        if residence.driver.application_funding().is_some() {
+            return self.confirm_application(&residence).await.map_err(|error| {
+                if error.code == "rtdb/no-writer" { crate::application::not_held() } else { error }
+            });
+        }
         self.application_assignment(&residence).await?;
         Ok(())
     }
 
     async fn confirm_application(&self, residence: &ApplicationResidence) -> Result<()> {
         let _admitted = self.work_permit()?;
+        if residence.driver.application_funding().is_some() {
+            return residence.driver.confirm_application_writer().await.map(drop);
+        }
         self.application_assignment(residence).await?;
         residence.driver.confirm_linearizable().await?;
         if !residence.driver.is_writer().await { return Err(crate::application::not_held()); }
@@ -792,6 +856,18 @@ impl NodeAgent {
         {
             tracing::warn!(database = name, code = %error.code, "The application writer release failed");
         }
+    }
+
+    async fn retire_funded_holding(&self, name: &str, residence: &Arc<ApplicationResidence>) -> Result<()> {
+        if self.node.catalog().database(name).is_ok() {
+            self.node.detach_local(name.to_owned()).await?;
+        }
+        self.application.close_residence(name, residence).await?;
+        let mut holdings = self.holdings.lock();
+        if holdings.get(name).is_some_and(|holding| Arc::ptr_eq(&holding.application, residence)) {
+            holdings.remove(name);
+        }
+        Ok(())
     }
 
     async fn stop_released_holding(&self, name: &str, application: &ApplicationResidence) {
@@ -1234,7 +1310,15 @@ impl NodeAgent {
     }
 
     async fn release_holding(&self, name: &str, moving: Option<(u64, &MoveTicket)>, certified: Option<&crate::holder_handoff_evidence::HoldingMove>) -> Result<Response> {
+        if self.holdings.lock().get(name).is_some_and(|holding| holding.application.driver.application_funding().is_some()) {
+            return Err(stale_handoff(name));
+        }
         let current = self.record(name).await?;
+        if self.options.application_grants && self.directory.committed_placement(&current.id, current.slot_generation).await?
+            .is_some_and(|placement| placement.funding.is_some())
+        {
+            return Err(stale_handoff(name));
+        }
         if current.has_current_writer_handoff_pin() { return Err(crate::holder_handoff_evidence::pinned()); }
         if let Some((epoch, ticket)) = moving {
             self.require_move_destination(&current, epoch, ticket).await?;
@@ -1435,6 +1519,7 @@ impl NodeAgent {
         if budget.used_bytes() <= target { return; }
         let mut candidates: Vec<_> = self.holdings.lock().iter()
             .filter(|(name, holding)| Some(name.as_str()) != protected
+                && holding.application.driver.application_funding().is_none()
                 && holding.opened.elapsed() >= self.options.min_residency)
             .map(|(name, holding)| (holding.last_touch, name.clone(), holding.id.clone(), holding.epoch))
             .collect();
@@ -1515,7 +1600,8 @@ impl NodeAgent {
                 .map(|holding| holding.active_calls);
             let Some(active_calls) = active_calls else { continue; };
             let Ok(_admitted) = self.work_permit() else { continue };
-            if draining {
+            let funded = application.driver.application_funding().is_some();
+            if draining && !funded {
                 if let Some(record) = current.as_ref().filter(|record| placed_here(record)) {
                     if target_engine.is_none() && record.engine_pin.is_none()
                         && active_calls == 0 && last_touch.elapsed() >= active_within
@@ -1529,9 +1615,9 @@ impl NodeAgent {
             }
             let over = self.options.max_active.is_some_and(|limit| rank >= limit);
             let idle = self.options.park_after.is_some_and(|after| last_touch.elapsed() >= after);
-            if active_calls == 0 && (over || idle) {
+            if !funded && active_calls == 0 && (over || idle) {
                 let _ = self.park_with_turn(&name, None).await;
-            } else if active_calls == 0 && suspended < RESIDENT_IDLE_PER_PASS
+            } else if !funded && active_calls == 0 && suspended < RESIDENT_IDLE_PER_PASS
                 && self.options.resident_idle_after.is_some_and(|after| last_touch.elapsed() >= after)
                 && opened.elapsed() >= self.options.min_residency
                 && let Some(record) = current.as_ref().filter(|record| placed_here(record))
@@ -1606,11 +1692,17 @@ impl NodeAgent {
                 _ = cancellation.cancelled() => return,
                 _ = lost.cancelled(), if directory_lease => {
                     directory_lease = false;
-                    let names: Vec<String> = self.holdings.lock().keys().cloned().collect();
+                    let names: Vec<_> = self.holdings.lock().iter().filter(|(_, holding)| {
+                        holding.application.driver.application_funding().is_none()
+                    }).map(|(name, _)| name.clone()).collect();
                     for name in names {
                         let turn = self.turn(&name);
                         let _turn = turn.lock().await;
-                        self.stop_running(&name).await;
+                        if self.holdings.lock().get(&name)
+                            .is_some_and(|holding| holding.application.driver.application_funding().is_none())
+                        {
+                            self.stop_running(&name).await;
+                        }
                     }
                 }
                 _ = ticker.tick(), if directory_lease => {
@@ -1657,6 +1749,16 @@ impl Handler for NodeAgent {
                 let replica = self.warm.as_ref().and_then(|warm| warm.status(&name, self.flight_endpoint.clone()));
                 Ok(Response::WarmReplicaStatus { replica })
             }
+            Request::ApplicationFundingCandidate { name, installation, directory_epoch } => {
+                self.inspect_funding_candidate(&name, installation, directory_epoch).await
+            }
+            Request::OrderApplicationFunding { name, placement, administrator } => {
+                self.order_funding_roster(&name, placement, administrator).await
+            }
+            Request::ApplicationFundingReady { name, installation, directory_epoch } => {
+                self.funding_ready(&name, installation, directory_epoch).await
+            }
+            Request::LocateFundedWriter(request) => self.locate_funded_writer(&request).await,
             Request::CapacityDemand { name, epoch } => {
                 let residence = self.holdings.lock().get(&name)
                     .filter(|holding| holding.epoch == epoch && holding.application.placement_capacity.is_some())

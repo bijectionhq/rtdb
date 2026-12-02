@@ -13,7 +13,7 @@ use std::time::Duration;
 use bytes::{BufMut, Bytes, BytesMut};
 use rtdb_pgwire::{GATEWAY_KEY_CONFIRM_KIND, GATEWAY_REPLAY_PERMIT_KIND, GATEWAY_SESSION_STATE_TAG, GatewayReplayMode, GatewayReplayPermit};
 use rtdb_directory::{DeploymentRecord, Directory, MemoryDirectory};
-use rtdb_multi::session::{Frame, Router, Session};
+use rtdb_multi::session::{Frame, RouteEpoch, Router, Session};
 use rtdb_node::NOT_HELD;
 use rtdb_types::{Anomaly, AnomalyCategory};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -367,11 +367,11 @@ struct Backends { listener: TcpListener, world: World, reconnected: Arc<Notify>,
 
 #[async_trait::async_trait]
 impl Router for Backends {
-    async fn route(&self) -> rtdb_types::Result<(TcpStream, Option<String>, u64)> {
+    async fn route(&self) -> rtdb_types::Result<(TcpStream, Option<String>, RouteEpoch)> {
         let (near, far) = pair(&self.listener, true).await.map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.simulation/connect", error.to_string()))?;
         let task = spawn_backend(&self.world, far, &self.reconnected, false);
         self.tasks.lock().expect("unpoisoned").push(task);
-        Ok((near, None, 0))
+        Ok((near, None, RouteEpoch::Directory(0)))
     }
 
 }

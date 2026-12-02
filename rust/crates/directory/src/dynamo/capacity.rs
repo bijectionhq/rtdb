@@ -46,7 +46,7 @@ fn decode_capacity(item: &Item) -> Result<(Version, PlacementCapacityState)> {
         .map_err(|error| Anomaly::fault("rtdb.directory/capacity-record", error.to_string()))?;
     if state.revision != revision || state.sharded.as_ref().is_some_and(|routes| !routes.is_empty()
         || state.migration_demand.is_some() || state.default_demand.is_none() || !state.workers.is_empty()
-        || !state.routes.is_empty() || !state.draining.is_empty() || state.pending.is_some())
+        || !state.routes.is_empty() || !state.draining.is_empty() || state.pending.is_some() || !state.funding.is_empty())
     {
         return Err(Anomaly::fault("rtdb.directory/capacity-record", "Invalid placement capacity state"));
     }
@@ -236,6 +236,18 @@ impl DynamoDirectory {
         Ok(capacity.admission(&record, member, &members, now_ms()))
     }
 
+    pub(super) async fn committed_placement_for(&self, deployment: &str, incarnation: u64) -> Result<Option<crate::CommittedPlacement>> {
+        let ((_, capacity), record) = tokio::try_join!(self.load_capacity(), self.deployment(deployment))?;
+        if capacity.migration_demand.is_some() || !record.is_some_and(|record| record.slot_generation == incarnation) {
+            return Ok(None);
+        }
+        if capacity.sharded.is_some() {
+            self.sharded_committed_placement(deployment, incarnation).await
+        } else {
+            Ok(capacity.committed_placement(deployment, incarnation))
+        }
+    }
+
     pub(super) async fn apply_capacity_change(&self, change: CapacityChange) -> Result<bool> {
         let retry_cas = matches!(change, CapacityChange::Initialize { .. } | CapacityChange::Enroll { .. }
             | CapacityChange::Drain { .. } | CapacityChange::ForgetWorker { .. });
@@ -278,7 +290,8 @@ impl DynamoDirectory {
         if state.sharded.is_some() {
             return match &change {
                 CapacityChange::Propose { deployment, .. } | CapacityChange::Forget { deployment, .. }
-                | CapacityChange::SettleRoute { deployment, .. } => self.try_sharded_route_change(deployment.clone(), change, state.default_demand).await,
+                | CapacityChange::SettleRoute { deployment, .. } | CapacityChange::Pin { deployment, .. } =>
+                    self.try_sharded_route_change(deployment.clone(), change, state.default_demand).await,
                 CapacityChange::Enroll { member, .. } | CapacityChange::Drain { member }
                 | CapacityChange::ForgetWorker { member } => self.try_sharded_worker_change(member.clone(), change).await,
                 _ => Err(CapacityAttemptError::Other(placement_capacity::contended())),
@@ -311,6 +324,7 @@ impl DynamoDirectory {
             }
             CapacityChange::Drain { .. } => {}
             CapacityChange::SettleRoute { .. } => unreachable!("translated for this route"),
+            CapacityChange::Pin { .. } => return Err(CapacityAttemptError::Other(placement_capacity::contended())),
             CapacityChange::Propose { deployment, pair, .. } => {
                 let (record, all_members) = tokio::try_join!(self.deployment(deployment), self.members())
                     .map_err(CapacityAttemptError::Other)?;
