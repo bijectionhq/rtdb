@@ -56,6 +56,7 @@ These names come from the current area manifests and their matching equivalence 
 | `envelope` | `link_context_suffix` |
 | `erase_kernel` | `link_arm_timely_spec`, `link_withheld_decision`, `link_inherited_bound_spec`, `link_rearm_due_spec`, `link_publication_tag_spec`, `link_receipt_order_spec` |
 | `fold` | `link_may_acknowledge`, `link_announced_in_evidence`, `link_first_suffix_position`, `link_advances_coordinate_order`, `link_next_ordinal`, `link_eligible_position`, `link_readiness_code`, `link_decision_code`, `link_claim_code` |
+| `framing_decoders` | `link_bounded_field_end` |
 | `key_state` | `link_creation_tag`, `link_destruction_tag` |
 | `maintenance_class` | `link_remaining_checkpoint_records` |
 | `readback_identity` | `link_matching_sequence` |
