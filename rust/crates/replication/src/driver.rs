@@ -44,6 +44,7 @@ mod claim;
 mod db_op;
 mod erasure;
 mod intake;
+mod source_cursor;
 
 use ack::readback_mismatch;
 pub(crate) use apply::stale_replica_body;
