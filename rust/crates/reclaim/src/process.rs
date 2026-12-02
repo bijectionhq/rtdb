@@ -178,10 +178,12 @@ impl<T> RootTable<T> {
         Ok(IoPermit { local: id })
     }
 
-    pub fn finish_io(&mut self, permit: IoPermit) -> Result<(), RootError> {
-        let slot = self.live.get_mut(&permit.local).ok_or(RootError::Closed)?;
+    /// Returns the closed root ready for removal when its last I/O permit drains.
+    pub fn finish_io(&mut self, permit: IoPermit) -> Result<Option<LocalId>, RootError> {
+        let local = permit.local;
+        let slot = self.live.get_mut(&local).ok_or(RootError::Closed)?;
         slot.active_io = slot.active_io.checked_sub(1).ok_or(RootError::Closed)?;
-        Ok(())
+        Ok((slot.closing && slot.active_io == 0).then_some(local))
     }
 
     pub fn drop_local(&mut self, id: LocalId) -> Dropped {

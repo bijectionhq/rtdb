@@ -337,7 +337,10 @@ fn cache_root_blocks_new_io_and_holds_plaintext_through_drain() {
     let id = roots
         .admit_cache(2, 0, Cached(Rc::clone(&dropped)))
         .unwrap();
-    let io = roots.begin_io(id).unwrap();
+    let active = roots.begin_io(id).unwrap();
+    assert_eq!(roots.finish_io(active), Ok(None));
+    let first = roots.begin_io(id).unwrap();
+    let last = roots.begin_io(id).unwrap();
     assert_eq!(roots.drop_local(id), Dropped::Draining);
     assert!(roots.cache(id).is_none());
     assert!(!dropped.get());
@@ -359,8 +362,11 @@ fn cache_root_blocks_new_io_and_holds_plaintext_through_drain() {
         });
     let state = release(&state, RootId(0), Reason::Released).unwrap();
     roots.adopt(&proposal, &state).unwrap();
-    roots.finish_io(io).unwrap();
-    assert_eq!(roots.drop_local(id), Dropped::Dropped);
+    assert_eq!(roots.finish_io(first), Ok(None));
+    assert!(!dropped.get());
+    let drained = roots.finish_io(last).unwrap().unwrap();
+    assert_eq!(drained, id);
+    assert_eq!(roots.drop_local(drained), Dropped::Dropped);
     assert!(dropped.get());
 }
 
