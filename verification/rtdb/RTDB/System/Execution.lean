@@ -304,4 +304,80 @@ theorem changes_refuse_expired_cursor {Value Group : Type} (view : Log.View (Dat
       view.floor historyFloor after through view.head admit = .error .cursorExpired :=
   Read.Changes.cursor_expired_definite _ admit expired
 
+section ChangesVisibility
+
+open Read.Changes
+
+def visibleSegment {Group : Type} (basis : Basis) (admit : Basis → Group → GroupAdmission) :
+    List (Option (List Group) × Nat) → List (Option (List Group) × Nat) :=
+  List.map fun (groups, position) => (some ((groups.getD []).filter fun group => (admit basis group).visible), position)
+
+private theorem filter_visible_groups {Group : Type} (basis : Basis) (admit : Basis → Group → GroupAdmission)
+    (position : Nat) (groups : List Group) :
+    groups.filterM (fun group => groupVisible basis position (admit basis group)) =
+      (groups.filter fun group => (admit basis group).visible).filterM
+        (fun group => groupVisible basis position (admit basis group)) := by
+  suffices same : ∀ acc,
+      groups.filterAuxM (fun group => groupVisible basis position (admit basis group)) acc =
+        (groups.filter fun group => (admit basis group).visible).filterAuxM
+          (fun group => groupVisible basis position (admit basis group)) acc by
+    rw [List.filterM, List.filterM, same []]
+  induction groups with
+  | nil => intro acc; rfl
+  | cons group rest ih =>
+    intro acc
+    cases permitted : (admit basis group).visible
+    · have skip : groupVisible basis position (admit basis group) = .ok false := by simp [groupVisible, permitted]
+      simp only [List.filter_cons, permitted, Bool.false_eq_true, ite_false, List.filterAuxM, skip, Except.bind,
+        bind, Bool.cond_false]
+      exact ih acc
+    · simp only [List.filter_cons, permitted, ite_true, List.filterAuxM, ih]
+
+
+private theorem project_visible_segment {Group : Type} (basis : Basis) (admit : Basis → Group → GroupAdmission)
+    (segment : List (Option (List Group) × Nat)) :
+    projectBatches basis admit segment = projectBatches basis admit (visibleSegment basis admit segment) := by
+  induction segment with
+  | nil => rfl
+  | cons slot rest ih =>
+    obtain ⟨groups, position⟩ := slot
+    cases groups <;>
+      simp only [visibleSegment, List.map_cons, Option.getD_none, Option.getD_some, List.filter_nil,
+        projectBatches, List.filterMapM_cons] at ih ⊢
+    all_goals rw [← ih]
+    · rfl
+    · rename_i groups
+      rw [← filter_visible_groups basis admit position groups]
+
+theorem changes_projection_ignores_hidden_groups {Group : Type} (basis : Basis)
+    (admit : Basis → Group → GroupAdmission) {left right : List (Option (List Group) × Nat)}
+    (same : visibleSegment basis admit left = visibleSegment basis admit right) :
+    projectBatches basis admit left = projectBatches basis admit right := by
+  rw [project_visible_segment basis admit left, project_visible_segment basis admit right, same]
+
+/-- At one retained interval and erasure basis, hidden journal groups do not change a Changes reply. -/
+theorem changes_response_isolated {Value Group : Type}
+    {left right : Log.View (Database.Slot Value)} (first : Log.Page left) (last : Log.Page right)
+    (historyFloor : Nat) (activeFirst : historyFloor ≤ first.after) (activeLast : historyFloor ≤ last.after)
+    (groups : Core.Batch Value → List Group) (admit : Read.Changes.Basis → Group → GroupAdmission)
+    (after : first.after = last.after) (through : first.through = last.through) (seen : left.head = right.head)
+    (visible :
+      visibleSegment ⟨first.through, left.head⟩ admit ((first.records.map (groupsAt groups)).zipIdx (first.after + 1)) =
+      visibleSegment ⟨first.through, left.head⟩ admit ((last.records.map (groupsAt groups)).zipIdx (first.after + 1))) :
+    changes ((left.history.drop left.floor).map (groupsAt groups)) left.floor historyFloor first.after first.through
+        left.head admit =
+      changes ((right.history.drop right.floor).map (groupsAt groups)) right.floor historyFloor last.after last.through
+        right.head admit := by
+  rw [changes_from_port first historyFloor activeFirst groups admit,
+    changes_from_port last historyFloor activeLast groups admit, ← through, ← seen, ← after]
+  exact congrArg (Except.map fun batches => (Basis.mk first.through left.head, batches))
+    (changes_projection_ignores_hidden_groups _ admit visible)
+
+theorem hidden_withholding_matches_inert_slot :
+    projectBatches ⟨1, 1⟩ (fun _ (_ : Nat) => ⟨false, true, some 1⟩) [(some [7], 1)] =
+      projectBatches ⟨1, 1⟩ (fun _ (_ : Nat) => ⟨false, true, some 1⟩) [(none, 1)] :=
+  changes_projection_ignores_hidden_groups _ _ rfl
+
+end ChangesVisibility
+
 end RTDB.System.Execution
