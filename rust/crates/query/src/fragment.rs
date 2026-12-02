@@ -124,9 +124,10 @@ impl ScanFragment {
         let predicates = scan.predicates.iter().filter(|predicate| portable(predicate)).cloned().collect();
         let scan = Scan { predicates, iids: None, valid_time: TemporalFilter::Default, system_time: TemporalFilter::Default, ..scan.clone() };
         // The wire bounds are limited by the coordinator's admitted transaction head.
-        let upper = Timestamp(basis.system_time.0.saturating_add(1));
+        let t_cut = basis.system_time;
+        let upper = Timestamp(t_cut.0.saturating_add(1));
         if bounds.system_time.upper() > upper {
-            bounds.system_time = Interval::new(bounds.system_time.lower().min(basis.system_time), upper).expect("a nonempty interval up to the basis");
+            bounds.system_time = Interval::new(bounds.system_time.lower().min(t_cut), upper).expect("a nonempty interval up to the basis");
         }
         Self { scan, prefix, basis, residence, bounds, timezone: timezone.to_owned() }
     }

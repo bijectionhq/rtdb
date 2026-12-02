@@ -10,29 +10,32 @@ pub(super) async fn bounds(
     execution: &Execution,
 ) -> Result<TemporalBounds> {
     let valid_time = dimension(&scan.valid_time, execution.context.current_time, execution).await?;
-    let basis = snapshot.system_time_cap();
-    let system = if basis.is_none() && matches!(scan.system_time, TemporalFilter::Default) {
+    let system_time_cap = snapshot.system_time_cap();
+    let system = if system_time_cap.is_none() && matches!(scan.system_time, TemporalFilter::Default)
+    {
         Interval::ALL
     } else {
         dimension(
             &scan.system_time,
-            basis
+            system_time_cap
                 .map(Into::into)
                 .unwrap_or(execution.context.current_time),
             execution,
         )
         .await?
     };
-    let cap = basis
-        .map(|basis| basis.0.saturating_add(1))
+    let exclusive_system_cap = system_time_cap
+        .map(|time| time.0.saturating_add(1))
         .map(Timestamp)
         .unwrap_or(Timestamp::MAX);
     // Any non-empty system-time range starting after the basis sees the state current at the basis.
-    let system = match basis {
-        Some(basis) if !system.is_empty() && system.lower() > basis => Interval::new(basis, cap)?,
+    let system = match system_time_cap {
+        Some(time) if !system.is_empty() && system.lower() > time => {
+            Interval::new(time, exclusive_system_cap)?
+        }
         _ => system,
     };
-    let upper = cap.min(system.upper());
+    let upper = exclusive_system_cap.min(system.upper());
     let system_time = Interval::new(system.lower().min(upper), upper)?;
     Ok(TemporalBounds {
         valid_time,

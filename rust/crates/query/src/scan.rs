@@ -3511,10 +3511,10 @@ impl PartitionScan {
         {
             return Ok(());
         }
-        let cut = self.bounds.system_time.lower();
+        let system_lower = self.bounds.system_time.lower();
         let page_time = |index: usize| self.pages.entries[index].summary.temporal;
         let Some((index, newest)) = selected.iter().copied().filter_map(|index| {
-            page_time(index).filter(|summary| summary.min_system_from <= cut)
+            page_time(index).filter(|summary| summary.min_system_from <= system_lower)
                 .map(|summary| (index, summary.max_system_from))
         }).max_by_key(|(_, newest)| *newest) else { return Ok(()); };
         if !selected.iter().any(|&index| page_time(index).is_some_and(|summary| summary.max_system_from < newest)) {
@@ -3522,7 +3522,7 @@ impl PartitionScan {
         }
         self.load(index, None, None).await?;
         let rows = &self.loaded[&index].rows;
-        let row = rows.seek(0, |header| header.iid < iid || (header.iid == iid && header.system_from > cut))?;
+        let row = rows.seek(0, |header| header.iid < iid || (header.iid == iid && header.system_from > system_lower))?;
         if row == rows.len() { return Ok(()); }
         let anchor = rows.header(row)?;
         if anchor.iid == iid && covers_history(anchor, self.bounds) {
