@@ -237,6 +237,18 @@ Deployment records retain the durable journal ID with every serving, copy and tr
 When the directory knows a new route for the same journal, retirement uses that route.
 Each named journal must affirm retirement before disposal can settle.
 
+### Commissioning protected replay
+
+`rtdb-multi commission-replay-replicas --binding FILE --journal FILE` commissions
+the replay namespace and generation vault across three independent mounts. It first
+verifies that the initialized application journal has a signed three-domain ensemble.
+Fleet fixes both namespace IDs when it reserves the pool. Repeating commissioning
+uses the original IDs after an interrupted release.
+
+`rtdb-multi check-replay-replicas --binding FILE --journal FILE` opens the
+replay and vault quorums and reports their identities and the journal failure domains.
+A serving cell can open the same namespaces with one site missing.
+
 ## Archive restore and physical replay
 
 A verified archive checkpoint is a representation of the captured transaction prefix.

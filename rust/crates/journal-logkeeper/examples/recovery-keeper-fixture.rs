@@ -28,17 +28,37 @@ fn select_single_keeper(voters: &[KeeperId], lost: &BTreeSet<KeeperId>, requeste
     Ok(target)
 }
 
-async fn serve_journal(path: PathBuf, principal: String) -> io::Result<()> {
-    let mut cluster = Cluster::start(Options::new([principal.as_str()]).timed().directory(path)).await?;
+async fn serve_journal(path: PathBuf, principal: String, allow_isolation: bool) -> io::Result<()> {
+    let mut cluster = Cluster::start(Options::new([principal.as_str()]).timed().directory(path.clone())).await?;
     cluster.credentials(&principal)?;
     #[cfg(unix)]
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     println!("{}", cluster.url());
     io::stdout().flush()?;
+    let mut interval = tokio::time::interval(std::time::Duration::from_millis(100));
+    let voters = cluster.keepers();
+    let mut isolated = BTreeSet::new();
+    if allow_isolation {
+        let ids = voters.iter().map(|id| Uuid::from_u128(id.0)).collect::<Vec<_>>();
+        std::fs::write(path.join("keeper-sites.json"), serde_json::to_vec(&ids)?)?;
+    }
     #[cfg(unix)]
-    tokio::select! {
-        result = tokio::signal::ctrl_c() => result?,
-        _ = terminate.recv() => (),
+    loop {
+        tokio::select! {
+            result = tokio::signal::ctrl_c() => { result?; break; },
+            _ = terminate.recv() => break,
+            _ = interval.tick(), if allow_isolation => {
+                let request = path.join("isolate-keeper");
+                if request.is_file() {
+                    let requested = std::fs::read_to_string(&request)?;
+                    let keeper = select_single_keeper(&voters, &isolated, requested.trim())?;
+                    cluster.stop(keeper).await?;
+                    std::fs::rename(cluster.data_directory(keeper), path.join("isolated-keeper-media"))?;
+                    isolated.insert(keeper);
+                    std::fs::rename(request, path.join("isolated-keeper"))?;
+                }
+            }
+        }
     }
     #[cfg(not(unix))]
     tokio::signal::ctrl_c().await?;
@@ -63,11 +83,15 @@ async fn main() -> io::Result<()> {
     let root = PathBuf::from(args.next()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Expected a new data directory"))?);
     if root == Path::new("--journal") {
-        let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "Expected --journal DIRECTORY PRINCIPAL");
+        let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "Expected --journal DIRECTORY PRINCIPAL [--allow-isolation]");
         let directory = PathBuf::from(args.next().ok_or_else(invalid)?);
         let principal = args.next().and_then(|value| value.into_string().ok()).ok_or_else(invalid)?;
-        if args.next().is_some() { return Err(invalid()); }
-        return serve_journal(directory, principal).await;
+        let allow_isolation = match args.next() {
+            None => false,
+            Some(flag) if flag == "--allow-isolation" && args.next().is_none() => true,
+            Some(_) => return Err(invalid()),
+        };
+        return serve_journal(directory, principal, allow_isolation).await;
     }
     std::fs::create_dir(&root)?;
     let root = root.canonicalize()?;

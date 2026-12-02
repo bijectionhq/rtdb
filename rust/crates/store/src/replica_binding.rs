@@ -61,6 +61,17 @@ impl ProtectedStorage {
             self.domains.each_ref().map(|domain| (domain.id, domain.vault.clone())), now)
     }
 
+    pub async fn inspect(&self) -> Result<(Uuid, Uuid)> {
+        let io = IoRegion::new();
+        let result = async {
+            self.open_replay(io.clone(), AppleSync::Full).await?;
+            let vault = self.vault(|| 0)?.recovery_vault_identity().await?;
+            Ok((self.replay_namespace, vault))
+        }.await;
+        io.close_and_wait().await;
+        result
+    }
+
     /// Commission allocated, empty mounts. An interrupted attempt retries the same namespace identities.
     pub async fn commission(&self) -> Result<()> {
         self.validate()?;
