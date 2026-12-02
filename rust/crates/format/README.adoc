@@ -12,7 +12,8 @@ File and stream readers derive unknown field null counts from physical validity 
 Projection retains the full source schema for that traversal, and null counts below the unknown sentinel remain invalid.
 Callers reserve those bounds before decoding and retain their guards until the decoded buffers are released.
 Generated protobuf messages retain field presence from XTDB's edition-2023 schemas.
-The build script generates bindings from the original source files and maps their explicit-presence fields to prost's proto2 descriptor model.
+The Rust source and replica log schemas live in `proto/xtdb/log/proto/`.
+The build script resolves those schemas first and maps edition-2023 explicit field presence to prost's proto2 descriptor model.
 Repeated scalar fields retain edition-2023 packed encoding.
 Neither protobuf generation nor compilation has run during Phase 1.
 

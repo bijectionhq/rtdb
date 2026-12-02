@@ -11,8 +11,8 @@ use rtdb_format::generated::xtdb::log::proto as pb;
 use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
 use rtdb_types::{BlockIndex, StorageEpoch, StorageVersion, Term, TermSequence};
 
-const LOG_PROTO: &str = include_str!("../../../../core/src/main/proto/xtdb/log/proto/log.proto");
-const REPLICA_PROTO: &str = include_str!("../../../../core/src/main/proto/xtdb/log/proto/replica-log.proto");
+const LOG_PROTO: &str = include_str!("../proto/xtdb/log/proto/log.proto");
+const REPLICA_PROTO: &str = include_str!("../proto/xtdb/log/proto/replica-log.proto");
 const BLOCK_PROTO: &str = include_str!("../../../../core/src/main/proto/xtdb/meta/block/proto/block.proto");
 
 /// The field numbers of each message the fork shares with XTDB, as upstream (0b9fa440f2) declares them.
@@ -23,7 +23,7 @@ const UPSTREAM: &[(&str, &str, &[u32])] = &[
     (LOG_PROTO, "FlushBlock", &[2]),
     (LOG_PROTO, "TriesAdded", &[1, 2, 3, 4]),
     (LOG_PROTO, "TemporalMetadata", &[1, 2, 3, 4, 5, 6]),
-    (LOG_PROTO, "TrieMetadata", &[1, 2, 8]),
+    (LOG_PROTO, "TrieMetadata", &[1, 2]),
     (LOG_PROTO, "TrieDetails", &[1, 2, 3, 4, 5, 6]),
     (LOG_PROTO, "AttachDatabase", &[1, 2]),
     (LOG_PROTO, "DetachDatabase", &[1]),
@@ -63,6 +63,7 @@ const FORK_FIELDS: &[(&str, u32, Fork)] = &[
     ("TrieDetails", 1000, Fork::Framed),
     ("TrieDetails", 1001, Fork::Annotation("the object versions of immutable files, which XTDB reads by their keys")),
     ("TrieDetails", 1003, Fork::Annotation("the size of the metadata file, which the object provider also supplies")),
+    ("TrieDetails", 1004, Fork::Annotation("the routing prefix and digests for accelerated point reads")),
     ("ReplicaLogMessage", 1000, Fork::Framed),
     ("ReplicaLogMessage", 1001, Fork::Framed),
     ("ReplicaLogMessage", 1002, Fork::Framed),
@@ -298,6 +299,12 @@ fn records_and_files_with_only_annotations_keep_xtdb_framing_byte_for_byte() {
         (Some(("TrieDetails", 1001)), uploaded(|upload| upload.tries = vec![pb::TrieDetails { published_files: Some(published.clone()), ..trie("l00-rc-b02") }])),
         (Some(("TrieDetails", 1003)), uploaded(|upload| upload.tries = vec![pb::TrieDetails {
             metadata_file_size: Some(128), ..trie("l00-rc-b02")
+        }])),
+        (Some(("TrieDetails", 1004)), uploaded(|upload| upload.tries = vec![pb::TrieDetails {
+            run_index: Some(pb::RunIndex {
+                prefix_length: Some(128), prefix_sha256: Some(vec![1; 32]), sha256: Some(vec![2; 32]),
+            }),
+            ..trie("l00-rc-b02")
         }])),
         (None, uploaded(|upload| upload.naming_epoch = Some(0))),
         (Some(("OversizedMessage", 1000)), oversized(|message| message.payload_sha256 = Some(vec![5; 32].into()))),
