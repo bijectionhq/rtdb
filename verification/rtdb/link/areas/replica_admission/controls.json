@@ -11,5 +11,18 @@
     "find": "confirmBarrier appendedAt readAt exactFrame",
     "replace": "confirmBarrier appendedAt readAt false",
     "theorem": "link_confirm_barrier"
+  },
+  {
+    "name": "admit_a_displaced_term",
+    "file": "verification/verus/replica_admission/laws.rs",
+    "find": "arriving < highest",
+    "replace": "arriving > highest",
+    "theorem": "link_fences_superseded"
+  },
+  {
+    "name": "compare_the_entrant_with_itself",
+    "find": "RTDB.Log.Kafka.staleTerm highest observed",
+    "replace": "RTDB.Log.Kafka.staleTerm observed observed",
+    "theorem": "link_fences_superseded"
   }
 ]

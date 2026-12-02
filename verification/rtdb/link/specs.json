@@ -66,6 +66,9 @@
   "replica_admission": {
     "rust/crates/fold/src/kafka.rs": {
       "confirm_barrier": "RTDB.Read.Fresh.confirmBarrier"
+    },
+    "verification/verus/replica_admission/laws.rs": {
+      "fences_superseded": "RTDB.Log.Kafka.staleTerm"
     }
   },
   "maintenance_class": {
