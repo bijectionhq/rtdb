@@ -31,10 +31,15 @@ theorem link_admission (time : Int) (erase : Bool) (cut seen cap : Int) (masked 
 theorem link_query_clock (observed explicit : Int) (hasExplicit : Bool) (cut : Int) :
     query_clock observed explicit hasExplicit cut =
       RTDB.Core.Temporal.query_clock observed (if hasExplicit then some explicit else none) cut := by
-  cases hasExplicit <;>
-    by_cases usingObservation : cut ≤ observed <;> by_cases usingExplicit : cut ≤ explicit <;>
-    simp [query_clock, RTDB.Core.Temporal.query_clock, usingObservation, usingExplicit,
-      Int.max_eq_left] <;> omega
+  cases hasExplicit
+  · by_cases advances : cut ≤ observed
+    · simp [query_clock, RTDB.Core.Temporal.query_clock, advances, Int.max_eq_left advances]
+    · have capped := Int.le_of_lt (Int.not_le.mp advances)
+      simp [query_clock, RTDB.Core.Temporal.query_clock, advances, Int.max_eq_right capped]
+  · by_cases advances : cut ≤ explicit
+    · simp [query_clock, RTDB.Core.Temporal.query_clock, advances, Int.max_eq_left advances]
+    · have capped := Int.le_of_lt (Int.not_le.mp advances)
+      simp [query_clock, RTDB.Core.Temporal.query_clock, advances, Int.max_eq_right capped]
 
 theorem link_recency_bound_step (previous validFrom validTo systemTo : Int) :
     recency_bound_step previous validFrom validTo systemTo =
