@@ -36,6 +36,11 @@
       "violation": "EpochFencesGrants"
     },
     {
+      "name": "tlc-rtdb-reclaim-stale-snapshot",
+      "config": "verification/tla/RTDBReclaim-stale-snapshot.cfg",
+      "violation": "NoGrantInReach"
+    },
+    {
       "name": "tlc-rtdb-reclaim-release-during-io",
       "config": "verification/tla/RTDBReclaim-release-during-io.cfg",
       "violation": "NoGrantInReach"

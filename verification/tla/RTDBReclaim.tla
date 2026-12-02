@@ -86,7 +86,7 @@ PrepareGrant(e) ==
 
 CommitGrant ==
     /\ attempt # NoAttempt
-    /\ attempt.version = ledger.version
+    /\ (attempt.version = ledger.version \/ Mutation = "stale-snapshot")
     /\ (attempt.epoch = ledger.epoch \/ Mutation = "no-epoch-fence")
     /\ state' = [state EXCEPT !.ledger = [ledger EXCEPT !.granted = @ \cup attempt.candidates,
                                  !.version = @ + 1],
@@ -191,6 +191,30 @@ Fair ==
     /\ \A x \in Names : WF_Vars(Collect(x)) /\ WF_Vars(Delete(x)) /\ WF_Vars(Settle(x))
 
 Spec == Init /\ [][Next]_Vars /\ Fair
+
+TypeOK ==
+    /\ term \in 1..2
+    /\ head \in 0..1
+    /\ ledger.epoch \in 1..term
+    /\ ledger.version \in Nat
+    /\ ledger.reader \in BOOLEAN
+    /\ ledger.recovery \subseteq 0..head
+    /\ ledger.producer \in BOOLEAN
+    /\ ledger.floor \in 0..1
+    /\ ledger.granted \subseteq Names
+    /\ ledger.dead \subseteq ledger.granted
+    /\ hold \in {"none", "live", "ended"}
+    /\ reader \in {"none", "open", "closed"}
+    /\ io \in {"idle", "active", "drained"}
+    /\ fork \in {"none", "live", "ended"}
+    /\ installedAtAppend \in BOOLEAN
+    /\ present \subseteq Names
+    /\ latePut \in BOOLEAN
+    /\ attempt.epoch \in 0..term
+    /\ attempt.version \in 0..ledger.version
+    /\ attempt.candidates \subseteq Names
+    /\ grantEpoch \in 0..term
+    /\ grantUnder \in 0..term
 
 NoGrantInReach == ledger.granted \cap ActualReach = {}
 LiveObjectsPresent == ActualReach \subseteq present
