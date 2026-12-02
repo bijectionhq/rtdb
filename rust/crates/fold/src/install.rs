@@ -190,6 +190,79 @@ impl<M: Machine> VerifiedCut<M> {
     }
 }
 
+pub struct ReplayCursor {
+    cursor: Cursor,
+    evidence: Evidence,
+}
+
+impl ReplayCursor {
+    fn restore(anchor: ImageAnchor, evidence: Evidence) -> Result<Self, Refusal> {
+        let cursor = Cursor::from_capture(
+            anchor.incarnation,
+            anchor.through,
+            anchor.chain,
+            anchor.replay_from,
+            anchor.window,
+        )
+        .ok_or(Refusal::InvalidWindow)?;
+        Ok(Self { cursor, evidence })
+    }
+
+    pub fn cursor(&self) -> &Cursor {
+        &self.cursor
+    }
+
+    pub fn advance<V>(&mut self, frame: &Delivery<V>) -> Result<(), Refusal> {
+        match frame.decide(&self.cursor) {
+            Decision::Apply => {
+                let at = frame.at().0;
+                if at < self.evidence.floor {
+                    return Err(Refusal::Trimmed);
+                }
+                if at > self.evidence.head {
+                    return Err(Refusal::Regressed);
+                }
+                frame.advance(&mut self.cursor);
+                Ok(())
+            }
+            Decision::Gap | Decision::Skip => Err(Refusal::InexactSuffix),
+            Decision::Regressed => Err(Refusal::Regressed),
+        }
+    }
+}
+
+fn decoded_header<M>(decoded: &Decoded<M>) -> ImageHeader<'_> {
+    ImageHeader {
+        incarnation: decoded.capture.incarnation,
+        through: decoded.capture.through,
+        chain: decoded.capture.chain,
+        root: decoded.root,
+        keys: &decoded.keys,
+        codec: decoded.version,
+        fold: decoded.fold,
+    }
+}
+
+/// Opens the authenticated image prefix for classification of subsequent deliveries.
+pub fn replay_cursor<M>(
+    evidence: Evidence,
+    announce_at: u64,
+    announced: &ImageHeader<'_>,
+    current_codec: u64,
+    decoded: &Decoded<M>,
+) -> Result<ReplayCursor, Refusal> {
+    admit(&CandidateSummary {
+        evidence: Some(evidence),
+        announce_at,
+        announced,
+        decoded: &decoded_header(decoded),
+        current_codec,
+        target: announced.through,
+        suffix: None,
+    })?;
+    ReplayCursor::restore(decoded.capture.clone(), evidence)
+}
+
 #[derive(Debug)]
 pub enum VerifyImageError<E> {
     Decode(E),
@@ -209,15 +282,6 @@ pub fn verify_cut<M: Machine>(
     candidate: Candidate<'_, M::Value>,
     decoded: Decoded<M>,
 ) -> Result<VerifiedCut<M>, Refusal> {
-    let decoded_header = ImageHeader {
-        incarnation: decoded.capture.incarnation,
-        through: decoded.capture.through,
-        chain: decoded.capture.chain,
-        root: decoded.root,
-        keys: &decoded.keys,
-        codec: decoded.version,
-        fold: decoded.fold,
-    };
     let suffix = candidate
         .suffix
         .first()
@@ -227,27 +291,16 @@ pub fn verify_cut<M: Machine>(
         evidence: candidate.evidence,
         announce_at: candidate.announce_at,
         announced: &candidate.announced,
-        decoded: &decoded_header,
+        decoded: &decoded_header(&decoded),
         current_codec: candidate.current_codec,
         target: candidate.target,
         suffix,
     })?;
 
-    let base_cursor = Cursor::from_capture(
-        decoded.capture.incarnation,
-        decoded.capture.through,
-        decoded.capture.chain,
-        decoded.capture.replay_from,
-        decoded.capture.window,
-    )
-    .ok_or(Refusal::InvalidWindow)?;
-    let mut verified_cursor = base_cursor.clone();
+    let mut verified_cursor = ReplayCursor::restore(decoded.capture, plan.evidence())?;
+    let base_cursor = verified_cursor.cursor().clone();
     for frame in &candidate.suffix {
-        match frame.decide(&verified_cursor) {
-            Decision::Apply => {}
-            Decision::Gap | Decision::Skip => return Err(Refusal::InexactSuffix),
-            Decision::Regressed => return Err(Refusal::Regressed),
-        }
+        verified_cursor.advance(frame)?;
         if frame.at().0 == candidate.announce_at {
             let Some(Entry::Announce(announce)) = frame.entry() else {
                 return Err(Refusal::Unannounced);
@@ -263,9 +316,8 @@ pub fn verify_cut<M: Machine>(
                 return Err(Refusal::Unannounced);
             }
         }
-        frame.advance(&mut verified_cursor);
     }
-    if verified_cursor.chain() != candidate.target_chain {
+    if verified_cursor.cursor().chain() != candidate.target_chain {
         return Err(Refusal::Regressed);
     }
 
@@ -502,7 +554,7 @@ mod tests {
             target_chain: expected.cursor().chain(),
             suffix: vec![second, third],
         };
-        let decoded = Decoded {
+        let mut decoded = Decoded {
             capture: base,
             machine: Count(1),
             intake: crate::intake::Watermarks::default(),
@@ -511,6 +563,37 @@ mod tests {
             root: [2; 32],
             fold: [3; 32],
         };
+        let open = |decoded: &Decoded<Count>| {
+            replay_cursor(
+                candidate.evidence.unwrap(),
+                candidate.announce_at,
+                &candidate.announced,
+                candidate.current_codec,
+                decoded,
+            )
+        };
+        let root = decoded.root;
+        decoded.root = [9; 32];
+        assert!(matches!(open(&decoded), Err(Refusal::RootMismatch)));
+        decoded.root = root;
+        let mut replay = open(&decoded).unwrap();
+        assert_eq!(
+            replay.advance(&candidate.suffix[1]),
+            Err(Refusal::InexactSuffix)
+        );
+        assert_eq!(replay.cursor().cut(), 1);
+        replay.advance(&candidate.suffix[0]).unwrap();
+        assert_eq!(
+            replay.advance(&candidate.suffix[0]),
+            Err(Refusal::InexactSuffix)
+        );
+        replay.advance(&candidate.suffix[1]).unwrap();
+        assert_eq!(replay.cursor(), expected.cursor());
+        let beyond = framed(4, replay.cursor(), batch());
+        assert_eq!(replay.advance(&beyond), Err(Refusal::Regressed));
+        assert_eq!(replay.cursor(), expected.cursor());
+        assert_eq!(decoded.machine.0, 1);
+
         let verified = verify_cut(candidate, decoded).unwrap();
         assert_eq!(verified.suffix().len(), 2);
         let installed = install(verified).unwrap();
