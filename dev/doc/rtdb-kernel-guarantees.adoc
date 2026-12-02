@@ -116,3 +116,18 @@ G19.4 Label-scoped noninterference::
 Queries and Changes evaluate the label projection associated with the authenticated capability before they select results.
 For fixed authorized inputs, data outside that projection cannot change rows, search scores, errors or change pages.
 Sharing forks stay within one tenant, and an ERASE capability covers every member of the sharing key domain.
+
+== Bijection guarantees
+
+G21 Funded call at most once::
+Bijection owns authorization, original effect submission and settlement, and relates those laws to this guarantee through `Bijection.Scope.g21`.
+RTDB applies Bijection's transaction records as ordinary batches and provides its transport retry receipts.
+
+G22 Legal holds and custody policy::
+Bijection owns legal holds, pins, custody permits and proof of destruction, and relates those laws to this guarantee through `Bijection.Scope.g22`.
+RTDB supplies `KeyService` milestones, ordered erasure and disposal, and the sharing-fork domain.
+The RTDB `Hold` used by Bijection retains a feed cursor and expires in recorded history time.
+The adapter principal is the authority for `ERASE`, `Floor`, `DropTable` and disposal in Bijection databases and their sharing domains.
+
+The joint decisions name `rtdb.adapter.v1` as the persistence boundary and Bijection W7 S10 as the cutoff for the legacy Store server.
+See link:../../verification/kernel/DECISIONS.md[the joint decisions].

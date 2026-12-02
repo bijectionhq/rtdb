@@ -11,6 +11,11 @@ The [kernel guarantees](../dev/doc/rtdb-kernel-guarantees.adoc) state the observ
 The workstreams below retain the original programme numbering and evidence.
 Kernel wave ownership, proof ports and gate requirements use the numbering in the unified design.
 
+Under J27 and J32 the RTDB funding, settlement and custody models retire as Bijection establishes their applicable obligations in `Laws/*`.
+The guarantee text names Bijection's `Scope.g21` and `Scope.g22` for those composed laws.
+J33 gates removal of the legacy Store server on Bijection W7 S10 at a pushed Bijection revision.
+RTDB W11 owns the new protocol and W8 wires its serving endpoints.
+
 ## Ground rules
 
 Every agent works in RTDB (`github.com/bijectionhq/rtdb`), not Bijection, and follows the repo's own `AGENTS.md` and `dev/CODING.adoc`.

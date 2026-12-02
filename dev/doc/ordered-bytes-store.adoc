@@ -7,19 +7,20 @@ The `rtdb.owned.*` and Bijection-specific `rtdb.v1.*` actions are retired onto t
 
 == Kernel rollout
 
-RTDB owns and versions the Store wire.
-An adapter implements the wire over ordinary SQL batches and consumes the engine's read-basis, Changes and Hold contracts.
+RTDB owns `rtdb.adapter.v1`, defined in `rust/proto/rtdb.adapter.v1.proto` and served by the `rtdb-adapter` crate.
+The new protocol carries opaque `BYTEA` values over Arrow Flight through `submit`, `read`, `changes`, `hold` and `handoff`.
+Bijection vendors the protocol and owns the meaning and lowering of those values.
+RTDB keeps the legacy Store server through the Bijection W7 S10 cutover, recorded at a pushed Bijection revision.
 The sections below record the earlier native Store implementation.
 
-The adapter resolves an append's read-range preconditions, bound checks and writes against one ordered predecessor through serializable SQL resolution.
-The version it returns is that batch's journal position.
-The adapter's derived index can be rebuilt from committed batches.
-Its read path applies byte ordering, filtering, projection and pagination at one admitted cut.
-It must preserve the same observable results after rebuilding the index.
+The adapter submits ordinary batches with guards and effects resolved together against one ordered predecessor.
+The response carries the applied position or a typed outcome.
+Submissions from a session apply in submission order, and guarded submission uses one round trip.
+Bijection derives its indexes from committed batches and reads them at a single admitted cut.
 
-Watch and ChangedKeys consume Changes at an admitted cut and filter the projected batches to the requested key ranges.
-When the wire splits a batch across pages, the adapter advances its whole-batch watermark only after its final slice.
-An explicit Hold retains the cut for a consumer that needs it beyond its session.
+The adapter feed supports key ranges, keys-only first-touch reads, long polling and erasure scopes.
+The consumer advances its watermark over whole committed batches.
+An explicit Hold retains the cut for a feed consumer beyond its session and expires in recorded history time.
 The engine supplies the floor, erasure and label-scope checks described in link:rtdb-kernel-guarantees.adoc[the kernel guarantees].
 
 The engine handoff operation takes a database and its departing writer epoch and returns the verified cut and last writer.
