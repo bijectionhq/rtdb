@@ -1,5 +1,6 @@
 mod artefact;
 mod driver;
+pub mod edges;
 mod entity_directory;
 mod entity_history;
 mod failure;

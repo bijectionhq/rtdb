@@ -48,6 +48,16 @@ pub struct RootRef {
 }
 
 impl RootRef {
+    /// Constructs a reference to a page stored at its digest-based address.
+    pub fn legacy(digest: PageDigest, length: u64, height: u8, summary: Vec<u8>) -> Self {
+        Self {
+            digest,
+            length,
+            height,
+            summary,
+        }
+    }
+
     pub fn encode(&self) -> Vec<u8> {
         [
             ROOT_MAGIC.as_slice(),
