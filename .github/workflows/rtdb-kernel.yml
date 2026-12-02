@@ -27,9 +27,7 @@ jobs:
           python3 verification/rtdb/check_owners.py
           python3 verification/rtdb/check_inventory.py
           python3 verification/rtdb/shell_gate.py
-          if test -f verification/rtdb/check_retired_names.py; then
-            python3 verification/rtdb/check_retired_names.py
-          fi
+          python3 verification/rtdb/check_retired_names.py
 
   rust:
     runs-on: ubuntu-latest

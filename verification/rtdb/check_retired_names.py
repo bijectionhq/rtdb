@@ -1,0 +1,138 @@
+"""Find unresolved references to retired models recorded in the wave inventory."""
+
+import argparse
+from pathlib import Path
+import re
+import sys
+import unittest
+
+from check_inventory import MODEL_ROOTS, inventory, tracked_paths
+from gate import ERRORS, ROOT
+
+MODEL_SUFFIXES = {".lean", ".tla", ".cfg", ".als", ".maude", ".smv", ".hltl", ".mcrl2", ".smt2", ".rs", ".py"}
+REFERENCE_SUFFIXES = MODEL_SUFFIXES | {".in", ".json", ".sh", ".adoc", ".md", ".yml", ".yaml", ".toml"}
+ARCHIVE_ROOTS = ("verification/kernel/", "verification/results/", "verification/rtdb/evidence/")
+MANIFESTS = {"verification/rtdb/OWNERS.tsv", "verification/rtdb/inventory.tsv", "verification/cases/original-list.txt"}
+
+
+def model_name(path):
+    if path.name == "area.json" and "verification/verus/" in str(path):
+        return path.parent.name
+    if path.name.endswith(".lean.in"):
+        return path.name.removesuffix(".lean.in")
+    if path.suffix in MODEL_SUFFIXES:
+        return path.stem
+    return None
+
+
+def retired_patterns(rows):
+    live_files = {
+        Path(row["path"]) for row in rows
+        if row["state"] == "active" and row["area"] == "-"
+    }
+    retired = {
+        Path(row["path"]) for row in rows
+        if row["state"] == "retired" and row["area"] == "-"
+    }
+    live_names = {model_name(path) for path in live_files}
+    live_basenames = {path.name for path in live_files}
+    full_names = set(map(str, retired))
+    filenames = {path.name for path in retired if path.name not in live_basenames}
+    modules = {name for path in retired if (name := model_name(path)) and name not in live_names}
+    return full_names, filenames, modules
+
+
+def word_pattern(words):
+    alternatives = "|".join(re.escape(word) for word in sorted(words, key=lambda word: (-len(word), word)))
+    return re.compile(rf"(?<![\w-])(?:{alternatives})(?![\w-])") if alternatives else re.compile(r"(?!)")
+
+
+def references(path, lines, patterns):
+    exact_paths, filenames, modules = patterns
+    suffix = Path(path).suffix
+    for number, line in enumerate(lines, 1):
+        for match in exact_paths.finditer(line):
+            yield number, match[0]
+        for match in filenames.finditer(line):
+            if line[:match.start()].endswith("/") and any(
+                other.end() == match.end() for other in exact_paths.finditer(line)
+            ):
+                continue
+            yield number, match[0]
+        if suffix in {".adoc", ".md"}:
+            marked = re.findall(r"`([^`]+)`", line)
+        elif suffix == ".lean" and re.match(r"^\s*(?:(?:public|private|meta) )*import\b", line):
+            marked = [line]
+        elif suffix == ".tla" and re.search(r"^\s*EXTENDS\b|\bINSTANCE\b", line):
+            marked = [line]
+        elif suffix in {".json", ".py", ".sh", ".yml", ".yaml"}:
+            marked = re.findall(r"""["']([^"']+)["']""", line)
+        else:
+            marked = []
+        for text in marked:
+            for match in modules.finditer(text):
+                tail = text[match.end():]
+                if not any(tail.startswith(suffix) for suffix in MODEL_SUFFIXES):
+                    yield number, match[0]
+
+
+def check_retired_names():
+    rows = list(inventory().values())
+    patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
+    if not any(pattern.pattern != "(?!)" for pattern in patterns):
+        print("No retired model names recorded")
+        return 0
+    roots = ("verification", "rust/crates", "dev/doc", "docs", ".github", *MODEL_ROOTS)
+    errors = set()
+    for path in tracked_paths(*roots):
+        if path in MANIFESTS or path.startswith(ARCHIVE_ROOTS) or Path(path).suffix not in REFERENCE_SUFFIXES:
+            continue
+        try:
+            lines = (ROOT / path).read_text().splitlines()
+        except UnicodeDecodeError:
+            continue
+        for line, name in references(path, lines, patterns):
+            errors.add((path, line, name))
+    for path, number, name in sorted(errors):
+        print(f"{path}:{number}: retired model reference {name}", file=sys.stderr)
+    if not errors:
+        print("No references to retired model names")
+    return bool(errors)
+
+
+class RetirementTests(unittest.TestCase):
+    def test_retired_file_and_module_references(self):
+        rows = [dict(path="verification/tla/Retired.tla", area="-", state="retired")]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
+        self.assertEqual(list(references("use.tla", ["Replacement == INSTANCE Retired"], patterns)), [(1, "Retired")])
+        self.assertEqual(list(references("guide.md", ["See [the model](verification/tla/Retired.tla)."], patterns)),
+                         [(1, "verification/tla/Retired.tla")])
+        self.assertEqual(list(references("state.rs", ["struct Retired;"], patterns)), [])
+
+    def test_live_homonym_preserves_bare_import(self):
+        rows = [
+            dict(path="old/Example.lean", area="-", state="retired"),
+            dict(path="new/Example.lean", area="-", state="active"),
+        ]
+        patterns = tuple(word_pattern(words) for words in retired_patterns(rows))
+        self.assertEqual(list(references("use.lean", ["import Example", 'read "old/Example.lean"'], patterns)),
+                         [(2, "old/Example.lean")])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--selftest", action="store_true")
+    args = parser.parse_args()
+    if args.selftest:
+        return not unittest.TextTestRunner().run(
+            unittest.defaultTestLoader.loadTestsFromTestCase(RetirementTests),
+        ).wasSuccessful()
+    try:
+        return check_retired_names()
+    except ERRORS as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
