@@ -106,12 +106,31 @@ theorem bounded_condition_applies_its_delta_only_on_the_primary_branch :
       Resolve.runProgram counterPort 2 program = .ok [counterWrite 9] := by
   exact ⟨rfl, rfl⟩
 
-theorem validation_only_records_an_empty_batch_at_the_next_position :
-    let machine : Machine Int64 (Batch Int64) := ⟨0, fun current batch => batch.ops.foldl counterStep current⟩
-    let candidate := Resolve.prepareSubmission counterPort machine guardKey [none] 0 42 none
-      (.guardsOnly [pointGuard 7 1])
-    candidate = .ok (.validated ⟨2, 42, none⟩) ∧
-      candidate.map Resolve.PreparedSubmission.toBatch = .ok ⟨42, [], none, none⟩ := by
+private def counterMachine : Machine Int64 (Batch Int64) :=
+  ⟨0, fun current batch => batch.ops.foldl counterStep current⟩
+
+private def validationHistory : List (Option (Entry Int64)) := [some (.batch ⟨41, [], none, none⟩), none]
+
+theorem validation_only_returns_the_confirmed_cut_without_a_batch :
+    let candidate := Resolve.prepareSubmission counterPort counterMachine guardKey validationHistory 0 42
+      (some ⟨"principal", "validate"⟩) (.guardsOnly [pointGuard 7 1])
+    candidate = .ok (.validated ⟨2, some 41, 42⟩) ∧
+      candidate.map Resolve.PreparedSubmission.batch? = .ok none := by
+  exact ⟨rfl, rfl⟩
+
+theorem write_free_fallback_preserves_the_unassigned_time :
+    let program := Resolve.ProposedOp.assertElse (.assertion stagedDigest) (.write (counterWrite 9)) .empty
+    Resolve.prepareSubmission counterPort counterMachine guardKey [none] 0 42 none (.guardedWrite [] program) =
+      .ok (.validated ⟨1, none, 42⟩) := rfl
+
+theorem validation_resend_checks_the_new_confirmed_prefix :
+    let submission := Resolve.Submission.guardsOnly (V := Int64) [pointGuard 7 1]
+    let retry := some (⟨"principal", "validate"⟩ : RetryKey)
+    let changed := validationHistory ++ [some (.batch ⟨43, [counterWrite 9], none, none⟩)]
+    Resolve.prepareSubmission counterPort counterMachine guardKey validationHistory 0 42 retry submission =
+      .ok (.validated ⟨2, some 41, 42⟩) ∧
+    Resolve.prepareSubmission counterPort counterMachine guardKey changed 0 42 retry submission =
+      .error (.guard (.touched 0 3)) := by
   exact ⟨rfl, rfl⟩
 
 theorem signed_iid_comparison_inverts_the_unsigned_boundary :

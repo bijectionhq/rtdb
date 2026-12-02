@@ -286,46 +286,59 @@ inductive SubmissionRefusal where
 
 structure Validation where
   atPos : Pos
-  time : Time
-  key : Option RetryKey
+  time : Option Time
+  requested : Time
   deriving DecidableEq, Repr
 
-def Validation.toBatch (validation : Validation) : Batch V :=
-  ⟨validation.time, [], validation.key, none⟩
+def lastBatchTime (h : List (Option (Entry V))) : Option Time :=
+  ((batches (h.filterMap id)).getLast?).map Batch.t_c
+
+private def validationAt (h : List (Option (Entry V))) (requested : Time) : Validation :=
+  ⟨h.length, lastBatchTime h, requested⟩
 
 inductive PreparedSubmission (V : Type) where
-  | writes (atPos : Pos) (batch : Batch V)
+  | writes (atPos : Pos) (batch : { batch : Batch V // batch.ops ≠ [] })
   | validated (record : Validation)
 
-def PreparedSubmission.toBatch : PreparedSubmission V → Batch V
-  | .writes _ batch => batch
-  | .validated record => record.toBatch
+def PreparedSubmission.batch? : PreparedSubmission V → Option (Batch V)
+  | .writes _ batch => some batch.val
+  | .validated _ => none
 
 def prepareSubmission (port : ProgramPort S V) (m : Machine S (Batch V))
     (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
     (key : Option RetryKey) (submission : Submission V) : Except SubmissionRefusal (PreparedSubmission V) := do
   (Guard.admit keyOf h floor submission.guards).mapError .guard
-  let atPos := h.length + 1
   match submission with
-  | .guardsOnly _ => return .validated ⟨atPos, t, key⟩
+  | .guardsOnly _ => return .validated (validationAt h t)
   | .guardedWrite _ program =>
     let ops ← (runProgram port (fold m (h.filterMap id)) program).mapError .program
-    return .writes atPos ⟨t, ops, key, none⟩
+    match ops with
+    | [] => return .validated (validationAt h t)
+    | first :: rest => return .writes (h.length + 1) ⟨⟨t, first :: rest, key, none⟩, by simp⟩
 
 theorem guards_only_validated_exactly_when_admitted (port : ProgramPort S V) (m : Machine S (Batch V))
     (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
     (guards : List Guard) :
-    prepareSubmission port m keyOf h floor t key (.guardsOnly guards) = .ok (.validated ⟨h.length + 1, t, key⟩) ↔
+    prepareSubmission port m keyOf h floor t key (.guardsOnly guards) =
+      .ok (.validated ⟨h.length, lastBatchTime h, t⟩) ↔
       Guard.admit keyOf h floor guards = .ok () := by
   cases admitted : Guard.admit keyOf h floor guards with
   | error cause => simp [prepareSubmission, Submission.guards, admitted, Except.mapError, Functor.map, Except.map]
   | ok done =>
     cases done
-    simp [prepareSubmission, Submission.guards, admitted, Except.mapError, Functor.map, Except.map]
+    simp [prepareSubmission, Submission.guards, admitted, Except.mapError, Functor.map, Except.map, validationAt]
 
-theorem validation_records_time_without_writes (record : Validation) :
-    let batch : Batch V := record.toBatch
-    batch.ops = [] ∧ batch.t_c = record.time := ⟨rfl, rfl⟩
+theorem write_free_selection_validates_at_confirmed_cut (port : ProgramPort S V) (m : Machine S (Batch V))
+    (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
+    (guards : List Guard) (program : ProposedOp V) (admitted : Guard.admit keyOf h floor guards = .ok ())
+    (writeFree : runProgram port (fold m (h.filterMap id)) program = .ok []) :
+    prepareSubmission port m keyOf h floor t key (.guardedWrite guards program) =
+      .ok (.validated ⟨h.length, lastBatchTime h, t⟩) := by
+  simp only [prepareSubmission, Submission.guards, admitted, writeFree, Except.mapError, validationAt]
+  rfl
+
+theorem validation_has_no_batch (record : Validation) :
+    (PreparedSubmission.validated (V := V) record).batch? = none := rfl
 
 structure ReadBack where
   pos : Pos
