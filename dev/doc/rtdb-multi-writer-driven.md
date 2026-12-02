@@ -375,6 +375,7 @@ It checks the observed tail while the source serves and queues the exact waterma
 The recovery worker can adopt that request after the operator exits, including when the pause has already committed.
 It waits out the outstanding grants and settles the accepted tail so the final check counts every admitted append.
 For managed streams the worker uses a new recovery ballot while activation keeps source admission paused.
+For funded streams the worker also orders the attempt's pause in the application journal before taking its final replay cut.
 A signed activation record retains the first available quorum clock deadline for the paused attempt.
 A replacement can confirm that deadline has passed through a fresh quorum clock sample.
 When the quorum cannot attest the deadline, the worker can count the full grant window from its own observation of the pause.
@@ -383,6 +384,8 @@ A failed check after the pause reopens the source before the worker exports and 
 The next reservation request can use the refreshed watermark or recheck the current watermark if the live tail fits.
 The worker freezes a successful reservation and the existing recovery queue continues installation if the worker restarts.
 Cancellation before freeze releases the pause.
+Funded cancellation advances the application admission order before it removes the pending recovery.
+That order makes a delayed command from the cancelled pause ineligible.
 A replacement source writer cannot renew grants while the reservation is in force.
 The keeper closes only at the reserved head and retained floor.
 The reservation writes the verified final restore package into destination storage and binds its read-back version to the exact cut, floor and budget.

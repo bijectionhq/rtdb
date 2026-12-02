@@ -529,6 +529,8 @@ contract HostedMulti {
         -- Before pausing admission, the requester durably queues work for the exact recovery and verified watermark.
         -- The recovery worker can resume that work across coordinator replacement, including an already committed pause.
         -- Reservation pauses issuance of source serving grants for its exact attempt before observing source residence enrollment.
+        -- For a funded source, the attempt orders its pause in the application journal before observing the final cut.
+        -- A funded pause disables application grant renewal, acquisition and writes until the ordered resume or terminal close.
         -- A residence discharges its registration after its local admission closes and admitted work and provider I/O drain.
         -- The drained writer releases its exact directory holding so cancellation can admit a fresh residence.
         -- The source reaper certifies a complete empty census for the paused attempt while its signed serving assignment still matches.
@@ -546,6 +548,8 @@ contract HostedMulti {
         -- A successful reservation lets the worker freeze and run the existing installation workflow.
         -- Writer replacement leaves the pause and reservation in force.
         -- Cancellation before freeze releases the pause.
+        -- A failed or cancelled funded attempt records its resume order before reopening source admission.
+        -- A cancellation can finish after the ordered resume even if the original pause was never delivered.
         -- Freeze requires the signed reservation, and the permanent close is conditional on the exact reserved head and retained floor.
         -- Installation opens the reserved destination package against the reserved base version and the permanent source seal.
 

@@ -156,11 +156,10 @@ impl ActivationAuthority {
         let observed = observed.ok_or_else(unavailable)?;
         observed.require(binding)?;
         let selected = observed.selected_application(application.anchor())?.ok_or_else(conflict)?;
-        let funded = application.verified_writer_grant(selected.stream).await.map_err(journal_error)?
-            .and_then(|grant| grant.roster).is_some_and(|roster| roster.authority() == funding_authority);
-        if !funded {
-            return Err(conflict());
-        }
+        let grant = application.verified_writer_grant(selected.stream).await.map_err(journal_error)?
+            .filter(|grant| grant.pause.is_none() && grant.holder.is_some()
+                && grant.roster.is_some_and(|roster| roster.authority() == funding_authority))
+            .ok_or_else(conflict)?;
         self.change(name, |state| {
             let state = state.ok_or_else(unavailable)?;
             state.require(binding)?;
@@ -178,6 +177,7 @@ impl ActivationAuthority {
                 None => {
                     let mut next = state.clone();
                     next.funding_authority = Some(funding_authority);
+                    next.funding_order = grant.admission_order;
                     Ok(Some(next))
                 }
             }
