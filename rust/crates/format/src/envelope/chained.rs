@@ -58,6 +58,7 @@ pub enum ChainedBody {
     Control(ControlBatch),
     Claim([u8; 16]),
     Publication(proto::Publication),
+    External(super::intake::ExternalBatch),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +107,10 @@ impl ChainedReplicaFrame {
                 require_writer_sequence(Some(sequence))?;
                 Record::Publication(publication)
             }
+            ChainedBody::External(batch) => {
+                require_writer_sequence(Some(sequence))?;
+                Record::ExternalIntake(batch.into())
+            }
         };
         let record = proto::SequencedKernelRecord {
             term_id: Some(term.0),
@@ -149,6 +154,10 @@ impl ChainedReplicaFrame {
                         require_writer_sequence(sequence)?,
                         ChainedBody::Publication(publication),
                     ),
+                    Some(Record::ExternalIntake(batch)) => (
+                        require_writer_sequence(sequence)?,
+                        ChainedBody::External(batch.try_into()?),
+                    ),
                     None => return Err(super::invalid("Chained kernel frame is missing its body")),
                 };
             return Ok(Self {
@@ -180,6 +189,11 @@ fn require_ordinary_body(body: &ReplicaBody) -> Result<()> {
     if matches!(body, ReplicaBody::ResolvedTx(tx) if tx.db_op.is_some()) {
         return Err(super::invalid(
             "Chained database operation requires a control batch",
+        ));
+    }
+    if matches!(body, ReplicaBody::ResolvedTx(tx) if tx.external_source_token.is_some()) {
+        return Err(super::invalid(
+            "Chained external outcome requires an intake batch",
         ));
     }
     Ok(())
