@@ -1,6 +1,7 @@
 import RTDB.Erase.Forks
 import RTDB.Erase.Ledger
 import RTDB.Erase.Physical
+import RTDB.Erase.Temporal
 import RTDB.Erase.Timed
 import RTDB.Erase.Views
 import RTDB.Writer.Port
@@ -44,5 +45,21 @@ theorem disposal_receipt_after_terminal_rejected (log : RTDB.Writer.TerminalLog)
   · simp [Ledger.disposal_receipt, Nat.ne_of_gt late]
   · intro effective
     exact (Nat.not_le_of_lt late) (log.end_terminal ended owner epoch receiptAt effective)
+
+open RTDB.Core.Temporal in
+theorem drop_marker_substitutes_absence :
+    let write : Event Nat Nat := ⟨1, ⟨1, 0⟩, .put 42 ⟨0, 10⟩⟩
+    let marker : Event Nat Nat := ⟨1, ⟨2, 0⟩, .eraseBefore 2⟩
+    let basis : Basis := ⟨1, 2, 2⟩
+    let window : Window := ⟨⟨0, 10⟩, ⟨0, 10⟩, false⟩
+    let keep := RTDB.Erase.Temporal.keepMarker marker
+    let drop := fun event => keep event && !event.op.isErase
+    let meets := fun iid => iid == 1
+    answer ([write, marker].filter keep) basis meets window = .error .erasedUnderView ∧
+      answer ([write, marker].filter drop) basis meets window = .ok [] := by
+  constructor
+  · rfl
+  · simp [answer, rows, liveEvents, RTDB.Erase.Temporal.keepMarker, erases,
+      Event.earlier, Event.time, Event.ordinal, Operation.isErase, Operation.erasesAt]
 
 end RTDB.Erase.Controls

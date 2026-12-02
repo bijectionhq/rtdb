@@ -76,6 +76,19 @@ theorem successor_exact (history : List (Event Key Value)) (basis : Basis)
   unfold answer
   rw [clip_keeps_refusals, sameRows]
 
+theorem fresh_noninterference (left right : List (Event Key Value)) (basis : Basis)
+    (eraser : Event Key Value) (meets : Key → Bool) (window : Window)
+    (leftMember : eraser ∈ left) (rightMember : eraser ∈ right)
+    (included : inCut basis eraser = true)
+    (sameRemaining : left.filter (keepMarker eraser) = right.filter (keepMarker eraser)) :
+    answer left basis meets window = answer right basis meets window := by
+  calc
+    answer left basis meets window = answer (left.filter (keepMarker eraser)) basis meets window :=
+      (successor_exact left basis eraser meets window leftMember included).symm
+    _ = answer (right.filter (keepMarker eraser)) basis meets window := by rw [sameRemaining]
+    _ = answer right basis meets window :=
+      successor_exact right basis eraser meets window rightMember included
+
 theorem clipped_old_view_refuses (history : List (Event Key Value)) (basis : Basis)
     (eraser : Event Key Value) (meets : Key → Bool) (window : Window)
     (member : eraser ∈ history) (touches : erasureTouches basis meets eraser = true) :
