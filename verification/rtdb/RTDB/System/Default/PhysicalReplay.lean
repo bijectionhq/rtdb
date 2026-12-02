@@ -54,4 +54,47 @@ theorem physical_replay_skips_a_reported_match_and_refuses_a_reported_mismatch :
       Recovery.Cursor.replay (applyKafkaSlot fold) ⟨1, 0⟩ (original :: tampered :: tail) = .error .regressed := by
   exact ⟨rfl, rfl, rfl⟩
 
+/-- The replay window compares a retained decoded Kafka slot to the delivered value. -/
+def retainedKafkaOverlap {Value : Type} [DecidableEq Value] (part : Kafka.Partition Value)
+    (position : Core.Pos) (delivered : Database.Slot Value) : Option Bool :=
+  if part.view.floor < position then
+    (part.view.history[position - 1]?).map fun recorded => decide (recorded = delivered)
+  else none
+
+theorem kafka_retained_match_skips_overlap {Value : Type} [DecidableEq Value] (part : Kafka.Partition Value)
+    {position cut : Core.Pos} {record : Database.Slot Value} (retained : part.view.floor < position)
+    (atSlot : part.view.history[position - 1]? = some record) (applied : position ≤ cut) (extendsTip : Bool) :
+    Recovery.Cursor.stepCut cut position extendsTip (retainedKafkaOverlap part position record) = .ok cut := by
+  have positive : position ≠ 0 := Nat.ne_of_gt (Nat.lt_of_le_of_lt (Nat.zero_le _) retained)
+  rw [retainedKafkaOverlap, ite_eq_left retained, atSlot]
+  simp only [Option.map_some, decide_true]
+  rw [Recovery.Cursor.stepCut, Recovery.Cursor.decide_skip_preserves_overlap cut position extendsTip positive applied]
+
+theorem kafka_retained_mismatch_refuses_overlap {Value : Type} [DecidableEq Value] (part : Kafka.Partition Value)
+    {position cut : Core.Pos} {record delivered : Database.Slot Value} (retained : part.view.floor < position)
+    (atSlot : part.view.history[position - 1]? = some record) (applied : position ≤ cut)
+    (changed : record ≠ delivered) (extendsTip : Bool) :
+    Recovery.Cursor.stepCut cut position extendsTip (retainedKafkaOverlap part position delivered) = .error .regressed := by
+  rw [retainedKafkaOverlap, ite_eq_left retained, atSlot]
+  simp only [Option.map_some, decide_eq_false changed]
+  rw [Recovery.Cursor.stepCut, Recovery.Cursor.rewrite_detected_window cut position extendsTip applied]
+
+theorem trimmed_kafka_overlap_is_unavailable {Value : Type} [DecidableEq Value] (part : Kafka.Partition Value)
+    {position : Core.Pos} (removed : position ≤ part.view.floor) (delivered : Database.Slot Value) :
+    retainedKafkaOverlap part position delivered = none := by
+  simp [retainedKafkaOverlap, Nat.not_lt_of_ge removed]
+
+theorem changing_the_header_of_a_retained_duplicate_is_refused :
+    let caller : SessionId := ⟨1, 1⟩
+    let digest : Core.Digest := Vector.replicate 32 0
+    let frame : Core.Framed Unit := ⟨1, ⟨digest, none⟩, ⟨.claim ⟨1, .writer⟩, digest⟩⟩
+    let changed := { frame with header := ⟨digest, some 1⟩ }
+    let records := [Kafka.Produced.claim caller 1 .none 0 frame]
+    let live : Kafka.Partition Unit := ⟨records, 0, by decide⟩
+    let trimmed : Kafka.Partition Unit := ⟨records, 1, by decide⟩
+    Recovery.Cursor.stepCut 1 1 true (retainedKafkaOverlap live 1 (some frame)) = .ok 1 ∧
+      Recovery.Cursor.stepCut 1 1 true (retainedKafkaOverlap live 1 (some changed)) = .error .regressed ∧
+      retainedKafkaOverlap trimmed 1 (some changed) = none := by
+  exact ⟨rfl, rfl, rfl⟩
+
 end RTDB.System.Default
