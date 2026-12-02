@@ -16,9 +16,9 @@ pub(super) fn evaluate(
     let mut fits = true;
     let mut updates = BTreeMap::new();
     for bound in bounds {
-        let sum = current(&bound.key)?.checked_add(bound.delta);
-        fits &= sum.is_some_and(|next| next >= bound.min && next <= bound.max);
-        updates.insert(bound.key.clone(), sum.unwrap_or_default());
+        let (next, overflow) = current(&bound.key)?.overflowing_add(bound.delta);
+        fits &= !overflow & (next >= bound.min) & (next <= bound.max);
+        updates.insert(bound.key.clone(), next);
     }
     Ok((fits, updates))
 }
