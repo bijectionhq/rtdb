@@ -60,9 +60,9 @@ These names come from the current area manifests and their matching equivalence 
 | `key_state` | `link_creation_tag`, `link_destruction_tag` |
 | `maintenance_class` | `link_remaining_checkpoint_records` |
 | `readback_identity` | `link_matching_sequence` |
-| `reclaim_kernel` | `link_grantable`, `link_installed`, `link_may_install`, `link_interval_live`, `link_admit`, `link_classify_fault`, `link_clip_first`, `link_history_hold_due`, `link_history_floor_refuses`, `link_source_trim_bound`, `link_recovery_suffix` |
+| `reclaim_kernel` | `link_grantable`, `link_installed`, `link_may_install`, `link_interval_live`, `link_uncovered_beside`, `link_admit`, `link_classify_fault`, `link_clip_first`, `link_history_hold_due`, `link_history_floor_refuses`, `link_source_trim_bound`, `link_recovery_suffix` |
 | `replica_admission` | `link_confirm_barrier`, `link_fences_superseded` |
-| `retained_change_history` | `link_changes_erasure_refused`, `link_pending` |
+| `retained_change_history` | `link_changes`, `link_changes_erasure_refused`, `link_pending` |
 | `takeover_policy` | `link_member_reachable`, `link_handoff_observed`, `link_clock_sample_accurate`, `link_plan_from_inputs` |
 | `temporal` | `link_admit`, `link_step`, `link_window` |
 | `writer_session` | `link_next_epoch`, `link_handoff_ok`, `link_claim_outcome`, `link_may_serve`, `link_may_append`, `link_install_matches`, `link_can_retake`, `link_ack_if_applied`, `link_can_refuse`, `link_accepts_committed`, `link_retry_target` |
