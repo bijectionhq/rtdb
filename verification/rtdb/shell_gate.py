@@ -20,12 +20,13 @@ RULES = HERE / "shells"
 
 
 def shell_paths(root, patterns):
+    resolved_root = root.resolve()
     files = set()
     for pattern in patterns:
         path = Path(pattern)
         if path.is_absolute() or ".." in path.parts:
             raise ValueError(f"shell path must stay in the repository: {pattern}")
-        matched = {path for path in root.glob(pattern) if path.is_file() and path.resolve().is_relative_to(root)}
+        matched = {path for path in root.glob(pattern) if path.is_file() and path.resolve().is_relative_to(resolved_root)}
         if not matched:
             raise ValueError(f"shell path matched no files: {pattern}")
         files.update(matched)
