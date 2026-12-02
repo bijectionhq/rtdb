@@ -1598,7 +1598,7 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
         let victim_index = (0..2).find(|index| state.routes.values().any(|pair| pair.primary == members[&addresses[*index]]))
             .expect("one worker in the scale-in zone has a protected primary");
         let victim = &members[&addresses[victim_index]];
-        let drain_started = Instant::now();
+        let drain_started = std::time::Instant::now();
         admin::drain(directory.as_ref(), victim).await.unwrap();
         tokio::time::timeout(Duration::from_secs(35), async {
             loop {
@@ -4192,6 +4192,475 @@ async fn exact_read_failover_session_survives_drain_promotion_and_pagination() {
 
     for mut node in nodes {
         node.kill().await.unwrap();
+    }
+    installer.kill().await.unwrap();
+    stop.cancel();
+    controller.kill().await.unwrap();
+    flight_task.await.unwrap().unwrap();
+    directory_task.await.unwrap().unwrap();
+    activation.shutdown().await.unwrap();
+    application.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn proof7_exact_read_failover_chaos_drain_sigkill_fail_closed_and_quorum() {
+    use arrow_flight::{FlightData, Ticket, decode::FlightRecordBatchStream, sql::Any};
+    use futures::TryStreamExt as _;
+    use prost::Name as _;
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    async fn open_exact(
+        address: SocketAddr, name: &str, installation: Uuid,
+    ) -> Result<(FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>, String), tonic::Status> {
+        let channel = tonic::transport::Channel::from_shared(format!("http://{address}")).unwrap().connect().await.unwrap();
+        let mut client = FlightServiceClient::new(channel);
+        let mut handshake = tonic::Request::new(futures::stream::iter([HandshakeRequest::default()]));
+        let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:cell-test");
+        handshake.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
+        handshake.metadata_mut().insert("x-xtdb-database", format!("{name}@{}", installation.simple()).parse().unwrap());
+        handshake.metadata_mut().insert("x-rtdb-exact-read", "1".parse().unwrap());
+        handshake.metadata_mut().insert("x-rtdb-exact-read-failover", "1".parse().unwrap());
+        handshake.set_timeout(Duration::from_secs(10));
+        let accepted = client.handshake(handshake).await?;
+        let source = accepted.metadata().get("x-rtdb-exact-read-source").unwrap().to_str().unwrap().to_owned();
+        assert_eq!(accepted.metadata().get("x-rtdb-exact-read-failover").and_then(|v| v.to_str().ok()), Some("1"));
+        let bearer = accepted.metadata().get("authorization").unwrap().clone();
+        let mut greeting = accepted.into_inner();
+        while greeting.message().await?.is_some() {}
+        Ok((client, bearer, source))
+    }
+
+    async fn query_items(
+        client: &mut FlightServiceClient<tonic::transport::Channel>,
+        bearer: &tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+        selection: v1::at::Selection,
+        page: Option<v1::Page>,
+        timeout: Duration,
+    ) -> Result<(Vec<(i64, String)>, v1::QueryTrailer, Option<String>), tonic::Status> {
+        let request = v1::QueryRequest {
+            source: Some(v1::Source {
+                branch: "main".into(),
+                at: Some(v1::At { selection: Some(selection) }),
+                layer: v1::Layer::Merged as i32,
+            }),
+            sql: "SELECT _id, label FROM items ORDER BY _id".into(),
+            page,
+            ..Default::default()
+        };
+        let ticket = Any { type_url: v1::QueryRequest::type_url(), value: request.encode_to_vec().into() };
+        let mut call = tonic::Request::new(Ticket { ticket: ticket.encode_to_vec().into() });
+        call.metadata_mut().insert("authorization", bearer.clone());
+        call.set_timeout(timeout);
+        let response = client.do_get(call).await?;
+        let source = response.metadata().get("x-rtdb-exact-read-source").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let mut stream = response.into_inner();
+        let mut frames = Vec::new();
+        let mut trailer = None;
+        while let Some(frame) = stream.message().await? {
+            if frame.data_header.is_empty() && frame.data_body.is_empty() && !frame.app_metadata.is_empty() {
+                trailer = Some(v1::QueryTrailer::decode(frame.app_metadata.as_ref()).unwrap());
+            } else {
+                frames.push(Ok::<FlightData, arrow_flight::error::FlightError>(frame));
+            }
+        }
+        let batches: Vec<_> = FlightRecordBatchStream::new_from_flight_data(futures::stream::iter(frames)).try_collect().await.unwrap();
+        let mut rows = Vec::new();
+        for batch in batches {
+            let ids = batch.column(0).as_any().downcast_ref::<Int64Array>().unwrap();
+            let labels = batch.column(1).as_any().downcast_ref::<StringArray>().unwrap();
+            for row in 0..batch.num_rows() {
+                rows.push((ids.value(row), labels.value(row).to_owned()));
+            }
+        }
+        Ok((rows, trailer.expect("query trailer"), source))
+    }
+
+    async fn open_writer(
+        address: SocketAddr, name: &str, installation: Uuid,
+    ) -> Result<(FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>), tonic::Status> {
+        let channel = tonic::transport::Channel::from_shared(format!("http://{address}")).unwrap().connect().await.unwrap();
+        let mut client = FlightServiceClient::new(channel);
+        let mut handshake = tonic::Request::new(futures::stream::iter([HandshakeRequest::default()]));
+        let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:cell-test");
+        handshake.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
+        handshake.metadata_mut().insert("x-xtdb-database", format!("{name}@{}", installation.simple()).parse().unwrap());
+        handshake.set_timeout(Duration::from_secs(10));
+        let accepted = client.handshake(handshake).await?;
+        let bearer = accepted.metadata().get("authorization").unwrap().clone();
+        let mut greeting = accepted.into_inner();
+        while greeting.message().await?.is_some() {}
+        Ok((client, bearer))
+    }
+
+    const DB: &str = "proof7-chaos";
+    let root = tempfile::tempdir().unwrap();
+    let stop = CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    let directory = MemoryDirectory::new();
+    let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let directory_address = directory_listener.local_addr().unwrap();
+    let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
+
+    let mut application = Cluster::start(Options::new([PRINCIPAL]).seed(96).timed()).await.unwrap();
+    let mut activation = Cluster::start(Options::new([PRINCIPAL]).seed(95)).await.unwrap();
+    let keepers = application.keepers();
+    let application_binding = root.path().join("application.json");
+    binding(&application, &application_binding, genesis(&application, 960)).await;
+    let control_binding = root.path().join("control.json");
+    let namespace = StreamJournal::for_cluster(&activation, PRINCIPAL).unwrap().namespace_genesis().await.unwrap();
+    binding(&activation, &control_binding, namespace).await;
+    let profile = root.path().join("control-profile.json");
+    std::fs::write(&profile, json!({ "shards": [control_binding] }).to_string()).unwrap();
+    let (activation_authority, digest) = ActivationAuthority::profile_identity(&profile).unwrap();
+    let control_connection: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let vault = root.path().join("vault");
+    rtdb_crypt::FileKms::create_directory(&vault).unwrap();
+    let cell_secret = root.path().join("cell-secret");
+    std::fs::write(&cell_secret, [37u8; 32]).unwrap();
+    let capabilities = Arc::new(CellSecret::from_file(&cell_secret).unwrap());
+    let control_key = ControlKey(capabilities.clone());
+    let environment = Environment {
+        directory: directory_address.to_string(),
+        objects: root.path().join("objects"),
+        vault,
+        control_binding: profile,
+        cell_secret,
+        authority: activation_authority.to_string(),
+        cell: Uuid::new_v4().to_string(),
+    };
+
+    let app_config = format!("journal: {:?}\nauthn: !SingleRootUser\n  password: cell-test\n", application_binding);
+    let node_config = root.path().join("node.yaml");
+    std::fs::write(&node_config, format!("{app_config}server:\n  port: 0\n")).unwrap();
+    let sockets: Vec<_> = (0..4).map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+    let addresses: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap().to_string()).collect();
+    let zones = ["p7-a", "p7-b", "p7-c", "p7-d"];
+    let budgets = root.path().join("worker-budget.json");
+    let demand = root.path().join("default-demand.json");
+    for (path, data) in [
+        (&budgets, json!({ "memory_bytes": 64 << 20, "cpu_millis_per_second": 500, "replay_bytes": 64 << 20 })),
+        (&demand, json!({ "memory_bytes": 16 << 20, "cpu_millis_per_second": 100, "replay_bytes": 16 << 20 })),
+    ] {
+        std::fs::write(path, data.to_string()).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let mut controller = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"));
+    controller.kill_on_drop(true).stdout(Stdio::null()).arg("controller")
+        .arg("--directory").arg(&environment.directory).arg("--cell-secret").arg(&environment.cell_secret)
+        .arg("--protected-placement").arg(&demand);
+    let mut controller = controller.spawn().unwrap();
+    drop(sockets);
+
+    let mut nodes: Vec<_> = (0..4).map(|index| {
+        let mut command = environment.process("node", &node_config);
+        command.arg("--cache").arg(root.path().join(format!("cache-{index}")))
+            .args(["--control", &addresses[index], "--zone", zones[index]])
+            .arg("--placement-capacity").arg(&budgets)
+            .args(["--memory-limit", &(192 << 20).to_string(), "--warm-replica-bytes", &(24 << 20).to_string(), "--min-residency", "60"]);
+        command.spawn().unwrap()
+    }).collect();
+    let members = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let members: BTreeMap<_, _> = directory.members().await.unwrap().into_iter()
+                .filter(|member| member.may_receive_placements(rtdb_directory::now_ms()))
+                .map(|member| (member.control_address.unwrap(), member.id)).collect();
+            if members.len() == 4 { break members; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    let control_for: BTreeMap<_, _> = members.iter().map(|(addr, id)| (id.clone(), addr.clone())).collect();
+
+    let keystore = root.path().join("tls.p12");
+    let certificate = tls_identity(&keystore);
+    let gateway_config = root.path().join("gateway.yaml");
+    std::fs::write(&gateway_config, format!(
+        "{app_config}server:\n  port: 0\n  ssl:\n    keyStore: {:?}\n    keyStorePassword: {KEYSTORE_PASSWORD}\n", keystore,
+    )).unwrap();
+    let install_address = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let token = "d7".repeat(32);
+    let token_file = root.path().join("install-token");
+    std::fs::write(&token_file, &token).unwrap();
+    let mut installer = environment.process("gateway", &gateway_config)
+        .args(["--listen", "127.0.0.1:0", "--install-listen", &install_address.to_string()])
+        .arg("--install-token-file").arg(&token_file)
+        .args(["--install-org", "acme", "--install-capacity", "8"])
+        .spawn().unwrap();
+
+    let installation = Uuid::new_v4();
+    let admitted = installer_request(install_address, certificate, json!({
+        "operation": "admit_install", "token": token, "name": DB, "authority": installation,
+        "incarnation": 1, "org": "acme", "activation_authority": environment.authority,
+        "control_connection_sha256": control_connection, "cell": environment.cell, "attempt": 1,
+    })).await;
+    assert_eq!(admitted["outcome"], "admitted", "{admitted}");
+    let route = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Some(pair) = directory.capacity_state().await.unwrap().routes.get(&installation.to_string()) {
+                break pair.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let flight_address = listener.local_addr().unwrap();
+    let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), gateway::GatewayOptions::new(capabilities), stop.clone()));
+
+    let (mut writer, writer_bearer) = open_writer(flight_address, DB, installation).await.unwrap();
+    let mut bases = Vec::new();
+    for i in 1..=6i64 {
+        let receipt = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(i, &format!("seed-{i}"))).await.unwrap();
+        bases.push(receipt.basis.unwrap());
+    }
+    let b1 = bases[0].clone();
+    let b6 = bases[5].clone();
+    let b6_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&b6.value).unwrap().position();
+
+    tokio::time::timeout(Duration::from_secs(15), async {
+        let backup_control = &control_for[&route.backup];
+        loop {
+            if let Ok(Response::WarmReplicaStatus { replica: Some(replica) }) =
+                control::call(backup_control, &Request::WarmReplicaStatus { name: DB.into() }, Duration::from_secs(2), &control_key).await
+                && replica.through >= b6_pos && replica.flight_endpoint.is_some()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.expect("initial warm backup did not catch up");
+
+    let (mut s1, s1_bearer, s1_source) = open_exact(flight_address, DB, installation).await.unwrap();
+    assert_eq!(s1_source, "replica");
+    let (mut s2, s2_bearer, s2_source) = open_exact(flight_address, DB, installation).await.unwrap();
+    assert_eq!(s2_source, "replica");
+
+    let (p1_rows, p1_trailer, p1_source) = query_items(
+        &mut s1, &s1_bearer, v1::at::Selection::AtLeast(b1.clone()),
+        Some(v1::Page { limit: 2, after: Vec::new() }), Duration::from_secs(10),
+    ).await.unwrap();
+    assert_eq!(p1_rows, vec![(1, "seed-1".into()), (2, "seed-2".into())]);
+    assert_eq!(p1_source.as_deref(), Some("replica"));
+    assert_eq!(p1_trailer.basis.as_ref().unwrap().value, b6.value);
+    let page1_token = p1_trailer.next.expect("page 1 continuation token");
+
+    let reader_stop = Arc::new(AtomicBool::new(false));
+    let drain_reader_ok = Arc::new(AtomicU64::new(0));
+    let drain_reader_err = Arc::new(AtomicU64::new(0));
+    let reader_task = {
+        let reader_stop = reader_stop.clone();
+        let ok_count = drain_reader_ok.clone();
+        let err_count = drain_reader_err.clone();
+        let b1 = b1.clone();
+        tokio::spawn(async move {
+            while !reader_stop.load(Ordering::Relaxed) {
+                match query_items(&mut s2, &s2_bearer, v1::at::Selection::AtLeast(b1.clone()), None, Duration::from_secs(10)).await {
+                    Ok((rows, _, _)) if rows.len() >= 6 => { ok_count.fetch_add(1, Ordering::Relaxed); }
+                    _ => { err_count.fetch_add(1, Ordering::Relaxed); }
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            (s2, s2_bearer)
+        })
+    };
+
+    let drain_started = std::time::Instant::now();
+    let drain_status = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
+        .args(["drain", "--directory", &environment.directory, "--member", route.primary.as_str()])
+        .status().await.unwrap();
+    assert!(drain_status.success());
+    let promoted = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Some(holder) = directory.deployment_by_name(DB).await.unwrap().and_then(|d| d.holder)
+                && holder != route.primary
+            {
+                break holder;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.expect("primary drain did not promote backup");
+    let drain_handoff_ms = drain_started.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(promoted, route.backup);
+
+    let (p2_rows, p2_trailer, _) = query_items(
+        &mut s1, &s1_bearer, v1::at::Selection::AtLeast(b1.clone()),
+        Some(v1::Page { limit: 2, after: page1_token }), Duration::from_secs(10),
+    ).await.expect("page 2 must survive drain promotion");
+    assert_eq!(p2_rows, vec![(3, "seed-3".into()), (4, "seed-4".into())]);
+    assert_eq!(p2_trailer.basis.as_ref().unwrap().value, b6.value);
+    let page2_token = p2_trailer.next.expect("page 2 continuation token");
+    let (p3_rows, p3_trailer, _) = query_items(
+        &mut s1, &s1_bearer, v1::at::Selection::AtLeast(b1.clone()),
+        Some(v1::Page { limit: 2, after: page2_token }), Duration::from_secs(10),
+    ).await.expect("page 3 must survive drain promotion");
+    assert_eq!(p3_rows, vec![(5, "seed-5".into()), (6, "seed-6".into())]);
+    assert!(p3_trailer.next.is_none());
+
+    reader_stop.store(true, Ordering::Relaxed);
+    let (mut s2, s2_bearer) = reader_task.await.unwrap();
+    assert_eq!(drain_reader_err.load(Ordering::Relaxed), 0, "failover reader hit errors during drain");
+    assert!(drain_reader_ok.load(Ordering::Relaxed) > 0);
+
+    let (mut writer, writer_bearer, b7) = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Ok((mut w, wb)) = open_writer(flight_address, DB, installation).await
+                && let Ok(receipt) = request_receipt(&mut w, &wb, "rtdb.v1.Transact", item_transaction(7, "post-drain")).await
+            {
+                break (w, wb, receipt.basis.unwrap());
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("post-drain write did not succeed");
+    let b7_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&b7.value).unwrap().position();
+
+    let route2 = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Some(pair) = directory.capacity_state().await.unwrap().routes.get(&installation.to_string()).cloned()
+                && pair.primary == promoted && pair.backup != route.primary && pair.backup != promoted
+            {
+                let backup_control = &control_for[&pair.backup];
+                if let Ok(Response::WarmReplicaStatus { replica: Some(replica) }) =
+                    control::call(backup_control, &Request::WarmReplicaStatus { name: DB.into() }, Duration::from_secs(2), &control_key).await
+                    && replica.through >= b7_pos && replica.flight_endpoint.is_some()
+                {
+                    break pair;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("replacement warm replica did not warm up");
+
+    let rebalanced_back_to_replica = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let (rows, _, source) = query_items(
+                &mut s1, &s1_bearer, v1::at::Selection::AtLeast(b7.clone()), None, Duration::from_secs(10),
+            ).await.unwrap();
+            assert_eq!(rows.len(), 7);
+            if source.as_deref() == Some("replica") {
+                break true;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }).await.expect("failover session did not auto-rebalance back onto replacement warm replica");
+    assert!(rebalanced_back_to_replica);
+
+    let kill_stop = Arc::new(AtomicBool::new(false));
+    let sigkill_reader_ok = Arc::new(AtomicU64::new(0));
+    let sigkill_reader_err = Arc::new(AtomicU64::new(0));
+    let kill_reader = {
+        let kill_stop = kill_stop.clone();
+        let ok_count = sigkill_reader_ok.clone();
+        let err_count = sigkill_reader_err.clone();
+        let b7 = b7.clone();
+        tokio::spawn(async move {
+            while !kill_stop.load(Ordering::Relaxed) {
+                match query_items(&mut s2, &s2_bearer, v1::at::Selection::AtLeast(b7.clone()), None, Duration::from_secs(10)).await {
+                    Ok((rows, _, _)) if rows.len() >= 7 => { ok_count.fetch_add(1, Ordering::Relaxed); }
+                    _ => { err_count.fetch_add(1, Ordering::Relaxed); }
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            (s2, s2_bearer)
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let backup_idx = (0..4).find(|i| members[&addresses[*i]] == route2.backup).unwrap();
+    nodes[backup_idx].start_kill().unwrap();
+    assert!(!nodes[backup_idx].wait().await.unwrap().success());
+    let b8 = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(8, "post-sigkill")).await.unwrap().basis.unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    kill_stop.store(true, Ordering::Relaxed);
+    let (mut s2, s2_bearer) = kill_reader.await.unwrap();
+    assert_eq!(sigkill_reader_err.load(Ordering::Relaxed), 0, "failover reader hit errors during warm replica SIGKILL");
+    assert!(sigkill_reader_ok.load(Ordering::Relaxed) > 0);
+    let (rows_after_kill, _, _) = query_items(&mut s2, &s2_bearer, v1::at::Selection::AtLeast(b8.clone()), None, Duration::from_secs(10)).await.unwrap();
+    assert_eq!(rows_after_kill.len(), 8);
+
+    let delete_tx = v1::TransactRequest {
+        key: Uuid::new_v4().as_bytes().to_vec(),
+        ops: vec![v1::Op {
+            op: Some(v1::op::Op::Delete(v1::Delete {
+                branch: "main".into(),
+                table: "items".into(),
+                ids: vec![scalar(Arc::new(Int64Array::from(vec![1])))],
+                valid: None,
+            })),
+        }],
+        ..Default::default()
+    };
+    let b_deleted = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", delete_tx).await.unwrap().basis.unwrap();
+    let (historical_rows, _, _) = query_items(
+        &mut s1, &s1_bearer, v1::at::Selection::Exactly(b1.clone()), None, Duration::from_secs(10),
+    ).await.unwrap();
+    assert_eq!(historical_rows, vec![(1, "seed-1".into())]);
+    let (post_delete_rows, _, _) = query_items(
+        &mut s1, &s1_bearer, v1::at::Selection::AtLeast(b_deleted.clone()), None, Duration::from_secs(10),
+    ).await.unwrap();
+    assert_eq!(post_delete_rows.len(), 7);
+    assert!(!post_delete_rows.iter().any(|(id, _)| *id == 1));
+
+    let latest_err = query_items(
+        &mut s1, &s1_bearer, v1::at::Selection::Latest(Default::default()), None, Duration::from_secs(10),
+    ).await.unwrap_err();
+    assert_ne!(latest_err.code(), tonic::Code::Unavailable, "Selection::Latest must fail closed: {latest_err}");
+    let bogus_basis = v1::Basis { value: rtdb_types::rtdb_v1::Basis::new([99u8; 16], 1).to_bytes().to_vec() };
+    let bogus_err = query_items(
+        &mut s1, &s1_bearer, v1::at::Selection::Exactly(bogus_basis), None, Duration::from_secs(10),
+    ).await.unwrap_err();
+    assert_ne!(bogus_err.code(), tonic::Code::Unavailable, "unknown basis must fail closed: {bogus_err}");
+    let bad_cursor_err = query_items(
+        &mut s1, &s1_bearer, v1::at::Selection::AtLeast(b1.clone()),
+        Some(v1::Page { limit: 2, after: b"not-a-valid-cursor".to_vec() }), Duration::from_secs(10),
+    ).await.unwrap_err();
+    assert_ne!(bad_cursor_err.code(), tonic::Code::Unavailable, "tampered cursor must fail closed: {bad_cursor_err}");
+    let write_on_exact_err = request_receipt(&mut s1, &s1_bearer, "rtdb.v1.Transact", item_transaction(99, "forbidden"))
+        .await.unwrap_err();
+    assert_ne!(write_on_exact_err.code(), tonic::Code::Unavailable, "writes on exact-read session must fail closed: {write_on_exact_err}");
+
+    application.stop(keepers[0]).await.unwrap();
+    application.stop(keepers[1]).await.unwrap();
+    let outage_err = query_items(
+        &mut s1, &s1_bearer, v1::at::Selection::Exactly(b_deleted.clone()), None, Duration::from_secs(5),
+    ).await.unwrap_err();
+    assert!(
+        matches!(outage_err.code(), tonic::Code::Unavailable | tonic::Code::DeadlineExceeded | tonic::Code::Cancelled),
+        "quorum outage must fail closed with Unavailable/DeadlineExceeded/Cancelled: {outage_err}",
+    );
+
+    application.restart(keepers[0]).await.unwrap();
+    application.restart(keepers[1]).await.unwrap();
+    let recovered_rows = tokio::time::timeout(Duration::from_secs(25), async {
+        loop {
+            if let Ok((rows, _, _)) = query_items(
+                &mut s1, &s1_bearer, v1::at::Selection::AtLeast(b_deleted.clone()), None, Duration::from_secs(8),
+            ).await {
+                break rows;
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    }).await.expect("failover exact session did not recover automatically after Logkeeper quorum returned");
+    assert_eq!(recovered_rows.len(), 7);
+    assert!(!recovered_rows.iter().any(|(id, _)| *id == 1));
+
+    println!("PROOF7_CHAOS_SUMMARY: {}", json!({
+        "drain_handoff_ms": (drain_handoff_ms * 100.0).round() / 100.0,
+        "drain_reader_ok": drain_reader_ok.load(Ordering::Relaxed),
+        "drain_reader_errors": drain_reader_err.load(Ordering::Relaxed),
+        "rebalanced_back_to_replica": rebalanced_back_to_replica,
+        "sigkill_reader_ok": sigkill_reader_ok.load(Ordering::Relaxed),
+        "sigkill_reader_errors": sigkill_reader_err.load(Ordering::Relaxed),
+        "latest_fail_closed_code": format!("{:?}", latest_err.code()),
+        "bogus_basis_fail_closed_code": format!("{:?}", bogus_err.code()),
+        "bad_cursor_fail_closed_code": format!("{:?}", bad_cursor_err.code()),
+        "write_on_exact_fail_closed_code": format!("{:?}", write_on_exact_err.code()),
+        "quorum_outage_failed_closed_code": format!("{:?}", outage_err.code()),
+        "quorum_recovered_without_reconnect": true,
+        "final_rows_verified": recovered_rows.len(),
+    }));
+
+    for mut node in nodes {
+        let _ = node.kill().await;
     }
     installer.kill().await.unwrap();
     stop.cancel();
