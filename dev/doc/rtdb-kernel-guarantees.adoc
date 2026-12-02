@@ -34,6 +34,7 @@ An erasure in `(through, seen]` causes a touching page to refuse with `rtdb/eras
 An explicit feed hold protects the journal suffix required by a starting cut from trimming, including after the consumer's session ends.
 Its deadline is recorded history time and the first applied history time at or above the deadline expires it.
 See link:../../verification/rtdb/RTDB/Read/Changes.lean[change-feed laws] and link:../../verification/rtdb/RTDB/Reclaim/Policy.lean[hold and floor laws].
+The link:../../verification/rtdb/evidence/W2-changes-link.md[window admission link] checks equivalent Rust and Lean decisions and rejects omission of the logical history floor on either side.
 
 == Recovery and availability
 
@@ -89,6 +90,7 @@ For disposal it records a plan receipt before the terminal `End` in Multi or `De
 Source and replica frames carry generation references, and recovery roots retain the generations required for exact replay of their suffixes.
 Checkpoints, derived artefacts, object versions and in-domain backups carry generation references through their manifests.
 The manifest and log edges extend reclamation reachability to their keys.
+The link:../../verification/rtdb/RTDB/Erase/Reclamation.lean[sealing inventory proof] traces each ciphertext to a recorded key generation and rules out sealing under an unallocated generation.
 The writer records a fresh generation at arm, rewrites tainted material and verifies a clean rotation before clipping older roots.
 An artefact with an opaque summary is treated as tainted.
 Live query, I/O and cache state follows its process-local root and drops plaintext at release or clip.
