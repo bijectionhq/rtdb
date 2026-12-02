@@ -202,7 +202,7 @@ private def decode (sequence : Nat) (kind : String) (row : Json) : Except String
     guard (["deleted", "absent"].contains outcome) "provider effect has no confirmation"
     let actual ← decodeIdentity database (← row.getObjVal? "grant")
     return some (.deletion database ⟨sequence, actual⟩)
-  | _ => throw "unknown worker observation"
+  | _ => throw "unknown reclamation observation"
 
 def check (input : String) : Except String Nat := do
   let mut rows : List Observation := []
@@ -215,7 +215,7 @@ def check (input : String) : Except String Nat := do
       let context (reason : String) := s!"line {offset + 1}: {reason}"
       let row ← (Json.parse payload).mapError context
       let kind ← (row.getObjValAs? String "event").mapError context
-      if ["reclamation_cas", "reclamation_grant_readback", "reclamation_delete_confirmed"].contains kind then
+      if kind.startsWith "reclamation_" then
         let schema ← (row.getObjValAs? Nat "schema_version").mapError context
         let sequence ← (row.getObjValAs? Nat "seq").mapError context
         (guard (schema == 1 && previous < sequence) "invalid trace schema or sequence").mapError context

@@ -75,4 +75,9 @@ private def rejects (rows : List String) (reason : String) : Bool :=
 
 #guard !(checkRows [cas 1 0 2 0 "install", "RTDB_DST malformed"]).isOk
 
+#guard rejects [cas 1 0 2 0 "install", event 2 "reclamation_settled" []]
+  "unknown reclamation observation"
+
+#guard (checkRows [cas 1 0 2 0 "install", event 2 "publish-checkpoint" []]).isOk
+
 end RTDB.Reclaim.Native.Controls
