@@ -704,6 +704,7 @@ async fn archived_publication_reads_the_control_history() {
     let third = testing::recover(&authority, NAME, second, 9).await;
     assert_eq!((second.revision, third.revision), (2, 3));
     let reopened = control.authority(identity).await;
+    assert_eq!(reopened.history_id(NAME, third).await.unwrap().uuid(), third.incarnation);
     let stream = reopened.control_stream(NAME).unwrap();
     let (head, state) = reopened.read(NAME).await.unwrap();
     let state = state.unwrap();

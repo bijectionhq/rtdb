@@ -1938,6 +1938,8 @@ mod tests {
             panic!("expected a published recovery");
         };
         assert_eq!(binding.incarnation, candidate);
+        let history_origin = if loss_policy == LossPolicy::Lossless { predecessor } else { binding };
+        assert_eq!(restarted.history_id(NAME, binding).await.unwrap().uuid(), history_origin.incarnation);
         let old_basis = rtdb_types::rtdb_v1::Basis::new(*predecessor.incarnation.as_bytes(), 1);
         let translated = restarted.translate_read_floor(NAME, binding, old_basis).await;
         if loss_policy == LossPolicy::AcceptUnknownTail {
@@ -2507,6 +2509,7 @@ mod tests {
             Status::Published { installation, .. } if installation == recorded));
 
         let reopened = control.reader(identity).await;
+        assert_eq!(reopened.history_id(NAME, successor).await.unwrap().uuid(), predecessor.incarnation);
         let basis = rtdb_types::rtdb_v1::Basis::new(*predecessor.incarnation.as_bytes(), logical_position);
         assert_eq!(reopened.translate_exact_basis(NAME, successor, basis).await.unwrap(),
             rtdb_types::rtdb_v1::Basis::new(*successor.incarnation.as_bytes(), logical_position));
@@ -2538,6 +2541,27 @@ mod tests {
         assert_eq!(rtdb_lineage::verify_signed_settlement(
             identity, NAME, control, application, predecessor, authorization, Some(&proof), None, Some(selected),
         ).unwrap(), Settlement::Release);
+
+        journal.seal(successor_stream, Epoch(1)).await.unwrap();
+        journal.append(successor_stream, Epoch(1), Lsn(1), vec![Bytes::from_static(b"installed")]).await.unwrap();
+        let next = Operation { predecessor: successor, operation_id: Uuid::new_v4() };
+        let Status::Pending { candidate: Some(third), .. } = authority.begin_recovery(NAME, Intent {
+            operation: next, ..intent
+        }, None).await.unwrap() else { panic!("expected a second lossless move"); };
+        authority.freeze_recovery(NAME, next).await.unwrap();
+        let Status::Pending { sealed_source: Some(next_source), .. } = authority.seal_signed_source(
+            NAME, next, &journal, PredecessorStream::Standalone(successor_stream),
+        ).await.unwrap() else { panic!("expected a second signed cut"); };
+        let mut installation = testing::installed(&authority, NAME, successor, third, next_source.through.0);
+        installation.hold = Some(HoldRef { id: next.operation_id, ..hold });
+        installation.key_hold = Some(rtdb_crypt::RecoveryKeyHold {
+            operation: next.operation_id, generation: rtdb_crypt::Generation { database: third, number: 1 }, ..key_hold
+        });
+        installation.signed_authentication = SignedAuthentication { source: next_source, anchor: installation.signed_authentication.anchor };
+        authority.record_recovery_installation(NAME, next, installation).await.unwrap();
+        let Status::Published { binding: third, .. } = authority.publish_recovery(NAME, next).await.unwrap()
+        else { panic!("expected the second lossless publication"); };
+        assert_eq!(reopened.history_id(NAME, third).await.unwrap().uuid(), predecessor.incarnation);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
