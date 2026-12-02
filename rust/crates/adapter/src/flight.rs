@@ -1,5 +1,6 @@
 use std::{
     collections::HashMap,
+    future::Future,
     sync::{Arc, LazyLock},
 };
 
@@ -157,6 +158,22 @@ pub trait Backend: Send + Sync + 'static {
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<proto::Handoff>;
 }
 
+/// Serve one admitted Read exchange. The reader opens the authorized snapshot
+/// and retains its delivery guard for the lifetime of the response stream.
+pub fn read_exchange<F>(
+    reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'static,
+    first: FlightData,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status>
+where
+    F: Future<Output = Outcome<ReadStream>> + Send + 'static,
+{
+    if command(&first)? != Verb::Read {
+        return Err(Status::unimplemented("expected adapter Read command"));
+    }
+    Ok(read_frames(reader, requests))
+}
+
 /// Serve an exchange after the Flight router has authenticated the call and
 /// read its command frame. The response stream owns the backend binding.
 pub fn exchange(
@@ -164,12 +181,16 @@ pub fn exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    let verb = first
-        .flight_descriptor
-        .as_ref()
-        .and_then(Verb::from_descriptor)
-        .ok_or_else(|| Status::unimplemented("unknown adapter command"))?;
-    check_schema(&first)?;
+    let verb = command(&first)?;
+    if verb == Verb::Read {
+        return Ok(try_stream! {
+            let mut output = read_frames(|request| backend.read(request), requests);
+            while let Some(frame) = output.next().await {
+                yield frame?;
+            }
+        }
+        .boxed());
+    }
     let writer = (verb == Verb::Submit).then(|| backend.bind_writer());
     Ok(try_stream! {
         let options = IpcWriteOptions::default();
@@ -213,33 +234,67 @@ pub fn exchange(
                 }
             }
         } else {
-            let frame = requests.next().await
-                .ok_or_else(|| Status::invalid_argument("missing adapter request batch"))??;
-            if requests.next().await.transpose()?.is_some() {
-                Err(Status::invalid_argument("expected one adapter request batch"))?;
-            }
-            if verb == Verb::Read {
-                let request = decode_control(frame)?;
-                validate::read(&request)?;
-                yield SchemaAsIpc::new(&SCHEMA, &options).into();
-                let mut responses = Box::pin(read(&backend, request, &options));
-                while let Some(response) = responses.next().await {
-                    yield response?;
-                }
-            } else {
-                let response = unary(&backend, verb, frame, &options).await?;
-                yield SchemaAsIpc::new(&SCHEMA, &options).into();
-                yield response;
-            }
+            let frame = one_request(&mut requests).await?;
+            let response = unary(&backend, verb, frame, &options).await?;
+            yield SchemaAsIpc::new(&SCHEMA, &options).into();
+            yield response;
         }
     }.boxed())
 }
 
-fn read<'a>(
-    backend: &'a impl Backend,
+fn command(frame: &FlightData) -> Result<Verb, Status> {
+    let verb = frame
+        .flight_descriptor
+        .as_ref()
+        .and_then(Verb::from_descriptor)
+        .ok_or_else(|| Status::unimplemented("unknown adapter command"))?;
+    check_schema(frame)?;
+    Ok(verb)
+}
+
+async fn one_request(
+    mut requests: impl Stream<Item = Result<FlightData, Status>> + Unpin,
+) -> Result<FlightData, Status> {
+    let frame = requests
+        .next()
+        .await
+        .ok_or_else(|| Status::invalid_argument("missing adapter request batch"))??;
+    if requests.next().await.transpose()?.is_some() {
+        return Err(Status::invalid_argument(
+            "expected one adapter request batch",
+        ));
+    }
+    Ok(frame)
+}
+
+fn read_frames<'a, F>(
+    reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'a,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'a,
+) -> BoxStream<'a, Result<FlightData, Status>>
+where
+    F: Future<Output = Outcome<ReadStream>> + Send + 'a,
+{
+    try_stream! {
+        let options = IpcWriteOptions::default();
+        let request = decode_control(one_request(Box::pin(requests)).await?)?;
+        validate::read(&request)?;
+        yield SchemaAsIpc::new(&SCHEMA, &options).into();
+        let mut responses = Box::pin(read(reader, request, &options));
+        while let Some(response) = responses.next().await {
+            yield response?;
+        }
+    }
+    .boxed()
+}
+
+fn read<'a, F>(
+    reader: impl FnOnce(proto::ReadRequest) -> F + Send + 'a,
     request: proto::ReadRequest,
     options: &'a IpcWriteOptions,
-) -> impl Stream<Item = Result<FlightData, Status>> + Send + 'a {
+) -> impl Stream<Item = Result<FlightData, Status>> + Send + 'a
+where
+    F: Future<Output = Outcome<ReadStream>> + Send + 'a,
+{
     use proto::read_reply::Outcome;
 
     try_stream! {
@@ -249,7 +304,7 @@ fn read<'a>(
         let expected_incarnation = request.incarnation.clone();
         let expected_at = request.at;
         let encode = |outcome, rows| encode_frame(proto::ReadReply { outcome: Some(outcome) }, rows, options);
-        let mut responses = match backend.read(request).await {
+        let mut responses = match reader(request).await {
             Ok(responses) => responses,
             Err(reason) => {
                 yield encode(Outcome::Refusal(refusal(reason)), Rows::empty())?;

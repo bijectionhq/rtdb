@@ -34,6 +34,8 @@ Budget reads belong to RTDB's budget surface.
 ## Server integration
 
 The Flight router matches `Verb::from_descriptor`, binds the authenticated database and principal, then calls `exchange` with that binding, the schema frame, and the remaining input.
+The router can register Read separately with `read_exchange` and an authenticated reader from the same route.
+Read returns an explicit journal regression and its surviving cut in the existing exchange.
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
 For Submit, `exchange` calls `Backend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
 The backend must check this incarnation and epoch at ordered append and return a typed fence after a handoff supersedes the binding.

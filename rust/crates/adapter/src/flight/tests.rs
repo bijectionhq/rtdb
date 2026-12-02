@@ -609,6 +609,60 @@ fn streamed_read() -> proto::ReadRequest {
 }
 
 #[tokio::test]
+async fn adapter_read_entry_keeps_the_general_backend_alive_until_delivery() {
+    let backend = TestBackend::new();
+    let binding = Arc::downgrade(&backend.writer_epoch);
+    let mut output = exchange(
+        backend,
+        schema("rtdb.adapter.v1.read"),
+        stream::iter([frame(proto::ReadRequest::default(), Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(
+        reply.outcome,
+        Some(proto::read_reply::Outcome::Page(_))
+    ));
+    assert!(binding.upgrade().is_some());
+    drop(output);
+    assert!(binding.upgrade().is_none());
+}
+
+#[tokio::test]
+async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
+    let reason = proto::refusal::Reason::JournalRegressed(proto::refusal::JournalRegressed {
+        head: Some(cut(7)),
+    });
+    let request = proto::ReadRequest {
+        incarnation: Some(Bytes::from_static(&INCARNATION)),
+        at: Some(11),
+        ..Default::default()
+    };
+    let reader = {
+        let reason = reason.clone();
+        let request = request.clone();
+        move |received| async move {
+            assert_eq!(received, request);
+            Err(reason)
+        }
+    };
+    let mut output = read_exchange(
+        reader,
+        schema("rtdb.adapter.v1.read"),
+        stream::iter([frame(request, Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(
+        reply.outcome,
+        Some(proto::read_reply::Outcome::Refusal(refusal(reason)))
+    );
+    assert!(output.next().await.is_none());
+}
+
+#[tokio::test]
 async fn adapter_contract_ranked_read_streams_multiple_chunks_at_one_cut() {
     let mut output = exchange(
         TestBackend::new(),
