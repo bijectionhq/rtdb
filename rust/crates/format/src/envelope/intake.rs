@@ -1,3 +1,4 @@
+use prost::Message;
 use rtdb_types::{
     Result, Timestamp,
     kernel::{Coord, Intake, Src},
@@ -73,6 +74,91 @@ impl TryFrom<proto::ExternalIntakeBatch> for ExternalBatch {
         let t = Timestamp(wire.ordered_time.ok_or_else(invalid)?);
         let ord = wire.ordinal.ok_or_else(invalid)?;
         Self::new(source, Coord { t, ord }, wire.outcome.ok_or_else(invalid)?)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExternalResume {
+    source: String,
+    coordinate: Coord,
+    token: Vec<u8>,
+}
+
+impl ExternalResume {
+    pub fn new(source: String, coordinate: Coord, token: Vec<u8>) -> Result<Self> {
+        if source.is_empty() || token.is_empty() {
+            return Err(invalid());
+        }
+        Ok(Self {
+            source,
+            coordinate,
+            token,
+        })
+    }
+
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    pub fn coordinate(&self) -> Coord {
+        self.coordinate
+    }
+
+    pub fn token(&self) -> &[u8] {
+        &self.token
+    }
+}
+
+#[derive(Debug, Default, Eq, PartialEq)]
+pub struct ExternalResumeCheckpoint(Vec<ExternalResume>);
+
+impl ExternalResumeCheckpoint {
+    pub fn new(entries: Vec<ExternalResume>) -> Result<Self> {
+        if entries
+            .windows(2)
+            .any(|pair| pair[0].source() >= pair[1].source())
+        {
+            return Err(super::invalid(
+                "External resume checkpoint sources must be strictly ordered",
+            ));
+        }
+        Ok(Self(entries))
+    }
+
+    pub fn into_entries(self) -> Vec<ExternalResume> {
+        self.0
+    }
+
+    pub fn encode(self) -> Vec<u8> {
+        proto::ExternalResumeCheckpoint {
+            entries: self
+                .0
+                .into_iter()
+                .map(|resume| proto::ExternalResumeEntry {
+                    source: Some(resume.source),
+                    ordered_time: Some(resume.coordinate.t.0),
+                    ordinal: Some(resume.coordinate.ord),
+                    token: Some(resume.token),
+                })
+                .collect(),
+        }
+        .encode_to_vec()
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let wire = proto::ExternalResumeCheckpoint::decode(bytes)
+            .map_err(|_| super::invalid("Invalid external resume checkpoint"))?;
+        let entries = wire
+            .entries
+            .into_iter()
+            .map(|entry| {
+                let source = entry.source.ok_or_else(invalid)?;
+                let t = Timestamp(entry.ordered_time.ok_or_else(invalid)?);
+                let ord = entry.ordinal.ok_or_else(invalid)?;
+                ExternalResume::new(source, Coord { t, ord }, entry.token.ok_or_else(invalid)?)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Self::new(entries)
     }
 }
 
@@ -166,5 +252,60 @@ mod tests {
             ordinal: None,
         };
         assert!(ExternalBatch::try_from(missing_coord).is_err());
+    }
+
+    #[test]
+    fn external_resume_checkpoint_preserves_exact_source_tokens_and_coordinate_extremes() {
+        let rows = vec![
+            ExternalResume::new(
+                "pg-a".into(),
+                Coord {
+                    t: Timestamp(i64::MIN),
+                    ord: u64::MAX,
+                },
+                vec![255, 0, 7],
+            )
+            .unwrap(),
+            ExternalResume::new(
+                "pg-b".into(),
+                Coord {
+                    t: Timestamp(0),
+                    ord: 0,
+                },
+                vec![0],
+            )
+            .unwrap(),
+        ];
+        let bytes = ExternalResumeCheckpoint::new(rows.clone())
+            .unwrap()
+            .encode();
+        let restored = ExternalResumeCheckpoint::decode(&bytes).unwrap();
+        assert_eq!(restored.into_entries(), rows);
+        assert_eq!(ExternalResumeCheckpoint::new(rows).unwrap().encode(), bytes);
+    }
+
+    #[test]
+    fn external_resume_checkpoint_rejects_duplicate_out_of_order_and_incomplete_entries() {
+        let entry = |source: &str| proto::ExternalResumeEntry {
+            source: Some(source.into()),
+            ordered_time: Some(0),
+            ordinal: Some(0),
+            token: Some(vec![1]),
+        };
+        for entries in [
+            vec![entry("pg-a"), entry("pg-a")],
+            vec![entry("pg-b"), entry("pg-a")],
+            vec![proto::ExternalResumeEntry {
+                ordinal: None,
+                ..entry("pg-a")
+            }],
+            vec![proto::ExternalResumeEntry {
+                token: Some(Vec::new()),
+                ..entry("pg-a")
+            }],
+        ] {
+            let invalid = proto::ExternalResumeCheckpoint { entries }.encode_to_vec();
+            assert!(ExternalResumeCheckpoint::decode(&invalid).is_err());
+        }
     }
 }

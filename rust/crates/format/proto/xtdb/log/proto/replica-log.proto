@@ -157,6 +157,17 @@ message ExternalIntakeBatch {
     ResolvedTx outcome = 4;
 }
 
+message ExternalResumeCheckpoint {
+    repeated ExternalResumeEntry entries = 1;
+}
+
+message ExternalResumeEntry {
+    string source = 1;
+    int64 ordered_time = 2;
+    uint64 ordinal = 3;
+    bytes token = 4;
+}
+
 message DefaultControlBatch {
     ResolvedTx outcome = 1;
     oneof operation {
