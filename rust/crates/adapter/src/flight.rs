@@ -156,17 +156,12 @@ pub struct WriterBinding {
     pub epoch: Epoch,
 }
 
-/// Kernel execution on one authenticated database route.
-///
-/// Submit evaluates the exact time, retry key, guards, branch and mutations
-/// in one ordered resolver request. Applied means durable and applied.
-/// Validated answers at the confirmed cut. Unavailable leaves the outcome unknown.
-/// Read admits the requested ranges at one cut and carries that cut in every chunk.
-/// Read and Changes enforce serving and erasure admission through row delivery.
-/// Hold orders a durable feed root.
-/// Handoff runs through the epoch-fenced writer port.
+/// Ordered Submit on one authenticated database route.
+/// One resolver request evaluates the exact time, retry key, guards, branch and mutations.
+/// Applied means durable and applied. Validated answers at the confirmed cut.
+/// Unavailable leaves the outcome unknown.
 #[async_trait::async_trait]
-pub trait Backend: Send + Sync + 'static {
+pub trait SubmitBackend: Send + Sync + 'static {
     /// Capture the writer for the authenticated submit exchange at admission.
     fn bind_writer(&self) -> Outcome<WriterBinding>;
 
@@ -177,6 +172,15 @@ pub trait Backend: Send + Sync + 'static {
         request: proto::SubmitRequest,
         rows: Rows,
     ) -> Outcome<SubmitResult>;
+}
+
+/// Kernel execution on one authenticated database route.
+/// Read admits the requested ranges at one cut and carries that cut in every chunk.
+/// Read and Changes enforce serving and erasure admission through row delivery.
+/// Hold orders a durable feed root.
+/// Handoff runs through the epoch-fenced writer port.
+#[async_trait::async_trait]
+pub trait Backend: SubmitBackend {
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream>;
     /// Poll one authorized snapshot with the selected-feed kernel.
     async fn changes(
@@ -207,6 +211,18 @@ where
     Ok(read_frames(reader, requests))
 }
 
+/// Serve one admitted Submit exchange with its fixed writer binding.
+pub fn submit_exchange(
+    backend: impl SubmitBackend,
+    first: FlightData,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
+    if command(&first)? != Verb::Submit {
+        return Err(Status::unimplemented("expected adapter Submit command"));
+    }
+    Ok(submit_frames(backend, requests))
+}
+
 /// Serve an exchange after the Flight router has authenticated the call and
 /// read its command frame. The response stream owns the backend binding.
 pub fn exchange(
@@ -214,72 +230,80 @@ pub fn exchange(
     first: FlightData,
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
-    let verb = command(&first)?;
-    if verb == Verb::Read {
-        return Ok(try_stream! {
+    match command(&first)? {
+        Verb::Submit => Ok(submit_frames(backend, requests)),
+        Verb::Read => Ok(try_stream! {
             let mut output = read_frames(|request| backend.read(request), requests);
             while let Some(frame) = output.next().await {
                 yield frame?;
             }
         }
-        .boxed());
-    }
-    let writer = (verb == Verb::Submit).then(|| backend.bind_writer());
-    Ok(try_stream! {
-        let options = IpcWriteOptions::default();
-        let mut requests = Box::pin(requests);
-        if let Some(writer) = writer {
-            yield SchemaAsIpc::new(&SCHEMA, &options).into();
-            while let Some(frame) = requests.next().await {
-                let (request, rows) = decode_frame::<proto::SubmitRequest>(frame?)?;
-                validate::submit(&request, &rows)?;
-                use proto::{refusal::Reason, submit_reply::Outcome};
-                let incarnation = request.incarnation.clone();
-                let requested = request.requested_micros;
-                let resolved = match &writer {
-                    Ok(writer) if incarnation.as_ref() == writer.incarnation.0.as_slice() =>
-                        backend.submit(*writer, request, rows).await,
-                    Ok(_) => Err(Reason::IncarnationMismatch(proto::Empty {})),
-                    Err(reason) => Err(reason.clone()),
-                };
-                let outcome = match resolved {
-                    Ok(SubmitResult::Applied(applied)) => {
-                        validate::applied(&applied, &incarnation, requested)?;
-                        Outcome::Applied(applied)
-                    }
-                    Ok(SubmitResult::Validated(mut validated)) => {
-                        validate::outcome_cut(validated.cut.as_ref(), &incarnation)?;
-                        validated.requested_micros = requested;
-                        Outcome::Validated(validated)
-                    }
-                    Ok(SubmitResult::RecordedRefusal { cut, reason }) => {
-                        validate::recorded_refusal(&cut, &incarnation)?;
-                        Outcome::Refusal(proto::Refusal {
-                            recorded_cut: Some(cut),
-                            ..refusal(reason)
-                        })
-                    }
-                    Err(reason) => Outcome::Refusal(refusal(reason)),
-                };
-                let end_session = writer.is_err() || matches!(&outcome, Outcome::Refusal(proto::Refusal {
-                    reason: Some(Reason::Unavailable(_)
-                        | Reason::Fenced(_)
-                        | Reason::JournalRegressed(_)
-                        | Reason::HistoryTruncated(_)
-                        | Reason::IncarnationMismatch(_)), ..
-                }));
-                yield encode_frame(proto::SubmitReply { outcome: Some(outcome) }, Rows::empty(), &options)?;
-                if end_session {
-                    break;
-                }
-            }
-        } else {
-            let frame = one_request(&mut requests).await?;
+        .boxed()),
+        verb => Ok(try_stream! {
+            let options = IpcWriteOptions::default();
+            let frame = one_request(Box::pin(requests)).await?;
             let response = unary(&backend, verb, frame, &options).await?;
             yield SchemaAsIpc::new(&SCHEMA, &options).into();
             yield response;
         }
-    }.boxed())
+        .boxed()),
+    }
+}
+
+fn submit_frames(
+    backend: impl SubmitBackend,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> BoxStream<'static, Result<FlightData, Status>> {
+    let writer = backend.bind_writer();
+    try_stream! {
+        let options = IpcWriteOptions::default();
+        let mut requests = Box::pin(requests);
+        yield SchemaAsIpc::new(&SCHEMA, &options).into();
+        while let Some(frame) = requests.next().await {
+            let (request, rows) = decode_frame::<proto::SubmitRequest>(frame?)?;
+            validate::submit(&request, &rows)?;
+            use proto::{refusal::Reason, submit_reply::Outcome};
+            let incarnation = request.incarnation.clone();
+            let requested = request.requested_micros;
+            let resolved = match &writer {
+                Ok(writer) if incarnation.as_ref() == writer.incarnation.0.as_slice() =>
+                    backend.submit(*writer, request, rows).await,
+                Ok(_) => Err(Reason::IncarnationMismatch(proto::Empty {})),
+                Err(reason) => Err(reason.clone()),
+            };
+            let outcome = match resolved {
+                Ok(SubmitResult::Applied(applied)) => {
+                    validate::applied(&applied, &incarnation, requested)?;
+                    Outcome::Applied(applied)
+                }
+                Ok(SubmitResult::Validated(mut validated)) => {
+                    validate::outcome_cut(validated.cut.as_ref(), &incarnation)?;
+                    validated.requested_micros = requested;
+                    Outcome::Validated(validated)
+                }
+                Ok(SubmitResult::RecordedRefusal { cut, reason }) => {
+                    validate::recorded_refusal(&cut, &incarnation)?;
+                    Outcome::Refusal(proto::Refusal {
+                        recorded_cut: Some(cut),
+                        ..refusal(reason)
+                    })
+                }
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            let end_session = writer.is_err() || matches!(&outcome, Outcome::Refusal(proto::Refusal {
+                reason: Some(Reason::Unavailable(_)
+                    | Reason::Fenced(_)
+                    | Reason::JournalRegressed(_)
+                    | Reason::HistoryTruncated(_)
+                    | Reason::IncarnationMismatch(_)), ..
+            }));
+            yield encode_frame(proto::SubmitReply { outcome: Some(outcome) }, Rows::empty(), &options)?;
+            if end_session {
+                break;
+            }
+        }
+    }
+    .boxed()
 }
 
 fn command(frame: &FlightData) -> Result<Verb, Status> {

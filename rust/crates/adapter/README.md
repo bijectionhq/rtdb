@@ -35,11 +35,12 @@ Budget reads belong to RTDB's budget surface.
 
 The Flight router matches `Verb::from_descriptor`, binds the authenticated database and principal, then calls `exchange` with that binding, the schema frame, and the remaining input.
 The router can register Read separately with `read_exchange` and an authenticated reader from the same route.
+The router can register Submit separately with `submit_exchange` and a `SubmitBackend` scoped to the admitted route.
 Read returns an explicit journal regression and its surviving cut in the existing exchange.
 A caller can request the frame digest for that read cut and the original write positions of the returned rows.
 The reader obtains both from the same authorized held view, with a genesis anchor for the empty prefix.
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
-For Submit, `exchange` calls `Backend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
+For Submit, the transport calls `SubmitBackend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
 The backend must check this incarnation and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
 The handoff backend orders publication of the new writer binding with its reply at the committed cut.
 It returns domain refusals as `proto::refusal::Reason`.

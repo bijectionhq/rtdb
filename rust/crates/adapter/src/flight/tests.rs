@@ -98,7 +98,7 @@ impl TestBackend {
 }
 
 #[async_trait::async_trait]
-impl Backend for TestBackend {
+impl SubmitBackend for TestBackend {
     fn bind_writer(&self) -> Outcome<WriterBinding> {
         Ok(WriterBinding {
             incarnation: Incarnation(INCARNATION),
@@ -138,7 +138,10 @@ impl Backend for TestBackend {
             requested_micros: None,
         }))
     }
+}
 
+#[async_trait::async_trait]
+impl Backend for TestBackend {
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream> {
         let chunks = if request.stream_all {
             let rows = opaque_rows();
@@ -272,6 +275,78 @@ async fn adapter_contract_pipelined_submissions_wait_for_previous_outcome() {
         if value.cut == Some(cut(52)) && value.requested_micros == Some(52)));
     assert_eq!(backend.started_times(), vec![51, 52]);
     assert!(output.next().await.is_none());
+}
+
+struct SubmitOnly {
+    backend: TestBackend,
+    admissions: Arc<AtomicU64>,
+}
+
+#[async_trait::async_trait]
+impl SubmitBackend for SubmitOnly {
+    fn bind_writer(&self) -> Outcome<WriterBinding> {
+        self.admissions.fetch_add(1, Ordering::Relaxed);
+        self.backend.bind_writer()
+    }
+
+    async fn submit(
+        &self,
+        writer: WriterBinding,
+        request: proto::SubmitRequest,
+        rows: Rows,
+    ) -> Outcome<SubmitResult> {
+        self.backend.submit(writer, request, rows).await
+    }
+}
+
+#[tokio::test]
+async fn adapter_submit_entry_has_one_binding_and_orders_pipelined_frames() {
+    use proto::submit_reply::Outcome;
+
+    let backend = TestBackend::new();
+    let admissions = Arc::new(AtomicU64::new(0));
+    let submit_only = || SubmitOnly {
+        backend: backend.clone(),
+        admissions: admissions.clone(),
+    };
+    let mut invalid_schema = schema("rtdb.adapter.v1.submit");
+    invalid_schema.app_metadata = Bytes::from_static(b"unexpected schema metadata");
+    for (first, code) in [
+        (schema("rtdb.adapter.v1.read"), tonic::Code::Unimplemented),
+        (invalid_schema, tonic::Code::InvalidArgument),
+    ] {
+        let error = submit_exchange(submit_only(), first, stream::empty())
+            .err()
+            .unwrap();
+        assert_eq!(error.code(), code);
+        assert_eq!(admissions.load(Ordering::Relaxed), 0);
+    }
+
+    let mut output = submit_exchange(
+        submit_only(),
+        schema("rtdb.adapter.v1.submit"),
+        stream::iter([
+            frame(submit(51), Rows::empty()),
+            frame(submit(52), Rows::empty()),
+        ]),
+    )
+    .unwrap();
+    assert_eq!(admissions.load(Ordering::Relaxed), 1);
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let mut first = output.next();
+    assert!(poll!(&mut first).is_pending());
+    assert_eq!(backend.started_times(), vec![51]);
+
+    backend.release_first.add_permits(1);
+    let reply: proto::SubmitReply = decode_control(first.await.unwrap().unwrap()).unwrap();
+    assert!(matches!(reply.outcome, Some(Outcome::Validated(value)) if value.cut == Some(cut(51))));
+    assert_eq!(backend.started_times(), vec![51]);
+
+    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(reply.outcome, Some(Outcome::Validated(value)) if value.cut == Some(cut(52))));
+    assert_eq!(backend.started_times(), vec![51, 52]);
+    assert!(output.next().await.is_none());
+    assert_eq!(admissions.load(Ordering::Relaxed), 1);
 }
 
 #[tokio::test]

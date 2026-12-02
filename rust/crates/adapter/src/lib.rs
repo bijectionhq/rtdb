@@ -14,8 +14,8 @@ mod validate;
 
 pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
-    Backend, ChangePoll, Outcome, ReadStream, Row, Rows, SubmitResult, Verb, WriterBinding,
-    exchange, read_exchange,
+    Backend, ChangePoll, Outcome, ReadStream, Row, Rows, SubmitBackend, SubmitResult, Verb,
+    WriterBinding, exchange, read_exchange, submit_exchange,
 };
 pub use native::{
     DataSubmitError, SubmitDecision, complete_submit, lower_data_submit, resolve_submit,
