@@ -180,6 +180,12 @@ impl RemoteStore {
         Ok(self)
     }
 
+    pub fn reclamation_ledger(&self) -> rtdb_types::Result<crate::reclaim::ledger::Ledger> {
+        let key = crate::reclaim::ledger::LEDGER_KEY;
+        let path = self.objects.path_for(&format!(".tmp/{key}"))?;
+        crate::reclaim::ledger::Ledger::remote(self.objects.client.clone(), path, self.io.clone())
+    }
+
     pub fn with_read_drain(mut self, scope: fn(&ObjectKey) -> Option<&str>) -> Self {
         let client = self.objects.client.clone();
         Arc::make_mut(&mut self.objects).read_drain = Some(ReadDrainOwner { client, scope });
@@ -715,7 +721,7 @@ struct ProviderPublication {
     etag: Option<String>,
 }
 
-fn provider_error(key: &ObjectKey, error: object_store::Error) -> Error {
+pub(crate) fn provider_error(key: &ObjectKey, error: object_store::Error) -> Error {
     match error {
         object_store::Error::NotFound { .. } => Error::MissingObject(key.to_string()),
         error @ object_store::Error::PermissionDenied { .. } => Error::PermissionDenied { key: key.to_string(), message: error.to_string() },

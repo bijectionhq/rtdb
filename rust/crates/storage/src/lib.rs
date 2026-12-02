@@ -11,6 +11,7 @@ pub mod object_store;
 pub mod pack;
 pub mod ranked_admission;
 pub mod read_lease;
+pub mod reclaim;
 pub mod release;
 pub mod sealing;
 mod lease_decision;

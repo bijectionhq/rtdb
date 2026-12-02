@@ -1234,7 +1234,7 @@ fn sync_parents(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
     }
 }
 
-fn sync_publication_parents(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
+pub(crate) fn sync_publication_parents(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
     #[cfg(target_vendor = "apple")]
     if apple_sync == AppleSync::Full && try_sync_publication_volume(path, root)? {
         return Ok(());
