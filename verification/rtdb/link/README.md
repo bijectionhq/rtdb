@@ -14,3 +14,9 @@ Update the [inventory](inventory.md) with the projections and contracts the link
 A control identifies a unique text mutation in a selected Rust source or in the area's Lean proof file.
 The runner requires the mutated generated module to elaborate and then requires the named equivalence proof to fail.
 All generation and mutations happen in a temporary Lake package.
+
+## Portable runner
+
+The portable Logkeeper runner in `vendor/` is pinned to pushed main `907a3caabf048bf6fe5ebd351efa277d2b75c3fe`.
+Run `python3 verification/rtdb/link/vendor/run.py --selftest` for its standalone fixture.
+The RTDB area registry uses the established entry point above while fixed-width array links move to the portable runner's vector carrier.
