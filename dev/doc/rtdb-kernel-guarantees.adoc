@@ -65,6 +65,8 @@ At and after `δₑ`, a touching read at a cut below `e` refuses with `rtdb/eras
 A new admission at cut `c` with `c < e ≤ seen` refuses touching reads immediately.
 At and after the deadline, a server that has yet to apply `e` or has a pending inherited erasure also refuses touching reads.
 Fresh reads at or beyond the applied erasure omit the erased events at every system-time cap.
+The link:../../verification/rtdb/RTDB/Erase/Temporal.lean[fresh history projection law] preserves answers when two histories agree after removing the targeted events and keeping their common erasure marker at the selected cut.
+The link:../../verification/rtdb/RTDB/Erase/Controls.lean[marker control] distinguishes an erased-view refusal from an empty answer.
 
 G12 Physical erasure and disposal::
 By `δₑ + P`, where `P` is the declared physical-erasure bound, the complete engine inventory can no longer yield erased material.
@@ -128,12 +130,12 @@ Sharing forks stay within one tenant, and an ERASE capability covers every membe
 
 G21 Funded call at most once::
 Bijection owns authorization, original effect submission and settlement.
-Its `Scope.g21` law combines the funded cutoff and at-most-once laws.
+The funded cutoff and at-most-once laws imply this guarantee in Bijection’s Multi composition. link:https://github.com/bijectionhq/bijection/blob/dc45124b3c67ae09d16f3888eab850621af59c70/verification/lean/Bijection/System/Scope.lean#L70[`Scope.g21`]
 RTDB applies Bijection's transaction records as ordinary batches and provides its transport retry receipts.
 
 G22 Legal holds and custody policy::
 Bijection owns legal holds, pins, custody permits and proof of destruction.
-Its `Scope.g22` law combines the legal-hold, erasure and key-custody laws.
+The legal-hold, erasure and key-custody laws imply this guarantee in Bijection’s Multi composition. link:https://github.com/bijectionhq/bijection/blob/dc45124b3c67ae09d16f3888eab850621af59c70/verification/lean/Bijection/System/Scope.lean#L78[`Scope.g22`]
 RTDB supplies `KeyService` milestones, ordered erasure and disposal, and the sharing-fork domain.
 The RTDB `Hold` used by Bijection protects the feed cursor's journal suffix and expires in recorded history time.
 The adapter principal is the authority for `ERASE`, `Floor`, `DropTable` and disposal in Bijection databases and their sharing domains.
