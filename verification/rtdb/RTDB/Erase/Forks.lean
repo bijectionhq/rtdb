@@ -9,6 +9,34 @@ theorem inherited_erase_exact {position bound forkCut : Nat} :
   unfold inherited_bound
   omega
 
+theorem fork_retarget_exact (events : List Event) (position : Event → Nat)
+    (inScope : Event → Bool) (bound forkCut : Nat) :
+    (events.filter fun event => decide (position event ≤ forkCut)).filter
+        (fun event => !(inScope event && decide (position event < inherited_bound bound forkCut))) =
+      (events.filter fun event => !(inScope event && decide (position event < bound))).filter
+        (fun event => decide (position event ≤ forkCut)) := by
+  simp only [List.filter_filter]
+  apply List.filter_congr
+  intro event _
+  by_cases captured : position event ≤ forkCut
+  · have boundExact : (position event < inherited_bound bound forkCut) = (position event < bound) :=
+      propext (inherited_erase_exact.trans (and_iff_right captured))
+    simp [captured, boundExact]
+  · simp [captured]
+
+theorem postfork_material_leaves_capture_unchanged (events : List Event) (position : Event → Nat)
+    (inScope : Event → Bool) (bound forkCut : Nat)
+    (afterFork : ∀ event, inScope event = true → forkCut < position event) :
+    (events.filter fun event => !(inScope event && decide (position event < bound))).filter
+        (fun event => decide (position event ≤ forkCut)) =
+      events.filter (fun event => decide (position event ≤ forkCut)) := by
+  simp only [List.filter_filter]
+  apply List.filter_congr
+  intro event _
+  by_cases hin : inScope event = true
+  · simp [hin, Nat.not_le_of_lt (afterFork event hin)]
+  · simp [hin]
+
 def admit_append [DecidableEq Erasure] (pending : List Erasure) (append : Option Erasure) : Bool :=
   decide (append = pending.head?)
 

@@ -65,6 +65,14 @@ theorem disposal_retains_exact_fork_names (ledger : State) (name : Name) :
   · rintro ⟨id, root, child, live, owner, coverage⟩
     exact RTDB.Reclaim.disposal_preserves_fork live owner name coverage
 
+theorem end_fork_without_retarget_loses_exclusive_name {ledger : State} {root : Root}
+    {id : RootId} {child : RTDB.Core.Incarnation} {name : Name}
+    (live : ledger.live id root) (owner : root.owner = .fork child)
+    (coverage : Reach ledger.edges (ledger.expand root.target) name)
+    (otherSeeds : Name → Prop) (onlyFork : ¬ Reach ledger.edges otherSeeds name) :
+    ledger.disposalReach name ∧ ¬ Reach ledger.edges otherSeeds name :=
+  ⟨RTDB.Reclaim.disposal_preserves_fork live owner name coverage, onlyFork⟩
+
 theorem grant_reachable_key_breaks_reclamation_safety (ledger : State) (key : RTDB.Core.KeyName)
     (reachable : ledger.reach (.key key)) :
     ¬ ({ ledger with granted := fun name => ledger.granted name ∨ name = .key key } : State).safe :=
