@@ -8,9 +8,8 @@ use crate::{
     proto::{Cut, Empty, ReadRequest, refusal},
 };
 
-/// Check a read's selected tables against the complete floor map of its
-/// authenticated admitted snapshot. An unavailable floor map refuses reads
-/// that select tables.
+/// Check the read cut against the complete floor map at its authenticated
+/// admission head. An unavailable floor map refuses reads that select tables.
 pub fn admit_read_floor(
     request: &ReadRequest,
     cut: &Cut,

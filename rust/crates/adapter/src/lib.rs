@@ -11,7 +11,7 @@ mod flight;
 mod retention;
 mod validate;
 
-pub use feed::{FeedPage, select_changes};
+pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
     Backend, ChangePoll, Outcome, ReadStream, Row, Rows, SubmitSuccess, Verb, exchange,
 };

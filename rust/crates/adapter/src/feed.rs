@@ -2,7 +2,10 @@ use rtdb_fold::changes;
 
 use crate::proto::{Empty, Refusal, refusal};
 
+mod projection;
 mod selected;
+
+pub use projection::FeedValue;
 pub use selected::{FeedPage, poll_changes, select_changes};
 
 fn change_refusal(error: changes::Refusal, floor: u64) -> refusal::Reason {
