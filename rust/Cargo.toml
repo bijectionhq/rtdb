@@ -19,7 +19,7 @@ repository = "https://github.com/bijectionhq/rtdb"
 
 [workspace.dependencies]
 # Store resolves its geo and text workspace dependencies from the same revision.
-store = { package = "bijection-store", git = "https://github.com/bijectionhq/bijection", rev = "75d7da2d93159f0d1da52b7ee9c9f7b3ded4bc92" }
+store = { package = "bijection-store", git = "https://github.com/bijectionhq/bijection", rev = "c7aecef5b4a983228893ff908c13f3e91cb97bd1" }
 stacker = "0.1.25"
 rtdb-types = { path = "crates/types" }
 rtdb-java-date = { path = "crates/java-date" }
