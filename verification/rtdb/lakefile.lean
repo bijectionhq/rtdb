@@ -8,4 +8,10 @@ package rtdb where
 lean_lib RTDB
 
 lean_lib RTDB.Core where
-  globs := #[.one `RTDB.Core.History, .one `RTDB.Core.Fold, .one `RTDB.Core.Control]
+  globs := #[
+    .one `RTDB.Core.History,
+    .one `RTDB.Core.Fold,
+    .one `RTDB.Core.Control,
+    .one `RTDB.Core.Resolve,
+    .one `RTDB.Core.Values,
+  ]

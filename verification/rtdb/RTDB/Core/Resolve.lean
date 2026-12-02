@@ -1,0 +1,312 @@
+import RTDB.Core.Fold
+
+namespace RTDB.Core.Resolve
+
+inductive Outcome (V Error : Type) where
+  | committed (ops : List (Op V))
+  | aborted (cause : Error)
+  deriving DecidableEq, Repr
+
+structure Resolver (S Request V Error : Type) where
+  decide : S → Request → Except Error (List (Op V))
+  apply : S → Op V → S
+
+def evaluate (resolver : Resolver S Request V Error) (s : S) :
+    List Request → Except Error (List (Op V))
+  | [] => .ok []
+  | request :: rest => do
+    let ops ← resolver.decide s request
+    let later ← evaluate resolver (ops.foldl resolver.apply s) rest
+    return ops ++ later
+
+def resolve (resolver : Resolver S Request V Error) (s : S) (requests : List Request) : Outcome V Error :=
+  match evaluate resolver s requests with
+  | .ok ops => .committed ops
+  | .error cause => .aborted cause
+
+def applyOutcome (resolver : Resolver S Request V Error) (s : S) : Outcome V Error → S
+  | .committed ops => ops.foldl resolver.apply s
+  | .aborted _ => s
+
+theorem aborted_preserves_state (resolver : Resolver S Request V Error) (s : S)
+    (cause : Error) : applyOutcome resolver s (.aborted cause) = s := rfl
+
+structure Prepared (V Error : Type) where
+  base : Pos
+  outcome : Outcome V Error
+
+def prepare (resolver : Resolver S Request V Error) (m : Machine S (Batch V))
+    (h : List (Option (Entry V))) (requests : List Request) : Prepared V Error :=
+  ⟨h.length, resolve resolver (fold m (h.filterMap id)) requests⟩
+
+def validate (head : Pos) (pending : Prepared V Error) : Option (Outcome V Error) :=
+  if pending.base = head then some pending.outcome else none
+
+theorem resolve_serializable (resolver : Resolver S Request V Error) (m : Machine S (Batch V))
+    (old predecessor : List (Option (Entry V))) (requests : List Request) (extendsPrefix : old <+: predecessor)
+    (committed : validate predecessor.length (prepare resolver m old requests) = some outcome) :
+    outcome = resolve resolver (fold m (predecessor.filterMap id)) requests := by
+  by_cases same : old.length = predecessor.length
+  · have eq := extendsPrefix.eq_of_length same
+    subst old
+    simpa [validate, prepare, eq_comm] using committed
+  · simp [validate, prepare, same] at committed
+
+structure ReadBack where
+  pos : Pos
+  digest : Digest
+  effective : Bool
+
+def confirms (expectedAt : Pos) (expectedDigest : Digest) (seen : ReadBack) : Bool :=
+  decide (seen.pos = expectedAt ∧ seen.digest = expectedDigest ∧ seen.effective = true)
+
+structure Staged (V : Type) where
+  predecessor : Pos
+  digest : Digest
+  batch : Batch V
+
+structure Pipeline (V : Type) where
+  applied : List (Option (Entry V))
+  pending : List (Staged V)
+
+def Pipeline.resolverView (p : Pipeline V) : List (Option (Entry V)) :=
+  p.applied ++ p.pending.map (some ∘ Entry.batch ∘ Staged.batch)
+
+def Pipeline.stage (p : Pipeline V) (next : Staged V) : Option (Pipeline V) :=
+  if next.predecessor = p.resolverView.length then
+    some { p with pending := p.pending ++ [next] }
+  else none
+
+def Pipeline.publish (p : Pipeline V) (seen : ReadBack) : Option (Pipeline V) :=
+  match p.pending with
+  | [] => none
+  | head :: rest =>
+    if head.predecessor = p.applied.length ∧ confirms (head.predecessor + 1) head.digest seen then
+      some ⟨p.applied ++ [some (.batch head.batch)], rest⟩
+    else none
+
+def Pipeline.discard (p : Pipeline V) : Pipeline V := { p with pending := [] }
+
+theorem staging_preserves_applied (p next : Pipeline V) (batch : Staged V)
+    (staged : p.stage batch = some next) : next.applied = p.applied := by
+  unfold Pipeline.stage at staged
+  split at staged
+  · cases staged
+    rfl
+  · cases staged
+
+theorem publication_consumes_confirmed_head (p next : Pipeline V) (seen : ReadBack)
+    (published : p.publish seen = some next) :
+    ∃ head rest, p.pending = head :: rest ∧ head.predecessor = p.applied.length ∧
+      confirms (head.predecessor + 1) head.digest seen = true ∧
+      next.applied = p.applied ++ [some (.batch head.batch)] ∧ next.pending = rest := by
+  unfold Pipeline.publish at published
+  cases pending : p.pending with
+  | nil => simp [pending] at published
+  | cons head rest =>
+    simp only [pending] at published
+    split at published
+    · rename_i expected
+      cases published
+      exact ⟨head, rest, rfl, expected.1, expected.2, rfl, rfl⟩
+    · cases published
+
+theorem publication_preserves_resolver_view (p next : Pipeline V) (seen : ReadBack)
+    (published : p.publish seen = some next) : next.resolverView = p.resolverView := by
+  obtain ⟨head, rest, pending, _, _, appliedNext, pendingNext⟩ :=
+    publication_consumes_confirmed_head p next seen published
+  simp [Pipeline.resolverView, pending, appliedNext, pendingNext, List.append_assoc]
+
+theorem discard_preserves_applied (p : Pipeline V) : p.discard.resolverView = p.applied := by
+  simp [Pipeline.discard, Pipeline.resolverView]
+
+theorem read_back_can_publish_without_append_reply (p : Pipeline V) (head : Staged V) (tail : List (Staged V))
+    (queue : p.pending = head :: tail) (predecessor : head.predecessor = p.applied.length) :
+    p.publish ⟨head.predecessor + 1, head.digest, true⟩ =
+      some ⟨p.applied ++ [some (.batch head.batch)], tail⟩ := by
+  simp [Pipeline.publish, queue, predecessor, confirms]
+
+namespace Receipt
+
+structure Ticket where
+  key : RetryKey
+  expiresAt : Time
+
+inductive Record (Result : Type) where
+  | intact (pos : Pos) (expiresAt : Time) (body : Digest) (result : Result) (writes : List (TableRef × Iid))
+  | redacted (pos : Pos) (expiresAt : Time)
+
+def Record.expiresAt : Record Result → Time
+  | .intact _ untilTime _ _ _ | .redacted _ untilTime => untilTime
+
+abbrev State (Result : Type) := RetryKey → Option (Record Result)
+
+inductive Decision (Result : Type) where
+  | execute
+  | original (pos : Pos) (result : Result)
+  | conflict
+  | expired
+  | unverifiable (pos : Pos)
+  deriving DecidableEq, Repr
+
+def admit (s : State Result) (ticket : Ticket) (t : Time) (body : Digest) : Decision Result :=
+  match s ticket.key with
+  | none => if ticket.expiresAt ≤ t then .expired else .execute
+  | some record =>
+    if record.expiresAt ≤ t then .expired else
+      match record with
+      | .intact pos _ original result _ => if body = original then .original pos result else .conflict
+      | .redacted pos _ => .unverifiable pos
+
+def record (s : State Result) (ticket : Ticket) (t : Time) (body : Digest)
+    (pos : Pos) (result : Result) (writes : List (TableRef × Iid)) : State Result :=
+  match admit s ticket t body with
+  | .execute => fun k => if k = ticket.key then some (.intact pos ticket.expiresAt body result writes) else s k
+  | _ => s
+
+def applyErase (s : State Result) (scope : EraseScope) (bound : Pos) : State Result := fun k =>
+  match s k with
+  | some (.intact pos untilTime body result writes) =>
+    if pos < bound ∧ writes.any (fun (table, iid) => table == scope.table && scope.iids.contains iid)
+    then some (.redacted pos untilTime)
+    else some (.intact pos untilTime body result writes)
+  | other => other
+
+def applyOp (s : State Result) : Op V → State Result
+  | .erase scope bound => applyErase s scope bound
+  | _ => s
+
+def applyBatch (s : State Result) (batch : Batch V) : State Result :=
+  batch.ops.foldl applyOp s
+
+def lookup (s : State Result) (key : RetryKey) (t : Time) : Option (Record Result) :=
+  (s key).filter fun r => decide (t < r.expiresAt)
+
+theorem expired_status_is_unknown (s : State Result) (key : RetryKey) (t : Time) (r : Record Result)
+    (known : s key = some r) (expired : r.expiresAt ≤ t) : lookup s key t = none := by
+  simpa [lookup, known] using expired
+
+theorem first_execution_records_receipt (s : State Result) (ticket : Ticket) (t : Time)
+    (body : Digest) (pos : Pos) (result : Result) (writes : List (TableRef × Iid))
+    (unused : s ticket.key = none) (openWindow : t < ticket.expiresAt) :
+    record s ticket t body pos result writes ticket.key = some (.intact pos ticket.expiresAt body result writes) := by
+  simp [record, admit, unused, Int.not_le.mpr openWindow]
+
+theorem retry_one_effect (s : State Result) (ticket : Ticket) (t : Time) (body : Digest)
+    (original : s ticket.key = some (.intact pos expires body result writes)) (openWindow : t < expires) :
+    admit s ticket t body = .original pos result ∧
+      ∀ p next affected, record s ticket t body p next affected = s := by
+  have retry : admit s ticket t body = .original pos result := by
+    simp [admit, original, Record.expiresAt, Int.not_le.mpr openWindow]
+  exact ⟨retry, fun _ _ _ => by simp [record, retry]⟩
+
+theorem retry_conflict_preserves_receipt (s : State Result) (ticket : Ticket) (t : Time) (body : Digest)
+    (original : s ticket.key = some (.intact pos expires originalBody result writes))
+    (openWindow : t < expires) (different : body ≠ originalBody) :
+    admit s ticket t body = .conflict ∧
+      ∀ p next affected, record s ticket t body p next affected = s := by
+  have refused : admit s ticket t body = .conflict := by
+    simp [admit, original, Record.expiresAt, Int.not_le.mpr openWindow, different]
+  exact ⟨refused, fun _ _ _ => by simp [record, refused]⟩
+
+theorem retry_expired_refused (s : State Result) (ticket : Ticket) (t : Time) (body : Digest)
+    (expired : (s ticket.key).elim ticket.expiresAt Record.expiresAt ≤ t) :
+    admit s ticket t body = .expired ∧ ∀ p result writes, record s ticket t body p result writes = s := by
+  have refused : admit s ticket t body = .expired := by
+    cases existing : s ticket.key <;> simp_all [admit]
+  exact ⟨refused, fun _ _ _ => by simp [record, refused]⟩
+
+theorem retry_unverifiable_definite (s : State Result) (ticket : Ticket) (t : Time)
+    (redacted : s ticket.key = some (.redacted pos expires)) (openWindow : t < expires) :
+    ∀ body, admit s ticket t body = .unverifiable pos ∧
+      ∀ p result writes, record s ticket t body p result writes = s := by
+  intro body
+  have refused : admit s ticket t body = .unverifiable pos := by
+    simp [admit, redacted, Record.expiresAt, Int.not_le.mpr openWindow]
+  exact ⟨refused, fun _ _ _ => by simp [record, refused]⟩
+
+theorem erase_redacts_receipt (s : State Result) (scope : EraseScope) (bound : Pos)
+    (old : s k = some (.intact pos expires body result writes)) (before : pos < bound)
+    (touches : writes.any (fun (table, iid) => table == scope.table && scope.iids.contains iid) = true) :
+    applyErase s scope bound k = some (.redacted pos expires) := by
+  simp only [applyErase, old, before, touches, and_true, ite_true]
+
+end Receipt
+
+namespace Maude
+
+inductive Mode where
+  | serialized
+  | validated
+  | blind
+  deriving DecidableEq
+
+inductive Actor where
+  | left
+  | right
+  deriving DecidableEq
+
+structure Stage where
+  base : Nat
+  result : Nat
+
+structure State where
+  revision : Nat
+  value : Nat
+  pending : Actor → Option Stage
+
+def init : State := ⟨0, 0, fun _ => none⟩
+
+def setPending (s : State) (actor : Actor) (stage : Option Stage) : State :=
+  { s with pending := fun a => if a = actor then stage else s.pending a }
+
+inductive Step (mode : Mode) : State → State → Prop where
+  | stage (s : State) (actor : Actor) (idle : s.pending actor = none)
+      (serialized : mode = .serialized → ∀ other, s.pending other = none) :
+      Step mode s (setPending s actor (some ⟨s.revision, s.value + 1⟩))
+  | commit (s : State) (actor : Actor) (prepared : Stage) (staged : s.pending actor = some prepared)
+      (current : mode = .blind ∨ prepared.base = s.revision) :
+      Step mode s (setPending { s with revision := s.revision + 1, value := prepared.result } actor none)
+  | retry (s : State) (actor : Actor) (prepared : Stage) (staged : s.pending actor = some prepared)
+      (stale : prepared.base < s.revision) :
+      Step mode s (setPending s actor none)
+
+inductive Reachable (mode : Mode) : State → Prop where
+  | initial : Reachable mode init
+  | next : Reachable mode s → Step mode s t → Reachable mode t
+
+def Invariant (s : State) : Prop :=
+  s.revision = s.value ∧ ∀ a p, s.pending a = some p → p.result = p.base + 1
+
+theorem safe_resolution (mode : Mode) (safe : mode ≠ .blind) (trace : Reachable mode s) : Invariant s := by
+  induction trace with
+  | initial => simp [init, Invariant]
+  | next _ step ih =>
+    obtain ⟨agree, sound⟩ := ih
+    cases step with
+    | stage a idle serialized =>
+      rename_i s _
+      refine ⟨agree, ?_⟩
+      intro b p pending
+      by_cases same : b = a
+      · have result : (⟨s.revision, s.value + 1⟩ : Stage) = p := by simpa [setPending, same] using pending
+        cases result
+        simp [agree]
+      · exact sound _ _ (by simpa [setPending, same] using pending)
+    | commit a prepared staged current =>
+      have base := current.resolve_left safe
+      have result := sound a prepared staged
+      refine ⟨by simp [setPending, result, base], ?_⟩
+      intro b p pending
+      by_cases same : b = a
+      · simp [setPending, same] at pending
+      · exact sound _ _ (by simpa [setPending, same] using pending)
+    | retry a _ _ _ =>
+      refine ⟨agree, ?_⟩
+      intro b p pending
+      by_cases same : b = a
+      · simp [setPending, same] at pending
+      · exact sound _ _ (by simpa [setPending, same] using pending)
+
+end Maude
+end RTDB.Core.Resolve
