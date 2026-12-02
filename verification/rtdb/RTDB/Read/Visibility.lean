@@ -1,0 +1,124 @@
+import Std
+
+namespace RTDB.Read.Visibility
+
+inductive Winner (Label Version : Type) where
+  | absent
+  | put (label : Label) (version : Version)
+  deriving DecidableEq
+
+def project (version : Version) (allowed : Bool) : Option Version :=
+  if allowed then some version else none
+
+def projectWinner (allows : Label → Bool) : Winner Label Version → Option Version
+  | .absent => none
+  | .put label version => project version (allows label)
+
+def projectState (allows : Label → Bool) (winners : List (Winner Label Version)) : List Version :=
+  winners.filterMap (projectWinner allows)
+
+def transitionsFrom [DecidableEq State] (previous : State) : List State → List State
+  | [] => []
+  | state :: rest =>
+    if state = previous then transitionsFrom previous rest
+    else state :: transitionsFrom state rest
+
+def projectHistory [DecidableEq Version] (allows : Label → Bool)
+    (history : List (List (Winner Label Version))) : List (List Version) :=
+  transitionsFrom [] (history.map (projectState allows))
+
+theorem hidden_winner_projects_to_absence (allows : Label → Bool) (label : Label) (version : Version)
+    (hidden : allows label = false) :
+    projectWinner allows (.put label version) = none := by
+  simp [projectWinner, project, hidden]
+
+theorem hidden_payload_noninterference (allows : Label → Bool)
+    (preceding remaining : List (Winner Label Version)) (leftLabel rightLabel : Label)
+    (left right : Version) (leftHidden : allows leftLabel = false)
+    (rightHidden : allows rightLabel = false) :
+    projectState allows (preceding ++ .put leftLabel left :: remaining) =
+      projectState allows (preceding ++ .put rightLabel right :: remaining) := by
+  simp [projectState, projectWinner, project, leftHidden, rightHidden]
+
+theorem transitions_ignore_stutter [DecidableEq State] (preceding remaining : List State)
+    (previous state : State) :
+    transitionsFrom previous (preceding ++ state :: state :: remaining) =
+      transitionsFrom previous (preceding ++ state :: remaining) := by
+  induction preceding generalizing previous with
+  | nil => by_cases same : state = previous <;> simp [transitionsFrom, same]
+  | cons next preceding ih =>
+    by_cases same : next = previous <;> simp [transitionsFrom, same, ih]
+
+theorem project_history_ignores_hidden_steps [DecidableEq Version] (allows : Label → Bool)
+    (preceding remaining : List (List (Winner Label Version)))
+    (before after : List (Winner Label Version))
+    (unchanged : projectState allows before = projectState allows after) :
+    projectHistory allows (preceding ++ before :: after :: remaining) =
+      projectHistory allows (preceding ++ before :: remaining) := by
+  simpa [projectHistory, ← unchanged] using
+    transitions_ignore_stutter (preceding.map (projectState allows))
+      (remaining.map (projectState allows)) [] (projectState allows before)
+
+theorem hidden_winner_closes_visible_row [DecidableEq Version] (allows : Label → Bool)
+    (label hiddenLabel : Label) (version hiddenVersion : Version)
+    (visible : allows label = true) (hidden : allows hiddenLabel = false) :
+    projectHistory allows [[.put label version], [.put hiddenLabel hiddenVersion]] = [[version], []] := by
+  simp [projectHistory, projectState, projectWinner, project, transitionsFrom, visible, hidden]
+
+structure Observations (Rows Scores Error Changes : Type) where
+  query : Except Error (Rows × Scores)
+  changes : Except Error Changes
+
+def observe [DecidableEq Version] (allows : Label → Bool)
+    (evaluate : List (List Version) → Observations Rows Scores Error Changes)
+    (history : List (List (Winner Label Version))) : Observations Rows Scores Error Changes :=
+  evaluate (projectHistory allows history)
+
+theorem label_noninterference [DecidableEq Version] (allows : Label → Bool)
+    (evaluate : List (List Version) → Observations Rows Scores Error Changes)
+    (left right : List (List (Winner Label Version)))
+    (same : projectHistory allows left = projectHistory allows right) :
+    observe allows evaluate left = observe allows evaluate right := by
+  exact congrArg evaluate same
+
+structure Erasure (Label Target : Type) where
+  target : Target
+  previouslyVisible : List Label
+
+def projectErasure (allows : Label → Bool) (erasure : Erasure Label Target) : Option Target :=
+  project erasure.target (erasure.previouslyVisible.any allows)
+
+theorem hidden_erasure_projects_to_absence (allows : Label → Bool) (erasure : Erasure Label Target)
+    (hidden : erasure.previouslyVisible.any allows = false) :
+    projectErasure allows erasure = none := by
+  simp [projectErasure, project, hidden]
+
+def observeAdmitted [DecidableEq Version] (allows : Label → Bool)
+    (evaluate : List (List Version) → List Target → Observations Rows Scores Error Changes)
+    (history : List (List (Winner Label Version))) (erasures : List (Erasure Label Target)) :
+    Observations Rows Scores Error Changes :=
+  evaluate (projectHistory allows history) (erasures.filterMap (projectErasure allows))
+
+theorem hidden_erasure_preserves_admitted_observations [DecidableEq Version] (allows : Label → Bool)
+    (evaluate : List (List Version) → List Target → Observations Rows Scores Error Changes)
+    (history : List (List (Winner Label Version))) (preceding remaining : List (Erasure Label Target))
+    (erasure : Erasure Label Target) (hidden : erasure.previouslyVisible.any allows = false) :
+    observeAdmitted allows evaluate history (preceding ++ erasure :: remaining) =
+      observeAdmitted allows evaluate history (preceding ++ remaining) := by
+  simp [observeAdmitted, hidden_erasure_projects_to_absence allows erasure hidden]
+
+example : projectHistory (fun label => label == 1) ([[.put 2 7]] : List (List (Winner Nat Nat))) =
+    projectHistory (fun label => label == 1) [] := by decide
+
+example : ([[.put 2 7]] : List (List (Winner Nat Nat))).length ≠ 0 := by decide
+
+#print axioms hidden_winner_projects_to_absence
+#print axioms hidden_payload_noninterference
+#print axioms transitions_ignore_stutter
+#print axioms project_history_ignores_hidden_steps
+#print axioms hidden_winner_closes_visible_row
+#print axioms label_noninterference
+#print axioms hidden_erasure_projects_to_absence
+#print axioms hidden_erasure_preserves_admitted_observations
+
+end RTDB.Read.Visibility

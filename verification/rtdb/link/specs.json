@@ -174,5 +174,10 @@
       "intersects": "RTDB.Core.Span.inter",
       "project": "RTDB.Core.Temporal.project"
     }
+  },
+  "label_projection": {
+    "rust/crates/index/src/branches/visibility.rs": {
+      "project": "RTDB.Read.Visibility.project"
+    }
   }
 }

@@ -1,5 +1,23 @@
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if can_read { Some(winner) } else { None },
+))]
+pub(crate) fn project<T>(winner: T, can_read: bool) -> Option<T> {
+    if can_read {
+        Some(winner)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
 use super::*;
 
+#[cfg(not(verus_keep_ghost))]
 #[derive(Debug)]
 pub struct VisibleHistory {
     index: BranchIndex,
@@ -8,12 +26,14 @@ pub struct VisibleHistory {
     contributors: BTreeMap<(CustodyGroupId, [u8; 32]), Option<[u8; 32]>>,
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[derive(Debug, PartialEq)]
 pub struct VisibleChangeGroup {
     pub cut: BranchCut,
     pub rows: Vec<VisibleChange>,
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[derive(Debug, PartialEq)]
 pub struct VisibleChange {
     pub table: TableRef,
@@ -27,6 +47,7 @@ pub struct VisibleChange {
     after_contributor: Option<(CustodyGroupId, [u8; 32])>,
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[derive(Default)]
 struct Touched<'a> {
     rows: BTreeSet<(&'a TableRef, &'a EntityId)>,
@@ -35,6 +56,7 @@ struct Touched<'a> {
     erasures: BTreeSet<(&'a TableRef, &'a EntityId)>,
 }
 
+#[cfg(not(verus_keep_ghost))]
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct VisibilityErasure {
     at: Basis,
@@ -42,6 +64,7 @@ pub(super) struct VisibilityErasure {
     retired: BTreeMap<usize, custody::RetiredLabel>,
 }
 
+#[cfg(not(verus_keep_ghost))]
 impl VisibilityErasure {
     pub(super) fn rebase(&mut self, rebase: impl Fn(Basis) -> Basis) {
         self.at = rebase(self.at);
@@ -54,6 +77,7 @@ impl VisibilityErasure {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
 impl VisibleHistory {
     pub fn index(&self) -> &BranchIndex {
         &self.index
@@ -87,6 +111,7 @@ impl VisibleHistory {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
 impl BranchIndex {
     pub(super) fn record_visibility_erasure(&mut self, table: &TableRef, id: &EntityId, at: Basis) {
         if self.catalog.get(table).is_none_or(|definitions| !definitions.iter().any(|(_, definition)| definition.visibility.is_some())) {
@@ -138,8 +163,10 @@ impl BranchIndex {
             self.main_visibility_view(main, Basis::new(self.head.basis.incarnation(), 0))?;
         for (basis, touched) in touched {
             let current = self.main_visibility_view(main, basis)?;
-            let erasures = touched.erasures.into_iter().filter(|(table, id)| {
-                index.branches[MAIN_BRANCH].tables.get(*table).is_some_and(|rows| rows.events.contains_key(*id))
+            let erasures = touched.erasures.into_iter().filter_map(|(table, id)| {
+                let was_visible = index.branches[MAIN_BRANCH].tables.get(table)
+                    .is_some_and(|rows| rows.events.contains_key(id));
+                project((table, id), was_visible)
             }).collect::<BTreeSet<_>>();
             let mut rows = touched
                 .rows
@@ -174,7 +201,9 @@ impl BranchIndex {
             }
 
             let system_time = index.head.system_time.next()?;
-            let position = system_time.0 as u64;
+            let position = index.head.basis.position().checked_add(1).ok_or_else(|| {
+                Anomaly::fault("rtdb/visibility-basis", "Scoped history position overflow")
+            })?;
             let cut = BranchCut {
                 basis: Basis::new(incarnation, position),
                 system_time,
@@ -346,6 +375,7 @@ impl BranchIndex {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
 fn visible_changes(
     before: &BranchView<'_>,
     after: &BranchView<'_>,
@@ -416,8 +446,10 @@ fn visible_changes(
     Ok(changes)
 }
 
+#[cfg(not(verus_keep_ghost))]
 type VisibleVersion<'a> = (&'a BranchEvent, &'a Arc<RowImage>);
 
+#[cfg(not(verus_keep_ghost))]
 fn visibility_images<'a>(
     view: &BranchView<'a>, table: &TableRef, id: &EntityId,
 ) -> Vec<(&'a BranchEvent, Option<&'a Arc<RowImage>>)> {
@@ -440,6 +472,7 @@ fn visibility_images<'a>(
         }).collect()
 }
 
+#[cfg(not(verus_keep_ghost))]
 fn visible_version<'a>(
     images: &[(&'a BranchEvent, Option<&'a Arc<RowImage>>)],
     at: Timestamp, visibility: Option<&Visibility>, labels: &BTreeSet<Vec<u8>>,
@@ -448,13 +481,108 @@ fn visible_version<'a>(
     let image = (*image)?;
     if image.expires_at.is_some_and(|until| at >= until) { return None; }
     let label = visibility?.label(&image.cells)?;
-    labels.contains(label).then_some((*event, image))
+    project((*event, image), labels.contains(label))
 }
 
+#[cfg(not(verus_keep_ghost))]
 fn same_version(left: Option<VisibleVersion<'_>>, right: Option<VisibleVersion<'_>>) -> bool {
     match (left, right) {
         (Some((left, _)), Some((right, _))) => std::ptr::eq(left, right),
         (None, None) => true,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const INCARNATION: [u8; 16] = [1; 16];
+
+    fn advance(index: &mut BranchIndex) -> Result<BranchCut> {
+        let position = index.head().basis.position() + 1;
+        let cut = BranchCut {
+            basis: Basis::new(INCARNATION, position),
+            system_time: index.head().system_time.next()?,
+        };
+        index.advance(cut)?;
+        Ok(cut)
+    }
+
+    fn put(
+        index: &mut BranchIndex,
+        table: &TableRef,
+        id: i64,
+        label: u8,
+        value: &str,
+    ) -> Result<()> {
+        let cut = advance(index)?;
+        index.apply(BranchEffect::Write {
+            branch: MAIN_BRANCH.into(),
+            table: table.clone(),
+            event: BranchEvent {
+                cut,
+                id: EntityId::Integer(id),
+                valid: Interval::ALL,
+                image: Some(Arc::new(RowImage {
+                    cells: StructFields::from([
+                        ("label".into(), Value::Binary(vec![label])),
+                        ("body".into(), Value::Utf8(value.into())),
+                    ]),
+                    expires_at: None,
+                    custody_group: None,
+                    custody_payload: None,
+                })),
+                written: WrittenVersion::Branch,
+            },
+        })
+    }
+
+    #[test]
+    fn visibility_keeps_hidden_erasure_out_of_rows_and_change_pages() -> Result<()> {
+        let table = TableRef::new("public", "docs");
+        let mut visible = BranchIndex::new(INCARNATION);
+        advance(&mut visible)?;
+        visible.apply(BranchEffect::Declare {
+            table: table.clone(),
+            definition: BranchTable {
+                generation: 1,
+                visibility: Some(Visibility {
+                    column: "label".into(),
+                }),
+                ..BranchTable::default()
+            },
+        })?;
+        put(&mut visible, &table, 1, 1, "public report")?;
+        let mut mixed = visible.clone();
+        put(&mut mixed, &table, 2, 2, "private report")?;
+        advance(&mut mixed)?;
+        mixed.apply(BranchEffect::Erase {
+            branch: Some(MAIN_BRANCH.into()),
+            table: table.clone(),
+            id: EntityId::Integer(2),
+        })?;
+        put(&mut visible, &table, 3, 1, "public correction")?;
+        put(&mut mixed, &table, 3, 1, "public correction")?;
+
+        let scope = LabelScope {
+            read: BTreeSet::from([vec![1]]),
+            ..LabelScope::default()
+        };
+        let visible = visible.project_main_visibility(&scope)?;
+        let mixed = mixed.project_main_visibility(&scope)?;
+        assert_eq!(visible.index().head(), mixed.index().head());
+        assert_eq!(visible.changes(), mixed.changes());
+        for history in [visible, mixed] {
+            let view =
+                history
+                    .index()
+                    .view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(0))?;
+            assert_eq!(
+                view.ids(&table).into_iter().cloned().collect::<Vec<_>>(),
+                [EntityId::Integer(1), EntityId::Integer(3)]
+            );
+        }
+        Ok(())
     }
 }

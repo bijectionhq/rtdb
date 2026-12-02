@@ -658,6 +658,11 @@ contract SealedDerivedSearchSegments {
         -- Exact ranking never needs them: its scores come from the held corpus or from explicit statistics.
         -- A term directory records the digest of the exact runs it covers; a reader whose active runs differ reports it for rebuild and ranks without its bounds.
 
+    @invariant ScopedVisibilityNoninterference
+        -- Label-scoped search resolves the projected history before it evaluates predicates or ranks rows.
+        -- A hidden winner can close a previously visible row.
+        -- Equal projected histories yield equal rows, scores and typed refusals for the same query and execution context.
+
     @invariant StatisticsFromTheAdmittedCorpus
         -- Corpus statistics come from the relations the reader admitted at its held cut, or from the five-argument SEARCH_SCORE with statistics the caller aggregated over its admitted rows.
         -- No ambient artefact, term directory or unadmitted relation contributes a count, so a score never discloses rows of a label set the reader did not admit.

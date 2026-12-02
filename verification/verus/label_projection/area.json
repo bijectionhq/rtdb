@@ -1,0 +1,21 @@
+{
+  "summary": "The winning version enters the label-scoped result exactly when the scope can read it.",
+  "flags": ["--no-external-by-default", "--verify-module", "production"],
+  "min_verified_functions": 1,
+  "controls": {
+    "pass_hidden_winner_to_evaluation": {
+      "defect": "A hidden winner enters the result supplied to query and change evaluation.",
+      "mutate": [{
+        "file": "rust/crates/index/src/branches/visibility.rs",
+        "find": "if can_read {\n        Some(winner)",
+        "replace": "if true {\n        Some(winner)"
+      }],
+      "expect": [{
+        "file": "rust/crates/index/src/branches/visibility.rs",
+        "function": "project",
+        "category": "postcondition not satisfied"
+      }],
+      "min_verified_functions": 0
+    }
+  }
+}
