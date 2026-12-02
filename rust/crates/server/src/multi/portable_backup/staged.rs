@@ -440,7 +440,7 @@ impl Stage {
                 Ok(database)
             }).await?;
             let staged_pages = if order.prefix.is_some() { prepared_pages } else { stage_pages().await? };
-            if let Some(commitment) = staged_pages { backup.bind_page_custody(commitment); }
+            if let Some((commitment, unreadable_by)) = staged_pages { backup.bind_page_custody(commitment, unreadable_by); }
             let installed = phase(self.operation.operation_id, "install_destination", async {
                 let held = database.installed_backup().await?.is_some() && database.installed_hold().await?.is_some();
                 if !held {

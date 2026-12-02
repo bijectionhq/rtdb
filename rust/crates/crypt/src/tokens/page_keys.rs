@@ -246,6 +246,7 @@ impl WrappedPageKey {
     pub fn id(&self) -> PageKeyId { self.id }
     pub fn custody(&self) -> Generation { self.custody }
     pub fn retained_through(&self) -> u64 { self.retained_through }
+    pub fn unreadable_by(&self) -> Option<i64> { self.unreadable_by }
 
     pub fn accepts_retry(&self, other: &Self) -> bool {
         self.id == other.id && self.custody == other.custody && self.retained_through == other.retained_through

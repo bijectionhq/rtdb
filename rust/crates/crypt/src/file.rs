@@ -348,6 +348,7 @@ impl State {
 enum Custody {
     Unrestricted,
     Retiring(i64),
+    Expired(i64),
     Recovery(RecoveryCustody),
 }
 
@@ -369,7 +370,7 @@ enum RecoveryCustody {
 impl Custody {
     fn deadline(self) -> Option<i64> {
         match self {
-            Self::Retiring(unreadable_by) => Some(unreadable_by),
+            Self::Retiring(unreadable_by) | Self::Expired(unreadable_by) => Some(unreadable_by),
             Self::Recovery(RecoveryCustody::Released { unreadable_by, .. }) => unreadable_by,
             _ => None,
         }
@@ -405,6 +406,7 @@ impl Slot {
         let valid = match custody {
             Custody::Unrestricted => key.is_some(),
             Custody::Retiring(_) => true,
+            Custody::Expired(_) => key.is_none() && self.read_custody()? == Custody::Unrestricted,
             Custody::Recovery(RecoveryCustody::Held { hold }) => key.is_some() && valid_hold(hold),
             Custody::Recovery(RecoveryCustody::Released {
                 hold,
@@ -438,6 +440,10 @@ impl Slot {
                 Some(DataKey::new(key.try_into().map_err(|_| invalid_slot())?))
             }
             [2] => None,
+            [4, deadline @ ..] if deadline.len() == 8 => {
+                let deadline = i64::from_be_bytes(deadline.try_into().map_err(|_| invalid_slot())?);
+                return Ok(Some(State { key: None, custody: Custody::Expired(deadline) }));
+            }
             [3, encoded @ ..] if encoded.len() < 1024 => {
                 let hold = serde_json::from_slice(encoded).map_err(|_| invalid_slot())?;
                 validate_hold(hold).map_err(|_| invalid_slot())?;
@@ -484,6 +490,12 @@ impl Slot {
     fn write_recovery_custody(&self, custody: RecoveryCustody) -> Result<()> {
         let bytes = serde_json::to_vec(&custody).map_err(|_| invalid_slot())?;
         self.write(&self.path.with_extension("retirement"), &bytes)
+    }
+
+    fn write_expired(&self, deadline: i64) -> Result<()> {
+        let mut bytes = [4; 9];
+        bytes[1..].copy_from_slice(&deadline.to_be_bytes());
+        self.write(&self.path, &bytes)
     }
 
     fn write_key(&self, key: &DataKey) -> Result<()> {
@@ -621,6 +633,17 @@ impl Kms for FileKms {
             ))
         })
         .await
+    }
+
+    async fn destroy_expired(&self, generation: Generation, unreadable_by: i64) -> Result<()> {
+        self.update(generation, move |slot, state, now| {
+            let state = state.ok_or_else(unknown_generation)?;
+            if state.key.is_none() { return Ok(()); }
+            if state.custody != Custody::Unrestricted || now < unreadable_by {
+                return Err(conflict("Key custody must remain through the retirement deadline"));
+            }
+            slot.write_expired(unreadable_by)
+        }).await
     }
 
     async fn retain_recovery_key(&self, hold: RecoveryKeyHold) -> Result<()> {

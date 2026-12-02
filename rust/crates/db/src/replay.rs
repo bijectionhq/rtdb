@@ -117,6 +117,8 @@ pub(crate) struct BackupAuthentication {
     pub(crate) signed_installation: Option<rtdb_lineage::SignedInstallationAnchor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) page_custody: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) page_keys_unreadable_by: Option<i64>,
 }
 
 /// The original ordered pin and cut, authenticated by the source manifest and retained by the destination.

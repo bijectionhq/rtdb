@@ -122,7 +122,22 @@ impl MultiServing {
 
     /// Checkpoints the retained application journal in the ordered writer pipeline.
     pub async fn checkpoint_journal(&self, minimum_retained: u64) -> Result<Option<rtdb_format::journal::ObjectId>> {
-        self.writes.bound_journal(minimum_retained).await
+        let checkpoint = self.writes.bound_journal(minimum_retained).await;
+        if let Err(error) = self.reclaim_expired_page_keys().await {
+            tracing::warn!(code = %error.code, "Imported cursor key reclamation deferred");
+        }
+        checkpoint
+    }
+
+    async fn reclaim_expired_page_keys(&self) -> Result<()> {
+        if self.reclaimed_page_keys.get().is_none() {
+            let retention = self.database.lock().await.expired_page_key_custody().await?;
+            if let Some(retention) = retention {
+                retention.reclaim().await?;
+                let _ = self.reclaimed_page_keys.set(());
+            }
+        }
+        Ok(())
     }
 
     /// Checks the last applied retained journal after its ordered writer release.

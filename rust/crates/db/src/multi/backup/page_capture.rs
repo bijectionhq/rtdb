@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use bytes::Bytes;
 use rtdb_crypt::{Generation, Kms, tokens::WrappedPageKey};
 use rtdb_store::StoredPageKeys;
@@ -46,7 +48,35 @@ impl ArchivedPageKeys {
     }
 }
 
+pub struct PageKeyReclamation {
+    keys: Arc<dyn Kms>,
+    generation: Generation,
+    unreadable_by: i64,
+}
+
+impl PageKeyReclamation {
+    pub async fn reclaim(self) -> Result<()> {
+        self.keys.destroy_expired(self.generation, self.unreadable_by).await
+    }
+}
+
 impl MultiDatabase {
+    pub async fn expired_page_key_custody(&self) -> Result<Option<PageKeyReclamation>> {
+        if self.stream.staging_prepared_restore || self.authority().is_err()
+            || !self.stream.kms.supports_durable_generation_retirement()
+        {
+            return Ok(None);
+        }
+        let Some(unreadable_by) = self.applied_backup()?.and_then(|backup| {
+            backup.page_custody()?;
+            backup.page_keys_unreadable_by()
+        }).filter(|deadline| *deadline <= self.lower()) else { return Ok(None); };
+        self.confirm_clock().await?;
+        Ok((unreadable_by <= self.lower() && self.authority().is_ok()).then(|| PageKeyReclamation {
+            keys: self.stream.kms.clone(), generation: StoredPageKeys::custody_generation(self.options.database), unreadable_by,
+        }))
+    }
+
     pub(super) async fn archive_page_keys(&self, custody: Generation, through: u64) -> Result<Option<ArchivedPageKeys>> {
         let Some(history) = self.tokens.portable_history() else { return Ok(None); };
         let now = (self.clock)();

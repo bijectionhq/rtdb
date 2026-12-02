@@ -1207,6 +1207,9 @@ async fn stage_round_trip(source_state: SourceState) {
             current = current.with_sql_checkpoints(MemoryBudget::new(64 << 20));
         }
         acquire_writer(&mut current).with_subscriber(recovery_io.clone()).await.unwrap();
+        let imported = current.installed_backup().await.unwrap().unwrap();
+        assert!(imported.page_keys_unreadable_by().unwrap() > SystemClock.now().0);
+        assert!(current.expired_page_key_custody().await.unwrap().is_none());
         if prepared_resume { assert!(current.accepts_checkpoint_point(&write(3))); }
         let current = Arc::new(tokio::sync::Mutex::new(current));
         let writes = rtdb_db::WritePipeline::start(current.clone());

@@ -172,6 +172,7 @@ fn persist(replica: &LockedSlot, state: &State) -> Result<()> {
         match state.custody {
             Custody::Unrestricted => (),
             Custody::Retiring(deadline) => slot.write_retirement(deadline)?,
+            Custody::Expired(deadline) => return slot.write_expired(deadline),
             Custody::Recovery(custody) => slot.write_recovery_custody(custody)?,
         }
     }
@@ -239,6 +240,44 @@ mod tests {
             assert!(cold.create(Generation { number: 2, ..generation }).await.is_err());
             fs::rename(&isolated, path).unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn an_expired_generation_tombstone_repairs_without_conflicting_with_terminal_retirement() {
+        let directory = tempfile::tempdir().unwrap();
+        let (identity, domains) = commissioned(directory.path()).await;
+        let now = Arc::new(AtomicI64::new(9));
+        let clock = now.clone();
+        let vault = FileKms::open_replicated(identity, domains.clone(), move || clock.load(Ordering::Relaxed)).unwrap();
+        let generation = Generation { database: Uuid::new_v4(), number: 0 };
+        let data = DataKey::new([42; 32]);
+        vault.create(generation).await.unwrap();
+        let wrapped = vault.wrap(generation, &data, b"cursor").await.unwrap();
+
+        assert!(vault.destroy_expired(generation, 10).await.is_err());
+        vault.unwrap(generation, &wrapped, b"cursor").await.unwrap();
+        vault.require_generation_retirement(identity, &[generation], 0).await.unwrap();
+        now.store(10, Ordering::Relaxed);
+        let first = FileKms::open(&domains[0].1, || 10).unwrap();
+        first.destroy_expired(generation, 10).await.unwrap();
+        assert!(!vault.generation_destroyed(generation).await.unwrap());
+        assert_eq!(vault.provisioned_generations(identity, generation.database).await.unwrap(), [generation]);
+        assert!(vault.unwrap(generation, &wrapped, b"cursor").await.is_err());
+        vault.require_generation_retirement(identity, &[generation], 0).await.unwrap();
+        vault.destroy_expired(generation, 10).await.unwrap();
+        vault.destroy_expired(generation, 10).await.unwrap();
+        assert!(vault.generation_destroyed(generation).await.unwrap());
+        assert_eq!(vault.provisioned_generations(identity, generation.database).await.unwrap(), [generation]);
+        vault.require_generation_retirement(identity, &[generation], 0).await.unwrap();
+        vault.retire(generation, 0).await.unwrap();
+        vault.destroy(generation).await.unwrap();
+        assert!(vault.create(generation).await.is_err());
+
+        let already_retiring = Generation { number: 2, ..generation };
+        vault.create(already_retiring).await.unwrap();
+        vault.retire(already_retiring, 0).await.unwrap();
+        assert!(vault.destroy_expired(already_retiring, 10).await.is_err());
+        vault.destroy(already_retiring).await.unwrap();
     }
 
     #[tokio::test]
