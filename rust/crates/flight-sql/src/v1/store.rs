@@ -601,7 +601,7 @@ impl StoreAppendInput {
         if request.incarnation.is_empty() {
             return Err(error::incorrect("An append states its incarnation"));
         }
-        let alt_has_bound = request.claim_alternative.as_ref().is_some_and(|alt| alt.bound.is_some());
+        let alt_has_bound = request.claim_alternative.as_ref().is_some_and(|alt| alt.bound.is_some() || alt.bound_group);
         let alt_claims_empty = request.claim_alternative.as_ref().is_none_or(|alt| alt.claims.is_empty());
         let has_alternative = request.claim_alternative.is_some();
         let window_preview = request.window.as_ref().map_or(Window::default(), |window| Window {
@@ -626,10 +626,11 @@ impl StoreAppendInput {
             .map(|bound| StoreBound { key: bound.key, delta: bound.delta, min: bound.min, max: bound.max })
             .collect::<Vec<_>>();
         let alternative = request.claim_alternative.take().map(|alternative| {
-            let check = match alternative.bound {
-                Some(ordinal) if alternative.claims.is_empty() => StoreDenialCheck::Bound(ordinal as usize),
-                None if !alternative.claims.is_empty() => StoreDenialCheck::Claims(alternative.claims.into_iter().collect()),
-                _ => return Err(error::incorrect("A denial names either a bound or fixed claim keys")),
+            let check = match (alternative.bound_group, alternative.bound, alternative.claims.is_empty()) {
+                (true, None, true) => StoreDenialCheck::BoundGroup,
+                (false, Some(ordinal), true) => StoreDenialCheck::Bound(ordinal as usize),
+                (false, None, false) => StoreDenialCheck::Claims(alternative.claims.into_iter().collect()),
+                _ => return Err(error::incorrect("A denial names fixed claim keys, one bound, or a bound group")),
             };
             let writes = alternative.writes.into_iter()
                 .map(|write| StoreWrite { key: write.key, value: write.value, key_stamp: write.key_stamp, value_stamp: write.value_stamp })

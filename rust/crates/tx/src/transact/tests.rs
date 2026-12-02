@@ -1287,6 +1287,45 @@ fn a_store_bound_denial_spends_the_slot_before_a_competing_append_can_judge() {
 }
 
 #[test]
+fn either_group_bound_selects_the_same_replayable_denial() {
+    for exhausted in [0, 1] {
+        let mut state = TransactState::new(INCARNATION);
+        let counters = [b"receiver".to_vec(), b"table".to_vec()];
+        let change = |key: &[u8], delta| StoreBound { key: key.to_vec(), delta, min: 0, max: 1 };
+        let funded = store_append_with_bounds(1, 0, vec![], vec![], vec![change(&counters[exhausted], 1)], Window::default());
+        let prepared = plan(&state, &funded, 1, 100, DEFAULT);
+        apply(&mut state, 1, prepared.record()).unwrap();
+        let write = |key: &[u8]| StoreWrite { key: key.to_vec(), value: Some(vec![1]), key_stamp: None, value_stamp: None };
+        let mut candidate = store_append_with_bounds(
+            2, 1, vec![], vec![write(b"task")], counters.iter().map(|key| change(key, 1)).collect(), Window::default(),
+        );
+        let Op::Store(append) = &mut candidate.ops[0] else { unreachable!() };
+        append.alternative = Some(StoreDenial { check: StoreDenialCheck::BoundGroup, writes: vec![write(b"audit")], derives: vec![] });
+        let prepared = plan(&state, &candidate, 2, 200, DEFAULT);
+        assert_eq!(apply(&mut state, 2, prepared.record()).unwrap().outcome, Outcome::StoreDenied);
+        let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(200)).unwrap();
+        assert_eq!(view.store_value(b"audit").unwrap(), Some(&[1][..]));
+        assert!(view.store_value(b"task").unwrap().is_none());
+        assert!(view.store_value(&counters[1 - exhausted]).unwrap().is_none());
+        let restored = store_append_with_bounds(3, 2, vec![], vec![], vec![change(&counters[exhausted], -1)], Window::default());
+        let prepared = plan(&state, &restored, 3, 300, DEFAULT);
+        apply(&mut state, 3, prepared.record()).unwrap();
+        let Resolution::Answer(replayed) = state.resolve(&candidate, 4, Timestamp(400), DEFAULT, &claims()).unwrap() else {
+            panic!("The bound group must replay its original decision");
+        };
+        assert!(replayed.replayed);
+        assert_eq!(replayed.outcome, Outcome::StoreDenied);
+        candidate.key = vec![4; 16];
+        let prepared = plan(&state, &candidate, 4, 400, DEFAULT);
+        assert_eq!(apply(&mut state, 4, prepared.record()).unwrap().outcome, Outcome::Then);
+        let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(400)).unwrap();
+        for key in counters {
+            assert_eq!(view.store_value(&key).unwrap(), Some(1i64.to_be_bytes().as_slice()));
+        }
+    }
+}
+
+#[test]
 fn put_and_delete_resolve_relative_intervals_at_the_receipt_time() {
     let mut state = TransactState::new(INCARNATION);
     let interval = |from, to| Some(ValidTime::new(

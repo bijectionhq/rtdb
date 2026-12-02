@@ -76,7 +76,11 @@ A sample outside it answers `outside` (early or late), writes nothing and keeps 
 Next, each `Bound { key, delta, min, max }` is evaluated at the append's version over a 64-bit signed big-endian integer stored at `key` (absent key = `0`).
 If `current + delta` leaves `[min, max]` or overflows `i64`, the whole append refuses with `bound` naming that index, writes nothing, and records a receipt under its idempotency key.
 Concurrent `Bound`s on the same key never add to `reads` and never conflict with each other.
-An installation writer can attach an alternative to the first failed bound or to a set of fixed primary claims.
+An installation writer can attach an alternative to the first failed bound, to a set of fixed primary claims, or to the whole bound group.
+A group has at least one bound, on distinct keys, and carries no address closes.
+After the read and clock guards and ordinary claims pass, the store evaluates every group member at the same predecessor.
+Any failure publishes the same denial and receipt, with no counter updates or bound ordinal.
+The authenticated writer handshake advertises this selector with `x-rtdb-store-bound-group: 1`.
 After the request's read and clock guards pass, the selected denial publishes only its own writes and receipt at that append's stamp.
 For a claim alternative, the bounds and all unselected claims must pass before the selected claims are judged.
 A committing append receives its stamp: the clock sample in microseconds and the commit's version.

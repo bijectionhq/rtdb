@@ -332,6 +332,8 @@ message ClaimAlternative {
   repeated Write writes = 2;
   repeated bytes derives = 3;
   optional uint32 bound = 4;
+  // Select all submitted bounds as one decision. Exclusive with bound and claims.
+  bool bound_group = 5;
 }
 
 message AppendReply {

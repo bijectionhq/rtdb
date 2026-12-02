@@ -37,6 +37,7 @@ mod operations;
 mod pipeline;
 mod publication;
 mod store_apply;
+mod store_bound_group;
 mod store_clock;
 pub use store_clock::sample_store_clock;
 mod store_writer;
@@ -408,6 +409,7 @@ pub struct StoreDenial {
 pub enum StoreDenialCheck {
     Claims(BTreeSet<Vec<u8>>),
     Bound(usize),
+    BoundGroup,
 }
 
 /// The clock sample is before the store window's `not_before`.
@@ -1821,6 +1823,7 @@ impl TransactState {
             let selected_claims = match &denial.check {
                 StoreDenialCheck::Claims(claims) if !claims.is_empty() => claims,
                 StoreDenialCheck::Bound(ordinal) if *ordinal < append.bounds.len() => &empty_claims,
+                StoreDenialCheck::BoundGroup if close_batch.is_none() && store_bound_group::valid(&append.bounds) => &empty_claims,
                 _ => return Err(store_append_shape()),
             };
             if denial.writes.is_empty() || timed_store.is_some() {
@@ -1886,12 +1889,13 @@ impl TransactState {
             store_apply::ClockVerdict::Committed { micros: sample.0, version: position }
         };
 
-        // Evaluate bounded-counter ops against the live store state at the
+        let grouped = append.alternative.as_ref().is_some_and(|denial| denial.check == StoreDenialCheck::BoundGroup);
+        // Evaluate ordinary bounded-counter ops against the live store state at the
         // ordering point, after read guards and window checks. Concurrent Bounds
         // on the same key never add to reads and never conflict with each other.
         let mut failed_bound: Option<usize> = None;
         let mut bound_updates: BTreeMap<Vec<u8>, i64> = BTreeMap::new();
-        if failed.is_empty() && !append.bounds.is_empty() {
+        if !grouped && failed.is_empty() && !append.bounds.is_empty() {
             let store_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
             for (idx, bound) in append.bounds.iter().enumerate() {
                 store_view.require_closure_ready_for_key(&bound.key)?;
@@ -1965,7 +1969,33 @@ impl TransactState {
         } else {
             Vec::new()
         };
-        if !store_apply::should_apply_primary_bounds(selected_denial) {
+        if grouped && failed.is_empty() && failed_claim.is_none() {
+            // Resolve both plans before judging the counters. Neither a
+            // derivation failure nor an ordinary claim observes their state.
+            let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
+            let denial = append.alternative.as_ref().expect("A grouped check has a denial");
+            let denial_plan = match derive_work.as_mut() {
+                Some(work) => resolve_derives(
+                    &prior_view,
+                    denial_derives.as_deref().expect("A grouped check has a denial plan"),
+                    stamp,
+                    work,
+                )?,
+                None => Vec::new(),
+            };
+            stamp_writes(&append.writes, stamp)?;
+            stamp_writes(&denial.writes, stamp)?;
+            let (fits, updates) = store_bound_group::evaluate(&append.bounds, |key| {
+                prior_view.require_closure_ready_for_key(key)?;
+                decode_bound_value(prior_view.store_value(key)?)
+            })?;
+            selected_denial = !fits;
+            if fits {
+                bound_updates = updates;
+            } else {
+                derived = denial_plan;
+            }
+        } else if !store_apply::should_apply_primary_bounds(selected_denial) {
             if let Some(work) = derive_work.as_mut() {
                 let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
                 derived = resolve_derives(
