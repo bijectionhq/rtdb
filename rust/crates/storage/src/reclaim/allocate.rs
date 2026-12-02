@@ -7,7 +7,7 @@ use std::{
 
 use bytes::Bytes;
 use ring::digest::{SHA256, digest};
-use rtdb_format::keys::PhysicalObjectName;
+use rtdb_format::{keys::PhysicalObjectName, log::proto::publication};
 use rtdb_reclaim::{Digest, Edge, Edges, Incarnation, Position};
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectPublication, Result};
 
@@ -52,6 +52,22 @@ pub struct StoredAllocation {
     pub length: u64,
     pub revision: u64,
     pub publication: Option<PhysicalObjectPublication>,
+}
+
+impl StoredAllocation {
+    /// Encodes the name, length and digest verified by the allocation writer.
+    pub fn publication_object(&self) -> publication::PhysicalObject {
+        let name = self.name.history_name();
+        publication::PhysicalObject {
+            name: Some(publication::ObjectName {
+                incarnation: Some(name.incarnation.0.to_vec()),
+                sequence: Some(name.seq),
+            }),
+            sha256: Some(self.digest.to_vec()),
+            length: Some(self.length),
+            version: self.publication.clone().map(Into::into),
+        }
+    }
 }
 
 impl AllocationWriter {

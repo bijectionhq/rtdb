@@ -1,20 +1,97 @@
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_format::{
     catalog::{BlockCatalog, TableBlock, publication_digest},
     cow_tree::{PageAddress, RootRef, page_children},
     entity_directory,
-    keys::TableSlug,
-    log::proto::{EntityDirectoryRoot, TermDirectoryRoot},
+    keys::{PhysicalObjectName, TableSlug},
+    log::proto::{EntityDirectoryRoot, TermDirectoryRoot, publication},
     term_directory,
 };
 use rtdb_index::TrieCollection;
 use rtdb_storage::{
     ObjectKey,
-    reclaim::{kernel::Edge, names::ObjectCoordinate},
+    reclaim::{
+        kernel::{Digest, Edge},
+        names::ObjectCoordinate,
+    },
 };
-use rtdb_types::{Anomaly, Result, TableRef};
+use rtdb_types::{
+    Anomaly, Result, TableRef,
+    kernel::{Incarnation, ObjectName},
+};
+
+/// The metadata root and its data and artefact children in a confirmed trie descriptor.
+#[derive(Debug, Eq, PartialEq)]
+pub struct TriePublicationEdges {
+    pub metadata: Edge,
+    pub children: Vec<Edge>,
+}
+
+/// Decodes a trie descriptor against the hash retained by its applied catalog.
+/// The caller supplies the hash from the captured catalog of the same residence.
+pub fn trie_publication_edges(
+    file: &publication::File,
+    recorded: Digest,
+) -> Result<TriePublicationEdges> {
+    if file.descriptor_digest() != recorded {
+        return Err(unknown_trie(
+            "The trie descriptor differs from the applied catalog",
+        ));
+    }
+    let metadata = physical_edge(file.metadata.as_ref())?;
+    let data = physical_edge(file.data.as_ref())?;
+    let mut children = BTreeMap::new();
+    for child in std::iter::once(Ok(data)).chain(
+        file.artefacts
+            .iter()
+            .map(|artefact| physical_edge(artefact.object.as_ref())),
+    ) {
+        let child = child?;
+        if child.name == metadata.name {
+            return Err(unknown_trie(
+                "The trie metadata uses one of its child addresses",
+            ));
+        }
+        if children
+            .insert(child.name, child.digest)
+            .is_some_and(|digest| digest != child.digest)
+        {
+            return Err(unknown_trie(
+                "One trie child address has different recorded digests",
+            ));
+        }
+    }
+    Ok(TriePublicationEdges {
+        metadata,
+        children: children
+            .into_iter()
+            .map(|(name, digest)| Edge { name, digest })
+            .collect(),
+    })
+}
+
+fn physical_edge(record: Option<&publication::PhysicalObject>) -> Result<Edge> {
+    let edge = (|| {
+        let record = record?;
+        let name = record.name.as_ref()?;
+        let name = PhysicalObjectName::from_history_name(ObjectName {
+            incarnation: Incarnation(name.incarnation.as_deref()?.try_into().ok()?),
+            seq: name.sequence?,
+        })?;
+        let _length = record.length?;
+        Some(Edge {
+            name: ObjectCoordinate::Default(name).name(),
+            digest: record.sha256.as_deref()?.try_into().ok()?,
+        })
+    })();
+    edge.ok_or_else(|| unknown_trie("The trie descriptor has an invalid physical allocation"))
+}
+
+fn unknown_trie(message: &str) -> Anomaly {
+    Anomaly::fault("rtdb.maintenance/trie-publication-edges", message)
+}
 
 /// The recorded address and digest of a page in a table's directory.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -140,6 +217,51 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn edges_authenticate_exact_addresses_from_a_trie_publication() {
+        use rtdb_storage::reclaim::allocate::StoredAllocation;
+
+        let base: PhysicalObjectName = "~objects/00000000000040008000000000000001/00"
+            .parse()
+            .unwrap();
+        let allocation = |sequence, digest| StoredAllocation {
+            name: PhysicalObjectName { sequence, ..base },
+            length: 10,
+            digest,
+            revision: 1,
+            publication: None,
+        };
+        let data = allocation(0, [1; 32]);
+        let metadata = allocation(1, [1; 32]);
+        let derived = allocation(2, [2; 32]);
+        let file = publication::File {
+            data: Some(data.publication_object()),
+            metadata: Some(metadata.publication_object()),
+            artefacts: vec![publication::DerivedFile {
+                object: Some(derived.publication_object()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let exact = |allocation: &StoredAllocation| Edge {
+            name: ObjectCoordinate::Default(allocation.name).name(),
+            digest: allocation.digest,
+        };
+        let recorded = file.descriptor_digest();
+        assert_eq!(
+            trie_publication_edges(&file, recorded).unwrap(),
+            TriePublicationEdges {
+                metadata: exact(&metadata),
+                children: vec![exact(&data), exact(&derived)],
+            }
+        );
+        let mut corrupt = file.clone();
+        corrupt.data.as_mut().unwrap().length = Some(11);
+        assert!(trie_publication_edges(&corrupt, recorded).is_err());
+        corrupt.artefacts[0].object = Some(allocation(0, [3; 32]).publication_object());
+        assert!(trie_publication_edges(&corrupt, corrupt.descriptor_digest()).is_err());
+    }
 
     #[test]
     fn edges_decode_both_directory_types_and_allow_empty_term_roots() {

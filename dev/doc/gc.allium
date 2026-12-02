@@ -701,6 +701,11 @@ contract LedgerBackedObjectCollection {
         -- The erasure update records the generation named by its key birth.
         -- The erasure update retains the existing allocation and grant records.
 
+    @invariant ConfirmedTrieEdges
+        -- A confirmed trie descriptor binds the addresses and digests of the metadata, data and artefact allocations.
+        -- The edge supplier verifies the descriptor against the applied catalog before exposing its edges.
+        -- A descriptor with conflicting digests for one address leaves its coverage unknown.
+
     @invariant GrantFromAppliedHead
         -- Each ledger-backed cycle holds the writer publication lock through capture of the applied head, the ledger read and the grant comparison.
         -- The ledger epoch matches the installed writer epoch.
