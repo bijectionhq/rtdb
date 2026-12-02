@@ -12,8 +12,9 @@ use rtdb_format::envelope::chained::ChainedReplicaFrame;
 use rtdb_storage::log::StoredLogRecord;
 use rtdb_types::{
     Anomaly, Result,
-    kernel::{Announce, Entry, Pos},
+    kernel::{Announce, Digest, Entry, Pos},
 };
+use sha2::{Digest as _, Sha256};
 
 use super::{
     kafka_fold::{KafkaFold, KafkaReplayAnchor, next_effective},
@@ -24,6 +25,14 @@ pub(super) enum RecoveryError<M: Machine> {
     Fault(Anomaly),
     Refused(Refusal),
     Install(InstallError<M::Retry, M::Invalid>),
+}
+
+pub(super) fn kafka_image_root(image_root: Digest, anchor: KafkaReplayAnchor) -> Digest {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.kafka.checkpoint.v1");
+    hash.update(image_root);
+    hash.update(anchor.encode());
+    hash.finalize().into()
 }
 
 pub(super) struct KafkaRestart<M: Machine> {
@@ -45,7 +54,7 @@ impl<M: Machine> KafkaRestart<M> {
         announcement_at: Pos,
         announcement: Announce,
         codec: u64,
-        image: Decoded<M>,
+        mut image: Decoded<M>,
         anchor: KafkaReplayAnchor,
     ) -> std::result::Result<Self, RecoveryError<M>> {
         let position = AnnouncePosition {
@@ -55,6 +64,7 @@ impl<M: Machine> KafkaRestart<M> {
         if bases(evidence.floor, evidence.head, &[position]).is_empty() {
             return Err(RecoveryError::Refused(Refusal::Unannounced));
         }
+        image.root = kafka_image_root(image.root, anchor);
         let header = announced(&evidence, &announcement);
         let cursor = install::replay_cursor(evidence, announcement_at.0, &header, codec, &image)
             .map_err(RecoveryError::Refused)?;

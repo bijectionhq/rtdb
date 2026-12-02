@@ -463,11 +463,17 @@ mod tests {
         assert_eq!(fold.anchor(), anchor);
     }
 
-    fn restart_from(
+    const BASE_IMAGE_ROOT: [u8; 32] = [4; 32];
+
+    fn open_restart(
         base: &KafkaFold<AppliedCounter>,
         head: u64,
         announcement: rtdb_types::kernel::Announce,
-    ) -> super::super::recovery::KafkaRestart<AppliedCounter> {
+        anchor: KafkaReplayAnchor,
+    ) -> std::result::Result<
+        super::super::recovery::KafkaRestart<AppliedCounter>,
+        super::super::recovery::RecoveryError<AppliedCounter>,
+    > {
         use super::super::recovery::KafkaRestart;
         use rtdb_fold::{
             codec::Decoded,
@@ -485,7 +491,7 @@ mod tests {
             intake: Watermarks::default(),
             version: announcement.codec,
             keys: announcement.keys.clone(),
-            root: announcement.root,
+            root: BASE_IMAGE_ROOT,
             fold: announcement.fold,
         };
         let evidence = Evidence {
@@ -494,7 +500,15 @@ mod tests {
             floor: 2,
             head,
         };
-        KafkaRestart::open(evidence, Pos(2), announcement, 1, image, base.anchor())
+        KafkaRestart::open(evidence, Pos(2), announcement, 1, image, anchor)
+    }
+
+    fn restart_from(
+        base: &KafkaFold<AppliedCounter>,
+        head: u64,
+        announcement: rtdb_types::kernel::Announce,
+    ) -> super::super::recovery::KafkaRestart<AppliedCounter> {
+        open_restart(base, head, announcement, base.anchor())
             .ok()
             .unwrap()
     }
@@ -503,7 +517,7 @@ mod tests {
         rtdb_types::kernel::Announce {
             through: Pos(1),
             chain: base.history().cursor().chain(),
-            root: [4; 32],
+            root: super::super::recovery::kafka_image_root(BASE_IMAGE_ROOT, base.anchor()),
             codec: 1,
             keys: vec![],
             fold: [5; 32],
@@ -558,6 +572,30 @@ mod tests {
             restart.install(),
             Err(RecoveryError::Refused(Refusal::Unannounced))
         ));
+    }
+
+    #[test]
+    fn recovery_kafka_refuses_a_substituted_term_or_effective_cut() {
+        use super::super::recovery::RecoveryError;
+        use rtdb_fold::install::Refusal;
+
+        let base = start();
+        let saved = base.anchor();
+        for changed in [
+            KafkaReplayAnchor {
+                term: Term(2),
+                ..saved
+            },
+            KafkaReplayAnchor {
+                effective: Pos(0),
+                ..saved
+            },
+        ] {
+            assert!(matches!(
+                open_restart(&base, 2, announcement(&base), changed),
+                Err(RecoveryError::Refused(Refusal::RootMismatch)),
+            ));
+        }
     }
 
     #[test]
