@@ -3,6 +3,8 @@
   "flags": ["--edition=2024", "--no-external-by-default"],
   "required_functions": {
     "proof::production::resolve_candidate": "rust/crates/tx/src/resolver/resolution_candidate.rs",
+    "proof::bounded_add::checked": "rust/crates/tx/src/adapter/bounded_add.rs",
+    "proof::bounded_add_projects": "verification/verus/sql_resolution_candidate/proof.rs",
     "proof::linked_candidate_projection": "verification/verus/sql_resolution_candidate/proof.rs",
     "proof::failed_assertion_cannot_return_candidate_writes": "verification/verus/sql_resolution_candidate/proof.rs",
     "proof::success_preserves_the_complete_candidate": "verification/verus/sql_resolution_candidate/proof.rs"
@@ -31,6 +33,19 @@
       "expect": [{
         "file": "rust/crates/tx/src/resolver/resolution_candidate.rs",
         "function": "resolve_candidate",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "counter_exceeds_its_upper_bound": {
+      "defect": "A typed counter writes past its inclusive upper bound.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/adapter/bounded_add.rs",
+        "find": "minimum <= next && next <= maximum",
+        "replace": "minimum <= next"
+      }],
+      "expect": [{
+        "file": "rust/crates/tx/src/adapter/bounded_add.rs",
+        "function": "checked",
         "category": "postcondition not satisfied"
       }]
     }

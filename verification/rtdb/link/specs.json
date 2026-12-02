@@ -157,6 +157,9 @@
     }
   },
   "sql_resolution_candidate": {
+    "rust/crates/tx/src/adapter/bounded_add.rs": {
+      "counter_sum_is_bounded": "RTDB.Core.Resolve.BoundedAdd.apply"
+    },
     "verification/verus/sql_resolution_candidate/proof.rs": {
       "release_candidate": "RTDB.Core.Resolve.resolve"
     }

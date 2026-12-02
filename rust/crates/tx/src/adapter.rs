@@ -10,6 +10,8 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{system_time, transact::encoding};
 
+mod bounded_add;
+
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Key {
     pub table: TableRef,
@@ -63,9 +65,7 @@ pub struct BoundedAdd {
 
 impl BoundedAdd {
     fn checked(&self, previous: i64) -> Option<i64> {
-        previous
-            .checked_add(self.delta)
-            .filter(|next| self.min <= *next && *next <= self.max)
+        bounded_add::checked(previous, self.delta, self.min, self.max)
     }
 }
 

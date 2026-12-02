@@ -5,5 +5,12 @@
     "file": "verification/verus/sql_resolution_candidate/proof.rs",
     "find": "Err(error) => Err(error),",
     "replace": "Err(error) => Ok((candidate, prepared_writes)),"
+  },
+  {
+    "name": "exclude_the_counter_upper_endpoint",
+    "theorem": "link_counter_sum_is_bounded",
+    "file": "rust/crates/tx/src/adapter/bounded_add.rs",
+    "find": "sum <= maximum as int",
+    "replace": "sum < maximum as int"
   }
 ]
