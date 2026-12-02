@@ -1,3 +1,4 @@
+import RTDB.Erase.Views
 import RTDB.System.Assumptions
 
 set_option autoImplicit false
@@ -37,14 +38,16 @@ theorem custody_quiet_without_the_margin_can_expire_during_writer_activity :
   intro preserves
   exact (by decide : ¬ 4 < 4) (preserves 2 4 4 (by decide) (by decide))
 
-private def shortDeadline : Erase.Timed.ClockBound := ⟨3, 0, 2⟩
+private def shortDeadline : Erase.Timed.ClockBound := ⟨4, 0, 2⟩
 
-private def immediateArm : Erase.Timed.ArmAttempt := ⟨0, 0, 0, 2⟩
+private def immediateArm : Erase.Timed.ArmAttempt := ⟨1, 1, 1, 3⟩
 
 theorem short_erasure_deadline_allows_a_stale_lease :
-    ¬ ErasureDeadlineMargin 0 ⟨3⟩ ⟨0⟩ ⟨2⟩ ∧ immediateArm.anchored shortDeadline ∧
-      immediateArm.deadline + shortDeadline.skew ≤ 2 ∧
-      Erase.Timed.leaseValid shortDeadline 0 2 ∧ ¬ immediateArm.committedAt < 0 := by
+    ¬ ErasureDeadlineMargin 0 ⟨4⟩ ⟨0⟩ ⟨2⟩ ∧ immediateArm.anchored shortDeadline ∧
+      immediateArm.deadline + shortDeadline.skew ≤ 3 ∧
+      Erase.Timed.leaseValid shortDeadline 0 3 ∧ (0 : Int) < immediateArm.committedAt ∧
+      Erase.Views.withheld 1 1 2 true false false = false ∧
+      Erase.Views.withheld 1 1 2 true true false = true := by
   unfold ErasureDeadlineMargin Erase.Timed.ArmAttempt.anchored Erase.Timed.leaseValid
   decide
 

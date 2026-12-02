@@ -1,2 +1,2 @@
-import RTDB.System.Assumptions
+import RTDB.System.Assumptions.Erasure
 import RTDB.System.Default
