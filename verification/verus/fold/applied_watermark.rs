@@ -1,4 +1,4 @@
-use crate::replay_progress::{AppliedUpdate, Regression, applied_update};
+use crate::applied_record_progress::{AppliedUpdate, Regression, applied_update};
 use vstd::prelude::*;
 
 verus! {

@@ -1,7 +1,4 @@
-#[path = "../../../rust/crates/db/src/journal/replay_order.rs"]
-mod replay_order;
-
-use replay_order::{PageProgress, admits_page_position, after_page, after_trim, following};
+use crate::replay_order::{PageProgress, admits_page_position, after_page, after_trim, following};
 use vstd::prelude::*;
 
 verus! {
@@ -88,5 +85,3 @@ fn trim_through_the_anchor_preserves_the_applied_cut() {
 }
 
 }
-
-fn main() {}

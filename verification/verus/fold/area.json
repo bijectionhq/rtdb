@@ -7,19 +7,74 @@
     "proof::ack::may_acknowledge": "rust/crates/fold/src/ack.rs",
     "proof::admission_bounds::announced_in_evidence": "rust/crates/fold/src/admission_bounds.rs",
     "proof::admission_bounds::suffix_verdict": "rust/crates/fold/src/admission_bounds.rs",
+    "proof::applied_watermark::replay_preserves_original_watermark_and_receipt": "verification/verus/fold/applied_watermark.rs",
+    "proof::catalog_cut_boundary::completed_prefix": "rust/crates/replication/src/catalog_cut.rs",
+    "proof::catalog_cut_boundary::completes_snapshot_replay": "rust/crates/replication/src/catalog_cut.rs",
+    "proof::catalog_cut_boundary::matches_snapshot_root": "rust/crates/replication/src/catalog_cut.rs",
+    "proof::checkpoint_input::consumed": "rust/crates/tx/src/transact/checkpoint_input.rs",
     "proof::cover::first_suffix_position": "rust/crates/fold/src/cover.rs",
     "proof::cursor_decision::classify": "rust/crates/fold/src/cursor_decision.rs",
     "proof::cursor_decision::classify_claim": "rust/crates/fold/src/cursor_decision.rs",
     "proof::intake::advances_coordinate": "rust/crates/fold/src/intake.rs",
     "proof::intake::next_ordinal": "rust/crates/fold/src/intake.rs",
+    "proof::journal_checkpoint::admitted_checkpoint_supplies_exact_base": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::admitted_step_is_one_successor": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::deferred_checkpoint_replays_both_sides_of_its_announcement": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_checkpoint::eof_is_required": "verification/verus/fold/journal_checkpoint.rs",
+    "proof::journal_pages::admitted_page_extends_the_applied_prefix": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::resumed_page_uses_only_the_captured_prefix": "verification/verus/fold/journal_pages.rs",
+    "proof::journal_pages::trim_through_the_anchor_preserves_the_applied_cut": "verification/verus/fold/journal_pages.rs",
     "proof::laws::acknowledged_head_cannot_prove_regression": "verification/verus/fold/laws.rs",
     "proof::laws::sealed_but_unapplied_is_never_writable": "verification/verus/fold/laws.rs",
     "proof::laws::unapplied_record_cannot_be_acknowledged": "verification/verus/fold/laws.rs",
+    "proof::offset_coverage::a_trimmed_prefix_reports_its_first_required_record": "verification/verus/fold/offset_coverage.rs",
+    "proof::offset_coverage::an_exhausted_offset_cannot_be_below_a_retained_prefix": "verification/verus/fold/offset_coverage.rs",
+    "proof::offset_coverage::empty_checkpoint_with_untrimmed_log_can_replay": "verification/verus/fold/offset_coverage.rs",
+    "proof::offset_coverage::replay_can_start_at_the_first_retained_record": "verification/verus/fold/offset_coverage.rs",
     "proof::projections::claim_code_commutes": "verification/verus/fold/projections.rs",
     "proof::projections::decision_code_commutes": "verification/verus/fold/projections.rs",
     "proof::projections::readiness_code_commutes": "verification/verus/fold/projections.rs",
+    "proof::publication_identity::same_publication_digest": "rust/crates/format/src/publication_identity.rs",
+    "proof::readback_identity_boundary::matching_present_integer": "rust/crates/replication/src/readback_identity.rs",
+    "proof::readback_identity_boundary::own_readback_term": "rust/crates/replication/src/readback_identity.rs",
+    "proof::readback_identity_boundary::readback_matches_transaction": "rust/crates/replication/src/readback_identity.rs",
+    "proof::readback_identity_boundary::same_fingerprint": "rust/crates/replication/src/readback_identity.rs",
+    "proof::readback_identity_boundary::transaction_completion": "rust/crates/replication/src/readback_identity.rs",
     "proof::ready::readiness": "rust/crates/fold/src/ready.rs",
-    "proof::select::eligible_position": "rust/crates/fold/src/select.rs"
+    "proof::recovery_promotion::WriterActivation::installed": "rust/crates/replication/src/recovery_promotion.rs",
+    "proof::recovery_promotion::WriterActivation::is_active": "rust/crates/replication/src/recovery_promotion.rs",
+    "proof::recovery_promotion::may_promote": "rust/crates/replication/src/recovery_promotion.rs",
+    "proof::recovery_promotion::publish_installed_prefix": "rust/crates/replication/src/recovery_promotion.rs",
+    "proof::recovery_promotion::writer_activation": "rust/crates/replication/src/recovery_promotion.rs",
+    "proof::replay_floor_boundary::missing_replay_offset": "rust/crates/replication/src/replay_floor.rs",
+    "proof::replay_order::admits_checkpoint": "rust/crates/db/src/journal/replay_order.rs",
+    "proof::replay_order::admits_entry": "rust/crates/db/src/journal/replay_order.rs",
+    "proof::replay_order::admits_page_position": "rust/crates/db/src/journal/replay_order.rs",
+    "proof::replay_order::after_page": "rust/crates/db/src/journal/replay_order.rs",
+    "proof::replay_order::after_trim": "rust/crates/db/src/journal/replay_order.rs",
+    "proof::replay_order::following": "rust/crates/db/src/journal/replay_order.rs",
+    "proof::applied_record_progress::applied_update": "rust/crates/replication/src/replay_progress.rs",
+    "proof::select::eligible_position": "rust/crates/fold/src/select.rs",
+    "proof::snapshot_publication::a_drained_supported_history_can_publish_its_prefix": "verification/verus/fold/snapshot_publication.rs",
+    "proof::snapshot_publication::a_pending_boundary_blocks_publication": "verification/verus/fold/snapshot_publication.rs",
+    "proof::snapshot_publication::an_undrained_resolution_blocks_publication": "verification/verus/fold/snapshot_publication.rs",
+    "proof::snapshot_publication::an_untracked_history_cannot_publish": "verification/verus/fold/snapshot_publication.rs",
+    "proof::snapshot_publication::another_checkpoint_cannot_anchor_the_original_suffix": "verification/verus/fold/snapshot_publication.rs",
+    "proof::snapshot_publication::genesis_credentials_cannot_resume_a_published_root": "verification/verus/fold/snapshot_publication.rs",
+    "proof::snapshot_publication::replay_cannot_advance_past_the_selected_cut": "verification/verus/fold/snapshot_publication.rs",
+    "proof::snapshot_publication::resume_rejects_a_substituted_root_even_at_the_same_boundary": "verification/verus/fold/snapshot_publication.rs",
+    "proof::snapshot_publication::suffix_replay_requires_custody": "verification/verus/fold/snapshot_publication.rs",
+    "proof::transaction_completion::acknowledged_result_equals_applied_result": "verification/verus/fold/transaction_completion.rs",
+    "proof::transaction_completion::acknowledgement_requires_exact_payload": "verification/verus/fold/transaction_completion.rs",
+    "proof::transaction_completion::acknowledgement_requires_exact_sequence": "verification/verus/fold/transaction_completion.rs",
+    "proof::transaction_completion::acknowledgement_requires_exact_term": "verification/verus/fold/transaction_completion.rs",
+    "proof::transaction_completion::enqueued_does_not_acknowledge": "verification/verus/fold/transaction_completion.rs",
+    "proof::transaction_completion::failed_apply_fails_pending_write": "verification/verus/fold/transaction_completion.rs",
+    "proof::transaction_completion::mismatch_fails_pending_write": "verification/verus/fold/transaction_completion.rs",
+    "proof::writer_recovery::applied_prefix_enables_promotion_and_serving": "verification/verus/fold/writer_recovery.rs",
+    "proof::writer_recovery::unapplied_prefix_blocks_promotion_and_activation": "verification/verus/fold/writer_recovery.rs",
+    "proof::writer_recovery::unknown_prefix_cannot_promote": "verification/verus/fold/writer_recovery.rs",
+    "proof::writer_recovery::writer_waits_for_the_recovered_prefix": "verification/verus/fold/writer_recovery.rs"
   },
   "controls": {
     "claim_opens_from_stale_tip": {
@@ -188,6 +243,688 @@
         {
           "file": "rust/crates/fold/src/select.rs",
           "function": "eligible_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "snapshot_publication_resume_with_a_substituted_root_digest": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "        (Some(left), Some(right)) => same_publication_digest(left, right),",
+          "replace": "        (Some(left), Some(_)) => same_publication_digest(left, left),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "function": "matches_snapshot_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "snapshot_publication_cross_pending_block": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "if tracking && !block_pending && !apply_deferred {",
+          "replace": "if tracking && !apply_deferred {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "function": "completed_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "snapshot_publication_cross_pending_block_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "if tracking && !block_pending && !apply_deferred {",
+          "replace": "if tracking && !apply_deferred {"
+        },
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "tracking && !block_pending && !apply_deferred,",
+          "replace": "tracking && !apply_deferred,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/snapshot_publication.rs",
+          "function": "a_pending_boundary_blocks_publication",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "snapshot_publication_cross_deferred_readback": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "if tracking && !block_pending && !apply_deferred {",
+          "replace": "if tracking && !block_pending {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "function": "completed_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "snapshot_publication_cross_deferred_readback_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "if tracking && !block_pending && !apply_deferred {",
+          "replace": "if tracking && !block_pending {"
+        },
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "tracking && !block_pending && !apply_deferred,",
+          "replace": "tracking && !block_pending,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/snapshot_publication.rs",
+          "function": "an_undrained_resolution_blocks_publication",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "snapshot_publication_publish_untracked_history": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "if tracking && !block_pending && !apply_deferred {",
+          "replace": "if !block_pending && !apply_deferred {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "function": "completed_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "snapshot_publication_publish_untracked_history_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "if tracking && !block_pending && !apply_deferred {",
+          "replace": "if !block_pending && !apply_deferred {"
+        },
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "tracking && !block_pending && !apply_deferred,",
+          "replace": "!block_pending && !apply_deferred,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/snapshot_publication.rs",
+          "function": "an_untracked_history_cannot_publish",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "snapshot_publication_allow_a_later_prefix_during_resume": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "&& replayed_end == captured_end && (captured_base == captured_end || held_suffix)",
+          "replace": "&& replayed_end >= captured_end && (captured_base == captured_end || held_suffix)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "function": "completes_snapshot_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "snapshot_publication_resume_without_the_original_suffix_hold": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": " && (captured_base == captured_end || held_suffix)\n}",
+          "replace": "\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "function": "completes_snapshot_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "snapshot_publication_resume_from_another_checkpoint": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "find": "    loaded_base == captured_base && captured_base <= captured_end\n",
+          "replace": "    captured_base <= captured_end\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/catalog_cut.rs",
+          "function": "completes_snapshot_replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "offset_coverage_exclude_the_floor": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/replay_floor.rs",
+          "find": "if requested < first_retained",
+          "replace": "if requested <= first_retained"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/replay_floor.rs",
+          "function": "missing_replay_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "offset_coverage_exclude_the_floor_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/replay_floor.rs",
+          "find": "if requested < first_retained",
+          "replace": "if requested <= first_retained"
+        },
+        {
+          "file": "rust/crates/replication/src/replay_floor.rs",
+          "find": "(after as int) + 1 < first_retained as int",
+          "replace": "(after as int) + 1 <= first_retained as int"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/offset_coverage.rs",
+          "function": "replay_can_start_at_the_first_retained_record",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/offset_coverage.rs",
+          "function": "empty_checkpoint_with_untrimmed_log_can_replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "offset_coverage_require_the_already_covered_record": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/replay_floor.rs",
+          "find": "after.checked_add(1)",
+          "replace": "after.checked_add(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/replay_floor.rs",
+          "function": "missing_replay_offset",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/replication/src/replay_floor.rs",
+          "function": "missing_replay_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "offset_coverage_require_the_already_covered_record_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/replay_floor.rs",
+          "find": "after.checked_add(1)",
+          "replace": "after.checked_add(0)"
+        },
+        {
+          "file": "rust/crates/replication/src/replay_floor.rs",
+          "find": "(after as int) + 1 < first_retained as int",
+          "replace": "after < first_retained"
+        },
+        {
+          "file": "rust/crates/replication/src/replay_floor.rs",
+          "find": "out.unwrap() as int == (after as int) + 1",
+          "replace": "out.unwrap() == after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/offset_coverage.rs",
+          "function": "replay_can_start_at_the_first_retained_record",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/offset_coverage.rs",
+          "function": "a_trimmed_prefix_reports_its_first_required_record",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fold/offset_coverage.rs",
+          "function": "empty_checkpoint_with_untrimmed_log_can_replay",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "applied_watermark_replace_recorded_source_with_tx": {
+      "defect": "Substitute the transaction ID for the recorded source position.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/replay_progress.rs",
+          "find": "    let source = offered_source.unwrap_or(previous_source);",
+          "replace": "    let source = match &completed { Some((tx, _)) => *tx, None => previous_source };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/replay_progress.rs",
+          "function": "applied_update",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "applied_watermark_lose_applied_transaction": {
+      "defect": "Advance the source watermark without the selected original receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/replay_progress.rs",
+          "find": "    Ok(AppliedUpdate { source, completed })",
+          "replace": "    Ok(AppliedUpdate { source, completed: None })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/replay_progress.rs",
+          "function": "applied_update",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_recovery_promote_after_unknown_frame": {
+      "defect": "A grant holder promotes after encountering an unrecognized replica frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/recovery_promotion.rs",
+          "find": "    recognized_prefix && prefix_applied && may_lead && !already_leading && holds_grant",
+          "replace": "    prefix_applied && may_lead && !already_leading && holds_grant"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/recovery_promotion.rs",
+          "function": "may_promote",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_recovery_promote_with_unapplied_prefix": {
+      "defect": "A grant holder promotes while a record it has read is still unapplied.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/recovery_promotion.rs",
+          "find": "    recognized_prefix && prefix_applied && may_lead && !already_leading && holds_grant",
+          "replace": "    recognized_prefix && may_lead && !already_leading && holds_grant"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/recovery_promotion.rs",
+          "function": "may_promote",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_recovery_activate_after_append_before_apply": {
+      "defect": "A confirmed append can activate a replacement writer while its installed state is behind.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/recovery_promotion.rs",
+          "find": "        if self.is_active() || (confirmed && recognized && prefix_applied && installed == Some(received)) {",
+          "replace": "        if self.is_active() || (confirmed && recognized && prefix_applied) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/recovery_promotion.rs",
+          "function": "installed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_recovery_activate_with_unapplied_prefix": {
+      "defect": "A replacement writer activates at the received position while a record it has read is still unapplied.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/recovery_promotion.rs",
+          "find": "        if self.is_active() || (confirmed && recognized && prefix_applied && installed == Some(received)) {",
+          "replace": "        if self.is_active() || (confirmed && recognized && installed == Some(received)) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/replication/src/recovery_promotion.rs",
+          "function": "installed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "transaction_completion_acknowledge_on_enqueue": {
+      "defect": "Returning from provider enqueue delivers the staged transaction result to its caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/readback_identity.rs",
+          "find": "TransactionEvent::Enqueued(_) => None,",
+          "replace": "TransactionEvent::Enqueued(staged) => Some(Ok(staged)),"
+        },
+        {
+          "file": "rust/crates/replication/src/readback_identity.rs",
+          "find": "TransactionEvent::Enqueued(..) => None,",
+          "replace": "TransactionEvent::Enqueued(staged) => Some(Ok(staged)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/transaction_completion.rs",
+          "function": "enqueued_does_not_acknowledge",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "transaction_completion_skip_fingerprint_check": {
+      "defect": "Any present fingerprints are treated as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/readback_identity.rs",
+          "find": "(true, Some(appended), Some(observed)) => same_fingerprint(appended, observed),",
+          "replace": "(true, Some(_), Some(_)) => true,"
+        },
+        {
+          "file": "rust/crates/replication/src/readback_identity.rs",
+          "find": "(true, Some(expected), Some(actual)) => expected@ == actual@,",
+          "replace": "(true, Some(_), Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/transaction_completion.rs",
+          "function": "acknowledgement_requires_exact_payload",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "transaction_completion_accept_another_term": {
+      "defect": "Any term is considered local while the driver is leading.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/readback_identity.rs",
+          "find": "Some(term) => term == observed,",
+          "replace": "Some(_) => true,"
+        },
+        {
+          "file": "rust/crates/replication/src/readback_identity.rs",
+          "find": "ensures own == (leader == Some(observed)),",
+          "replace": "ensures own == leader.is_some(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/transaction_completion.rs",
+          "function": "acknowledgement_requires_exact_term",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "transaction_completion_accept_another_sequence": {
+      "defect": "Pending lookup and completion accept a later sequence.",
+      "mutate": [
+        {
+          "file": "rust/crates/replication/src/readback_identity.rs",
+          "find": "Some(observed) => observed == expected,",
+          "replace": "Some(observed) => observed >= expected,"
+        },
+        {
+          "file": "rust/crates/replication/src/readback_identity.rs",
+          "find": "ensures matched == (observed == Some(expected)),",
+          "replace": "ensures matched == (observed matches Some(sequence) && sequence >= expected),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/transaction_completion.rs",
+          "function": "acknowledgement_requires_exact_sequence",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "journal_checkpoint_skip_a_record": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    position == next && current_epoch <= entry_epoch\n",
+          "replace": "    position >= next && current_epoch <= entry_epoch\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_checkpoint_replay_a_stale_epoch": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    position == next && current_epoch <= entry_epoch\n",
+          "replace": "    position == next\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_checkpoint_adopt_checkpoint_for_another_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    through == head && (announced == next || (!restore && announced > head))\n",
+          "replace": "    through <= head && (announced == next || (!restore && announced > head))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_checkpoint_defer_a_restored_checkpoint": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    through == head && (announced == next || (!restore && announced > head))\n",
+          "replace": "    through == head && (announced == next || announced > head)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_checkpoint_permit_unconsumed_checkpoint_bytes": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/checkpoint_input.rs",
+          "find": "    remaining == 0\n",
+          "replace": "    remaining <= 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/checkpoint_input.rs",
+          "function": "consumed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_accept_a_skipped_position": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && floor <= position && position <= page_head && position <= target && position >= expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_accept_a_position_above_the_page_head": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && floor <= position && position <= target && position == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_accept_a_position_beyond_the_captured_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && floor <= position && position <= page_head && position == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_verify_a_trimmed_anchor": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    floor > 0 && floor <= position && position <= page_head && position <= target && position == expected\n",
+          "replace": "    floor > 0 && position <= page_head && position <= target && position == expected\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "admits_page_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_publish_an_incomplete_prefix": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    if applied == target {\n",
+          "replace": "    if applied <= target {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_keep_the_prefix_for_a_foreign_anchor": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    if verify == Some(requested_from) && requested_from <= target && following(requested_from) == Some(floor) {\n",
+          "replace": "    if verify.is_some() && requested_from <= target && following(requested_from) == Some(floor) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_restart_past_the_captured_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "    } else if requested_from < floor && floor <= target {\n",
+          "replace": "    } else if requested_from < floor {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "journal_pages_retry_a_stalled_page": {
+      "mutate": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "find": "if from > requested_from",
+          "replace": "if from >= requested_from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/db/src/journal/replay_order.rs",
+          "function": "after_page",
           "category": "postcondition not satisfied"
         }
       ]

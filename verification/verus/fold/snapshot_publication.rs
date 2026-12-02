@@ -1,4 +1,4 @@
-use crate::production::{completed_prefix, completes_snapshot_replay, matches_snapshot_root};
+use crate::catalog_cut_boundary::{completed_prefix, completes_snapshot_replay, matches_snapshot_root};
 use vstd::prelude::*;
 
 verus! {

@@ -1,9 +1,4 @@
-#[path = "../../../rust/crates/db/src/journal/replay_order.rs"]
-mod replay_order;
-#[path = "../../../rust/crates/tx/src/transact/checkpoint_input.rs"]
-mod checkpoint_input;
-
-use replay_order::{admits_checkpoint, admits_entry, following};
+use crate::replay_order::{admits_checkpoint, admits_entry, following};
 use vstd::prelude::*;
 
 verus! {
@@ -52,5 +47,3 @@ fn deferred_checkpoint_replays_both_sides_of_its_announcement() {
 }
 
 }
-
-fn main() {}

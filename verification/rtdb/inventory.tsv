@@ -31,8 +31,9 @@ rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	rewrite	r-w7-erase	env
 rust/crates/db/src/acknowledged.rs	retained_watch_ack	verus	merge	codex/funded-recovery-hosted-integration	fold	design	active
 rust/crates/db/src/commissioning/entry.rs	retained_watch_journal	verus	rewrite	codex/funded-recovery-hosted-integration	envelope / framing_decoders (with W2)	design	active
 rust/crates/db/src/journal/record_frame.rs	retained_watch_journal	verus	rewrite	codex/funded-recovery-hosted-integration	envelope / framing_decoders (with W2)	design	active
-rust/crates/db/src/journal/replay_order.rs	hosted_checkpoint_replay	verus	merge	codex/funded-recovery-hosted-integration	fold	design	active
-rust/crates/db/src/journal/replay_order.rs	hosted_replay_driver	verus	merge	codex/funded-recovery-hosted-integration	fold	design	active
+rust/crates/db/src/journal/replay_order.rs	fold	verus	keep	codex/funded-recovery-hosted-integration	fold	design	active
+rust/crates/db/src/journal/replay_order.rs	hosted_checkpoint_replay	verus	merge	codex/funded-recovery-hosted-integration	fold	design	retired
+rust/crates/db/src/journal/replay_order.rs	hosted_replay_driver	verus	merge	codex/funded-recovery-hosted-integration	fold	design	retired
 rust/crates/db/src/multi/replay_protection/decision.rs	hosted_replay_custody	verus	retire	codex/funded-recovery-hosted-integration	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/db/src/multi/retirement/decision.rs	replicated_terminal_disposal	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
 rust/crates/db/src/multi/store_hold/admission.rs	retained_store_delivery	verus	move	codex/funded-recovery-hosted-integration	Bijection Store adapter	design	active
@@ -42,17 +43,25 @@ rust/crates/directory/src/receiver_clock_step.rs	receiver_clock	verus	merge	r-w6
 rust/crates/flight-sql/src/server/egress_gate.rs	retained_store_delivery	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/flight-sql/src/v1/store/append_decode.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/flight-sql/src/v1/store/read_reply.rs	hosted_store_read_clock	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/fold/src/ack.rs	fold	verus	keep	r-w2-fold	fold	design	active
+rust/crates/fold/src/admission_bounds.rs	fold	verus	keep	r-w2-fold	fold	design	active
+rust/crates/fold/src/cover.rs	fold	verus	keep	r-w2-fold	fold	design	active
+rust/crates/fold/src/cursor_decision.rs	fold	verus	keep	r-w2-fold	fold	design	active
+rust/crates/fold/src/intake.rs	fold	verus	keep	r-w2-fold	fold	design	active
+rust/crates/fold/src/ready.rs	fold	verus	keep	r-w2-fold	fold	design	active
+rust/crates/fold/src/select.rs	fold	verus	keep	r-w2-fold	fold	design	active
 rust/crates/format/src/catalog/checkpoint_files.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 rust/crates/format/src/certified_checkpoint.rs	certified_checkpoint	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/format/src/envelope/decoder.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-rust/crates/format/src/envelope/decoder.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	active
+rust/crates/format/src/envelope/decoder.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 rust/crates/format/src/envelope/log_headers.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-rust/crates/format/src/envelope/log_headers.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	active
+rust/crates/format/src/envelope/log_headers.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 rust/crates/format/src/envelope/log_headers.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 rust/crates/format/src/envelope/wire.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-rust/crates/format/src/envelope/wire.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	active
-rust/crates/format/src/publication_identity.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	active
+rust/crates/format/src/envelope/wire.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
+rust/crates/format/src/publication_identity.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/format/src/publication_identity.rs	certified_checkpoint	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
+rust/crates/format/src/publication_identity.rs	fold	verus	keep	r-w2-replication	fold	design	active
 rust/crates/format/src/publication_identity.rs	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
@@ -99,18 +108,23 @@ rust/crates/query/src/rank_cutoff.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Quer
 rust/crates/query/src/settings/retained_position.rs	retained_control_position	verus	move	r-w9-retire-docs	hosted platform	design	active
 rust/crates/query/src/shared_plan_entries.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/replication/src/admission_step.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-rust/crates/replication/src/catalog_cut.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	active
+rust/crates/replication/src/catalog_cut.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
+rust/crates/replication/src/catalog_cut.rs	fold	verus	keep	r-w2-replication	fold	design	active
 rust/crates/replication/src/checkpoint_discovery.rs	checkpoint_discovery	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/replication/src/maintenance_class.rs	maintenance_class	verus	rewrite	r-w2-fold	checkpoint bound	design	active
 rust/crates/replication/src/promotion.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-rust/crates/replication/src/readback_identity.rs	native_acknowledgement	verus	merge	r-w2-fold	fold	design	active
+rust/crates/replication/src/readback_identity.rs	fold	verus	keep	r-w2-replication	fold	design	active
+rust/crates/replication/src/readback_identity.rs	native_acknowledgement	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/replication/src/readback_identity.rs	readback_identity	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-rust/crates/replication/src/recovery_promotion.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	active
+rust/crates/replication/src/recovery_promotion.rs	fold	verus	keep	r-w2-replication	fold	design	active
+rust/crates/replication/src/recovery_promotion.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/replication/src/recovery_promotion.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 rust/crates/replication/src/repair_decision.rs	local_repair	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/replication/src/replay_closure_algorithm.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-rust/crates/replication/src/replay_floor.rs	replay_floor	verus	merge	r-w2-fold	fold	design	active
-rust/crates/replication/src/replay_progress.rs	replay_progress	verus	merge	r-w2-fold	fold	design	active
+rust/crates/replication/src/replay_floor.rs	fold	verus	keep	r-w2-replication	fold	design	active
+rust/crates/replication/src/replay_floor.rs	replay_floor	verus	merge	r-w2-fold	fold	design	retired
+rust/crates/replication/src/replay_progress.rs	fold	verus	keep	r-w2-replication	fold	design	active
+rust/crates/replication/src/replay_progress.rs	replay_progress	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/replication/src/retirement_receipt.rs	trie_removal_receipt	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 rust/crates/search/src/member_bounds.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/search/src/rank_windows.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
@@ -138,7 +152,8 @@ rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/resolution_candidate.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
 rust/crates/tx/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
-rust/crates/tx/src/transact/checkpoint_input.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	active
+rust/crates/tx/src/transact/checkpoint_input.rs	fold	verus	keep	r-w4-temporal	fold	design	active
+rust/crates/tx/src/transact/checkpoint_input.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
 rust/crates/tx/src/transact/publication.rs	retained_watch_publication	verus	rewrite	r-w4-temporal	apply_before_observe	design	active
 rust/crates/tx/src/transact/publication.rs	root_store_tombstone	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/tx/src/transact/store_apply.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
@@ -474,8 +489,8 @@ verification/tla/ForkPublication.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.
 verification/tla/ForkPublication.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	inferred	active
 verification/tla/FragmentResidence.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
 verification/tla/FragmentResidence.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/FrozenReceiptCut.cfg	-	tla	port	r-w2-fold	RTDB.Recovery receipt laws	inferred	active
-verification/tla/FrozenReceiptCut.tla	-	tla	port	r-w2-fold	RTDB.Recovery receipt laws	inferred	active
+verification/tla/FrozenReceiptCut.cfg	-	tla	port	r-w2-fold	RTDB.Recovery receipt laws	inferred	retired
+verification/tla/FrozenReceiptCut.tla	-	tla	port	r-w2-fold	RTDB.Recovery receipt laws	inferred	retired
 verification/tla/FundedRecoveryEndgame.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
 verification/tla/FundedRecoveryEndgame.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
 verification/tla/HostedExactRetirement.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
@@ -628,12 +643,12 @@ verification/tla/WriterClockLease.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla 
 verification/tla/WriterClockLease.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
 verification/tla/WriterClockLease_control_fence_last_stamp.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
 verification/tla/WriterClockLease_witness.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
-verification/verus/catalog_cut/area.json	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/catalog_cut/area.json	catalog_cut	verus	merge	r-w2-fold	fold	design	active
-verification/verus/catalog_cut/laws.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/catalog_cut/laws.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	active
-verification/verus/catalog_cut/proof.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/catalog_cut/proof.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	active
+verification/verus/catalog_cut/area.json	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/catalog_cut/area.json	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/catalog_cut/laws.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/catalog_cut/laws.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/catalog_cut/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/catalog_cut/proof.rs	catalog_cut	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/catalog_reclamation/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/catalog_reclamation/area.json	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/catalog_reclamation/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
@@ -668,6 +683,28 @@ verification/verus/direct_archive_plan/area.json	-	verus	retire	r-w9-retire-docs
 verification/verus/direct_archive_plan/area.json	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/direct_archive_plan/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/direct_archive_plan/proof.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
+verification/verus/fold/applied_watermark.rs	-	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/applied_watermark.rs	fold	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/area.json	-	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/area.json	fold	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/journal_checkpoint.rs	-	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/journal_checkpoint.rs	fold	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/journal_pages.rs	-	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/journal_pages.rs	fold	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/laws.rs	-	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/laws.rs	fold	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/offset_coverage.rs	-	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/offset_coverage.rs	fold	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/projections.rs	-	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/projections.rs	fold	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/proof.rs	-	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/proof.rs	fold	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/snapshot_publication.rs	-	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/snapshot_publication.rs	fold	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/transaction_completion.rs	-	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/transaction_completion.rs	fold	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/writer_recovery.rs	-	verus	keep	r-w2-fold	fold	design	active
+verification/verus/fold/writer_recovery.rs	fold	verus	keep	r-w2-fold	fold	design	active
 verification/verus/footprint_grant_order/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/footprint_grant_order/area.json	footprint_grant_order	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/footprint_grant_order/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
@@ -682,7 +719,7 @@ verification/verus/framing_decoders/area.json	-	verus	keep	r-w2-fold	RTDB.Recove
 verification/verus/framing_decoders/area.json	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/decoder_leaves.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/decoder_leaves.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/framing_decoders/decoder_leaves.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	active
+verification/verus/framing_decoders/decoder_leaves.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 verification/verus/framing_decoders/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/laws.rs	framing_decoders	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/framing_decoders/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
@@ -696,18 +733,18 @@ verification/verus/holder_handoff/area.json	-	verus	merge	codex/funded-recovery-
 verification/verus/holder_handoff/area.json	holder_handoff	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
 verification/verus/holder_handoff/proof.rs	-	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
 verification/verus/holder_handoff/proof.rs	holder_handoff	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-verification/verus/hosted_checkpoint_replay/area.json	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/hosted_checkpoint_replay/area.json	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	active
-verification/verus/hosted_checkpoint_replay/proof.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/hosted_checkpoint_replay/proof.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	active
+verification/verus/hosted_checkpoint_replay/area.json	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/hosted_checkpoint_replay/area.json	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/hosted_checkpoint_replay/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/hosted_checkpoint_replay/proof.rs	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_replay_custody/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/hosted_replay_custody/area.json	hosted_replay_custody	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/hosted_replay_custody/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/hosted_replay_custody/proof.rs	hosted_replay_custody	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-verification/verus/hosted_replay_driver/area.json	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/hosted_replay_driver/area.json	hosted_replay_driver	verus	merge	r-w2-fold	fold	design	active
-verification/verus/hosted_replay_driver/proof.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/hosted_replay_driver/proof.rs	hosted_replay_driver	verus	merge	r-w2-fold	fold	design	active
+verification/verus/hosted_replay_driver/area.json	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/hosted_replay_driver/area.json	hosted_replay_driver	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/hosted_replay_driver/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/hosted_replay_driver/proof.rs	hosted_replay_driver	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_store_read_clock/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/hosted_store_read_clock/area.json	hosted_store_read_clock	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/hosted_store_read_clock/proof.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
@@ -772,19 +809,19 @@ verification/verus/member_probe/laws.rs	member_probe	verus	merge	codex/funded-re
 verification/verus/member_probe/proof.rs	-	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
 verification/verus/member_probe/proof.rs	member_probe	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
 verification/verus/native_acknowledgement/README.md	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/native_acknowledgement/area.json	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/native_acknowledgement/area.json	native_acknowledgement	verus	merge	r-w2-fold	fold	design	active
-verification/verus/native_acknowledgement/laws.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/native_acknowledgement/laws.rs	native_acknowledgement	verus	merge	r-w2-fold	fold	design	active
-verification/verus/native_acknowledgement/proof.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/native_acknowledgement/proof.rs	native_acknowledgement	verus	merge	r-w2-fold	fold	design	active
-verification/verus/native_append_projection/README.md	-	verus	merge	r-w2-fold	framing_decoders	design	active
-verification/verus/native_append_projection/area.json	-	verus	merge	r-w2-fold	framing_decoders	design	active
-verification/verus/native_append_projection/area.json	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	active
-verification/verus/native_append_projection/laws.rs	-	verus	merge	r-w2-fold	framing_decoders	design	active
-verification/verus/native_append_projection/laws.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	active
-verification/verus/native_append_projection/proof.rs	-	verus	merge	r-w2-fold	framing_decoders	design	active
-verification/verus/native_append_projection/proof.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	active
+verification/verus/native_acknowledgement/area.json	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/native_acknowledgement/area.json	native_acknowledgement	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/native_acknowledgement/laws.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/native_acknowledgement/laws.rs	native_acknowledgement	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/native_acknowledgement/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/native_acknowledgement/proof.rs	native_acknowledgement	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/native_append_projection/README.md	-	verus	merge	r-w2-fold	framing_decoders	design	retired
+verification/verus/native_append_projection/area.json	-	verus	merge	r-w2-fold	framing_decoders	design	retired
+verification/verus/native_append_projection/area.json	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
+verification/verus/native_append_projection/laws.rs	-	verus	merge	r-w2-fold	framing_decoders	design	retired
+verification/verus/native_append_projection/laws.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
+verification/verus/native_append_projection/proof.rs	-	verus	merge	r-w2-fold	framing_decoders	design	retired
+verification/verus/native_append_projection/proof.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 verification/verus/ordered_replay/area.json	-	verus	keep	codex/funded-recovery-hosted-integration	RTDB.Recovery / RTDB.Multi	design	active
 verification/verus/ordered_replay/area.json	ordered_replay	verus	keep	codex/funded-recovery-hosted-integration	RTDB.Recovery / RTDB.Multi	design	active
 verification/verus/ordered_replay/proof.rs	-	verus	keep	codex/funded-recovery-hosted-integration	RTDB.Recovery / RTDB.Multi	design	active
@@ -827,13 +864,13 @@ verification/verus/receiver_clock/laws.rs	-	verus	merge	r-w6-tenure	writer_sessi
 verification/verus/receiver_clock/laws.rs	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 verification/verus/receiver_clock/proof.rs	-	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 verification/verus/receiver_clock/proof.rs	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
-verification/verus/recovered_writer_activation/README.md	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/recovered_writer_activation/area.json	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/recovered_writer_activation/area.json	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	active
-verification/verus/recovered_writer_activation/laws.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/recovered_writer_activation/laws.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	active
-verification/verus/recovered_writer_activation/proof.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/recovered_writer_activation/proof.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	active
+verification/verus/recovered_writer_activation/README.md	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/recovered_writer_activation/area.json	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/recovered_writer_activation/area.json	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/recovered_writer_activation/laws.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/recovered_writer_activation/laws.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/recovered_writer_activation/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/recovered_writer_activation/proof.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/replay_admission/area.json	-	verus	retire	codex/funded-recovery-hosted-integration	tenure session and policy	design	active
 verification/verus/replay_admission/area.json	replay_admission	verus	retire	codex/funded-recovery-hosted-integration	tenure session and policy	design	active
 verification/verus/replay_admission/laws.rs	-	verus	retire	codex/funded-recovery-hosted-integration	tenure session and policy	design	active
@@ -857,18 +894,18 @@ verification/verus/replay_deadline/laws.rs	-	verus	merge	codex/funded-recovery-h
 verification/verus/replay_deadline/laws.rs	replay_deadline	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
 verification/verus/replay_deadline/proof.rs	-	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
 verification/verus/replay_deadline/proof.rs	replay_deadline	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-verification/verus/replay_floor/area.json	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/replay_floor/area.json	replay_floor	verus	merge	r-w2-fold	fold	design	active
-verification/verus/replay_floor/laws.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/replay_floor/laws.rs	replay_floor	verus	merge	r-w2-fold	fold	design	active
-verification/verus/replay_floor/proof.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/replay_floor/proof.rs	replay_floor	verus	merge	r-w2-fold	fold	design	active
-verification/verus/replay_progress/area.json	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/replay_progress/area.json	replay_progress	verus	merge	r-w2-fold	fold	design	active
-verification/verus/replay_progress/laws.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/replay_progress/laws.rs	replay_progress	verus	merge	r-w2-fold	fold	design	active
-verification/verus/replay_progress/proof.rs	-	verus	merge	r-w2-fold	fold	design	active
-verification/verus/replay_progress/proof.rs	replay_progress	verus	merge	r-w2-fold	fold	design	active
+verification/verus/replay_floor/area.json	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/replay_floor/area.json	replay_floor	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/replay_floor/laws.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/replay_floor/laws.rs	replay_floor	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/replay_floor/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/replay_floor/proof.rs	replay_floor	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/replay_progress/area.json	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/replay_progress/area.json	replay_progress	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/replay_progress/laws.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/replay_progress/laws.rs	replay_progress	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/replay_progress/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
+verification/verus/replay_progress/proof.rs	replay_progress	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/replayed_reset/area.json	-	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
 verification/verus/replayed_reset/area.json	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
 verification/verus/replayed_reset/laws.rs	-	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
