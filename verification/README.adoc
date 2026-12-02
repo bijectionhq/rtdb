@@ -222,14 +222,14 @@ It also exercises the Azure adapter against a loopback provider and separately m
   `lean/CatalogRecovery.lean` checks that rebuilding the pending historical-trie index gives the same promotion as scanning the durable catalog.
   `lean/CheckpointDiscovery.lean` proves that any chain of metadata retries advances strictly and fits within the remaining index range.
   `lean/SystemTime.lean` proves strict system-time order over arbitrary mixed resolver histories and proves that a completed prefix's last assigned time suffices to resume its clock trace.
-  `lean/CompactionPlanner.lean` compares simultaneous traversal with independently routing each input segment and filtering its flat rows.
-  For a finite admitted overlay and correctly placed input rows, it preserves the list of qualifying row occurrences even when one input's leaf crosses another input's branch or a job selects a strict prefix.
-  This model takes the outline and row placement as premises. The Rust traversal and Arrow metadata decoder do not use the Lean definitions.
-  `lean/CompactionMerge.lean` proves that taking minimum heads from ordered input pages emits all occurrences in key order.
+  The link:rtdb/RTDB/Repr/Layout/Planner.lean[planner laws] compare simultaneous traversal with independently routing each input segment and filtering its flat rows.
+  For a finite admitted overlay and correctly placed input rows, the traversal preserves qualifying row occurrences when one input's leaf crosses another input's branch or a job selects a strict prefix.
+  The proof takes the outline and row placement as premises.
+  The link:rtdb/RTDB/Repr/Heap.lean[heap laws] prove that taking minimum heads from ordered input pages emits all occurrences in key order.
   Every finite input admits a complete execution, and equal keys can preserve different payload orders across input pages.
-  `lean/CompactionIntervals.lean` proves exact half-open interval subtraction and that normalizing a same-IID, same-system-time put and delete cohort preserves its winner at every valid instant.
-  Its output fragments are disjoint.
-  Substituting any number of normalized cohorts in a surrounding history preserves the reference point query if the other events retain their positions.
+  The link:rtdb/RTDB/Repr/Layout/Intervals.lean[interval laws] prove that half-open clipping preserves exactly the uncovered points and produces disjoint output fragments.
+  The link:rtdb/RTDB/Repr/Den.lean[denotation laws] preserve the visible winner under the stated precedence, coverage and erasure conditions, including in the surrounding history.
+  The link:rtdb/RTDB/Repr/Recency.lean[recency laws] prove when an ordered shortcut agrees with the full fold and give a ceiling at a retained cut.
   The native replays check finite cohorts and an encoded history with an erase and untouched older rows.
   The merge replay checks the native heap and page adapter on finite batches. Temporal resolution and compaction output layout have separate refinement obligations.
 * `tla/Kernel.tla` explores a bounded protocol with one durable log and two terms and requests, plus the pinned and copied read variants.
