@@ -56,6 +56,9 @@ The declaration names `s`, outcomes above it are unknown, and affected read and 
 G14.2 Writer replacement::
 Progress assumes eventual bounded message delays, a responsive log, readable storage and keys, and an eligible live candidate.
 In Multi, the continuously preferred and active candidate takes over after the keeper quiet bound `q_W`, adjusted for clock rate, plus event delivery, seal and catch-up.
+The link:../../verification/rtdb/RTDB/System/Params.lean[quiet bound] includes the rounded delivery delay and clock-rate error.
+An activity gap plus rounded delivery strictly below twice the Writer quiet window stays within the Custody quiet bound.
+The link:../../verification/rtdb/RTDB/System/Multi/Ready.lean[serving transition] preserves the installed epoch and boot and requires the applied cursor to reach the advertised cover.
 Under the same progress assumptions, default mode eventually replaces a lost writer using sequenced replica terms.
 Its replacement time is measured in deployment qualification.
 
@@ -83,6 +86,8 @@ The platform supplies the keys.
 Default-mode physical erasure requires sealed log frames.
 Disposal applies the corresponding bound to the whole incarnation, accounting for generations retained by sharing forks.
 The engine records an erasure receipt in a system batch.
+The link:../../verification/rtdb/RTDB/Erase/Physical.lean[published predecessor receipt proof] uses sound publication summaries to place the recorded wraps of erased material in the predecessor generation set.
+It rules out recovery of the erased material once the receipt settles the full inventoried scope, key destruction is irreversible and plaintext has drained.
 For disposal it records a plan receipt before the terminal `End` in Multi or `Detach` in default mode, derives the receipt from that plan and terminal evidence, and obtains completion status from `KeyService`.
 
 === Default-mode erasure inventory
