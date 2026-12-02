@@ -5785,6 +5785,31 @@ async fn ordered_writer_grants_advance_rtdb_after_an_abandoned_legacy_promise() 
 }
 
 #[tokio::test]
+async fn an_expired_funded_writer_keeps_its_identity_for_an_enrolled_takeover() {
+    use rtdb_stream_journal::WriterRoster;
+
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut primary = cluster.signed_node(&keepers, stream, 1).with_ordered_writer_grants();
+    let mut standby = cluster.signed_node(&keepers, stream, 2).with_ordered_writer_grants();
+    primary.create().await.unwrap();
+    assert_eq!(primary.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let receipt = primary.transact(&put(1, 1, "original writer")).await.unwrap();
+    let first_actor = primary.ordered_writer_actor().unwrap();
+    let roster = WriterRoster::new(first_actor, standby.ordered_writer_actor().unwrap(), [7; 32], [8; 32]).unwrap();
+    primary.order_writer_roster(11, roster).await.unwrap();
+    primary.order_writer_roster(11, roster).await.unwrap();
+
+    cluster.at(2 * LEASE);
+    assert_eq!(primary.tick(&live(1)).await.unwrap(), Role::Follower);
+    assert_eq!(primary.ordered_writer_actor(), Some(first_actor));
+    assert_eq!(standby.tick(&live(2)).await.unwrap(), Role::Writer(Epoch(2)));
+    assert_eq!(standby.tx_status(&put(1, 1, "original writer").key).await.unwrap().basis, receipt.basis);
+    let next = standby.transact(&put(2, 2, "funded standby")).await.unwrap();
+    assert!(next.system_time > receipt.system_time);
+}
+
+#[tokio::test]
 async fn ordered_writer_grants_keep_a_renewed_incumbent_live_after_a_refused_takeover() {
     use rtdb_stream_journal::{GrantChange, GrantOutcome};
 
