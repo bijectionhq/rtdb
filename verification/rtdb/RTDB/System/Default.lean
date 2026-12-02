@@ -6,5 +6,6 @@ import RTDB.System.Default.Outcomes
 import RTDB.System.Default.Quiescent
 import RTDB.System.Default.ReadBasis
 import RTDB.System.Default.ReadRepresentation
+import RTDB.System.Default.ReplayHeader
 import RTDB.System.Default.Validation
 import RTDB.System.Default.WriterSchedule
