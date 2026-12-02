@@ -119,6 +119,8 @@ Goal: a recovery always finds a complete, readable root and the replica suffix i
 The recovery fold admits the checkpoint from its ordered announcement.
 The writer trims only to the bound derived from the active roots and a covering announcement.
 LF L19 follows from RL-9 and ER-9.
+The [Kafka replay header law](rtdb/RTDB/System/Default/ReplayHeader.lean) preserves the previous digest and last effective announcement position across an inert slot.
+The next effective frame must carry the exact replay header at its physical position.
 
 **Earlier evidence:** The prior recovery models checked listing-based discovery, replay cursor admission and protection of installed checkpoints using TLC, Apalache, mCRL2, AutoHyper and Lean.
 
@@ -272,6 +274,7 @@ A new publication against the retired table is refused.
 The [retained receipt law](rtdb/RTDB/System/Execution/CatalogReceipts.lean) checks a single-record publication in the retained suffix against the physical slots before its receipt.
 CL-21 states compaction progress under fair scheduling.
 Placement, scheduling and encoded output can vary while answers at admissible cuts agree.
+The [catalog range refinement](rtdb/RTDB/Repr/Catalog/RangeRefinement.lean) preserves erasure refusals and the IID, committed coordinate and image observed at each admitted point in the query window.
 The catalogue's previous COMPACT-1 obligation maps to these laws and to the composed compaction fragment.
 
 **Earlier evidence:** Verus checked the production merge heap and base-four bucketing.
