@@ -5177,6 +5177,7 @@ dependencies = [
  "reqwest 0.13.4",
  "rtdb-columnar",
  "rtdb-expr",
+ "rtdb-fold",
  "rtdb-format",
  "rtdb-java-date",
  "rtdb-replication",

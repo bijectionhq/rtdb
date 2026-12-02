@@ -1,7 +1,8 @@
 use bytes::Bytes;
+use rtdb_fold::kafka::{BarrierIdentity, BarrierReadback, head_lin};
 use rtdb_format::envelope::barrier::Barrier;
 use rtdb_storage::{
-    log::{LogMetadata, LogOffset, LogReplayTail},
+    log::{LogMetadata, LogOffset, LogReplayTail, stored_frame_digest},
     object_store::ReadReservation,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -13,11 +14,10 @@ impl KafkaLog {
     /// The caller must open a topic whose readers recognise the barrier frame.
     pub(super) async fn read_back_barrier_record(&self, barrier: Barrier) -> Result<LogMetadata> {
         let encoded = barrier.encode();
-        let receipt = self
-            .append_record(Bytes::copy_from_slice(&encoded))
-            .await?
-            .durable()
+        let (receipt, stored_frame) = self
+            .append_inspecting(Bytes::copy_from_slice(&encoded), stored_frame_digest)
             .await?;
+        let receipt = receipt.durable().await?;
         let after = receipt
             .offset
             .0
@@ -36,21 +36,41 @@ impl KafkaLog {
         }
         let allocation = self.memory.reserve(head.allocation_bound)?;
         let restored = tail
-            .read_head(
+            .read_stored_head(
                 head,
                 ReadReservation::new(head.allocation_bound, allocation),
             )
             .await?;
-        if restored.metadata.offset != receipt.offset
-            || restored.payload.as_ref() != encoded.as_slice()
-        {
+        let observed = Barrier::decode(&restored.record.payload)?
+            .ok_or_else(|| failed("Kafka returned a different record at the barrier offset"))?;
+        let appended = BarrierReadback {
+            at: record_position(receipt.offset)?,
+            barrier: BarrierIdentity {
+                term: barrier.term(),
+                stored_frame,
+            },
+        };
+        let observed = BarrierReadback {
+            at: record_position(restored.record.metadata.offset)?,
+            barrier: BarrierIdentity {
+                term: observed.term(),
+                stored_frame: restored.digest,
+            },
+        };
+        if head_lin(appended, observed).is_none() {
             return Err(failed("Kafka read-back did not match the appended barrier"));
         }
         if let Some(topic_id) = self.topic_id {
             self.verified_watermarks(topic_id).await?;
         }
-        Ok(restored.metadata)
+        Ok(restored.record.metadata)
     }
+}
+
+fn record_position(offset: LogOffset) -> Result<u64> {
+    u64::try_from(offset.0)
+        .map(|offset| offset + 1)
+        .map_err(|_| failed("Kafka assigned an invalid barrier offset"))
 }
 
 fn failed(message: &'static str) -> Anomaly {
@@ -59,4 +79,16 @@ fn failed(message: &'static str) -> Anomaly {
         "rtdb.kafka/barrier-readback",
         message,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kafka_barrier_position_is_one_based_and_refuses_the_empty_log_sentinel() {
+        assert!(record_position(LogOffset(-1)).is_err());
+        assert_eq!(record_position(LogOffset(0)).unwrap(), 1);
+        assert_eq!(record_position(LogOffset(i64::MAX)).unwrap(), 1_u64 << 63);
+    }
 }

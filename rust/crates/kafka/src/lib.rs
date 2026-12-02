@@ -285,6 +285,15 @@ async fn ensure_topic(configuration: PreparedLogClient, options: &KafkaLogOption
 
 impl KafkaLog {
     async fn append_record(&self, payload: Bytes) -> StorageResult<AppendReceipt> {
+        let (receipt, ()) = self.append_inspecting(payload, |_| ()).await?;
+        Ok(receipt)
+    }
+
+    async fn append_inspecting<R: Send>(
+        &self,
+        payload: Bytes,
+        inspect: fn(&[u8]) -> R,
+    ) -> StorageResult<(AppendReceipt, R)> {
         self.progress.check()?;
         let Access::Writable { queue, bytes, records } = &self.access else { return Err(Error::ReadOnlyLog(self.options.topic.clone().into())); };
         let overhead = if self.keys.is_some() { KAFKA_LOG_SEAL_OVERHEAD } else { 0 };
@@ -304,12 +313,13 @@ impl KafkaLog {
             Some(keys) => IoRegion::retaining(allocation.clone(), keys.seal_kafka_record(payload)).await?,
             None => payload,
         };
+        let evidence = inspect(&payload);
         self.progress.check()?;
         let (reply, durable) = oneshot::channel();
         let (accepted, acceptance) = oneshot::channel();
         queue.send(driver::Queued { payload, accepted, completion: Box::new(driver::Delivery { reply, reference, _allocation: allocation }) }).await.map_err(|_| Error::Closed("Kafka append driver ended".into()))?;
         acceptance.await.map_err(|_| Error::Closed("Kafka driver ended before fixing append order".into()))??;
-        Ok(AppendReceipt::new(durable))
+        Ok((AppendReceipt::new(durable), evidence))
     }
 
     fn open_tail(&self, after: LogOffset) -> StorageResult<tail::KafkaTail> {
