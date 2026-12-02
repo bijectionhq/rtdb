@@ -1,3 +1,8 @@
+#[path = "allocation.rs"]
+mod allocation;
+#[path = "key_tables.rs"]
+mod key_tables;
+
 use rtdb_format::run_index::RunIndexRef;
 mod layout;
 mod planner;
@@ -16,7 +21,7 @@ use bytes::Bytes;
 use rtdb_types::CivilDate;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, from_field};
 use rtdb_format::{data::{EncodedEvent, EventBatch, PageEvent, compacted_event_schema, copy_compaction_batch}, ipc::{ArrowFile, ArrowFileWriter, inspect_file_reserved}, keys::TrieKey,
-    log::proto::{TriesAdded, TrieDetails, TrieFileVersions}, metadata::MetadataFile};
+    log::proto::TriesAdded, metadata::MetadataFile};
 use rtdb_index::{PartitionValue, TrieState};
 use rtdb_storage::{HeldView, IoRegion, LocalFile, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
 use rtdb_temporal::AdmittedPolygonCalculator;
@@ -776,7 +781,7 @@ impl SegmentCompactor {
         let entry = snapshot.table_catalog().entry(&job.table).cloned().ok_or_else(|| crate::invalid("Compaction table has no recorded slug"))?;
         let mut retained_data = primary_data_budget(&self.memory);
         let mut retained_metadata = self.memory.scope_with_limit(RETAINED_INPUT_METADATA_BYTES.min(self.memory.limit_bytes() / 8));
-        let (directory, mut outputs) = loop {
+        let (directory, outputs) = loop {
             let directory = tempfile::Builder::new().prefix("rtdb-compaction-").tempdir_in(&self.config.temporary_directory).map_err(crate::invalid)?;
             match self.merge_inputs(job, &snapshot, &entry.slug, directory.path(), &retained_data, &retained_metadata, cancellation).await {
                 Err(error) if error.is(AnomalyKind::ResourceExhausted)
@@ -789,35 +794,7 @@ impl SegmentCompactor {
                 result => break (directory, result?),
             }
         };
-        for output in &mut outputs { output.finish(&self.config, &self.memory, cancellation)?; }
-        let mut outputs = outputs.into_iter().enumerate();
-        let initial = outputs.next();
-        let mut tries = Vec::new();
-        for (index, mut output) in outputs.chain(initial) {
-            if cancellation.is_cancelled() { return Err(crate::closed()); }
-            let key = TrieKey::new(job.output.level(), output.recency, job.output.part().to_vec(), job.output.block_index())?.with_epoch(job.output.epoch());
-            let data_path = directory.path().join(format!("output-{index}.arrow"));
-            let meta_path = directory.path().join(format!("output-{index}.meta.arrow"));
-            let (size, metadata, run_index) = output.normalize(&self.config, &self.memory, &data_path, &meta_path, cancellation)?;
-            let metadata_file_size = std::fs::metadata(&meta_path).map_err(crate::invalid)?.len();
-            drop(output);
-            check_disk(directory.path(), self.config.temporary_byte_limit, 0)?;
-            if cancellation.is_cancelled() { return Err(crate::closed()); }
-            let data_key = ObjectKey::new(entry.slug.data_key(&key)).map_err(crate::invalid)?;
-            let data = self.store.put_file_with_publication(&data_key, &data_path).await.map_err(|error| rtdb_types::Anomaly::from(error)
-                .with_context("key", data_key.to_string().into()).with_context("operation", "put_file".into()))?;
-            if cancellation.is_cancelled() { return Err(crate::closed()); }
-            let metadata_key = ObjectKey::new(entry.slug.metadata_key(&key)).map_err(crate::invalid)?;
-            let meta = self.store.put_file_with_publication(&metadata_key, &meta_path).await.map_err(|error| rtdb_types::Anomaly::from(error)
-                .with_context("key", metadata_key.to_string().into()).with_context("operation", "put_file".into()))?;
-            let artefacts = self.artefacts_of(&snapshot, &job.table, &key, &data_path, size, cancellation).await;
-            let published_files = if data.is_some() || meta.is_some() {
-                Some(TrieFileVersions { data: data.map(Into::into), metadata: meta.map(Into::into) })
-            } else { None };
-            tries.push(TrieDetails { table_name: Some(entry.table.schema_and_table()), trie_key: Some(key.to_string()), data_file_size: Some(i64::try_from(size).map_err(crate::invalid)?), trie_metadata: Some(metadata), artefacts, published_files,
-                metadata_file_size: Some(metadata_file_size), run_index: Some(run_index.into()), ..Default::default() });
-        }
-        Ok(TriesAdded { storage_version: Some(self.version.0), storage_epoch: Some(self.epoch.0), tries, ..Default::default() })
+        self.publish_outputs(job, &snapshot, &entry, directory.path(), outputs, cancellation).await
     }
 
     async fn merge_inputs(&self, job: &CompactionJob, snapshot: &PartitionValue, slug: &rtdb_format::keys::TableSlug, directory: &Path,

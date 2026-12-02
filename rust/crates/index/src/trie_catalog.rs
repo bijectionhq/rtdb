@@ -1,11 +1,12 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, sync::Arc};
 
 use rtdb_types::CivilDate;
-use rtdb_format::{block::proto as block_pb, catalog::TableBlock, keys::{BRANCH_FACTOR, PartGroup, TrieKey}, log::proto as log_pb, run_index::RunIndexRef};
+use rtdb_format::{catalog::TableBlock, keys::{BRANCH_FACTOR, PartGroup, TrieKey}, log::proto as log_pb, run_index::RunIndexRef};
 use rtdb_types::{Anomaly, BlockIndex, Result, TableRef, Timestamp};
 
-#[path = "replayed_reset_epochs.rs"]
-mod reset_epochs;
+mod edges;
+mod naming;
+mod restore;
 
 #[path = "trie_membership.rs"]
 mod membership;
@@ -224,11 +225,43 @@ impl TrieCatalog {
     fn table_mut(&mut self, table: &TableRef) -> Option<&mut TableTries> {
         self.tables.get_mut(table).map(Arc::make_mut)
     }
+    fn install_restored_table(
+        &mut self,
+        table: TableRef,
+        mut state: TableTries,
+        reconstruct_watermarks: bool,
+        as_of: Timestamp,
+    ) {
+        let restored = Arc::new({
+            for (shard, value) in &state.shards {
+                let (1, Some(recency), []) = (shard.level, shard.recency, shard.part.as_slice()) else { continue; };
+                for (block, trie) in &value.tries {
+                    if trie.state == TrieState::Nascent {
+                        state.l1h_recencies.entry(*block).or_default().insert(recency);
+                    }
+                }
+            }
+            if reconstruct_watermarks {
+                let floors: Vec<_> = state.shards.iter().map(|(shard, value)| (shard.clone(), value.max_block_index)).collect();
+                for (mut shard, block) in floors {
+                    while shard.level > 1 {
+                        shard.level -= 1;
+                        shard.part.pop();
+                        let ancestor = state.shards.entry(shard.clone()).or_default();
+                        ancestor.max_block_index = ancestor.max_block_index.max(block);
+                    }
+                }
+            }
+            if let Some(block) = state.shards.get(&Shard::root(1, None)).into_iter().flat_map(|state| state.tries.iter().rev())
+                .find_map(|(block, trie)| (trie.state == TrieState::Live).then_some(*block)) {
+                state.cover_l0(block, as_of);
+            }
+            state
+        });
+        self.tables.insert(table, restored);
+    }
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
     pub fn file_size_target(&self) -> i64 { self.file_size_target }
-    /// The epoch compaction outputs planned from this catalog are named in.
-    pub fn naming_epoch(&self) -> u64 { self.naming_epoch }
-    pub fn with_naming_epoch(self, naming_epoch: u64) -> Self { Self { naming_epoch, ..self } }
     pub fn max_block_index(&self, table: &TableRef, shard: &Shard) -> BlockIndex {
         self.tables.get(table).and_then(|table| table.shards.get(shard)).map_or(BlockIndex(-1), |state| state.max_block_index)
     }
@@ -271,9 +304,6 @@ impl TrieCatalog {
     }
     pub fn live_and_nascent_tries(&self, table: &TableRef) -> Vec<&CatalogTrie> {
         self.all_tries(table).into_iter().filter(|trie| !matches!(trie.state, TrieState::Garbage { .. })).collect()
-    }
-    pub fn garbage_tries(&self, table: &TableRef, as_of: Timestamp) -> Vec<&CatalogTrie> {
-        self.all_tries(table).into_iter().filter(|trie| trie.key.level() != 0 && matches!(trie.state, TrieState::Garbage { as_of: time } if time <= as_of)).collect()
     }
     /// When the table's relation was retired, if it was.
     pub fn retired_as_of(&self, table: &TableRef) -> Option<Timestamp> {
@@ -344,11 +374,6 @@ impl TrieCatalog {
     pub fn with_term_directories(&self, table: &TableRef, block: TableBlock) -> TableBlock {
         block.with_term_directories(self.term_directories(table).cloned().collect())
             .with_retired_term_directories(self.retired_term_directories(table).cloned().collect())
-    }
-
-    fn load_term_directories(state: &mut TableTries, block: &TableBlock, as_of: Timestamp) -> Result<()> {
-        let wire = block.as_proto();
-        std::sync::Arc::make_mut(&mut state.search).load_term_directories(&wire.term_directories, &wire.retired_term_directories, as_of)
     }
 
     pub fn accepts_search_run(&self, table: &TableRef, record: &log_pb::ArtefactRecord) -> bool {
@@ -505,151 +530,10 @@ impl TrieCatalog {
         }
         next
     }
-    /// Selects new physical names for the recovered compacted pairs and keeps the original L0 identities needed by ordered replay.
-    pub fn reset_from_primary(&self, mut primary: Self, block: BlockIndex, as_of: Timestamp) -> Result<(Self, u64)> {
-        let files_epoch = reset_epochs::recovery_file_epoch(block.0).ok_or_else(|| invalid("Recovery file epoch exhausted"))?;
-        primary.naming_epoch = reset_epochs::next_compaction_epoch(self.naming_epoch).ok_or_else(|| invalid("Naming epoch exhausted"))?;
-        let table_names: Vec<_> = primary.tables.keys().cloned().collect();
-        for table in table_names {
-            let table = Arc::make_mut(&mut primary.tables[&table]);
-            for (shard, value) in &mut table.shards {
-                let blocks: Vec<_> = value.tries.keys().copied().collect();
-                for block in blocks {
-                    let trie = &mut value.tries[&block];
-                    if matches!(trie.state, TrieState::Garbage { .. }) {
-                        return Err(invalid("Primary recovery contains a garbage trie"));
-                    }
-                    if shard.level > 0 {
-                        trie.key = trie.key.clone().with_epoch(files_epoch);
-                        trie.published_files = None;
-                    }
-                    trie.artefacts.clear();
-                }
-            }
-        }
-        for (table, old) in &self.tables {
-            let table = primary.table_or_default(table.clone());
-            table.search = Arc::clone(&old.search);
-            if let Some(retired) = old.retired { table.retire(retired); }
-            table.directory = Arc::clone(&old.directory);
-            for (shard, old) in old.shards.iter().filter(|(shard, _)| shard.level == 0) {
-                let new = table.shards.entry(shard.clone()).or_default();
-                new.max_block_index = new.max_block_index.max(old.max_block_index);
-                for (block, previous) in &old.tries {
-                    new.tries.entry(*block).or_insert_with(|| {
-                        let mut source = previous.clone();
-                        source.garbage(as_of);
-                        source
-                    });
-                }
-            }
-        }
-        Ok((primary, files_epoch))
-    }
-    pub fn partitions(&self, table: &TableRef) -> Result<Vec<block_pb::Partition>> {
-        self.tables.get(table).into_iter().flat_map(|table| table.shards.iter()).map(|(shard, state)| {
-            Ok(block_pb::Partition {
-                level: Some(i32::try_from(shard.level).map_err(invalid)?), part: Some(shard.part.clone()),
-                recency: shard.recency.map(date_micros).transpose()?, max_block_index: Some(state.max_block_index.0),
-                tries: [0, 1, 2].into_iter().flat_map(|state_order| state.tries.values().rev().filter(move |trie| {
-                    state_order == match trie.state { TrieState::Live => 0, TrieState::Nascent => 1, TrieState::Garbage { .. } => 2 }
-                })).map(|trie| {
-                    let mut wire = trie.to_proto(table);
-                    wire.table_name = None;
-                    wire
-                }).collect(),
-            })
-        }).collect()
-    }
-
-    pub fn load(blocks: &BTreeMap<TableRef, TableBlock>, file_size_target: i64, as_of: Timestamp) -> Result<Self> {
-        let partitions = blocks.iter().map(|(table, block)| Ok((table.clone(), table_partitions(block)?))).collect::<Result<BTreeMap<_, _>>>()?;
-        let modern = partitions.values().filter_map(|partitions| partitions.iter().find_map(|partition| partition.tries.first()))
-            .all(|trie| trie.trie_state.is_some());
-        let mut catalog = Self::new(file_size_target)?;
-        for (table, partitions) in partitions {
-            if !modern {
-                for partition in partitions {
-                    catalog = catalog.with_tries(table.clone(), partition.tries.iter().map(CatalogTrie::from_proto).collect::<Result<Vec<_>>>()?, as_of)?;
-                }
-                continue;
-            }
-            let reconstruct_watermarks = partitions.first().is_some_and(|partition| partition.max_block_index.is_none());
-            let mut state = TableTries::default();
-            let wire = blocks[&table].as_proto();
-            if wire.search_runs.iter().chain(wire.retired_search_runs.iter().filter_map(|retired| retired.run.as_ref()))
-                .filter_map(|run| run.source_receipt.as_ref()).any(|receipt| receipt.table() != table.schema_and_table())
-            {
-                return Err(invalid("Search history receipt belongs to another table"));
-            }
-            state.directory = std::sync::Arc::new(crate::entity_directory::DirectoryManifest::load(
-                wire.entity_directory.clone(), wire.retired_entity_directories.clone())?);
-            state.search = std::sync::Arc::new(crate::search_manifest::SearchManifest::load(&wire.search_runs, &wire.retired_search_runs)?);
-            state.retired = wire.retired_as_of_micros.map(Timestamp);
-            Self::load_term_directories(&mut state, &blocks[&table], as_of)?;
-            for partition in partitions {
-                let shard = decode_shard(&partition)?;
-                let mut value = ShardValue::default();
-                for wire in partition.tries {
-                    let mut trie = CatalogTrie::from_proto(&wire)?;
-                    trie.artefacts.retain(|record| rtdb_format::term_directory::sealed_change(record).is_none());
-                    if Shard::of(&trie.key) != shard { return Err(invalid("Recorded trie differs from its partition")); }
-                    value.insert(trie);
-                }
-                value.max_block_index = partition.max_block_index.map(BlockIndex).unwrap_or(value.max_block_index.max(BlockIndex(0)));
-                state.shards.insert(shard, value);
-            }
-            for (shard, value) in &state.shards {
-                let (1, Some(recency), []) = (shard.level, shard.recency, shard.part.as_slice()) else { continue; };
-                for (block, trie) in &value.tries {
-                    if trie.state == TrieState::Nascent {
-                        state.l1h_recencies.entry(*block).or_default().insert(recency);
-                    }
-                }
-            }
-            if reconstruct_watermarks {
-                let floors: Vec<_> = state.shards.iter().map(|(shard, value)| (shard.clone(), value.max_block_index)).collect();
-                for (mut shard, block) in floors {
-                    while shard.level > 1 {
-                        shard.level -= 1;
-                        shard.part.pop();
-                        let ancestor = state.shards.entry(shard.clone()).or_default();
-                        ancestor.max_block_index = ancestor.max_block_index.max(block);
-                    }
-                }
-            }
-            if let Some(block) = state.shards.get(&Shard::root(1, None)).into_iter().flat_map(|state| state.tries.iter().rev())
-                .find_map(|(block, trie)| (trie.state == TrieState::Live).then_some(*block)) {
-                state.cover_l0(block, as_of);
-            }
-            catalog.tables.insert(table, Arc::new(state));
-        }
-        Ok(catalog)
-    }
 }
 
 fn same_artefact(record: &log_pb::ArtefactRecord, kind: &str, definition_id: &str, definition_version: i64) -> bool {
     record.kind() == kind && record.definition_id() == definition_id && record.definition_version() == definition_version
 }
 
-fn table_partitions(block: &TableBlock) -> Result<Vec<block_pb::Partition>> {
-    if !block.partitions().is_empty() { return Ok(block.partitions().to_vec()); }
-    let mut shards: BTreeMap<Shard, Vec<log_pb::TrieDetails>> = BTreeMap::new();
-    for wire in &block.as_proto().tries {
-        let trie = CatalogTrie::from_proto(wire)?;
-        shards.entry(Shard::of(&trie.key)).or_default().push(wire.clone());
-    }
-    shards.into_iter().map(|(shard, tries)| Ok(block_pb::Partition {
-        level: Some(i32::try_from(shard.level).map_err(invalid)?), part: Some(shard.part), recency: shard.recency.map(date_micros).transpose()?,
-        tries, max_block_index: None,
-    })).collect()
-}
-
-fn decode_shard(partition: &block_pb::Partition) -> Result<Shard> {
-    Ok(Shard { level: i64::from(partition.level.unwrap_or_default()), part: partition.part.clone().unwrap_or_default(),
-        recency: partition.recency.map(|micros| CivilDate::from_epoch_day(micros.div_euclid(86_400_000_000))).transpose()? })
-}
-fn date_micros(date: CivilDate) -> Result<i64> {
-    date.epoch_day().checked_mul(86_400_000_000).ok_or_else(|| invalid("Trie recency exceeds microsecond range"))
-}
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtdb.index/invalid-trie-catalog", message.to_string()) }
