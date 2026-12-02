@@ -1555,4 +1555,85 @@ mod tests {
         assert_eq!(observed, expected_ids);
         assert_eq!(scans.load(std::sync::atomic::Ordering::Relaxed), 0);
     }
+
+    #[tokio::test]
+    async fn dynamodb_extra_read_replicas_index_warm_placements_and_fence_member_drain() {
+        use std::collections::BTreeMap;
+        use uuid::Uuid;
+        use crate::{CapacityChange, MemberPool, MemberRole, PlacementPair, PlacementResources, StorageNamespaces, claim, now_ms};
+
+        let Some(directory) = local().await else { return };
+        let vector = |bytes: u64| PlacementResources { memory_bytes: bytes, cpu_millis_per_second: bytes, replay_bytes: bytes };
+        let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [11; 32] };
+        let mut members = BTreeMap::new();
+        for (index, zone) in ["a", "b", "c", "d"].into_iter().enumerate() {
+            let id = MemberId(zone.into());
+            let record = MemberRecord {
+                id: id.clone(), role: MemberRole::Node, assigned_writer: None, address: String::new(),
+                control_address: Some(format!("127.0.0.1:830{index}")), availability_zone: zone.into(),
+                engine_version: "test".into(), lease_expires_at_ms: now_ms() + 60_000, state: MemberState::Eligible,
+                drain_target_engine: None, pool: MemberPool::General, storage_namespaces: Some(namespaces), version: 0,
+            };
+            let record = directory.register_member(record).await.unwrap();
+            directory.change_capacity(CapacityChange::Enroll { member: id.clone(), capacity: vector(100) }).await.unwrap();
+            members.insert(id, record);
+        }
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(|id| MemberId(id.into()));
+        directory.change_capacity(CapacityChange::Initialize { demand: vector(25) }).await.unwrap();
+
+        let mut app = DeploymentRecord::new("multi-replica", "test", now_ms());
+        app.storage_namespaces = Some(namespaces);
+        app.serving_residences = Some(Vec::new());
+        let installed = directory.create_deployment(app).await.unwrap();
+        let revision = directory.capacity_state().await.unwrap().revision;
+        directory.change_capacity(CapacityChange::Propose {
+            revision,
+            deployment: installed.id.clone(),
+            pair: PlacementPair {
+                incarnation: installed.slot_generation,
+                primary: a.clone(),
+                backup: b.clone(),
+                read_replicas: vec![c.clone()],
+                demand: vector(25),
+            },
+            operation: Uuid::new_v4(),
+        }).await.unwrap();
+        let admission = directory.capacity_admission(&installed.id, installed.slot_generation, &a).await.unwrap().unwrap();
+        let open = claim(&installed, &a, &members, now_ms()).unwrap();
+        let held = directory.claim_with_capacity(open, installed.version, admission.revision)
+            .await.into_applied().unwrap().unwrap();
+
+        let scans = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let client = Client::from_conf(directory.client.config().to_builder().interceptor(CountScans(scans.clone())).build());
+        let reader = DynamoDirectory::new(client, directory.streams.clone(), directory.tables.clone());
+        assert_eq!(reader.warm_placements(&b, None).await.unwrap().placements.len(), 1);
+        assert_eq!(reader.warm_placements(&c, None).await.unwrap().placements.len(), 1);
+        assert!(reader.warm_placements(&a, None).await.unwrap().placements.is_empty());
+        assert!(reader.warm_placements(&d, None).await.unwrap().placements.is_empty());
+        assert_eq!(scans.load(std::sync::atomic::Ordering::Relaxed), 0);
+
+        let mut draining_c = members[&c].clone();
+        draining_c.state = MemberState::Draining;
+        assert_eq!(
+            directory.replace_member(draining_c.clone(), members[&c].version).await.unwrap_err().code,
+            "rtdb.directory/placement-revision",
+        );
+
+        let rev = directory.capacity_state().await.unwrap().revision;
+        directory.change_capacity(CapacityChange::Propose {
+            revision: rev,
+            deployment: held.id.clone(),
+            pair: PlacementPair {
+                incarnation: held.slot_generation,
+                primary: a.clone(),
+                backup: b.clone(),
+                read_replicas: vec![d.clone()],
+                demand: vector(25),
+            },
+            operation: Uuid::new_v4(),
+        }).await.unwrap();
+        assert!(reader.warm_placements(&c, None).await.unwrap().placements.is_empty());
+        assert_eq!(reader.warm_placements(&d, None).await.unwrap().placements.len(), 1);
+        assert!(matches!(directory.replace_member(draining_c, members[&c].version).await.unwrap(), Cas::Applied(_)));
+    }
 }

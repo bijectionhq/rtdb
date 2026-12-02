@@ -295,7 +295,9 @@ impl DynamoDirectory {
                     records.insert(record.id.clone(), Box::new(record));
                 }
                 for member in all_members { members.insert(member.id.clone(), member); }
-                for target in [&pair.primary, &pair.backup] {
+                let mut targets = BTreeSet::from([&pair.primary, &pair.backup]);
+                targets.extend(pair.read_replicas.iter());
+                for target in targets {
                     if let Some(member) = members.get(target) {
                         let check = ConditionCheck::builder()
                             .table_name(&self.tables.members)
