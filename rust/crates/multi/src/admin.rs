@@ -713,6 +713,7 @@ pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOp
     };
     let placement = async {
         if options.rebalance_moves == 0 && !options.protected_placement { return; }
+        let mut placement_cursor = crate::protected_placement::PlacementCursor::default();
         while cancellation.run_until_cancelled(async {
             tokio::select! {
                 _ = membership_changed.notified() => {}
@@ -720,7 +721,7 @@ pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOp
             }
         }).await.is_some() {
             if options.protected_placement {
-                log_controller_error("protected_placement", crate::protected_placement::reconcile(directory.as_ref(), &options).await);
+                log_controller_error("protected_placement", crate::protected_placement::reconcile(directory.as_ref(), &options, &mut placement_cursor).await);
             } else if options.load_limits.enabled() {
                 log_controller_error("load_rebalance", crate::load::rebalance(directory.as_ref(), options.rebalance_moves, options.load_limits, &options.control).await);
             } else {

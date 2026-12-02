@@ -181,6 +181,11 @@ contract HostedMulti {
         -- A move holds a destination replay slot and any configured resource charge against its exact directory intent and incarnation before the source releases.
         -- Expiry or cancellation releases an unconsumed reservation.
         -- A directory-managed route also fences writer placement at its capacity revision.
+        -- DynamoDB records the revision and pending change for each deployment independently.
+        -- A route change and the resulting reservations of its affected workers commit in one transaction.
+        -- Each worker reserves its assigned demand and extra demand for each primary zone it protects.
+        -- A registered member retains its enrolled availability zone for its lifetime.
+        -- An upgrade freezes legacy route changes until it selects the exact reconstructed worker reservations and routes.
         -- A planned change funds the next pair across the normal and failure scenarios while the previous pair remains funded.
         -- When both pairs use the same worker in one scenario, it holds the larger demand in each resource dimension for that installation.
         -- The directory releases the previous route after confirmation of the destination's exact placement epoch.
