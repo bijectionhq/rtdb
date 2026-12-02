@@ -2,12 +2,35 @@
 
 #[path = "../../../rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs"]
 mod retired_cut;
+#[path = "../../../rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs"]
+mod retirement_page;
 #[path = "../../../rust/crates/reclaim/src/erase.rs"]
 mod production;
 
 use vstd::prelude::*;
 
 verus! {
+
+fn retirement_pages_require_a_positive_cut_in_the_presenting_incarnation(written: u64) {
+    let foreign = retired_cut::retirement_presenter_cut_matches(false, written);
+    let empty = retired_cut::retirement_presenter_cut_matches(true, 0);
+    assert(!foreign);
+    assert(!empty);
+}
+
+fn retirement_pages_refuse_a_different_request_or_census() {
+    let moved_writer = retirement_page::confirms_retirement_page(false, true, true);
+    let changed_seal = retirement_page::confirms_retirement_page(true, true, false);
+    assert(!moved_writer);
+    assert(!changed_seal);
+}
+
+fn a_retirement_census_cannot_finish_on_a_proper_prefix(prior: u64, size: u64, total: u64)
+    requires (prior as int) + (size as int) < (total as int),
+{
+    let truncated = retirement_page::page_end(prior, size, total, true);
+    assert(truncated.is_none());
+}
 
 fn a_lagging_follower_refuses_touching_reads_at_the_deadline() {
     let withheld = production::should_withhold(9, 8, 9, 500, 500, false);

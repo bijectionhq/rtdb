@@ -6,10 +6,16 @@ use tokio_util::sync::CancellationToken;
 
 use super::{CustodyCarrierAuthority, DerivativeKeyDisposition, DerivativeRetirementMode, OriginalCarrierObservations};
 
-mod page;
-use page::page_end;
+pub(super) mod page;
+use page::{confirms_retirement_page, page_end};
 mod retired_cut;
-use retired_cut::{retired_cut_covers, successor_close_covers};
+use retired_cut::{retired_cut_covers, retirement_presenter_cut_matches, successor_close_covers};
+
+pub(super) fn has_retirement_presenter(authority: CustodyCarrierAuthority, written: &[u8; Basis::WIDTH]) -> bool {
+    Basis::from_bytes(written).is_ok_and(|basis| {
+        retirement_presenter_cut_matches(basis.incarnation() == authority.incarnation, basis.position())
+    })
+}
 
 const INVENTORY_DOMAIN: &[u8] = b"rtdb/v1/epoch-route-derivative-inventory\0";
 const DISPOSITION_DOMAIN: &[u8] = b"rtdb/v1/epoch-route-derivative-disposition\0";
@@ -19,11 +25,18 @@ const DISPOSITION_DOMAIN: &[u8] = b"rtdb/v1/epoch-route-derivative-disposition\0
 #[serde(deny_unknown_fields)]
 pub struct EpochDerivativePageRequest {
     pub authority: CustodyCarrierAuthority,
+    pub presenter_written: [u8; Basis::WIDTH],
     pub close: EpochCloseRetirementRequest,
     pub policy_sha256: [u8; 32],
     pub routes_sha256: [u8; 32],
     pub route: ClosureRoute,
     pub after_reader_key: Option<[u8; 32]>,
+}
+
+impl EpochDerivativePageRequest {
+    pub fn matches_presenter(&self, authority: CustodyCarrierAuthority) -> bool {
+        self.authority == authority && has_retirement_presenter(authority, &self.presenter_written)
+    }
 }
 
 /// The inventory seal is over all enrolled generation pairs in strict
@@ -96,7 +109,6 @@ impl RetiredEpochSource {
 #[serde(deny_unknown_fields)]
 pub struct RetiredEpochDerivativePageRequest {
     pub retired: RetiredEpochSource,
-    pub presenter_written: [u8; Basis::WIDTH],
     pub page: EpochDerivativePageRequest,
 }
 
@@ -127,9 +139,7 @@ impl PredecessorEpochInventoryRequest {
         };
         self.authority == authority && closing && self.predecessor.original != authority.incarnation
             && self.predecessor.describes_predecessor_of(self.close.original, &self.close)
-            && Basis::from_bytes(&self.presenter_written).is_ok_and(|basis| {
-                basis.incarnation() == authority.incarnation && basis.position() > 0
-            })
+            && has_retirement_presenter(authority, &self.presenter_written)
     }
 }
 
@@ -172,7 +182,8 @@ pub struct PredecessorEpochDerivativePageRequest {
 
 impl PredecessorEpochDerivativePageRequest {
     pub fn matches_presenter(&self, authority: CustodyCarrierAuthority) -> bool {
-        self.scope.matches_presenter(authority) && self.page.authority == authority && self.page.close == self.scope.close
+        self.scope.matches_presenter(authority) && self.page.matches_presenter(authority)
+            && self.page.presenter_written == self.scope.presenter_written && self.page.close == self.scope.close
             && self.page.policy_sha256 == self.scope.policy_sha256 && self.predecessor_source.world == [0; 16]
     }
 }
@@ -188,7 +199,7 @@ pub struct PredecessorEpochDerivativeRetirement {
 
 pub(super) enum EpochEvidenceSource<'a> {
     Live,
-    Retired { source: RetiredEpochSource, writer: Basis },
+    Retired(RetiredEpochSource),
     Predecessor { scope: &'a PredecessorEpochInventoryRequest, source: ClosureRoute },
 }
 
@@ -257,7 +268,7 @@ impl EpochRetirement {
         let retirement = Self::from_profile(scope.close.clone(), inventory.routes, EpochRetirementProfile {
             policy_sha256: scope.policy_sha256, routes_sha256, hold_cutoff_ns: self.hold_cutoff_ns,
         });
-        let Some(epoch) = retirement.collect(authority, observations, EpochEvidenceSource::Predecessor {
+        let Some(epoch) = retirement.collect(authority, writer, observations, EpochEvidenceSource::Predecessor {
             scope: &scope, source: inventory.source,
         }, cancellation).await? else { return Ok(None) };
         Ok(Some(PredecessorEpochDerivativeRetirement {
@@ -313,15 +324,18 @@ impl EpochRetirement {
     }
 
     pub(super) async fn collect(
-        mut self, authority: CustodyCarrierAuthority, observations: &dyn OriginalCarrierObservations,
+        mut self, authority: CustodyCarrierAuthority, writer: Basis, observations: &dyn OriginalCarrierObservations,
         source: EpochEvidenceSource<'_>, cancellation: &CancellationToken,
     ) -> Result<Option<EpochDerivativeRetirement>> {
+        if !has_retirement_presenter(authority, &writer.to_bytes()) {
+            return Ok(None);
+        }
         let Some(closed_ns) = u64::try_from(self.close.close_micros).ok().and_then(|at| at.checked_mul(1_000)) else {
             return Ok(None);
         };
         while let Some(&route) = self.roster.get(self.next_route) {
             let request = EpochDerivativePageRequest {
-                authority, close: self.close.clone(), policy_sha256: self.policy, routes_sha256: self.routes,
+                authority, presenter_written: writer.to_bytes(), close: self.close.clone(), policy_sha256: self.policy, routes_sha256: self.routes,
                 route, after_reader_key: None,
             };
             let mut scan = RouteRetirement::start(request, closed_ns, self.hold_cutoff_ns);
@@ -329,9 +343,9 @@ impl EpochRetirement {
                 let page = match &source {
                     EpochEvidenceSource::Live =>
                         observations.epoch_close_derivative_retirement_page(&scan.request, cancellation).await?,
-                    EpochEvidenceSource::Retired { source, writer } => observations.retired_epoch_close_derivative_retirement_page(
+                    EpochEvidenceSource::Retired(source) => observations.retired_epoch_close_derivative_retirement_page(
                         &RetiredEpochDerivativePageRequest {
-                            retired: *source, presenter_written: writer.to_bytes(), page: scan.request.clone(),
+                            retired: *source, page: scan.request.clone(),
                         },
                         cancellation,
                     ).await?,
@@ -400,10 +414,7 @@ impl RouteRetirement {
 
     fn advance(&mut self, page: EpochDerivativePage) -> Option<RouteAdvance> {
         let seal = (page.generation_count, page.inventory_sha256);
-        if page.request != self.request
-            || seal.1 == [0; 32]
-            || self.seal.is_some_and(|prior| prior != seal)
-        {
+        if !confirms_retirement_page(page.request == self.request, seal.1 != [0; 32], self.seal.is_none_or(|prior| prior == seal)) {
             return None;
         }
         let end = page_end(
@@ -495,6 +506,7 @@ mod tests {
         RouteRetirement::start(
             EpochDerivativePageRequest {
                 authority,
+                presenter_written: Basis::new(authority.incarnation, 1).to_bytes(),
                 close,
                 policy_sha256: [9; 32],
                 routes_sha256: [10; 32],
@@ -655,6 +667,22 @@ mod tests {
             scope: inventory.request, predecessor_source: source, page,
         };
         assert!(!held.matches_presenter(authority));
+    }
+
+    #[test]
+    fn epoch_page_requires_the_exact_writer_basis() {
+        let mut held = scan();
+        let authority = held.request.authority;
+        assert!(held.request.matches_presenter(authority));
+        let mut foreign = page(&held, &[1], vec![key(1)], true);
+        foreign.request.presenter_written = Basis::new(authority.incarnation, 2).to_bytes();
+        assert!(foreign.request.matches_presenter(authority));
+        assert!(held.advance(foreign).is_none());
+
+        let request = EpochDerivativePageRequest {
+            presenter_written: Basis::new([36; 16], 1).to_bytes(), ..held.request
+        };
+        assert!(!request.matches_presenter(authority));
     }
 
     #[test]

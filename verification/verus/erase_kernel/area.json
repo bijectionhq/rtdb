@@ -21,9 +21,31 @@
     "proof::later_successor_close_can_census_a_smaller_retired_cut": "verification/verus/erase_kernel/proof.rs",
     "proof::predecessor_census_refuses_a_foreign_scope_or_a_missing_cut": "verification/verus/erase_kernel/proof.rs",
     "proof::retired_cut::retired_cut_covers": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
+    "proof::retired_cut::retirement_presenter_cut_matches": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
+    "proof::retirement_page::confirms_retirement_page": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+    "proof::retirement_page::page_end": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+    "proof::retirement_pages_require_a_positive_cut_in_the_presenting_incarnation": "verification/verus/erase_kernel/proof.rs",
+    "proof::retirement_pages_refuse_a_different_request_or_census": "verification/verus/erase_kernel/proof.rs",
+    "proof::a_retirement_census_cannot_finish_on_a_proper_prefix": "verification/verus/erase_kernel/proof.rs",
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "allow_a_page_from_another_retirement_request": {
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+          "find": "    out == (same_request && positive_inventory && same_census),\n))]\npub(crate) fn confirms_retirement_page(same_request: bool, positive_inventory: bool, same_census: bool) -> bool {\n    same_request && positive_inventory && same_census",
+          "replace": "    out == (positive_inventory && same_census),\n))]\npub(crate) fn confirms_retirement_page(_same_request: bool, positive_inventory: bool, same_census: bool) -> bool {\n    positive_inventory && same_census"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_kernel/proof.rs",
+          "function": "retirement_pages_refuse_a_different_request_or_census",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "gate_ignores_unapplied": {
       "mutate": [
         {

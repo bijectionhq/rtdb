@@ -5,6 +5,13 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_incarnation && written > 0),
+))]
+pub(crate) fn retirement_presenter_cut_matches(same_incarnation: bool, written: u64) -> bool {
+    same_incarnation && written > 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (same_original && 0 < closed && closed <= observed && observed == retired),
 ))]
 pub(super) fn retired_cut_covers(same_original: bool, closed: u64, observed: u64, retired: u64) -> bool {

@@ -2,7 +2,6 @@ use rtdb_types::{
     EntityId, Interval, TableRef, Timestamp,
     rtdb_v1::{DependentCustodyReceipt, NativeDependentRead, NativeDependentSourceGeneration},
 };
-use rtdb_tx::transact::OriginalFactClose;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -132,12 +131,11 @@ pub trait OriginalCarrierObservations: Send + Sync {
     /// publication's wrapping key, the serving exclusion, survivor coverage for
     /// a rebuilt generation, and custody's hold-aware destruction certificate.
     /// These receipts must survive a writer restart.
-    async fn fact_close_derivative_retirement(
+    async fn fact_close_derivative_retirement_page(
         &self,
-        _authority: CustodyCarrierAuthority,
-        _original: &OriginalFactClose,
+        _request: &FactDerivativePageRequest,
         _cancellation: &CancellationToken,
-    ) -> Result<Option<OriginalDerivativeRetirement>> {
+    ) -> Result<Option<FactDerivativePage>> {
         Ok(None)
     }
 

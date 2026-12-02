@@ -298,18 +298,18 @@ impl MountedResponseRelease<'_> {
         }
         let release = self.release();
         let disposition = self.while_mounted(async {
-            let (index, _) = release.current_with_writer(authority).await?;
+            let (index, before) = release.current_with_writer(authority).await?;
             let Some(original) = OriginalFactClose::authenticate(&index, request)? else {
                 return Ok(None);
             };
             drop(index);
-            let evidence = installed.observations
-                .fact_close_derivative_retirement(authority, &original, self.cancellation).await?;
-            let Some(confirmed) = evidence.and_then(|evidence| evidence.confirm(authority, &original)) else {
+            let Some(confirmed) = FactDerivativeRetirement::collect(
+                &original, authority, before.written, installed.observations.as_ref(), self.cancellation,
+            ).await? else {
                 return Ok(None);
             };
-            let (index, _) = release.current_with_writer(authority).await?;
-            if OriginalFactClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
+            let (index, after) = release.current_with_writer(authority).await?;
+            if before != after || OriginalFactClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
                 return Ok(None);
             }
             Ok(Some(confirmed))
@@ -328,17 +328,17 @@ impl MountedResponseRelease<'_> {
         }
         let release = self.release();
         let disposition = self.while_mounted(async {
-            let (index, _) = release.current_with_writer(authority).await?;
+            let (index, before) = release.current_with_writer(authority).await?;
             let Some(original) = OriginalEpochClose::authenticate(&index, request)? else {
                 return Ok(None);
             };
             drop(index);
             let Some(confirmed) = EpochRetirement::new(&original)
-                .collect(authority, installed.observations.as_ref(), EpochEvidenceSource::Live, self.cancellation).await? else {
+                .collect(authority, before.written, installed.observations.as_ref(), EpochEvidenceSource::Live, self.cancellation).await? else {
                 return Ok(None);
             };
-            let (index, _) = release.current_with_writer(authority).await?;
-            if OriginalEpochClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
+            let (index, after) = release.current_with_writer(authority).await?;
+            if before != after || OriginalEpochClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
                 return Ok(None);
             }
             Ok(Some(confirmed))
@@ -360,8 +360,8 @@ impl MountedResponseRelease<'_> {
         let confirmed = self.while_mounted(async {
             let (_, before) = release.current_with_writer(authority).await?;
             let Some(epoch) = retirement.collect(
-                authority, installed.observations.as_ref(),
-                EpochEvidenceSource::Retired { source: retired, writer: before.written }, self.cancellation,
+                authority, before.written, installed.observations.as_ref(),
+                EpochEvidenceSource::Retired(retired), self.cancellation,
             ).await? else { return Ok(None) };
             let (_, after) = release.current_with_writer(authority).await?;
             if before != after {

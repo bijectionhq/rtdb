@@ -14,7 +14,7 @@ mod mounted;
 mod original;
 pub use derivative_retirement::{
     DerivativeGeneration, DerivativeKeyDisposition, DerivativeRetirementMode, FactDerivativeRetirement,
-    OriginalDerivativeDisposition, OriginalDerivativeInventory, OriginalDerivativeRetirement,
+    FactDerivativePage, FactDerivativePageRequest,
 };
 pub use epoch_retirement::{
     EpochDerivativeRetirement, EpochDerivativePage, EpochDerivativePageRequest,

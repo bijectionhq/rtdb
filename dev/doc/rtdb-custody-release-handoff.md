@@ -462,6 +462,21 @@ Use `!Env` for the dedicated bearer credential and lowercase hexadecimal for the
 Keep the ordinary Flight connection on the existing authenticated host transport and configure the provider endpoint as HTTPS.
 The provider client declines redirects, uses a five-second request timeout and validates TLS plus the configured response signing key.
 
+#### Derivative retirement observations
+
+For `fact_close_derivative_retirement_page`, the signed provider request carries `authority`, `presenter_written`, `close`, `policy_sha256` and `after_publication` inside `request`.
+`presenter_written` is the positive written Basis of the mounted writer.
+The provider authenticates the requested Original close and the frozen inventory for that exact cut, then reads each publication's serving exclusion and key destruction terminal.
+The provider signs `null` while evidence is pending, or returns `request`, `generation_count`, `inventory_sha256`, `keys` and `exhausted`.
+Use the same sealed count and digest on every page, with at most 64 terminals in strictly increasing publication fingerprint order after `after_publication`.
+Compute the inventory digest as SHA-256 over `rtdb/v1/fact-derivative-inventory` followed by a zero byte, then each publication fingerprint and reader-key fingerprint as raw 32-byte values in that same order.
+The empty inventory has a seal over the domain alone.
+RTDB checks the exact request, unchanged seal, terminal timing and scope, and complete sequence before returning the existing Flight retirement receipt.
+
+Each live, retired or predecessor epoch derivative page also carries `presenter_written` inside its page request.
+A predecessor page uses the same written Basis as the predecessor inventory request, whose retired cuts and physical route roster are joined separately.
+RTDB rechecks the full mounted writer fence and the ordered close after live retirement observations and checks the full presenter fence around retired scans.
+
 The first Query proof fields are `custody_release_evidence` at request tag 7 and `custody_release_proof` at trailer tag 6.
 A proof is issued only for an unscoped native view with complete placement evidence and uses that view's selected key generation.
 The cross-process bridge and action remain private while the active W10b consumers and protected reader coverage are incomplete.

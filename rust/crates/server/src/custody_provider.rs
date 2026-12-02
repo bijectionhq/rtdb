@@ -7,6 +7,7 @@ use rtdb_format::config::{Yaml, YamlFields};
 use rtdb_node::serving::custody_release::{
     CarrierObservation, CustodyCarrierAuthority, CustodyProviderInstallation,
     CustodyReleaseRegistration, CustodyResponsePart, EpochDerivativePage, EpochDerivativePageRequest,
+    FactDerivativePage, FactDerivativePageRequest,
     InheritedFamily, InheritedFamilyPoint,
     OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
     PredecessorEpochDerivativePageRequest, PredecessorEpochInventory, PredecessorEpochInventoryRequest,
@@ -247,6 +248,9 @@ enum Observation {
         authority: CustodyCarrierAuthority,
         registration: CustodyReleaseRegistration,
     },
+    FactCloseDerivativeRetirementPage {
+        request: FactDerivativePageRequest,
+    },
     EpochCloseDerivativeRetirementPage {
         request: EpochDerivativePageRequest,
     },
@@ -447,12 +451,23 @@ fn open_response<T: DeserializeOwned>(key: &[u8; 32], request: &[u8], body: &[u8
 
 #[async_trait::async_trait]
 impl OriginalCarrierObservations for Provider {
+    async fn fact_close_derivative_retirement_page(
+        &self,
+        request: &FactDerivativePageRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<FactDerivativePage>> {
+        if !request.matches_presenter(self.authority) {
+            return Err(unavailable());
+        }
+        self.observe(Observation::FactCloseDerivativeRetirementPage { request: request.clone() }, cancellation).await
+    }
+
     async fn epoch_close_derivative_retirement_page(
         &self,
         request: &EpochDerivativePageRequest,
         cancellation: &CancellationToken,
     ) -> Result<Option<EpochDerivativePage>> {
-        if request.authority != self.authority || request.close.original != self.authority.incarnation {
+        if !request.matches_presenter(self.authority) || request.close.original != self.authority.incarnation {
             return Err(unavailable());
         }
         self.observe(
@@ -466,9 +481,8 @@ impl OriginalCarrierObservations for Provider {
         request: &RetiredEpochDerivativePageRequest,
         cancellation: &CancellationToken,
     ) -> Result<Option<EpochDerivativePage>> {
-        let current = Basis::from_bytes(&request.presenter_written).map_err(|_| unavailable())?;
-        if request.page.authority != self.authority || current.incarnation() != self.authority.incarnation
-            || current.position() == 0 || !request.retired.describes(self.authority.incarnation, &request.page.close)
+        if !request.page.matches_presenter(self.authority)
+            || !request.retired.describes(self.authority.incarnation, &request.page.close)
         {
             return Err(unavailable());
         }
