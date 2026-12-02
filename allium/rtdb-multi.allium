@@ -227,6 +227,7 @@ contract HostedMulti {
         -- When a funded incumbent's grant expires, it keeps its proposer identity while an enrolled standby acquires the next writer generation.
         -- A prepared residence can use application writer admission after verifying that the current signed roster names its proposer and exact funding.
         -- An application-funded residence can renew or acquire its grant while placement and activation are unavailable.
+        -- A funded candidate checks the current signed roster and pause before opening a recovery ballot.
 
     @invariant WriterClockAgreesWithKeepers
         -- A hosted application writer leads only while a majority of the stream's governing keepers attest its clock.

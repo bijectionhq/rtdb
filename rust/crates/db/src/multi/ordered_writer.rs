@@ -147,19 +147,11 @@ impl MultiDatabase {
                     .verified_grant_history(history.anchor())
                     .map_err(|_| journal_error(JournalError::Corrupted))?
                     .tip();
-                let unavailable_release =
-                    grant
-                        .and_then(|grant| grant.release)
-                        .is_some_and(|release| {
-                            release.recipient != [0; 32]
-                                && (release.recipient != actor
-                                    || self.ordered_handoff != Some(release.token))
-                        });
                 if !selected
                     || !self.matches_writer_funding(grant, actor)
                     || self.state().retired.is_some()
                     || self.has_staged_custody_hold()
-                    || unavailable_release
+                    || self.cannot_consume_release(grant, actor)
                     || !self.observed_lapse() && grant.is_none_or(|grant| !grant.holds(actor))
                 {
                     return Ok(self.defer_grant_retry());
@@ -173,7 +165,16 @@ impl MultiDatabase {
                     actor = self.rotate_expired_proposer()?;
                 }
             }
-            Err(JournalError::Unavailable) if selected => (),
+            Err(JournalError::Unavailable) if selected => {
+                if self.stream.writer_funding.is_some() {
+                    let grant = history.verified_writer_grant(self.stream.id).await.map_err(journal_error)?;
+                    if !self.matches_writer_funding(grant, actor) || self.cannot_consume_release(grant, actor)
+                        || grant.is_some_and(|grant| !grant.holds(actor) && grant.expires.is_some_and(|until| self.lower() <= until))
+                    {
+                        return Ok(self.defer_grant_retry());
+                    }
+                }
+            }
             Err(error) => return Err(journal_error(error)),
         }
 
@@ -252,8 +253,14 @@ impl MultiDatabase {
 
     fn matches_writer_funding(&self, grant: Option<WriterGrant>, actor: [u8; 32]) -> bool {
         self.stream.writer_funding.is_none_or(|funding| {
-            grant.and_then(|grant| grant.roster)
-                .is_some_and(|roster| roster.funding() == funding && roster.contains(actor))
+            grant.is_some_and(|grant| grant.pause.is_none() && grant.roster
+                .is_some_and(|roster| roster.funding() == funding && roster.contains(actor)))
+        })
+    }
+
+    fn cannot_consume_release(&self, grant: Option<WriterGrant>, actor: [u8; 32]) -> bool {
+        grant.and_then(|grant| grant.release).is_some_and(|release| {
+            release.recipient != [0; 32] && (release.recipient != actor || self.ordered_handoff != Some(release.token))
         })
     }
 
@@ -296,7 +303,8 @@ impl MultiDatabase {
                     .verified_writer_grant(self.stream.id)
                     .await
                     .map_err(journal_error)?
-                    && (known.generation != epoch || !known.holds(history.grant_actor()))
+                    && (known.generation != epoch || !known.holds(history.grant_actor())
+                        || !self.matches_writer_funding(Some(known), history.grant_actor()))
                 {
                     self.withdraw_writer();
                     return Err(no_writer());
