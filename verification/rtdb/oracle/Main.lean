@@ -1,0 +1,65 @@
+import Lean.Data.Json
+import RTDB.Log.Kafka
+
+set_option autoImplicit false
+set_option warningAsError true
+
+namespace RTDB.Oracle
+
+open Lean
+open RTDB.Log.Kafka
+
+structure Fixture where
+  area : String
+  path : System.FilePath
+  contents : String
+
+def kafkaSlot (record : Record Nat) : Json :=
+  match record with
+  | .sequenced term sequence payload =>
+    Json.mkObj [("kind", toJson "sequenced"), ("term", toJson term),
+      ("sequence", toJson sequence), ("payload", toJson payload)]
+  | .barrier seen =>
+    Json.mkObj [("kind", toJson "barrier"), ("term", toJson seen)]
+
+def kafkaCase (name : String) (records : List (Record Nat)) : Json :=
+  Json.mkObj [("name", toJson name), ("records", Json.arr (records.map kafkaSlot).toArray),
+    ("committed", toJson (committed records))]
+
+def selftest : Fixture :=
+  let cases := [
+    kafkaCase "empty" [],
+    kafkaCase "stale after claim"
+      [.sequenced 1 0 11, .sequenced 2 0 21, .sequenced 1 1 12, .sequenced 2 1 22],
+    kafkaCase "gap voids the term"
+      [.sequenced 1 0 11, .sequenced 1 2 13, .sequenced 1 1 12, .sequenced 2 0 21],
+    kafkaCase "barriers preserve the writer sequence"
+      [.sequenced 1 0 11, .barrier 9, .barrier 0, .sequenced 1 1 12]]
+  ⟨"selftest", "oracle/selftest.jsonl", String.join (cases.map fun row => row.compress ++ "\n")⟩
+
+def fixtures : List Fixture := [selftest]
+
+def emit (fixture : Fixture) : IO Unit := do
+  let temporary := fixture.path.addExtension s!"{← IO.Process.getPID}.tmp"
+  try
+    IO.FS.writeFile temporary fixture.contents
+    IO.FS.rename temporary fixture.path
+  finally
+    if ← temporary.pathExists then
+      IO.FS.removeFile temporary
+
+end RTDB.Oracle
+
+def main (args : List String) : IO UInt32 := do
+  match args with
+  | ["--emit", area] =>
+    match RTDB.Oracle.fixtures.find? (fun fixture => fixture.area == area) with
+    | some fixture =>
+      RTDB.Oracle.emit fixture
+      pure 0
+    | none =>
+      IO.eprintln s!"Unknown oracle area: {area}"
+      pure 2
+  | _ =>
+    IO.eprintln "Usage: rtdb-oracle --emit <area>"
+    pure 2

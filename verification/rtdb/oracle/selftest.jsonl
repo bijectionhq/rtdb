@@ -1,0 +1,4 @@
+{"committed":[],"name":"empty","records":[]}
+{"committed":[11,21,null,22],"name":"stale after claim","records":[{"kind":"sequenced","payload":11,"sequence":0,"term":1},{"kind":"sequenced","payload":21,"sequence":0,"term":2},{"kind":"sequenced","payload":12,"sequence":1,"term":1},{"kind":"sequenced","payload":22,"sequence":1,"term":2}]}
+{"committed":[11,null,null,21],"name":"gap voids the term","records":[{"kind":"sequenced","payload":11,"sequence":0,"term":1},{"kind":"sequenced","payload":13,"sequence":2,"term":1},{"kind":"sequenced","payload":12,"sequence":1,"term":1},{"kind":"sequenced","payload":21,"sequence":0,"term":2}]}
+{"committed":[11,null,null,12],"name":"barriers preserve the writer sequence","records":[{"kind":"sequenced","payload":11,"sequence":0,"term":1},{"kind":"barrier","term":9},{"kind":"barrier","term":0},{"kind":"sequenced","payload":12,"sequence":1,"term":1}]}
