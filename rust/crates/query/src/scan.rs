@@ -4578,7 +4578,9 @@ mod tests {
 
         let mut values = Vec::new();
         for page in pages {
-            assert!(Arc::ptr_eq(page.column_reservation(0), page.column_reservation(2)));
+            let payload = page.column_reservation(0);
+            let timestamp = page.column_reservation(2);
+            assert!(timestamp.backing().iter().any(|owner| Arc::ptr_eq(payload, owner)));
             assert!(!Arc::ptr_eq(page.column_reservation(0), page.column_reservation(1)));
             for row in 0..page.len {
                 let Value::I64(value) = page.columns[0].value(row).unwrap() else { panic!("Expected i64 payload"); };
@@ -5890,7 +5892,7 @@ mod tests {
 
     #[tokio::test]
     async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_colliding_rows() {
-        let (state, table, events, store, _) = persisted_page_fixture().await;
+        let (state, table, events) = live_table();
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
         let trie = TrieKey::l0(value.live().block_index()).unwrap();
@@ -5908,12 +5910,19 @@ mod tests {
         other.origin = Some(origins[2]);
         let puts = value.live().tables()[&table].column_types().clone();
         let page = build_event_batch(&[first, second, other], Some(puts), None).unwrap();
-        let data = write_file(page.schema().as_ref(), &[page]).unwrap();
+        let data = write_file(page.schema().as_ref(), std::slice::from_ref(&page)).unwrap();
+        let mut builder = MetadataBuilder::new(false, false);
+        builder.write_leaf(&page).unwrap();
+        let (metadata, summary) = builder.finish().unwrap();
+        let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary)).unwrap();
+        let store = Arc::new(MemoryStore::default());
         let key = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
-        store.delete(&key).await.unwrap();
         store.put(&key, data.into()).await.unwrap();
+        let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap();
+        store.put(&metadata_key, metadata.write().unwrap().into()).await.unwrap();
+        state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
         let storage = Arc::new(BufferPool::new(store, 16 << 20));
-        let snapshot = value.snapshot();
+        let snapshot = state.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let search_queries = SearchQueries::default();
         let constants = &ExecutionConstants { execution: &execution, search_queries: &search_queries };

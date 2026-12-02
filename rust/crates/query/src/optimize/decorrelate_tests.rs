@@ -684,7 +684,7 @@ async fn repeated_document_keys_open_a_snapshot_scan_once_per_distinct_key() {
         table: rtdb_plan::TableBinding {
             name: QualifiedTable { database: "xtdb".into(), table: rtdb_types::TableRef::new("public", "orders") },
             oid: None,
-            columns: [(key.name.clone(), key.data_type.clone())].into_iter().collect(),
+            columns: Default::default(),
         },
         columns: vec![key.clone()],
         valid_time: rtdb_plan::TemporalFilter::Default,
