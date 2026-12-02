@@ -92,6 +92,7 @@ pub(crate) struct Session {
     pub(crate) store_release: Option<StoreRelease>,
     pub(crate) timed_store: Option<TimedStoreSession>,
     pub(crate) store_drain_enrolled: bool,
+    pub(crate) exact_resume_principal: Option<String>,
     placement: Option<SessionPlacement>,
     state: Mutex<SessionState>,
     store_reads: Arc<StoreReadDrain>,
@@ -107,9 +108,10 @@ pub(crate) struct TimedStoreSession {
 impl Session {
     pub fn new(id: String, caller: Arc<Caller>, placement: Option<SessionPlacement>, fresh_replica: bool,
         store_release: Option<StoreRelease>, timed_store: Option<TimedStoreSession>,
-        store_drain_enrolled: bool, reservation: Arc<MemoryReservation>) -> Self {
+        store_drain_enrolled: bool, exact_resume_principal: Option<String>, reservation: Arc<MemoryReservation>) -> Self {
         Self {
             id, caller, placement, fresh_replica, store_release, timed_store, store_drain_enrolled,
+            exact_resume_principal,
             state: Mutex::new(SessionState::Open { connections: BTreeMap::new(), catalog: None }),
             store_reads: Arc::default(),
             _reservation: reservation,

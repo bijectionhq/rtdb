@@ -66,6 +66,14 @@ impl CellSecret {
         self.mint(&flight_exact_holder_scope(deployment, epoch), &peer.to_string(), true, Duration::from_secs(60))
     }
 
+    pub(crate) fn flight_exact_replica_resume(&self, deployment: &str, instance: uuid::Uuid, peer: IpAddr, principal: &str) -> String {
+        self.mint(&flight_exact_replica_resume_scope(deployment, instance), &format!("{peer}|{principal}"), true, Duration::from_secs(60))
+    }
+
+    pub(crate) fn flight_exact_holder_resume(&self, deployment: &str, epoch: u64, peer: IpAddr, principal: &str) -> String {
+        self.mint(&flight_exact_holder_resume_scope(deployment, epoch), &format!("{peer}|{principal}"), true, Duration::from_secs(60))
+    }
+
     /// A capability for `principal` on `deployment`, valid for `ttl`.
     pub fn mint(&self, deployment: &str, principal: &str, read_only: bool, ttl: Duration) -> String {
         let claims = Claims { deployment: deployment.into(), principal: principal.into(), read_only, expires_at_ms: rtdb_directory::now_ms() + ttl.as_millis() as i64 };
@@ -131,6 +139,31 @@ impl rtdb_flight_sql::FlightPeerVerifier for CellSecret {
         let address = claims.principal.parse().map_err(|_| refused("The Flight SQL peer address is invalid"))?;
         Ok(Some(address))
     }
+
+    fn verify_exact_replica_resume(&self, proof: &str) -> Result<Option<(IpAddr, uuid::Uuid, uuid::Uuid, Option<String>)>> {
+        let claims = self.open_claims(proof)?;
+        let Some(rest) = claims.deployment.strip_prefix("~flight/exact-replica-resume/") else { return Ok(None); };
+        let (deployment, instance) = rest.split_once('/').ok_or_else(|| refused("The exact-replica resume scope is malformed"))?;
+        let installation = uuid::Uuid::parse_str(deployment).map_err(|_| refused("The exact-replica installation is invalid"))?;
+        let instance = uuid::Uuid::parse_str(instance).map_err(|_| refused("The exact-replica instance is invalid"))?;
+        let (address, principal) = parse_resumed_peer(&claims.principal)?;
+        Ok(Some((address, installation, instance, principal)))
+    }
+
+    fn verify_exact_holder_resume(&self, proof: &str, attachment: &rtdb_node::Database) -> Result<Option<(IpAddr, Option<String>)>> {
+        let (deployment, epoch) = attachment_identity(attachment)?;
+        let claims = self.open_claims(proof)?;
+        if claims.deployment != flight_exact_holder_resume_scope(&deployment, epoch) { return Ok(None); }
+        let (address, principal) = parse_resumed_peer(&claims.principal)?;
+        Ok(Some((address, principal)))
+    }
+}
+
+fn parse_resumed_peer(encoded: &str) -> Result<(IpAddr, Option<String>)> {
+    let (peer, principal) = encoded.split_once('|').ok_or_else(|| refused("The resumed Flight peer claim is malformed"))?;
+    let address = peer.parse().map_err(|_| refused("The Flight SQL peer address is invalid"))?;
+    let principal = (!principal.is_empty()).then(|| principal.to_owned());
+    Ok((address, principal))
 }
 
 fn attachment_identity(attachment: &rtdb_node::Database) -> Result<(String, u64)> {
@@ -150,6 +183,14 @@ fn flight_exact_replica_scope(deployment: &str, instance: uuid::Uuid) -> String 
 
 fn flight_exact_holder_scope(deployment: &str, epoch: u64) -> String {
     format!("~flight/exact-holder/{deployment}/{epoch}")
+}
+
+fn flight_exact_replica_resume_scope(deployment: &str, instance: uuid::Uuid) -> String {
+    format!("~flight/exact-replica-resume/{deployment}/{instance}")
+}
+
+fn flight_exact_holder_resume_scope(deployment: &str, epoch: u64) -> String {
+    format!("~flight/exact-holder-resume/{deployment}/{epoch}")
 }
 
 const NODE_PRINCIPAL: &str = "~cell-node";
@@ -186,5 +227,32 @@ mod tests {
         let holder_proof = secret.flight_peer(&installation.to_string(), 1, false, peer);
         assert_eq!(secret.verify_exact_replica(&holder_proof).unwrap(), None);
         assert!(CellSecret::generate().unwrap().verify_exact_replica(&proof).is_err());
+    }
+
+    #[test]
+    fn exact_read_resume_proofs_bind_principal_and_stay_disjoint_from_handshake_proofs() {
+        use rtdb_flight_sql::FlightPeerVerifier as _;
+
+        let secret = CellSecret::generate().unwrap();
+        let installation = uuid::Uuid::new_v4();
+        let instance = uuid::Uuid::new_v4();
+        let peer: IpAddr = "127.0.0.1".parse().unwrap();
+
+        let replica_named = secret.flight_exact_replica_resume(&installation.to_string(), instance, peer, "alice");
+        assert_eq!(
+            secret.verify_exact_replica_resume(&replica_named).unwrap(),
+            Some((peer, installation, instance, Some("alice".into()))),
+        );
+        assert_eq!(secret.verify_exact_replica(&replica_named).unwrap(), None);
+
+        let replica_anon = secret.flight_exact_replica_resume(&installation.to_string(), instance, peer, "");
+        assert_eq!(
+            secret.verify_exact_replica_resume(&replica_anon).unwrap(),
+            Some((peer, installation, instance, None)),
+        );
+
+        let handshake_proof = secret.flight_exact_replica_peer(&installation.to_string(), instance, peer);
+        assert_eq!(secret.verify_exact_replica_resume(&handshake_proof).unwrap(), None);
+        assert!(CellSecret::generate().unwrap().verify_exact_replica_resume(&replica_named).is_err());
     }
 }

@@ -100,6 +100,24 @@ impl Authentication {
         let owner = if matches!(credentials, Credentials::None) { Owner::Anonymous } else { Owner::Authenticated(Uuid::new_v4()) };
         Ok(Arc::new(Caller { owner, principal, mac: credentials.raw().map(|raw| self.mac(raw)), verified_credential }))
     }
+
+    pub fn authenticate_resumed(&self, user: Option<&str>, peer: Option<&str>) -> Result<Arc<Caller>, Status> {
+        let (principal, owner) = match user {
+            None => {
+                if self.authenticator.method_for(None, peer) != Some(Method::Trust) {
+                    return Err(unauthenticated("authentication required"));
+                }
+                (self.authenticator.unauthenticated().map_err(auth_error)?, Owner::Anonymous)
+            }
+            Some(user) => {
+                if !matches!(self.authenticator.method_for(Some(user), peer), Some(Method::Trust | Method::Password)) {
+                    return Err(unauthenticated(format!("no resumable authentication record found for user: {user}")));
+                }
+                (self.authenticator.authenticate_trusted(user).map_err(auth_error)?, Owner::Authenticated(Uuid::new_v4()))
+            }
+        };
+        Ok(Arc::new(Caller { owner, principal, mac: None, verified_credential: false }))
+    }
 }
 pub(crate) fn auth_error(error: Anomaly) -> Status { match error.category { AnomalyCategory::Fault => Status::internal("authentication failed"), AnomalyCategory::Unsupported => Status::unimplemented(error.message.unwrap_or_default()), _ => unauthenticated(error.message.unwrap_or_else(|| "authentication failed".into())) } }
 pub(crate) fn unauthenticated(message: impl Into<String>) -> Status { Status::unauthenticated(message) }

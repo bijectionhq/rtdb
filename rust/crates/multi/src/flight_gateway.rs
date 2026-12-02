@@ -1,13 +1,13 @@
-use std::{convert::Infallible, io, net::IpAddr, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
+use std::{collections::HashMap, convert::Infallible, io, net::IpAddr, pin::Pin, sync::{Arc, Mutex}, task::{Context, Poll}, time::Duration};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use http::{HeaderMap, HeaderValue, Request, Response, Uri, header};
 use http_body_util::{BodyExt, Either, Empty, Full, combinators::UnsyncBoxBody};
 use hyper::{body::{Body, Frame, Incoming, SizeHint}, server::conn::http2, service::service_fn};
 use hyper_util::{client::legacy::{Client, connect::HttpConnector}, rt::{TokioExecutor, TokioIo, TokioTimer}};
 use rtdb_directory::{DeploymentRecord, Directory, Lifecycle, MemberId, MemberRecord, MemberRole};
-use rtdb_flight_sql::{FlightEgress, FlightEgressIo, GATEWAY_ANSWER_DEADLINE_HEADER, FORWARDED_PEER_HEADER, ISOLATED_WATCH_FORWARD, LINKED_STORE_RELEASE, REQUEST_STORE_DRAIN_HEADER, RETAINED_STORE_WATCH_HEADER, STORE_DRAIN_PROOF_HEADER, STORE_RELEASE_HEADER};
+use rtdb_flight_sql::{EXACT_FAILOVER_PRINCIPAL_HEADER, FlightEgress, FlightEgressIo, GATEWAY_ANSWER_DEADLINE_HEADER, FORWARDED_PEER_HEADER, ISOLATED_WATCH_FORWARD, LINKED_STORE_RELEASE, REQUEST_STORE_DRAIN_HEADER, RETAINED_STORE_WATCH_HEADER, STORE_DRAIN_PROOF_HEADER, STORE_RELEASE_HEADER};
 use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -22,18 +22,21 @@ use crate::{admin, capability::CellSecret, cipher::Cipher, control, gateway::{De
 const DATABASE_HEADER: &str = "x-xtdb-database";
 const REGIONAL_CLIENT_IP: &str = "x-rtdb-regional-client-ip";
 const COOKIE: &str = "arrow_flight_session_id";
-const ROUTE_CONTEXT: &str = "rtdb.multi/flight-session/v8";
+const ROUTE_CONTEXT: &str = "rtdb.multi/flight-session/v9";
 const DRAIN_CONTEXT: &str = "rtdb.multi/flight-store-drain/v3";
 const DRAIN_HEADER: &str = "x-rtdb-store-drain-ticket";
 const CLOSE_SESSION_FRAME: &[u8] = b"\x00\x00\x00\x00\x0e\x0a\x0cCloseSession";
 const FRESH_HEADER: &str = "x-rtdb-fresh-read";
 const EXACT_READ_HEADER: &str = "x-rtdb-exact-read";
+const EXACT_READ_FAILOVER_HEADER: &str = "x-rtdb-exact-read-failover";
 const EXACT_READ_SOURCE_HEADER: &str = "x-rtdb-exact-read-source";
 const HANDSHAKE: &str = "/arrow.flight.protocol.FlightService/Handshake";
 const DO_ACTION: &str = "/arrow.flight.protocol.FlightService/DoAction";
 const DO_GET: &str = "/arrow.flight.protocol.FlightService/DoGet";
 const MAXIMUM_HEADER_BYTES: u32 = 8 * 1024;
 const MAXIMUM_ROUTE_BYTES: usize = 4096;
+const MAXIMUM_FAILOVER_BODY_BYTES: usize = 256 * 1024;
+const MAXIMUM_FAILOVER_ALIASES: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -44,7 +47,7 @@ enum TargetRoute {
     ExactHolder,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Target {
     name: String,
@@ -83,6 +86,35 @@ struct SessionRoute {
     target: Target,
     session: Uuid,
     drain_enrolled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exact_failover_principal: Option<String>,
+}
+
+/// Monitor Object tracking active post-failover `(Target, Uuid)` bindings for
+/// unmodified Flight clients that keep presenting their original handshake token.
+#[derive(Default)]
+struct FailoverAliases {
+    entries: Mutex<HashMap<Uuid, (Target, Uuid)>>,
+}
+
+impl FailoverAliases {
+    fn get(&self, origin: Uuid) -> Option<(Target, Uuid)> {
+        self.entries.lock().unwrap_or_else(|e| e.into_inner()).get(&origin).cloned()
+    }
+
+    fn insert(&self, origin: Uuid, target: Target, session: Uuid) {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if entries.len() >= MAXIMUM_FAILOVER_ALIASES && !entries.contains_key(&origin)
+            && let Some(evict) = entries.keys().next().copied()
+        {
+            entries.remove(&evict);
+        }
+        entries.insert(origin, (target, session));
+    }
+
+    fn remove(&self, origin: Uuid) {
+        self.entries.lock().unwrap_or_else(|e| e.into_inner()).remove(&origin);
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -102,6 +134,7 @@ struct Router {
     deployments: Arc<DeploymentConnections>,
     timeout: Duration,
     placement_clock: crate::lease::PlacementClock,
+    failover_aliases: FailoverAliases,
 }
 
 /// Owns the dedicated upstream HTTP/2 socket for one isolated Store reply
@@ -205,7 +238,8 @@ pub async fn serve(listener: TcpListener, directory: Arc<dyn Directory>, options
         connect_timeout: options.control_timeout,
         calls: Arc::new(Semaphore::new(limit)),
         deployments: Arc::new(DeploymentConnections::new(options.maximum_connections_per_deployment)),
-        timeout: options.startup_timeout, placement_clock: options.placement_clock.clone() });
+        timeout: options.startup_timeout, placement_clock: options.placement_clock.clone(),
+        failover_aliases: FailoverAliases::default() });
     if let Some(load) = &options.load {
         load.observe_flight(limit, router.calls.clone())?;
     }
@@ -485,6 +519,11 @@ impl Router {
             Some(_) => return Err(Status::permission_denied("An exact-read Flight route is fixed at its handshake")),
             None => false,
         };
+        let exact_failover = match single_header(request.headers(), EXACT_READ_FAILOVER_HEADER)? {
+            Some("1") if route.is_none() && exact_read && request.uri().path() == HANDSHAKE => true,
+            Some(_) => return Err(Status::permission_denied("Exact-read failover is fixed at an exact-read Flight handshake")),
+            None => false,
+        };
         if fresh && exact_read {
             return Err(Status::invalid_argument("A Flight route cannot request both fresh and exact-read modes"));
         }
@@ -509,6 +548,21 @@ impl Router {
         };
         let deployment = self.deployments.admit(name)
             .ok_or_else(|| Status::resource_exhausted("This deployment has reached its Flight SQL call limit"))?;
+
+        let has_bearer = bearer.is_some() || draining;
+        if !draining
+            && let Some(route) = &route
+            && let Some(failover_principal) = route.exact_failover_principal.clone()
+        {
+            if let Some(selector) = selector {
+                let (name, installation) = database_selector(selector).map_err(|_| Status::invalid_argument("Invalid Flight SQL deployment selector"))?;
+                if name != route.target.name || installation.is_some_and(|id| id.to_string() != route.target.deployment) {
+                    return Err(Status::permission_denied("This Flight SQL session belongs to another deployment"));
+                }
+            }
+            return self.proxy_exact_failover(request, route, failover_principal, remote, has_bearer, call, deployment, egress).await;
+        }
+
         let routing = async move {
             match route {
                 Some(route) => {
@@ -532,17 +586,8 @@ impl Router {
         let (target, session) = tokio::time::timeout(self.timeout, routing).await
             .map_err(|_| Status::deadline_exceeded("Timed out resolving the Flight SQL route"))??;
 
-        let has_bearer = bearer.is_some() || draining;
         let headers = request.headers_mut();
-        headers.remove(header::HOST);
-        headers.remove(header::COOKIE);
-        headers.remove(FORWARDED_PEER_HEADER);
-        headers.remove(FRESH_HEADER);
-        headers.remove(EXACT_READ_HEADER);
-        headers.remove(EXACT_READ_SOURCE_HEADER);
-        headers.remove(REQUEST_STORE_DRAIN_HEADER);
-        headers.remove(DRAIN_HEADER);
-        headers.remove(STORE_DRAIN_PROOF_HEADER);
+        strip_client_gateway_headers(headers);
         if let Some(proof) = drain_proof {
             let mut proof = header_value(&proof)?;
             proof.set_sensitive(true);
@@ -551,7 +596,6 @@ impl Router {
         if issue_drain {
             headers.insert(REQUEST_STORE_DRAIN_HEADER, HeaderValue::from_static("1"));
         }
-        headers.remove(RETAINED_STORE_WATCH_HEADER);
         let delivery_route = if isolated_watch { ISOLATED_WATCH_FORWARD } else { "forward" };
         headers.insert(GATEWAY_ANSWER_DEADLINE_HEADER, HeaderValue::from_static(delivery_route));
         headers.insert(DATABASE_HEADER, header_value(&target.name)?);
@@ -600,10 +644,132 @@ impl Router {
         if draining {
             // A close-only client never receives credentials from the node.
             strip_session_credentials(response.headers_mut());
+            response.headers_mut().remove(EXACT_FAILOVER_PRINCIPAL_HEADER);
         } else {
-            self.rewrite_response(response.headers_mut(), target, issue_drain)?;
+            self.rewrite_response(response.headers_mut(), target, issue_drain, exact_failover, None, has_bearer)?;
         }
         Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream, deadline, close_only: draining })))
+    }
+
+    async fn proxy_exact_failover(
+        &self,
+        request: Request<Incoming>,
+        route: &SessionRoute,
+        failover_principal: String,
+        remote: IpAddr,
+        has_bearer: bool,
+        call: OwnedSemaphorePermit,
+        deployment: DeploymentConnection,
+        egress: &FlightEgress,
+    ) -> std::result::Result<Response<ProxyBody>, Status> {
+        let (mut parts, body) = request.into_parts();
+        strip_client_gateway_headers(&mut parts.headers);
+        let path = parts.uri.path_and_query().ok_or_else(|| Status::invalid_argument("Invalid Flight SQL request path"))?.clone();
+        let body_bytes = tokio::time::timeout(self.timeout, collect_bounded_body(body, MAXIMUM_FAILOVER_BODY_BYTES)).await
+            .map_err(|_| Status::deadline_exceeded("Timed out reading the exact-read Flight request"))??;
+        let (active_target, active_session) = self.failover_aliases.get(route.session)
+            .unwrap_or_else(|| (route.target.clone(), route.session));
+        let is_close = path.path() == DO_ACTION && body_bytes.as_ref() == CLOSE_SESSION_FRAME;
+        if is_close {
+            self.failover_aliases.remove(route.session);
+            tokio::time::timeout(self.timeout, self.validate(&active_target)).await
+                .map_err(|_| Status::deadline_exceeded("Timed out resolving the Flight SQL route"))??;
+            let upstream_req = build_exact_request(&parts, &path, &body_bytes, &active_target, Some(active_session), None, has_bearer)?;
+            let mut response = self.transport.request(upstream_req).await
+                .map_err(|_| Status::unavailable("The Flight SQL attachment disconnected"))?;
+            let deadline = self.apply_response_deadline(&mut response, egress)?;
+            self.rewrite_response(response.headers_mut(), active_target, false, false, Some(failover_principal), has_bearer)?;
+            return Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline, close_only: false })));
+        }
+
+        if tokio::time::timeout(self.timeout, self.validate(&active_target)).await.ok().and_then(std::result::Result::ok).is_some() {
+            let upstream_req = build_exact_request(&parts, &path, &body_bytes, &active_target, Some(active_session), None, has_bearer)?;
+            if let Ok(mut response) = self.transport.request(upstream_req).await
+                && !is_failover_status(response.headers())
+            {
+                let deadline = self.apply_response_deadline(&mut response, egress)?;
+                self.rewrite_response(response.headers_mut(), active_target, false, false, Some(failover_principal), has_bearer)?;
+                return Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline, close_only: false })));
+            }
+        }
+
+        let installation = Uuid::parse_str(&route.target.deployment).ok();
+        let deadline = tokio::time::Instant::now() + self.timeout.min(Duration::from_secs(3));
+        let mut last_target = active_target;
+        let (new_target, mut response) = loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            let new_target = tokio::time::timeout(
+                remaining.max(Duration::from_millis(50)),
+                self.resolve_failover_target(&route.target.name, installation, &last_target, deadline),
+            ).await.map_err(|_| Status::deadline_exceeded("Timed out resolving exact-read failover target"))??;
+            let resume_proof = match new_target.route {
+                TargetRoute::ExactReplica { instance } => {
+                    self.secret.flight_exact_replica_resume(&new_target.deployment, instance, remote, &failover_principal)
+                }
+                TargetRoute::ExactHolder => {
+                    self.secret.flight_exact_holder_resume(&new_target.deployment, new_target.epoch, remote, &failover_principal)
+                }
+                _ => return Err(moved()),
+            };
+            let upstream_req = build_exact_request(&parts, &path, &body_bytes, &new_target, None, Some(&resume_proof), has_bearer)?;
+            match self.transport.request(upstream_req).await {
+                Ok(response) if is_placement_transition(response.headers()) && tokio::time::Instant::now() < deadline => {
+                    last_target = new_target;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Ok(response) => break (new_target, response),
+                Err(_) if tokio::time::Instant::now() < deadline => {
+                    last_target = new_target;
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Err(_) => return Err(Status::unavailable("The Flight SQL attachment disconnected")),
+            }
+        };
+        let answer_deadline = self.apply_response_deadline(&mut response, egress)?;
+        let minted_session = self.rewrite_response(
+            response.headers_mut(), new_target.clone(), false, false, Some(failover_principal), has_bearer,
+        )?;
+        if let Some(new_session) = minted_session {
+            self.failover_aliases.insert(route.session, new_target, new_session);
+        }
+        Ok(response.map(|body| Either::Right(RoutedBody { body, _call: call, _deployment: deployment, upstream: None, deadline: answer_deadline, close_only: false })))
+    }
+
+    async fn resolve_failover_target(
+        &self, name: &str, installation: Option<Uuid>, previous: &Target, deadline: tokio::time::Instant,
+    ) -> std::result::Result<Target, Status> {
+        let mut same_target_waited = false;
+        loop {
+            match self.exact_target(name, installation).await {
+                Ok(target) => {
+                    if target.address == previous.address && target.route == previous.route
+                        && !same_target_waited && tokio::time::Instant::now() < deadline
+                    {
+                        same_target_waited = true;
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        continue;
+                    }
+                    return Ok(target);
+                }
+                Err(status) if status.code() == tonic::Code::Unavailable && tokio::time::Instant::now() < deadline => {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Err(status) => return Err(status),
+            }
+        }
+    }
+
+    fn apply_response_deadline(
+        &self, response: &mut Response<Incoming>, egress: &FlightEgress,
+    ) -> std::result::Result<Option<DeliveryDeadline>, Status> {
+        let deadline = single_header(response.headers(), GATEWAY_ANSWER_DEADLINE_HEADER)?
+            .map(|header| header.parse::<u64>().ok().and_then(DeliveryDeadline::from_wire_nanos)
+                .ok_or_else(|| Status::unavailable("The Flight holder's answer deadline expired"))).transpose()?;
+        response.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
+        if let Some(deadline) = deadline {
+            egress.restrict(deadline).map_err(|_| Status::unavailable("The Flight answer cannot reach this socket before expiry"))?;
+        }
+        Ok(deadline)
     }
 
     async fn send_isolated(
@@ -624,36 +790,127 @@ impl Router {
         Ok((response, IsolatedUpstream { _sender: sender, driver }))
     }
 
-    fn rewrite_response(&self, headers: &mut HeaderMap, target: Target, issue_drain: bool) -> std::result::Result<(), Status> {
+    fn rewrite_response(
+        &self,
+        headers: &mut HeaderMap,
+        target: Target,
+        issue_drain: bool,
+        exact_failover: bool,
+        carry_failover_principal: Option<String>,
+        refresh_bearer: bool,
+    ) -> std::result::Result<Option<Uuid>, Status> {
         headers.remove(DRAIN_HEADER);
         let drain_proof = headers.remove(STORE_DRAIN_PROOF_HEADER);
-        let Some(cookie) = headers.remove(header::SET_COOKIE) else { return Ok(()); };
+        let upstream_principal = headers.remove(EXACT_FAILOVER_PRINCIPAL_HEADER);
+        let Some(cookie) = headers.remove(header::SET_COOKIE) else { return Ok(None); };
         let cookie = cookie.to_str().map_err(|_| Status::internal("Invalid private Flight SQL cookie"))?;
         if cookie.contains("Max-Age=0") {
             headers.insert(header::SET_COOKIE, HeaderValue::from_static("arrow_flight_session_id=; Max-Age=0"));
             headers.remove(header::AUTHORIZATION);
-            return Ok(());
+            return Ok(None);
         }
         let session = cookie.strip_prefix("arrow_flight_session_id=").and_then(|id| Uuid::parse_str(id).ok())
             .ok_or_else(|| Status::internal("Invalid private Flight SQL session"))?;
+        let exact_failover_principal = if exact_failover {
+            let principal = upstream_principal
+                .and_then(|value| value.to_str().ok().map(str::to_owned))
+                .ok_or_else(|| Status::permission_denied("Exact-read failover requires an unscoped non-OIDC credential"))?;
+            Some(principal)
+        } else {
+            carry_failover_principal
+        };
         target.acknowledge_route(headers);
+        if exact_failover_principal.is_some() {
+            headers.insert(EXACT_READ_FAILOVER_HEADER, HeaderValue::from_static("1"));
+        }
         let drain_enrolled = issue_drain && headers.contains_key(header::AUTHORIZATION)
             && single_header(headers, STORE_RELEASE_HEADER)? == Some(LINKED_STORE_RELEASE) && drain_proof.is_some();
-        let session = SessionRoute { target, session, drain_enrolled };
-        let route = self.encode(ROUTE_CONTEXT, &session)?;
+        let route_state = SessionRoute { target, session, drain_enrolled, exact_failover_principal };
+        let route = self.encode(ROUTE_CONTEXT, &route_state)?;
         if let Some(proof) = drain_proof.filter(|_| drain_enrolled) {
             let proof = proof.to_str().ok().filter(|proof| proof.len() == 43)
                 .ok_or_else(|| Status::internal("Invalid private Flight Store drain proof"))?;
-            let mut ticket = header_value(&self.encode(DRAIN_CONTEXT, &DrainRoute { session, proof: proof.into() })?)?;
+            let mut ticket = header_value(&self.encode(DRAIN_CONTEXT, &DrainRoute { session: route_state, proof: proof.into() })?)?;
             ticket.set_sensitive(true);
             headers.insert(DRAIN_HEADER, ticket);
         }
         headers.insert(header::SET_COOKIE, header_value(&format!("{COOKIE}={route}"))?);
-        if headers.contains_key(header::AUTHORIZATION) {
+        if headers.contains_key(header::AUTHORIZATION) || refresh_bearer {
             headers.insert(header::AUTHORIZATION, header_value(&format!("Bearer {route}"))?);
         }
-        Ok(())
+        Ok(Some(session))
     }
+}
+
+fn strip_client_gateway_headers(headers: &mut HeaderMap) {
+    headers.remove(header::HOST);
+    headers.remove(header::COOKIE);
+    headers.remove(FORWARDED_PEER_HEADER);
+    headers.remove(EXACT_FAILOVER_PRINCIPAL_HEADER);
+    headers.remove(FRESH_HEADER);
+    headers.remove(EXACT_READ_HEADER);
+    headers.remove(EXACT_READ_FAILOVER_HEADER);
+    headers.remove(EXACT_READ_SOURCE_HEADER);
+    headers.remove(REQUEST_STORE_DRAIN_HEADER);
+    headers.remove(DRAIN_HEADER);
+    headers.remove(STORE_DRAIN_PROOF_HEADER);
+    headers.remove(RETAINED_STORE_WATCH_HEADER);
+}
+
+fn build_exact_request(
+    parts: &http::request::Parts,
+    path: &http::uri::PathAndQuery,
+    body: &Bytes,
+    target: &Target,
+    session: Option<Uuid>,
+    resume_proof: Option<&str>,
+    has_bearer: bool,
+) -> std::result::Result<Request<RequestBody>, Status> {
+    let uri = Uri::builder().scheme("http").authority(target.address.as_str()).path_and_query(path.clone())
+        .build().map_err(|_| Status::internal("Invalid private Flight SQL endpoint"))?;
+    let mut headers = parts.headers.clone();
+    headers.remove(header::AUTHORIZATION);
+    headers.insert(GATEWAY_ANSWER_DEADLINE_HEADER, HeaderValue::from_static("forward"));
+    headers.insert(DATABASE_HEADER, header_value(&target.name)?);
+    if let Some(session) = session {
+        headers.insert(header::COOKIE, header_value(&format!("{COOKIE}={session}"))?);
+        if has_bearer { headers.insert(header::AUTHORIZATION, header_value(&format!("Bearer {session}"))?); }
+    } else if let Some(proof) = resume_proof {
+        headers.insert(FORWARDED_PEER_HEADER, header_value(proof)?);
+    }
+    let mut builder = Request::builder().method(parts.method.clone()).version(parts.version).uri(uri);
+    *builder.headers_mut().expect("fresh request builder") = headers;
+    let body = Full::new(body.clone()).map_err(|never| -> io::Error { match never {} }).boxed_unsync();
+    builder.body(body).map_err(|_| Status::internal("Could not construct exact-read failover request"))
+}
+
+fn is_failover_status(headers: &HeaderMap) -> bool {
+    headers.get("grpc-status").and_then(|value| value.to_str().ok()) == Some("14")
+}
+
+fn is_placement_transition(headers: &HeaderMap) -> bool {
+    if !is_failover_status(headers) {
+        return false;
+    }
+    if headers.contains_key("x-rtdb-placement-stale") {
+        return true;
+    }
+    headers.get("grpc-message").and_then(|value| value.to_str().ok())
+        .is_some_and(|message| message.contains("no%20longer%20holds") || message.contains("no longer holds"))
+}
+
+async fn collect_bounded_body(mut body: Incoming, limit: usize) -> std::result::Result<Bytes, Status> {
+    let mut out = BytesMut::new();
+    while let Some(frame) = body.frame().await {
+        let frame = frame.map_err(|_| Status::unavailable("The Flight SQL client body disconnected"))?;
+        if let Ok(data) = frame.into_data() {
+            if out.len().saturating_add(data.len()) > limit {
+                return Err(Status::resource_exhausted("Exact-read failover request body exceeds its size limit"));
+            }
+            out.extend_from_slice(&data);
+        }
+    }
+    Ok(out.freeze())
 }
 
 fn strip_session_credentials(headers: &mut HeaderMap) {

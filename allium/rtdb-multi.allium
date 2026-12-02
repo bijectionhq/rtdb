@@ -206,6 +206,7 @@ contract HostedMulti {
         -- Each exact-read query verifies the signed journal prefix through its requested basis, charges the warm replica's memory and query-CPU budgets, and rechecks replica enrollment and key-generation readability before delivering each page.
         -- Sealed pagination tokens pin the snapshot basis of page one and resume seamlessly after reconnect to another warm replica or the holder.
         -- Promoting, evicting, or closing a warm replica invalidates its exact-read sessions with Unavailable so callers reconnect cleanly.
+        -- An exact-read handshake that opts into transparent failover carries the authenticated unscoped non-OIDC principal inside the sealed gateway route so subsequent exact v1 read and capability calls automatically re-route to a live warm replica or holder across promotion, drain, or eviction without failing closed errors such as erasure or expired cursors.
 
     @invariant OrderedApplicationWriterGrants
         -- A managed journal stream persists a recovery ballot separately from the logical writer generation.

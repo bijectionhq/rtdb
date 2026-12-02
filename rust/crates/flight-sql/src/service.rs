@@ -467,11 +467,24 @@ impl Service {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
                 .ok_or_else(|| Status::invalid_argument("A placed Flight SQL session requires x-xtdb-database"));
-            let (peer, verified_attachment, fresh_replica, exact_holder, exact_replica) = if let Some(proof) = forwarded_peer {
+            let (peer, verified_attachment, fresh_replica, exact_holder, exact_replica, resumed_principal) = if let Some(proof) = forwarded_peer {
                 let verifier = self.0.config.forwarded_peer.as_ref()
                     .ok_or_else(|| auth::unauthenticated("This listener does not accept forwarded peers"))?;
                 let proof = proof.to_str().map_err(|_| auth::unauthenticated("Invalid forwarded peer proof"))?;
-                if let Some((peer, installation, instance)) = verifier.verify_exact_replica(proof).map_err(auth::auth_error)? {
+                if let Some((peer, installation, instance, principal)) = verifier.verify_exact_replica_resume(proof).map_err(auth::auth_error)? {
+                    if !matches!(kind, CallKind::V1Query | CallKind::V1Capabilities) {
+                        return Err(Status::permission_denied("An exact-read failover proof admits only exact v1 queries and capabilities"));
+                    }
+                    if store_handshake || store_action || timed_store.is_some() || store_access_probe.is_some() {
+                        return Err(Status::permission_denied("The exact-read route does not serve the store contract"));
+                    }
+                    let name = placed_name()?;
+                    let resolver = self.0.config.exact_replicas.as_ref().ok_or_else(crate::state::placement_changed)?;
+                    if resolver.resolve(name, installation, instance).is_none() {
+                        return Err(crate::state::placement_changed());
+                    }
+                    (Some(peer.to_string()), None, false, false, Some((name.to_owned(), installation, instance)), Some(principal))
+                } else if let Some((peer, installation, instance)) = verifier.verify_exact_replica(proof).map_err(auth::auth_error)? {
                     if !is_handshake {
                         return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
                     }
@@ -483,34 +496,56 @@ impl Service {
                     if resolver.resolve(name, installation, instance).is_none() {
                         return Err(crate::state::placement_changed());
                     }
-                    (Some(peer.to_string()), None, false, false, Some((name.to_owned(), installation, instance)))
+                    (Some(peer.to_string()), None, false, false, Some((name.to_owned(), installation, instance)), None)
                 } else {
                     let attachment = catalog.database(placed_name()?).map_err(|_| crate::state::placement_changed())?;
-                    if let Some(peer) = verifier.verify_exact_holder(proof, &attachment).map_err(auth::auth_error)? {
+                    if let Some((peer, principal)) = verifier.verify_exact_holder_resume(proof, &attachment).map_err(auth::auth_error)? {
+                        if !matches!(kind, CallKind::V1Query | CallKind::V1Capabilities) {
+                            return Err(Status::permission_denied("An exact-read failover proof admits only exact v1 queries and capabilities"));
+                        }
+                        if store_handshake || store_action || timed_store.is_some() || store_access_probe.is_some() {
+                            return Err(Status::permission_denied("The exact-read route does not serve the store contract"));
+                        }
+                        (Some(peer.to_string()), Some(attachment), false, true, None, Some(principal))
+                    } else if let Some(peer) = verifier.verify_exact_holder(proof, &attachment).map_err(auth::auth_error)? {
                         if !is_handshake {
                             return Err(Status::permission_denied("An exact-read route requires its Flight handshake"));
                         }
                         if store_handshake || store_action || timed_store.is_some() || store_access_probe.is_some() {
                             return Err(Status::permission_denied("The exact-read route does not serve the store contract"));
                         }
-                        (Some(peer.to_string()), Some(attachment), false, true, None)
+                        (Some(peer.to_string()), Some(attachment), false, true, None, None)
                     } else {
                         let (peer, fresh_replica) = verifier.verify(proof, &attachment).map_err(auth::auth_error)?;
                         if fresh_replica && !is_handshake {
                             return Err(Status::permission_denied("A replica route requires its fresh Flight handshake"));
                         }
-                        (Some(peer.to_string()), Some(attachment), fresh_replica, false, None)
+                        (Some(peer.to_string()), Some(attachment), fresh_replica, false, None, None)
                     }
                 }
             } else {
-                (transport.and_then(|transport| transport.peer.remote_addr()).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false, None)
+                (transport.and_then(|transport| transport.peer.remote_addr()).or_else(|| request.remote_addr()).map(|address| address.ip().to_string()), None, false, false, None, None)
             };
-            let caller = self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??;
+            let caller = match &resumed_principal {
+                Some(principal) => self.0.auth.authenticate_resumed(principal.as_deref(), peer.as_deref())?,
+                None => self.0.cancellation.run_until_cancelled(self.0.auth.authenticate(&credentials, peer.as_deref())).await.ok_or_else(cancelled)??,
+            };
             if (exact_replica.is_some() || exact_holder)
                 && (caller.principal.label_scope().is_some() || caller.principal.workload_grant().is_some())
             {
                 return Err(Status::permission_denied("The exact-read route requires an unscoped principal"));
             }
+            let exact_resume_principal = if exact_replica.is_some() || exact_holder {
+                match &resumed_principal {
+                    Some(principal) => Some(principal.clone().unwrap_or_default()),
+                    None if matches!(credentials, Credentials::None | Credentials::Basic { .. }) => {
+                        Some(caller.principal.user().unwrap_or_default().to_owned())
+                    }
+                    None => None,
+                }
+            } else {
+                None
+            };
             if let Some(expected) = store_access_probe {
                 if !catalog.is_placed() || fresh_replica {
                     return Err(crate::v1::error::unsupported("store.access-probe"));
@@ -581,6 +616,7 @@ impl Service {
             let capacity = 1024 + placement.as_ref().map_or(0, |placement| placement.name().len());
             let session = Arc::new(Session::new(Uuid::new_v4().to_string(), Arc::clone(&caller),
                 placement, fresh_replica, store_release, timed_store_session, store_drain_enrolled,
+                exact_resume_principal,
                 self.memory().reserve(capacity).map_err(status)?));
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.config.session_idle_timeout,
                 self.0.config.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
@@ -723,6 +759,9 @@ impl FlightService for Service {
         let timed_append = call.session.timed_store_incarnation();
         #[cfg(feature = "multi")]
         let version_hold = call.minted && self.supports_store_version_holds(&call).await;
+        let exact_resume_principal = if call.minted && call.session.exact_read_only() {
+            call.session.exact_resume_principal.clone()
+        } else { None };
         let mut reply = result_stream(call, Vec::new())?;
         #[cfg(feature = "multi")]
         if let Some(incarnation) = timed_append {
@@ -756,6 +795,11 @@ impl FlightService for Service {
         }
         if let Some(proof) = drain_proof {
             reply.metadata_mut().insert(STORE_DRAIN_PROOF_HEADER, proof);
+        }
+        if let Some(principal) = exact_resume_principal {
+            let mut value: tonic::metadata::MetadataValue<_> = principal.parse().map_err(arrow)?;
+            value.set_sensitive(true);
+            reply.metadata_mut().insert(crate::EXACT_FAILOVER_PRINCIPAL_HEADER, value);
         }
         Ok(reply)
     }
