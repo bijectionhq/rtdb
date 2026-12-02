@@ -4,7 +4,20 @@
     "--no-external-by-default",
     "--crate-type=lib"
   ],
-  "min_verified_functions": 13,
+  "required_functions": {
+    "proof::production::should_withhold": "rust/crates/reclaim/src/erase.rs",
+    "proof::production::inherited_bound": "rust/crates/reclaim/src/erase.rs",
+    "proof::production::rearm_due": "rust/crates/reclaim/src/erase.rs",
+    "proof::production::arm_timely": "rust/crates/reclaim/src/erase.rs",
+    "proof::production::classify_publication": "rust/crates/reclaim/src/erase.rs",
+    "proof::production::receipt_is_after_rotation": "rust/crates/reclaim/src/erase.rs",
+    "proof::a_lagging_follower_refuses_touching_reads_at_the_deadline": "verification/verus/erase_kernel/proof.rs",
+    "proof::inherited_erase_stops_at_the_fork_cut": "verification/verus/erase_kernel/proof.rs",
+    "proof::rearm_never_advances_the_deadline_towards_the_reader": "verification/verus/erase_kernel/proof.rs",
+    "proof::the_late_cas_does_not_confirm": "verification/verus/erase_kernel/proof.rs",
+    "proof::stale_and_tainted_publications_are_refused": "verification/verus/erase_kernel/proof.rs",
+    "proof::rotation_precedes_its_receipt": "verification/verus/erase_kernel/proof.rs"
+  },
   "controls": {
     "gate_ignores_unapplied": {
       "mutate": [
@@ -20,8 +33,7 @@
           "function": "should_withhold",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     },
     "inherit_past_the_fork_cut": {
       "mutate": [
@@ -37,8 +49,7 @@
           "function": "inherited_bound",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     },
     "accept_late_arm_cas": {
       "mutate": [
@@ -54,8 +65,7 @@
           "function": "arm_timely",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 7
+      ]
     },
     "allow_rearm_to_shorten_the_window": {
       "mutate": [
@@ -71,8 +81,7 @@
           "function": "rearm_due",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 7
+      ]
     },
     "allow_an_old_wrapping_generation": {
       "mutate": [
@@ -88,8 +97,7 @@
           "function": "classify_publication",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 12
+      ]
     },
     "receipt_at_the_rotation": {
       "mutate": [
@@ -105,8 +113,7 @@
           "function": "receipt_is_after_rotation",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 12
+      ]
     }
   }
 }

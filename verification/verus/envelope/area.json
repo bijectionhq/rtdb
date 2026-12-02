@@ -1,7 +1,20 @@
 {
   "summary": "The generation envelope binds the database, generation, context tag and every byte of its record coordinate.",
   "flags": ["--no-external-by-default", "--crate-type=lib"],
-  "min_verified_functions": 10,
+  "required_functions": {
+    "proof::production::encode": "rust/crates/crypt/src/aad.rs",
+    "proof::production::prefix": "rust/crates/crypt/src/aad.rs",
+    "proof::production::bind_journal": "rust/crates/crypt/src/aad.rs",
+    "proof::production::bind_position": "rust/crates/crypt/src/aad.rs",
+    "proof::production::bind_coordinate": "rust/crates/crypt/src/aad.rs",
+    "proof::production::bind_identity": "rust/crates/crypt/src/aad.rs",
+    "proof::production::bind_name": "rust/crates/crypt/src/aad.rs",
+    "proof::word_bytes_injective": "verification/verus/envelope/proof.rs",
+    "proof::identical_bindings_have_identical_coordinates": "verification/verus/envelope/proof.rs",
+    "proof::source_aad_authenticates_the_position": "verification/verus/envelope/proof.rs",
+    "proof::kafka_aad_authenticates_term_and_sequence": "verification/verus/envelope/proof.rs",
+    "proof::crash_aad_authenticates_the_complete_object_digest": "verification/verus/envelope/proof.rs"
+  },
   "controls": {
     "drop_the_second_coordinate_word": {
       "mutate": [{
@@ -13,8 +26,7 @@
         "file": "rust/crates/crypt/src/aad.rs",
         "function": "bind_coordinate",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 9
+      }]
     },
     "drop_the_source_position": {
       "mutate": [{
@@ -26,8 +38,7 @@
         "file": "rust/crates/crypt/src/aad.rs",
         "function": "bind_position",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 9
+      }]
     },
     "replace_the_object_identity": {
       "mutate": [{
@@ -39,8 +50,7 @@
         "file": "rust/crates/crypt/src/aad.rs",
         "function": "bind_identity",
         "category": "postcondition not satisfied"
-      }],
-      "min_verified_functions": 9
+      }]
     }
   }
 }
