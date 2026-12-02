@@ -86,6 +86,10 @@ pub(super) async fn export_hosted(
         .with_manifest_budget(MemoryBudget::new(PortableBackup::MAX_BYTES))
         .with_history_journal(history);
         database.check_activation_scope(head).await?;
+        if selected.portable_pages {
+            let history = authority.history_id(name, selected.binding).await?;
+            database = database.with_portable_pages(history, rtdb_crypt::tokens::PORTABLE_PAGE_LIFETIME)?;
+        }
         database.portable_backup().await
     }.await;
     io.close_and_wait().await;
@@ -96,6 +100,7 @@ pub(super) async fn export_hosted(
 mod tests {
     use crate::multi::activation::Binding;
     use super::*;
+    use rtdb_crypt::{Kms, tokens::{PORTABLE_PAGE_LIFETIME, PageKeyId, PageToken}};
     use rtdb_stream_journal::{Journal as _, StreamJournal, text::{genesis_to_text, stream_to_text}};
     use rtdb_stream_journal::testing::{Cluster, Config, Options, genesis};
 
@@ -177,12 +182,19 @@ mod tests {
             .with_history_journal(journal.clone()).with_activation_scope(scope).unwrap()
             .with_stream_genesis(source_genesis).unwrap();
         database.create().await.unwrap();
-        commissioner.commission_bound_application(
-            name, Binding { incarnation, revision: 1 }, &journal,
-        ).await.unwrap();
+        let binding = Binding { incarnation, revision: 1 };
+        commissioner.commission_bound_application(name, binding, &journal).await.unwrap();
+        commissioner.enable_portable_pages(name, binding).await.unwrap();
+        let history = commissioner.history_id(name, binding).await.unwrap();
+        database = database.with_portable_pages(history, PORTABLE_PAGE_LIFETIME).unwrap();
         assert!(matches!(database.tick(&BTreeSet::from([node])).await.unwrap(), Role::Writer(_)));
         let attachment = database.write_file(b"hosted source attachment").await.unwrap();
         database.checkpoint(vec![attachment]).await.unwrap();
+        let page = PageToken {
+            basis: rtdb_types::rtdb_v1::Basis::new(*incarnation.as_bytes(), 0),
+            clock: SystemClock.now(), offset: 2, request: [5; 32],
+        };
+        let cursor = database.token_authority().seal_page(&page).await.unwrap();
         database.shutdown_writer().await.unwrap();
         let stream = database.journal_stream();
         let head = journal.head(stream).await.unwrap();
@@ -238,16 +250,27 @@ mod tests {
         assert!(!archive.exists());
         let report = command(authority, name).run(sync).await.unwrap();
         let original = PortableBackup::verify_history_for(
-            &fs::read(&archive).unwrap(), incarnation, ApplicationStream { stream, anchor: journal.anchor() }, keys,
+            &fs::read(&archive).unwrap(), incarnation, ApplicationStream { stream, anchor: journal.anchor() }, keys.clone(),
         ).await.unwrap();
         assert_eq!(report["manifest_sha256"], digest_hex(&original.manifest_sha256()));
         assert_eq!(original.cut().end(), head);
-        assert_eq!(original.into_backup().source_basis().incarnation(), *incarnation.as_bytes());
+        let original = original.into_backup();
+        assert_eq!(original.source_basis().incarnation(), *incarnation.as_bytes());
         assert_eq!(journal.head(stream).await.unwrap(), head);
         assert_eq!(command(authority, name).run(sync).await.unwrap_err().code, "rtdb/backup-exists");
         stop.cancel();
         for task in tasks {
             task.await.unwrap().unwrap();
         }
+        let custody = rtdb_store::StoredPageKeys::custody_generation(Uuid::new_v4());
+        keys.create(custody).await.unwrap();
+        let now = SystemClock.now();
+        let transferred = original.transfer_archived_page_keys(
+            keys.as_ref(), custody, history.uuid(), now, rtdb_types::Timestamp(i64::MAX),
+        ).await.unwrap().unwrap();
+        let id = PageKeyId::from_token(&cursor).unwrap();
+        let captured = transferred.iter().find(|key| key.id() == id).unwrap();
+        let opened = captured.open(keys.as_ref(), id, now).await.unwrap();
+        assert_eq!(opened.open(&cursor, None, now).unwrap().page, page);
     }
 }

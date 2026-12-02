@@ -1,5 +1,6 @@
 use bytes::Bytes;
-use rtdb_crypt::{Kms, RecoveryKeyHold, tokens::{PORTABLE_PAGE_LIFETIME, WrappedPageKey}};
+use rtdb_crypt::{Context, Generation, Kms, RecoveryKeyHold, tokens::{PORTABLE_PAGE_LIFETIME, WrappedPageKey}};
+use rtdb_db::{InstalledBackup, VerifiedBackup};
 use rtdb_store::{StoredPageKeys, StoredTokenKeys};
 use sha2::{Digest, Sha256};
 
@@ -8,6 +9,7 @@ use super::{BTreeMap, Clock, FileKms, HistoryId, IoRegion, ObjectKey, ObjectStor
 
 const RESERVED_PAGES: &[u8] = b"RTDB-RP\x01";
 const MAX_RESERVED_PAGES: usize = 1 << 20;
+const MAX_PAGE_TRANSFER_BYTES: usize = MAX_RESERVED_PAGES + (4 << 10);
 const SOURCE_GRANT_DRAIN_MICROS: i64 = 5_005_000;
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -62,33 +64,76 @@ impl ReservedPageKeys {
 
 impl Stage {
     pub(super) async fn verify_staged_page_keys(
-        &self, store: Arc<dyn ObjectStore>, keys: &FileKms, incarnation: Uuid, through: u64, history: Option<HistoryId>,
+        &self, store: Arc<dyn ObjectStore>, keys: &FileKms, incarnation: Uuid, backup: &InstalledBackup, history: Option<HistoryId>,
     ) -> Result<Option<HistoryId>> {
+        if history.is_some() != backup.page_custody().is_some() { return Err(stage_source()); }
         let Some(history) = history else { return Ok(None); };
         let installed = StoredPageKeys::new(store, incarnation, history.uuid());
-        Ok(installed.verify_installation(keys, through, None, None).await?.map(|_| history))
+        let versions = installed.verify_installation(keys, backup.source_basis().position(), None, None).await?.ok_or_else(stage_source)?;
+        if Some(installed.custody_commitment(&versions)?) != backup.page_custody() { return Err(stage_source()); }
+        Ok(Some(history))
     }
 
     pub(super) async fn stage_page_keys(
-        &self, store: Arc<dyn ObjectStore>, keys: &FileKms, incarnation: Uuid, through: u64,
-        history: Option<HistoryId>, reserved: Option<&ReservedPageKeys>, can_write: bool,
-    ) -> Result<Option<HistoryId>> {
+        &self, store: Arc<dyn ObjectStore>, keys: &FileKms, incarnation: Uuid, backup: &VerifiedBackup,
+        history: Option<HistoryId>, reserved: Option<&ReservedPageKeys>, uploads: &rtdb_s3::StagingUploads, can_write: bool,
+    ) -> Result<Option<[u8; 32]>> {
+        let through = backup.source_basis().position();
         if reserved.is_some_and(|reserved| Some(reserved.history) != history || reserved.through != through) {
             return Err(stage_source());
         }
         let Some(history) = history else { return Ok(None); };
-        let installed = StoredPageKeys::new(store, incarnation, history.uuid());
-        let expected = reserved.map(|reserved| reserved.keys.as_slice());
-        if installed.verify_installation(keys, through, None, expected).await?.is_some() { return Ok(Some(history)); }
-        if !can_write { return Ok(None); }
-
-        let captured = match reserved {
-            Some(reserved) => reserved.keys.clone(),
-            None => self.capture_page_keys(keys, incarnation, through, history).await?.keys,
+        let installed = StoredPageKeys::new(store.clone(), incarnation, history.uuid());
+        let chosen;
+        let captured = match (reserved, can_write) {
+            (Some(reserved), _) => Some(reserved.keys.as_slice()),
+            (None, false) => None,
+            (None, true) => {
+                chosen = self.choose_page_transfer(store.as_ref(), keys, incarnation, history, backup, uploads).await?;
+                if chosen.history != history || chosen.through != through { return Err(stage_source()); }
+                Some(chosen.keys.as_slice())
+            }
         };
-        installed.install(captured, keys).await?;
-        installed.verify_installation(keys, through, None, expected).await?.ok_or_else(stage_source)?;
-        Ok(Some(history))
+        let versions = match installed.verify_installation(keys, through, None, captured).await? {
+            Some(versions) => versions,
+            None if can_write => {
+                installed.install(captured.ok_or_else(stage_source)?.to_vec(), keys).await?;
+                installed.verify_installation(keys, through, None, captured).await?.ok_or_else(stage_source)?
+            }
+            None => return Err(stage_source()),
+        };
+        Ok(Some(installed.custody_commitment(&versions)?))
+    }
+
+    async fn choose_page_transfer(
+        &self, store: &dyn ObjectStore, keys: &FileKms, incarnation: Uuid, history: HistoryId,
+        backup: &VerifiedBackup, uploads: &rtdb_s3::StagingUploads,
+    ) -> Result<ReservedPageKeys> {
+        let custody = StoredPageKeys::custody_generation(incarnation);
+        let through = backup.source_basis().position();
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb.recovery/page-transfer/v1\0");
+        digest.update(self.operation.operation_id.as_bytes());
+        digest.update(backup.manifest_sha256());
+        digest.update(history.uuid().as_bytes());
+        digest.update(through.to_be_bytes());
+        let context = Context::CustodyValue { binding: digest.finalize().into() };
+        let path = uploads.page_transfer_key();
+        if let Some(chosen) = read_page_transfer(store, path, keys, custody, context).await? { return Ok(chosen); }
+        let now = SystemClock.now();
+        keys.create(custody).await?;
+        let captured = match backup.transfer_archived_page_keys(keys, custody, history.uuid(), now, transfer_deadline(now)?).await? {
+            Some(keys) => ReservedPageKeys { history, through, keys },
+            None => self.capture_page_keys(keys, incarnation, through, history).await?,
+        };
+        let encoded = captured.encode(Vec::new())?;
+        let encrypted = rtdb_crypt::seal(keys, custody, context, &encoded).await?;
+        if encrypted.len() > MAX_PAGE_TRANSFER_BYTES { return Err(stage_source()); }
+        let written = uploads.choose_page_transfer(encrypted.into()).await;
+        match read_page_transfer(store, path, keys, custody, context).await? {
+            Some(chosen) => Ok(chosen),
+            None => { written?; Err(stage_source()) }
+        }
     }
 
     pub(super) async fn capture_page_keys(
@@ -96,8 +141,7 @@ impl Stage {
     ) -> Result<ReservedPageKeys> {
         let original = self.operation.predecessor.incarnation;
         let now = SystemClock.now();
-        let deadline = rtdb_types::Timestamp(now.0.checked_add(PORTABLE_PAGE_LIFETIME.as_micros() as i64 + SOURCE_GRANT_DRAIN_MICROS)
-            .ok_or_else(stage_source)?);
+        let deadline = transfer_deadline(now)?;
         let custody = StoredPageKeys::custody_generation(incarnation);
         keys.create(custody).await?;
         let io = IoRegion::new();
@@ -110,12 +154,7 @@ impl Stage {
             for key in source_tokens.readable_page_keys(&vault, history.uuid()).await? {
                 portable.push(key.expiring_by(deadline).wrap(keys, custody, through).await?);
             }
-            for inherited in source_pages.inherited().await? {
-                let key = match inherited.open(&vault, inherited.id(), now).await {
-                    Ok(key) => key,
-                    Err(error) if matches!(error.code.as_str(), "rtdb/cursor-expired" | "rtdb/erased-under-view") => continue,
-                    Err(error) => return Err(error),
-                };
+            for key in source_pages.readable(&vault, now).await? {
                 portable.push(key.expiring_by(deadline).wrap(keys, custody, through).await?);
             }
             Ok(ReservedPageKeys { history, through, keys: portable })
@@ -123,6 +162,27 @@ impl Stage {
         io.close_and_wait().await;
         copied
     }
+}
+
+async fn read_page_transfer(
+    store: &dyn ObjectStore, path: &ObjectKey, keys: &FileKms, custody: Generation, context: Context,
+) -> Result<Option<ReservedPageKeys>> {
+    let size = match store.head_fresh(path).await {
+        Ok(meta) => usize::try_from(meta.size).ok().filter(|size| *size > 0 && *size <= MAX_PAGE_TRANSFER_BYTES).ok_or_else(stage_source)?,
+        Err(rtdb_storage::Error::MissingObject(_)) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let encrypted = store.get_fresh_exact(path, size).await?;
+    let opened = rtdb_crypt::open(keys, custody.database, context, &encrypted).await?;
+    if opened.generation != custody { return Err(stage_source()); }
+    let (tail, captured) = ReservedPageKeys::split(&opened.bytes)?;
+    if !tail.is_empty() { return Err(stage_source()); }
+    captured.map(Some).ok_or_else(stage_source)
+}
+
+fn transfer_deadline(now: rtdb_types::Timestamp) -> Result<rtdb_types::Timestamp> {
+    let micros = PORTABLE_PAGE_LIFETIME.as_micros() as i64 + SOURCE_GRANT_DRAIN_MICROS;
+    Ok(rtdb_types::Timestamp(now.0.checked_add(micros).ok_or_else(stage_source)?))
 }
 
 pub(in crate::multi::portable_backup) fn page_key_abandonment(hold: RecoveryKeyHold) -> RecoveryKeyHold {

@@ -140,11 +140,7 @@ impl RecoveryBackup {
     async fn package(&self, body: &[u8], with_files: bool) -> Result<PortableBackup> {
         let mut history = Vec::new();
         self.archive.write_to(&mut history).map_err(|_| invalid_backup())?;
-        PortableBackup::seal(
-            self.backup.custody_keys.as_ref(), self.backup.custody_generation,
-            self.backup.source.cut, self.backup.source.through_lsn,
-            &history, super::BackupFormat::checkpoint(with_files), body,
-        ).await
+        self.backup.package_body(&history, body, with_files).await
     }
 
     pub fn into_backup(self) -> VerifiedBackup {
@@ -308,7 +304,7 @@ pub(super) async fn backup_at(
     let backup_source = BackupSource {
         cut: cut_basis,
         through_lsn,
-        authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None },
+        authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None, page_custody: None },
     };
     let manifest_sha256 = salvage_digest(source.stream, cut);
     VerifiedBackup::assemble(backup_source, manifest_sha256, transactions, files, source.kms.clone(), generation).await

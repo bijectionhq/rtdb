@@ -19,6 +19,8 @@ use super::{Lease, MultiDatabase, next, no_writer};
 const HISTORY_BACKUP_HEADER: &[u8; 8] = b"RTDBHST\x00";
 const HISTORY_BACKUP_FILES_HEADER: &[u8; 8] = b"RTDBHST\x01";
 const HISTORY_BACKUP_TAIL_HEADER: &[u8; 8] = b"RTDBHST\x02";
+const HISTORY_BACKUP_PAGE_KEYS_HEADER: &[u8; 8] = b"RTDBHST\x03";
+const HISTORY_BACKUP_FILES_AND_PAGE_KEYS_HEADER: &[u8; 8] = b"RTDBHST\x04";
 const HEADER_BYTES: usize = HISTORY_BACKUP_HEADER.len() + Basis::WIDTH + 8 + 8;
 const PREPARED_ATTACHMENT_READS: usize = 16;
 
@@ -26,6 +28,8 @@ mod custody;
 pub use custody::PreparedAttachmentReadback;
 mod files;
 mod prestage;
+mod page_capture;
+use page_capture::ArchivedPageKeys;
 mod prepared_replay;
 pub use prepared_replay::{PreparedCheckpointCache, PreparedCheckpointOffer, PreparedDelta, PreparedRecoveryBackup, PreparedReplaySource};
 pub(crate) use prepared_replay::PreparedRestore;
@@ -80,20 +84,17 @@ struct BackupHeader<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BackupFormat {
-    Checkpoint,
-    CheckpointWithFiles,
+    Checkpoint { files: bool, page_keys: bool },
     PreparedTail,
 }
 
 impl BackupFormat {
-    fn checkpoint(with_files: bool) -> Self {
-        if with_files { Self::CheckpointWithFiles } else { Self::Checkpoint }
-    }
-
     fn marker(self) -> &'static [u8; 8] {
         match self {
-            Self::Checkpoint => HISTORY_BACKUP_HEADER,
-            Self::CheckpointWithFiles => HISTORY_BACKUP_FILES_HEADER,
+            Self::Checkpoint { files: false, page_keys: false } => HISTORY_BACKUP_HEADER,
+            Self::Checkpoint { files: true, page_keys: false } => HISTORY_BACKUP_FILES_HEADER,
+            Self::Checkpoint { files: false, page_keys: true } => HISTORY_BACKUP_PAGE_KEYS_HEADER,
+            Self::Checkpoint { files: true, page_keys: true } => HISTORY_BACKUP_FILES_AND_PAGE_KEYS_HEADER,
             Self::PreparedTail => HISTORY_BACKUP_TAIL_HEADER,
         }
     }
@@ -104,8 +105,10 @@ impl<'a> BackupHeader<'a> {
         if bytes.len() > PortableBackup::MAX_BYTES { return Err(backup_too_large()); }
         let (header, body) = bytes.split_first_chunk::<HEADER_BYTES>().ok_or_else(invalid_backup)?;
         let format = match &header[..HISTORY_BACKUP_HEADER.len()] {
-            marker if marker == HISTORY_BACKUP_HEADER => BackupFormat::Checkpoint,
-            marker if marker == HISTORY_BACKUP_FILES_HEADER => BackupFormat::CheckpointWithFiles,
+            marker if marker == HISTORY_BACKUP_HEADER => BackupFormat::Checkpoint { files: false, page_keys: false },
+            marker if marker == HISTORY_BACKUP_FILES_HEADER => BackupFormat::Checkpoint { files: true, page_keys: false },
+            marker if marker == HISTORY_BACKUP_PAGE_KEYS_HEADER => BackupFormat::Checkpoint { files: false, page_keys: true },
+            marker if marker == HISTORY_BACKUP_FILES_AND_PAGE_KEYS_HEADER => BackupFormat::Checkpoint { files: true, page_keys: true },
             marker if marker == HISTORY_BACKUP_TAIL_HEADER => BackupFormat::PreparedTail,
             _ => return Err(invalid_backup()),
         };
@@ -143,18 +146,24 @@ impl<'a> BackupHeader<'a> {
         rtdb_crypt::open(kms, incarnation, backup_context(self.context), self.ciphertext).await
     }
 
-    async fn open(&self, kms: &dyn Kms) -> Result<(TransactState, Option<ArchivedFiles>, Generation)> {
-        let plaintext = self.open_plaintext(kms).await?;
+    async fn open(&self, kms: &dyn Kms) -> Result<(TransactState, Option<ArchivedFiles>, Generation, Option<ArchivedPageKeys>)> {
+        let BackupFormat::Checkpoint { files, page_keys } = self.format else { return Err(invalid_backup()); };
+        let mut plaintext = self.open_plaintext(kms).await?;
         let generation = plaintext.generation;
-        let (transactions, files) = match self.format {
-            BackupFormat::Checkpoint => (TransactState::decode_binary_checkpoint(&plaintext.bytes, self.cut)?, None),
-            BackupFormat::CheckpointWithFiles => {
-                let (transactions, files) = ArchivedFiles::decode(plaintext, self.cut)?;
-                (transactions, Some(files))
-            }
-            BackupFormat::PreparedTail => return Err(invalid_backup()),
+        let capture = if page_keys {
+            let (capture, start) = ArchivedPageKeys::split(&plaintext.bytes, generation, self.cut.basis.position())?;
+            plaintext.bytes.drain(..start);
+            Some(capture)
+        } else {
+            None
         };
-        Ok((transactions, files, generation))
+        let (transactions, archived_files) = if files {
+            let (transactions, files) = ArchivedFiles::decode(plaintext, self.cut)?;
+            (transactions, Some(files))
+        } else {
+            (TransactState::decode_binary_checkpoint(&plaintext.bytes, self.cut)?, None)
+        };
+        Ok((transactions, archived_files, generation, capture))
     }
 }
 
@@ -203,12 +212,14 @@ impl PortableBackup {
     async fn open_at_cut(
         bytes: &[u8], header: BackupHeader<'_>, cut: &AuthenticatedCut, kms: Arc<dyn Kms>,
     ) -> Result<VerifiedBackup> {
-        let (transactions, files, generation) = header.open(kms.as_ref()).await?;
+        let (transactions, files, generation, page_keys) = header.open(kms.as_ref()).await?;
         let restore = BackupSource {
             cut: header.cut, through_lsn: header.through_lsn,
-            authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None },
+            authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None, page_custody: None },
         };
-        VerifiedBackup::assemble(restore, Sha256::digest(bytes).into(), transactions, files, kms, generation).await
+        let mut verified = VerifiedBackup::assemble(restore, Sha256::digest(bytes).into(), transactions, files, kms, generation).await?;
+        verified.portable_page_keys = page_keys;
+        Ok(verified)
     }
 
     fn header_len(proof: &[u8]) -> usize {
@@ -252,9 +263,14 @@ pub struct VerifiedBackup {
     prepared_restore: Option<PreparedRestore>,
     prepared_pages: Option<PreparedSourcePages>,
     prepared_attachments: Option<PreparedAttachments>,
+    portable_page_keys: Option<ArchivedPageKeys>,
 }
 
 impl VerifiedBackup {
+    pub fn bind_page_custody(&mut self, commitment: [u8; 32]) {
+        self.source.authentication.page_custody = Some(commitment);
+    }
+
     /// Validated replay state whose encrypted inputs remain readable under custody.
     async fn assemble(
         source: BackupSource, manifest_sha256: [u8; 32], transactions: TransactState, files: Option<ArchivedFiles>,
@@ -263,7 +279,7 @@ impl VerifiedBackup {
         transactions.require_authenticated_portable_checkpoint()?;
         custody_keys.check_readable(custody_generation).await?;
         Ok(Self { source, manifest_sha256, transactions, files, custody_keys, custody_generation,
-            prepared_restore: None, prepared_pages: None, prepared_attachments: None })
+            prepared_restore: None, prepared_pages: None, prepared_attachments: None, portable_page_keys: None })
     }
 
     async fn package_checkpoint(&self, proof: &[u8]) -> Result<PortableBackup> {
@@ -276,9 +292,20 @@ impl VerifiedBackup {
                 &checkpoint
             }
         };
+        self.package_body(proof, body, self.files.is_some()).await
+    }
+
+    async fn package_body(&self, proof: &[u8], body: &[u8], files: bool) -> Result<PortableBackup> {
+        let framed;
+        let body = if let Some(keys) = &self.portable_page_keys {
+            framed = keys.frame(body, PortableBackup::MAX_BYTES.saturating_sub(PortableBackup::header_len(proof)))?;
+            framed.as_ref()
+        } else {
+            body
+        };
         PortableBackup::seal(
             self.custody_keys.as_ref(), self.custody_generation, self.source.cut, self.source.through_lsn,
-            proof, BackupFormat::checkpoint(self.files.is_some()), body,
+            proof, BackupFormat::Checkpoint { files, page_keys: self.portable_page_keys.is_some() }, body,
         ).await
     }
 
@@ -345,6 +372,10 @@ pub struct BackupObjectReadback {
 }
 
 impl InstalledBackup {
+    pub fn page_custody(&self) -> Option<[u8; 32]> {
+        self.source.authentication.page_custody
+    }
+
     pub fn signed_source_cut(&self) -> SignedApplicationCut {
         self.source.authentication.signed_source
     }
@@ -448,9 +479,13 @@ impl MultiDatabase {
             } else {
                 checkpoint
             };
-            PortableBackup::seal(
-                self.stream.kms.as_ref(), generation, cut, through_lsn, &proof, BackupFormat::checkpoint(with_files), &body,
-            ).await
+            let capture = self.archive_page_keys(generation, cut.basis.position()).await?;
+            let framed = match &capture {
+                Some(capture) => capture.frame(&body, body_limit)?,
+                None => body,
+            };
+            PortableBackup::seal(self.stream.kms.as_ref(), generation, cut, through_lsn, &proof,
+                BackupFormat::Checkpoint { files: with_files, page_keys: capture.is_some() }, &framed).await
         }).await
     }
 
@@ -479,7 +514,7 @@ impl MultiDatabase {
     ) -> Result<InstalledBackup> {
         Box::pin(async move {
             let VerifiedBackup { mut source, manifest_sha256, mut transactions, files, custody_keys, custody_generation,
-                prepared_restore, prepared_pages: _, prepared_attachments } = backup;
+                prepared_restore, prepared_attachments, .. } = backup;
             if source.cut.basis.incarnation() == self.incarnation() {
                 return Err(Anomaly::incorrect("rtdb/restore-same-deployment", "Restore needs a fresh deployment identity"));
             }
@@ -489,6 +524,7 @@ impl MultiDatabase {
                 if installed.manifest_sha256 == manifest_sha256 && installed.source.cut == source.cut
                     && installed.source.through_lsn == source.through_lsn
                     && installed.signed_source_cut() == source.authentication.signed_source
+                    && installed.page_custody() == source.authentication.page_custody
                 {
                     self.verify_installed_files().await?;
                     if let Some(hold) = hold {
