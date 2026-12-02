@@ -143,6 +143,47 @@ impl State {
 }
 
 impl ActivationAuthority {
+    /// Certifies that the selected application uses a separately authenticated funding authority.
+    pub async fn commission_writer_funding(
+        &self, name: &str, binding: Binding, application: &StreamJournal, funding_authority: [u8; 32],
+    ) -> Result<()> {
+        self.access.require_operator()?;
+        self.require_independent_application(name, application.anchor())?;
+        if funding_authority == application.funding_authority() {
+            return Err(conflict());
+        }
+        let (_, observed) = self.read(name).await?;
+        let observed = observed.ok_or_else(unavailable)?;
+        observed.require(binding)?;
+        let selected = observed.selected_application(application.anchor())?.ok_or_else(conflict)?;
+        let funded = application.verified_writer_grant(selected.stream).await.map_err(journal_error)?
+            .and_then(|grant| grant.roster).is_some_and(|roster| roster.authority() == funding_authority);
+        if !funded {
+            return Err(conflict());
+        }
+        self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            state.require(binding)?;
+            let selected_now = state.selected_application(application.anchor())?.ok_or_else(conflict)?;
+            if selected_now.stream != selected.stream || state.grants_closed || state.prepared_move.is_some()
+                || state.recovery.is_some() || state.retirement.is_some() || state.prepared_wake.is_some()
+                || state.placement_is_unassigned() || state.serving_cell() != self.serving_cell
+                || state.hosted.as_ref().and_then(|hosted| hosted.reservation.as_ref()).is_none()
+            {
+                return Err(conflict());
+            }
+            match state.funding_authority {
+                Some(authority) if authority == funding_authority => Ok(None),
+                Some(_) => Err(conflict()),
+                None => {
+                    let mut next = state.clone();
+                    next.funding_authority = Some(funding_authority);
+                    Ok(Some(next))
+                }
+            }
+        }).await.map(drop)
+    }
+
     pub fn require_hosted_authority(
         &self, identity: Uuid, connection: [u8; 32], cell: Option<Uuid>,
     ) -> Result<()> {
