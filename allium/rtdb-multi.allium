@@ -208,6 +208,7 @@ contract HostedMulti {
         -- Promoting, evicting, or closing a warm replica invalidates its exact-read sessions with Unavailable so callers reconnect cleanly.
         -- An exact-read handshake that opts into transparent failover carries the authenticated unscoped non-OIDC principal inside the sealed gateway route so subsequent exact v1 read and capability calls automatically re-route to a live warm replica or holder across promotion, drain, or eviction without failing closed errors such as erasure or expired cursors.
         -- When multiple live enrolled warm replicas exist for a deployment, the gateway distributes exact-read sessions across them in round-robin order.
+        -- Protected placement may also assign additional eligible workers as read-only warm replicas beyond a deployment's failover backup so exact-read traffic scales horizontally across multiple replicas.
         -- A failover-enabled exact-read session that fell back to the holder periodically probes for a newly enrolled warm replica and transparently rebalances back onto it once available.
 
     @invariant OrderedApplicationWriterGrants

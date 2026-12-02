@@ -612,6 +612,7 @@ pub struct ControllerOptions {
     pub rebalance_moves: usize,
     pub load_limits: crate::load::LoadLimits,
     pub protected_placement: bool,
+    pub extra_warm_replicas: usize,
     /// Consecutive failed probes after which a node is confirmed dead, ahead of its lease.
     pub suspicion_probes: u32,
     pub probe_timeout: Duration,
@@ -620,7 +621,7 @@ pub struct ControllerOptions {
 }
 
 impl ControllerOptions {
-    pub fn new(control: ControlKey) -> Self { Self { interval: Duration::from_secs(1), grace: Duration::from_secs(5), rebalance_moves: 0, load_limits: Default::default(), protected_placement: false, suspicion_probes: 2, probe_timeout: Duration::from_millis(300), control } }
+    pub fn new(control: ControlKey) -> Self { Self { interval: Duration::from_secs(1), grace: Duration::from_secs(5), rebalance_moves: 0, load_limits: Default::default(), protected_placement: false, extra_warm_replicas: 0, suspicion_probes: 2, probe_timeout: Duration::from_millis(300), control } }
 }
 
 pub struct FailedMemberProbe { control: String, pgwire: String, consecutive: u32 }
@@ -915,7 +916,8 @@ mod tests {
         let record = directory.create_deployment(record).await.unwrap();
         let state = directory.capacity_state().await.unwrap();
         let pair = rtdb_directory::PlacementPair {
-            incarnation: record.slot_generation, primary: w1.clone(), backup: w2.clone(), demand,
+            incarnation: record.slot_generation, primary: w1.clone(), backup: w2.clone(),
+            read_replicas: Vec::new(), demand,
         };
         assert!(directory.change_capacity(CapacityChange::Propose {
             revision: state.revision, deployment: record.id.clone(), pair, operation: uuid::Uuid::new_v4(),

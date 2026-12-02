@@ -71,7 +71,25 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
         for record in deployments.values().filter(|record| record.writer_pool().is_some() && record.active_move(now).is_none()) {
             let pair = state.routes.get(&record.id);
             let worker_eligible = |id: &MemberId| eligible(&state, &members, record, id, now);
-            let needs_assignment = pair.is_none_or(|pair| !worker_eligible(&pair.primary) || !worker_eligible(&pair.backup));
+            let needs_assignment = pair.is_none_or(|pair| {
+                if !worker_eligible(&pair.primary) || !worker_eligible(&pair.backup)
+                    || pair.read_replicas.iter().any(|replica| !worker_eligible(replica))
+                {
+                    return true;
+                }
+                if options.extra_warm_replicas == 0 {
+                    return !pair.read_replicas.is_empty();
+                }
+                let Some(primary_member) = members.get(&pair.primary) else { return true; };
+                let compatible_extra = state.workers.keys().filter(|id| {
+                    *id != &pair.primary && *id != &pair.backup && worker_eligible(id)
+                        && members.get(*id).is_some_and(|member| {
+                            member.engine_version == primary_member.engine_version
+                                && member.storage_namespaces == primary_member.storage_namespaces
+                        })
+                }).count();
+                pair.read_replicas.len() != options.extra_warm_replicas.min(compatible_extra)
+            });
             if !needs_assignment { continue; }
             let holder = live_holder(record, &members, now);
             // After a loss, let an already-funded backup take over before rescheduling its route.
@@ -81,10 +99,10 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
                 continue;
             }
             let demand = default.max(pair.map_or(default, |pair| pair.demand));
-            if let Some(pair) = choose(&state, &members, record, demand, now, false) {
+            if let Some(pair) = choose(&state, &members, record, demand, now, false, options.extra_warm_replicas) {
                 let observed = sample_demand(record, holder, &members, options).await;
                 let pair = if observed.fits(demand) { Some(pair) } else {
-                    choose(&state, &members, record, demand.max(observed), now, false)
+                    choose(&state, &members, record, demand.max(observed), now, false, options.extra_warm_replicas)
                 };
                 if let Some(pair) = pair {
                     proposed = Some((record, pair));
@@ -104,10 +122,10 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
         {
             for record in deployments.values().filter(|record| record.holder.is_some() && record.active_move(now).is_none()) {
                 let Some(old) = state.routes.get(&record.id) else { continue; };
-                if let Some(pair) = choose(&state, &members, record, old.demand, now, true) {
+                if let Some(pair) = choose(&state, &members, record, old.demand, now, true, options.extra_warm_replicas) {
                     let observed = sample_demand(record, record.holder.as_ref(), &members, options).await;
                     let pair = if observed.fits(old.demand) { Some(pair) } else {
-                        choose(&state, &members, record, old.demand.max(observed), now, true)
+                        choose(&state, &members, record, old.demand.max(observed), now, true, options.extra_warm_replicas)
                     };
                     if let Some(pair) = pair {
                         proposed = Some((record, pair));
@@ -147,9 +165,55 @@ async fn sample_demand(
     }
 }
 
+fn choose_read_replicas(
+    available: &[&MemberId],
+    members: &BTreeMap<MemberId, MemberRecord>,
+    primary: &MemberId,
+    backup: &MemberId,
+    old: Option<&PlacementPair>,
+    extra_warm_replicas: usize,
+) -> Vec<MemberId> {
+    if extra_warm_replicas == 0 {
+        return Vec::new();
+    }
+    let first = &members[primary];
+    let second = &members[backup];
+    let mut selected = Vec::new();
+    let mut used_zones = std::collections::BTreeSet::from([
+        first.availability_zone.as_str(),
+        second.availability_zone.as_str(),
+    ]);
+    let compatible = |id: &MemberId| {
+        id != primary && id != backup
+            && available.iter().any(|candidate| *candidate == id)
+            && members[id].engine_version == first.engine_version
+            && members[id].storage_namespaces == first.storage_namespaces
+    };
+    if let Some(old) = old {
+        for replica in &old.read_replicas {
+            if selected.len() >= extra_warm_replicas { break; }
+            if compatible(replica) && !selected.contains(replica) {
+                used_zones.insert(members[replica].availability_zone.as_str());
+                selected.push(replica.clone());
+            }
+        }
+    }
+    for distinct_zone_only in [true, false] {
+        for &candidate in available {
+            if selected.len() >= extra_warm_replicas { break; }
+            if !compatible(candidate) || selected.contains(candidate) { continue; }
+            let zone = members[candidate].availability_zone.as_str();
+            if distinct_zone_only && used_zones.contains(zone) { continue; }
+            used_zones.insert(zone);
+            selected.push(candidate.clone());
+        }
+    }
+    selected
+}
+
 fn choose(
     state: &PlacementCapacityState, members: &BTreeMap<MemberId, MemberRecord>, record: &DeploymentRecord,
-    demand: PlacementResources, now: i64, spread: bool,
+    demand: PlacementResources, now: i64, spread: bool, extra_warm_replicas: usize,
 ) -> Option<PlacementPair> {
     let incumbent = live_holder(record, members, now);
     let old = state.routes.get(&record.id);
@@ -185,7 +249,11 @@ fn choose(
             let second = &members[backup];
             if first.availability_zone == second.availability_zone || first.engine_version != second.engine_version
                 || first.storage_namespaces != second.storage_namespaces { continue; }
-            let pair = PlacementPair { incarnation: record.slot_generation, primary: primary.clone(), backup: backup.clone(), demand };
+            let read_replicas = choose_read_replicas(&available, members, primary, backup, old, extra_warm_replicas);
+            let pair = PlacementPair {
+                incarnation: record.slot_generation, primary: primary.clone(), backup: backup.clone(),
+                read_replicas, demand,
+            };
             if old == Some(&pair) { continue; }
             if !moving && incumbent.is_some() && old.is_some_and(|old| old.demand != demand && &old.primary == primary) {
                 continue;

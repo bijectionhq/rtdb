@@ -26,7 +26,7 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--load-listen LOOPBACK:PORT] --cell-secret FILE [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
                           [--disposal-token-file FILE]\n\
-       rtdb-multi controller --directory DIR [--protected-placement FILE] [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] --cell-secret FILE\n\
+       rtdb-multi controller --directory DIR [--protected-placement FILE] [--extra-warm-replicas N] [--rebalance MOVES] [--rebalance-write-bytes-per-second BYTES] [--rebalance-tail-bytes BYTES] [--rebalance-cache-bytes BYTES] [--rebalance-query-cpu-ms-per-second MS] --cell-secret FILE\n\
        rtdb-multi reaper --directory DIR --storage-root PATH --config FILE --cell-secret FILE [--application-recovery-config FILE]\n\
        rtdb-multi settle-pool-predecessor --request FILE --activation-profile FILE --journal FILE --key-vault DIR --storage-root PATH\n\
        rtdb-multi commission-replay-replicas --binding FILE --journal FILE\n\
@@ -106,7 +106,7 @@ impl Arguments {
                 "storage-root", "install-capacity", "disposal-token-file", "flight-proxy-ca-file",
             ],
             "controller" => &[
-                "directory", "rebalance", "protected-placement", "rebalance-write-bytes-per-second", "rebalance-tail-bytes",
+                "directory", "rebalance", "protected-placement", "extra-warm-replicas", "rebalance-write-bytes-per-second", "rebalance-tail-bytes",
                 "rebalance-cache-bytes", "rebalance-query-cpu-ms-per-second", "cell-secret",
             ],
             "reaper" => &["directory", "storage-root", "config", "cell-secret", "application-recovery-config"],
@@ -428,8 +428,9 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 directory.change_capacity(rtdb_directory::CapacityChange::Initialize { demand }).await?;
             }
             let default_moves = if load_limits.enabled() || protected_placement { 8 } else { 0 };
+            let extra_warm_replicas = arguments.number("extra-warm-replicas", 0)?;
             let options = admin::ControllerOptions { rebalance_moves: arguments.number("rebalance", default_moves)?,
-                load_limits, protected_placement, ..admin::ControllerOptions::new(control) };
+                load_limits, protected_placement, extra_warm_replicas, ..admin::ControllerOptions::new(control) };
             admin::run_controller(directory, options, cancellation).await;
             Ok(())
         }

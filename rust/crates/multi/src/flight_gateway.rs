@@ -537,6 +537,11 @@ impl Router {
         if let Some(state) = &state {
             if let Some(pair) = state.routes.get(&record.id).filter(|pair| pair.incarnation == record.slot_generation) {
                 candidates.push(pair.backup.clone());
+                for replica in &pair.read_replicas {
+                    if !candidates.contains(replica) {
+                        candidates.push(replica.clone());
+                    }
+                }
             }
             if let Some(pending) = state.pending.as_ref().filter(|pending| {
                 pending.deployment == record.id && pending.next.incarnation == record.slot_generation

@@ -53,11 +53,15 @@ pub struct PlacementPair {
     pub incarnation: u64,
     pub primary: MemberId,
     pub backup: MemberId,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub read_replicas: Vec<MemberId>,
     pub demand: PlacementResources,
 }
 
 impl PlacementPair {
-    fn uses(&self, member: &MemberId) -> bool { &self.primary == member || &self.backup == member }
+    fn uses(&self, member: &MemberId) -> bool {
+        &self.primary == member || &self.backup == member || self.read_replicas.contains(member)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -118,7 +122,9 @@ impl PlacementCapacityState {
     }
 
     pub(crate) fn warm_targets(&self, deployment: &str) -> BTreeSet<MemberId> {
-        self.routes.get(deployment).map(|pair| &pair.backup).into_iter()
+        self.routes.get(deployment)
+            .into_iter()
+            .flat_map(|pair| std::iter::once(&pair.backup).chain(pair.read_replicas.iter()))
             .chain(self.pending.iter().filter(|pending| pending.deployment == deployment).map(|pending| &pending.next.primary))
             .cloned().collect()
     }
@@ -139,7 +145,7 @@ impl PlacementCapacityState {
         let stable = self.routes.get(&record.id).filter(|pair| pair.incarnation == record.slot_generation)?;
         self.pending.as_ref().filter(|pending| pending.deployment == record.id
             && pending.next.incarnation == record.slot_generation && &pending.next.primary == member).map(|pending| pending.next.demand)
-            .or_else(|| (&stable.backup == member).then_some(stable.demand))
+            .or_else(|| (&stable.backup == member || stable.read_replicas.contains(member)).then_some(stable.demand))
     }
 
     pub(crate) fn admission(
@@ -261,6 +267,17 @@ impl PlacementCapacityState {
                 {
                     return Err(invalid("Protected placement needs two eligible, compatible workers in distinct zones"));
                 }
+                let mut seen_replicas = BTreeSet::new();
+                for replica in &pair.read_replicas {
+                    if replica == &pair.primary || replica == &pair.backup
+                        || !seen_replicas.insert(replica)
+                        || !eligible(replica)
+                        || members[replica].engine_version != members[&pair.primary].engine_version
+                        || members[replica].storage_namespaces != members[&pair.primary].storage_namespaces
+                    {
+                        return Err(invalid("Extra warm read replicas must be distinct eligible compatible workers"));
+                    }
+                }
                 let incumbent = record.holder.as_ref().filter(|holder| members.get(*holder)
                     .is_some_and(|worker| record.may_hold_on(worker, now)));
                 let move_required = incumbent.is_some_and(|holder| *holder != pair.primary);
@@ -362,7 +379,8 @@ mod tests {
             revision, deployment: installed.id.clone(), pair, operation,
         };
         let pair = |primary: &MemberId, backup: &MemberId, amount| PlacementPair {
-            incarnation: installed.slot_generation, primary: primary.clone(), backup: backup.clone(), demand: vector(amount),
+            incarnation: installed.slot_generation, primary: primary.clone(), backup: backup.clone(),
+            read_replicas: Vec::new(), demand: vector(amount),
         };
         let revision = directory.capacity_state().await.unwrap().revision;
         assert!(directory.change_capacity(propose(revision, pair(&a, &b, 101), Uuid::new_v4())).await.is_err());
@@ -415,5 +433,56 @@ mod tests {
 
         drop(directory);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn placement_capacity_admits_extra_read_replicas_in_warm_targets_and_drain() {
+        let directory = MemoryDirectory::new();
+        let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [7; 32] };
+        let mut members = BTreeMap::new();
+        for (id, zone) in [("a", "az-a"), ("b", "az-b"), ("c", "az-c")] {
+            let member = MemberRecord {
+                id: MemberId(id.into()), role: MemberRole::Node, state: MemberState::Eligible,
+                availability_zone: zone.into(), address: format!("127.0.0.1:500{}", id.as_bytes()[0] - b'a'),
+                control_address: Some(format!("127.0.0.1:600{}", id.as_bytes()[0] - b'a')),
+                lease_expires_at_ms: now_ms() + 60_000, pool: MemberPool::General, assigned_writer: None,
+                drain_target_engine: None, engine_version: "1".into(), storage_namespaces: Some(namespaces), version: 1,
+            };
+            let stored = directory.register_member(member).await.unwrap();
+            directory.change_capacity(CapacityChange::Enroll { member: stored.id.clone(), capacity: vector(100) }).await.unwrap();
+            members.insert(stored.id.clone(), stored);
+        }
+        let [a, b, c] = ["a", "b", "c"].map(|id| MemberId(id.into()));
+        directory.change_capacity(CapacityChange::Initialize { demand: vector(25) }).await.unwrap();
+        let mut app = DeploymentRecord::new("multi-rep", "test", now_ms());
+        app.storage_namespaces = Some(namespaces);
+        app.serving_residences = Some(Vec::new());
+        let installed = directory.create_deployment(app).await.unwrap();
+
+        let rev = directory.capacity_state().await.unwrap().revision;
+        let dup = PlacementPair {
+            incarnation: installed.slot_generation, primary: a.clone(), backup: b.clone(),
+            read_replicas: vec![b.clone()], demand: vector(25),
+        };
+        assert!(directory.change_capacity(CapacityChange::Propose {
+            revision: rev, deployment: installed.id.clone(), pair: dup, operation: Uuid::new_v4(),
+        }).await.is_err());
+
+        let valid = PlacementPair {
+            incarnation: installed.slot_generation, primary: a.clone(), backup: b.clone(),
+            read_replicas: vec![c.clone()], demand: vector(25),
+        };
+        assert!(directory.change_capacity(CapacityChange::Propose {
+            revision: rev, deployment: installed.id.clone(), pair: valid, operation: Uuid::new_v4(),
+        }).await.unwrap());
+        let admission = directory.capacity_admission(&installed.id, installed.slot_generation, &a).await.unwrap().unwrap();
+        let open = claim(&installed, &a, &members, now_ms()).unwrap();
+        let _held = directory.claim_with_capacity(open, installed.version, admission.revision)
+            .await.into_applied().unwrap().unwrap();
+
+        assert_eq!(directory.warm_placements(&b, None).await.unwrap().placements.len(), 1);
+        assert_eq!(directory.warm_placements(&c, None).await.unwrap().placements.len(), 1);
+        assert!(directory.warm_placements(&a, None).await.unwrap().placements.is_empty());
+        assert!(directory.capacity_state().await.unwrap().uses(&c));
     }
 }

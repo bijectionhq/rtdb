@@ -1439,7 +1439,8 @@ mod tests {
         app.serving_residences = Some(Vec::new());
         let installed = directory.create_deployment(app).await.unwrap();
         let pair = |primary: &MemberId, backup: &MemberId, amount| PlacementPair {
-            incarnation: installed.slot_generation, primary: primary.clone(), backup: backup.clone(), demand: vector(amount),
+            incarnation: installed.slot_generation, primary: primary.clone(), backup: backup.clone(),
+            read_replicas: Vec::new(), demand: vector(amount),
         };
         let revision = directory.capacity_state().await.unwrap().revision;
         assert!(directory.change_capacity(CapacityChange::Propose {
@@ -1528,7 +1529,8 @@ mod tests {
             let installed = directory.create_deployment(app).await.unwrap();
             let revision = directory.capacity_state().await.unwrap().revision;
             let pair = PlacementPair {
-                incarnation: installed.slot_generation, primary: a.clone(), backup: b.clone(), demand: vector(10),
+                incarnation: installed.slot_generation, primary: a.clone(), backup: b.clone(),
+                read_replicas: Vec::new(), demand: vector(10),
             };
             directory.change_capacity(CapacityChange::Propose {
                 revision, deployment: installed.id.clone(), pair, operation: Uuid::new_v4(),
