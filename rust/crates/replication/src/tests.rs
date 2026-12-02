@@ -2245,6 +2245,107 @@ async fn submit_recovery_row(handle: &ReplicationHandle, memory: &Arc<MemoryBudg
 }
 
 #[tokio::test]
+async fn fold_takeover_resumes_after_the_last_durably_resolved_source_record() {
+    let fixture = fixture(
+        ReplicationConfig {
+            may_lead: false,
+            ..Default::default()
+        },
+        1 << 27,
+    )
+    .await;
+    let config = ReplicationConfig {
+        idle_heartbeat: false,
+        ..leading_config()
+    };
+    let mut resolved_positions = Vec::new();
+    let mut terms = Vec::new();
+
+    for id in [1u32, 2] {
+        let (handle, driver) = reopen_memory_checkpoint_with_config(&fixture, config.clone()).await;
+        let partition = Arc::clone(&driver.partition);
+        let running = tokio::spawn(driver.run());
+        let source = submit_recovery_row(&handle, &fixture.memory, i64::from(id), i64::from(id) * 100).await;
+        let tx = tokio::time::timeout(
+            Duration::from_secs(5),
+            handle.await_tx(TxId(source.0), &CancellationToken::new()),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+        assert!(tx.committed());
+        assert_eq!(handle.progress().source_position(), source);
+        let table = TableRef::new("public", "docs");
+        assert_eq!(
+            partition.value().live().tables()[&table].row_count(),
+            id
+        );
+        terms.push(handle.term().unwrap().term());
+        resolved_positions.push(source.0);
+        handle.shutdown();
+        running.await.unwrap().unwrap();
+    }
+
+    assert_eq!(resolved_positions, [0, 1]);
+    assert_eq!(terms, [Term(1), Term(2)]);
+    let end = fixture.replica.latest().unwrap().0 + 1;
+    let records = fixture
+        .replica
+        .read_range(LogOffset(0), LogOffset(end))
+        .await
+        .unwrap();
+    let durable_source_positions = records
+        .into_iter()
+        .filter_map(|record| {
+            match ReplicaEnvelope::decode(&record.payload)
+                .unwrap()
+                .unwrap()
+                .message
+            {
+                ReplicaBody::ResolvedTx(tx) => tx.src_msg_id,
+                _ => None,
+            }
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(durable_source_positions, resolved_positions);
+}
+
+#[tokio::test]
+async fn fold_legacy_redelivery_refuses_without_applying_an_effect_twice() {
+    let mut fixture = fixture(
+        ReplicationConfig {
+            may_lead: false,
+            idle_heartbeat: false,
+            ..Default::default()
+        },
+        1 << 20,
+    )
+    .await;
+    let envelope = ReplicaEnvelope {
+        term: Term(1),
+        term_sequence: Some(TermSequence(0)),
+        message: ReplicaBody::NoOp(Default::default()),
+    };
+    let record = LogRecord::new(
+        LogMetadata {
+            offset: LogOffset(0),
+            timestamp: Timestamp(10),
+        },
+        envelope.encode().into(),
+    );
+
+    fixture.driver.consume(record.clone()).await.unwrap();
+    let installed = fixture.driver.installed;
+    let value = fixture.driver.partition.value();
+    let error = fixture.driver.consume(record).await.unwrap_err();
+    assert_eq!(error.code, "rtdb.replication/invalid-transition");
+    assert_eq!(fixture.driver.read_position, ReplicaPosition(0));
+    assert_eq!(fixture.driver.installed, installed);
+    assert!(Arc::ptr_eq(&fixture.driver.partition.value(), &value));
+}
+
+#[tokio::test]
 async fn native_local_restart_confirms_missing_retained_blocks_in_order_for_a_surviving_follower() {
     for (legacy_suffix, persisted_successors) in [(false, 0), (true, 0), (true, 1), (true, 2)] {
         let directory = tempfile::tempdir().unwrap();
@@ -3160,6 +3261,36 @@ async fn queued_attach_readback(fixture: &mut Fixture, operation: &DbOp, positio
     assert_eq!(records.len(), 1);
     let readback = records.pop().unwrap();
     (key, receipt, readback)
+}
+
+#[tokio::test]
+async fn db_op_cannot_stage_a_second_attach_for_an_occupied_name() {
+    let mut fixture = fixture(
+        ReplicationConfig {
+            may_lead: false,
+            idle_heartbeat: false,
+            ..Default::default()
+        },
+        1 << 20,
+    )
+    .await;
+    let operation = DbOp::AttachDatabase(proto::AttachDatabase {
+        db_name: Some("inventory".into()),
+        config: Some(DatabaseConfig::default()),
+    });
+    let (key, receipt, readback) =
+        queued_attach_readback(&mut fixture, &operation, SourcePosition(0)).await;
+    let driver = &mut fixture.driver;
+    let resolver = driver.leader.as_ref().unwrap().resolver().unwrap();
+    let error =
+        super::check_db_op(driver.effects.as_ref(), resolver, &operation).unwrap_err();
+    assert_eq!(error.code, "xtdb/db-exists");
+
+    driver.consume(readback).await.unwrap();
+    let applied = receipt.await.unwrap().unwrap();
+    assert!(matches!(applied, Applied::Transaction(result) if result.tx_key() == key));
+    assert_eq!(fixture.handle.progress().current().tx_key, Some(key));
+    driver.demote().await.unwrap();
 }
 
 #[tokio::test]
