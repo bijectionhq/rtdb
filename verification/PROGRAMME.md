@@ -89,7 +89,7 @@ The hosted replay sends an installed release from the directory floor to the exa
 Source and external transaction resolution request a store catalog hold before evaluation.
 The local ledger fixture verifies that the transaction and its cursor retain the hold, then observes the floor advance after cursor drop and a subsequent stale capture refused.
 
-**Start from:** `storage/src/{read_lease,lease_decision,io_region}.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, `index/src/partition.rs`; models `tla/{LeaseAdmission,ReaderIO,ResidenceReaderRetention}.tla`.
+**Start from:** `storage/src/{read_lease,lease_decision,io_region}.rs`, `node/src/{database,node}.rs`, `maintenance/src/gc.rs`, `index/src/partition.rs`; models [`RTDBTakeover` lease](tla/RTDBTakeover_lease.cfg), `tla/ReaderIO.tla` and `tla/ResidenceReaderRetention.tla`.
 
 **Open obligations:**
 

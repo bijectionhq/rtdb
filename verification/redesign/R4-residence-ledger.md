@@ -181,7 +181,8 @@ The Bijection serving bucket denies versioning, so its physical retirement needs
 
 - **Native:** a follower behind the log tip serves a held generation; the collector never deletes below a live hold; an abandoned hold expires after two sweeps and its generation becomes reclaimable (LIVE-2). Reuse the follower fixtures in `rust/crates/conformance/tests/node_faults.rs` (`follower_cursor_during_collection`).
 - **Verus:** the hold admission predicate and the floor computation.
-- **TLA+:** extend `ResidenceRetirement.tla` or `ResidenceReaderRetention.tla` with renewal, expiry, a follower behind the tip and a failed CAS; retire the age-based branch of `LeaseAdmission.tla`.
+- **TLA+:** the [takeover lease configuration](../tla/RTDBTakeover_lease.cfg) checks follower expiry, and its [age-only control](../tla/RTDBTakeover_control_age_only.cfg) exposes premature collection.
+  The [reclamation authority configuration](../tla/RTDBReclaim-authority.cfg) covers the ledger version and epoch checks.
 - **Mutations that must fail:** admitting a hold below `F`; expiring a hold after one sweep; computing `F` from an observation the CAS does not cover.
 
 ## Open questions

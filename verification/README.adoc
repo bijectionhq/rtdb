@@ -346,7 +346,10 @@ It also exercises the Azure adapter against a loopback provider and separately m
   It checks divergence-preserving branching bisimilarity on three indices and generates a distinguishing formula for each weakened model.
 * `hyperltl/CheckpointRecovery.hltl` compares every pair of modeled startup schedules with the same stable, readable replacement.
   Both runs must eventually admit the same block. The existence check reaches an intermediate difference in admission time.
-* `tla/LeaseAdmission.tla` compares validated expiring leases and coordinated pins against age-only collection and stale-follower admission.
+* The link:tla/RTDBTakeover_lease.cfg[takeover lease configuration] checks serving expiry, reader object availability and lease clearing on restart.
+  Its controls reject age-only collection and stale-follower admission.
+  The link:tla/RTDBTakeover_stamps.cfg[stamp configuration] checks that recorded stamps increase across takeovers.
+  The link:tla/RTDBTakeoverReceipts.cfg[receipt configuration] checks exact attempt identity, applied bases and receipt removal after close.
 * `tla/ReaderIO.tla` separates admission and in-flight I/O, with controls for clock error, expiry, overrun, release, and authority change.
 * `tla/DelegatedScan.tla` separates a worker's preliminary progress observation, actual snapshot capture, provider drain and the coordinator's fallback.
   `lean/DelegatedScan.lean` checks the point-observation law over the shared committed history model.

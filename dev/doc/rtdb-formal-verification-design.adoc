@@ -695,7 +695,7 @@ Verus checks that a request the lease admits finishes before any such deletion, 
 Objects are immutable, so a request that overruns the duration bound can only fail, and it reports the expired lease.
 A native replay shows a follower cursor keeping its files within its lease and refused with a typed error after it.
 In Multi, the collector's deletion records a release that the cell reaper erases only after its grace, so the lease wait precedes it.
-Recovery holds across authorities remain open. link:../../verification/tla/LeaseAdmission.tla[Bounded comparison] · link:../../verification/verus/read_lease/laws.rs[Lease law] · link:gc.allium[Trie collection contract]
+Recovery holds across authorities remain open. link:../../verification/tla/RTDBTakeover_lease.cfg[Takeover lease checks] · link:../../verification/verus/read_lease/laws.rs[Lease law] · link:gc.allium[Trie collection contract]
 
 === Fork publication while the source is being collected
 
