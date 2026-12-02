@@ -614,8 +614,8 @@ verification/tla/Kernel.tla	-	tla	rewrite	r-w1-log-link	verification/tla/RTDB.tl
 verification/tla/KernelProgress.cfg	-	tla	rewrite	r-w1-log-link	verification/tla/RTDB.tla	design	active
 verification/tla/KeyLineageEnrollment.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/tla/KeyLineageEnrollment.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
-verification/tla/LeaseAdmission.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
-verification/tla/LeaseAdmission.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
+verification/tla/LeaseAdmission.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
+verification/tla/LeaseAdmission.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/LineageRetirementAdmission.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	inferred	active
 verification/tla/LineageRetirementAdmission.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	inferred	active
 verification/tla/LocalReplayPackRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
@@ -643,8 +643,8 @@ verification/tla/PlacedReceiverSlotsLateCopy.cfg	-	tla	move	r-w9-retire-docs	Bij
 verification/tla/PlacedReceiverSlotsSplitWitness.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
 verification/tla/PlacedReceiverSlotsStaleCut.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
 verification/tla/PlacedReceiverSlotsVolatileApply.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/PlacedServingAuthority.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
-verification/tla/PlacedServingAuthority.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
+verification/tla/PlacedServingAuthority.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
+verification/tla/PlacedServingAuthority.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/PositionNamedRecovery.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/PositionNamedRecovery.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/PositionNamedRecovery_control_group_by_time.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
@@ -801,10 +801,10 @@ verification/tla/TrieGcRetry.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTD
 verification/tla/TrieGcRetry.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	active
 verification/tla/UnversionedRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
 verification/tla/UnversionedRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/WriterClockLease.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
-verification/tla/WriterClockLease.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
-verification/tla/WriterClockLease_control_fence_last_stamp.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
-verification/tla/WriterClockLease_witness.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	active
+verification/tla/WriterClockLease.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
+verification/tla/WriterClockLease.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
+verification/tla/WriterClockLease_control_fence_last_stamp.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
+verification/tla/WriterClockLease_witness.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/verus/activation/area.json	-	verus	keep	r-w6-tenure	RTDB.Activation	design	active
 verification/verus/activation/area.json	activation	verus	keep	r-w6-tenure	RTDB.Activation	design	active
 verification/verus/activation/proof.rs	-	verus	keep	r-w6-tenure	RTDB.Activation	design	active
