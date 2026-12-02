@@ -704,4 +704,10 @@ contract LedgerBackedObjectCollection {
         -- A successor retries committed grants whose settlement has yet to reach the ledger.
         -- An orphan scan of the default fresh-object prefix uses positive observations to retry deletion at already settled addresses.
         -- A cycle with no new grants or settlements leaves the ledger revision unchanged.
+
+    @invariant AllocatedDirectoryPages
+        -- A fresh directory page has a distinct allocation address and an authenticated content digest.
+        -- An allocated parent records each child's allocated address and digest.
+        -- A directory that depends on a digest-addressed page requires a rebuilt closure before allocation-backed publication.
+        -- The edge supplier verifies immutable page bytes against the recorded digest before reporting those children.
 }

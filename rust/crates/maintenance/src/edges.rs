@@ -3,14 +3,17 @@ use std::sync::Arc;
 use bytes::Bytes;
 use rtdb_format::{
     catalog::{BlockCatalog, TableBlock, publication_digest},
-    cow_tree::{RootRef, page_children, page_key},
+    cow_tree::{PageAddress, RootRef, page_children},
     entity_directory,
     keys::TableSlug,
     log::proto::{EntityDirectoryRoot, TermDirectoryRoot},
     term_directory,
 };
 use rtdb_index::TrieCollection;
-use rtdb_storage::ObjectKey;
+use rtdb_storage::{
+    ObjectKey,
+    reclaim::{kernel::Edge, names::ObjectCoordinate},
+};
 use rtdb_types::{Anomaly, Result, TableRef};
 
 /// The recorded address and digest of a page in a table's directory.
@@ -22,14 +25,24 @@ pub struct DirectoryPage {
 
 impl DirectoryPage {
     pub fn key(&self) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(page_key(
-            &self.prefix,
-            self.reference.digest,
-        ))?)
+        Ok(ObjectKey::new(self.reference.object_key(&self.prefix))?)
     }
 
     pub fn reference(&self) -> &RootRef {
         &self.reference
+    }
+
+    /// Returns the kernel edge for a page allocated in the reclamation namespace.
+    pub fn reclamation_edge(&self) -> Result<Edge> {
+        let PageAddress::Allocated(name) = self.reference.address else {
+            return Err(unknown(
+                "The directory page has no recorded ledger allocation",
+            ));
+        };
+        Ok(Edge {
+            name: ObjectCoordinate::Default(name).name(),
+            digest: self.reference.digest.0,
+        })
     }
 
     pub fn children(&self, bytes: Bytes) -> Result<Vec<Self>> {
@@ -122,7 +135,8 @@ mod tests {
     use rtdb_format::{
         block::proto::{Block, TableBlockManifest},
         catalog::TableEntry,
-        cow_tree::PageDigest,
+        cow_tree::{PageDigest, page_key},
+        keys::PhysicalObjectName,
     };
 
     use super::*;
@@ -173,6 +187,41 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn edges_preserve_the_allocated_address_separately_from_the_page_digest() {
+        let name: PhysicalObjectName = "~objects/00000000000040008000000000000001/00"
+            .parse()
+            .unwrap();
+        let reference = RootRef {
+            address: PageAddress::Allocated(name),
+            ..RootRef::legacy(PageDigest([3; 32]), 64, 0, Vec::new())
+        };
+        let root = EntityDirectoryRoot {
+            root: Some(reference.encode()),
+            through_block: Some(0),
+            source_rows: Some(1),
+            allocation: Some(vec![1; 16]),
+            writer_fence: Some(0),
+            erase_frontier_digest: Some(vec![2; 32]),
+            ..Default::default()
+        };
+        let slug = TableSlug::recorded("public$docs").unwrap();
+        let pages = directory_roots(&slug, [&root], []).unwrap();
+        assert_eq!(pages[0].key().unwrap().as_str(), name.to_string());
+        assert_eq!(
+            pages[0].reclamation_edge().unwrap(),
+            Edge {
+                name: ObjectCoordinate::Default(name).name(),
+                digest: [3; 32],
+            },
+        );
+        let legacy = DirectoryPage {
+            prefix: pages[0].prefix.clone(),
+            reference: RootRef::legacy(reference.digest, reference.length, 0, Vec::new()),
+        };
+        assert!(legacy.reclamation_edge().is_err());
     }
 
     #[test]

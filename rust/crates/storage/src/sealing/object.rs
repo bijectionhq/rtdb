@@ -24,7 +24,9 @@ pub const SEALED_HEADER_BYTES: usize = HEADER_BYTES + SEALED_OVERHEAD;
 
 pub fn framed(key: &ObjectKey) -> bool {
     let key = key.as_str();
-    primary_data(key) || run_index(key)
+    primary_data(key)
+        || run_index(key)
+        || key.parse::<rtdb_format::keys::PhysicalObjectName>().is_ok()
         || rtdb_format::entity_history::is_ranged_artefact(key)
         || rtdb_format::keys::is_ranged_spatial_artefact(key)
         || rtdb_format::search_manifest::is_ranged_run(key)
@@ -494,6 +496,21 @@ mod tests {
         let key = |id: &str| ObjectKey::new(table.artefact_key(&trie, SPATIAL_ARTEFACT_KIND, id, 1).unwrap()).unwrap();
         assert!(framed(&key(&spatial_posting_id("nearby"))));
         assert!(!framed(&key("nearby~f2")));
+    }
+
+    #[test]
+    fn an_allocated_file_is_bound_to_its_fresh_frame_address() {
+        let cipher = Cipher::new(&[7; 32]).unwrap();
+        let first = ObjectKey::new("~objects/00000000000040008000000000000001/00").unwrap();
+        let second = ObjectKey::new("~objects/00000000000040008000000000000001/01").unwrap();
+        let data = vec![3; FRAME_BYTES + 1];
+        assert!(framed(&first));
+        let encoded = cipher.seal_object(&first, &data).unwrap();
+        assert_eq!(
+            cipher.open_object(&first, &encoded).unwrap().as_ref(),
+            &data
+        );
+        assert!(cipher.open_object(&second, &encoded).is_err());
     }
 
     #[tokio::test]

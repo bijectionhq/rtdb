@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, btree_map::Entry},
     future::Future,
     ops::Range,
     pin::Pin,
@@ -21,7 +21,9 @@ use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, AnomalyCategory, BlockIndex, Result};
 use sha2::{Digest, Sha256};
-use uuid::Uuid;
+use uuid::{Uuid, Variant};
+
+use crate::keys::PhysicalObjectName;
 
 pub const MAX_LEAF_ROWS: usize = 2048;
 pub const MAX_FANOUT: usize = 64;
@@ -29,6 +31,8 @@ const MAX_HEIGHT: u8 = 64;
 const MAX_PAGE_BYTES: u64 = 128 << 20;
 const PAGE_GENERATION: &str = "rtdb.cow-tree.generation";
 const ROOT_MAGIC: &[u8; 8] = b"RTDBCOW1";
+const ALLOCATED_ROOT_MAGIC: &[u8; 8] = b"RTDBCOW2";
+const ALLOCATION_BYTES: usize = 24;
 
 #[derive(Clone, Copy, Debug)]
 pub enum PageGeneration {
@@ -41,16 +45,24 @@ pub struct PageDigest(pub [u8; 32]);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootRef {
+    pub address: PageAddress,
     pub digest: PageDigest,
     pub length: u64,
     pub height: u8,
     pub summary: Vec<u8>,
 }
 
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum PageAddress {
+    Digest,
+    Allocated(PhysicalObjectName),
+}
+
 impl RootRef {
     /// Constructs a reference to a page stored at its digest-based address.
     pub fn legacy(digest: PageDigest, length: u64, height: u8, summary: Vec<u8>) -> Self {
         Self {
+            address: PageAddress::Digest,
             digest,
             length,
             height,
@@ -58,26 +70,52 @@ impl RootRef {
         }
     }
 
+    pub fn object_key(&self, prefix: &str) -> String {
+        match self.address {
+            PageAddress::Digest => page_key(prefix, self.digest),
+            PageAddress::Allocated(name) => name.to_string(),
+        }
+    }
+
     pub fn encode(&self) -> Vec<u8> {
-        [
-            ROOT_MAGIC.as_slice(),
-            &self.digest.0,
-            &self.length.to_be_bytes(),
-            &[self.height],
-            &self.summary,
-        ]
-        .concat()
+        let mut bytes = Vec::new();
+        match self.address {
+            PageAddress::Digest => bytes.extend_from_slice(ROOT_MAGIC),
+            PageAddress::Allocated(name) => {
+                bytes.extend_from_slice(ALLOCATED_ROOT_MAGIC);
+                bytes.extend_from_slice(&encode_allocation(name));
+            }
+        }
+        bytes.extend_from_slice(&self.digest.0);
+        bytes.extend_from_slice(&self.length.to_be_bytes());
+        bytes.push(self.height);
+        bytes.extend_from_slice(&self.summary);
+        bytes
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() < 49 || &bytes[..8] != ROOT_MAGIC {
+        let (address, fields) = if let Some(fields) = bytes.strip_prefix(ROOT_MAGIC) {
+            (PageAddress::Digest, fields)
+        } else if let Some(fields) = bytes.strip_prefix(ALLOCATED_ROOT_MAGIC) {
+            let (allocation, fields) = fields
+                .split_at_checked(ALLOCATION_BYTES)
+                .ok_or_else(|| invalid("Truncated page allocation address"))?;
+            (
+                PageAddress::Allocated(decode_allocation(allocation)?),
+                fields,
+            )
+        } else {
             return Err(invalid("Invalid root encoding"));
+        };
+        if fields.len() < 41 {
+            return Err(invalid("Truncated page reference"));
         }
         let root = Self {
-            digest: PageDigest(bytes[8..40].try_into().expect("digest width")),
-            length: u64::from_be_bytes(bytes[40..48].try_into().expect("length width")),
-            height: bytes[48],
-            summary: bytes[49..].to_vec(),
+            address,
+            digest: PageDigest(fields[..32].try_into().expect("digest width")),
+            length: u64::from_be_bytes(fields[32..40].try_into().expect("length width")),
+            height: fields[40],
+            summary: fields[41..].to_vec(),
         };
         root.validate()?;
         Ok(root)
@@ -86,6 +124,27 @@ impl RootRef {
     fn validate(&self) -> Result<()> {
         validate_reference(self.height, self.length)
     }
+}
+
+fn encode_allocation(name: PhysicalObjectName) -> [u8; ALLOCATION_BYTES] {
+    let mut bytes = [0; ALLOCATION_BYTES];
+    bytes[..16].copy_from_slice(name.incarnation.as_bytes());
+    bytes[16..].copy_from_slice(&name.sequence.to_be_bytes());
+    bytes
+}
+
+fn decode_allocation(bytes: &[u8]) -> Result<PhysicalObjectName> {
+    let bytes: &[u8; ALLOCATION_BYTES] = bytes
+        .try_into()
+        .map_err(|_| invalid("Invalid page allocation address width"))?;
+    let incarnation = Uuid::from_bytes(bytes[..16].try_into().expect("incarnation width"));
+    if incarnation.get_variant() != Variant::RFC4122 || incarnation.get_version_num() != 4 {
+        return Err(invalid("Invalid page allocation incarnation"));
+    }
+    Ok(PhysicalObjectName {
+        incarnation,
+        sequence: u64::from_be_bytes(bytes[16..].try_into().expect("sequence width")),
+    })
 }
 
 fn validate_reference(height: u8, length: u64) -> Result<()> {
@@ -135,6 +194,28 @@ impl Summary for NoSummary {
 pub trait PageStore: Send + Sync {
     async fn get(&self, digest: PageDigest, length: u64) -> Result<Bytes>;
     async fn put(&self, digest: PageDigest, bytes: Bytes) -> Result<()>;
+
+    async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
+        match page.address {
+            PageAddress::Digest => self.get(page.digest, page.length).await,
+            PageAddress::Allocated(_) => Err(Anomaly::unsupported(
+                "rtdb.storage/allocated-pages",
+                "The page store cannot read allocated pages",
+            )),
+        }
+    }
+
+    /// Commits the allocation and its child edges before writing the immutable page bytes.
+    async fn put_allocated(
+        &self,
+        _reference: &RootRef,
+        _bytes: Bytes,
+    ) -> Result<PhysicalObjectName> {
+        Err(Anomaly::unsupported(
+            "rtdb.storage/allocated-pages",
+            "The page store cannot publish allocated pages",
+        ))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,7 +239,7 @@ impl Page {
     }
 }
 
-fn schema(height: u8) -> &'static SchemaRef {
+fn schema(height: u8, allocated: bool) -> &'static SchemaRef {
     static LEAF: LazyLock<SchemaRef> = LazyLock::new(|| {
         Arc::new(Schema::new(vec![
             Field::new("key", DataType::Binary, false),
@@ -174,7 +255,16 @@ fn schema(height: u8) -> &'static SchemaRef {
             Field::new("summary", DataType::Binary, false),
         ]))
     });
-    if height == 0 { &LEAF } else { &BRANCH }
+    static ALLOCATED_BRANCH: LazyLock<SchemaRef> = LazyLock::new(|| {
+        let mut fields = BRANCH.fields().to_vec();
+        fields.push(Arc::new(Field::new("allocation", DataType::Binary, false)));
+        Arc::new(Schema::new(fields))
+    });
+    match (height, allocated) {
+        (0, _) => &LEAF,
+        (_, false) => &BRANCH,
+        _ => &ALLOCATED_BRANCH,
+    }
 }
 
 fn binary<'a>(values: impl Iterator<Item = &'a [u8]>) -> BinaryArray {
@@ -186,6 +276,7 @@ fn binary<'a>(values: impl Iterator<Item = &'a [u8]>) -> BinaryArray {
 }
 
 fn encode(page: &Page, height: u8, generation: Option<PageGeneration>) -> Result<Bytes> {
+    let mut allocated = false;
     let columns: Vec<Arc<dyn Array>> = match page {
         Page::Leaf(rows) => vec![
             Arc::new(binary(rows.iter().map(|row| row.key.as_slice()))),
@@ -196,7 +287,7 @@ fn encode(page: &Page, height: u8, generation: Option<PageGeneration>) -> Result
             for child in children {
                 digests.append_value(child.root.digest.0).map_err(invalid)?;
             }
-            vec![
+            let mut columns: Vec<Arc<dyn Array>> = vec![
                 Arc::new(binary(children.iter().map(|child| child.first.as_slice()))),
                 Arc::new(binary(children.iter().map(|child| child.last.as_slice()))),
                 Arc::new(digests.finish()),
@@ -206,17 +297,36 @@ fn encode(page: &Page, height: u8, generation: Option<PageGeneration>) -> Result
                 Arc::new(binary(
                     children.iter().map(|child| child.root.summary.as_slice()),
                 )),
-            ]
+            ];
+            allocated = children
+                .iter()
+                .any(|child| matches!(child.root.address, PageAddress::Allocated(_)));
+            if allocated {
+                let mut allocations = BinaryBuilder::new();
+                for child in children {
+                    match child.root.address {
+                        PageAddress::Digest => allocations.append_value(&[]),
+                        PageAddress::Allocated(name) => {
+                            allocations.append_value(encode_allocation(name))
+                        }
+                    }
+                }
+                columns.push(Arc::new(allocations.finish()));
+            }
+            columns
         }
     };
     let schema = match generation {
-        Some(generation) => Arc::new(schema(height).as_ref().clone().with_metadata(
-            std::collections::HashMap::from([(PAGE_GENERATION.to_owned(), match generation {
-                PageGeneration::Block(block) => block.0.to_string(),
-                PageGeneration::Attempt(attempt) => attempt.to_string(),
-            })]),
+        Some(generation) => Arc::new(schema(height, allocated).as_ref().clone().with_metadata(
+            std::collections::HashMap::from([(
+                PAGE_GENERATION.to_owned(),
+                match generation {
+                    PageGeneration::Block(block) => block.0.to_string(),
+                    PageGeneration::Attempt(attempt) => attempt.to_string(),
+                },
+            )]),
         )),
-        None => Arc::clone(schema(height)),
+        None => Arc::clone(schema(height, allocated)),
     };
     let batch = RecordBatch::try_new(schema.clone(), columns).map_err(invalid)?;
     let mut bytes = Vec::new();
@@ -280,6 +390,7 @@ struct BranchRows {
     digests: FixedSizeBinaryArray,
     lengths: UInt64Array,
     summaries: BinaryArray,
+    addresses: Option<Vec<PageAddress>>,
     child_height: u8,
 }
 
@@ -297,6 +408,10 @@ impl BranchRows {
                     first: first.to_vec(),
                     last: last.to_vec(),
                     root: RootRef {
+                        address: self
+                            .addresses
+                            .as_ref()
+                            .map_or(PageAddress::Digest, |addresses| addresses[row]),
                         digest: PageDigest(
                             self.digests.value(row).try_into().expect("digest width"),
                         ),
@@ -334,13 +449,16 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
     let blocks = footer
         .recordBatches()
         .ok_or_else(|| invalid("Arrow footer has no record batches"))?;
-    let expected = schema(height).fields();
-    if ipc_schema
-        .fields()
-        .is_none_or(|fields| fields.len() != expected.len())
-    {
+    let field_count = ipc_schema.fields().map_or(0, |fields| fields.len());
+    let legacy = schema(height, false).fields();
+    let allocated = schema(height, true).fields();
+    let expected = if field_count == legacy.len() {
+        legacy
+    } else if field_count == allocated.len() {
+        allocated
+    } else {
         return Err(invalid("Unexpected Arrow page layout"));
-    }
+    };
     let actual = Arc::new(arrow_ipc::convert::fb_to_schema(ipc_schema));
     if actual.fields() != expected
         || blocks.len() != 1
@@ -469,6 +587,23 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
         .as_any()
         .downcast_ref::<UInt64Array>()
         .expect("validated length column");
+    let addresses = if batch.num_columns() == 6 {
+        let allocations = binary(5);
+        Some(
+            (0..count)
+                .map(|row| {
+                    let allocation = allocations.value(row);
+                    if allocation.is_empty() {
+                        Ok(PageAddress::Digest)
+                    } else {
+                        Ok(PageAddress::Allocated(decode_allocation(allocation)?))
+                    }
+                })
+                .collect::<Result<Vec<_>>>()?,
+        )
+    } else {
+        None
+    };
     let child_height = height - 1;
     for row in 0..count {
         let (first, last) = (firsts.value(row), lasts.value(row));
@@ -483,6 +618,7 @@ fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
         digests: digests.clone(),
         lengths: lengths.clone(),
         summaries: summaries.clone(),
+        addresses,
         child_height,
     }))
 }
@@ -503,7 +639,7 @@ async fn load(
             )
         })
         .transpose()?;
-    let page = decode_referenced(store.get(root.digest, root.length).await?, root)?;
+    let page = decode_referenced(store.get_page(root).await?, root)?;
     if let Some(edge) = edge
         && page.fences() != (edge.first.as_slice(), edge.last.as_slice())
     {
@@ -538,10 +674,16 @@ fn digest(bytes: &[u8]) -> PageDigest {
 
 /// The digest of a page stored under a table's `owner` tree, as `page_key` names it.
 pub fn table_page_digest(key: &str, owner: &str) -> Option<PageDigest> {
-    let (slug, file) = key.strip_prefix("tables/")?.split_once(&format!("/{owner}/pages/"))?;
+    let (slug, file) = key
+        .strip_prefix("tables/")?
+        .split_once(&format!("/{owner}/pages/"))?;
     crate::keys::TableSlug::recorded(slug).ok()?;
     let hex = file.strip_suffix(".arrow")?;
-    if hex.len() != 64 || !hex.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
+    if hex.len() != 64
+        || !hex
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
         return None;
     }
     let mut hash = [0; 32];
@@ -566,8 +708,14 @@ struct Writer<'a> {
     summary: &'a dyn Summary,
     memory: &'a Arc<MemoryBudget>,
     written: BTreeSet<PageDigest>,
-    generation: Option<PageGeneration>,
+    writes: PageWrites,
     admit_leaf_edits: bool,
+}
+
+#[derive(Clone, Copy)]
+enum PageWrites {
+    Digest(Option<PageGeneration>),
+    Allocated,
 }
 
 impl Writer<'_> {
@@ -598,17 +746,27 @@ impl Writer<'_> {
         let _charge = self
             .memory
             .reserve(estimated.saturating_mul(3).saturating_add(4096))?;
-        let bytes = encode(&page, height, self.generation)?;
-        let root = RootRef {
-            digest: digest(&bytes),
-            length: bytes.len() as u64,
-            height,
-            summary,
+        let generation = match self.writes {
+            PageWrites::Digest(generation) => generation,
+            PageWrites::Allocated => None,
         };
+        let bytes = encode(&page, height, generation)?;
+        let mut root = RootRef::legacy(digest(&bytes), bytes.len() as u64, height, summary);
         root.validate()?;
-        if old.is_none_or(|old| old.digest != root.digest) && !self.written.contains(&root.digest) {
-            self.store.put(root.digest, bytes).await?;
-            self.written.insert(root.digest);
+        match self.writes {
+            PageWrites::Digest(_) => {
+                if old.is_none_or(|old| {
+                    old.address != PageAddress::Digest || old.digest != root.digest
+                }) && !self.written.contains(&root.digest)
+                {
+                    self.store.put(root.digest, bytes).await?;
+                    self.written.insert(root.digest);
+                }
+            }
+            PageWrites::Allocated => {
+                root.address =
+                    PageAddress::Allocated(self.store.put_allocated(&root, bytes).await?);
+            }
         }
         let (first, last) = page.fences();
         Ok(Edge {
@@ -651,17 +809,28 @@ impl Writer<'_> {
         Ok(parents)
     }
 
-    fn merge_leaf(&self, rows: Vec<Row>, edits: &[Edit]) -> Result<(Vec<Row>, Option<Arc<MemoryReservation>>)> {
-        let scratch = self.admit_leaf_edits.then(|| {
-            let bytes = edits.iter().fold(rows.len().saturating_mul(2 * size_of::<Row>()), |bytes, edit| {
-                bytes.saturating_add(2 * size_of::<Row>())
-                    .saturating_add(match edit {
-                        Edit::Put(row) => row.key.len().saturating_add(row.value.len()),
-                        Edit::Delete(_) => 0,
-                    })
-            });
-            self.memory.reserve(bytes)
-        }).transpose()?;
+    fn merge_leaf(
+        &self,
+        rows: Vec<Row>,
+        edits: &[Edit],
+    ) -> Result<(Vec<Row>, Option<Arc<MemoryReservation>>)> {
+        let scratch = self
+            .admit_leaf_edits
+            .then(|| {
+                let bytes = edits.iter().fold(
+                    rows.len().saturating_mul(2 * size_of::<Row>()),
+                    |bytes, edit| {
+                        bytes
+                            .saturating_add(2 * size_of::<Row>())
+                            .saturating_add(match edit {
+                                Edit::Put(row) => row.key.len().saturating_add(row.value.len()),
+                                Edit::Delete(_) => 0,
+                            })
+                    },
+                );
+                self.memory.reserve(bytes)
+            })
+            .transpose()?;
         Ok((merge(rows, edits), scratch))
     }
 
@@ -744,10 +913,16 @@ fn merge(rows: Vec<Row>, edits: &[Edit]) -> Vec<Row> {
     let mut merged = Vec::with_capacity(rows.len().saturating_add(edits.len()));
     let mut rows = rows.into_iter().peekable();
     for edit in edits {
-        while rows.peek().is_some_and(|row| row.key.as_slice() < edit.key()) {
+        while rows
+            .peek()
+            .is_some_and(|row| row.key.as_slice() < edit.key())
+        {
             merged.push(rows.next().expect("one existing row was present"));
         }
-        if rows.peek().is_some_and(|row| row.key.as_slice() == edit.key()) {
+        if rows
+            .peek()
+            .is_some_and(|row| row.key.as_slice() == edit.key())
+        {
             rows.next();
         }
         if let Edit::Put(row) = edit {
@@ -777,7 +952,16 @@ pub async fn apply_with_generation(
     memory: &Arc<MemoryBudget>,
     generation: Option<PageGeneration>,
 ) -> Result<(Option<RootRef>, Vec<PageDigest>)> {
-    apply_edits(store, base, edits, None, summary, memory, generation).await
+    apply_edits(
+        store,
+        base,
+        edits,
+        None,
+        summary,
+        memory,
+        PageWrites::Digest(generation),
+    )
+    .await
 }
 
 /// Applies sorted edits whose key, value and vector allocations are already admitted.
@@ -790,7 +974,70 @@ pub async fn apply_admitted_with_generation(
     generation: PageGeneration,
 ) -> Result<(Option<RootRef>, Vec<PageDigest>)> {
     let memory = Arc::clone(input.budget());
-    apply_edits(store, base, edits, Some(input), summary, &memory, Some(generation)).await
+    apply_edits(
+        store,
+        base,
+        edits,
+        Some(input),
+        summary,
+        &memory,
+        PageWrites::Digest(Some(generation)),
+    )
+    .await
+}
+
+pub async fn apply_allocated(
+    store: &dyn PageStore,
+    base: Option<&RootRef>,
+    edits: Vec<Edit>,
+    summary: &dyn Summary,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Option<RootRef>> {
+    let (root, _) = apply_edits(
+        store,
+        base,
+        edits,
+        None,
+        summary,
+        memory,
+        PageWrites::Allocated,
+    )
+    .await?;
+    require_allocated_root(root)
+}
+
+/// Applies sorted edits under an existing admission and gives each written page a fresh address.
+pub async fn apply_admitted_allocated(
+    store: &dyn PageStore,
+    base: Option<&RootRef>,
+    edits: Vec<Edit>,
+    input: Arc<MemoryReservation>,
+    summary: &dyn Summary,
+) -> Result<Option<RootRef>> {
+    let memory = Arc::clone(input.budget());
+    let (root, _) = apply_edits(
+        store,
+        base,
+        edits,
+        Some(input),
+        summary,
+        &memory,
+        PageWrites::Allocated,
+    )
+    .await?;
+    require_allocated_root(root)
+}
+
+fn require_allocated_root(root: Option<RootRef>) -> Result<Option<RootRef>> {
+    if root
+        .as_ref()
+        .is_some_and(|root| root.address == PageAddress::Digest)
+    {
+        return Err(invalid(
+            "Rebuild the digest-addressed directory before publishing an allocated root",
+        ));
+    }
+    Ok(root)
 }
 
 async fn apply_edits(
@@ -800,39 +1047,58 @@ async fn apply_edits(
     input: Option<Arc<MemoryReservation>>,
     summary: &dyn Summary,
     memory: &Arc<MemoryBudget>,
-    generation: Option<PageGeneration>,
+    writes: PageWrites,
 ) -> Result<(Option<RootRef>, Vec<PageDigest>)> {
     if edits.is_empty() {
         return Ok((base.cloned(), Vec::new()));
+    }
+    if matches!(writes, PageWrites::Digest(_))
+        && base.is_some_and(|root| root.address != PageAddress::Digest)
+    {
+        return Err(invalid(
+            "An allocated directory must keep using allocated pages",
+        ));
     }
     if edits.windows(2).any(|pair| pair[0].key() >= pair[1].key()) {
         return Err(invalid("Edits must be strictly ordered by key"));
     }
     let admit_leaf_edits = input.is_some();
     let workspace = if let Some(input) = &input {
-        let retained = edits.iter().fold(edits.capacity().saturating_mul(size_of::<Edit>()), |bytes, edit| {
-            bytes.saturating_add(match edit {
-                Edit::Put(row) => row.key.capacity().saturating_add(row.value.capacity()),
-                Edit::Delete(key) => key.capacity(),
-            })
-        });
+        let retained = edits.iter().fold(
+            edits.capacity().saturating_mul(size_of::<Edit>()),
+            |bytes, edit| {
+                bytes.saturating_add(match edit {
+                    Edit::Put(row) => row.key.capacity().saturating_add(row.value.capacity()),
+                    Edit::Delete(key) => key.capacity(),
+                })
+            },
+        );
         if retained > input.bytes() {
             return Err(invalid("Edits exceed their received allocation"));
         }
         edits.iter().fold(4096usize, |bytes, edit| {
-            bytes.saturating_add(128)
+            bytes
+                .saturating_add(128)
                 .saturating_add(edit.key().len().saturating_mul(2))
-                .saturating_add(if base.is_none() { 2 * size_of::<Row>() } else { 0 })
+                .saturating_add(if base.is_none() {
+                    2 * size_of::<Row>()
+                } else {
+                    0
+                })
         })
     } else {
-        edits.iter().fold(4096usize, |bytes, edit| {
-            bytes.saturating_add(128)
-                .saturating_add(edit.key().len())
-                .saturating_add(match edit {
-                    Edit::Put(row) => row.value.len(),
-                    Edit::Delete(_) => 0,
-                })
-        }).saturating_mul(2)
+        edits
+            .iter()
+            .fold(4096usize, |bytes, edit| {
+                bytes
+                    .saturating_add(128)
+                    .saturating_add(edit.key().len())
+                    .saturating_add(match edit {
+                        Edit::Put(row) => row.value.len(),
+                        Edit::Delete(_) => 0,
+                    })
+            })
+            .saturating_mul(2)
     };
     let _workspace = memory.reserve(workspace)?;
     let mut writer = Writer {
@@ -840,7 +1106,7 @@ async fn apply_edits(
         summary,
         memory,
         written: BTreeSet::new(),
-        generation,
+        writes,
         admit_leaf_edits,
     };
     let mut edges = if let Some(base) = base {
@@ -848,10 +1114,13 @@ async fn apply_edits(
         drop(edits);
         edges
     } else {
-        let rows = edits.into_iter().filter_map(|edit| match edit {
-            Edit::Put(row) => Some(row),
-            Edit::Delete(_) => None,
-        }).collect();
+        let rows = edits
+            .into_iter()
+            .filter_map(|edit| match edit {
+                Edit::Put(row) => Some(row),
+                Edit::Delete(_) => None,
+            })
+            .collect();
         writer.leaves(rows, None).await?
     };
     drop(input);
@@ -951,36 +1220,73 @@ fn visit_page<'a, F: FnMut(Row) -> Result<bool> + Send + 'a>(
 }
 
 pub async fn reachable(store: &dyn PageStore, root: &RootRef) -> Result<Vec<PageDigest>> {
-    walk(store, root, false).await
+    walk_digests(store, root, false).await
 }
 
 /// The pages of a partly retired root that are still stored; a prior pass may have released some of its subtrees.
 pub async fn reachable_present(store: &dyn PageStore, root: &RootRef) -> Result<Vec<PageDigest>> {
-    walk(store, root, true).await
+    walk_digests(store, root, true).await
 }
 
-async fn walk(store: &dyn PageStore, root: &RootRef, skip_released: bool) -> Result<Vec<PageDigest>> {
-    let mut seen = BTreeSet::new();
+pub async fn reachable_references(store: &dyn PageStore, root: &RootRef) -> Result<Vec<RootRef>> {
+    let referenced = walk(
+        store,
+        root,
+        false,
+        |page| Ok((page.address, page.digest, page.length, page.height)),
+        |page| page,
+    )
+    .await?;
+    Ok(referenced.into_values().collect())
+}
+
+async fn walk_digests(
+    store: &dyn PageStore,
+    root: &RootRef,
+    skip_released: bool,
+) -> Result<Vec<PageDigest>> {
+    let referenced = walk(store, root, skip_released, legacy_digest, |_| ()).await?;
+    Ok(referenced.into_keys().collect())
+}
+
+fn legacy_digest(page: &RootRef) -> Result<PageDigest> {
+    if page.address == PageAddress::Digest {
+        return Ok(page.digest);
+    }
+    Err(invalid(
+        "An allocated page requires its recorded object address",
+    ))
+}
+
+async fn walk<Key: Ord, Output>(
+    store: &dyn PageStore,
+    root: &RootRef,
+    skip_released: bool,
+    key: impl Fn(&RootRef) -> Result<Key>,
+    project: impl Fn(RootRef) -> Output,
+) -> Result<BTreeMap<Key, Output>> {
+    let mut visited = BTreeMap::new();
     let mut pending = vec![(root.clone(), None)];
     while let Some((reference, edge)) = pending.pop() {
-        if !seen.insert(reference.digest) {
+        let Entry::Vacant(entry) = visited.entry(key(&reference)?) else {
             continue;
-        }
-        match load(store, &reference, edge.as_ref(), None).await {
-            Ok((DecodedPage::Branch(children), _)) => pending.extend(
+        };
+        let (page, _) = match load(store, &reference, edge.as_ref(), None).await {
+            Ok(loaded) => loaded,
+            Err(error) if skip_released && error.category == AnomalyCategory::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        if let DecodedPage::Branch(children) = page {
+            pending.extend(
                 children
                     .into_edges(None)
                     .into_iter()
                     .map(|edge| (edge.root.clone(), Some(edge))),
-            ),
-            Ok((DecodedPage::Leaf(_), _)) => {}
-            Err(error) if skip_released && error.category == AnomalyCategory::NotFound => {
-                seen.remove(&reference.digest);
-            }
-            Err(error) => return Err(error),
+            );
         }
+        entry.insert(project(reference));
     }
-    Ok(seen.into_iter().collect())
+    Ok(visited)
 }
 
 pub async fn retirement_order(
@@ -992,11 +1298,12 @@ pub async fn retirement_order(
     let mut pending = vec![(root.clone(), None, false)];
     let mut pages = Vec::new();
     while let Some((reference, edge, expanded)) = pending.pop() {
+        let digest = legacy_digest(&reference)?;
         if expanded {
-            pages.push(reference.digest);
+            pages.push(digest);
             continue;
         }
-        if protected.contains(&reference.digest) || !seen.insert(reference.digest) {
+        if protected.contains(&digest) || !seen.insert(digest) {
             continue;
         }
         match load(store, &reference, edge.as_ref(), None).await {
@@ -1009,7 +1316,7 @@ pub async fn retirement_order(
                         .map(|edge| (edge.root.clone(), Some(edge), false)),
                 );
             }
-            Ok((DecodedPage::Leaf(_), _)) => pages.push(reference.digest),
+            Ok((DecodedPage::Leaf(_), _)) => pages.push(digest),
             // A prior pass releases descendants before their parent.
             Err(error) if error.category == AnomalyCategory::NotFound => {}
             Err(error) => return Err(error),
@@ -1025,7 +1332,7 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{collections::BTreeMap, sync::Mutex};
+    use std::sync::Mutex;
 
     #[derive(Default)]
     struct Pages(Mutex<BTreeMap<PageDigest, Bytes>>);
@@ -1041,6 +1348,145 @@ mod tests {
             self.0.lock().unwrap().insert(digest, bytes);
             Ok(())
         }
+    }
+
+    #[derive(Default)]
+    struct AllocatedPages {
+        legacy: Pages,
+        allocated: Mutex<BTreeMap<PhysicalObjectName, Bytes>>,
+        next: std::sync::atomic::AtomicU64,
+    }
+
+    #[async_trait::async_trait]
+    impl PageStore for AllocatedPages {
+        async fn get(&self, digest: PageDigest, length: u64) -> Result<Bytes> {
+            self.legacy.get(digest, length).await
+        }
+
+        async fn put(&self, digest: PageDigest, bytes: Bytes) -> Result<()> {
+            self.legacy.put(digest, bytes).await
+        }
+
+        async fn get_page(&self, page: &RootRef) -> Result<Bytes> {
+            match page.address {
+                PageAddress::Digest => self.get(page.digest, page.length).await,
+                PageAddress::Allocated(name) => self
+                    .allocated
+                    .lock()
+                    .unwrap()
+                    .get(&name)
+                    .cloned()
+                    .ok_or_else(|| {
+                        Anomaly::new(AnomalyCategory::NotFound, "test/missing", "Page missing")
+                    }),
+            }
+        }
+
+        async fn put_allocated(
+            &self,
+            reference: &RootRef,
+            bytes: Bytes,
+        ) -> Result<PhysicalObjectName> {
+            for child in page_children(bytes.clone(), reference)? {
+                self.get_page(&child).await?;
+            }
+            let name = PhysicalObjectName {
+                incarnation: Uuid::from_u128(0x00000000_0000_4000_8000_000000000001),
+                sequence: self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            };
+            assert!(self.allocated.lock().unwrap().insert(name, bytes).is_none());
+            Ok(name)
+        }
+    }
+
+    #[test]
+    fn allocated_reference_rejects_an_address_outside_the_default_producer_space() {
+        let mut bytes = ALLOCATED_ROOT_MAGIC.to_vec();
+        bytes.extend_from_slice(&[0; ALLOCATION_BYTES]);
+        bytes.extend_from_slice(&[1; 32]);
+        bytes.extend_from_slice(&64u64.to_be_bytes());
+        bytes.push(0);
+        assert!(RootRef::decode(&bytes).is_err());
+    }
+
+    #[tokio::test]
+    async fn allocated_pages_with_equal_bytes_retire_independently() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        let first = apply_allocated(&store, None, vec![put(0)], &NoSummary, &memory)
+            .await
+            .unwrap()
+            .unwrap();
+        let second = apply_allocated(&store, None, vec![put(0)], &NoSummary, &memory)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.digest, second.digest);
+        assert_ne!(first.address, second.address);
+        let PageAddress::Allocated(old) = first.address else {
+            panic!("the first page needs an address")
+        };
+        store.allocated.lock().unwrap().remove(&old).unwrap();
+        assert!(scan(&store, &first, key(0)..key(1), &memory).await.is_err());
+        assert_eq!(
+            scan(&store, &second, key(0)..key(1), &memory)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn allocated_writes_refuse_an_untouched_legacy_root() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(1 << 20);
+        let (legacy, _) = apply(&store, None, vec![put(0)], &NoSummary, &memory)
+            .await
+            .unwrap();
+        assert!(
+            apply_allocated(&store, legacy.as_ref(), Vec::new(), &NoSummary, &memory)
+                .await
+                .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn allocated_branch_records_both_legacy_and_allocated_children() {
+        let store = AllocatedPages::default();
+        let memory = MemoryBudget::new(16 << 20);
+        let (base, _) = apply(
+            &store,
+            None,
+            (0..=MAX_LEAF_ROWS).map(put).collect(),
+            &NoSummary,
+            &memory,
+        )
+        .await
+        .unwrap();
+        let base = base.unwrap();
+        let root = apply_allocated(&store, Some(&base), vec![put(0)], &NoSummary, &memory)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(RootRef::decode(&root.encode()).unwrap(), root);
+        let children = page_children(store.get_page(&root).await.unwrap(), &root).unwrap();
+        assert!(matches!(children[0].address, PageAddress::Allocated(_)));
+        assert_eq!(children[1].address, PageAddress::Digest);
+        assert_eq!(reachable_references(&store, &root).await.unwrap().len(), 3);
+        assert!(reachable(&store, &root).await.is_err());
+        assert!(
+            retirement_order(&store, &root, &BTreeSet::new())
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            scan(&store, &root, key(0)..key(MAX_LEAF_ROWS + 1), &memory)
+                .await
+                .unwrap()
+                .len(),
+            MAX_LEAF_ROWS + 1
+        );
     }
 
     struct Maximum;
@@ -1108,12 +1554,7 @@ mod tests {
                 .collect(),
         );
         let bytes = encode(&page, 0, None).unwrap();
-        let root = RootRef {
-            digest: digest(&bytes),
-            length: bytes.len() as u64,
-            height: 0,
-            summary: Vec::new(),
-        };
+        let root = RootRef::legacy(digest(&bytes), bytes.len() as u64, 0, Vec::new());
         store.put(root.digest, bytes.clone()).await.unwrap();
         let address = bytes.as_ptr() as usize;
         let file = address..address + bytes.len();
@@ -1297,14 +1738,28 @@ mod tests {
     async fn a_partly_released_root_reports_only_its_remaining_pages() {
         let store = Pages::default();
         let memory = MemoryBudget::new(16 << 20);
-        let (root, _) = apply(&store, None, (0..MAX_LEAF_ROWS + 1).map(put).collect(), &NoSummary, &memory).await.unwrap();
+        let (root, _) = apply(
+            &store,
+            None,
+            (0..MAX_LEAF_ROWS + 1).map(put).collect(),
+            &NoSummary,
+            &memory,
+        )
+        .await
+        .unwrap();
         let root = root.unwrap();
         let pages = reachable(&store, &root).await.unwrap();
         let released = *pages.iter().find(|page| **page != root.digest).unwrap();
         store.0.lock().unwrap().remove(&released);
         assert!(reachable(&store, &root).await.is_err());
         let present = reachable_present(&store, &root).await.unwrap();
-        assert_eq!(present, pages.into_iter().filter(|page| *page != released).collect::<Vec<_>>());
+        assert_eq!(
+            present,
+            pages
+                .into_iter()
+                .filter(|page| *page != released)
+                .collect::<Vec<_>>()
+        );
     }
 
     #[tokio::test]
