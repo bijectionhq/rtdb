@@ -76,6 +76,7 @@ pub struct ActivationAuthority {
     clock: Arc<ElapsedClock>,
     record_grant_expiry: bool,
     recovery_grant_windows: recovery::GrantWindows,
+    recovery_read_windows: recovery::GrantWindows,
 }
 
 #[derive(Clone, Copy)]
@@ -543,6 +544,7 @@ impl ActivationAuthority {
             clock,
             record_grant_expiry,
             recovery_grant_windows: recovery::GrantWindows::default(),
+            recovery_read_windows: recovery::GrantWindows::default(),
         }))
     }
 
