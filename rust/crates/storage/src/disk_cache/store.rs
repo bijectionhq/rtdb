@@ -307,6 +307,18 @@ impl ObjectStore for CachedStore {
         self.remote.delete(key).await?;
         self.cache.invalidate(&self.key(key)?)
     }
+    async fn delete_granted(
+        &self,
+        deletion: crate::reclaim::deletion::GrantedDeletion,
+    ) -> Result<crate::reclaim::Settled> {
+        let _scope = self.io.admit()?;
+        let _operation = self.cache.operations.admit()?;
+        let key = self.key(deletion.key())?;
+        self.cache.invalidate(&key)?;
+        let outcome = self.remote.delete_granted(deletion).await?;
+        self.cache.invalidate(&key)?;
+        Ok(outcome)
+    }
     async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;

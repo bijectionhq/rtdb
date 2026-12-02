@@ -7,6 +7,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::{CasOutcome, Ledger, LedgerSnapshot};
 use crate::{
+    Error, ObjectKey,
     reclaim::{image, names::ObjectCoordinate},
     sealing::cipher::Cipher,
 };
@@ -57,6 +58,13 @@ impl CommittedGrant {
     pub fn grant(&self) -> &Grant {
         &self.0
     }
+
+    /// Resolves the canonical provider key from the grant's recorded identity.
+    pub fn object_key(&self) -> crate::Result<ObjectKey> {
+        ObjectCoordinate::from_grant(&self.0)
+            .ok_or_else(|| Error::Closed("The grant does not address a stored object".into()))?
+            .key()
+    }
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -77,6 +85,10 @@ impl ReclamationLedger {
             database,
             cipher,
         }
+    }
+
+    pub fn database(&self) -> Incarnation {
+        self.database
     }
 
     pub async fn read(&self) -> Result<ReclamationSnapshot> {
@@ -276,7 +288,10 @@ mod tests {
     };
 
     use super::*;
-    use crate::{LocalStore, MemoryStore, ObjectStore, reclaim::allocate::AllocationWriter};
+    use crate::{
+        LocalStore, MemoryStore, ObjectStore,
+        reclaim::{allocate::AllocationWriter, deletion::ReclamationDeleter},
+    };
 
     struct EmptyEdges;
 
@@ -386,6 +401,86 @@ mod tests {
             assert_eq!(error.code, "rtdb.storage/immutable-object-conflict");
             assert_eq!(store.get(&key).await.unwrap(), body);
         }
+    }
+
+    #[tokio::test]
+    async fn delete_granted_retires_late_bytes_without_deleting_an_equal_allocation() {
+        let directory = tempfile::tempdir().unwrap();
+        let local = Arc::new(LocalStore::open(directory.path()).unwrap());
+        let ledger = Arc::new(ReclamationLedger::new(
+            Ledger::local(&local),
+            Incarnation(4),
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        ));
+        let store: Arc<dyn ObjectStore> = local;
+        let writer = AllocationWriter::new(Arc::clone(&ledger), Arc::clone(&store));
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        let body = Bytes::from_static(b"same page bytes");
+        let first = writer
+            .put_at(0, &EmptyEdges, &[], body.clone())
+            .await
+            .unwrap();
+        let second = writer
+            .put_at(0, &EmptyEdges, &[], body.clone())
+            .await
+            .unwrap();
+        let retired = ObjectCoordinate::Default(first.name);
+        let survivor = ObjectCoordinate::Default(second.name);
+        let snapshot = ledger.read().await.unwrap();
+        let released =
+            release_allocation(snapshot.state(), writer.producer(), retired.name()).unwrap();
+        assert!(matches!(
+            snapshot.cas(released).await.unwrap(),
+            CasOutcome::Committed { .. }
+        ));
+        let GrantOutcome::Committed { grants, .. } = ledger
+            .read()
+            .await
+            .unwrap()
+            .grant(1, &EmptyEdges, &[retired.name(), survivor.name()])
+            .await
+            .unwrap()
+        else {
+            panic!("the released allocation needs a committed grant");
+        };
+        let [grant] = grants.as_slice() else {
+            panic!("only the released allocation is grantable");
+        };
+        assert_eq!(grant.object_key().unwrap(), retired.key().unwrap());
+        let retired_key = retired.key().unwrap();
+        let foreign = ReclamationLedger::new(
+            Ledger::memory(),
+            Incarnation(5),
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        );
+        let other: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        other.put(&retired_key, body.clone()).await.unwrap();
+        let other_deleter = ReclamationDeleter::new(&foreign, Arc::clone(&other));
+        assert!(other_deleter.delete(grant).await.is_err());
+        assert_eq!(other.get(&retired_key).await.unwrap(), body);
+
+        let deleter = ReclamationDeleter::new(&ledger, Arc::clone(&store));
+        let deleted = deleter.delete(grant).await.unwrap();
+        assert!(matches!(
+            ledger
+                .read()
+                .await
+                .unwrap()
+                .settle(grant, deleted)
+                .await
+                .unwrap(),
+            CasOutcome::Committed { .. }
+        ));
+        store.put(&retired_key, body.clone()).await.unwrap();
+        let snapshot = ledger.read().await.unwrap();
+        assert_eq!(snapshot.pending_grants().count(), 0);
+        let late = snapshot.retry_grant(retired.name()).unwrap();
+        deleter.delete(&late).await.unwrap();
+        assert!(matches!(
+            store.get(&retired_key).await,
+            Err(crate::Error::MissingObject(_))
+        ));
+        assert_eq!(store.get(&survivor.key().unwrap()).await.unwrap(), body);
     }
 
     #[tokio::test]

@@ -1,8 +1,9 @@
+use crate::reclaim::allocate::ReservedAllocation;
+use crate::reclaim::{Settled, deletion::GrantedDeletion};
 use crate::{AppleSync, Error, IoRegion, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::RwLock;
-use crate::reclaim::allocate::ReservedAllocation;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -633,6 +634,12 @@ pub trait ObjectStore: Send + Sync {
     /// A listing may observe concurrent writes or deletions while enumerating the names.
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>>;
     async fn delete(&self, key: &ObjectKey) -> Result<()>;
+    /// Deletes the granted address and reports the confirmed provider outcome.
+    async fn delete_granted(&self, _deletion: GrantedDeletion) -> Result<Settled> {
+        Err(Error::Closed(
+            "The store has no reclamation provider".into(),
+        ))
+    }
     /// Whether block collection may submit offloaded payloads for deferred reclamation.
     fn queues_offloaded_payload_reclamation(&self) -> bool { false }
     /// Reclaim a permanently unreachable immutable Multi object. Remote providers must
@@ -751,6 +758,15 @@ impl ObjectStore for MemoryStore {
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
         self.objects.write().remove(key);
         Ok(())
+    }
+
+    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<Settled> {
+        let key = deletion.key();
+        Ok(if self.objects.write().remove(key).is_some() {
+            Settled::Deleted
+        } else {
+            Settled::ConclusivelyAbsent
+        })
     }
 }
 
@@ -1615,6 +1631,11 @@ impl ObjectStore for LocalStore {
         let segments = Arc::clone(&self.segments);
         let key = key.clone();
         self.io.run(move || remove_object(&segments, &root, &key, &path, &mapped, apple_sync)).await
+    }
+
+    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<Settled> {
+        self.delete(deletion.key()).await?;
+        Ok(Settled::Deleted)
     }
 
     async fn forget(&self, key: &ObjectKey) -> Result<()> {

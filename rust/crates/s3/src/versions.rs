@@ -3,11 +3,24 @@ use std::{collections::BTreeSet, sync::Arc};
 use aws_sdk_s3::Client;
 use aws_sdk_s3::error::ProvideErrorMetadata;
 use aws_sdk_s3::primitives::ByteStream;
-use aws_sdk_s3::types::{ChecksumAlgorithm, CompletedMultipartUpload, CompletedPart, Delete, ObjectIdentifier, ObjectLockLegalHold, ObjectLockLegalHoldStatus, RequestPayer};
+use aws_sdk_s3::types::{
+    ChecksumAlgorithm, CompletedMultipartUpload, CompletedPart, Delete, ObjectIdentifier,
+    ObjectLockLegalHold, ObjectLockLegalHoldStatus, RequestPayer,
+};
 use bytes::Bytes;
 use object_store::path::Path;
-use rtdb_storage::{Error, IoRegion, ObjectKey, ObjectVersionHold, remote::{ClassicVersionRetirement, PublicationResult, PublicationUploads, RemoteKeyLayout, S3_RETIREMENT_ATTRIBUTE, strong_entity_tag, valid_object_version}};
-use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, S3ObjectNamespace, S3TombstoneCondition, S3TombstoneTarget};
+use rtdb_storage::reclaim::{Settled, deletion::GrantedDeletion};
+use rtdb_storage::{
+    Error, IoRegion, ObjectKey, ObjectVersionHold,
+    remote::{
+        ClassicVersionRetirement, PublicationResult, PublicationUploads, RemoteKeyLayout,
+        S3_RETIREMENT_ATTRIBUTE, strong_entity_tag, valid_object_version,
+    },
+};
+use rtdb_types::{
+    Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, S3ObjectNamespace,
+    S3TombstoneCondition, S3TombstoneTarget,
+};
 
 #[path = "never_versioned.rs"]
 mod never_versioned;
@@ -114,6 +127,24 @@ impl ClassicVersionRetirement for VersionedInventory {
         result.map_err(|error| Error::Remote { key: path.to_string(), message: error.to_string() })
     }
 
+    async fn erase_granted(
+        &self,
+        deletion: GrantedDeletion,
+        namespace: &S3ObjectNamespace,
+        path: &Path,
+    ) -> rtdb_storage::Result<Settled> {
+        let key = deletion.key().clone();
+        if namespace != &self.namespace || path != &self.object_path(&key)? {
+            return Err(Error::Closed(
+                "The exact-version inventory belongs to another residence".into(),
+            ));
+        }
+        self.inspect(key.clone(), |owner, key| async move {
+            owner.erase_allocation_versions(&key).await
+        })
+        .await
+        .map_err(|error| version_error(&key, error))
+    }
 }
 
 fn version_error(key: &ObjectKey, error: Anomaly) -> Error {
@@ -294,6 +325,10 @@ impl VersionedInventory {
 
     async fn inspect_data_versions(&self, key: &ObjectKey) -> Result<Vec<PhysicalObjectVersion>> {
         let path = Path::from(format!("{}/{key}", self.root));
+        self.inspect_path_versions(&path).await
+    }
+
+    async fn inspect_path_versions(&self, path: &Path) -> Result<Vec<PhysicalObjectVersion>> {
         let mut cursor: (Option<String>, Option<String>) = (None, None);
         let mut visited = BTreeSet::new();
         let mut versions = Vec::new();
@@ -518,17 +553,76 @@ impl VersionedInventory {
             VersionStatus::WouldExposeOlderData => return Err(unavailable("Retiring the current version would expose older data")),
             VersionStatus::SafeToRemove => {},
         }
-        match self.client.delete_object().bucket(&self.namespace.bucket).key(path).version_id(version)
-            .set_request_payer(self.request_payer.clone()).send().await
-        {
-            Ok(_) => {},
-            Err(error) if error.as_service_error().and_then(|error| error.code()) == Some("NoSuchVersion") => {},
-            Err(error) => return Err(unavailable(format!("Removing the observed version failed: {error}"))),
-        }
+        self.delete_version_at_path(path, version).await?;
         if self.version_status(path, version).await? != VersionStatus::Absent {
             return Err(unavailable("The retired object version is still present"));
         }
         Ok(())
+    }
+
+    async fn delete_version_at_path(&self, path: &str, version: &str) -> Result<()> {
+        match self.client.delete_object().bucket(&self.namespace.bucket).key(path).version_id(version)
+            .set_request_payer(self.request_payer.clone()).send().await
+        {
+            Ok(_) => Ok(()),
+            Err(error) if error.as_service_error().and_then(|error| error.code()) == Some("NoSuchVersion") => Ok(()),
+            Err(error) => Err(unavailable(format!("Removing the observed version failed: {error}"))),
+        }
+    }
+
+    async fn erase_allocation_versions(&self, key: &ObjectKey) -> Result<Settled> {
+        let path = self.object_path(key)?;
+        if self.require_versioned().await.is_ok() {
+            let versions = self.inspect_path_versions(&path).await?;
+            if versions.is_empty() {
+                return Ok(Settled::ConclusivelyAbsent);
+            }
+            for version in versions {
+                let observed = self.observed_path(key, &version)?;
+                self.delete_version_at_path(observed.as_ref(), &version.version)
+                    .await?;
+            }
+            if !self.inspect_path_versions(&path).await?.is_empty() {
+                return Err(unavailable("The allocated path still has a data version"));
+            }
+            return Ok(Settled::Deleted);
+        }
+
+        self.never_versioned_retirement().await?;
+        let removal = self
+            .client
+            .delete_object()
+            .bucket(&self.namespace.bucket)
+            .key(path.as_ref())
+            .set_request_payer(self.request_payer.clone())
+            .send()
+            .await
+            .map_err(|error| {
+                unavailable(format!(
+                    "Removing the never-versioned object failed: {error}"
+                ))
+            })?;
+        if removal.version_id().is_some() || removal.delete_marker().unwrap_or(false) {
+            return Err(unavailable(
+                "The removal returned a version or delete marker",
+            ));
+        }
+        self.never_versioned_retirement().await?;
+        match self
+            .client
+            .head_object()
+            .bucket(&self.namespace.bucket)
+            .key(path.as_ref())
+            .set_request_payer(self.request_payer.clone())
+            .send()
+            .await
+        {
+            Err(error) if never_versioned::never_versioned_absence(&error) => Ok(Settled::Deleted),
+            Err(error) => Err(unavailable(format!(
+                "Checking the reclaimed path failed: {error}"
+            ))),
+            Ok(_) => Err(unavailable("The allocated path still has data")),
+        }
     }
 
     fn observed_path(&self, key: &ObjectKey, observed: &PhysicalObjectVersion) -> Result<Path> {

@@ -13,6 +13,19 @@ use uuid::Uuid;
 
 use super::VersionedInventory;
 
+pub(super) fn never_versioned_absence(
+    error: &aws_sdk_s3::error::SdkError<aws_sdk_s3::operation::head_object::HeadObjectError>,
+) -> bool {
+    error
+        .as_service_error()
+        .is_some_and(|error| error.is_not_found())
+        && error.raw_response().is_some_and(|response| {
+            response.status().as_u16() == 404
+                && response.headers().get("x-amz-delete-marker").is_none()
+                && response.headers().get("x-amz-version-id").is_none()
+        })
+}
+
 pub enum NeverVersionedObject {
     Open(S3TombstoneTarget),
     Retired(Uuid),
@@ -140,7 +153,10 @@ impl NeverVersionedRetirement<'_> {
         }).await
     }
 
-    async fn inspect_metadata(&self, key: &ObjectKey) -> Result<(NeverVersionedObject, Option<u64>)> {
+    async fn inspect_metadata(
+        &self,
+        key: &ObjectKey,
+    ) -> Result<(NeverVersionedObject, Option<u64>)> {
         let path = self.path(key);
         let reply = self
             .inventory
@@ -178,16 +194,7 @@ impl NeverVersionedRetirement<'_> {
                     })?;
                 (S3TombstoneCondition::Matches(tag.to_owned()), Some(size))
             }
-            Err(error)
-                if error
-                    .as_service_error()
-                    .is_some_and(|error| error.is_not_found())
-                    && error.raw_response().is_some_and(|response| {
-                        response.status().as_u16() == 404
-                            && response.headers().get("x-amz-delete-marker").is_none()
-                            && response.headers().get("x-amz-version-id").is_none()
-                    }) =>
-            {
+            Err(error) if never_versioned_absence(&error) => {
                 (S3TombstoneCondition::Absent, None)
             }
             Err(error) => {

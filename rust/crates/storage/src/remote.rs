@@ -1,4 +1,6 @@
 use crate::object_store::{ScanFetch, ScanSink};
+use crate::reclaim::allocate::ReservedAllocation;
+use crate::reclaim::{Settled, deletion::GrantedDeletion};
 use crate::{
     Error, IoRegion, ObjectKey, ObjectObservation, ObjectStore, ReadReservation, Result,
     RetainedBytes, StoredObject,
@@ -10,7 +12,6 @@ use object_store::{
     Attribute, GetOptions, GetResult, ObjectMeta, ObjectStore as ProviderStore, ObjectStoreExt,
     PutMode, PutOptions, path::Path,
 };
-use crate::reclaim::allocate::ReservedAllocation;
 use rtdb_types::{
     PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace, TerminalObjectPublication,
 };
@@ -133,6 +134,17 @@ pub trait ClassicVersionRetirement: Send + Sync {
     async fn erase(&self, key: &ObjectKey, version: &PhysicalObjectVersion) -> Result<()>;
     async fn require_never_versioned(&self, key: &ObjectKey) -> Result<()>;
     async fn settle_staging_upload(&self, upload: uuid::Uuid, version: Option<&str>) -> Result<()>;
+    /// Settles data versions of the permanently closed fresh allocation.
+    async fn erase_granted(
+        &self,
+        _deletion: GrantedDeletion,
+        _namespace: &S3ObjectNamespace,
+        _path: &Path,
+    ) -> Result<Settled> {
+        Err(Error::Closed(
+            "The provider cannot settle fresh allocations".into(),
+        ))
+    }
 }
 
 #[derive(Clone)]
@@ -622,6 +634,20 @@ impl ObjectStore for RemoteStore {
         }
         let (objects, key) = (Arc::clone(&self.objects), key.clone());
         self.io.run_async(async move { objects.delete(&key).await }).await
+    }
+
+    async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<Settled> {
+        let inventory = self.classic_versions.clone().ok_or_else(|| {
+            Error::Closed("The remote store has no exact-version retirement provider".into())
+        })?;
+        let namespace = self
+            .version_namespace
+            .clone()
+            .ok_or_else(|| Error::Closed("The remote store has no version namespace".into()))?;
+        let path = self.objects.path(deletion.key())?;
+        self.io
+            .run_async(async move { inventory.erase_granted(deletion, &namespace, &path).await })
+            .await
     }
 }
 
