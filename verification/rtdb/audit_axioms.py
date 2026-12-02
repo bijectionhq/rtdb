@@ -12,8 +12,9 @@ import unittest
 PACKAGE = Path(__file__).resolve().parent
 BUILD = PACKAGE / ".lake/build/lib/lean"
 CLOCK_TYPES = {"Micros", "Instant", "Rate", "RealTime"}
-CLOCK_MODULES = {"RTDB.Serve.Lease", "RTDB.Erase.Timed", "RTDB.Writer.Policy"}
+CLOCK_MODULES = {"RTDB.Serve.Lease", "RTDB.Erase.Timed", "RTDB.Writer.Policy", "RTDB.System.Units"}
 TEMPORAL = "RTDB.Core.Temporal"
+SYSTEM = "RTDB.System"
 TEMPORAL_TERMS = re.compile(r"owned(?:write|tx|transaction|publication)|archiv|clockslot|fund(?:ed|ing)")
 INSTALL = "RTDB.Reclaim.Concurrency"
 MODULE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
@@ -34,7 +35,7 @@ run_cmd do
     let extra := uses.filter fun n => n != `propext && n != `Classical.choice && n != `Quot.sound
     unless extra.isEmpty do
       errors := errors.push s!"{mod}: {decl} depends on forbidden axioms {extra}"
-    let hasClock := #[`RTDB.Serve.Lease, `RTDB.Erase.Timed, `RTDB.Writer.Policy].contains mod ||
+    let hasClock := #[`RTDB.Serve.Lease, `RTDB.Erase.Timed, `RTDB.Writer.Policy, `RTDB.System.Units].contains mod ||
       (`RTDB.Liveness).isPrefixOf mod
     for dependency in info.getUsedConstantsAsSet do
       let parts := dependency.toString.splitOn "."
@@ -131,6 +132,8 @@ def fence_errors(sources):
             forbidden |= closure & {"RTDB.Writer.Policy"}
         if within(module, "RTDB.Erase"):
             forbidden |= {dep for dep in closure if within(dep, "RTDB.Multi")}
+        if module != "RTDB" and not within(module, SYSTEM):
+            forbidden |= {dep for dep in closure if within(dep, SYSTEM)}
         if module == "RTDB.Writer.Session":
             forbidden |= {dep for dep in graph[module] if within(dep, "RTDB.Reclaim") and dep != INSTALL}
             forbidden |= {dep for dep in closure if within(dep, "RTDB.Reclaim.Collector")}
@@ -184,6 +187,20 @@ class FenceTests(unittest.TestCase):
         sources = {"RTDB.Core.Temporal.Basis": "def archiveHistory := 0\n-- funding"}
         self.assertEqual(fence_errors(sources), [
             "RTDB.Core.Temporal.Basis: forbidden temporal dependency archiveHistory",
+        ])
+
+    def test_system_is_a_composition_boundary_with_one_clock_bridge(self):
+        sources = {
+            "RTDB": "import RTDB.System.Default",
+            "RTDB.System.Default": "import RTDB.System.Units",
+            "RTDB.System.Units": "def bridge (m : Micros) := m",
+            "RTDB.System.Params": "def sample (t : RealTime) := t",
+            "RTDB.Core.Example": "import RTDB",
+        }
+        self.assertEqual(fence_errors(sources), [
+            "RTDB.Core.Example: forbidden import RTDB.System.Default",
+            "RTDB.Core.Example: forbidden import RTDB.System.Units",
+            "RTDB.System.Params: forbidden clock type RealTime",
         ])
 
 
