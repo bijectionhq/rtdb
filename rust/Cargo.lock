@@ -5791,6 +5791,7 @@ dependencies = [
  "ring",
  "rtdb-columnar",
  "rtdb-format",
+ "rtdb-reclaim",
  "rtdb-types",
  "serde",
  "serde_json",

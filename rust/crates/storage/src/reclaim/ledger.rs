@@ -13,8 +13,12 @@ use rtdb_types::{Anomaly, Result};
 
 use crate::{AppleSync, Error, IoRegion, LocalStore, object_store::sync_publication_parents};
 
+mod authenticated;
 #[cfg(feature = "remote")]
 mod remote;
+pub use authenticated::{
+    CommittedGrant, GrantOutcome, InstalledEpoch, ReclamationLedger, ReclamationSnapshot,
+};
 
 pub(crate) const LEDGER_KEY: &str = "reclaim-ledger";
 const MAGIC: &[u8] = b"RTDBRECLAIM\x01";
@@ -65,13 +69,17 @@ impl LedgerSnapshot {
         revision(self.entry.as_ref())
     }
 
+    fn next_revision(&self) -> Result<u64> {
+        self.revision()
+            .checked_add(1)
+            .ok_or_else(|| ledger_error("The reclamation ledger exhausted its revision numbers"))
+    }
+
     /// Commits the replacement at this snapshot's revision.
     /// A storage error can leave the result unknown, so a retry starts with a fresh read.
     pub async fn cas(self, bytes: Bytes) -> Result<CasOutcome> {
         let expected = self.revision();
-        let revision = expected
-            .checked_add(1)
-            .ok_or_else(|| ledger_error("The reclamation ledger exhausted its revision numbers"))?;
+        let revision = self.next_revision()?;
         let entry = Entry { revision, bytes };
         let committed = self.backend.cas(expected, entry).await?;
         Ok(if committed {

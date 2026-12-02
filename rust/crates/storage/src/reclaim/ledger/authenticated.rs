@@ -1,0 +1,377 @@
+use std::sync::Arc;
+
+use bytes::{BufMut, Bytes, BytesMut};
+use rtdb_reclaim::{Edges, Epoch, Grant, Incarnation, Name, Refusal, Settled, State};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
+
+use super::{CasOutcome, Ledger, LedgerSnapshot};
+use crate::{reclaim::image, sealing::cipher::Cipher};
+
+/// The authenticated state of one database's reclamation ledger.
+pub struct ReclamationLedger {
+    storage: Ledger,
+    database: Incarnation,
+    cipher: Arc<Cipher>,
+}
+
+/// A read of the reclamation state and erasure subrecord at the same CAS revision.
+pub struct ReclamationSnapshot {
+    storage: LedgerSnapshot,
+    state: State,
+    erasure: Bytes,
+    cipher: Arc<Cipher>,
+}
+
+/// Evidence that the writer epoch was installed in this database's ledger.
+#[derive(Debug, Eq, PartialEq)]
+pub struct InstalledEpoch {
+    database: Incarnation,
+    epoch: Epoch,
+    revision: u64,
+}
+
+impl InstalledEpoch {
+    pub fn database(&self) -> Incarnation {
+        self.database
+    }
+
+    pub fn epoch(&self) -> Epoch {
+        self.epoch
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+}
+
+/// A grant observed in a committed, authenticated ledger revision.
+/// A collector mirrors it in history before deleting the physical object.
+#[derive(Debug, Eq, PartialEq)]
+pub struct CommittedGrant(Grant);
+
+impl CommittedGrant {
+    pub fn grant(&self) -> &Grant {
+        &self.0
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum GrantOutcome {
+    Committed {
+        revision: u64,
+        grants: Vec<CommittedGrant>,
+    },
+    NoEligibleObjects,
+    Conflict,
+}
+
+impl ReclamationLedger {
+    /// Uses the incarnation's stable ledger cipher across writer turnover and data key erasure.
+    pub fn new(storage: Ledger, database: Incarnation, cipher: Arc<Cipher>) -> Self {
+        Self {
+            storage,
+            database,
+            cipher,
+        }
+    }
+
+    pub async fn read(&self) -> Result<ReclamationSnapshot> {
+        let storage = self.storage.read().await?;
+        let sealed = storage
+            .bytes()
+            .ok_or_else(|| invalid("The database's reclamation ledger is missing"))?;
+        let binding = associated(self.database, storage.revision());
+        let plaintext = self.cipher.open(&binding, sealed).map_err(invalid)?;
+        let (state, erasure) = decode(self.database, plaintext)?;
+        Ok(ReclamationSnapshot {
+            storage,
+            state,
+            erasure,
+            cipher: Arc::clone(&self.cipher),
+        })
+    }
+
+    /// Creates the ledger at the first installed epoch of a new incarnation.
+    pub async fn initialize(&self, epoch: Epoch, erasure: Bytes) -> Result<InstalledEpoch> {
+        let storage = self.storage.read().await?;
+        if storage.bytes().is_some() {
+            return Err(already_initialized());
+        }
+        let state = State::new(self.database);
+        let installed = install_state(&state, epoch)?;
+        let snapshot = ReclamationSnapshot {
+            storage,
+            state,
+            erasure,
+            cipher: Arc::clone(&self.cipher),
+        };
+        match snapshot.cas(installed).await? {
+            CasOutcome::Committed { revision } => Ok(InstalledEpoch {
+                database: self.database,
+                epoch,
+                revision,
+            }),
+            CasOutcome::Conflict => Err(already_initialized()),
+        }
+    }
+
+    pub async fn install(&self, epoch: Epoch) -> Result<InstalledEpoch> {
+        loop {
+            let snapshot = self.read().await?;
+            let revision = if snapshot.state.epoch() == Some(epoch) {
+                snapshot.revision()
+            } else {
+                let state = install_state(&snapshot.state, epoch)?;
+                match snapshot.cas(state).await? {
+                    CasOutcome::Committed { revision } => revision,
+                    CasOutcome::Conflict => continue,
+                }
+            };
+            return Ok(InstalledEpoch {
+                database: self.database,
+                epoch,
+                revision,
+            });
+        }
+    }
+}
+
+fn install_state(state: &State, epoch: Epoch) -> Result<State> {
+    rtdb_reclaim::install(state, epoch).map_err(refused)
+}
+
+fn refused(refusal: Refusal) -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Conflict,
+        "rtdb.storage/reclaim-ledger-refused",
+        format!("The reclaim ledger refused the transition: {refusal:?}"),
+    )
+}
+
+fn already_initialized() -> Anomaly {
+    Anomaly::new(
+        AnomalyCategory::Conflict,
+        "rtdb.storage/reclaim-ledger-exists",
+        "The reclamation ledger already exists for this incarnation",
+    )
+}
+
+impl ReclamationSnapshot {
+    pub fn state(&self) -> &State {
+        &self.state
+    }
+
+    pub fn erasure(&self) -> &Bytes {
+        &self.erasure
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.storage.revision()
+    }
+
+    pub fn pending_grants(&self) -> impl Iterator<Item = CommittedGrant> + '_ {
+        self.state.pending_grants().map(CommittedGrant)
+    }
+
+    pub fn retry_grant(&self, name: Name) -> Option<CommittedGrant> {
+        self.state.retry_grant(name).map(CommittedGrant)
+    }
+
+    /// Commits grants against the supplied applied head.
+    /// The writer holds its publication lock from the ledger and history reads through this CAS.
+    pub async fn grant(
+        self,
+        epoch: Epoch,
+        edges: &(dyn Edges + Sync),
+        candidates: &[Name],
+    ) -> Result<GrantOutcome> {
+        let installed = self.state.require_installed(epoch).map_err(refused)?;
+        let (state, grants) = rtdb_reclaim::grant(installed, edges, candidates);
+        if grants.is_empty() {
+            return Ok(GrantOutcome::NoEligibleObjects);
+        }
+        match self.cas(state).await? {
+            CasOutcome::Committed { revision } => Ok(GrantOutcome::Committed {
+                revision,
+                grants: grants.into_iter().map(CommittedGrant).collect(),
+            }),
+            CasOutcome::Conflict => Ok(GrantOutcome::Conflict),
+        }
+    }
+
+    pub async fn settle(self, grant: &CommittedGrant, outcome: Settled) -> Result<CasOutcome> {
+        let state = rtdb_reclaim::settle(&self.state, grant.grant(), outcome).map_err(refused)?;
+        self.cas(state).await
+    }
+
+    async fn cas(self, state: State) -> Result<CasOutcome> {
+        let database = self.state.database();
+        let revision = self.storage.next_revision()?;
+        let binding = associated(database, revision);
+        let plaintext = encode(&state, &self.erasure)?;
+        let sealed = self.cipher.seal(&binding, &plaintext)?;
+        self.storage.cas(sealed).await
+    }
+}
+
+fn associated(database: Incarnation, revision: u64) -> String {
+    format!("rtdb.reclaim/ledger-v1/{:032x}/{revision}", database.0)
+}
+
+fn encode(state: &State, erasure: &[u8]) -> Result<Bytes> {
+    let state = image::encode(state)?;
+    let mut buffer = BytesMut::new();
+    buffer.put_u64(state.len() as u64);
+    buffer.put_slice(&state);
+    buffer.put_slice(erasure);
+    Ok(buffer.freeze())
+}
+
+fn decode(database: Incarnation, plaintext: Bytes) -> Result<(State, Bytes)> {
+    let size = plaintext
+        .first_chunk::<8>()
+        .copied()
+        .map(u64::from_be_bytes)
+        .and_then(|size| usize::try_from(size).ok())
+        .and_then(|size| size.checked_add(8))
+        .filter(|&end| end <= plaintext.len())
+        .ok_or_else(|| invalid("The authenticated ledger has an invalid state extent"))?;
+    let state = image::decode(database, &plaintext[8..size])?;
+    Ok((state, plaintext.slice(size..)))
+}
+
+fn invalid(error: impl std::fmt::Display) -> Anomaly {
+    Anomaly::fault("rtdb.storage/reclaim-ledger-envelope", error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::BTreeMap, ops::RangeInclusive};
+
+    use rtdb_reclaim::{
+        EdgeSet, Position, SourcePosition, SourceWatermarks, Src, create, release_allocation,
+    };
+
+    use super::*;
+    use crate::LocalStore;
+
+    struct EmptyEdges;
+
+    impl SourceWatermarks for EmptyEdges {
+        fn intake_at(&self, _: Src, _: Position) -> Option<SourcePosition> {
+            None
+        }
+    }
+
+    impl Edges for EmptyEdges {
+        fn catalog(&self, _: RangeInclusive<Position>) -> EdgeSet {
+            EdgeSet::Known(Vec::new())
+        }
+
+        fn replica(&self, _: RangeInclusive<Position>) -> EdgeSet {
+            EdgeSet::Known(Vec::new())
+        }
+
+        fn source(&self, _: Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
+            EdgeSet::Known(Vec::new())
+        }
+
+        fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> {
+            static EMPTY_HEADS: BTreeMap<Src, SourcePosition> = BTreeMap::new();
+            Some(&EMPTY_HEADS)
+        }
+    }
+
+    #[tokio::test]
+    async fn ledger_epoch_install_preserves_the_erasure_subrecord() {
+        let ledger = ReclamationLedger::new(
+            Ledger::memory(),
+            Incarnation(u128::MAX),
+            Arc::new(Cipher::new(&[0x42; 32]).unwrap()),
+        );
+        let erasure = Bytes::from_static(b"the erasure subrecord");
+        assert!(ledger.install(6).await.is_err());
+        let initial = ledger.initialize(6, erasure.clone()).await.unwrap();
+        assert_eq!(initial.revision(), 1);
+        assert!(ledger.initialize(7, Bytes::new()).await.is_err());
+        let installed = ledger.install(7).await.unwrap();
+        assert_eq!(installed.database(), Incarnation(u128::MAX));
+        assert_eq!(installed.epoch(), 7);
+        assert_eq!(installed.revision(), 2);
+        assert_eq!(ledger.install(7).await.unwrap(), installed);
+        assert!(ledger.install(6).await.is_err());
+        let snapshot = ledger.read().await.unwrap();
+        assert_eq!(snapshot.erasure(), &erasure);
+        assert!(snapshot.state().require_installed(7).is_ok());
+    }
+
+    #[tokio::test]
+    async fn ledger_bytes_are_bound_to_the_database_and_revision() {
+        let storage = Ledger::memory();
+        let cipher = Arc::new(Cipher::new(&[3; 32]).unwrap());
+        let first = ReclamationLedger::new(storage.clone(), Incarnation(1), Arc::clone(&cipher));
+        first.initialize(1, Bytes::new()).await.unwrap();
+        let other = ReclamationLedger::new(storage.clone(), Incarnation(2), cipher);
+        assert!(other.read().await.is_err());
+
+        let raw = storage.read().await.unwrap();
+        let replay = raw.bytes().unwrap().clone();
+        assert_eq!(
+            raw.cas(replay).await.unwrap(),
+            CasOutcome::Committed { revision: 2 }
+        );
+        assert!(first.read().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn ledger_reopens_with_the_same_grant_after_fencing_the_old_writer() {
+        let database = Incarnation(u128::MAX);
+        let producer = Incarnation(u128::MAX - 1);
+        let object = Name::Obj(producer, u64::MAX - 1);
+        let directory = tempfile::tempdir().unwrap();
+        let cipher = Arc::new(Cipher::new(&[5; 32]).unwrap());
+        let open = || {
+            let store = LocalStore::open(directory.path()).unwrap();
+            ReclamationLedger::new(Ledger::local(&store), database, Arc::clone(&cipher))
+        };
+        let first = open();
+        first.initialize(1, Bytes::new()).await.unwrap();
+        let snapshot = first.read().await.unwrap();
+        let allocated = create(
+            snapshot.state(),
+            &EmptyEdges,
+            producer,
+            object,
+            [0x42; 32],
+            &[],
+        )
+        .unwrap();
+        let released = release_allocation(&allocated, producer, object).unwrap();
+        assert_eq!(
+            snapshot.cas(released).await.unwrap(),
+            CasOutcome::Committed { revision: 2 },
+        );
+        let GrantOutcome::Committed {
+            revision: 3,
+            grants,
+        } = first
+            .read()
+            .await
+            .unwrap()
+            .grant(1, &EmptyEdges, &[object])
+            .await
+            .unwrap()
+        else {
+            panic!("the released object needs a committed grant");
+        };
+        let stale = first.read().await.unwrap();
+        let successor = open();
+        assert_eq!(successor.install(2).await.unwrap().revision(), 4);
+        let old_state = stale.state().clone();
+        assert_eq!(stale.cas(old_state).await.unwrap(), CasOutcome::Conflict);
+        let recovered = successor.read().await.unwrap();
+        assert!(recovered.state().require_installed(1).is_err());
+        assert_eq!(recovered.pending_grants().collect::<Vec<_>>(), grants);
+        assert_eq!(recovered.retry_grant(object).as_ref(), grants.first());
+    }
+}
