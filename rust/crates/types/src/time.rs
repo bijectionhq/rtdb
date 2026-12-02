@@ -1,4 +1,4 @@
-use crate::{Anomaly, BlockIndex, Iid, Result, Timestamp, interval_step, journal_evidence::valid_journal_cutoff};
+use crate::{Anomaly, BlockIndex, Iid, Result, Timestamp, interval_step};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -43,7 +43,7 @@ pub struct TimedJournalCutoff {
 
 impl TimedJournalCutoff {
     pub fn new(before: Timestamp, certificate_sha256: [u8; 32]) -> Result<Self> {
-        if !valid_journal_cutoff(before.0, &certificate_sha256) {
+        if before.0 <= 0 || certificate_sha256 == [0; 32] {
             return Err(Anomaly::incorrect("rtdb.owned/timed-journal-cutoff", "A timed journal cutoff needs a positive time and exact certificate digest"));
         }
         Ok(Self { before, certificate_sha256 })
@@ -318,5 +318,22 @@ impl EventOrigin {
 
     pub fn source_block(self) -> BlockIndex {
         BlockIndex(i64::from_be_bytes(self.0[24..].try_into().expect("event block width")))
+    }
+}
+
+#[cfg(test)]
+mod timed_journal_cutoff_tests {
+    use super::*;
+
+    #[test]
+    fn timed_journal_cutoff_requires_positive_time_and_nonzero_certificate() {
+        let before = Timestamp(1);
+        let certificate = [7; 32];
+        let cutoff = TimedJournalCutoff::new(before, certificate).unwrap();
+        assert_eq!(cutoff.before(), before);
+        assert_eq!(cutoff.certificate_sha256(), certificate);
+        assert!(TimedJournalCutoff::new(Timestamp(0), certificate).is_err());
+        assert!(TimedJournalCutoff::new(Timestamp(-1), certificate).is_err());
+        assert!(TimedJournalCutoff::new(before, [0; 32]).is_err());
     }
 }
