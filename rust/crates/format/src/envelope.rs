@@ -27,6 +27,7 @@ fn check_boundary_support(body: Option<&ReplicaBody>, required: bool) -> Result<
 
 pub mod barrier;
 pub mod chained;
+pub mod lineage;
 pub mod seal_header;
 mod control;
 mod decoder;

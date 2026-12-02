@@ -121,6 +121,10 @@ fn context(coordinate: SealCoordinate) -> Context {
         SealCoordinate::Source { admission } => Context::SourceAdmission { id: admission },
         SealCoordinate::Replica { term, sequence } => Context::Kafka { term, sequence },
         SealCoordinate::Barrier { term, .. } => Context::Kafka { term, sequence: 0 },
+        SealCoordinate::Lineage => Context::Kafka {
+            term: 0,
+            sequence: 0,
+        },
     }
 }
 
@@ -231,5 +235,42 @@ mod tests {
         kms.retire(generation, 1).await.unwrap();
         clock.store(1, Ordering::Release);
         assert!(opened.admit().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn seal_separates_lineage_from_a_term_zero_barrier() {
+        let kms = LocalKms::new(|| 0);
+        let generation = Generation {
+            database: Uuid::from_u128(17),
+            number: 2,
+        };
+        kms.create(generation).await.unwrap();
+        let lineage = SealHeader {
+            stream: [2; 32],
+            coordinate: SealCoordinate::Lineage,
+        };
+        let sealed = seal_kafka_frame(&kms, generation, lineage, b"lineage")
+            .await
+            .unwrap();
+        let (_, ciphertext) = SealHeader::decode(lineage.stream, sealed.bytes()).unwrap();
+        let barrier = SealHeader {
+            coordinate: SealCoordinate::Barrier {
+                term: 0,
+                nonce: [1; 16],
+            },
+            ..lineage
+        };
+        let mut transplanted = Vec::new();
+        barrier.encode(&mut transplanted);
+        transplanted.extend_from_slice(ciphertext);
+        assert!(
+            open_kafka_frame(&kms, generation.database, lineage.stream, &transplanted)
+                .await
+                .is_err()
+        );
+        let opened = open_kafka_frame(&kms, generation.database, lineage.stream, sealed.bytes())
+            .await
+            .unwrap();
+        assert_eq!(opened.admit().await.unwrap().as_ref(), b"lineage");
     }
 }

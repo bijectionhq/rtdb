@@ -5,12 +5,14 @@ const VERSION: &[u8] = b"RTDB-SEALED-LOG\x01";
 const SOURCE: u8 = 0;
 const REPLICA: u8 = 1;
 const BARRIER: u8 = 2;
+const LINEAGE: u8 = 3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SealCoordinate {
     Source { admission: [u8; 16] },
     Replica { term: u64, sequence: u64 },
     Barrier { term: u64, nonce: [u8; 16] },
+    Lineage,
 }
 
 /// The visible selector repeated inside the authenticated plaintext of a sealed log record.
@@ -41,6 +43,7 @@ impl SealHeader {
                 output.put_u64(term);
                 output.put_slice(&nonce);
             }
+            SealCoordinate::Lineage => output.put_u8(LINEAGE),
         }
     }
 
@@ -86,6 +89,7 @@ impl SealHeader {
                     payload,
                 )
             }
+            LINEAGE => (SealCoordinate::Lineage, rest),
             _ => return Err(invalid()),
         };
         if payload.is_empty() {

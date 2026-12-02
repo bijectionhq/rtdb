@@ -472,6 +472,7 @@ mod tests {
                 nonce: [0x56; 16],
             },
             SealCoordinate::Source { admission: [0; 16] },
+            SealCoordinate::Lineage,
         ] {
             delivery.authenticated = authenticated(coordinate);
             assert_eq!(
