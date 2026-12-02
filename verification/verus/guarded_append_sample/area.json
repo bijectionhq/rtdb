@@ -5,7 +5,9 @@
     "--verify-module",
     "production"
   ],
-  "min_verified_functions": 1,
+  "required_functions": {
+    "proof::production::guarded_sample": "rust/crates/storage/src/log/guarded_sample.rs"
+  },
   "controls": {
     "inclusive_cutoff": {
       "defect": "A rounded sample equal to the guarded cutoff passes.",
@@ -22,8 +24,7 @@
           "function": "guarded_sample",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 0
+      ]
     },
     "missing_staged_check": {
       "defect": "A rounded sample older than the retained staging sample passes.",
@@ -40,8 +41,7 @@
           "function": "guarded_sample",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 0
+      ]
     },
     "earlier_journal_cutoff": {
       "defect": "A journal cutoff earlier than the guarded cutoff passes.",
@@ -58,8 +58,7 @@
           "function": "guarded_sample",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 0
+      ]
     },
     "nonpositive_upper": {
       "defect": "A rounded sample of zero passes.",
@@ -76,8 +75,7 @@
           "function": "guarded_sample",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 0
+      ]
     },
     "unrounded_clock": {
       "defect": "The decision uses the raw clock for its bounds.",
@@ -94,8 +92,7 @@
           "function": "guarded_sample",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 0
+      ]
     },
     "overflowing_upper": {
       "defect": "An unrepresentable successor passes.",
@@ -112,8 +109,7 @@
           "function": "guarded_sample",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 0
+      ]
     },
     "publish_rounded_stamp": {
       "defect": "The append receives the upper bound in place of the sampled clock.",
@@ -130,8 +126,7 @@
           "function": "guarded_sample",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 0
+      ]
     },
     "exclusive_staged_bound": {
       "defect": "A rounded sample equal to the staging sample refuses.",
@@ -148,8 +143,7 @@
           "function": "guarded_sample",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 0
+      ]
     },
     "exclusive_journal_bound": {
       "defect": "A journal cutoff equal to the guarded cutoff refuses.",
@@ -166,8 +160,7 @@
           "function": "guarded_sample",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 0
+      ]
     }
   }
 }

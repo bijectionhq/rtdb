@@ -5,7 +5,19 @@
     "--verify-module",
     "production"
   ],
-  "min_verified_functions": 10,
+  "required_functions": {
+    "proof::production::next_epoch": "rust/crates/tenure/src/session_rules.rs",
+    "proof::production::handoff_ok": "rust/crates/tenure/src/session_rules.rs",
+    "proof::production::admit_claim": "rust/crates/tenure/src/session_rules.rs",
+    "proof::production::retry": "rust/crates/tenure/src/session_rules.rs",
+    "proof::production::may_serve": "rust/crates/tenure/src/session_rules.rs",
+    "proof::production::may_append": "rust/crates/tenure/src/session_rules.rs",
+    "proof::production::install_matches": "rust/crates/tenure/src/session_rules.rs",
+    "proof::production::can_retake": "rust/crates/tenure/src/session_rules.rs",
+    "proof::production::accepts_committed": "rust/crates/tenure/src/session_rules.rs",
+    "proof::production::ack_if_applied": "rust/crates/tenure/src/session_rules.rs",
+    "proof::production::can_refuse": "rust/crates/tenure/src/session_rules.rs"
+  },
   "controls": {
     "claim-at-seen": {
       "defect": "claim at seen",
@@ -22,8 +34,7 @@
           "function": "next_epoch",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "handoff-ignore-cut": {
       "defect": "handoff ignore cut",
@@ -40,8 +51,7 @@
           "function": "handoff_ok",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "install-regressed-claim": {
       "defect": "A claim with a cover below the invocation cut can reach installation.",
@@ -58,8 +68,7 @@
           "function": "admit_claim",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 9
+      ]
     },
     "unavailable-acks-head-only": {
       "defect": "unavailable acks head only",
@@ -76,8 +85,7 @@
           "function": "retry",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "serve-during-catch-up": {
       "defect": "serve during catch up",
@@ -94,8 +102,7 @@
           "function": "may_serve",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "append-before-install": {
       "defect": "append before install",
@@ -112,8 +119,7 @@
           "function": "may_append",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "accept-foreign-install": {
       "defect": "accept foreign install",
@@ -130,8 +136,7 @@
           "function": "install_matches",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "reappend-after-writer-fence": {
       "defect": "reappend after writer fence",
@@ -148,8 +153,7 @@
           "function": "can_retake",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "release-not-closing": {
       "defect": "release not closing",
@@ -166,8 +170,7 @@
           "function": "accepts_committed",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "ack-before-apply": {
       "defect": "A durable group may be acknowledged before apply.",
@@ -184,8 +187,7 @@
           "function": "ack_if_applied",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     },
     "unknown-as-refusal": {
       "defect": "A refused retry asserts absence of an earlier uncertain append.",
@@ -202,8 +204,7 @@
           "function": "can_refuse",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 8
+      ]
     }
   }
 }
