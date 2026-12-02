@@ -2,6 +2,8 @@
   "summary": "Temporal admission distinguishes writes, cut erasure, and refusal at a newer admission head. The kernel checks coordinate ordering, basis caps, and ceiling operations.",
   "flags": [
     "--no-external-by-default",
+    "--rlimit",
+    "40",
     "--verify-module",
     "events",
     "--verify-module",
@@ -42,7 +44,9 @@
     "proof::events::applies": "rust/crates/temporal/src/event_step.rs",
     "proof::events::position_visible": "rust/crates/temporal/src/event_step.rs",
     "proof::ceiling::boundary_index": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::ceiling::normalize_overwrite": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::ceiling::normalize_boundary": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::ceiling::overwrite_normalized": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::ceiling::overwrite_keeps_old_boundaries": "rust/crates/temporal/src/ceiling_step.rs",
     "proof::representation::separated": "rust/crates/temporal/src/repr/steps.rs",
     "proof::laws::three_cell_recency_agrees_with_the_direct_maximum": "verification/verus/temporal/laws.rs",
     "proof::link_projection::point_cell_clip_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
@@ -188,6 +192,22 @@
           "file": "rust/crates/temporal/src/repr/steps.rs",
           "function": "separated",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leave_equal_ceiling_cells_unmerged": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "find": "    normalize_boundary(bounds, ceilings, upper);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "function": "overwrite_normalized",
+          "category": "assertion failed"
         }
       ]
     }

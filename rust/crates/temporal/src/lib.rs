@@ -133,15 +133,13 @@ impl Ceiling {
     }
 
     pub fn apply_event(&mut self, system_from: Timestamp, interval: Interval) {
-        ceiling_step::overwrite(&mut self.valid_times, &mut self.system_time_ceilings, interval.lower(), interval.upper(), system_from);
-        if !interval.is_empty() {
-            ceiling_step::normalize_overwrite(
-                &mut self.valid_times,
-                &mut self.system_time_ceilings,
-                interval.lower(),
-                interval.upper(),
-            );
-        }
+        ceiling_step::overwrite_normalized(
+            &mut self.valid_times,
+            &mut self.system_time_ceilings,
+            interval.lower(),
+            interval.upper(),
+            system_from,
+        );
     }
 }
 

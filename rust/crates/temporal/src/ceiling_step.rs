@@ -18,6 +18,23 @@ verus! {
             && increasing(bounds)
     }
 
+    pub open spec fn separates(bounds: Seq<Timestamp>, ceilings: Seq<Timestamp>, at: i64) -> bool {
+        forall|i: int| 0 < i < ceilings.len() && #[trigger] bounds[i].0 == at
+            ==> ceilings[i - 1].0 != ceilings[i].0
+    }
+
+    pub open spec fn normal(bounds: Seq<Timestamp>, ceilings: Seq<Timestamp>) -> bool {
+        forall|i: int| 0 < i < ceilings.len() ==> #[trigger] ceilings[i - 1].0 != ceilings[i].0
+    }
+
+    pub closed spec fn has_boundary(bounds: Seq<Timestamp>, at: i64) -> bool {
+        exists|i: int| 0 <= i < bounds.len() && #[trigger] bounds[i].0 == at
+    }
+
+    spec fn original_index(index: int, removed: int) -> int {
+        if index < removed { index } else { index + 1 }
+    }
+
     pub open spec fn covers(bounds: Seq<Timestamp>, index: int, point: i64) -> bool {
         0 <= index && index + 1 < bounds.len()
             && bounds[index].0 <= point < bounds[index + 1].0
@@ -89,12 +106,19 @@ fn boundary_index(bounds: &[Timestamp], at: Timestamp, inclusive: bool) -> usize
             (out.0 <= cell <= out.1) == #[trigger] meets(bounds@, cell, lower, upper),
 ))]
 pub(crate) fn cell_window(
-    bounds: &[Timestamp], ceilings: &[Timestamp], lower: Timestamp, upper: Timestamp,
+    bounds: &[Timestamp],
+    ceilings: &[Timestamp],
+    lower: Timestamp,
+    upper: Timestamp,
 ) -> (usize, usize) {
     let lower_cut = boundary_index(bounds, lower, true);
     let preceding = lower_cut - 1;
     let last_cell = ceilings.len() - 1;
-    let first = if preceding < last_cell { preceding } else { last_cell };
+    let first = if preceding < last_cell {
+        preceding
+    } else {
+        last_cell
+    };
     if lower.0 == upper.0 {
         return (first, first);
     }
@@ -122,11 +146,22 @@ pub(crate) fn cell_window(
         out.1.0 == if cell.1.0 < query.1.0 { cell.1.0 } else { query.1.0 },
         forall|point: i64| #[trigger] contains(out, point) == (contains(cell, point) && contains(query, point)),
 ))]
-pub(crate) fn clip_cell(cell: (Timestamp, Timestamp), query: (Timestamp, Timestamp)) -> (Timestamp, Timestamp) {
+pub(crate) fn clip_cell(
+    cell: (Timestamp, Timestamp),
+    query: (Timestamp, Timestamp),
+) -> (Timestamp, Timestamp) {
     let (cell_lower, cell_upper) = cell;
     let (query_lower, query_upper) = query;
-    let lower = if cell_lower.0 > query_lower.0 { cell_lower } else { query_lower };
-    let upper = if cell_upper.0 < query_upper.0 { cell_upper } else { query_upper };
+    let lower = if cell_lower.0 > query_lower.0 {
+        cell_lower
+    } else {
+        query_lower
+    };
+    let upper = if cell_upper.0 < query_upper.0 {
+        cell_upper
+    } else {
+        query_upper
+    };
     (lower, upper)
 }
 
@@ -138,7 +173,9 @@ pub(crate) fn clip_cell(cell: (Timestamp, Timestamp), query: (Timestamp, Timesta
             == old(values)@[if i < start { i } else { i + (end - start) }],
 ))]
 fn discard_span(values: &mut Vec<Timestamp>, start: usize, end: usize) {
-    if start == end { return; }
+    if start == end {
+        return;
+    }
     let gap = end - start;
     let original_len = values.len();
     let retained_len = original_len - gap;
@@ -169,6 +206,8 @@ fn discard_span(values: &mut Vec<Timestamp>, start: usize, end: usize) {
         out < final(bounds)@.len() && final(bounds)@[out as int].0 == at.0,
         forall|i: int| 0 <= i < old(bounds)@.len() && (#[trigger] old(bounds)@[i]).0 < at.0
             ==> i < final(bounds)@.len() && final(bounds)@[i] == old(bounds)@[i],
+        forall|i: int| 0 <= i < final(bounds)@.len() && (#[trigger] final(bounds)@[i]).0 != at.0
+            ==> has_boundary(old(bounds)@, final(bounds)@[i].0),
         forall|point: i64, i: int, j: int|
             #[trigger] covers(old(bounds)@, i, point) && #[trigger] covers(final(bounds)@, j, point)
             ==> old(ceilings)@[i] == final(ceilings)@[j],
@@ -192,6 +231,23 @@ fn split_at(bounds: &mut Vec<Timestamp>, ceilings: &mut Vec<Timestamp>, at: Time
             characterize_insert(old(bounds)@, bounds@, index as int, at);
             characterize_insert(old(ceilings)@, ceilings@, index as int, ceiling);
             split_preserves(old(bounds)@, old(ceilings)@, bounds@, ceilings@, index as int, at);
+            reveal(has_boundary);
+            let new_bounds = bounds@;
+            assert forall|i: int| 0 <= i < new_bounds.len() && (#[trigger] new_bounds[i]).0 != at.0
+                implies has_boundary(old(bounds)@, new_bounds[i].0) by {
+                let source = if i < index { i } else { i - 1 };
+                assert(0 <= source < old(bounds)@.len());
+                assert(old(bounds)@[source] == new_bounds[i]);
+            }
+        }
+    } else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal(has_boundary);
+            assert forall|i: int| 0 <= i < bounds@.len() && (#[trigger] bounds@[i]).0 != at.0
+                implies has_boundary(old(bounds)@, bounds@[i].0) by {
+                assert(old(bounds)@[i] == bounds@[i]);
+            }
         }
     }
     index
@@ -202,6 +258,10 @@ fn split_at(bounds: &mut Vec<Timestamp>, ceilings: &mut Vec<Timestamp>, at: Time
     requires valid_ceiling(old(bounds)@, old(ceilings)@), lower.0 <= upper.0,
     ensures
         valid_ceiling(final(bounds)@, final(ceilings)@),
+        forall|i: int| 0 < i < final(ceilings)@.len()
+            && (#[trigger] final(bounds)@[i]).0 != lower.0 && final(bounds)@[i].0 != upper.0
+            ==> has_boundary(old(bounds)@, final(bounds)@[i].0)
+                && (final(bounds)@[i].0 < lower.0 || upper.0 < final(bounds)@[i].0),
         forall|point: i64, j: int| lower.0 <= point < upper.0 && #[trigger] covers(final(bounds)@, j, point)
             ==> final(ceilings)@[j] == system_from,
         forall|point: i64, i: int, j: int|
@@ -210,10 +270,24 @@ fn split_at(bounds: &mut Vec<Timestamp>, ceilings: &mut Vec<Timestamp>, at: Time
             ==> old(ceilings)@[i] == final(ceilings)@[j],
 ))]
 pub(crate) fn overwrite(
-    bounds: &mut Vec<Timestamp>, ceilings: &mut Vec<Timestamp>,
-    lower: Timestamp, upper: Timestamp, system_from: Timestamp,
+    bounds: &mut Vec<Timestamp>,
+    ceilings: &mut Vec<Timestamp>,
+    lower: Timestamp,
+    upper: Timestamp,
+    system_from: Timestamp,
 ) {
-    if lower.0 == upper.0 { return; }
+    if lower.0 == upper.0 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal(has_boundary);
+            assert forall|i: int| 0 < i < ceilings@.len() && (#[trigger] bounds@[i]).0 != lower.0
+                implies has_boundary(old(bounds)@, bounds@[i].0)
+                    && (bounds@[i].0 < lower.0 || upper.0 < bounds@[i].0) by {
+                assert(old(bounds)@[i] == bounds@[i]);
+            }
+        }
+        return;
+    }
     let start = split_at(bounds, ceilings, lower);
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost lower_bounds = bounds@; let ghost lower_ceilings = ceilings@; }
@@ -235,6 +309,10 @@ pub(crate) fn overwrite(
             old(bounds)@, old(ceilings)@, lower_bounds, lower_ceilings,
             split_bounds, split_ceilings, bounds@, ceilings@, start as int, end as int, system_from,
         );
+        overwrite_keeps_old_boundaries(
+            old(bounds)@, lower_bounds, split_bounds, bounds@,
+            start as int, end as int, lower.0, upper.0,
+        );
     }
 }
 
@@ -247,6 +325,9 @@ pub(crate) fn overwrite(
     ensures
         valid_ceiling(final(bounds)@, final(ceilings)@),
         final(bounds)@.len() + 1 == old(bounds)@.len(),
+        separates(final(bounds)@, final(ceilings)@, old(bounds)@[boundary as int].0),
+        forall|at: i64| #[trigger] separates(old(bounds)@, old(ceilings)@, at)
+            ==> separates(final(bounds)@, final(ceilings)@, at),
         forall|point: i64, old_cell: int, new_cell: int|
             #[trigger] covers(old(bounds)@, old_cell, point)
                 && #[trigger] covers(final(bounds)@, new_cell, point)
@@ -275,6 +356,37 @@ fn merge_equal_boundary(
                 assert(before_bounds[left].0 < before_bounds[right].0);
             }
         };
+        assert forall|i: int| 0 < i < after_ceilings.len()
+            implies #[trigger] after_bounds[i].0 != before_bounds[cut].0 by {
+            let source = original_index(i, cut);
+            assert(after_bounds[i] == before_bounds[source]);
+            if source < cut {
+                assert(before_bounds[source].0 < before_bounds[cut].0);
+            } else {
+                assert(cut < source < before_bounds.len());
+                assert(before_bounds[cut].0 < before_bounds[source].0);
+            }
+        }
+        assert(separates(after_bounds, after_ceilings, before_bounds[cut].0));
+        assert forall|at: i64| #[trigger] separates(before_bounds, before_ceilings, at)
+            implies separates(after_bounds, after_ceilings, at) by {
+            assert forall|i: int| 0 < i < after_ceilings.len() && #[trigger] after_bounds[i].0 == at
+                implies after_ceilings[i - 1].0 != after_ceilings[i].0 by {
+                let source = original_index(i, cut);
+                let source_left = original_index(i - 1, cut);
+                assert(0 < source < before_ceilings.len());
+                assert(after_bounds[i] == before_bounds[source]);
+                assert(after_ceilings[i] == before_ceilings[source]);
+                assert(after_ceilings[i - 1] == before_ceilings[source_left]);
+                if i == cut {
+                    assert(source_left == cut - 1 && source - 1 == cut);
+                    assert(before_ceilings[source_left] == before_ceilings[source - 1]);
+                } else {
+                    assert(source_left == source - 1);
+                }
+                assert(before_ceilings[source - 1].0 != before_ceilings[source].0);
+            }
+        }
         assert forall|point: i64, i: int, j: int|
             #[trigger] covers(before_bounds, i, point) && #[trigger] covers(after_bounds, j, point)
             implies before_ceilings[i] == after_ceilings[j] by {
@@ -289,23 +401,136 @@ fn merge_equal_boundary(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    requires valid_ceiling(old(bounds)@, old(ceilings)@), lower.0 < upper.0,
-    ensures valid_ceiling(final(bounds)@, final(ceilings)@),
+    requires valid_ceiling(old(bounds)@, old(ceilings)@),
+    ensures
+        valid_ceiling(final(bounds)@, final(ceilings)@),
+        separates(final(bounds)@, final(ceilings)@, at.0),
+        forall|time: i64| #[trigger] separates(old(bounds)@, old(ceilings)@, time)
+            ==> separates(final(bounds)@, final(ceilings)@, time),
+        forall|point: i64, old_cell: int, new_cell: int|
+            #[trigger] covers(old(bounds)@, old_cell, point)
+                && #[trigger] covers(final(bounds)@, new_cell, point)
+            ==> old(ceilings)@[old_cell] == final(ceilings)@[new_cell],
 ))]
-pub(crate) fn normalize_overwrite(
+fn normalize_boundary(bounds: &mut Vec<Timestamp>, ceilings: &mut Vec<Timestamp>, at: Timestamp) {
+    let edge = boundary_index(bounds, at, false);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(!before(bounds@[bounds@.len() - 1], at, false));
+        assert(edge < bounds@.len());
+        assert forall|i: int| 0 <= i < bounds@.len() && (#[trigger] bounds@[i]).0 == at.0
+            implies i == edge by {
+            assert(!before(bounds@[i], at, false));
+            if edge < i {
+                assert(bounds@[edge as int].0 < bounds@[i].0);
+                assert(!before(bounds@[edge as int], at, false));
+            }
+        }
+    }
+    if 0 < edge
+        && edge < ceilings.len()
+        && bounds[edge].0 == at.0
+        && ceilings[edge - 1].0 == ceilings[edge].0
+    {
+        merge_equal_boundary(bounds, ceilings, edge);
+    } else {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 < i < ceilings@.len() && (#[trigger] bounds@[i]).0 == at.0
+                implies ceilings@[i - 1].0 != ceilings@[i].0 by {
+                assert(i == edge);
+            }
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        valid_ceiling(old(bounds)@, old(ceilings)@), normal(old(bounds)@, old(ceilings)@),
+        lower.0 <= upper.0,
+    ensures
+        valid_ceiling(final(bounds)@, final(ceilings)@), normal(final(bounds)@, final(ceilings)@),
+        forall|point: i64, j: int| lower.0 <= point < upper.0 && #[trigger] covers(final(bounds)@, j, point)
+            ==> final(ceilings)@[j] == system_from,
+        forall|point: i64, i: int, j: int|
+            (point < lower.0 || point >= upper.0)
+            && #[trigger] covers(old(bounds)@, i, point) && #[trigger] covers(final(bounds)@, j, point)
+            ==> old(ceilings)@[i] == final(ceilings)@[j],
+))]
+pub(crate) fn overwrite_normalized(
     bounds: &mut Vec<Timestamp>,
     ceilings: &mut Vec<Timestamp>,
     lower: Timestamp,
     upper: Timestamp,
+    system_from: Timestamp,
 ) {
-    let edge = boundary_index(bounds, lower, false);
-    let joined_left = 0 < edge && edge < ceilings.len() && ceilings[edge - 1].0 == ceilings[edge].0;
-    if joined_left {
-        merge_equal_boundary(bounds, ceilings, edge);
+    if lower.0 == upper.0 {
+        return;
     }
-    let right = boundary_index(bounds, upper, false);
-    if 0 < right && right < ceilings.len() && ceilings[right - 1].0 == ceilings[right].0 {
-        merge_equal_boundary(bounds, ceilings, right);
+    overwrite(bounds, ceilings, lower, upper, system_from);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost written_bounds = bounds@; let ghost written_times = ceilings@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|at: i64| at != lower.0 && at != upper.0
+            implies separates(written_bounds, written_times, at) by {
+            assert forall|i: int| 0 < i < written_times.len() && #[trigger] written_bounds[i].0 == at
+                implies written_times[i - 1].0 != written_times[i].0 by {
+                assert(has_boundary(old(bounds)@, at));
+                reveal(has_boundary);
+                let source = choose|j: int| 0 <= j < old(bounds)@.len() && old(bounds)@[j].0 == at;
+                assert(i64::MIN < at < i64::MAX);
+                assert(0 < source < old(ceilings)@.len());
+                let before = (at - 1) as i64;
+                assert(before < lower.0 || before >= upper.0);
+                assert(at < lower.0 || at >= upper.0);
+                assert(covers(old(bounds)@, source - 1, before));
+                assert(covers(old(bounds)@, source, at));
+                assert(covers(written_bounds, i - 1, before));
+                assert(covers(written_bounds, i, at));
+                assert(old(ceilings)@[source - 1] == written_times[i - 1]);
+                assert(old(ceilings)@[source] == written_times[i]);
+            }
+        }
+    }
+    normalize_boundary(bounds, ceilings, lower);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost lower_bounds = bounds@; let ghost lower_times = ceilings@; }
+    normalize_boundary(bounds, ceilings, upper);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let after_bounds = bounds@;
+        let after_times = ceilings@;
+        assert forall|i: int| 0 < i < after_times.len()
+            implies #[trigger] after_times[i - 1].0 != after_times[i].0 by {
+            let at = after_bounds[i].0;
+            if at != lower.0 && at != upper.0 {
+                assert(separates(written_bounds, written_times, at));
+            }
+            if at != upper.0 {
+                assert(separates(lower_bounds, lower_times, at));
+            }
+            assert(separates(after_bounds, after_times, at));
+        }
+        assert forall|point: i64, j: int| #[trigger] covers(after_bounds, j, point)
+            implies exists|k: int| #[trigger] covers(written_bounds, k, point)
+                && written_times[k] == after_times[j] by {
+            let mid = point_cell(lower_bounds, point, 0, lower_bounds.len() - 1);
+            let source = point_cell(written_bounds, point, 0, written_bounds.len() - 1);
+            assert(lower_times[mid] == after_times[j]);
+            assert(written_times[source] == lower_times[mid]);
+        }
+        assert forall|point: i64, j: int| lower.0 <= point < upper.0 && #[trigger] covers(after_bounds, j, point)
+            implies after_times[j] == system_from by {
+            let source = choose|k: int| covers(written_bounds, k, point) && written_times[k] == after_times[j];
+            assert(written_times[source] == system_from);
+        }
+        assert forall|point: i64, i: int, j: int| (point < lower.0 || point >= upper.0)
+            && #[trigger] covers(old(bounds)@, i, point) && #[trigger] covers(after_bounds, j, point)
+            implies old(ceilings)@[i] == after_times[j] by {
+            let source = choose|k: int| covers(written_bounds, k, point) && written_times[k] == after_times[j];
+            assert(old(ceilings)@[i] == written_times[source]);
+        }
     }
 }
 
@@ -395,6 +620,45 @@ verus! {
             low
         } else {
             point_cell(bounds, point, low + 1, high)
+        }
+    }
+
+    proof fn overwrite_keeps_old_boundaries(
+        original: Seq<Timestamp>, lower_split: Seq<Timestamp>, split: Seq<Timestamp>,
+        written: Seq<Timestamp>, start: int, end: int, lower: i64, upper: i64,
+    )
+        requires
+            increasing(written), lower < upper,
+            0 <= start < end < split.len(), start + 1 < written.len(),
+            written[start].0 == lower, written[start + 1].0 == upper,
+            written.len() == split.len() - (end - start - 1),
+            forall|i: int| 0 <= i < written.len() ==> #[trigger] written[i]
+                == split[if i <= start { i } else { i + end - start - 1 }],
+            forall|i: int| 0 <= i < split.len() && (#[trigger] split[i]).0 != upper
+                ==> has_boundary(lower_split, split[i].0),
+            forall|i: int| 0 <= i < lower_split.len() && (#[trigger] lower_split[i]).0 != lower
+                ==> has_boundary(original, lower_split[i].0),
+        ensures
+            forall|i: int| 0 < i < written.len() - 1 && (#[trigger] written[i]).0 != lower
+                && written[i].0 != upper ==> has_boundary(original, written[i].0)
+                    && (written[i].0 < lower || upper < written[i].0),
+    {
+        assert forall|i: int| 0 < i < written.len() - 1 && (#[trigger] written[i]).0 != lower
+            && written[i].0 != upper implies has_boundary(original, written[i].0)
+                && (written[i].0 < lower || upper < written[i].0) by {
+            let at = written[i].0;
+            assert(i != start && i != start + 1);
+            if i < start {
+                assert(at < lower);
+            } else {
+                assert(upper < at);
+            }
+            let source = if i <= start { i } else { i + end - start - 1 };
+            assert(written[i] == split[source]);
+            assert(has_boundary(lower_split, at));
+            reveal(has_boundary);
+            let mid = choose|i: int| 0 <= i < lower_split.len() && lower_split[i].0 == at;
+            assert(has_boundary(original, lower_split[mid].0));
         }
     }
 
