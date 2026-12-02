@@ -399,6 +399,10 @@ pub trait Directory: Send + Sync {
         Ok(WarmPlacementPage::default())
     }
 
+    async fn warm_candidates(&self, deployment: &str, incarnation: u64) -> Result<Vec<MemberId>> {
+        Ok(self.capacity_state().await?.warm_candidates(deployment, incarnation))
+    }
+
     async fn capacity_state(&self) -> Result<PlacementCapacityState> { Ok(PlacementCapacityState::default()) }
     async fn change_capacity(&self, _change: CapacityChange) -> Result<bool> { Err(capacity_unsupported()) }
     async fn capacity_admission(&self, _deployment: &str, _incarnation: u64, _member: &MemberId) -> Result<Option<PlacementAdmission>> {
@@ -900,6 +904,10 @@ impl Directory for MemoryDirectory {
 
     async fn capacity_state(&self) -> Result<PlacementCapacityState> {
         Ok(self.state()?.capacity.clone())
+    }
+
+    async fn warm_candidates(&self, deployment: &str, incarnation: u64) -> Result<Vec<MemberId>> {
+        Ok(self.state()?.capacity.warm_candidates(deployment, incarnation))
     }
 
     async fn change_capacity(&self, change: CapacityChange) -> Result<bool> {

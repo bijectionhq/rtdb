@@ -187,6 +187,16 @@ impl PlacementCapacityState {
             .cloned().collect()
     }
 
+    pub(crate) fn warm_candidates(&self, deployment: &str, incarnation: u64) -> Vec<MemberId> {
+        let backup = self.routes.get(deployment).filter(|pair| pair.incarnation == incarnation)
+            .map(|pair| &pair.backup);
+        let warming = self.pending.as_ref().filter(|pending| {
+            pending.deployment == deployment && pending.next.incarnation == incarnation
+        }).map(|pending| &pending.next.primary).filter(|member| Some(*member) != backup);
+        backup.into_iter().chain(warming)
+            .filter(|member| !self.draining.contains(*member)).cloned().collect()
+    }
+
     pub(crate) fn warm_demand(
         &self, record: &DeploymentRecord, member: &MemberId, members: &BTreeMap<MemberId, MemberRecord>, now: i64,
     ) -> Option<PlacementResources> {
@@ -398,6 +408,28 @@ mod tests {
 
     fn vector(bytes: u64) -> PlacementResources {
         PlacementResources { memory_bytes: bytes, cpu_millis_per_second: bytes, replay_bytes: bytes }
+    }
+
+    #[test]
+    fn warm_candidates_follow_the_requested_incarnation_and_omit_draining_workers() {
+        let pair = |incarnation, primary: &str, backup: &str| PlacementPair {
+            incarnation, primary: MemberId(primary.into()), backup: MemberId(backup.into()), demand: vector(1),
+        };
+        let mut state = PlacementCapacityState {
+            routes: BTreeMap::from([("app".into(), pair(3, "primary", "backup"))]),
+            pending: Some(PlacementTransition {
+                deployment: "app".into(), operation: Uuid::new_v4(), next: pair(3, "warming", "primary"),
+            }),
+            ..PlacementCapacityState::default()
+        };
+        assert_eq!(state.warm_candidates("app", 3), [MemberId("backup".into()), MemberId("warming".into())]);
+        assert!(state.warm_candidates("app", 2).is_empty());
+        assert!(state.warm_candidates("another-app", 3).is_empty());
+        state.draining.insert(MemberId("backup".into()));
+        assert_eq!(state.warm_candidates("app", 3), [MemberId("warming".into())]);
+        state.draining.clear();
+        state.pending.as_mut().unwrap().next = pair(3, "backup", "primary");
+        assert_eq!(state.warm_candidates("app", 3), [MemberId("backup".into())]);
     }
 
     #[test]

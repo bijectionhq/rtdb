@@ -204,6 +204,7 @@ contract HostedMulti {
 
     @invariant ExactReplicaReads
         -- A Flight SQL handshake carrying the exact-read route header routes to an enrolled, non-draining warm replica when one is available, and otherwise falls back to the current holder.
+        -- Warm candidates belong to the requested placement incarnation and the established backup takes precedence during a funded move.
         -- The gateway signs the forwarded peer proof to the exact deployment and enrolled warm residence instance.
         -- Subsequent exact-read calls validate the replica worker's liveness and census enrollment without requiring the deployment's writer holder or epoch to remain unchanged.
         -- An exact-read session serves only Capabilities and Selection::Exactly or Selection::AtLeast v1 queries on merged main (including paginated continuations), refusing writes and other read modes.
