@@ -12,5 +12,5 @@ def main : List String → IO UInt32
       pure 1
   | [path] => RTDB.Reclaim.Exec.Observations.checkFile path
   | _ => do
-    IO.eprintln "usage: lean --run RTDB/Reclaim/TraceMain.lean [--native] TRACE.jsonl"
+    IO.eprintln "usage: lake env lean --run ../../rust/crates/reclaim/qualification/TraceMain.lean [--native] TRACE.jsonl"
     pure 2
