@@ -55,6 +55,9 @@ lean_exe «rtdb-tracecheck» where
 
 lean_lib RTDB.Erase
 
+lean_lib RTDB.Query where
+  globs := #[.one `RTDB.Query.All]
+
 lean_exe «rtdb-oracle» where
   srcDir := "oracle"
   root := `Main
