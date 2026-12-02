@@ -40,6 +40,11 @@ impl Stage {
         let candidate = Candidate::load(authority, name, self.operation).await?;
         let prepared = candidate.prepared_move.as_ref().ok_or_else(delta_unavailable)?;
         if prepared.watermark.cut != watermark || candidate.grants_closed { return Ok(()); }
+        if prepared.funding_cancellation_pending() {
+            let journal = root_stream::connect_journal(&self.source.journal)?;
+            authority.finish_funded_delta_resume(name, self.operation, &journal).await?;
+            return Ok(());
+        }
         match self.resolve_delta(authority, &candidate, prepared, true).await? {
             SourceAdmission::Reserved(_) => {
                 tracing::info!(target: "rtdb::recovery", operation_id = %self.operation.operation_id,
@@ -56,6 +61,11 @@ impl Stage {
     ) -> Result<SourceAdmission> {
         let name = &self.destination.name;
         let watermark = &prepared.watermark;
+        if prepared.funding_resume_pending() {
+            let journal = root_stream::connect_journal(&self.source.journal)?;
+            authority.finish_funded_delta_resume(name, self.operation, &journal).await?;
+            return Ok(SourceAdmission::Refreshing);
+        }
         let mut admission = prepared.admission.as_ref().filter(|admission| queued || **admission != SourceAdmission::Refreshing).cloned();
         if queued && admission.is_none() {
             admission = Some(authority.begin_delta_reservation(name, self.operation, watermark, false).await?);
@@ -139,6 +149,11 @@ impl Stage {
                 Err(error) => (None, Some(error)),
             };
             match authority.finish_delta_reservation(name, self.operation, watermark, attempt, reservation).await {
+                Ok(SourceAdmission::Checking { .. }) => async {
+                    let journal = root_stream::connect_journal(&self.source.journal)?;
+                    authority.finish_funded_delta_resume(name, self.operation, &journal).await?;
+                    if queued { Ok(SourceAdmission::Refreshing) } else { Err(error.unwrap_or_else(delta_unavailable)) }
+                }.await,
                 Ok(SourceAdmission::Refreshing) if !queued => Err(error.unwrap_or_else(delta_unavailable)),
                 result => result,
             }
