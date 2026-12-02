@@ -43,7 +43,7 @@ def Target.valid (s : State) (target : Target) : Prop :=
     ∀ hi, c.last = some hi → c.first ≤ hi ∧ hi ≤ s.head) ∧
   ∀ x ∈ target.names, match x with
     | .pos p => s.floor < p ∧ p ≤ s.head
-    | .cut c => s.cutFloor ≤ c ∧ c ≤ s.head
+    | .cut c => c.incarnation = s.database ∧ s.cutFloor ≤ c.through ∧ c.through ≤ s.head
     | _ => s.born x ∧ ¬ s.closed x
 
 def completeRecovery (s : State) (target : Target) : Prop :=
@@ -56,7 +56,7 @@ def Cuts.clip (cuts : Cuts) (floor : Position) : Option Cuts :=
 
 def Target.namesAbove (target : Target) (floor : Position) : List Name :=
   target.names.filter fun x => match x with
-    | .cut c => decide (floor ≤ c)
+    | .cut c => decide (floor ≤ c.through)
     | _ => true
 
 def Target.clip (target : Target) (floor : Position) : Option Target :=

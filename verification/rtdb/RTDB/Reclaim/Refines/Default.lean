@@ -3,13 +3,13 @@ import RTDB.Reclaim.Log
 
 namespace RTDB.Reclaim.Refines.Default
 
-def CatalogEdge (life : Name → Life) : EdgeRel := fun src object =>
-  ∃ cut, src = .cut cut ∧ (life object).contains cut
+def CatalogEdge (database : Incarnation) (life : Name → Life) : EdgeRel := fun src object =>
+  ∃ cut, src = .cut ⟨database, cut⟩ ∧ (life object).contains cut
 
-theorem lifetime_edge_exact {life : Name → Life} {object : Name} {lo hi : Position}
+theorem lifetime_edge_exact {database : Incarnation} {life : Name → Life} {object : Name} {lo hi : Position}
     (valid : ∀ finish, (life object).retired = some finish → (life object).first < finish) :
     intervalLive (life object) lo hi ↔
-      ∃ cut, lo ≤ cut ∧ cut ≤ hi ∧ CatalogEdge life (.cut cut) object := by
+      ∃ cut, lo ≤ cut ∧ cut ≤ hi ∧ CatalogEdge database life (.cut ⟨database, cut⟩) object := by
   rw [interval_reach_iff valid]
   simp [CatalogEdge]
 

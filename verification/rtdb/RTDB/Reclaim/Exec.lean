@@ -51,7 +51,8 @@ def walk (objects : List Object) : Nat → List Nat → List Nat
     let targets := objects.filterMap fun object => if reached.contains object.id then object.child else none
     walk objects fuel (reached ++ targets)
 
-private def objectName (id : Nat) : Name := .obj 1 id
+private def objectName (id : Nat) : Name :=
+  .obj ⟨⟨Vector.replicate 32 1⟩, id⟩
 
 def objectEdges (objects : List Object) : EdgeRel := fun src dst =>
   ∃ object ∈ objects, ∃ child, object.child = some child ∧
@@ -197,7 +198,7 @@ structure GrantReceipt where
   name : Name
   digest : Option Digest
   revision : Nat
-  deriving DecidableEq, BEq, Repr
+  deriving DecidableEq, Repr
 
 structure Slot where
   id : Nat
@@ -245,7 +246,7 @@ def step (state : State) (event : Event) : Option State :=
     else none
   | .grant expected epoch head receipt =>
     if expected = state.revision ∧ state.epoch = some epoch ∧ head = state.head ∧
-        receipt.revision = expected + 1 ∧ !(state.grants.any fun grant => grant.name == receipt.name) then
+        receipt.revision = expected + 1 ∧ !(state.grants.any fun grant => decide (grant.name = receipt.name)) then
       some { state with revision := receipt.revision, grants := receipt :: state.grants }
     else none
   | .delete receipt =>

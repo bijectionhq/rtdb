@@ -7,8 +7,8 @@ inductive ReadOutcome where
   | refusal (reason : Reason)
   deriving DecidableEq, Repr
 
-def Root.covers (root : Root) (cut : Position) : Prop :=
-  Name.cut cut ∈ root.target.names ∨ ∃ cuts, root.target.cuts = some cuts ∧ cuts.covers cut
+def Root.covers (root : Root) (database : Incarnation) (cut : Position) : Prop :=
+  RTDB.Core.Name.cut ⟨database, cut⟩ ∈ root.target.names ∨ ∃ cuts, root.target.cuts = some cuts ∧ cuts.covers cut
 
 noncomputable def classify (s : State) (clipReason : Position → Reason) (id : RootId)
     (cut : Position) : ReadOutcome := by
@@ -19,11 +19,11 @@ noncomputable def classify (s : State) (clipReason : Position → Reason) (id : 
     | some root =>
       match (s.released id).or (s.ended root.owner) with
       | some reason => .refusal reason
-      | none => if cut ≤ s.head ∧ root.covers cut then .fault else .refusal .floor
+      | none => if cut ≤ s.head ∧ root.covers s.database cut then .fault else .refusal .floor
 
 theorem classify_exact {s : State} {clipReason : Position → Reason} {id : RootId}
     {root : Root} {cut : Position} (live : s.live id root) (retained : s.cutFloor ≤ cut)
-    (applied : cut ≤ s.head) (covers : root.covers cut) :
+    (applied : cut ≤ s.head) (covers : root.covers s.database cut) :
     classify s clipReason id cut = .fault := by
   classical
   simp [classify, Nat.not_lt_of_ge retained, live.1, live.2.1, live.2.2, applied, covers]
@@ -43,18 +43,19 @@ theorem clip_classifies {s : State} {clipReason : Position → Reason}
 
 theorem clip_unreaches_below {s : State} {rotation erased cut : Position}
     (rotationApplied : rotation ≤ s.head) (older : cut < rotation)
-    (virtual : ∀ x, ¬ (s.clipped rotation erased).edges x (.cut cut))
-    (noAllocation : s.allocations (.cut cut) = none) :
-    ¬ (s.clipped rotation erased).reach (.cut cut) := by
+    (virtual : ∀ x, ¬ (s.clipped rotation erased).edges x (s.cutName cut))
+    (noAllocation : s.allocations (s.cutName cut) = none) :
+    ¬ (s.clipped rotation erased).reach (s.cutName cut) := by
   intro reached
   cases reached with
   | edge _ incoming => exact virtual _ incoming
   | seed seeded =>
     rcases seeded with current | inflight | ⟨id, root, live, expanded⟩
-    · have eq := Name.cut.inj current
+    · have eq := congrArg RTDB.Core.Cut.through (RTDB.Core.Name.cut.inj current)
+      change cut = s.head at eq
       exact (Nat.not_lt_of_ge rotationApplied) (eq ▸ older)
     · obtain ⟨_, _, producer, identified, _⟩ := inflight
-      change s.allocations (.cut cut) = some producer at identified
+      change s.allocations (s.cutName cut) = some producer at identified
       rw [noAllocation] at identified
       contradiction
     · rcases expanded with explicit | ⟨range, c, selected, eq, retained, _, _⟩ |
@@ -71,8 +72,9 @@ theorem clip_unreaches_below {s : State} {rotation erased cut : Position}
             subst root
             rw [Target.clipped_names clipped] at explicit
             have retained := (List.mem_filter.mp explicit).2
-            exact (Nat.not_le_of_lt older) (by simpa using retained)
-      · have eq := Name.cut.inj eq
+            exact (Nat.not_le_of_lt older) (by simpa [State.cutName] using retained)
+      · have eq := congrArg RTDB.Core.Cut.through (RTDB.Core.Name.cut.inj eq)
+        change cut = c at eq
         subst c
         exact (Nat.not_le_of_lt older) (Nat.le_trans (Nat.le_max_right _ _) retained)
       · contradiction

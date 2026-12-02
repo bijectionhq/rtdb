@@ -81,6 +81,33 @@ theorem active_recovery_survives_trim {s : State} {id : RootId} {checkpoint : Po
   have past := Nat.succ_le_of_lt (Nat.lt_of_not_ge passed)
   exact inv.2.1 (checkpoint + 1) (Nat.zero_lt_succ _) past reached
 
+def sourceCode (coord : RTDB.Core.Coord) : Nat :=
+  (coord.t - RTDB.Core.tMin).toNat * 18446744073709551616 + coord.ord
+
+private theorem mixed_radix_order {atime btime : Int} {aord bord : Nat}
+    (aOrdinal : aord < 18446744073709551616) (bOrdinal : bord < 18446744073709551616) :
+    atime < btime ∨ atime = btime ∧ aord < bord ↔
+      atime * 18446744073709551616 + aord < btime * 18446744073709551616 + bord := by
+  omega
+
+theorem source_code_order {a b : RTDB.Core.Coord}
+    (aTime : RTDB.Core.tMin ≤ a.t) (bTime : RTDB.Core.tMin ≤ b.t)
+    (aOrdinal : a.ord < 18446744073709551616) (bOrdinal : b.ord < 18446744073709551616) :
+    a < b ↔ sourceCode a < sourceCode b := by
+  change (a.t < b.t ∨ a.t = b.t ∧ a.ord < b.ord) ↔ _
+  have code (coord : RTDB.Core.Coord) (time : RTDB.Core.tMin ≤ coord.t) :
+      (sourceCode coord : Int) = (coord.t - RTDB.Core.tMin) * 18446744073709551616 + coord.ord := by
+    simp [sourceCode, Int.toNat_of_nonneg (Int.sub_nonneg.mpr time)]
+  have timeEq : a.t - RTDB.Core.tMin = b.t - RTDB.Core.tMin ↔ a.t = b.t := by
+    constructor
+    · intro shifted
+      simpa using congrArg (· + RTDB.Core.tMin) shifted
+    · intro equal
+      rw [equal]
+  rw [← @Int.ofNat_lt (sourceCode a) (sourceCode b), code a aTime, code b bTime]
+  simpa only [Int.sub_lt_sub_right_iff, timeEq] using
+    mixed_radix_order (atime := a.t - RTDB.Core.tMin) (btime := b.t - RTDB.Core.tMin) aOrdinal bOrdinal
+
 def trimBoundSrc (resolved firstReached : Option Nat) : Option Nat :=
   resolved.bind fun watermark =>
     match firstReached with

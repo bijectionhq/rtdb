@@ -22,6 +22,7 @@ structure Root where
   deriving DecidableEq, Repr
 
 structure State where
+  database : Incarnation
   graph : Graph
   supplied : EdgeRel
   born : Names
@@ -37,6 +38,14 @@ structure State where
   cutFloor : Position
   epoch : Option Epoch
 
+def State.cutName (s : State) (cut : Position) : Name :=
+  .cut ⟨s.database, cut⟩
+
+theorem cut_name_identifies_database {a b : State} {p q : Position}
+    (same : a.cutName p = b.cutName q) : a.database = b.database ∧ p = q := by
+  have cut := RTDB.Core.Name.cut.inj same
+  exact ⟨congrArg RTDB.Core.Cut.incarnation cut, congrArg RTDB.Core.Cut.through cut⟩
+
 def State.edges (s : State) : EdgeRel := fun x y =>
   s.graph.edges x y ∨ s.supplied x y ∨ chain s.head x y
 
@@ -49,11 +58,11 @@ def State.inflight (s : State) (x : Name) : Prop :=
 
 def State.expand (s : State) (target : Target) : Names := fun x =>
   x ∈ target.names ∨
-    (∃ cuts c, target.cuts = some cuts ∧ x = .cut c ∧ s.cutFloor ≤ c ∧ c ≤ s.head ∧ cuts.covers c) ∨
+    (∃ cuts c, target.cuts = some cuts ∧ x = s.cutName c ∧ s.cutFloor ≤ c ∧ c ≤ s.head ∧ cuts.covers c) ∨
     (∃ first p, target.suffix = some first ∧ x = .pos p ∧ first ≤ p ∧ p ≤ s.head)
 
 def State.seeds (s : State) : Names := fun x =>
-  x = .cut s.head ∨ s.inflight x ∨ ∃ id root, s.live id root ∧ s.expand root.target x
+  x = s.cutName s.head ∨ s.inflight x ∨ ∃ id root, s.live id root ∧ s.expand root.target x
 
 def State.reach (s : State) : Names := Reach s.edges s.seeds
 
@@ -65,7 +74,7 @@ def State.safe (s : State) : Prop :=
 
 def State.known (s : State) (target : Target) : Prop :=
   ∀ x, Reach s.edges (s.expand target) x →
-    (∃ p, x = .pos p) ∨ (∃ c, x = .cut c) ∨ (∃ src at', x = .src src at') ∨
+    (∃ p, x = .pos p) ∨ (∃ c, x = s.cutName c) ∨ (∃ intake, x = .src intake) ∨
     s.graph.decode x ≠ none
 
 def State.recovery (s : State) : Prop :=

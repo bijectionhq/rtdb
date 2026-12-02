@@ -6,8 +6,9 @@ import RTDB.Reclaim.Trace
 
 namespace RTDB.Reclaim.Controls
 
-private def parent : Name := .obj 1 0
-private def child : Name := .obj 1 1
+private def database : Incarnation := ⟨Vector.replicate 32 1⟩
+private def parent : Name := .obj ⟨database, 0⟩
+private def child : Name := .obj ⟨database, 1⟩
 private def sharedEdges : EdgeRel := fun x y => x = parent ∧ y = child
 
 example : Reach sharedEdges (fun x => x = parent) child :=
@@ -26,17 +27,22 @@ example : (Exec.trace 0).length = 23 := by decide
 
 open Exec.Observations
 
-deriving instance Lean.ToJson for Src, Name, GrantReceipt, Event
+private instance : Lean.ToJson RTDB.Core.Digest := ⟨fun digest =>
+  Lean.toJson (digest.toArray.map UInt8.toNat)⟩
+
+deriving instance Lean.ToJson for RTDB.Core.Incarnation, RTDB.Core.Coord, RTDB.Core.Src,
+  RTDB.Core.Intake, RTDB.Core.Cut, RTDB.Core.ObjectName, RTDB.Core.KeyName,
+  RTDB.Core.Name, GrantReceipt, Event
 
 private def checkEvents (events : List Event) : Bool :=
   (check (String.intercalate "\n" (events.map (Lean.toJson · |>.compress)))).isOk
 
-private def grant : GrantReceipt := ⟨.obj 1 4, some 7, 2⟩
+private def grant : GrantReceipt := ⟨.obj ⟨database, 4⟩, some (Vector.replicate 32 7), 2⟩
 
 #guard checkEvents [.install 0 2, .appendDurable 2 1, .grant 1 2 1 grant,
   .delete grant, .settle 2 grant, .admitLocal 0, .beginIO 0, .closeLocal 0, .drainIO 0, .dropLocal 0]
 #guard !checkEvents [.appendDurable 2 1]
-#guard !checkEvents [.install 0 2, .grant 1 2 0 grant, .delete { grant with digest := some 8 }]
+#guard !checkEvents [.install 0 2, .grant 1 2 0 grant, .delete { grant with digest := some (Vector.replicate 32 8) }]
 #guard !checkEvents [.admitLocal 0, .beginIO 0, .closeLocal 0, .dropLocal 0]
 #guard !checkEvents [.admitLocal 0, .closeLocal 0, .dropLocal 0, .admitLocal 0]
 #guard !(check "{bad json}").isOk
