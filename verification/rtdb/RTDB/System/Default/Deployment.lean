@@ -76,6 +76,32 @@ def AcknowledgedAt {Value : Type} (run : Run (machine (Kafka.backend Value))) (d
     run.action time = .replica db node command ∧ (run.state time).nodes node = .running boot replicas ∧
       Writer.Session.Effect.ack through ∈ command.effects (replicas db)
 
+/-- An acknowledged slot is at or before the recovery base or is returned exactly in its suffix. -/
+theorem recovery_cut_covers_kafka_ack {Value : Type} (run : Run (machine (Kafka.backend Value)))
+    {db : DatabaseId} {ackTime through recoveryTime : Nat}
+    (ack : AcknowledgedAt run db ackTime through) (beforeRecovery : ackTime ≤ recoveryTime)
+    (page : Log.Page ((run.state recoveryTime).database db).journal.view)
+    (atHead : page.through = ((run.state recoveryTime).database db).journal.view.head) :
+    ∃ node epoch digest frame,
+      run.action ackTime = .replica db node (.reply (.readBack epoch through digest true)) ∧
+      frame.pos = through ∧ frame.stored.digest = digest ∧
+      (through ≤ page.after ∨ page.records[through - page.after - 1]? = some (some frame)) := by
+  obtain ⟨node, command, boot, replicas, executed, running, emittedAck⟩ := ack
+  obtain ⟨positive, _, epoch, digest, frame, reply, position, digestMatches, present⟩ :=
+    acknowledgement_is_durable run executed running emittedAck
+  refine ⟨node, epoch, digest, frame, reply ▸ executed, position, digestMatches, ?_⟩
+  by_cases covered : through ≤ page.after
+  · exact Or.inl covered
+  refine Or.inr ?_
+  have retained := present recoveryTime beforeRecovery
+  have withinHead := (List.getElem?_eq_some_iff.mp retained).1
+  change through - 1 < ((run.state recoveryTime).database db).journal.view.head at withinHead
+  rw [← atHead] at withinHead
+  unfold Log.Page.records
+  rw [List.getElem?_take, ite_eq_left (by omega), List.getElem?_drop]
+  rw [show page.after + (through - page.after - 1) = through - 1 by omega]
+  exact retained
+
 def barrierPosition {Value : Type} (run : Run (machine (Kafka.backend Value))) (db : DatabaseId)
     (time : Nat) (before : List (Kafka.Produced Value)) : Nat :=
   ((run.state time).log db).raw.head + before.length + 1
