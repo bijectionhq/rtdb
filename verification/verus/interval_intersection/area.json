@@ -44,6 +44,14 @@
         "file": "verification/verus/interval_intersection/laws.rs",
         "function": "a_disjoint_system_span_cannot_emit_a_fragment",
         "category": "postcondition not satisfied"
+      }, {
+        "file": "verification/verus/interval_intersection/link_projection.rs",
+        "function": "intersection_projects_to_the_link",
+        "category": "assertion failed"
+      }, {
+        "file": "verification/verus/interval_intersection/link_projection.rs",
+        "function": "projection_projects_to_the_link",
+        "category": "assertion failed"
       }]
     },
     "use_lesser_lower_endpoint": {
