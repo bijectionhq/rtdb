@@ -1279,6 +1279,48 @@ async fn redacted_receipts_refuse_matching_and_different_bodies_without_effects(
 }
 
 #[tokio::test]
+async fn supplied_time_retries_use_the_receipt_before_assigning_a_new_time() -> Result<()> {
+    for (bounded, apply_first) in [(false, false), (false, true), (true, false), (true, true)] {
+        let context = context();
+        let state = PartitionState::empty(Default::default())?;
+        let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory)?;
+        let metadata = if bounded {
+            StructFields::from([(BOUNDED_RETRY_METADATA_KEY.into(), Value::Struct(StructFields::from([
+                ("nonce".into(), Value::Utf8("00112233445566778899aabbccddeeff".into())),
+                ("not_after_micros".into(), Value::I64(1_000)),
+            ])))])
+        } else {
+            StructFields::from([("idempotency_key".into(), Value::Utf8("timed-retry".into()))])
+        };
+        let source = || SourceTransaction::new(
+            vec![put(&context, 1, 0, i64::MAX)],
+            SubmitOptions {
+                system_time: Some(Timestamp(100)),
+                user_metadata: Some(UserMetadata::new(Value::Struct(metadata.clone()), &context.memory)?),
+                ..Default::default()
+            },
+            &context.memory,
+        );
+        let first = resolver.resolve_source(state.snapshot(), SourcePosition(0), Timestamp(100), source()?, &context).await?;
+        assert!(first.result().committed());
+        if apply_first {
+            state.apply(resolver.take_head().unwrap().writes())?;
+        }
+        let retry = resolver.resolve_source(state.snapshot(), SourcePosition(1), Timestamp(100), source()?, &context).await?;
+        let refusal = retry.result().error().unwrap();
+        if bounded {
+            assert_eq!(bounded_retry_original(refusal)?, Some(first.result().tx_key()));
+        } else {
+            assert_eq!(refusal.code, "rtdb/idempotency-duplicate");
+            assert_eq!(refusal.context["original-system-time-micros"], 100);
+        }
+        assert_eq!(retry.result().tx_key().system_time, Timestamp(101));
+        assert!(!retry.writes().tables().contains_key(&table()));
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_retry_identity_answers_its_own_body_and_refuses_another_within_its_window() {
     let state = PartitionState::empty(Default::default()).unwrap();
     let context = context();

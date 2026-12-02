@@ -374,6 +374,7 @@
 -- An explicit request that fails the time check aborts at the automatically assigned time when that time is addressable.
 -- A native external time hint is capped at the configured lead before the writer steps past the preceding time.
 -- The open-end timestamp is reserved as an interval endpoint.
+-- A keyed source retry checks its receipt in the exact predecessor before assigning a fresh time.
 -- A Classic retry whose receipt digest has been erased returns rtdb/retry-unverifiable with the position of the original transaction.
 -- An interactive transaction assigns its system time at open and carries that time through a commit against the same basis.
 -- The receiver judges live preconditions with a fresh certified reading of its installed independent clock domain.

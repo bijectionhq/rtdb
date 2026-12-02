@@ -17,6 +17,15 @@ impl RetentionClock {
         Self { time: Timestamp(advance_retry_clock(previous.unwrap_or(appended).0, appended.0)), previous }
     }
 
+    pub(super) fn with_decision(
+        previous: Option<Timestamp>,
+        appended: Timestamp,
+        decision: Option<crate::DecisionObservation>,
+    ) -> Self {
+        decision.map_or_else(|| Self::observe(previous, appended),
+            |sample| Self { time: sample.instant, previous })
+    }
+
     fn collect_at(self, tx: TxId) -> bool {
         const SECOND: i64 = 1_000_000;
         tx.0.rem_euclid(64) == 0
@@ -38,10 +47,7 @@ impl OpenTransaction<'_> {
                 None
             }
         };
-        Ok(match self.decision {
-            Some(sample) => RetentionClock { time: sample.instant, previous },
-            None => RetentionClock::observe(previous, appended),
-        })
+        Ok(RetentionClock::with_decision(previous, appended, self.decision))
     }
 }
 
