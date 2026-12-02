@@ -1,3 +1,4 @@
+import RTDB.Erase.Forks
 import RTDB.Erase.Physical
 import RTDB.Erase.Timed
 import RTDB.Erase.Views
@@ -29,5 +30,7 @@ def backup_ignores_erase_bound (inDomain : Bool) (cut eraseAt : Nat) (clipped : 
 theorem backup_ignores_erase_bound_violates_G8_5 :
     backup_ignores_erase_bound true 7 9 false = false ∧
       Physical.backup_erased true 7 9 true false = true := ⟨rfl, rfl⟩
+
+theorem parent_cannot_pull_for_child : Forks.child_can_pull (1 : Nat) 2 1 = false := by decide
 
 end RTDB.Erase.Controls

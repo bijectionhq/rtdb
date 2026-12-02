@@ -31,4 +31,12 @@ theorem inherit_by_pull {child writer observedOrigin : Incarnation}
   subst writer
   exact Ne.symm distinct
 
+def child_can_pull [DecidableEq Incarnation] (writer child source : Incarnation) : Bool :=
+  decide (writer = child ∧ source ≠ child)
+
+theorem child_pull_uses_its_own_writer [DecidableEq Incarnation] {writer child source : Incarnation}
+    (admitted : child_can_pull writer child source = true) : writer = child ∧ writer ≠ source := by
+  have ⟨owns, distinct⟩ := of_decide_eq_true admitted
+  exact ⟨owns, inherit_by_pull owns distinct⟩
+
 end RTDB.Erase.Forks

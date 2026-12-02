@@ -17,7 +17,8 @@ Init ==
         state = [now |-> 0, stage |-> "empty", sampled |-> 0,
                  timely |-> FALSE, deadline |-> 0, reader |-> reader,
                  leaseFrom |-> -Lease, sawArm |-> FALSE, sawDeadline |-> 0,
-                 applied |-> FALSE, rotated |-> FALSE, clipped |-> FALSE,
+                 applied |-> FALSE, inheritanceWriter |-> "none",
+                 rotated |-> FALSE, clipped |-> FALSE,
                  granted |-> FALSE, destroyed |-> FALSE, receipt |-> FALSE,
                  lateDisclosure |-> FALSE, wasArmed |-> FALSE, crashAvailable |-> TRUE]
 
@@ -55,8 +56,16 @@ Restart ==
                  !.timely = state.stage = "confirmed",
                  !.deadline = IF Mutation = "restart_forgets_arm" THEN 0 ELSE @]
 
+Pull ==
+    /\ state.reader = "fork"
+    /\ state.deadline > 0
+    /\ state.inheritanceWriter = "none"
+    /\ state' = [state EXCEPT !.inheritanceWriter =
+                   IF Mutation = "inherit_by_push" THEN "parent" ELSE "child"]
+
 Apply ==
     /\ ~state.applied
+    /\ state.reader /= "fork" \/ state.inheritanceWriter = "child"
     /\ state' = [state EXCEPT !.applied = TRUE]
 
 Withheld ==
@@ -103,7 +112,7 @@ Receipt ==
     /\ state' = [state EXCEPT !.receipt = TRUE]
 
 NextAt(applied) ==
-    Tick \/ (applied > 0 /\ Sample) \/ Publish \/ Confirm \/ Renew \/ Restart \/ Apply \/
+    Tick \/ (applied > 0 /\ Sample) \/ Publish \/ Confirm \/ Renew \/ Restart \/ Pull \/ Apply \/
     Disclose \/ Rotate \/ Clip \/ Grant \/ Destroy \/ Receipt
 
 FairAt(applied) ==
@@ -127,6 +136,7 @@ TypeOK ==
     /\ state.timely \in BOOLEAN
     /\ state.sawArm \in BOOLEAN
     /\ state.applied \in BOOLEAN
+    /\ state.inheritanceWriter \in {"none", "child", "parent"}
     /\ state.rotated \in BOOLEAN
     /\ state.clipped \in BOOLEAN
     /\ state.granted \in BOOLEAN
@@ -136,6 +146,8 @@ TypeOK ==
     /\ state.wasArmed \in BOOLEAN
     /\ state.crashAvailable \in BOOLEAN
 
+NoForeignLedgerWrites == state.inheritanceWriter /= "parent"
+CanAcknowledge == state.stage = "confirmed"
 NoLateDisclosure == ~state.lateDisclosure
 KeySafe == state.granted => state.rotated /\ state.clipped
 ReceiptSettled == state.receipt => state.granted /\ state.destroyed
