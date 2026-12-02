@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/maintenance/src/gc.rs"],
+      "require": {
+        "writer lock spans ledger read and grant": "(?s)async fn run_cycle\\b.*?self\\.history\\.lock_head\\(\\).*?self\\.ledger\\.read\\(\\).*?\\.grant\\(head\\.epoch\\(\\),\\s*head\\.edges\\(\\),\\s*&candidates\\)",
+        "applied mirror precedes physical settlement": "(?s)async fn run_cycle\\b.*?head\\.ensure_mirrored\\(&grants\\)\\.await\\?.*?self\\.settle_grant\\(grant, cancellation\\)",
+        "confirmed deletion precedes ledger settlement": "(?s)async fn settle_grant\\b.*?self\\.deleter\\.delete_grant\\(grant\\)\\.await\\?.*?snapshot\\.settle\\(grant, outcome\\)"
+      },
+      "forbid": {
+        "key-only deletion in the ledger collector": "(?s)impl ReclamationCollector\\b(?:(?!pub struct TrieCollector\\b).)*?\\bstore\\s*\\.delete\\s*\\("
+      }
+    },
+    {
+      "paths": ["rust/crates/storage/src/reclaim/deletion.rs"],
+      "require": {
+        "database checked before provider deletion": "(?s)self\\.database\\s*!=\\s*grant\\.grant\\(\\)\\.database\\(\\).*?\\.delete_granted\\(GrantedDeletion"
+      }
+    }
+  ]
+}

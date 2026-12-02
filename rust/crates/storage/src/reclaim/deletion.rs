@@ -37,7 +37,7 @@ impl ReclamationDeleter {
 
     /// Executes the provider effect after the caller reads back the grant's history mirror.
     /// The caller commits the returned outcome to the ledger.
-    pub async fn delete(&self, grant: &CommittedGrant) -> Result<Settled> {
+    pub async fn delete_grant(&self, grant: &CommittedGrant) -> Result<Settled> {
         if self.database != grant.grant().database() {
             return Err(Error::Closed(
                 "The grant belongs to another database incarnation".into(),

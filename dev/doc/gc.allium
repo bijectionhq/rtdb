@@ -673,3 +673,21 @@ surface TrieGcAdmin {
 ------------------------------------------------------------
 
 open question "First-cycle contention for the persister: when an operator first flips `enabled = true` on a database that's been running without GC for months, the backlog can be enormous, and each chunk takes two turns on the leader's persister coroutine — one to append its `TriesDeleted`, one to apply the removal on reading it back — competing with source batches for select turns. Both turns are short: an unbounded-channel send on the first, a catalog set-removal on the second, the log append itself being asynchronous on the append pump. What is not bounded is the NUMBER of chunks, nor the burst of TriesDeleted the append pump then carries ahead of tx records; and a chunk completes only after a full replica-log round trip, so a cycle's cost tracks that latency as well as the backlog. Worth measuring, and considering an explicit bound on chunks per cycle or a yield between chunks."
+
+contract LedgerBackedObjectCollection {
+    @invariant GrantFromAppliedHead
+        -- Each ledger-backed cycle holds the writer publication lock through capture of the applied head, the ledger read and the grant comparison.
+        -- The ledger epoch matches the installed writer epoch.
+        -- The grant excludes every name reachable from the captured history and ledger roots.
+        -- A conflicting comparison starts over at a newly captured head.
+
+    @invariant MirrorBeforeProviderEffect
+        -- The cycle reads back an applied removal mirror for each committed grant before its provider deletion.
+        -- The provider deletion resolves the permanent grant's exact address in the same database residence.
+        -- Settlement records provider deletion or conclusive absence in a later ledger revision.
+
+    @invariant RecoverableRemoval
+        -- A successor retries committed grants whose settlement has yet to reach the ledger.
+        -- An orphan scan of the default fresh-object prefix uses positive observations to retry deletion at already settled addresses.
+        -- A cycle with no new grants or settlements leaves the ledger revision unchanged.
+}

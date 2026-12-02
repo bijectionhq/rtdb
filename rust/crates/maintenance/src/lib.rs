@@ -4,7 +4,7 @@ pub mod edges;
 mod entity_directory;
 mod entity_history;
 mod failure;
-mod gc;
+pub mod gc;
 mod job;
 mod merge;
 mod publication;

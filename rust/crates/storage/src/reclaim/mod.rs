@@ -4,4 +4,4 @@ mod image;
 pub mod ledger;
 pub mod names;
 
-pub use rtdb_reclaim::Settled;
+pub use rtdb_reclaim::{self as kernel, Settled};

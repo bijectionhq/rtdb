@@ -212,6 +212,36 @@ impl ReclamationSnapshot {
         self.cas(state).await
     }
 
+    pub(in crate::reclaim) async fn release_allocation(
+        self,
+        producer: Incarnation,
+        name: PhysicalObjectName,
+    ) -> Result<bool> {
+        let name = ObjectCoordinate::Default(name).name();
+        let state =
+            rtdb_reclaim::release_allocation(&self.state, producer, name).map_err(refused)?;
+        if self.state == state {
+            return Ok(true);
+        }
+        Ok(matches!(
+            self.cas(state).await?,
+            CasOutcome::Committed { .. }
+        ))
+    }
+
+    /// Records a newer applied head under the writer's publication lock.
+    /// The caller folds the durable roots from the confirmed history before recording its head.
+    pub async fn advance_head(
+        self,
+        epoch: Epoch,
+        head: rtdb_reclaim::Position,
+        edges: &(dyn Edges + Sync),
+    ) -> Result<CasOutcome> {
+        let installed = self.state.require_installed(epoch).map_err(refused)?;
+        let state = rtdb_reclaim::advance_head(installed, edges, head).map_err(refused)?;
+        self.cas(state).await
+    }
+
     /// Commits grants against the supplied applied head.
     /// The writer holds its publication lock from the ledger and history reads through this CAS.
     pub async fn grant(
@@ -456,11 +486,11 @@ mod tests {
         let other: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         other.put(&retired_key, body.clone()).await.unwrap();
         let other_deleter = ReclamationDeleter::new(&foreign, Arc::clone(&other));
-        assert!(other_deleter.delete(grant).await.is_err());
+        assert!(other_deleter.delete_grant(grant).await.is_err());
         assert_eq!(other.get(&retired_key).await.unwrap(), body);
 
         let deleter = ReclamationDeleter::new(&ledger, Arc::clone(&store));
-        let deleted = deleter.delete(grant).await.unwrap();
+        let deleted = deleter.delete_grant(grant).await.unwrap();
         assert!(matches!(
             ledger
                 .read()
@@ -475,7 +505,7 @@ mod tests {
         let snapshot = ledger.read().await.unwrap();
         assert_eq!(snapshot.pending_grants().count(), 0);
         let late = snapshot.retry_grant(retired.name()).unwrap();
-        deleter.delete(&late).await.unwrap();
+        deleter.delete_grant(&late).await.unwrap();
         assert!(matches!(
             store.get(&retired_key).await,
             Err(crate::Error::MissingObject(_))

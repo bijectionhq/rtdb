@@ -96,4 +96,17 @@ impl AllocationWriter {
             publication,
         })
     }
+
+    /// Releases the producer's hold after its reference applies in history or the abandoned write drains.
+    pub async fn release(&self, allocation: &StoredAllocation) -> Result<()> {
+        loop {
+            let snapshot = self.ledger.read().await?;
+            if snapshot
+                .release_allocation(self.producer(), allocation.name)
+                .await?
+            {
+                return Ok(());
+            }
+        }
+    }
 }
