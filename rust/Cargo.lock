@@ -5176,6 +5176,7 @@ dependencies = [
  "regex",
  "reqwest 0.13.4",
  "rtdb-columnar",
+ "rtdb-crypt",
  "rtdb-expr",
  "rtdb-fold",
  "rtdb-format",
@@ -5197,6 +5198,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+ "uuid",
  "zeroize",
 ]
 
