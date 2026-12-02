@@ -3418,3 +3418,481 @@ async fn warm_replica_exact_reads_survive_logkeeper_and_writer_faults() {
     activation.shutdown().await.unwrap();
     application.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+#[ignore = "local release-mode exact-read benchmark"]
+async fn bench_warm_replica_exact_read_offload_under_write_load() {
+    use arrow_flight::{FlightData, Ticket, decode::FlightRecordBatchStream, sql::Any};
+    use futures::TryStreamExt as _;
+    use prost::Name as _;
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+    use std::time::Instant;
+
+    fn batch_item_transaction(ids: std::ops::Range<i64>, prefix: &str) -> v1::TransactRequest {
+        let rows = ids.map(|id| v1::Row {
+            cells: [
+                ("_id".into(), scalar(Arc::new(Int64Array::from(vec![id])))),
+                ("label".into(), scalar(Arc::new(StringArray::from(vec![format!("{prefix}-{id}")])))),
+            ].into(),
+            ..Default::default()
+        }).collect();
+        v1::TransactRequest {
+            key: Uuid::new_v4().as_bytes().to_vec(),
+            ops: vec![v1::Op {
+                op: Some(v1::op::Op::Put(v1::Put {
+                    branch: "main".into(),
+                    table: "items".into(),
+                    rows,
+                    ..Default::default()
+                })),
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn summarize_latencies(mut samples_us: Vec<u64>, elapsed: Duration) -> serde_json::Value {
+        samples_us.sort_unstable();
+        let n = samples_us.len();
+        let pct = |p: f64| -> f64 {
+            if n == 0 {
+                return 0.0;
+            }
+            let idx = ((p / 100.0) * (n as f64)).ceil() as usize;
+            let idx = idx.saturating_sub(1).min(n - 1);
+            samples_us[idx] as f64 / 1000.0
+        };
+        let qps = if elapsed.as_secs_f64() > 0.0 { n as f64 / elapsed.as_secs_f64() } else { 0.0 };
+        json!({
+            "count": n,
+            "elapsed_s": (elapsed.as_secs_f64() * 1000.0).round() / 1000.0,
+            "ops_per_s": (qps * 100.0).round() / 100.0,
+            "p50_ms": (pct(50.0) * 1000.0).round() / 1000.0,
+            "p95_ms": (pct(95.0) * 1000.0).round() / 1000.0,
+            "p99_ms": (pct(99.0) * 1000.0).round() / 1000.0,
+            "max_ms": (pct(100.0) * 1000.0).round() / 1000.0,
+        })
+    }
+
+    async fn open_bench_session(
+        address: SocketAddr, name: &str, installation: Uuid, exact_read: bool,
+    ) -> Result<(FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>, Option<String>), tonic::Status> {
+        let channel = tonic::transport::Channel::from_shared(format!("http://{address}")).unwrap().connect().await.unwrap();
+        let mut client = FlightServiceClient::new(channel);
+        let mut handshake = tonic::Request::new(futures::stream::iter([HandshakeRequest::default()]));
+        let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:cell-test");
+        handshake.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
+        handshake.metadata_mut().insert("x-xtdb-database", format!("{name}@{}", installation.simple()).parse().unwrap());
+        if exact_read {
+            handshake.metadata_mut().insert("x-rtdb-exact-read", "1".parse().unwrap());
+        }
+        handshake.set_timeout(Duration::from_secs(10));
+        let accepted = client.handshake(handshake).await?;
+        let source = accepted.metadata().get("x-rtdb-exact-read-source").map(|v| v.to_str().unwrap().to_owned());
+        let bearer = accepted.metadata().get("authorization").unwrap().clone();
+        let mut greeting = accepted.into_inner();
+        while greeting.message().await?.is_some() {}
+        Ok((client, bearer, source))
+    }
+
+    async fn run_agg_query(
+        client: &mut FlightServiceClient<tonic::transport::Channel>,
+        bearer: &tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+        selection: v1::at::Selection,
+    ) -> Result<(i64, i64, u64), tonic::Status> {
+        let request = v1::QueryRequest {
+            source: Some(v1::Source {
+                branch: "main".into(),
+                at: Some(v1::At { selection: Some(selection) }),
+                layer: v1::Layer::Merged as i32,
+            }),
+            sql: "SELECT COUNT(*), MAX(_id) FROM items WHERE _id > 0".into(),
+            ..Default::default()
+        };
+        let command = Any { type_url: v1::QueryRequest::type_url(), value: request.encode_to_vec().into() };
+        let mut get = tonic::Request::new(Ticket { ticket: command.encode_to_vec().into() });
+        get.metadata_mut().insert("authorization", bearer.clone());
+        get.set_timeout(Duration::from_secs(10));
+        let mut frames: Vec<FlightData> = client.do_get(get).await?.into_inner().try_collect().await?;
+        let last = frames.pop().expect("query trailer");
+        let trailer = v1::QueryTrailer::decode(last.app_metadata).unwrap();
+        let basis_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&trailer.basis.unwrap().value).unwrap().position();
+        let stream = futures::stream::iter(frames.into_iter().map(Ok));
+        let batches: Vec<RecordBatch> = FlightRecordBatchStream::new_from_flight_data(stream).try_collect().await.unwrap();
+        let batch = batches.first().expect("aggregate row");
+        let count = batch.column(0).as_any().downcast_ref::<Int64Array>().unwrap().value(0);
+        let sum = batch.column(1).as_any().downcast_ref::<Int64Array>().unwrap().value(0);
+        Ok((count, sum, basis_pos))
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let stop = CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    let directory = MemoryDirectory::new();
+    let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let directory_address = directory_listener.local_addr().unwrap();
+    let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
+
+    let mut application = Cluster::start(Options::new([PRINCIPAL]).seed(76).timed()).await.unwrap();
+    let mut activation = Cluster::start(Options::new([PRINCIPAL]).seed(75)).await.unwrap();
+    let application_binding = root.path().join("application.json");
+    binding(&application, &application_binding, genesis(&application, 760)).await;
+    let control_binding = root.path().join("control.json");
+    let namespace = StreamJournal::for_cluster(&activation, PRINCIPAL).unwrap().namespace_genesis().await.unwrap();
+    binding(&activation, &control_binding, namespace).await;
+    let profile = root.path().join("activation-profile.json");
+    std::fs::write(&profile, json!({ "shards": [control_binding] }).to_string()).unwrap();
+    let (activation_authority, digest) = ActivationAuthority::profile_identity(&profile).unwrap();
+    let control_connection: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let vault = root.path().join("vault");
+    rtdb_crypt::FileKms::create_directory(&vault).unwrap();
+    let cell_secret = root.path().join("cell-secret");
+    std::fs::write(&cell_secret, [19u8; 32]).unwrap();
+    let capabilities = Arc::new(CellSecret::from_file(&cell_secret).unwrap());
+    let control_key = ControlKey(capabilities.clone());
+    let environment = Environment {
+        directory: directory_address.to_string(),
+        objects: root.path().join("objects"),
+        vault,
+        control_binding: profile,
+        cell_secret,
+        authority: activation_authority.to_string(),
+        cell: Uuid::new_v4().to_string(),
+    };
+
+    let app_config = format!("journal: {:?}\nauthn: !SingleRootUser\n  password: cell-test\n", application_binding);
+    let node_config = root.path().join("node.yaml");
+    std::fs::write(&node_config, format!("{app_config}server:\n  port: 0\n")).unwrap();
+    let sockets: Vec<_> = (0..3).map(|_| std::net::TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+    let addresses: Vec<_> = sockets.iter().map(|socket| socket.local_addr().unwrap().to_string()).collect();
+    let zones = ["bench-a", "bench-b", "bench-c"];
+    let budgets = root.path().join("worker-budget.json");
+    let demand = root.path().join("default-demand.json");
+    for (path, data) in [
+        (&budgets, json!({ "memory_bytes": 512 << 20, "cpu_millis_per_second": 4000, "replay_bytes": 64 << 20 })),
+        (&demand, json!({ "memory_bytes": 128 << 20, "cpu_millis_per_second": 1000, "replay_bytes": 32 << 20 })),
+    ] {
+        std::fs::write(path, data.to_string()).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let mut controller = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"));
+    controller.kill_on_drop(true).stdout(Stdio::null()).arg("controller")
+        .arg("--directory").arg(&environment.directory).arg("--cell-secret").arg(&environment.cell_secret)
+        .arg("--protected-placement").arg(&demand);
+    let mut controller = controller.spawn().unwrap();
+    drop(sockets);
+
+    let nodes: Vec<_> = (0..3).map(|index| {
+        let mut command = environment.process("node", &node_config);
+        command.arg("--cache").arg(root.path().join(format!("cache-{index}")))
+            .args(["--control", &addresses[index], "--zone", zones[index]])
+            .arg("--placement-capacity").arg(&budgets)
+            .args(["--memory-limit", &(2u64 << 30).to_string(), "--warm-replica-bytes", &(256 << 20).to_string(), "--min-residency", "2"]);
+        command.spawn().unwrap()
+    }).collect();
+    let members = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let members: BTreeMap<_, _> = directory.members().await.unwrap().into_iter()
+                .filter(|member| member.may_receive_placements(rtdb_directory::now_ms()))
+                .map(|member| (member.control_address.unwrap(), member.id)).collect();
+            if members.len() == 3 { break members; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    let control_for: BTreeMap<_, _> = members.iter().map(|(addr, id)| (id.clone(), addr.clone())).collect();
+
+    let keystore = root.path().join("tls.p12");
+    let certificate = tls_identity(&keystore);
+    let gateway_config = root.path().join("gateway.yaml");
+    std::fs::write(&gateway_config, format!(
+        "{app_config}server:\n  port: 0\n  ssl:\n    keyStore: {:?}\n    keyStorePassword: {KEYSTORE_PASSWORD}\n", keystore,
+    )).unwrap();
+    let install_address = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let token = "aa".repeat(32);
+    let token_file = root.path().join("install-token");
+    std::fs::write(&token_file, &token).unwrap();
+    let mut installer = environment.process("gateway", &gateway_config)
+        .args(["--listen", "127.0.0.1:0", "--install-listen", &install_address.to_string()])
+        .arg("--install-token-file").arg(&token_file)
+        .args(["--install-org", "acme", "--install-capacity", "8"])
+        .spawn().unwrap();
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let flight_address = listener.local_addr().unwrap();
+    let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), gateway::GatewayOptions::new(capabilities), stop.clone()));
+
+    let admit_and_seed = |name: &'static str| {
+        let directory = directory.clone();
+        let control_for = control_for.clone();
+        let control_key = control_key.clone();
+        let token = token.clone();
+        let authority = environment.authority.clone();
+        let control_connection = control_connection.clone();
+        let cell = environment.cell.clone();
+        let certificate = certificate.clone();
+        async move {
+            let installation = Uuid::new_v4();
+            let response = installer_request(install_address, certificate, json!({
+                "operation": "admit_install", "token": token, "name": name, "authority": installation,
+                "incarnation": 1, "org": "acme", "activation_authority": authority,
+                "control_connection_sha256": control_connection, "cell": cell, "attempt": 1,
+            })).await;
+            assert_eq!(response["outcome"], "admitted", "{response}");
+            let route = tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    if let Some(pair) = directory.capacity_state().await.unwrap().routes.get(&installation.to_string()) {
+                        break pair.clone();
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            }).await.unwrap();
+            let (mut seeder, seeder_bearer, _) = open_bench_session(flight_address, name, installation, false).await.unwrap();
+            let mut seed_basis = None;
+            for chunk in 0..10 {
+                let start = chunk * 20 + 1;
+                let receipt = request_receipt(
+                    &mut seeder, &seeder_bearer, "rtdb.v1.Transact", batch_item_transaction(start..(start + 20), "seed"),
+                ).await.unwrap();
+                seed_basis = receipt.basis;
+            }
+            let seed_basis = seed_basis.unwrap();
+            let seed_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&seed_basis.value).unwrap().position();
+            let backup_control = &control_for[&route.backup];
+            tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    if let Ok(Response::WarmReplicaStatus { replica: Some(replica) }) =
+                        control::call(backup_control, &Request::WarmReplicaStatus { name: name.into() }, Duration::from_secs(2), &control_key).await
+                        && replica.through >= seed_pos && replica.flight_endpoint.is_some()
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            }).await.expect("warm backup did not catch up after seed");
+            (installation, route, seed_basis)
+        }
+    };
+
+    let (holder_id, _holder_route, holder_seed) = admit_and_seed("bench-holder").await;
+    let (replica_id, replica_route, replica_seed) = admit_and_seed("bench-replica").await;
+
+    let arm_duration = Duration::from_secs(5);
+    let reader_concurrency = 4usize;
+
+    async fn run_arm(
+        flight_address: SocketAddr,
+        name: &str,
+        installation: Uuid,
+        exact_read: bool,
+        pinned_basis: Option<v1::Basis>,
+        initial_basis: v1::Basis,
+        next_id: Arc<AtomicI64>,
+        duration: Duration,
+        readers: usize,
+        write_interval: Option<Duration>,
+    ) -> serde_json::Value {
+        let done = Arc::new(AtomicBool::new(false));
+        let (basis_tx, basis_rx) = tokio::sync::watch::channel(initial_basis);
+
+        let mut reader_sessions = Vec::with_capacity(readers);
+        for _ in 0..readers {
+            let (client, bearer, source) = open_bench_session(flight_address, name, installation, exact_read).await.unwrap();
+            if exact_read {
+                assert_eq!(source.as_deref(), Some("replica"), "expected warm replica session");
+            }
+            reader_sessions.push((client, bearer));
+        }
+        let (mut writer_client, writer_bearer, _) = open_bench_session(flight_address, name, installation, false).await.unwrap();
+
+        let started = Instant::now();
+        let writer_done = done.clone();
+        let writer_id = next_id.clone();
+        let writer_task = tokio::spawn(async move {
+            let mut latencies = Vec::new();
+            while !writer_done.load(Ordering::Relaxed) {
+                let id = writer_id.fetch_add(1, Ordering::Relaxed);
+                let t0 = Instant::now();
+                let receipt = request_receipt(
+                    &mut writer_client, &writer_bearer, "rtdb.v1.Transact", item_transaction(id, "bench"),
+                ).await.unwrap();
+                let elapsed = t0.elapsed();
+                latencies.push(elapsed.as_micros() as u64);
+                let _ = basis_tx.send(receipt.basis.unwrap());
+                if let Some(interval) = write_interval
+                    && let Some(rest) = interval.checked_sub(elapsed)
+                {
+                    tokio::time::sleep(rest).await;
+                }
+            }
+            latencies
+        });
+
+        let mut reader_tasks = Vec::with_capacity(readers);
+        for (mut client, bearer) in reader_sessions {
+            let reader_done = done.clone();
+            let reader_rx = basis_rx.clone();
+            let pinned = pinned_basis.clone();
+            reader_tasks.push(tokio::spawn(async move {
+                let mut latencies = Vec::new();
+                while !reader_done.load(Ordering::Relaxed) {
+                    let (selection, min_pos) = match &pinned {
+                        Some(basis) => {
+                            let pos = rtdb_types::rtdb_v1::Basis::from_bytes(&basis.value).unwrap().position();
+                            (v1::at::Selection::Exactly(basis.clone()), pos)
+                        }
+                        None => {
+                            let basis = reader_rx.borrow().clone();
+                            let pos = rtdb_types::rtdb_v1::Basis::from_bytes(&basis.value).unwrap().position();
+                            (v1::at::Selection::AtLeast(basis), pos)
+                        }
+                    };
+                    let t0 = Instant::now();
+                    let (count, max_id, returned_pos) = run_agg_query(&mut client, &bearer, selection).await.unwrap_or_else(|e| {
+                        panic!("reader failed (exact_read={exact_read}, pinned={}, done_reads={}): {e}", pinned.is_some(), latencies.len());
+                    });
+                    latencies.push(t0.elapsed().as_micros() as u64);
+                    assert!(count >= 200 && max_id >= 200);
+                    if pinned.is_some() {
+                        assert_eq!(returned_pos, min_pos);
+                    } else {
+                        assert!(returned_pos >= min_pos);
+                    }
+                }
+                latencies
+            }));
+        }
+
+        tokio::time::sleep(duration).await;
+        done.store(true, Ordering::Relaxed);
+        let writer_latencies = writer_task.await.unwrap();
+        let mut reader_latencies = Vec::new();
+        for task in reader_tasks {
+            reader_latencies.extend(task.await.unwrap());
+        }
+        let elapsed = started.elapsed();
+        json!({
+            "writes": summarize_latencies(writer_latencies, elapsed),
+            "reads": summarize_latencies(reader_latencies, elapsed),
+            "latest_basis_pos": rtdb_types::rtdb_v1::Basis::from_bytes(&basis_rx.borrow().value).unwrap().position(),
+            "latest_basis": basis_rx.borrow().value,
+        })
+    }
+
+    let holder_next_id = Arc::new(AtomicI64::new(201));
+    let replica_next_id = Arc::new(AtomicI64::new(201));
+
+    let arm_a_at_least = run_arm(
+        flight_address, "bench-holder", holder_id, false, None, holder_seed.clone(),
+        holder_next_id.clone(), arm_duration, reader_concurrency, Some(Duration::from_millis(25)),
+    ).await;
+    let latest_after_a = v1::Basis {
+        value: serde_json::from_value::<Vec<u8>>(arm_a_at_least["latest_basis"].clone()).unwrap(),
+    };
+
+    let arm_b_at_least = run_arm(
+        flight_address, "bench-replica", replica_id, true, None, replica_seed.clone(),
+        replica_next_id.clone(), arm_duration, reader_concurrency, Some(Duration::from_millis(25)),
+    ).await;
+    let latest_after_b = v1::Basis {
+        value: serde_json::from_value::<Vec<u8>>(arm_b_at_least["latest_basis"].clone()).unwrap(),
+    };
+
+    let arm_a_exact = run_arm(
+        flight_address, "bench-holder", holder_id, false, Some(holder_seed.clone()), latest_after_a,
+        holder_next_id.clone(), arm_duration, reader_concurrency, None,
+    ).await;
+
+    let arm_b_exact = run_arm(
+        flight_address, "bench-replica", replica_id, true, Some(replica_seed.clone()), latest_after_b,
+        replica_next_id.clone(), arm_duration, reader_concurrency, None,
+    ).await;
+
+    let (mut handoff_exact, handoff_exact_bearer, handoff_source) = open_bench_session(flight_address, "bench-replica", replica_id, true).await.unwrap();
+    assert_eq!(handoff_source.as_deref(), Some("replica"));
+    let handoff_started = Instant::now();
+    let drain_status = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
+        .args(["drain", "--directory", &environment.directory, "--member", replica_route.primary.as_str()])
+        .status().await.unwrap();
+    assert!(drain_status.success());
+    let promoted_holder = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if let Some(holder) = directory.deployment_by_name("bench-replica").await.unwrap().and_then(|d| d.holder)
+                && holder != replica_route.primary
+            {
+                break holder;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.expect("planned primary drain did not hand off to backup");
+    let handoff_ms = handoff_started.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(promoted_holder, replica_route.backup);
+
+    let write_recover_start = Instant::now();
+    let post_id = replica_next_id.fetch_add(1, Ordering::Relaxed);
+    let post_basis = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Ok((mut w, wb, _)) = open_bench_session(flight_address, "bench-replica", replica_id, false).await
+                && let Ok(receipt) = request_receipt(&mut w, &wb, "rtdb.v1.Transact", item_transaction(post_id, "post-handoff")).await
+            {
+                break receipt.basis.unwrap();
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.unwrap();
+    let writer_recover_ms = write_recover_start.elapsed().as_secs_f64() * 1000.0;
+
+    let exact_recover_start = Instant::now();
+    let existing_session_survived = run_agg_query(
+        &mut handoff_exact, &handoff_exact_bearer, v1::at::Selection::AtLeast(post_basis.clone()),
+    ).await.is_ok();
+    let (mut recovered_exact, recovered_bearer, recovered_source) = open_bench_session(flight_address, "bench-replica", replica_id, true).await.unwrap();
+    let (final_count, final_max_id, final_pos) = run_agg_query(
+        &mut recovered_exact, &recovered_bearer, v1::at::Selection::AtLeast(post_basis.clone()),
+    ).await.unwrap();
+    let exact_recover_ms = exact_recover_start.elapsed().as_secs_f64() * 1000.0;
+    let post_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&post_basis.value).unwrap().position();
+    assert_eq!(final_count, post_id);
+    assert_eq!(final_max_id, post_id);
+    assert!(final_pos >= post_pos);
+
+    let strip = |mut v: serde_json::Value| {
+        v.as_object_mut().unwrap().remove("latest_basis");
+        v
+    };
+    let report = json!({
+        "config": {
+            "readers": reader_concurrency,
+            "arm_seconds": arm_duration.as_secs(),
+            "seed_rows": 200,
+            "at_least_write_interval_ms": 25,
+            "exact_pinned_write_mode": "unthrottled",
+            "demand_memory_mib": 128,
+            "demand_cpu_millis_per_second": 1000,
+        },
+        "arm_a_holder_at_least": strip(arm_a_at_least),
+        "arm_b_replica_at_least": strip(arm_b_at_least),
+        "arm_a_holder_exact_pinned": strip(arm_a_exact),
+        "arm_b_replica_exact_pinned": strip(arm_b_exact),
+        "arm_c_planned_handoff": {
+            "handoff_ms": (handoff_ms * 100.0).round() / 100.0,
+            "writer_recover_ms": (writer_recover_ms * 100.0).round() / 100.0,
+            "exact_recover_ms": (exact_recover_ms * 100.0).round() / 100.0,
+            "existing_exact_session_survived_promotion": existing_session_survived,
+            "post_handoff_exact_source": recovered_source,
+            "verified_total_rows": final_count,
+        }
+    });
+    println!("PROOF6_BENCH_JSON={}", serde_json::to_string_pretty(&report).unwrap());
+
+    for mut node in nodes {
+        node.kill().await.unwrap();
+    }
+    installer.kill().await.unwrap();
+    stop.cancel();
+    controller.kill().await.unwrap();
+    flight_task.await.unwrap().unwrap();
+    directory_task.await.unwrap().unwrap();
+    activation.shutdown().await.unwrap();
+    application.shutdown().await.unwrap();
+}
