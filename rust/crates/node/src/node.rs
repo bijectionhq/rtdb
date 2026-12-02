@@ -4724,7 +4724,19 @@ impl SessionService for NativeSessionService {
     async fn fresh_query_instant(&self) -> Result<rtdb_types::Instant> {
         match &self.node.factory.decision_clock {
             Some(_) => {
-                let receiver: rtdb_types::Instant = self.node.receiver_time().await?.into();
+                let application = if self.node.catalog.is_placed() {
+                    let database = self.database()?;
+                    match database.serving_driver() {
+                        Some(driver) => driver.application_query_time().await?,
+                        None => None,
+                    }
+                } else {
+                    None
+                };
+                let receiver: rtdb_types::Instant = match application {
+                    Some(observed) => observed,
+                    None => self.node.receiver_time().await?,
+                }.into();
                 // The receiver clock is sampled, so it can trail the system time already given to a transaction this database applied.
                 let applied = if self.node.catalog.is_placed() {
                     self.database()?.partition.value().live().latest_completed_tx().map(|key| rtdb_types::Instant::from(key.system_time))

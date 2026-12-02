@@ -1,5 +1,5 @@
 use std::future::Future;
-use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, Weak}, time::Duration};
+use std::{collections::BTreeSet, net::IpAddr, sync::{Arc, OnceLock, Weak}, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_crypt::tokens::TokenAuthority;
@@ -72,7 +72,6 @@ impl rtdb_storage::sealing::PlaintextReleaseCheck for MultiSqlDelivery {
 enum ServingAccess {
     Unscoped,
     Activated(Arc<dyn ServingAuthority>),
-    Funded { application: rtdb_db::FundedServing, activation: Option<Arc<dyn ServingAuthority>> },
     Offline,
 }
 
@@ -80,7 +79,6 @@ impl ServingAccess {
     fn activation(&self) -> Option<&dyn ServingAuthority> {
         match self {
             Self::Activated(authority) => Some(authority.as_ref()),
-            Self::Funded { activation, .. } => activation.as_deref(),
             _ => None,
         }
     }
@@ -98,6 +96,7 @@ pub struct MultiServing {
     writes: WritePipeline,
     incarnation: [u8; 16],
     access: ServingAccess,
+    funded: OnceLock<rtdb_db::FundedServing>,
     tokens: TokenAuthority,
     features: Vec<&'static str>,
     memory: Arc<MemoryBudget>,
@@ -463,9 +462,11 @@ impl MultiServing {
     }
 
     async fn serving_permit(&self) -> Result<Option<rtdb_db::ServingPermit>> {
+        if let Some(application) = self.funded.get() {
+            return application.acquire().await.map(Some);
+        }
         match &self.access {
             ServingAccess::Activated(authority) => authority.acquire().await.map(Some),
-            ServingAccess::Funded { application, .. } => application.acquire().await.map(Some),
             ServingAccess::Unscoped => Ok(None),
             ServingAccess::Offline => Err(Anomaly::new(
                 AnomalyCategory::Unavailable,
@@ -482,7 +483,7 @@ impl MultiServing {
         if let Some(permit) = permit
             && let Err(error) = permit.check()
         {
-            if matches!(self.access, ServingAccess::Funded { .. }) {
+            if self.funded.get().is_some() {
                 self.serving_permit().await?;
                 return Ok(result);
             }
@@ -497,7 +498,7 @@ impl MultiServing {
     }
 
     fn require_unmanaged_effects(&self) -> Result<()> {
-        if !matches!(self.access, ServingAccess::Unscoped) {
+        if !matches!(self.access, ServingAccess::Unscoped) || self.funded.get().is_some() {
             return Err(Anomaly::unsupported(
                 "rtdb/activation-effects",
                 "This operation requires an effect provider commissioned for database activation",
@@ -706,15 +707,15 @@ impl MultiServing {
     pub fn new(database: MultiDatabase, memory: Arc<MemoryBudget>) -> Self {
         let database = database.with_manifest_budget(Arc::clone(&memory)).with_sql_checkpoints(Arc::clone(&memory));
         let incarnation = database.incarnation();
-        let access = match (database.funded_serving(), database.serving_authority()) {
-            (Some(application), activation) => ServingAccess::Funded { application, activation },
-            (None, Some(authority)) => ServingAccess::Activated(authority),
-            (None, None) if database.activation_required() => ServingAccess::Offline,
-            (None, None) => ServingAccess::Unscoped,
+        let funded = database.funded_serving().map_or_else(OnceLock::new, OnceLock::from);
+        let access = match database.serving_authority() {
+            Some(authority) => ServingAccess::Activated(authority),
+            None if database.activation_required() => ServingAccess::Offline,
+            None => ServingAccess::Unscoped,
         };
         let tokens = database.token_authority();
         let mut features = database.write_features().to_vec();
-        if !matches!(access, ServingAccess::Unscoped) {
+        if !matches!(access, ServingAccess::Unscoped) || funded.get().is_some() {
             features.retain(|&feature| feature != PHYSICAL_ERASURE && feature != ROW_CUSTODY);
         }
         features.extend([
@@ -729,6 +730,7 @@ impl MultiServing {
         Self {
             incarnation,
             access,
+            funded,
             tokens,
             features,
             database,
@@ -754,6 +756,41 @@ impl MultiServing {
     pub fn with_public_serving_authority(mut self, authority: Arc<dyn ServingAuthority>) -> Self {
         self.access = ServingAccess::Activated(authority);
         self
+    }
+
+    pub async fn ordered_writer_identity(&self) -> Option<rtdb_db::OrderedWriterIdentity> {
+        self.database.lock().await.ordered_writer_identity()
+    }
+
+    pub async fn order_writer_roster(&self, operation: u128, roster: rtdb_db::WriterRoster) -> Result<()> {
+        self.database.lock().await.order_writer_roster(operation, roster).await
+    }
+
+    pub async fn enable_application_funding(&self, commitment: [u8; 32]) -> Result<()> {
+        let mut database = self.database.lock().await;
+        let admission = database.enable_funded_application_writer(commitment).await?;
+        let _ = self.funded.set(admission);
+        Ok(())
+    }
+
+    pub fn application_funding(&self) -> Option<[u8; 32]> {
+        self.funded.get().map(rtdb_db::FundedServing::commitment)
+    }
+
+    pub fn application_funding_closed(&self) -> bool {
+        self.funded.get().is_some_and(rtdb_db::FundedServing::is_closed)
+    }
+
+    pub async fn confirm_application_serving(&self) -> Result<()> {
+        self.funded.get().ok_or_else(interrupted)?.acquire().await?.check()
+    }
+
+    pub async fn confirm_application_writer(&self) -> Result<u64> {
+        let epoch = self.funded.get().ok_or_else(interrupted)?.writer_epoch().await?;
+        if self.local_writer_epoch().await != Some(epoch) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, crate::NOT_HELD, "This node does not hold the current application writer grant"));
+        }
+        Ok(epoch)
     }
 
     pub fn with_residence_gate(mut self) -> Self {
@@ -1492,14 +1529,18 @@ impl ServingDriver for MultiServing {
             && self.database.lock().await.supports_timed_store_append()
     }
 
+    async fn application_query_time(&self) -> Result<Option<Timestamp>> {
+        if self.funded.get().is_none() { return Ok(None); }
+        self.serve_after_recovery(None, async {
+            self.database.lock().await.corroborated_application_time().await.map(Some)
+        }).await
+    }
+
     async fn append_timed_store(
         &self, request: TimedStoreAppend, cancellation: &CancellationToken,
     ) -> Result<TimedStoreReceipt> {
-        let activation = match &self.access {
-            ServingAccess::Activated(_) => None,
-            ServingAccess::Funded { activation: Some(authority), .. } => Some(authority.acquire().await?),
-            _ => return Err(rtdb_tx::transact::funding_kernel_unavailable()),
-        };
+        let authority = self.access.activation().ok_or_else(rtdb_tx::transact::funding_kernel_unavailable)?;
+        let activation = if self.funded.get().is_some() { Some(authority.acquire().await?) } else { None };
         let receipt = self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(self.writes.append_timed_store(request))
                 .await.ok_or_else(interrupted)?
@@ -1958,8 +1999,13 @@ mod tests {
             funding, administrator.funding_authority()).unwrap();
         primary.order_writer_roster(11, roster).await.unwrap();
         let memory = MemoryBudget::new(64 << 20);
-        let primary = MultiServing::new(primary.with_funded_application_writer(funding).await.unwrap(), memory.clone());
-        let standby = MultiServing::new(standby.with_funded_application_writer(funding).await.unwrap(), memory);
+        let primary = MultiServing::new(primary, memory.clone());
+        let standby = MultiServing::new(standby, memory);
+        primary.enable_application_funding(funding).await.unwrap();
+        assert!(standby.enable_application_funding([8; 32]).await.is_err());
+        assert_eq!(standby.application_funding(), None);
+        standby.enable_application_funding(funding).await.unwrap();
+        assert_eq!(standby.application_funding(), Some(funding));
         let cancellation = CancellationToken::new();
         activation_offline.store(true, Ordering::Release);
         let no_placement = rtdb_db::Assigned { preferred: None, known: false };

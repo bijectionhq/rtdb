@@ -120,6 +120,7 @@ impl DynamoDirectory {
             if let Some(deployment) = key.strip_prefix(CAPACITY_ROUTE_PREFIX) {
                 let (_, route): (_, PlacementRoute) = decode_row(&item)?;
                 if let Some(stable) = route.stable { state.routes.insert(deployment.to_owned(), stable); }
+                if let Some(funding) = route.funding { state.funding.insert(deployment.to_owned(), funding); }
                 routes.insert(deployment.to_owned(), RouteProgress { revision: route.revision, pending: route.pending });
             } else if let Some(member) = key.strip_prefix(CAPACITY_WORKER_PREFIX) {
                 let member = MemberId(member.to_owned());
@@ -213,6 +214,14 @@ impl DynamoDirectory {
         let rows = self.placement_rows(std::iter::once(holder.clone()).chain(primary).collect()).await?;
         let state = rows.view(&record.id, &route, default);
         Ok(state.admission(record, holder, &rows.members, now_ms()))
+    }
+
+    pub(super) async fn sharded_committed_placement(&self, deployment: &str, incarnation: u64) -> Result<Option<crate::CommittedPlacement>> {
+        Ok(self.point_placement_route(deployment).await?.and_then(|(_, route)| {
+            if route.pending.is_some() { return None; }
+            let pair = route.stable.filter(|pair| pair.incarnation == incarnation)?;
+            Some(crate::CommittedPlacement { revision: route.revision, pair, funding: route.funding })
+        }))
     }
 
     pub(super) async fn sharded_warm_demand(
@@ -312,7 +321,8 @@ impl DynamoDirectory {
         let records = record.into_iter().map(|record| (record.id.clone(), Box::new(record))).collect();
         if !state.apply(change, &records, &rows.members, now_ms())? { return Ok(None); }
         let next_warm = state.warm_targets(deployment);
-        let next = PlacementRoute { revision: state.revision, stable: state.routes.remove(deployment), pending: state.pending };
+        let next = PlacementRoute { revision: state.revision, stable: state.routes.remove(deployment),
+            pending: state.pending, funding: state.funding.remove(deployment) };
         let previous_charges = previous.charges(&rows.members)?;
         let next_charges = next.charges(&rows.members)?;
         let mut items = vec![
@@ -353,7 +363,8 @@ fn migrated_rows(
     }
     for (deployment, stable) in &legacy.routes {
         let pending = legacy.pending.as_ref().filter(|pending| pending.deployment == *deployment).cloned();
-        let route = PlacementRoute { revision: legacy.revision, stable: Some(stable.clone()), pending };
+        let route = PlacementRoute { revision: legacy.revision, stable: Some(stable.clone()), pending,
+            funding: legacy.funding.get(deployment).copied() };
         for (id, charge) in route.charges(members)? {
             accounts.get_mut(id).ok_or_else(contended)?.replace_reservation(None, Some(&charge))?;
         }

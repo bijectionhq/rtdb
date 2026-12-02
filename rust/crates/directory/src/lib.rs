@@ -398,7 +398,7 @@ impl<T> ReplaceOutcome<T> {
 }
 
 mod placement_capacity;
-pub use placement_capacity::{CapacityChange, PlacementAdmission, PlacementCapacityState, PlacementPair, PlacementResources, PlacementTransition, RouteOutcome, WarmPlacement, WarmPlacementPage};
+pub use placement_capacity::{CapacityChange, CommittedPlacement, PlacementAdmission, PlacementCapacityState, PlacementPair, PlacementResources, PlacementTransition, RouteOutcome, WarmPlacement, WarmPlacementPage};
 
 #[async_trait]
 pub trait Directory: Send + Sync {
@@ -411,6 +411,9 @@ pub trait Directory: Send + Sync {
     }
 
     async fn capacity_state(&self) -> Result<PlacementCapacityState> { Ok(PlacementCapacityState::default()) }
+    async fn committed_placement(&self, _deployment: &str, _incarnation: u64) -> Result<Option<CommittedPlacement>> {
+        Ok(None)
+    }
     async fn change_capacity(&self, _change: CapacityChange) -> Result<bool> { Err(capacity_unsupported()) }
     async fn capacity_admission(&self, _deployment: &str, _incarnation: u64, _member: &MemberId) -> Result<Option<PlacementAdmission>> {
         Err(capacity_unsupported())
@@ -917,6 +920,12 @@ impl Directory for MemoryDirectory {
         Ok(self.state()?.capacity.clone())
     }
 
+    async fn committed_placement(&self, deployment: &str, incarnation: u64) -> Result<Option<CommittedPlacement>> {
+        let state = self.state()?;
+        Ok(state.deployments.get(deployment).filter(|record| record.slot_generation == incarnation)
+            .and_then(|_| state.capacity.committed_placement(deployment, incarnation)))
+    }
+
     async fn warm_candidates(&self, deployment: &str, incarnation: u64) -> Result<Vec<MemberId>> {
         Ok(self.state()?.capacity.warm_candidates(deployment, incarnation))
     }
@@ -925,7 +934,7 @@ impl Directory for MemoryDirectory {
         let mut state = self.state()?;
         let deployment = match &change {
             CapacityChange::Propose { deployment, .. } | CapacityChange::Forget { deployment, .. }
-            | CapacityChange::SettleRoute { deployment, .. } => Some(deployment.clone()),
+            | CapacityChange::SettleRoute { deployment, .. } | CapacityChange::Pin { deployment, .. } => Some(deployment.clone()),
             CapacityChange::Confirm { .. } | CapacityChange::Discard { .. } => state.capacity.pending.as_ref().map(|pending| pending.deployment.clone()),
             _ => None,
         };

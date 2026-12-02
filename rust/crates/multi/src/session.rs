@@ -136,10 +136,35 @@ fn pump(mut reader: impl AsyncRead + Unpin + Send + 'static, memory: Arc<MemoryB
 /// Where a session is connected, and how to reconnect it.
 #[async_trait::async_trait]
 pub trait Router: Send + Sync {
-    /// A connection to an eligible backend, its control address, and its placement epoch.
-    async fn route(&self) -> Result<(TcpStream, Option<String>, u64)>;
+    /// A connection to an eligible backend, its control address, and its authority epoch.
+    async fn route(&self) -> Result<(TcpStream, Option<String>, RouteEpoch)>;
     /// Keeps a routed backend warm for the duration of its connection.
     fn start_touching(&self, _address: String) -> Option<Arc<dyn Send + Sync>> { None }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RouteEpoch {
+    Directory(u64),
+    Application { placement: u64, writer: u64, installation: uuid::Uuid },
+}
+
+impl RouteEpoch {
+    fn placement(self) -> u64 {
+        match self {
+            Self::Directory(placement) | Self::Application { placement, .. } => placement,
+        }
+    }
+
+    fn supersedes(self, previous: Self) -> bool {
+        if self.placement() != previous.placement() {
+            return self.placement() > previous.placement();
+        }
+        match (self, previous) {
+            (Self::Application { writer, .. }, Self::Application { writer: previous, .. }) => writer > previous,
+            (Self::Application { .. }, Self::Directory(_)) => true,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -195,12 +220,12 @@ struct Backend {
     frames: mpsc::Receiver<std::io::Result<Frame>>,
     _reader: AbortOnDropHandle<()>,
     heartbeat: Option<Arc<dyn Send + Sync>>,
-    epoch: u64,
+    epoch: RouteEpoch,
     drain_deadline: Option<tokio::time::Instant>,
 }
 
 impl Backend {
-    fn new(stream: TcpStream, epoch: u64, memory: Arc<MemoryBudget>) -> Self {
+    fn new(stream: TcpStream, epoch: RouteEpoch, memory: Arc<MemoryBudget>) -> Self {
         let (read, writer) = stream.into_split();
         let (frames, reader) = pump(read, memory);
         Self { writer, frames, _reader: reader, heartbeat: None, epoch, drain_deadline: None }
@@ -287,7 +312,7 @@ impl Session {
     }
 
     /// Reconnects to the current holder, retrying through a failover: until the dead holder's lease expires, no other node may claim.
-    async fn connect(&mut self, supersede: Option<u64>, restore_key: RestoreKey) -> Result<Backend> {
+    async fn connect(&mut self, supersede: Option<RouteEpoch>, restore_key: RestoreKey) -> Result<Backend> {
         let result = tokio::time::timeout(RECONNECT_WITHIN, async {
             loop {
                 let previous = placement(&self.record.borrow());
@@ -314,18 +339,26 @@ impl Session {
         })
     }
 
-    async fn connect_once(&mut self, supersede: Option<u64>) -> Result<Backend> {
+    async fn connect_once(&mut self, supersede: Option<RouteEpoch>) -> Result<Backend> {
         let (mut stream, control, epoch) = self.router.route().await?;
-        if supersede.is_some_and(|previous| epoch <= previous) {
+        if supersede.is_some_and(|previous| !epoch.supersedes(previous)) {
             return Err(lost("routing still points to the holder that closed storage"));
         }
-        stream.write_all(&self.reconnection_startup()).await.map_err(io)?;
+        let expected = match epoch {
+            RouteEpoch::Application { installation, .. } => Some(installation),
+            RouteEpoch::Directory(_) => self.expected_installation,
+        };
+        if self.expected_installation.is_some_and(|installation| expected != Some(installation)) {
+            return Err(Anomaly::incorrect("rtdb.multi/install-identity", "The replacement route has another installation"));
+        }
+        stream.write_all(&self.reconnection_startup(expected)?).await.map_err(io)?;
         let mut backend = Backend::new(stream, epoch, Arc::clone(&self.frame_memory));
         let features = replay_ready(&mut backend.frames).await?;
         if !features.replay_permit { return Err(replay_handshake_required()); }
-        if self.expected_installation.is_some_and(|expected| features.installation != Some(expected)) {
+        if expected.is_some_and(|expected| features.installation != Some(expected)) {
             return Err(Anomaly::incorrect("rtdb.multi/install-identity", "The replacement holder did not verify the requested installation"));
         }
+        self.expected_installation = expected;
         if self.await_token.is_some() && !features.await_token {
             return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb.multi/reconnect-basis", "The new holder cannot restore the session's await token"));
         }
@@ -355,26 +388,37 @@ impl Session {
     }
 
     /// The startup a reconnection sends: the client's, with a fresh capability once the client has authenticated.
-    fn reconnection_startup(&self) -> Bytes {
-        let (Some(grants), Some(user)) = (&self.grants, &self.authenticated) else { return self.startup.clone() };
-        let Some(deployment) = grants.parameters.get("database").or_else(|| grants.parameters.get("user")) else { return self.startup.clone() };
+    fn reconnection_startup(&self, installation: Option<uuid::Uuid>) -> Result<Bytes> {
+        let Some(grants) = &self.grants else {
+            if installation.is_some() && self.expected_installation != installation {
+                return Err(replay_handshake_required());
+            }
+            return Ok(self.startup.clone());
+        };
         let mut parameters = grants.parameters.clone();
-        // The capability names the principal the backend authenticated, whatever user the client claimed.
-        parameters.insert("user".into(), user.clone());
-        parameters.insert(rtdb_pgwire::CAPABILITY_PARAMETER.into(), grants.secret.mint(deployment, user, grants.read_only, CAPABILITY_TTL));
-        Bytes::from(crate::gateway::encode_startup(&parameters))
+        if let Some(installation) = installation {
+            parameters.insert(rtdb_pgwire::REQUIRED_INSTALLATION_PARAMETER.into(), installation.to_string());
+        }
+        if let Some(user) = &self.authenticated
+            && let Some(deployment) = grants.parameters.get("database").or_else(|| grants.parameters.get("user"))
+        {
+            // The capability names the principal the backend authenticated.
+            parameters.insert("user".into(), user.clone());
+            parameters.insert(rtdb_pgwire::CAPABILITY_PARAMETER.into(), grants.secret.mint(deployment, user, grants.read_only, CAPABILITY_TTL));
+        }
+        Ok(Bytes::from(crate::gateway::encode_startup(&parameters)))
     }
 
     fn stale(&self, backend: &Backend) -> bool {
-        self.record.borrow().as_ref().is_some_and(|record| record.epoch > backend.epoch)
+        self.record.borrow().as_ref().is_some_and(|record| record.epoch > backend.epoch.placement())
     }
 
     /// Runs the session over an already-routed first backend whose greeting the client has not yet seen.
     pub async fn run(self, client: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, first: TcpStream, first_control: Option<String>, first_epoch: u64) -> Result<()> {
-        self.run_before(client, first, first_control, first_epoch, tokio::time::Instant::now() + STARTUP_WITHIN).await
+        self.run_before(client, first, first_control, RouteEpoch::Directory(first_epoch), tokio::time::Instant::now() + STARTUP_WITHIN).await
     }
 
-    pub(crate) async fn run_before(mut self, client: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, first: TcpStream, first_control: Option<String>, first_epoch: u64,
+    pub(crate) async fn run_before(mut self, client: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, first: TcpStream, first_control: Option<String>, first_epoch: RouteEpoch,
                                    startup_deadline: tokio::time::Instant) -> Result<()> {
         let (client_read, mut client_write) = tokio::io::split(DeliveryIo::new(client));
         let mut answers = AnswerRelay::default();
@@ -671,7 +715,7 @@ impl Session {
         cutoff
     }
 
-    async fn replay(&mut self, supersede: Option<u64>, deadline: tokio::time::Instant) -> Result<Backend> {
+    async fn replay(&mut self, supersede: Option<RouteEpoch>, deadline: tokio::time::Instant) -> Result<Backend> {
         tokio::time::timeout_at(deadline, async {
             let mut backend = self.connect(supersede, RestoreKey::Replay).await?;
             for request in &self.pending {
@@ -933,8 +977,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Router for Next {
-        async fn route(&self) -> Result<(TcpStream, Option<String>, u64)> {
-            Ok((self.0.lock().await.take().expect("routed once"), None, 0))
+        async fn route(&self) -> Result<(TcpStream, Option<String>, RouteEpoch)> {
+            Ok((self.0.lock().await.take().expect("routed once"), None, RouteEpoch::Directory(0)))
         }
     }
 
@@ -949,8 +993,8 @@ mod tests {
 
         #[async_trait::async_trait]
         impl Router for HolderRoute {
-            async fn route(&self) -> Result<(TcpStream, Option<String>, u64)> {
-                Ok((self.0.lock().await.take().expect("a holder retry"), None, 0))
+            async fn route(&self) -> Result<(TcpStream, Option<String>, RouteEpoch)> {
+                Ok((self.0.lock().await.take().expect("a holder retry"), None, RouteEpoch::Directory(0)))
             }
         }
 
@@ -1121,7 +1165,7 @@ mod tests {
         let router = Arc::new(Next(tokio::sync::Mutex::new(None)));
         let session = Session::new(Bytes::from_static(b"startup"), router, directory, record.id, None, true);
         let deadline = tokio::time::Instant::now() + Duration::from_millis(40);
-        let running = tokio::spawn(session.run_before(gateway, first, None, 0, deadline));
+        let running = tokio::spawn(session.run_before(gateway, first, None, RouteEpoch::Directory(0), deadline));
 
         let (tag, body) = tokio::time::timeout(Duration::from_secs(3), receive(&mut client)).await.unwrap();
         assert_eq!(tag, b'E');
@@ -1151,7 +1195,7 @@ mod tests {
         let mut record = directory.create_deployment(DeploymentRecord::new("shop", "acme", 0)).await.unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (stream, _peer) = pair(&listener).await;
-        let backend = Backend::new(stream, 1, MemoryBudget::new(DEFAULT_GATEWAY_FRAME_BYTES));
+        let backend = Backend::new(stream, RouteEpoch::Directory(1), MemoryBudget::new(DEFAULT_GATEWAY_FRAME_BYTES));
         let router = Arc::new(Next(tokio::sync::Mutex::new(None)));
         let mut session = Session::new(Bytes::new(), router, directory.clone(), record.id.clone(), None, false);
         drop(session.record.wait_for(|snapshot| snapshot.is_some()).await.unwrap());
@@ -1490,9 +1534,9 @@ mod tests {
 
     #[async_trait::async_trait]
     impl Router for Routes {
-        async fn route(&self) -> Result<(TcpStream, Option<String>, u64)> {
+        async fn route(&self) -> Result<(TcpStream, Option<String>, RouteEpoch)> {
             let (stream, epoch) = self.0.lock().await.pop_front().expect("a route is available");
-            Ok((stream, None, epoch))
+            Ok((stream, None, RouteEpoch::Directory(epoch)))
         }
     }
 

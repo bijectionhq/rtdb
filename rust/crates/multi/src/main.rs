@@ -21,8 +21,9 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi initialize-directory --state PATH\n\
        rtdb-multi directory --state PATH --listen ADDR\n\
 \
-       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--writer-assignment FILE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--placement-capacity-plan FILE | --placement-capacity FILE] [--warm-replica-bytes BYTES] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] --cell-secret FILE\n\
+       rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--writer-assignment FILE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--placement-capacity-plan FILE | --placement-capacity FILE] [--warm-replica-bytes BYTES] [--application-grants] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] --cell-secret FILE\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR --cell-secret FILE\n\
+       rtdb-multi commission-application-funding --name NAME --directory DIR --journal FILE --funding-journal FILE --cell-secret FILE\n\
        rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--load-listen LOOPBACK:PORT] --cell-secret FILE [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
                           [--disposal-token-file FILE]\n\
@@ -96,7 +97,7 @@ impl Arguments {
                 "directory", "storage-root", "cache", "config", "control", "advertise-host",
                 "zone", "writer-assignment", "engine-version", "park-after", "resident-idle-after",
                 "min-residency", "max-active", "placement-capacity-plan", "placement-capacity", "warm-replica-bytes", "activations-per-second", "isolation",
-                "no-local-compaction", "memory-limit", "cell-secret",
+                "no-local-compaction", "memory-limit", "cell-secret", "application-grants",
             ],
             "maintain-application" => &["deployment", "node-control", "cell-secret"],
             "gateway" => &[
@@ -112,6 +113,7 @@ impl Arguments {
             "reaper" => &["directory", "storage-root", "config", "cell-secret", "application-recovery-config"],
             "settle-pool-predecessor" => &["request", "activation-profile", "journal", "key-vault", "storage-root"],
             "commission-replay-replicas" | "check-replay-replicas" => &["binding", "journal"],
+            "commission-application-funding" => &["directory", "journal", "funding-journal", "name", "cell-secret"],
             "list" => &["directory"],
             "drain" => &["directory", "member"],
             "resolve-writer-assignment" | "seal-unused-writer" => &["directory", "request"],
@@ -256,6 +258,21 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             println!("{}", serde_json::json!({"replay_namespace": replay, "vault_namespace": vault, "journal_domains": domains}));
             Ok(())
         }
+        "commission-application-funding" => {
+            use rtdb_server::{config::JournalFile, multi::{activation::ActivationAuthority, root_stream::connect_journal}};
+            let binding = JournalFile::read(Path::new(arguments.required("journal")?))?;
+            let funding_binding = JournalFile::read(Path::new(arguments.required("funding-journal")?))?;
+            let authority = ActivationAuthority::for_bound_cell_operator(&binding).await?;
+            let application = connect_journal(&binding)?;
+            let funding = connect_journal(&funding_binding)?;
+            let directory = directory(arguments.required("directory")?).await?;
+            let key = rtdb_multi::control::ControlKey(cell_secret(&arguments)?);
+            let placement = admin::commission_application_funding(
+                directory.as_ref(), authority.as_ref(), application.as_ref(), funding.as_ref(), arguments.required("name")?, &key,
+            ).await?;
+            println!("{}", serde_json::to_string(&placement).map_err(|error| io(std::io::Error::other(error)))?);
+            Ok(())
+        }
         "enable-admission-slots" => {
             let prefix = arguments.required("directory")?.strip_prefix("dynamodb:")
                 .filter(|prefix| !prefix.is_empty()).ok_or_else(|| usage("Expected --directory dynamodb:TABLE_PREFIX".into()))?;
@@ -280,6 +297,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             let configuration = application_configuration(&arguments)?;
             let directory = directory(arguments.required("directory")?).await?;
             let mut agent = AgentOptions::new(CellStorage::parse(arguments.required("storage-root")?)?);
+            agent.application_grants = arguments.present("application-grants");
             agent.placement_capacity_plan = capacity_plan;
             if arguments.present("placement-capacity") {
                 agent.placement_capacity = Some(read_private_json(arguments.required("placement-capacity")?, 16 * 1024)?);

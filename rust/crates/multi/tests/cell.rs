@@ -1814,7 +1814,9 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
 }
 
 #[cfg(unix)]
-async fn run_exact_read_warm_replica_cell(directory: Arc<dyn Directory>, directory_arg: String, stop: CancellationToken) {
+async fn run_exact_read_warm_replica_cell(
+    directory: Arc<dyn Directory>, directory_arg: String, stop: CancellationToken, directory_outage: Option<CancellationToken>,
+) {
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt;
     use arrow_flight::{FlightData, Ticket, decode::FlightRecordBatchStream, sql::Any};
@@ -1822,7 +1824,8 @@ async fn run_exact_read_warm_replica_cell(directory: Arc<dyn Directory>, directo
     use prost::Name as _;
 
     let root = tempfile::tempdir().unwrap();
-    let mut application = Cluster::start(Options::new([PRINCIPAL]).timed()).await.unwrap();
+    const ADMINISTRATOR: &str = "urn:logkeeper:client:cell-funding-administrator";
+    let mut application = Cluster::start(Options::new([PRINCIPAL, ADMINISTRATOR]).timed()).await.unwrap();
     let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
     let application_binding = root.path().join("application.json");
     binding(&application, &application_binding, genesis(&application, 31)).await;
@@ -1876,6 +1879,7 @@ async fn run_exact_read_warm_replica_cell(directory: Arc<dyn Directory>, directo
         command.arg("--cache").arg(root.path().join(format!("cache-{index}")))
             .args(["--control", &addresses[index], "--zone", zones[index]])
             .arg("--placement-capacity").arg(&budgets).args(["--warm-replica-bytes", "134217728"]);
+        if directory_outage.is_some() { command.arg("--application-grants"); }
         command.spawn().unwrap()
     }).collect();
     let members = tokio::time::timeout(Duration::from_secs(20), async {
@@ -1922,10 +1926,17 @@ async fn run_exact_read_warm_replica_cell(directory: Arc<dyn Directory>, directo
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let flight_address = listener.local_addr().unwrap();
-    let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), gateway::GatewayOptions::new(capabilities), stop.clone()));
+    let flight_directory: Arc<dyn Directory> = if directory_outage.is_some() {
+        rtdb_directory::RemoteDirectory::connect(&environment.directory).await.unwrap()
+    } else {
+        directory.clone()
+    };
+    let gateway_options = gateway::GatewayOptions::new(capabilities);
+    let flight_task = tokio::spawn(flight_gateway::serve(listener, flight_directory.clone(), gateway_options.clone(), stop.clone()));
 
     let (mut writer, writer_bearer) = flight_session_for(flight_address, name, installation).await;
-    let first = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", item_transaction(1, "first")).await.unwrap();
+    let first_request = item_transaction(1, "first");
+    let first = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", first_request.clone()).await.unwrap();
     let first_basis = first.basis.clone().unwrap();
     let first_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&first_basis.value).unwrap().position();
 
@@ -1941,6 +1952,91 @@ async fn run_exact_read_warm_replica_cell(directory: Arc<dyn Directory>, directo
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }).await.expect("warm backup replica did not become ready");
+
+    if let Some(directory_outage) = directory_outage {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let pgwire_address = listener.local_addr().unwrap();
+        let pgwire_task = tokio::spawn(gateway::serve(listener, flight_directory, gateway_options, stop.clone()));
+        let (original_sql, original_connection) = funded_cell_sql(pgwire_address, name, None).await;
+        funded_cell_rows(&original_sql, &["first"]).await;
+        let administrator = root.path().join("funding.json");
+        application.credentials(ADMINISTRATOR).unwrap();
+        let mut binding: serde_json::Value = serde_json::from_slice(&std::fs::read(&application_binding).unwrap()).unwrap();
+        binding["tls_dir"] = json!(application.credentials_dir(ADMINISTRATOR));
+        std::fs::write(&administrator, binding.to_string()).unwrap();
+        let mut commission = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"));
+        commission.arg("commission-application-funding").arg("--name").arg(name)
+            .arg("--directory").arg(&environment.directory).arg("--cell-secret").arg(&environment.cell_secret)
+            .arg("--journal").arg(&application_binding).arg("--funding-journal").arg(&administrator);
+        environment.configure_cell(&mut commission);
+        let commission = commission.output().await.unwrap();
+        assert!(commission.status.success(), "{}", String::from_utf8_lossy(&commission.stderr));
+        let funding: rtdb_server::multi::activation::FundedPlacement = serde_json::from_slice(&commission.stdout).unwrap();
+        let observer = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
+        let basis = rtdb_types::rtdb_v1::Basis::from_bytes(&first_basis.value).unwrap();
+        let stream = rtdb_stream_journal::StreamId(u128::from_be_bytes(basis.incarnation()));
+        let before = observer.verified_writer_grant(stream).await.unwrap().unwrap();
+        assert_eq!(before.holder, Some(funding.primary.proposer));
+        let primary = directory.member(&route.primary).await.unwrap().unwrap();
+        let backup = directory.member(&route.backup).await.unwrap().unwrap();
+        let (mut established, bearer) = flight_session_for(flight_address, name, installation).await;
+        let replayed = request_receipt(&mut established, &bearer, "rtdb.v1.Transact", first_request).await.unwrap();
+        assert_eq!(replayed.basis.as_ref().unwrap().value, first_basis.value);
+        let (sql, sql_connection) = funded_cell_sql(pgwire_address, name, Some(installation)).await;
+        funded_cell_rows(&sql, &["first"]).await;
+        let primary_index = addresses.iter().position(|address| Some(address) == primary.control_address.as_ref()).unwrap();
+        let park = control::call(primary.control_address.as_deref().unwrap(), &Request::Park { name: name.into() },
+            Duration::from_secs(2), &control_key).await;
+        assert!(matches!(park, Ok(Response::Refused { code, .. }) if code == "rtdb.multi/stale-handoff"));
+        directory_outage.cancel();
+        let keepers = activation.keepers();
+        activation.lose(&keepers[1..]).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        funded_cell_insert(flight_address, name, installation, 2, "outage-incumbent").await;
+        funded_cell_rows(&sql, &["first", "outage-incumbent"]).await;
+        let (connected_during_outage, connection) = funded_cell_sql(pgwire_address, name, Some(installation)).await;
+        funded_cell_rows(&connected_during_outage, &["first", "outage-incumbent"]).await;
+        drop(connected_during_outage);
+        connection.await.unwrap().unwrap();
+        let application_voters = application.keepers();
+        application.lose(&application_voters[..1]).await.unwrap();
+        let pid = nodes[primary_index].id().unwrap().to_string();
+        assert!(Command::new("kill").args(["-STOP", &pid]).status().await.unwrap().success());
+
+        let name = name.to_owned();
+        let control = backup.control_address.as_deref().unwrap();
+        tokio::time::timeout(Duration::from_secs(12), async {
+            loop {
+                if matches!(control::call(control, &Request::Activate { name: name.clone() }, Duration::from_secs(2), &control_key).await,
+                    Ok(Response::Held { .. }))
+                { break; }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }).await.expect("the funded standby did not acquire the writer grant");
+        assert!(Command::new("kill").args(["-CONT", &pid]).status().await.unwrap().success());
+        assert!(nodes[primary_index].try_wait().unwrap().is_none());
+        funded_cell_insert(flight_address, &name, installation, 3, "outage-standby").await;
+        funded_cell_rows(&sql, &["first", "outage-incumbent", "outage-standby"]).await;
+        funded_cell_rows(&original_sql, &["first", "outage-incumbent", "outage-standby"]).await;
+        let (new_sql, connection) = funded_cell_sql(pgwire_address, &name, Some(installation)).await;
+        funded_cell_rows(&new_sql, &["first", "outage-incumbent", "outage-standby"]).await;
+        drop((new_sql, sql, original_sql));
+        connection.await.unwrap().unwrap();
+        sql_connection.await.unwrap().unwrap();
+        original_connection.await.unwrap().unwrap();
+        let after = observer.verified_writer_grant(stream).await.unwrap().unwrap();
+        assert_eq!(after.holder, Some(funding.standby.proposer));
+        assert_eq!(after.generation.0, before.generation.0 + 1);
+        for node in &mut nodes { node.kill().await.unwrap(); }
+        installer.kill().await.unwrap();
+        stop.cancel();
+        controller.kill().await.unwrap();
+        pgwire_task.await.unwrap().unwrap();
+        flight_task.await.unwrap().unwrap();
+        activation.shutdown().await.unwrap();
+        application.shutdown().await.unwrap();
+        return;
+    }
 
     async fn open_exact_session(
         address: SocketAddr, name: &str, installation: Uuid,
@@ -2148,7 +2244,7 @@ async fn independently_routed_exact_reads_use_warm_replicas_and_survive_writer_l
     let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let directory_address = directory_listener.local_addr().unwrap();
     let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
-    run_exact_read_warm_replica_cell(directory, directory_address.to_string(), stop.clone()).await;
+    run_exact_read_warm_replica_cell(directory, directory_address.to_string(), stop.clone(), None).await;
     directory_task.await.unwrap().unwrap();
 }
 
@@ -2162,7 +2258,45 @@ async fn dynamodb_backed_cell_serves_warm_replica_exact_reads_and_recovers_write
     let directory = rtdb_directory::DynamoDirectory::local(&endpoint, rtdb_directory::DynamoTables::with_prefix(&prefix));
     directory.create_tables().await.unwrap();
     let directory = Arc::new(directory.follow_admission_slots().await.unwrap());
-    run_exact_read_warm_replica_cell(directory, format!("dynamodb:{prefix}"), stop).await;
+    run_exact_read_warm_replica_cell(directory, format!("dynamodb:{prefix}"), stop, None).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn funded_cell_writes_on_either_member_without_placement_or_activation() {
+    let stop = CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    let directory_outage = stop.child_token();
+    let directory = MemoryDirectory::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let service = tokio::spawn(rtdb_directory::serve(listener, directory.clone(), directory_outage.clone()));
+    run_exact_read_warm_replica_cell(directory, address.to_string(), stop, Some(directory_outage)).await;
+    service.await.unwrap().unwrap();
+}
+
+#[cfg(unix)]
+async fn funded_cell_insert(flight_address: SocketAddr, name: &str, installation: Uuid, id: i64, label: &str) {
+    let (mut flight, bearer) = flight_session_for(flight_address, name, installation).await;
+    let receipt = request_receipt(&mut flight, &bearer, "rtdb.v1.Transact", item_transaction(id, label)).await.unwrap();
+    assert!(receipt.basis.is_some());
+}
+
+async fn funded_cell_sql(address: SocketAddr, name: &str, installation: Option<Uuid>) -> (Client, tokio::task::JoinHandle<Result<(), tokio_postgres::Error>>) {
+    let database = installation.map_or_else(|| name.to_owned(), |id| format!("{name}@{}", id.simple()));
+    let (client, connection) = tokio_postgres::Config::new().host(&address.ip().to_string()).port(address.port())
+        .user("xtdb").password("cell-test").dbname(&database)
+        .connect_timeout(Duration::from_secs(3)).connect(NoTls).await.unwrap();
+    (client, tokio::spawn(connection))
+}
+
+async fn funded_cell_rows(client: &Client, expected: &[&str]) {
+    let rows = client.simple_query("SELECT _id, label FROM items ORDER BY _id").await.unwrap();
+    let labels: Vec<_> = rows.iter().filter_map(|row| match row {
+        SimpleQueryMessage::Row(row) => row.get(1),
+        _ => None,
+    }).collect();
+    assert_eq!(labels, expected);
 }
 
 #[cfg(unix)]

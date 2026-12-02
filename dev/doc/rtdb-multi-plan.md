@@ -1104,6 +1104,18 @@ For a planned move, the controller stages a compatible pair, reserves destinatio
 The `drain` command queues an intent and the member reaches `Draining` after its assignments and holdings have moved.
 A zone loss uses the funded routes while the controller waits for compatible workers to return to the missing zone.
 
+**Application-owned writer grants**
+
+Enable `--application-grants` on workers with protected placement and a warm replay allocation.
+Wait for the directory to confirm a cross-zone pair and for the backup to catch up.
+Run `rtdb-multi commission-application-funding --name NAME --directory DIR --journal FILE --funding-journal FILE --cell-secret FILE`.
+The application and funding journal profiles address the same keeper group using separate client principals.
+Commissioning binds the exact worker residences and their capacity reservation to the certified application grant.
+The workers adopt the certified commitment during reconciliation.
+Once armed, either residence can acquire or renew the grant from the application quorum while Directory and Activation are unavailable.
+Flight SQL and PostgreSQL gateways with a discovered route recheck the application writer before opening a session.
+When the incumbent is replaced, PostgreSQL can reconnect an idle session through the same gateway.
+
 Set `--warm-replica-bytes BYTES` on a worker to fund warm replay for its protected backups and staged move targets.
 The warm allocation and the worker's active-placement memory allocation must fit together inside its execution budget.
 The worker pages its own assignments from the directory and refreshes one warm residence at a time.

@@ -287,6 +287,7 @@ pub trait ServingDriver: Send + Sync {
     fn features(&self) -> &[&str];
     fn token_authority(&self) -> Option<TokenAuthority> { None }
     fn uses_database_tokens(&self) -> bool { false }
+    async fn application_query_time(&self) -> Result<Option<Timestamp>> { Ok(None) }
 
     #[cfg(feature = "multi")]
     async fn supports_timed_store_append(&self) -> bool { false }
