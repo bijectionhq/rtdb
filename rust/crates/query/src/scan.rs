@@ -4673,6 +4673,7 @@ mod tests {
                 event(10, 0, 100, EventOp::Put)],
             vec![event(20, 40, 60, EventOp::Redacted), event(10, 0, 100, EventOp::Put)],
         ];
+        let memory = MemoryBudget::new(1 << 20);
         for events in histories {
             for system in [9, 10, 19, 20, 29, 30] {
                 for valid in [0, 29, 30, 49, 50, 69, 70, 99, 100] {
@@ -4681,7 +4682,22 @@ mod tests {
                         system_time: Interval::at(Timestamp(system)).unwrap(),
                     };
                     for clamp in [false, true] {
-                        let expected = rtdb_temporal::resolve_ordered(events.iter().enumerate().map(|(source, event)| (event, source)), bounds, clamp);
+                        let mut history =
+                            HistoryResolver::new_in(bounds, clamp, Arc::clone(&memory));
+                        let expected: Result<Vec<_>> = events.iter().enumerate().try_fold(
+                            Vec::new(),
+                            |mut rows, (source, event)| {
+                                history.resolve_fragments(event, |valid_time, system_time| {
+                                    rows.push(ResolvedRow {
+                                        source,
+                                        valid_time,
+                                        system_time,
+                                    });
+                                    Ok(())
+                                })?;
+                                Ok(rows)
+                            },
+                        );
                         let mut resolver = AsOfResolver::new(bounds, clamp).unwrap();
                         let mut resolve = || -> Result<Vec<ResolvedRow<usize>>> {
                             for (source, &event) in events.iter().enumerate() {

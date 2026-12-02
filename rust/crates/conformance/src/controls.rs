@@ -1,7 +1,7 @@
 use crate::{ObservationReceipt, Outcome};
 use rtdb_format::envelope::ReplicaEnvelope;
-use rtdb_temporal::PolygonCalculator;
-use rtdb_types::{EventHeader, EventOp, Iid, Interval, TemporalBounds, Timestamp};
+use rtdb_temporal::{AdmittedPolygonCalculator, Polygon};
+use rtdb_types::{EventHeader, EventOp, Iid, Interval, MemoryBudget, TemporalBounds, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -87,7 +87,8 @@ pub async fn observe(bytes: &[u8]) -> Result<Vec<ObservationReceipt>, Error> {
     let fixture: Fixture = serde_json::from_slice(bytes)?;
     let result = match fixture {
         Fixture::TemporalCeilings { events, query_bounds, observations } => {
-            let mut calculator = PolygonCalculator::new(query_bounds);
+            let memory = MemoryBudget::new(1 << 20);
+            let mut resolver = AdmittedPolygonCalculator::new(query_bounds, memory);
             let mut polygons = Vec::with_capacity(events.len());
             for event in events {
                 let iid: [u8; 16] = hex_bytes(&event.iid)?.try_into().map_err(|_| "IID fixture must have 16 bytes")?;
@@ -97,7 +98,15 @@ pub async fn observe(bytes: &[u8]) -> Result<Vec<ObservationReceipt>, Error> {
                     valid_time: Interval::from_micros(event.valid_from, event.valid_to)?,
                     op: match event.operation { Operation::Put => EventOp::Put, Operation::Delete => EventOp::Delete, Operation::Erase => EventOp::Erase },
                 };
-                polygons.push(calculator.calculate(&event)?);
+                polygons.push(resolver.visit(&event, |polygon| {
+                    let mut valid = vec![event.valid_time.lower()];
+                    let mut system = Vec::new();
+                    for (_, valid_to, system_to) in polygon.ranges() {
+                        valid.push(valid_to);
+                        system.push(system_to);
+                    }
+                    Polygon::new(valid, system)
+                })?);
             }
             observations.into_iter().map(|observation| {
                 let polygon = polygons.get(observation.event_index).ok_or("fixture observation indexes a missing event")?;
@@ -139,4 +148,25 @@ pub async fn execute(fixture: &Path) -> Result<ControlExecution, Error> {
         source_dirty: env!("RTDB_CONFORMANCE_DIRTY") != "false",
         observations,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn temporal_controls_use_the_shared_ceiling_resolver() -> Result<(), Error> {
+        let fixture = include_bytes!("../../../conformance/fixtures/temporal-ceilings.json");
+        let document: serde_json::Value = serde_json::from_slice(fixture)?;
+        let expected = document["expected_observations"].as_object().unwrap();
+        let actual = observe(fixture).await?;
+        assert_eq!(actual.len(), expected.len());
+        for observation in actual {
+            let Outcome::Returned { typed_value } = observation.outcome else {
+                panic!("Unexpected control outcome for {}", observation.id);
+            };
+            assert_eq!(typed_value, expected[&observation.id]);
+        }
+        Ok(())
+    }
 }
