@@ -1269,9 +1269,11 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
     std::fs::set_permissions(&plan, std::fs::Permissions::from_mode(0o600)).unwrap();
     let budgets = root.path().join("worker-budget.json");
     let demand = root.path().join("default-demand.json");
+    let installation_memory_bytes = 32 << 20;
+    let warm_replica_bytes = (installations.len() * installation_memory_bytes).to_string();
     for (path, data) in [
-        (&budgets, json!({ "memory_bytes": 6 * (32 << 20), "cpu_millis_per_second": 600, "replay_bytes": 6 * (8 << 20) })),
-        (&demand, json!({ "memory_bytes": 32 << 20, "cpu_millis_per_second": 100, "replay_bytes": 8 << 20 })),
+        (&budgets, json!({ "memory_bytes": 6 * installation_memory_bytes, "cpu_millis_per_second": 600, "replay_bytes": 6 * (8 << 20) })),
+        (&demand, json!({ "memory_bytes": installation_memory_bytes, "cpu_millis_per_second": 100, "replay_bytes": 8 << 20 })),
     ] {
         std::fs::write(path, data.to_string()).unwrap();
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
@@ -1289,7 +1291,7 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
         let mut command = environment.process("node", &node_config);
         command.arg("--cache").arg(root.path().join(format!("cache-{index}")))
             .args(["--control", &addresses[index], "--zone", zones[index]]);
-        if dynamic { command.arg("--placement-capacity").arg(&budgets).args(["--warm-replica-bytes", "134217728"]); }
+        if dynamic { command.arg("--placement-capacity").arg(&budgets).args(["--warm-replica-bytes", &warm_replica_bytes]); }
         else { command.arg("--placement-capacity-plan").arg(&plan); }
         command.spawn().unwrap()
     };
