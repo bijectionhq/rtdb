@@ -168,11 +168,19 @@ pub(super) struct Pending {
     grant_expiry: Option<clock::GrantExpiry>,
     source_close: SourceClose,
     source_terminal: Option<SignedApplicationCut>,
+    source_read_drain: Option<SourceReadDrain>,
     pub(super) standby_reserved: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct SourceExclusion;
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum SourceReadDrain {
+    Waiting { expiry: Option<clock::GrantExpiry> },
+    Drained,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SourceClose {
@@ -257,6 +265,8 @@ struct PendingRecord {
     source_close_destination: Option<[u8; 32]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_terminal: Option<SignedApplicationCut>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_read_drain: Option<SourceReadDrain>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     standby_reserved: bool,
 }
@@ -297,6 +307,11 @@ impl TryFrom<PendingRecord> for Pending {
         {
             return Err("the terminal source requires an exact destination-bound recovery");
         }
+        if record.source_read_drain.is_some() && record.source_terminal.is_none()
+            || matches!(record.source_read_drain, Some(SourceReadDrain::Waiting { expiry: Some(expiry) }) if !expiry.valid())
+        {
+            return Err("a source read drain requires the terminal certificate and a valid expiry");
+        }
         let source_close = match (record.source_close_required, record.source_close_pinned, record.standby_reserved, record.source_close_destination) {
             (true, true, true, Some(destination)) => SourceClose::Bound(destination),
             (true, true, true, None) => SourceClose::Pinned,
@@ -306,7 +321,8 @@ impl TryFrom<PendingRecord> for Pending {
         };
         Ok(Self { intent: record.intent, planned: record.planned, target: RecoveryTarget::new(record.sealed_source, record.installation),
             source_exclusion: record.grants_drained.then_some(SourceExclusion), grant_expiry: record.grant_expiry,
-            source_close, source_terminal: record.source_terminal, standby_reserved: record.standby_reserved })
+            source_close, source_terminal: record.source_terminal, source_read_drain: record.source_read_drain,
+            standby_reserved: record.standby_reserved })
     }
 }
 
@@ -324,6 +340,7 @@ impl From<Pending> for PendingRecord {
             source_close_pinned: pending.source_close.is_pinned(),
             source_close_destination: pending.source_close.destination(),
             source_terminal: pending.source_terminal,
+            source_read_drain: pending.source_read_drain,
             standby_reserved: pending.standby_reserved,
         }
     }
@@ -916,6 +933,61 @@ impl ActivationAuthority {
             next.recovery = Some(pending);
             Ok(Some(next))
         }).await
+    }
+
+    async fn drain_terminal_source_reads(&self, name: &str, operation: Operation, state: State, wait: bool) -> Result<Option<State>> {
+        let pending = state.pending(operation)?;
+        if pending.source_read_drain == Some(SourceReadDrain::Drained) { return Ok(Some(state)); }
+        let source = pending.source_terminal.ok_or_else(terminal_fence_required)?;
+        self.recovery_read_windows.observe_closed(name, operation, self.clock.as_ref());
+        let state = if pending.source_read_drain.is_none() {
+            let expiry = self.grant_expiry_after_closure(name).await;
+            self.change(name, |state| {
+                let state = state.ok_or_else(unavailable)?;
+                if state.publication_status(operation)?.is_some() { return Ok(None); }
+                let mut pending = state.pending(operation)?;
+                if pending.source_terminal != Some(source) { return Err(conflict()); }
+                if pending.source_read_drain.is_some() { return Ok(None); }
+                pending.source_read_drain = Some(SourceReadDrain::Waiting { expiry });
+                let mut next = state.clone();
+                next.recovery = Some(pending);
+                Ok(Some(next))
+            }).await?;
+            self.read_certified_recovery_state(name).await?
+        } else {
+            state
+        };
+        if state.publication_status(operation)?.is_some() { return Ok(Some(state)); }
+        let expiry = match state.pending(operation)?.source_read_drain {
+            Some(SourceReadDrain::Waiting { expiry }) => expiry,
+            Some(SourceReadDrain::Drained) => return Ok(Some(state)),
+            None => return Err(corrupt()),
+        };
+        let observed_at = self.recovery_read_windows.started(name, operation);
+        if wait {
+            self.wait_for_grant_expiry(name, observed_at, expiry).await?;
+        } else if self.observe_grant_expiry(name, observed_at, expiry).await?.is_none() {
+            return Ok(None);
+        }
+        self.change(name, |state| {
+            let state = state.ok_or_else(unavailable)?;
+            if state.publication_status(operation)?.is_some() { return Ok(None); }
+            let mut pending = state.pending(operation)?;
+            if pending.source_terminal != Some(source) { return Err(conflict()); }
+            if pending.source_read_drain == Some(SourceReadDrain::Drained) { return Ok(None); }
+            pending.source_read_drain = Some(SourceReadDrain::Drained);
+            let mut next = state.clone();
+            next.recovery = Some(pending);
+            Ok(Some(next))
+        }).await?;
+        self.read_certified_recovery_state(name).await.map(Some)
+    }
+
+    async fn read_certified_recovery_state(&self, name: &str) -> Result<State> {
+        let (at, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
+        self.control_proof(name, self.control_stream(name)?, at, &bytes).await?;
+        Ok(state)
     }
 
     pub(in crate::multi) async fn hosted_recovery_source(
@@ -1629,14 +1701,20 @@ impl ActivationAuthority {
     async fn advance_recovery_publication(&self, name: &str, operation: Operation, wait: bool) -> Result<Option<Status>> {
         self.access.require_operator()?;
         let (head, frozen) = self.read_record(name).await?;
-        let (frozen, bytes) = frozen.ok_or_else(unavailable)?;
+        let (mut frozen, bytes) = frozen.ok_or_else(unavailable)?;
         if let Some(status) = frozen.publication_status(operation)? { return Ok(Some(status)); }
         if frozen.binding.revision > operation.predecessor.revision {
             return self.recovery_status(name, operation).await.map(Some);
         }
-        let prepared = self.prepare_publication(name, operation, &frozen)?;
+        let mut prepared = self.prepare_publication(name, operation, &frozen)?;
         if prepared.pending.has_bound_source_cut() {
             self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+        }
+        if frozen.funding_authority.is_some() {
+            let Some(drained) = self.drain_terminal_source_reads(name, operation, frozen, wait).await? else { return Ok(None); };
+            if let Some(status) = drained.publication_status(operation)? { return Ok(Some(status)); }
+            frozen = drained;
+            prepared = self.prepare_publication(name, operation, &frozen)?;
         }
         let drained = if wait {
             self.record_recovery_grant_drain(name, operation, frozen).await?
@@ -1702,6 +1780,7 @@ impl PublishableRecovery {
         let pending = state.pending(self.pending.intent.operation)?;
         if !state.grants_closed || pending != self.pending
             || state.require_ranked_closure()? != self.publication.recovery.ranked_closure
+            || state.funding_authority.is_some() && pending.source_read_drain != Some(SourceReadDrain::Drained)
         {
             return Err(conflict());
         }
@@ -1761,7 +1840,7 @@ pub(super) fn recovery_intent_update(
     }
     next.custody = next.custody.max(Custody::Intent);
     next.recovery = Some(Pending { intent, planned: None, target: RecoveryTarget::new(seal, None), source_exclusion: None, grant_expiry: None,
-        source_close, source_terminal: None, standby_reserved: false });
+        source_close, source_terminal: None, source_read_drain: None, standby_reserved: false });
     next.recovery_grant_drain = None;
     next.recovery_target = None;
     next.prepared_move = None;
@@ -1922,6 +2001,7 @@ mod tests {
         installed.objects_sha256 = Some([6; 32]);
         installed.durability = Some(target_media);
         source.record_recovery_installation(NAME, operation, installed).await.unwrap();
+        restarted.wait_recovery_grants_drained(NAME, operation).await.unwrap();
         if loss_policy == LossPolicy::AcceptUnknownTail {
             assert_eq!(source.publish_recovery(NAME, operation).await.unwrap_err().code, "rtdb/recovery-terminal-fence-required");
             assert!(source.fence_funded_unknown_tail(NAME, operation, &worker, source_cell).await.is_err());
@@ -1934,7 +2014,22 @@ mod tests {
                 Status::Pending { source_terminal: Some(cut), .. } if cut.through == Lsn(2)));
         }
         assert!(worker.append(stream, Epoch(1), Lsn(3), vec![Bytes::from_static(b"refused")]).await.is_err());
-        let Status::Published { binding, .. } = restarted.publish_recovery(NAME, operation).await.unwrap() else {
+        let elapsed = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let with_elapsed = |mut authority: Arc<ActivationAuthority>| {
+            let authority_mut = Arc::get_mut(&mut authority).unwrap();
+            let elapsed = elapsed.clone();
+            authority_mut.clock = Arc::new(move || Some(Duration::from_secs(elapsed.load(std::sync::atomic::Ordering::SeqCst))));
+            authority_mut.record_grant_expiry = false;
+            authority
+        };
+        let fixed = with_elapsed(testing::connected(control.authority(identity).await, fingerprint));
+        assert!(fixed.publish_recovery_if_ready(NAME, operation).await.unwrap().is_none());
+        assert_eq!(fixed.binding(NAME).await.unwrap(), predecessor);
+        drop(fixed);
+        let restarted = with_elapsed(testing::connected(control.authority(identity).await, fingerprint));
+        assert!(restarted.publish_recovery_if_ready(NAME, operation).await.unwrap().is_none());
+        elapsed.store(6, std::sync::atomic::Ordering::SeqCst);
+        let Some(Status::Published { binding, .. }) = restarted.publish_recovery_if_ready(NAME, operation).await.unwrap() else {
             panic!("expected a published recovery");
         };
         assert_eq!(binding.incarnation, candidate);

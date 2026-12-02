@@ -510,6 +510,7 @@ contract HostedMulti {
         -- Publication records the retired incarnation by its exact identity and excludes all previous incarnations from future selections.
         -- Activation publishes the exact verified destination before granting it serving.
         -- Before recovery of a funded application publishes the existing name, the funding authority permanently closes the predecessor for the exact funded successor.
+        -- Publication waits for every source read permit to expire after the terminal application certificate.
         -- The installation cut and the terminal cut remain distinct when the recovered history omits a tail.
         -- A funded unknown-tail recovery starts a new history for precise and minimum read bases.
         -- A reaper that publishes a recovery attempts to open the destination placement for the signed successor in the same pass.
