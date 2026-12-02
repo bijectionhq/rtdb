@@ -2122,6 +2122,7 @@ surface ConnectionLifecycle {
 -- An applied batch records the requested history time and reports the digest of its committed frame.
 -- A write-free validation reports its confirmed cut and the requested time.
 -- A streamed adapter read retains one admitted cut and reports complete coverage on its final successful chunk.
+-- The admitted cut meets the logical position and history time floors of every selected table.
 -- A changes exchange reports the interval it inspected and the admission basis used to select visible changes.
 -- Its page belongs to the requested incarnation, table and starting cursor.
 -- The selected feed limits whole visible groups to the request limit and the serving maximum.

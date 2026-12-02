@@ -4671,6 +4671,8 @@ dependencies = [
  "prost-build",
  "protoc-bin-vendored",
  "rtdb-fold",
+ "rtdb-reclaim",
+ "rtdb-types",
  "tokio",
  "tonic",
 ]

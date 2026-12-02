@@ -42,3 +42,4 @@ It lowers the requested ranges and caps the group count at the backend's configu
 The adapter bounds the in-exchange wait to 30 seconds and asks the backend to observe progress strictly above each pending head.
 The final attempt uses the same deadline and returns its covered page.
 Publication of the resulting feed page remains subject to the live serving admission checks.
+The read backend calls `admit_read_floor` using the floor map of the same authenticated snapshot as its selected cut.
