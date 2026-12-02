@@ -1,0 +1,96 @@
+import Lean
+
+set_option autoImplicit false
+
+namespace BranchIndexStorePutDelete
+
+abbrev Bytes := List Nat
+
+structure Cut where
+  position : Nat
+  time : Int
+  deriving DecidableEq
+
+structure Event where
+  cut : Cut
+  generation : Nat
+  lower : Int
+  upper : Int
+  image : Option Bytes
+  deriving DecidableEq
+
+abbrev Histories := Bytes → List Event
+
+-- insert source projections
+
+def eligible (cut : Cut) (generation : Nat) (event : Event) : Bool :=
+  cutApplies cut event && keepCandidate event &&
+    decide (event.generation = generation ∧ event.lower ≤ cut.time ∧ cut.time < event.upper)
+
+def rawWinner (history : List Event) (cut : Cut) (generation : Nat) : Option Event :=
+  (ordered history).find? (eligible cut generation)
+
+def liveValue (history : List Event) (cut : Cut) (generation : Nat) : Option Bytes :=
+  presentValue ((rawWinner history cut generation).bind (·.image))
+
+-- begin universal theorems
+
+theorem put_wins_between_the_two_positions (history : List Event) (put deleted : Event)
+    (cut : Cut) (generation : Nat) (value : Bytes)
+    (putAdmitted : put.cut.position ≤ cut.position)
+    (deleteLater : cut.position < deleted.cut.position)
+    (putGeneration : put.generation = generation)
+    (putValidity : put.lower ≤ cut.time ∧ cut.time < put.upper)
+    (putImage : put.image = some value) :
+    rawWinner (history ++ [put, deleted]) cut generation = some put ∧
+      liveValue (history ++ [put, deleted]) cut generation = some value := by
+  have winner : rawWinner (history ++ [put, deleted]) cut generation = some put := by
+    simp [rawWinner, ordered, List.reverse_append, eligible, cutApplies, keepCandidate,
+      Nat.not_le_of_lt deleteLater, putAdmitted, putGeneration, putValidity.1, putValidity.2]
+  exact ⟨winner, by simp [liveValue, presentValue, winner, putImage]⟩
+
+theorem delete_wins_at_and_after_its_position (history : List Event) (put deleted : Event)
+    (cut : Cut) (generation : Nat)
+    (deleteAdmitted : deleted.cut.position ≤ cut.position)
+    (deleteGeneration : deleted.generation = generation)
+    (deleteValidity : deleted.lower ≤ cut.time ∧ cut.time < deleted.upper)
+    (deleteImage : deleted.image = none) :
+    rawWinner (history ++ [put, deleted]) cut generation = some deleted ∧
+      liveValue (history ++ [put, deleted]) cut generation = none := by
+  have winner : rawWinner (history ++ [put, deleted]) cut generation = some deleted := by
+    simp [rawWinner, ordered, List.reverse_append, eligible, cutApplies, keepCandidate,
+      deleteAdmitted, deleteGeneration, deleteValidity.1, deleteValidity.2]
+  exact ⟨winner, by simp [liveValue, presentValue, winner, deleteImage]⟩
+
+theorem replayed_pair_keeps_both_exact_observations (before afterPut afterDelete : Histories)
+    (key : Bytes) (put deleted : Event) (generation : Nat) (value : Bytes)
+    (putAppended : afterPut key = before key ++ [put])
+    (deleteAppended : afterDelete key = afterPut key ++ [deleted])
+    (later : put.cut.position < deleted.cut.position)
+    (putGeneration : put.generation = generation) (deleteGeneration : deleted.generation = generation)
+    (putValidity : put.lower ≤ put.cut.time ∧ put.cut.time < put.upper)
+    (deleteValidity : deleted.lower ≤ deleted.cut.time ∧ deleted.cut.time < deleted.upper)
+    (putImage : put.image = some value) (deleteImage : deleted.image = none) :
+    (rawWinner (afterDelete key) put.cut generation = some put ∧
+      liveValue (afterDelete key) put.cut generation = some value) ∧
+    (rawWinner (afterDelete key) deleted.cut generation = some deleted ∧
+      liveValue (afterDelete key) deleted.cut generation = none) := by
+  rw [deleteAppended, putAppended, List.append_assoc]
+  exact ⟨put_wins_between_the_two_positions (before key) put deleted put.cut generation value
+      (Nat.le_refl _) later putGeneration putValidity putImage,
+    delete_wins_at_and_after_its_position (before key) put deleted deleted.cut generation
+      (Nat.le_refl _) deleteGeneration deleteValidity deleteImage⟩
+
+theorem other_keys_keep_history_and_exact_observations (before afterPut afterDelete : Histories)
+    (key : Bytes)
+    (putFrame : ∀ other, other ≠ key → afterPut other = before other)
+    (deleteFrame : ∀ other, other ≠ key → afterDelete other = afterPut other)
+    (other : Bytes) (distinct : other ≠ key) (cut : Cut) (generation : Nat) :
+    afterDelete other = before other ∧
+      rawWinner (afterDelete other) cut generation = rawWinner (before other) cut generation ∧
+      liveValue (afterDelete other) cut generation = liveValue (before other) cut generation := by
+  simp [deleteFrame other distinct, putFrame other distinct]
+
+-- insert witness assertions
+
+end BranchIndexStorePutDelete
