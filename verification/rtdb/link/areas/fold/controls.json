@@ -28,8 +28,8 @@
   {
     "name": "gap_at_the_immediate_successor",
     "file": "verification/verus/fold/projections.rs",
-    "find": "cut as int + 1 < at as int",
-    "replace": "cut as int + 1 <= at as int",
+    "find": "cut as int + 1 < at as int {\n        2",
+    "replace": "cut as int + 1 <= at as int {\n        2",
     "theorem": "link_decision_code"
   },
   {

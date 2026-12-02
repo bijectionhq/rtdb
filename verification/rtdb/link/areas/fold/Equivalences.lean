@@ -35,15 +35,17 @@ def tagDecision : RTDB.Recovery.Cursor.Decision → Nat
   | .gap => 2
   | .regressed => 3
 
+private theorem equivalentGap (cut atPosition : Nat) :
+    (cut : Int) + 1 < (atPosition : Int) ↔ 1 < atPosition - cut := by omega
+
 theorem link_decision_code (cut atPosition : Nat) (extendsTip : Bool) (overlap : Option Bool) :
     decision_code cut atPosition extendsTip overlap =
       tagDecision (RTDB.Recovery.Cursor.decide cut atPosition extendsTip overlap) := by
-  have equivalentGap : (cut : Int) + 1 < (atPosition : Int) ↔ 1 < atPosition - cut := by omega
-  by_cases zero : atPosition = 0 <;> by_cases withinCut : atPosition ≤ cut <;>
-    by_cases gap : 1 < atPosition - cut <;> cases extendsTip <;> cases overlap <;>
+  have gapEquivalence := equivalentGap cut atPosition
+  rcases overlap with _ | (_ | _) <;>
+    by_cases zero : atPosition = 0 <;> by_cases withinCut : atPosition ≤ cut <;>
+    by_cases gap : 1 < atPosition - cut <;> cases extendsTip <;>
     simp [decision_code, RTDB.Recovery.Cursor.decide, tagDecision, *]
-  all_goals rename_i known
-  all_goals cases known <;> simp
 
 def tagClaim : RTDB.Recovery.Cursor.ClaimDecision → Nat
   | .eligible => 0
@@ -55,9 +57,11 @@ def tagClaim : RTDB.Recovery.Cursor.ClaimDecision → Nat
 theorem link_claim_code (cut atPosition : Nat) (extendsTip : Bool) (overlap : Option Bool) :
     claim_code cut atPosition extendsTip overlap =
       tagClaim (RTDB.Recovery.Cursor.decideClaim cut atPosition extendsTip overlap) := by
-  unfold claim_code RTDB.Recovery.Cursor.decideClaim
-  rw [link_decision_code]
-  cases RTDB.Recovery.Cursor.decide cut atPosition true overlap <;> cases extendsTip <;> rfl
+  have gapEquivalence := equivalentGap cut atPosition
+  rcases overlap with _ | (_ | _) <;>
+    by_cases zero : atPosition = 0 <;> by_cases withinCut : atPosition ≤ cut <;>
+    by_cases gap : 1 < atPosition - cut <;> cases extendsTip <;>
+    simp [claim_code, RTDB.Recovery.Cursor.decideClaim, RTDB.Recovery.Cursor.decide, tagClaim, *]
 
 theorem link_announced_in_evidence (floor head position through : Nat) :
     announced_in_evidence floor head position through ↔
@@ -67,8 +71,8 @@ theorem link_announced_in_evidence (floor head position through : Nat) :
 theorem link_eligible_position (floor head position through : Nat) :
     eligible_position floor head position through ↔
       RTDB.Recovery.Select.eligible floor head ⟨position, through⟩ = true := by
-  simp [eligible_position, RTDB.Recovery.Select.eligible, and_assoc]
-  omega
+  have coversFloor : (floor : Int) ≤ (through : Int) + 1 ↔ floor ≤ through + 1 := by omega
+  simp [eligible_position, RTDB.Recovery.Select.eligible, and_assoc, *]
 
 theorem link_first_suffix_position (through head : Nat) (bounded : head < 2 ^ 64) :
     first_suffix_position through head = RTDB.Recovery.Cover.firstPosition through head := by

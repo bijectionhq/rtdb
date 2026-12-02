@@ -39,11 +39,14 @@ pub open spec fn decision_code(
 }
 
 pub open spec fn claim_code(cut: u64, at: u64, extends_tip: bool, matches_overlap: Option<bool>) -> nat {
-    let decision = decision_code(cut, at, true, matches_overlap);
-    if decision == 0 {
-        if extends_tip { 0 } else { 1 }
+    if at == 0 || (at <= cut && matches_overlap == Some(false)) {
+        4
+    } else if at <= cut {
+        2
+    } else if cut as int + 1 < at as int {
+        3
     } else {
-        decision + 1
+        if extends_tip { 0 } else { 1 }
     }
 }
 
@@ -83,8 +86,6 @@ pub proof fn claim_code_commutes(
             ClaimDecision::Gap => 3nat,
             ClaimDecision::Regressed => 4nat,
         },
-{
-    decision_code_commutes(cut, at, true, matches_overlap);
-}
+{}
 
 }
