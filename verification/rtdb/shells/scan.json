@@ -11,6 +11,7 @@
     },
     {
       "paths": [
+        "rust/crates/query/src/read_capture.rs",
         "rust/crates/query/src/scan/admission.rs"
       ],
       "require": {
@@ -18,6 +19,14 @@
       },
       "forbid": {
         "admission-time observation during replay": "\\b(?:SystemTime|Instant|Utc|OffsetDateTime)::now(?:_utc)?\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/search/src/nearest/native.rs"
+      ],
+      "require": {
+        "native nearest checks the full table before reading the shortlist": "(?s)async fn rank\\b.*?\\.require_table_admission\\(&name\\)\\?;.*?\\.system_limit\\(snapshot\\.system_time_cap\\(\\)\\).*?Shortlist::open_"
       }
     },
     {

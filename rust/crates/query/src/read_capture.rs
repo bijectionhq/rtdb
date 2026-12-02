@@ -1,8 +1,8 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_temporal::basis::Basis;
+use rtdb_temporal::basis::{Admission, Basis};
 use rtdb_types::{
-    Iid, Result, TableRef,
+    Anomaly, Iid, Result, TableRef,
     kernel::{Cut, Pos, Time},
 };
 
@@ -92,8 +92,9 @@ impl ReadAdmission {
         self.basis.seen()
     }
 
-    pub(crate) fn basis(&self) -> Basis {
-        self.basis
+    pub fn system_limit(&self, cap: Option<Time>) -> Option<Time> {
+        self.cut_time()
+            .map(|cut| cap.map_or(cut, |cap| cap.min(cut)))
     }
 
     pub(crate) fn for_window(&self, exclusive_cap: Time) -> Result<Basis> {
@@ -107,18 +108,28 @@ impl ReadAdmission {
         }
     }
 
-    pub(crate) fn for_table<'a>(
+    pub(crate) fn crossing_erasures<'a>(
         &'a self,
         table: &'a TableRef,
     ) -> impl Iterator<Item = &'a ErasureWitness> {
-        self.erasures
-            .iter()
-            .filter(move |erase| &erase.table == table)
+        self.erasures.iter().filter(move |erase| {
+            &erase.table == table && self.basis.admit(erase.time, true, false) == Admission::Refuse
+        })
     }
 
     pub(crate) fn uses_uuid_iids(&self, table: &TableRef) -> bool {
         self.uuid_iid_tables.contains(table)
     }
+}
+
+pub(crate) fn refuse_if_erased(touched: bool) -> Result<()> {
+    if touched {
+        return Err(Anomaly::incorrect(
+            "rtdb/erased-under-view",
+            "An erasure after the cut touches this read",
+        ));
+    }
+    Ok(())
 }
 
 #[derive(Clone)]

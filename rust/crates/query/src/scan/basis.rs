@@ -34,10 +34,8 @@ pub(super) async fn bounds(
     {
         let valid_time = valid.interval(clock)?;
         let system = selector(&scan.system_time, execution).await?;
-        let system_time = if let Some(t_cut) = read.cut_time() {
-            let system_limit = snapshot
-                .system_time_cap()
-                .map_or(t_cut, |cap| cap.min(t_cut));
+        let system_time = if let Some(system_limit) = read.system_limit(snapshot.system_time_cap())
+        {
             window(system_limit, clock, system, Selector::All)?.system_time
         } else {
             if system != Selector::Default {

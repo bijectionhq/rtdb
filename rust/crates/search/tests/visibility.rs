@@ -153,3 +153,97 @@ async fn label_visibility_precedes_ranking_and_expression_errors() -> Result<()>
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn visibility_native_nearest_refuses_before_opening_the_shortlist() -> Result<()> {
+    use rtdb_index::branches::{RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind};
+    use rtdb_query::{AdmittedDatabase, ErasureWitness, ReadAdmission};
+    use rtdb_search::{HeldVectorOverlay, NearestQuery, nearest::NativeNearest};
+    use rtdb_types::kernel::{Cut, Incarnation, Pos};
+
+    let index = history(false)?;
+    let memory = MemoryBudget::new(1 << 24);
+    let system = index.head().system_time;
+    let snapshot = branch_snapshot(
+        &index.view(MAIN_BRANCH, At::Latest, Layer::Merged, system)?,
+        &memory,
+    )?;
+    let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+    let table = TableRef::new("public", "docs");
+    let cut = Cut {
+        incarnation: Incarnation([3; 32]),
+        through: Pos(2),
+    };
+    let erased = ErasureWitness {
+        table: table.clone(),
+        iid: EntityId::Integer(1).iid(),
+        at: Pos(3),
+        time: system.next()?,
+    };
+    let context = |observed: bool| -> Result<_> {
+        let (seen, seen_time) = if observed {
+            (erased.at, erased.time)
+        } else {
+            (cut.through, system)
+        };
+        let admission = ReadAdmission::from_capture(
+            cut,
+            Some(system),
+            seen,
+            Some(seen_time),
+            Arc::from([erased.clone()]),
+        )?;
+        let database = DatabaseSnapshot {
+            partitions: vec![snapshot.clone()],
+            storage: Arc::clone(&storage),
+        };
+        let catalog = CatalogSnapshot::new_admitted(
+            "xtdb",
+            BTreeMap::from([(
+                "xtdb".into(),
+                AdmittedDatabase::from_capture(database, admission),
+            )]),
+        )?;
+        QueryContext::new(
+            catalog,
+            Arc::clone(&memory),
+            Timestamp::MAX,
+            "UTC",
+            QueryOptions::default(),
+            &CancellationToken::new(),
+        )
+    };
+    let declaration = RankedIndexDeclaration {
+        definition: RankedIndexDefinition {
+            columns: vec!["embedding".into()],
+            kind: RankedIndexKind::Ivf {
+                dimensions: 2,
+                recall_bits: 1.0f64.to_bits(),
+            },
+        },
+        position: cut.through.0,
+    };
+    let nearest = NativeNearest {
+        table: &table,
+        index: "ivf",
+        declaration: &declaration,
+        valid: system,
+        filters: &[],
+    };
+    let params = NearestQuery::new(vec![1.0, 0.0], Vec::new(), 1)?;
+    let overlay = HeldVectorOverlay::new(&memory)?;
+    let mounted = rtdb_vector::mounted_native_definition(&table, nearest.index, &declaration)?;
+    let uncovered = nearest
+        .query_mounted(context(false)?, &params, &overlay, &mounted)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(uncovered.code, "rtdb.vector/native-uncovered");
+    let error = nearest
+        .query_mounted(context(true)?, &params, &overlay, &mounted)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code, "rtdb/erased-under-view");
+    Ok(())
+}

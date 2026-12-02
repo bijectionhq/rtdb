@@ -158,6 +158,22 @@ impl CatalogSnapshot {
     pub fn read_admission(&self, database: &str) -> Result<Option<&ReadAdmission>> {
         Ok(self.database_capture(database)?.admission())
     }
+    /// Checks the entire table's captured erasure footprint before an access path narrows it.
+    pub fn require_table_admission(&self, name: &QualifiedTable) -> Result<Option<&ReadAdmission>> {
+        let read = self.read_admission(&name.database)?;
+        if let Some(read) = read {
+            if !self.permits_table(name) {
+                return Err(invalid(
+                    "scan-iid-scope",
+                    "The held catalog does not admit this table",
+                ));
+            }
+            crate::read_capture::refuse_if_erased(
+                read.crossing_erasures(&name.table).next().is_some(),
+            )?;
+        }
+        Ok(read)
+    }
     pub(crate) fn has_read_admission(&self) -> bool {
         self.databases.values().any(|capture| capture.admission().is_some())
     }

@@ -600,6 +600,7 @@ contract SearchCorrectness {
         -- Erasure after the cut and at or before the captured head refuses the whole query with rtdb/erased-under-view when its scoped IID domain intersects the erasure.
         -- Erasure in the cut removes that IID's prior rows from every capped answer.
         -- A reopened snapshot token preserves its requested cut and captures the applied head again at admission.
+        -- Native IVF with a captured read admission checks the whole table's erasure footprint before opening its shortlist at the selected system point.
 
     @invariant LiveSearchSharesTheCommitCut
         -- A committed native snapshot holds its admitted search postings alongside the primary live rows of that cut.

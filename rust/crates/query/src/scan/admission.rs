@@ -2,10 +2,9 @@ use std::{borrow::Cow, collections::BTreeSet};
 
 use rtdb_expr::{ArrowParameterCell, ParameterLookup, Parameters};
 use rtdb_plan::{Expr, Relation, RelationNode, Scan};
-use rtdb_temporal::basis::Admission;
-use rtdb_types::{Anomaly, Iid, Result, Value};
+use rtdb_types::{Iid, Result, Value};
 
-use crate::QueryContext;
+use crate::{QueryContext, read_capture::refuse_if_erased};
 
 pub(crate) fn require_query(
     relation: &Relation,
@@ -93,10 +92,7 @@ pub(crate) fn require_scan(
         return Ok(());
     };
     let table = &scan.table.name.table;
-    let mut erasures = read
-        .for_table(table)
-        .filter(|erase| read.basis().admit(erase.time, true, false) == Admission::Refuse)
-        .peekable();
+    let mut erasures = read.crossing_erasures(table).peekable();
     if erasures.peek().is_none() {
         return Ok(());
     }
@@ -113,15 +109,8 @@ pub(crate) fn require_scan(
     } else {
         None
     };
-    let erased = erasures.any(|erase| {
+    refuse_if_erased(erasures.any(|erase| {
         iids.as_ref().is_none_or(|iids| iids.contains(&erase.iid))
             && interval.is_none_or(|(lo, hi)| lo <= erase.iid && erase.iid <= hi)
-    });
-    if erased {
-        return Err(Anomaly::incorrect(
-            "rtdb/erased-under-view",
-            "An erasure after the cut touches this read",
-        ));
-    }
-    Ok(())
+    }))
 }

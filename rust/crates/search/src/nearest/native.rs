@@ -56,13 +56,21 @@ impl NativeNearest<'_> {
         overlay: &HeldVectorOverlay,
         mounted: Option<&VectorDefinition>,
     ) -> Result<(QueryCursor, usize, bool)> {
-        let database = context
-            .catalog
-            .database(context.catalog.default_database())?;
+        let name = QualifiedTable {
+            database: context.catalog.default_database().into(),
+            table: self.table.clone(),
+        };
+        let admission = context.catalog.require_table_admission(&name)?;
+        let database = context.catalog.database(&name.database)?;
         let [snapshot] = database.partitions.as_slice() else {
             return Err(native_uncovered());
         };
-        let system = context.current_time.as_micros()?;
+        let system = match admission {
+            Some(read) => read
+                .system_limit(snapshot.system_time_cap())
+                .ok_or_else(native_uncovered)?,
+            None => context.current_time.as_micros()?,
+        };
         let bounds = TemporalBounds {
             valid_time: Interval::at(self.valid)?,
             system_time: Interval::at(system)?,
