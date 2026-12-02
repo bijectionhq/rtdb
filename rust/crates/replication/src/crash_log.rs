@@ -92,6 +92,21 @@ fn directory(node_id: &str, now: Timestamp) -> Result<String> {
     Ok(format!("crashes/{node_id}/{}", Instant::from(seconds).to_iso_string()?))
 }
 
+pub(crate) async fn seal_crash_payload(
+    kms: &dyn rtdb_crypt::Kms,
+    generation: rtdb_crypt::Generation,
+    name: &ObjectKey,
+    payload: &[u8],
+) -> Result<rtdb_crypt::SealedRecord> {
+    rtdb_crypt::seal_record(kms, generation, crash_context(name), payload).await
+}
+
+fn crash_context(name: &ObjectKey) -> rtdb_crypt::Context {
+    rtdb_crypt::Context::Crash {
+        object_digest: rtdb_crypt::stored_frame_digest(name.as_str().as_bytes()),
+    }
+}
+
 struct Payload { bytes: Vec<u8>, _reservation: Arc<MemoryReservation> }
 impl AsRef<[u8]> for Payload { fn as_ref(&self) -> &[u8] { &self.bytes } }
 
@@ -288,6 +303,21 @@ fn write_tagged(out: &mut String, tag: &str, representation: &TransitValue) {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn seal_crash_payload_binds_the_original_immutable_name() {
+        use rtdb_crypt::{Generation, Kms, LocalKms, open};
+
+        let kms = LocalKms::new(|| 0);
+        let generation = Generation { database: uuid::Uuid::from_u128(17), number: 2 };
+        kms.create(generation).await.unwrap();
+        let original = ObjectKey::new("crashes/example/first/tx-ops.arrow").unwrap();
+        let other = ObjectKey::new("crashes/example/second/tx-ops.arrow").unwrap();
+        let sealed = seal_crash_payload(&kms, generation, &original, b"transactions").await.unwrap();
+        let recovered = open(&kms, generation.database, crash_context(&original), sealed.as_bytes()).await.unwrap();
+        assert_eq!(recovered.bytes.as_slice(), b"transactions");
+        assert!(open(&kms, generation.database, crash_context(&other), sealed.as_bytes()).await.is_err());
+    }
+
     use super::*;
     use rtdb_storage::MemoryStore;
     use rtdb_types::{TableRef, transit_value::to_json_value};
