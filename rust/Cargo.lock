@@ -5293,6 +5293,7 @@ dependencies = [
  "rtdb-server",
  "rtdb-storage",
  "rtdb-store",
+ "rtdb-tx",
  "rtdb-types",
  "serde",
  "serde_json",

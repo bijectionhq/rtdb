@@ -302,6 +302,13 @@ Use the `authority_id` and `control_connection_sha256` fields from `rtdb multi-a
   A pool worker can retry after the former serving and custody cells have both been removed.
 
 A regional gateway takes initial installations through `admit_install`.
+Use `rtdb-multi recover-alias` with a fresh name and installation to recover a portable archive when the source authority cannot certify a terminal cut.
+The command verifies the archive against the original application anchor and uses the separately retained archive vault for decryption.
+It reserves capacity in the destination directory before staging into independent destination media.
+The exact install attempt can be retried if the destination cell is full.
+The directory opens the reserved placement after Activation certifies the restored checkpoint as the new alias's serving floor.
+Retry the same command after an interruption to complete publication.
+The alias starts a new history with its own read bases and cursors.
 The commissioning record binds the journal trust anchor, the object namespace and the generation vault namespace to the initial incarnation.
 The installer resumes commissioning only with these exact resources.
 When a worker opens the application, it checks the directory's storage namespaces against the signed record and opens the stream under its recorded custody scope.

@@ -119,6 +119,12 @@ fn signed_hosted_stage_falls_back_to_the_backup_when_every_source_keeper_is_down
 
 #[test]
 #[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
+fn fresh_alias_recovers_an_archived_cut_without_source_authority() {
+    run_hosted_stage(SourceState::FreshAlias);
+}
+
+#[test]
+#[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
 fn signed_hosted_stage_selects_a_newer_portable_cut_over_a_usable_survivor() {
     run_hosted_stage(SourceState::OlderSurvivor);
 }
@@ -388,6 +394,7 @@ enum ReservationCrash {
 enum SourceState {
     CurrentSurvivor,
     Offline,
+    FreshAlias,
     OlderSurvivor,
     Reaper,
     ParkedReaper,
@@ -612,6 +619,99 @@ async fn stage_round_trip(source_state: SourceState) {
         files
     };
     database.checkpoint(attachments.clone()).await.unwrap();
+    if source_state == SourceState::FreshAlias {
+        use super::super::alias_archive::{AliasArchivePlacement, AliasDestination, RecoverAlias};
+
+        struct Placement<'a> {
+            authority: &'a ActivationAuthority,
+            installation: Uuid,
+            fail_publication_once: std::sync::atomic::AtomicBool,
+        }
+
+        #[async_trait::async_trait]
+        impl AliasArchivePlacement for Placement<'_> {
+            async fn reserve(&self, destination: &AliasDestination, published: bool) -> Result<()> {
+                assert_eq!(destination.name, "saved-archive");
+                assert_eq!(destination.installation, self.installation);
+                assert_eq!(destination.organization, "acme");
+                if published {
+                    assert!(self.authority.active_hosted_binding(&destination.name, self.installation, &destination.organization).await?.is_some());
+                }
+                Ok(())
+            }
+
+            async fn publish(&self, destination: &AliasDestination) -> Result<()> {
+                assert!(self.authority.active_hosted_binding(&destination.name, self.installation, &destination.organization).await?.is_some());
+                if self.fail_publication_once.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "test/placement-response", "Placement reply was lost"));
+                }
+                Ok(())
+            }
+        }
+        let source_key_vault = FileKms::open(&source_vault, || SystemClock.now().0).unwrap();
+        source_key_vault.enroll_recovery_vault().await.unwrap();
+        let original_cut = source.head(source_stream).await.unwrap();
+        let portable = database.portable_backup().await.unwrap();
+        export_archive(&archive_file, portable, SYNC).unwrap();
+        drop(database);
+        source_io.close_and_wait().await;
+        source_cluster.shutdown().await.unwrap();
+        assert!(source.head(source_stream).await.is_err());
+
+        let target = "saved-archive";
+        let operation = Uuid::new_v4();
+        let installation = Uuid::new_v4();
+        let operator = ActivationAuthority::hosted_operator_fixture(&control_binding, identity, destination_cell).await.unwrap();
+        let fields = BTreeMap::from([
+            ("--database".into(), target.into()), ("--installation".into(), installation.to_string()),
+            ("--organization".into(), "acme".into()), ("--install-attempt".into(), "1".into()),
+            ("--operation-id".into(), operation.to_string()), ("--incarnation".into(), predecessor.incarnation.to_string()),
+            ("--application-anchor".into(), path_text(&source_cluster.anchor_file())),
+            ("--application-stream".into(), stream_to_text(source_stream)), ("--archive".into(), path_text(&archive_file)),
+            ("--archive-key-vault".into(), path_text(&source_vault)), ("--journal".into(), path_text(&destination_file)),
+            ("--key-vault".into(), path_text(&destination_vault)), ("--bucket".into(), destination_objects.bucket.clone()),
+            ("--region".into(), "us-east-1".into()), ("--s3-endpoint".into(), endpoint.clone()),
+        ]);
+        let placement = Placement { authority: &operator, installation, fail_publication_once: true.into() };
+        let mut wrong_name = fields.clone();
+        wrong_name.insert("--database".into(), DATABASE.into());
+        assert!(RecoverAlias::parse(wrong_name).unwrap().restore(&operator, &placement).await.is_err());
+        assert_eq!(authority.binding(DATABASE).await.unwrap(), predecessor);
+        assert!(authority.active_hosted_binding(target, installation, "acme").await.unwrap().is_none());
+        let restore = RecoverAlias::parse(fields.clone()).unwrap();
+        assert_eq!(restore.restore(&operator, &placement).await.unwrap_err().code, "test/placement-response");
+        let first = restore.restore(&operator, &placement).await.unwrap();
+        assert_eq!(restore.restore(&operator, &placement).await.unwrap(), first);
+        let binding: Binding = serde_json::from_value(first["binding"].clone()).unwrap();
+        let active = authority.active_hosted_binding(target, installation, "acme").await.unwrap().unwrap();
+        assert_eq!(active.binding, binding);
+        assert_eq!(active.cell, destination_cell);
+        assert_eq!(authority.history_id(target, binding).await.unwrap().uuid(), binding.incarnation);
+        assert_ne!(binding.incarnation, predecessor.incarnation);
+        assert_eq!(serde_json::from_value::<SignedApplicationCut>(first["source_cut"].clone()).unwrap().through, original_cut);
+        assert_eq!(authority.binding(DATABASE).await.unwrap(), predecessor);
+        let mut changed_operation = fields;
+        changed_operation.insert("--operation-id".into(), Uuid::new_v4().to_string());
+        assert!(RecoverAlias::parse(changed_operation).unwrap().restore(&operator, &placement).await.is_err());
+        let hosted = HostedDatabase { name: target.into(), journal: destination_binding.clone(), key_vault: destination_vault, objects: destination_objects };
+        let (mut restored, _) = hosted.open(
+            binding.incarnation, operator.scope(target).unwrap(), destination_store.clone(), destination_keys.clone(),
+        ).unwrap();
+        let installed = restored.installed_backup().await.unwrap().unwrap();
+        assert_eq!(installed.source_incarnation(), predecessor.incarnation);
+        assert_eq!(installed.signed_source_cut().through, original_cut);
+        assert!(installed.page_custody().is_none());
+        let relocated = restored.installed_backup_file_relocations().await.unwrap();
+        assert_eq!(relocated.len(), attachments.len());
+        let first = relocated.iter().find(|file| file.source_file == attachments[0]).unwrap().destination_file;
+        let file = rtdb_store::read_file(destination_store.as_ref(), destination_keys.as_ref(), first).await.unwrap();
+        assert_eq!(file.bytes.as_slice(), b"portable object");
+        destination_io.close_and_wait().await;
+        broker.abort();
+        control_cluster.shutdown().await.unwrap();
+        destination_cluster.shutdown().await.unwrap();
+        return;
+    }
     if planned {
         use crate::multi::activation::{operator::HostedPublisher, recovery::{Intent, PredecessorStream, SourceAdmission}};
         use rtdb_tx::transact::{Cell, Op, Outcome, Row, Transact, Window};

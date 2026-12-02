@@ -445,6 +445,10 @@ pub trait Directory: Send + Sync {
     async fn admit_fleet_deployment(&self, _record: DeploymentRecord, _limit: u64, _attempt: NonZeroU64) -> Result<DeploymentRecord> {
         Err(Anomaly::unsupported("rtdb.directory/occupancy", "The directory has no fleet admission authority"))
     }
+    /// Admits an exact archive installation while leaving unfilled attempts open for retry.
+    async fn admit_archive_alias(&self, _record: DeploymentRecord, _limit: u64, _attempt: NonZeroU64) -> Result<DeploymentRecord> {
+        Err(Anomaly::unsupported("rtdb.directory/occupancy", "The directory has no archive admission authority"))
+    }
     async fn fleet_creation_closed(&self, _name: &str, _attempt: NonZeroU64) -> Result<bool> {
         Err(Anomaly::unsupported("rtdb.directory/occupancy", "The directory has no fleet admission authority"))
     }
@@ -800,7 +804,7 @@ impl MemoryDirectory {
         }
         Ok(())
     }
-    fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>) -> Result<DeploymentRecord> {
+    fn insert_deployment(&self, mut record: DeploymentRecord, limit: Option<u64>, attempt: Option<NonZeroU64>, close_on_full: bool) -> Result<DeploymentRecord> {
         if record.writer_handoff_pin.is_some() { return Err(pinned_handoff()); }
         let mut state = self.state()?;
         require_deployment_name(&record.name)?;
@@ -818,7 +822,7 @@ impl MemoryDirectory {
             return Err(creation_closed());
         }
         if occupies_slot(&record) && limit.is_some_and(|limit| state.occupancy >= limit) {
-            if let Some(attempt) = attempt {
+            if close_on_full && let Some(attempt) = attempt {
                 state.closed_creations.insert(record.name, attempt);
                 self.persist(&mut state)?;
                 return Err(creation_closed());
@@ -982,17 +986,21 @@ impl Directory for MemoryDirectory {
     }
 
     async fn create_deployment(&self, record: DeploymentRecord) -> Result<DeploymentRecord> {
-        self.insert_deployment(record, None, None)
+        self.insert_deployment(record, None, None, false)
     }
 
     async fn deployment_occupancy(&self) -> Result<u64> { Ok(self.state()?.occupancy) }
 
     async fn admit_deployment(&self, record: DeploymentRecord, limit: u64) -> Result<DeploymentRecord> {
-        self.insert_deployment(record, Some(limit), None)
+        self.insert_deployment(record, Some(limit), None, false)
     }
 
     async fn admit_fleet_deployment(&self, record: DeploymentRecord, limit: u64, attempt: NonZeroU64) -> Result<DeploymentRecord> {
-        self.insert_deployment(record, Some(limit), Some(attempt))
+        self.insert_deployment(record, Some(limit), Some(attempt), true)
+    }
+
+    async fn admit_archive_alias(&self, record: DeploymentRecord, limit: u64, attempt: NonZeroU64) -> Result<DeploymentRecord> {
+        self.insert_deployment(record, Some(limit), Some(attempt), false)
     }
 
     async fn fleet_creation_closed(&self, name: &str, attempt: NonZeroU64) -> Result<bool> {

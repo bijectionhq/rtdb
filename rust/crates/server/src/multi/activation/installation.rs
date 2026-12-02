@@ -272,7 +272,7 @@ impl ActivationAuthority {
     pub async fn prepare_hosted_application(
         &self, name: &str, deployment: Uuid, application: &StreamJournal, durability: HostedDurability,
     ) -> Result<HostedPreparation> {
-        self.prepare_hosted(name, deployment, application, durability, None).await
+        self.prepare_hosted(name, deployment, application, durability, None, None).await
     }
 
     pub async fn prepare_reserved_hosted_application(
@@ -281,12 +281,12 @@ impl ActivationAuthority {
         if reservation.org.is_empty() {
             return Err(conflict());
         }
-        self.prepare_hosted(name, reservation.installation, application, durability, Some(reservation)).await
+        self.prepare_hosted(name, reservation.installation, application, durability, Some(reservation), None).await
     }
 
-    async fn prepare_hosted(
+    pub(super) async fn prepare_hosted(
         &self, name: &str, deployment: Uuid, application: &StreamJournal, durability: HostedDurability,
-        reservation: Option<HostedReservation>,
+        reservation: Option<HostedReservation>, archive: Option<super::AliasArchivePlan>,
     ) -> Result<HostedPreparation> {
         self.access.require_operator()?;
         let cell = self.serving_cell.ok_or_else(configuration)?;
@@ -298,7 +298,9 @@ impl ActivationAuthority {
         let journal = application.anchor().journal().0;
         let prepared = |state: &State| {
             self.require_hosted_installation(state, deployment)?;
-            if state.grants_closed {
+            if let Some(archive) = archive {
+                if state.alias_archive.is_none_or(|record| record.plan != archive) { return Err(conflict()); }
+            } else if state.grants_closed {
                 return Err(conflict());
             }
             let candidate = state.hosted.as_ref().filter(|hosted| hosted.reservation == reservation)
@@ -317,12 +319,16 @@ impl ActivationAuthority {
 
         let candidate = HostedGenesis { journal, genesis: application.genesis().await.map_err(journal_error)? };
         self.ensure_control_stream(name).await?;
-        let initial = State::initial(candidate.incarnation(), Some(HostedInstallation {
+        let mut initial = State::initial(candidate.incarnation(), Some(HostedInstallation {
             deployment,
             cell,
             application: Some(HostedApplication { stream: candidate, durability }),
             reservation: reservation.clone(),
         }));
+        if let Some(plan) = archive {
+            initial.alias_archive = Some(super::alias_archive::AliasArchive { plan, published: None });
+            initial.grants_closed = true;
+        }
         let recorded = self.change(name, |state| match state {
             None => Ok(Some(initial.clone())),
             Some(state) => prepared(state).map(|_| None),

@@ -61,6 +61,7 @@ enum Op {
     DeploymentOccupancy,
     AdmitDeployment { record: DeploymentRecord, limit: u64 },
     AdmitFleetDeployment { record: DeploymentRecord, limit: u64, attempt: NonZeroU64 },
+    AdmitArchiveAlias { record: DeploymentRecord, limit: u64, attempt: NonZeroU64 },
     FleetCreationClosed { name: String, attempt: NonZeroU64 },
     Deployment { id: String },
     DeploymentByName { name: String },
@@ -174,6 +175,7 @@ async fn dispatch(directory: &dyn Directory, op: Op) -> Result<Reply> {
         Op::DeploymentOccupancy => Reply::DeploymentOccupancy(directory.deployment_occupancy().await?),
         Op::AdmitDeployment { record, limit } => Reply::Deployment(directory.admit_deployment(record, limit).await?),
         Op::AdmitFleetDeployment { record, limit, attempt } => Reply::Deployment(directory.admit_fleet_deployment(record, limit, attempt).await?),
+        Op::AdmitArchiveAlias { record, limit, attempt } => Reply::Deployment(directory.admit_archive_alias(record, limit, attempt).await?),
         Op::FleetCreationClosed { name, attempt } => Reply::FleetCreationClosed(directory.fleet_creation_closed(&name, attempt).await?),
         Op::Deployment { id } => Reply::OptionalDeployment(directory.deployment(&id).await?),
         Op::DeploymentByName { name } => Reply::OptionalDeployment(directory.deployment_by_name(&name).await?),
@@ -690,6 +692,9 @@ impl Directory for RemoteDirectory {
     }
     async fn admit_fleet_deployment(&self, record: DeploymentRecord, limit: u64, attempt: NonZeroU64) -> Result<DeploymentRecord> {
         match self.call(Op::AdmitFleetDeployment { record, limit, attempt }).await? { Reply::Deployment(record) => Ok(record), other => Err(protocol(other)) }
+    }
+    async fn admit_archive_alias(&self, record: DeploymentRecord, limit: u64, attempt: NonZeroU64) -> Result<DeploymentRecord> {
+        match self.call(Op::AdmitArchiveAlias { record, limit, attempt }).await? { Reply::Deployment(record) => Ok(record), other => Err(protocol(other)) }
     }
     async fn fleet_creation_closed(&self, name: &str, attempt: NonZeroU64) -> Result<bool> {
         match self.call(Op::FleetCreationClosed { name: name.to_owned(), attempt }).await? { Reply::FleetCreationClosed(closed) => Ok(closed), other => Err(protocol(other)) }

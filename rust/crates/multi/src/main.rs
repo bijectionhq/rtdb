@@ -24,6 +24,9 @@ Usage: rtdb-multi --build-info\n\
        rtdb-multi node --directory DIR --storage-root PATH --cache PATH --config FILE [--control ADDR] [--advertise-host HOST] [--zone ZONE] [--writer-assignment FILE] [--engine-version VERSION] [--park-after SECONDS] [--resident-idle-after SECONDS] [--min-residency SECONDS] [--max-active N] [--placement-capacity-plan FILE | --placement-capacity FILE] [--warm-replica-bytes BYTES] [--application-grants] [--activations-per-second N] [--isolation] [--no-local-compaction] [--memory-limit BYTES] --cell-secret FILE\n\
        rtdb-multi maintain-application --deployment NAME --node-control ADDR --cell-secret FILE\n\
        rtdb-multi commission-application-funding --name NAME --directory DIR --journal FILE --funding-journal FILE --cell-secret FILE\n\
+       rtdb-multi recover-alias --directory DIR --capacity N --database NEW-NAME --installation UUID --organization ORG --install-attempt N\n\
+                               --operation-id UUID --incarnation SOURCE-UUID --application-anchor FILE --application-stream HEX\n\
+                               --archive FILE --archive-key-vault DIR --journal FILE --key-vault DIR --bucket BUCKET [--region REGION] [--s3-endpoint URL]\n\
        rtdb-multi gateway --directory DIR --listen ADDR --config FILE [--flight-listen ADDR] [--load-listen LOOPBACK:PORT] --cell-secret FILE [--max-connections N] [--max-connections-per-deployment N] [--max-buffered-bytes BYTES] [--shutdown-grace SECONDS]\n\
                           [--install-listen ADDR --install-token-file FILE --install-org ORG --storage-root STORAGE [--install-capacity N]]\n\
                           [--disposal-token-file FILE]\n\
@@ -113,6 +116,11 @@ impl Arguments {
             "reaper" => &["directory", "storage-root", "config", "cell-secret", "application-recovery-config"],
             "settle-pool-predecessor" => &["request", "activation-profile", "journal", "key-vault", "storage-root"],
             "commission-replay-replicas" | "check-replay-replicas" => &["binding", "journal"],
+            "recover-alias" => &[
+                "directory", "capacity", "database", "installation", "organization", "install-attempt", "operation-id",
+                "incarnation", "application-anchor", "application-stream", "archive", "archive-key-vault", "journal",
+                "key-vault", "bucket", "region", "s3-endpoint",
+            ],
             "commission-application-funding" => &["directory", "journal", "funding-journal", "name", "cell-secret"],
             "list" => &["directory"],
             "drain" => &["directory", "member"],
@@ -271,6 +279,19 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 directory.as_ref(), authority.as_ref(), application.as_ref(), funding.as_ref(), arguments.required("name")?, &key,
             ).await?;
             println!("{}", serde_json::to_string(&placement).map_err(|error| io(std::io::Error::other(error)))?);
+            Ok(())
+        }
+        "recover-alias" => {
+            let directory = directory(arguments.required("directory")?).await?;
+            let capacity = arguments.required("capacity")?.parse().map_err(|_| usage("--capacity requires a nonnegative deployment limit".into()))?;
+            let fields = arguments.flags.into_iter().filter(|(name, _)| !matches!(name.as_str(), "directory" | "capacity"))
+                .map(|(name, value)| {
+                    let value = value.ok_or_else(|| usage(format!("--{name} requires a value")))?;
+                    Ok((format!("--{name}"), value))
+                }).collect::<Result<_>>()?;
+            let placement = rtdb_multi::ArchiveAliasAdmission { directory: directory.as_ref(), capacity };
+            let installed = rtdb_server::multi::RecoverAlias::parse(fields)?.run(&placement).await?;
+            println!("{installed}");
             Ok(())
         }
         "enable-admission-slots" => {

@@ -16,6 +16,8 @@ mod lineage;
 mod recovery_lag;
 #[cfg(feature = "backup-object-holds")]
 mod staged;
+#[cfg(feature = "backup-object-holds")]
+pub(super) mod alias_archive;
 #[cfg(all(unix, feature = "backup-object-holds"))]
 mod settle_objects;
 #[cfg(all(unix, feature = "backup-object-holds"))]

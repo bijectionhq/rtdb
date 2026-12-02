@@ -1814,6 +1814,143 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
 }
 
 #[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires a disposable loopback S3 service with Object Lock and the AWS CLI"]
+async fn the_archive_recovery_command_serves_an_independent_alias_after_source_loss() {
+    use std::{collections::BTreeSet, net::{IpAddr, Ipv4Addr}};
+    use rtdb_db::{MultiDatabase, MultiOptions};
+    use rtdb_node::{Clock, SystemClock};
+    use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
+    use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::MAIN_BRANCH};
+
+    let endpoint = std::env::var("RTDB_BACKUP_HOLD_TEST_ENDPOINT").unwrap();
+    let bucket = format!("rtdb-backup-hold-test-alias-{}", Uuid::new_v4().simple());
+    let created = Command::new("aws").args(["--no-cli-pager", "--endpoint-url", &endpoint, "--region", "us-east-1",
+        "s3api", "create-bucket", "--bucket", &bucket, "--object-lock-enabled-for-bucket"]).output().await.unwrap();
+    assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
+    let root = tempfile::tempdir().unwrap();
+    let mut source = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+    let source_anchor = source.anchor_file();
+    let source_journal = Arc::new(StreamJournal::for_cluster(&source, PRINCIPAL).unwrap());
+    let source_genesis = genesis(&source, 23);
+    let source_stream = source_genesis.stream_id();
+    let source_incarnation = Uuid::from_u128(source_stream.0);
+    let source_vault = root.path().join("source-vault");
+    rtdb_crypt::FileKms::create_directory(&source_vault).unwrap();
+    let keys = Arc::new(rtdb_crypt::FileKms::open(&source_vault, || SystemClock.now().0).unwrap());
+    keys.enroll_recovery_vault().await.unwrap();
+    let address = IpAddr::V4(Ipv4Addr::LOCALHOST);
+    let mut source_database = MultiDatabase::new(MultiOptions {
+        database: source_incarnation, stream: source_stream, node: address, lease_micros: 10_000_000, drift_micros: 100_000,
+    }, source_journal.clone(), Arc::new(rtdb_store::MemoryStore::default()), keys, Arc::new(|| SystemClock.now()))
+        .unwrap().with_stream_genesis(source_genesis).unwrap().with_history_journal(source_journal.clone());
+    source_database.create().await.unwrap();
+    assert!(matches!(source_database.tick(&BTreeSet::from([address])).await.unwrap(), rtdb_db::Role::Writer(_)));
+    source_database.transact(&Transact {
+        key: vec![1; 16], require: Vec::new(), window: Window::default(), guards: Vec::new(),
+        ops: vec![Op::Put { branch: MAIN_BRANCH.into(), table: TableRef::new("public", "items"), if_absent: false,
+            rows: vec![Row { id: EntityId::Integer(1), valid: None, custody_group: None,
+                cells: StructFields::from([("label".into(), Cell::Value(Value::Utf8("from-archive".into())))]),
+                protected_columns: Vec::new(), custody_payload: None,
+            }],
+        }],
+        otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+    }).await.unwrap();
+    let archive = root.path().join("archive.rtdb");
+    std::fs::write(&archive, source_database.portable_backup().await.unwrap().into_bytes()).unwrap();
+    drop(source_database);
+    source.shutdown().await.unwrap();
+    assert!(source_journal.head(source_stream).await.is_err());
+
+    let mut application = Cluster::start(Options::new([PRINCIPAL]).timed()).await.unwrap();
+    let mut activation = Cluster::start(Options::new([PRINCIPAL])).await.unwrap();
+    let application_binding = root.path().join("application.json");
+    binding(&application, &application_binding, genesis(&application, 31)).await;
+    let control_binding = root.path().join("control.json");
+    let namespace = StreamJournal::for_cluster(&activation, PRINCIPAL).unwrap().namespace_genesis().await.unwrap();
+    binding(&activation, &control_binding, namespace).await;
+    let profile = root.path().join("activation-profile.json");
+    std::fs::write(&profile, json!({ "shards": [control_binding] }).to_string()).unwrap();
+    let (authority, _) = ActivationAuthority::profile_identity(&profile).unwrap();
+    let vault = root.path().join("destination-vault");
+    rtdb_crypt::FileKms::create_directory(&vault).unwrap();
+    let cell_secret = root.path().join("cell-secret");
+    std::fs::write(&cell_secret, [13u8; 32]).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let directory = MemoryDirectory::new();
+    let directory_address = listener.local_addr().unwrap().to_string();
+    let stop = CancellationToken::new();
+    let directory_task = tokio::spawn(rtdb_directory::serve(listener, directory.clone(), stop.clone()));
+    let environment = Environment { directory: directory_address,
+        objects: format!("s3://{bucket}?region=us-east-1&endpoint={endpoint}").into(),
+        vault, control_binding: profile, cell_secret, authority: authority.to_string(), cell: Uuid::new_v4().to_string(),
+    };
+    let name = "archived-shop";
+    let operation = Uuid::new_v4();
+    let installation = Uuid::new_v4();
+    let recover = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"));
+        command.kill_on_drop(true).arg("recover-alias")
+            .args(["--directory", &environment.directory, "--capacity", "1", "--database", name,
+                "--installation", &installation.to_string(), "--organization", "acme", "--install-attempt", "1",
+                "--operation-id", &operation.to_string(), "--incarnation", &source_incarnation.to_string(),
+                "--application-stream", &stream_to_text(source_stream), "--bucket", &bucket, "--region", "us-east-1", "--s3-endpoint", &endpoint])
+            .arg("--application-anchor").arg(&source_anchor).arg("--archive").arg(&archive)
+            .arg("--archive-key-vault").arg(&source_vault).arg("--journal").arg(&application_binding)
+            .arg("--key-vault").arg(&environment.vault);
+        environment.configure_cell(&mut command);
+        command
+    };
+    let mut filler = directory.create_deployment(DeploymentRecord::new("filler", "acme", 0)).await.unwrap();
+    let full = recover().output().await.unwrap();
+    assert!(!full.status.success());
+    assert!(String::from_utf8_lossy(&full.stderr).contains("rtdb.multi/cell-full"));
+    assert!(directory.deployment_by_name(name).await.unwrap().is_none());
+    filler.lifecycle = Lifecycle::Vacant;
+    let version = filler.version;
+    directory.replace_deployment(filler, version).await.applied().unwrap();
+    let installed = recover().output().await.unwrap();
+    assert!(installed.status.success(), "{}", String::from_utf8_lossy(&installed.stderr));
+    let installed: serde_json::Value = serde_json::from_slice(&installed.stdout).unwrap();
+    let binding = serde_json::from_value::<rtdb_server::multi::activation::Binding>(installed["binding"].clone()).unwrap();
+    assert_ne!(binding.incarnation, source_incarnation);
+    let published = directory.deployment_by_name(name).await.unwrap().unwrap();
+    assert_eq!(published.lifecycle, Lifecycle::Live);
+    assert_eq!(published.id, installation.to_string());
+
+    let configuration = root.path().join("node.yaml");
+    std::fs::write(&configuration, format!("journal: {application_binding:?}\nauthn: !SingleRootUser\n  password: cell-test\nserver:\n  port: 0\n")).unwrap();
+    let mut node = environment.process("node", &configuration).arg("--cache").arg(root.path().join("cache")).spawn().unwrap();
+    let control = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(address) = directory.members().await.unwrap().into_iter()
+                .find(|member| member.may_receive_placements(rtdb_directory::now_ms())).and_then(|member| member.control_address)
+            { break address; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let capabilities = Arc::new(CellSecret::from_file(&environment.cell_secret).unwrap());
+    let ready = control::call(&control, &Request::Activate { name: name.into() }, Duration::from_secs(20), &ControlKey(capabilities.clone())).await;
+    assert!(matches!(ready, Ok(Response::Held { .. })), "the recovered alias must activate normally: {ready:?}");
+    let pgwire = tokio::spawn(gateway::serve(listener, directory.clone(), gateway::GatewayOptions::new(capabilities), stop.clone()));
+    let (sql, connection) = funded_cell_sql(address, name, Some(installation)).await;
+    funded_cell_rows(&sql, &["from-archive"]).await;
+    let retry = recover().output().await.unwrap();
+    assert!(retry.status.success(), "{}", String::from_utf8_lossy(&retry.stderr));
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&retry.stdout).unwrap(), installed);
+    drop(sql);
+    connection.await.unwrap().unwrap();
+    node.kill().await.unwrap();
+    stop.cancel();
+    pgwire.await.unwrap().unwrap();
+    directory_task.await.unwrap().unwrap();
+    activation.shutdown().await.unwrap();
+    application.shutdown().await.unwrap();
+}
+
+#[cfg(unix)]
 #[derive(Clone, Copy)]
 enum FundingFault { LiveWriter, InterruptedCommissioner }
 

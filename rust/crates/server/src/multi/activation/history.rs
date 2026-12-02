@@ -616,7 +616,7 @@ impl ActivationAuthority {
         self.control_proof(name, stream, position, &record).await
     }
 
-    async fn authenticated_floor(
+    pub(super) async fn authenticated_floor(
         &self, name: &str, expected: Binding, application: &rtdb_stream_journal::StreamJournal,
         stream: StreamId, through: Lsn,
     ) -> Result<SignedLineageFloor> {
