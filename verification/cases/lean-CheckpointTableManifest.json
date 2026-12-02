@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/CheckpointTableManifest.lean"
+      "verification/rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean"
     ],
     "files": [
-      "verification/lean/CheckpointTableManifest.lean"
+      "verification/rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CheckpointTableManifest.lean",
+          "file": "verification/rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean",
           "find": "if registry table then some (digest (written table)) else none",
           "replace": "some (digest (written table))"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/CheckpointTableManifest.lean",
+          "file": "verification/rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean",
           "find": "manifest table = some (digest (observed table))",
           "replace": "(manifest table).isSome"
         }
