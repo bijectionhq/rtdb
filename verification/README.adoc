@@ -416,7 +416,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
   Verus checks the native reader selection decision over the locally captured catalog list.
   The selected Rust maintenance and storage tests exercise the single-partition authority and the transfer of its lifetime into provider I/O.
   `verus/read_lease` verifies that a provider request begins only strictly before its read lease deadline.
-* `tla/CompactionGroup.tla` checks durable, complete sibling publication for one replacement.
+* The link:tla/RTDBCompaction.cfg[compaction publication configuration] checks one durable, complete output group per replacement.
+  The link:rtdb/evidence/W5-group-landed.md[standalone and composed gate] rejects an early child, a missing child and a child from another generation.
   `tla/CompactionOverlap.tla` compares exact sibling membership with a high-water mark across two interleaved generations.
   The Rust catalog regression checks the corresponding admission behavior.
 * link:rtdb/RTDB/Reclaim/Collection.lean[`RTDB.Reclaim.Collection`] proves that collection preserves every remaining root's closure.

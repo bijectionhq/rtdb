@@ -263,7 +263,7 @@ The catalogue's previous COMPACT-1 obligation maps to these laws and to the comp
 Lean covered overlay routing, row occurrence coverage and same-time normalization.
 Native replays covered mixed IID depths, recency branches, erasures and the exact-generation catalog guard.
 
-**Start from:** `maintenance/src/{merge,job,publication}.rs` and `merge/`; Verus areas `compaction_heap`, `iid_partition`, `tiered_publication`; `lean/` compaction files; `tla/CompactionGroup.tla`.
+**Start from:** `maintenance/src/{merge,job,publication}.rs` and `merge/`; Verus areas `compaction_heap`, `iid_partition`, `tiered_publication`; `lean/` compaction files; the [publication configuration](tla/RTDBCompaction.cfg) and [coverage controls](rtdb/evidence/W5-group-landed.md).
 
 **Open obligations:**
 
