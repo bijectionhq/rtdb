@@ -39,4 +39,50 @@ theorem progress_enabled {phase : Phase} (pending : phase ≠ .complete) :
       | succ remaining => exact ⟨_, .settle remaining⟩
   | complete => contradiction
 
+def tick (before after : Phase) : Prop :=
+  after = before ∨ Progress before after
+
+def fairProgress (run : Nat → Phase) : Prop :=
+  ∀ step, run step ≠ .complete → ∃ later, step < later ∧ Progress (run (later - 1)) (run later)
+
+theorem rank_nonincreasing {run : Nat → Phase}
+    (steps : ∀ step, tick (run step) (run (step + 1))) {start later : Nat} (ordered : start ≤ later) :
+    rank (run later) ≤ rank (run start) := by
+  induction later with
+  | zero =>
+    have : start = 0 := by omega
+    subst start
+    exact Nat.le_refl _
+  | succ later ih =>
+    by_cases sameIndex : start = later + 1
+    · subst start
+      exact Nat.le_refl _
+    · have previous : start ≤ later := by omega
+      rcases steps later with same | work
+      · simpa only [same] using ih previous
+      · exact Nat.le_trans (Nat.le_of_lt (progress_decreases_rank work)) (ih previous)
+
+theorem eventually_complete (run : Nat → Phase)
+    (steps : ∀ step, tick (run step) (run (step + 1))) (fair : fairProgress run) (start : Nat) :
+    ∃ later, start ≤ later ∧ run later = .complete := by
+  generalize size : rank (run start) = previous
+  induction previous using Nat.strongRecOn generalizing start with
+  | ind previous ih =>
+    by_cases finished : run start = .complete
+    · exact ⟨start, Nat.le_refl start, finished⟩
+    · obtain ⟨next, later, progress⟩ := fair start finished
+      have preceding : start ≤ next - 1 := by omega
+      have decrease := progress_decreases_rank progress
+      have before := rank_nonincreasing steps preceding
+      have smaller : rank (run next) < previous := by omega
+      obtain ⟨endStep, ordered, complete⟩ := ih (rank (run next)) smaller next rfl
+      exact ⟨endStep, by omega, complete⟩
+
+theorem pending_stutter_breaks_fairness (inventory : Nat) :
+    ¬ fairProgress (fun _ => .armed inventory) := by
+  intro fair
+  obtain ⟨_, _, progress⟩ := fair 0 (by simp)
+  have impossible := progress_decreases_rank progress
+  exact Nat.lt_irrefl _ impossible
+
 end RTDB.Erase.Live
