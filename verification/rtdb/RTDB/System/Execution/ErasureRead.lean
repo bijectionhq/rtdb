@@ -1,0 +1,195 @@
+import RTDB.Core.Resolve
+import RTDB.Erase.Temporal
+import RTDB.System.Compose.Database
+
+set_option autoImplicit false
+
+namespace RTDB.System.Execution
+
+open Core
+
+private def entryOf {Value : Type} : Compose.Database.Slot Value → Option (Entry Value) :=
+  Option.map fun frame => frame.stored.entry
+
+private def batchesAt {Value : Type} (slots : List (Compose.Database.Slot Value)) : List (Batch Value) :=
+  batches (slots.filterMap entryOf)
+
+/-- Use a physical prefix so that a Kafka barrier occupies a slot without advancing time. -/
+def recordedTimeThrough {Value : Type} (view : Log.View (Compose.Database.Slot Value)) (cut : Pos) : Time :=
+  (Resolve.lastBatchTime ((view.history.take cut).map entryOf)).getD (tMin - 1)
+
+private theorem recordedTimeThrough_eq {Value : Type} (view : Log.View (Compose.Database.Slot Value)) (cut : Pos) :
+    recordedTimeThrough view cut = (((batchesAt (view.history.take cut)).getLast?).map Batch.t_c).getD (tMin - 1) := by
+  simp only [recordedTimeThrough, Resolve.lastBatchTime, batchesAt]
+  rw [List.filterMap_map, Function.id_comp]
+
+private theorem actual_batch_member {Value : Type} {slots : List (Compose.Database.Slot Value)}
+    {frame : Framed Value} {batch : Batch Value} {index : Nat}
+    (positioned : slots[index]? = some (some frame)) (stored : frame.stored.entry = .batch batch) :
+    batch ∈ batchesAt slots := by
+  have found : Entry.batch batch ∈ slots.filterMap entryOf :=
+    List.mem_filterMap.mpr ⟨some frame, List.mem_of_getElem? positioned, by simp [entryOf, stored]⟩
+  exact List.mem_filterMap.mpr ⟨.batch batch, found, rfl⟩
+
+private theorem earlier_batch_time {Value : Type} {bs : List (Batch Value)} {batch : Batch Value}
+    (ordered : bs.Pairwise (fun left right => left.t_c < right.t_c)) (member : batch ∈ bs) :
+    ∃ last, bs.getLast? = some last ∧ batch.t_c ≤ last.t_c := by
+  rcases List.eq_nil_or_concat bs with empty | ⟨before, last, nonempty⟩
+  · simp [empty] at member
+  · rw [nonempty, List.concat_eq_append] at member ordered ⊢
+    refine ⟨last, List.getLast?_concat, ?_⟩
+    rcases List.mem_append.mp member with earlier | current
+    · exact Int.le_of_lt ((List.pairwise_append.mp ordered).2.2 _ earlier _ (by simp))
+    · exact (List.mem_singleton.mp current) ▸ Int.le_refl _
+
+theorem batch_time_matches_physical_cut {Value : Type} (view : Log.View (Compose.Database.Slot Value))
+    (cut : Pos) {position : Pos} {frame : Framed Value} {batch : Batch Value}
+    (valid : WF (view.history.filterMap (fun slot => slot.map (·.stored.entry))))
+    (positive : 0 < position) (located : view.history[position - 1]? = some (some frame))
+    (stored : frame.stored.entry = .batch batch) :
+    batch.t_c ≤ recordedTimeThrough view cut ↔ position ≤ cut := by
+  have ordered : (batchesAt view.history).Pairwise (fun left right => left.t_c < right.t_c) := valid.1
+  have split : batchesAt view.history = batchesAt (view.history.take cut) ++ batchesAt (view.history.drop cut) := by
+    calc
+      batchesAt view.history = batchesAt (view.history.take cut ++ view.history.drop cut) :=
+        congrArg batchesAt (List.take_append_drop cut view.history).symm
+      _ = _ := by simp only [batchesAt, batches, List.filterMap_append]
+  rw [split, List.pairwise_append] at ordered
+  constructor
+  · intro included
+    apply Nat.le_of_not_gt
+    intro follows
+    have after : (view.history.drop cut)[position - 1 - cut]? = some (some frame) := by
+      have pastCut : cut ≤ position - 1 := Nat.le_pred_of_lt follows
+      rw [List.getElem?_drop, Nat.add_sub_of_le pastCut, located]
+    have member := actual_batch_member after stored
+    have beyond : recordedTimeThrough view cut < batch.t_c := by
+      rw [recordedTimeThrough_eq]
+      cases last : (batchesAt (view.history.take cut)).getLast? with
+      | none =>
+        have fromGenesis := (valid.2 batch (actual_batch_member located stored)).1.1
+        simpa [last] using Int.lt_of_lt_of_le (Int.sub_lt_self tMin (by decide : (0 : Int) < 1)) fromGenesis
+      | some observed =>
+        have timeBefore := ordered.2.2 observed (List.mem_of_getLast? last) batch member
+        simpa [last] using timeBefore
+    exact Int.not_lt.mpr included beyond
+  · intro included
+    have before : (view.history.take cut)[position - 1]? = some (some frame) := by
+      have within : position - 1 < cut :=
+        Nat.lt_of_lt_of_le (Nat.sub_lt positive (Nat.succ_pos 0)) included
+      rw [List.getElem?_take_of_lt within, located]
+    obtain ⟨last, ends, dominates⟩ := earlier_batch_time ordered.1 (actual_batch_member before stored)
+    simpa [recordedTimeThrough_eq, ends] using dominates
+
+def physicalReadBasis {Value : Type} (view : Log.View (Compose.Database.Slot Value))
+    (cut seen : Pos) (cap : Time) : Option Temporal.Basis :=
+  let throughCut := recordedTimeThrough view cut
+  let throughSeen := recordedTimeThrough view seen
+  if cut ≤ seen ∧ seen ≤ view.head ∧ throughCut ≤ throughSeen ∧ cap ≤ throughCut + 1 then
+    some ⟨throughCut, throughSeen, cap⟩
+  else none
+
+private theorem physical_basis_has_recorded_times {Value : Type}
+    {view : Log.View (Compose.Database.Slot Value)} {cut seen : Pos} {cap : Time} {basis : Temporal.Basis}
+    (captured : physicalReadBasis view cut seen cap = some basis) :
+    basis.cut = recordedTimeThrough view cut ∧ basis.seen = recordedTimeThrough view seen := by
+  dsimp only [physicalReadBasis] at captured
+  split at captured
+  · cases captured
+    exact ⟨rfl, rfl⟩
+  · contradiction
+
+structure RecordedErasure {Value : Type} (view : Log.View (Compose.Database.Slot Value))
+    (table : TableRef) (event : Temporal.Event Iid Value) where
+  position : Pos
+  positive : 0 < position
+  batch : Batch Value
+  located : ∃ frame, view.history[position - 1]? = some (some frame) ∧ frame.stored.entry = .batch batch
+  time : event.time = batch.t_c
+  scope : EraseScope
+  bound : Pos
+  operation : batch.ops[event.ordinal]? = some (.erase scope bound)
+  sameTable : scope.table = table
+  covered : event.iid ∈ scope.iids
+  bounded : bound ≤ position
+  lowered : event.op = if bound = position then .erase
+    else .eraseBefore (recordedTimeThrough view (bound - 1) + 1)
+
+theorem RecordedErasure.is_marker {Value : Type} {view : Log.View (Compose.Database.Slot Value)}
+    {table : TableRef} {event : Temporal.Event Iid Value} (placement : RecordedErasure view table event) :
+    event.op.isErase = true := by
+  rw [placement.lowered]
+  split <;> rfl
+
+theorem RecordedErasure.time_matches_cut {Value : Type}
+    {view : Log.View (Compose.Database.Slot Value)} {table : TableRef} {event : Temporal.Event Iid Value}
+    (placement : RecordedErasure view table event) (valid : WF (view.history.filterMap (fun slot => slot.map (·.stored.entry))))
+    (cut : Pos) : event.time ≤ recordedTimeThrough view cut ↔ placement.position ≤ cut := by
+  obtain ⟨_, located, stored⟩ := placement.located
+  rw [placement.time]
+  exact batch_time_matches_physical_cut view cut valid placement.positive located stored
+
+/-- At a cut containing the erasure, two histories with that marker have the same answer if they agree after clipping. -/
+theorem fresh_erasure_independent_at_physical_cut {Value : Type} {table : TableRef}
+    (view : Log.View (Compose.Database.Slot Value)) {cut seen : Pos} {cap : Time} {basis : Temporal.Basis}
+    (valid : WF (view.history.filterMap (fun slot => slot.map (·.stored.entry))))
+    (captured : physicalReadBasis view cut seen cap = some basis)
+    (eraser : Temporal.Event Iid Value) (placement : RecordedErasure view table eraser) (applied : placement.position ≤ cut)
+    (left right : List (Temporal.Event Iid Value)) (meets : Iid → Bool) (window : Temporal.Window)
+    (leftMarker : eraser ∈ left) (rightMarker : eraser ∈ right)
+    (sameRemaining : left.filter (Erase.Temporal.keepMarker eraser) = right.filter (Erase.Temporal.keepMarker eraser)) :
+    Temporal.answer left basis meets window = Temporal.answer right basis meets window := by
+  have atCut := (physical_basis_has_recorded_times captured).1
+  have included : Temporal.inCut basis eraser = true := by
+    unfold Temporal.inCut
+    rw [atCut]
+    exact decide_eq_true ((placement.time_matches_cut valid cut).mpr applied)
+  exact Erase.Temporal.fresh_noninterference left right basis eraser meets window
+    leftMarker rightMarker included sameRemaining
+
+/-- A touching erasure in `(cut, seen]` still refuses the old cut after clipping. -/
+theorem clipped_old_cut_refuses_observed_erasure {Value : Type} {table : TableRef}
+    (view : Log.View (Compose.Database.Slot Value)) {cut seen : Pos} {cap : Time} {basis : Temporal.Basis}
+    (valid : WF (view.history.filterMap (fun slot => slot.map (·.stored.entry))))
+    (captured : physicalReadBasis view cut seen cap = some basis)
+    (eraser : Temporal.Event Iid Value) (placement : RecordedErasure view table eraser)
+    (afterCut : cut < placement.position) (observed : placement.position ≤ seen)
+    (events : List (Temporal.Event Iid Value)) (meets : Iid → Bool) (window : Temporal.Window)
+    (present : eraser ∈ events) (touches : meets eraser.iid = true) :
+    Temporal.answer (events.filter (Erase.Temporal.keepMarker eraser)) basis meets window = .error .erasedUnderView := by
+  obtain ⟨atCut, atSeen⟩ := physical_basis_has_recorded_times captured
+  have cutBefore : basis.cut < eraser.time := by
+    rw [atCut]
+    exact Int.lt_of_not_ge (fun early => Nat.not_le_of_lt afterCut ((placement.time_matches_cut valid cut).mp early))
+  have markerSeen : eraser.time ≤ basis.seen := by
+    rw [atSeen]
+    exact (placement.time_matches_cut valid seen).mpr observed
+  exact Erase.Temporal.clipped_old_view_refuses events basis eraser meets window present
+    (Temporal.erasureTouches_iff.mpr ⟨placement.is_marker, cutBefore, markerSeen, touches⟩)
+
+theorem a_barrier_preserves_the_read_cut_and_erase_bound :
+    let digest : Digest := Vector.replicate 32 0
+    let iid : Iid := Vector.replicate 16 0
+    let table : TableRef := ⟨"public", "people"⟩
+    let scope : EraseScope := ⟨table, [iid]⟩
+    let first : Framed Unit := ⟨1, ⟨digest, none⟩, ⟨.batch ⟨6, [], none, none⟩, digest⟩⟩
+    let batch : Batch Unit := ⟨7, [.assert digest, .erase scope 2], none, none⟩
+    let later : Framed Unit := ⟨3, ⟨digest, none⟩, ⟨.batch batch, digest⟩⟩
+    let view : Log.View (Compose.Database.Slot Unit) := ⟨[some first, none, some later], 0, by decide⟩
+    let eraser : Temporal.Event Iid Unit := ⟨iid, ⟨7, 1⟩, .eraseBefore 7⟩
+    physicalReadBasis view 2 3 7 = some ⟨6, 7, 7⟩ ∧ Nonempty (RecordedErasure view table eraser) := by
+  refine ⟨rfl, ⟨{
+    position := 3
+    positive := by decide
+    batch := _
+    located := ⟨_, rfl, rfl⟩
+    time := rfl
+    scope := _
+    bound := 2
+    operation := rfl
+    sameTable := rfl
+    covered := by simp
+    bounded := by decide
+    lowered := rfl }⟩⟩
+
+end RTDB.System.Execution

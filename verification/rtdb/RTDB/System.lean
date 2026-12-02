@@ -7,6 +7,7 @@ import RTDB.System.Default
 import RTDB.System.Execution
 import RTDB.System.Execution.ByteRange
 import RTDB.System.Execution.Compaction
+import RTDB.System.Execution.ErasureRead
 import RTDB.System.Execution.FeedHolds
 import RTDB.System.Execution.Isolation
 import RTDB.System.Execution.RecordedHistory
