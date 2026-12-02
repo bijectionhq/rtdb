@@ -13,7 +13,7 @@
       "order": 109,
       "name": "lean-trie-wire-paths-baseline",
       "expect": {
-        "axiom_reports": 7
+        "axiom_reports": 9
       }
     },
     {

@@ -3,7 +3,7 @@ import Std
 /-!
 | Port source | Theorem mapping |
 | --- | --- |
-| `verification/lean/TrieWirePaths.lean` | `RTDB.TrieWirePaths.<name>` → `RTDB.Repr.Layout.WirePaths.<name>` for each theorem below. |
+| `verification/lean/TrieWirePaths.lean` | `RTDB.TrieWirePaths.<name>` → `RTDB.Repr.Layout.WirePaths.<name>` for theorems shared with the port source. |
 -/
 
 namespace RTDB.Repr.Layout.WirePaths
@@ -22,6 +22,20 @@ def Bucket.code : Bucket → Nat
 
 def boundedEncodedPath (bytes : List Nat) : Prop :=
   ∃ path : Path, path.length ≤ 64 ∧ path.map Bucket.code = bytes
+
+def nibble (byte lane : Nat) : Nat :=
+  if lane = 0 then byte / 16 else byte % 16
+
+def byteDepth (depth : Nat) : Prop := depth < 16
+
+theorem nibbles_reconstruct_a_byte (byte : Nat) (bounded : byte < 256) :
+    nibble byte 0 < 16 ∧ nibble byte 1 < 16 ∧ 16 * nibble byte 0 + nibble byte 1 = byte := by
+  simp [nibble] <;> omega
+
+theorem nibble_depth_matches_byte_depth (depth : Nat) :
+    depth < 32 ↔ byteDepth (depth / 2) := by
+  unfold byteDepth
+  omega
 
 private theorem all_bucket_codes (bytes : List Nat) (valid : ∀ digit ∈ bytes, digit < 4) :
     ∃ path : Path, path.map Bucket.code = bytes := by
@@ -131,6 +145,8 @@ theorem serialized_selection_preserves_order_and_multiplicity {root : Path} {nod
 
 #print axioms decoded_nodes_recover_every_path_and_row
 #print axioms bounded_encoded_path_iff
+#print axioms nibbles_reconstruct_a_byte
+#print axioms nibble_depth_matches_byte_depth
 #print axioms canonical_wire_round_trip
 #print axioms decoding_reconstructs_a_well_placed_tree
 #print axioms restored_wire_recovers_the_root_and_every_bucket
