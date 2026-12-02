@@ -1,4 +1,5 @@
 import Std
+import RTDB.Recovery.OrderedIndex
 
 namespace RTDB.Recovery.Select
 
@@ -55,6 +56,17 @@ def rank (lineageFloor : Nat) (candidates : List Candidate) : Except Unit (List 
   if candidates.any conflicts then .error ()
   else .ok ((candidates.filter (fun candidate => candidate.verified && decide (lineageFloor ≤ candidate.cut)))
     |>.mergeSort (fun left right => decide (right.cut ≤ left.cut)))
+
+theorem selection_is_function (lineageFloor floor head : Nat) (candidates : List Candidate)
+    (announcements : List AnnouncePosition)
+    (leftRank rightRank : Except Unit (List Candidate))
+    (leftBases rightBases : List AnnouncePosition)
+    (rankLeft : rank lineageFloor candidates = leftRank)
+    (rankRight : rank lineageFloor candidates = rightRank)
+    (basesLeft : bases floor head announcements = leftBases)
+    (basesRight : bases floor head announcements = rightBases) :
+    leftRank = rightRank ∧ leftBases = rightBases :=
+  ⟨rankLeft.symm.trans rankRight, basesLeft.symm.trans basesRight⟩
 
 theorem rank_conflict_iff (floor : Nat) (candidates : List Candidate) :
     rank floor candidates = .error () ↔

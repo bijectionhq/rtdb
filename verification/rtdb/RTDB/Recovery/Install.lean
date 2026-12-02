@@ -131,6 +131,51 @@ theorem replay_suffix_from_checkpoint (applyEntry : S → E → S) (init : S)
     rw [List.take_take, Nat.min_eq_left ordered]
   rw [← atBase, List.take_append_drop]
 
+inductive CursorReplay (source : List E) : Nat → Nat → List E → Prop where
+  | stop (cut : Nat) : CursorReplay source cut cut []
+  | retry : CursorReplay source start target delivered → CursorReplay source start target delivered
+  | deliver (original : source[start]? = some entry)
+      (rest : CursorReplay source (start + 1) target delivered) :
+      CursorReplay source start target (entry :: delivered)
+
+theorem cursor_replay_covers_exact_segment
+    (replay : CursorReplay source start target delivered) :
+    start ≤ target ∧ delivered = (source.take target).drop start := by
+  have suffix : start ≤ target ∧ delivered.length = target - start ∧
+      delivered ++ source.drop target = source.drop start := by
+    induction replay with
+    | stop => simp
+    | retry _ ih => exact ih
+    | @deliver position entry _ _ original _ ih =>
+      obtain ⟨present, same⟩ := List.getElem?_eq_some_iff.mp original
+      obtain ⟨ordered, count, exactSuffix⟩ := ih
+      refine ⟨by omega, by simp only [List.length_cons]; omega, ?_⟩
+      rw [List.cons_append, exactSuffix, List.drop_eq_getElem_cons present, same]
+  obtain ⟨ordered, count, exactSuffix⟩ := suffix
+  refine ⟨ordered, ?_⟩
+  have selected := congrArg (List.take (target - start)) exactSuffix
+  rw [List.take_drop, Nat.add_sub_of_le ordered] at selected
+  rw [← count, List.take_append_of_le_length (Nat.le_refl _), List.take_length] at selected
+  exact selected
+
+theorem certified_checkpoint_with_retried_delivery
+    (applyEntry : S → E → S) (init : S) (replay : CursorReplay source start target delivered) :
+    delivered.foldl applyEntry ((source.take start).foldl applyEntry init) =
+      (source.take target).foldl applyEntry init := by
+  obtain ⟨ordered, exactSuffix⟩ := cursor_replay_covers_exact_segment replay
+  rw [exactSuffix]
+  exact replay_suffix_from_checkpoint applyEntry init source start target ordered
+
+def snapshotAt (applyEntry : S → E → S) (init : S) (source : List E) (basis : Nat) : Option S :=
+  if basis ≤ source.length then some ((source.take basis).foldl applyEntry init) else none
+
+theorem snapshot_reply_is_at_the_requested_basis
+    (applyEntry : S → E → S) (init : S) (source : List E) (basis : Nat) (value : S)
+    (reply : snapshotAt applyEntry init source basis = some value) :
+    basis ≤ source.length ∧ value = (source.take basis).foldl applyEntry init := by
+  unfold snapshotAt at reply
+  split at reply <;> simp_all
+
 theorem install_exact {applyEntry : S → E → S} {init : S} (cut : VerifiedCut applyEntry init) :
     install cut = (cut.source.take cut.target).foldl applyEntry init := by
   rw [install, cut.exactSuffix, cut.certifiedBase]

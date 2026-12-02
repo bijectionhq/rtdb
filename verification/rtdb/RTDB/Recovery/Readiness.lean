@@ -1,3 +1,5 @@
+import RTDB.Recovery.Cursor
+
 namespace RTDB.Recovery.Readiness
 
 inductive Verdict where
@@ -64,5 +66,15 @@ theorem readiness_honest
       · split at verdict
         · simp_all
         · split at verdict <;> contradiction
+
+theorem activated_writer_uses_replayed_image
+    (applyEntry : S → E → S) (init : S) (source : List E) (state : Cursor.Folded S)
+    (head target served : Nat) (linearizable writer : Bool) (sealedMine : Option Nat)
+    (installed : Cursor.Agrees applyEntry init source state)
+    (ready : readiness state.cut head linearizable sealedMine target writer = .writable served) :
+    writer = true ∧ sealedMine = some served ∧ served ≤ source.length ∧
+      state.value = (source.take served).foldl applyEntry init := by
+  obtain ⟨rfl, leading, sealed⟩ := (readiness_honest state.cut head target linearizable writer sealedMine).1 served ready
+  exact ⟨leading, sealed, installed.1, installed.2⟩
 
 end RTDB.Recovery.Readiness

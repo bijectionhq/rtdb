@@ -108,6 +108,18 @@ def step (applyEntry : S → E → S) (state : Folded S) (frame : Frame E) :
   | .skip => .ok state
   | refusal => .error refusal
 
+theorem no_progress_on_error (applyEntry : S → E → S) (state : Folded S)
+    (frame : Frame E) (refusal : Decision)
+    (failed : step applyEntry state frame = .error refusal) :
+    (refusal = .gap ∨ refusal = .regressed) ∧
+      (match step applyEntry state frame with
+      | .ok next => next
+      | .error _ => state) = state := by
+  constructor
+  · cases verdict : decide state.cut frame.atPosition frame.extendsTip frame.matchesOverlap <;>
+      simp [step, verdict] at failed <;> simp [← failed]
+  · rw [failed]
+
 def Agrees (applyEntry : S → E → S) (init : S) (source : List E) (state : Folded S) : Prop :=
   state.cut ≤ source.length ∧ state.value = (source.take state.cut).foldl applyEntry init
 
