@@ -28,15 +28,15 @@ theorem guard_only_reports_the_broker_cut {Value State : Type} (part : Kafka.Par
     {caller : SessionId} {epoch position atRequest invocation : Nat}
     (confirmed : part.observed caller (.head epoch position atRequest true invocation))
     (resolver : Core.Resolve.ProgramPort State Value) (fold : Core.Machine State (Core.Batch Value))
-    (keyOf : Core.Resolve.Guard.KeyOf) (historyFloor : Nat) (requested : Core.Time)
+    (projection : Core.Resolve.Guard.TouchProjection) (historyFloor : Nat) (requested : Core.Time)
     (key : Option Core.RetryKey) (guards : List Core.Resolve.Guard)
-    (admitted : Core.Resolve.Guard.admit keyOf (entriesAt part position) historyFloor guards = .ok ()) :
+    (admitted : Core.Resolve.Guard.admitWithEraseRanges projection (entriesAt part position) historyFloor guards = .ok ()) :
     let history := entriesAt part position
     let validation : Core.Resolve.Validation := ⟨position, Core.Resolve.lastBatchTime history, requested⟩
-    Core.Resolve.prepareSubmission resolver fold keyOf history historyFloor requested key (.guardsOnly guards) =
+    Core.Resolve.prepareSubmissionWithEraseRanges resolver fold projection history historyFloor requested key (.guardsOnly guards) =
       .ok (.validated validation) ∧ (Core.Resolve.PreparedSubmission.validated (V := Value) validation).batch? = none := by
   have exactCut :=
-    (Core.Resolve.guards_only_validated_exactly_when_admitted resolver fold keyOf
+    (Core.Resolve.guards_only_validated_after_range_admission resolver fold projection
       (entriesAt part position) historyFloor requested key guards).mpr admitted
   rw [observed_cut_length part confirmed] at exactCut
   exact ⟨exactCut, Core.Resolve.validation_has_no_batch _⟩
@@ -46,16 +46,16 @@ theorem write_free_selection_reports_the_broker_cut {Value State : Type} (part :
     {caller : SessionId} {epoch position atRequest invocation : Nat}
     (confirmed : part.observed caller (.head epoch position atRequest true invocation))
     (resolver : Core.Resolve.ProgramPort State Value) (fold : Core.Machine State (Core.Batch Value))
-    (keyOf : Core.Resolve.Guard.KeyOf) (historyFloor : Nat) (requested : Core.Time)
+    (projection : Core.Resolve.Guard.TouchProjection) (historyFloor : Nat) (requested : Core.Time)
     (key : Option Core.RetryKey) (guards : List Core.Resolve.Guard) (program : Core.Resolve.ProposedOp Value)
-    (admitted : Core.Resolve.Guard.admit keyOf (entriesAt part position) historyFloor guards = .ok ())
+    (admitted : Core.Resolve.Guard.admitWithEraseRanges projection (entriesAt part position) historyFloor guards = .ok ())
     (noWrites : Core.Resolve.runProgram resolver
       (Core.fold fold ((entriesAt part position).filterMap id)) program = .ok []) :
     let history := entriesAt part position
     let validation : Core.Resolve.Validation := ⟨position, Core.Resolve.lastBatchTime history, requested⟩
-    Core.Resolve.prepareSubmission resolver fold keyOf history historyFloor requested key (.guardedWrite guards program) =
+    Core.Resolve.prepareSubmissionWithEraseRanges resolver fold projection history historyFloor requested key (.guardedWrite guards program) =
       .ok (.validated validation) ∧ (Core.Resolve.PreparedSubmission.validated (V := Value) validation).batch? = none := by
-  have exactCut := Core.Resolve.write_free_selection_validates_at_confirmed_cut resolver fold keyOf
+  have exactCut := Core.Resolve.write_free_selection_validates_after_range_admission resolver fold projection
     (entriesAt part position) historyFloor requested key guards program admitted noWrites
   rw [observed_cut_length part confirmed] at exactCut
   exact ⟨exactCut, Core.Resolve.validation_has_no_batch _⟩

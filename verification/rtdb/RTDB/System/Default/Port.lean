@@ -149,13 +149,13 @@ theorem resolved_intake_position_is_unique {Value : Type} (port : Log.Port (Opti
 
 /-- Guard validation scans committed frames at their physical predecessor coordinates. -/
 theorem guard_checks_actual_committed_slots {Value : Type} (view : Log.View (Option (Framed Value)))
-    (keyOf : Resolve.Guard.KeyOf) (historyFloor : Pos) (guards : List Resolve.Guard) :
-    Resolve.Guard.admit keyOf (view.history.map frameEntry) historyFloor guards = .ok () ↔
+    (projection : Resolve.Guard.TouchProjection) (historyFloor : Pos) (guards : List Resolve.Guard) :
+    Resolve.Guard.admitWithEraseRanges projection (view.history.map frameEntry) historyFloor guards = .ok () ↔
       (∀ guard ∈ guards, historyFloor ≤ guard.since ∧ guard.since ≤ view.head) ∧
       ∀ guard ∈ guards, ∀ frame position,
         view.history[position - 1]? = some (some frame) → guard.since < position → position ≤ view.head →
-        Resolve.Guard.entryTouches keyOf guard (some frame.stored.entry) = false := by
-  rw [Resolve.guard_exact]
+        Resolve.Guard.entryTouchesWithEraseRanges projection guard (some frame.stored.entry) = false := by
+  rw [Resolve.guard_exact_with_erase_ranges]
   simp only [List.length_map, List.getElem?_map, Nat.lt_succ_iff, Log.View.head]
   apply and_congr_right
   intro _
@@ -171,6 +171,20 @@ theorem guard_checks_actual_committed_slots {Value : Type} (view : Log.View (Opt
       cases slot with
       | none => rfl
       | some frame => exact framesHold guard known frame position located after within
+
+theorem authenticated_erase_range_refuses_an_overlapping_guard :
+    let table : TableRef := ⟨"public", "t"⟩
+    let range : Resolve.GuardRange := ⟨[4], some [8], by decide_cbv⟩
+    let guard : Resolve.Guard := ⟨table, range, 0⟩
+    let ownership : Resolve.Guard.TouchProjection := ⟨fun _ _ => [], fun _ => [range]⟩
+    let digest : Digest := Vector.replicate 32 0
+    let frame : Framed Unit := ⟨1, ⟨digest, none⟩,
+      ⟨.batch ⟨1, [.erase ⟨table, []⟩ 1], none, none⟩, digest⟩⟩
+    let view : Log.View (Option (Framed Unit)) := ⟨[some frame], 0, Nat.zero_le _⟩
+    Resolve.Guard.admitWithEraseRanges ownership (view.history.map frameEntry) 0 [guard] =
+      .error (.touched 0 1) := by
+  cbv
+
 
 def catalogAt {Value : Type} (port : Log.Port (Option (Framed Value))) (time : Nat) : Core.Control.Catalog :=
   Core.fold (Core.Control.machine Value) ((port.view time).history.filterMap frameEntry)
