@@ -283,6 +283,9 @@ The [retained receipt law](rtdb/RTDB/System/Execution/CatalogReceipts.lean) chec
 CL-21 states compaction progress under fair scheduling.
 Placement, scheduling and encoded output can vary while answers at admissible cuts agree.
 The [catalog range refinement](rtdb/RTDB/Repr/Catalog/RangeRefinement.lean) preserves erasure refusals and the IID, committed coordinate and image observed at each admitted point in the query window.
+The [selected-version theorem](rtdb/RTDB/Repr/Catalog/RangeRefinement.lean#L62) preserves canonical valid spans and their system ends when both successful projections start at the version’s committed system coordinate.
+It requires the read-cap ceiling bounds and a query window that contains the observed points before the cap.
+The [range version audit](rtdb/evidence/W5-range-version-landed.md) covers the theorem through the representation and RTDB roots.
 The catalogue's previous COMPACT-1 obligation maps to these laws and to the composed compaction fragment.
 
 **Earlier evidence:** Verus checked the production merge heap and base-four bucketing.
