@@ -29,7 +29,7 @@ A page is a read at cut `through` admitted with `seen` set to the applied head.
 It uses the same label projection and erasure rules as Query.
 An erasure at or below `through` hides the erased events at every page position.
 An erasure in `(through, seen]` causes a touching page to refuse with `rtdb/erased-under-view`.
-An explicit feed hold keeps a starting cut available beyond the consumer's session.
+An explicit feed hold protects the journal suffix required by a starting cut from trimming, including after the consumer's session ends.
 Its deadline is recorded history time and the first applied history time at or above the deadline expires it.
 See link:../../verification/rtdb/RTDB/Read/Changes.lean[change-feed laws] and link:../../verification/rtdb/RTDB/Reclaim/Policy.lean[hold and floor laws].
 
@@ -132,7 +132,7 @@ G22 Legal holds and custody policy::
 Bijection owns legal holds, pins, custody permits and proof of destruction.
 Its `Scope.g22` law combines the legal-hold, erasure and key-custody laws.
 RTDB supplies `KeyService` milestones, ordered erasure and disposal, and the sharing-fork domain.
-The RTDB `Hold` used by Bijection retains a feed cursor and expires in recorded history time.
+The RTDB `Hold` used by Bijection protects the feed cursor's journal suffix and expires in recorded history time.
 The adapter principal is the authority for `ERASE`, `Floor`, `DropTable` and disposal in Bijection databases and their sharing domains.
 Every Bijection writer for a database authenticates to RTDB as that database's one principal, including after a change of cell.
 
@@ -144,4 +144,5 @@ The adapter contract adds half-open byte-key ranges with an optional upper bound
 The earlier numeric range stays available until Bijection's resolver migrates to the byte-key range.
 
 The joint decisions name link:../../rust/proto/rtdb.adapter.v1.proto[`rtdb.adapter.v1`] as the persistence boundary and Bijection W7 S10 as the cutoff for the legacy Store server.
+See link:../../rust/crates/adapter/README.md[the Flight adapter contract].
 See link:../../verification/kernel/DECISIONS.md[the joint decisions].
