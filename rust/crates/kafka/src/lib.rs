@@ -7,6 +7,7 @@ mod sealed;
 mod log_configuration;
 mod tail;
 mod tls;
+mod topic_config;
 mod trim;
 pub mod connect;
 
