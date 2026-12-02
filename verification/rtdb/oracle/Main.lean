@@ -1,5 +1,8 @@
 import Lean.Data.Json
+import RTDB.Erase.Exec
 import RTDB.Log.Kafka
+import RTDB.Recovery.Oracle
+import RTDB.Writer.Replay
 
 set_option autoImplicit false
 set_option warningAsError true
@@ -37,7 +40,11 @@ def selftest : Fixture :=
       [.sequenced 1 0 11, .barrier 9, .barrier 0, .sequenced 1 1 12]]
   ⟨"selftest", "oracle/selftest.jsonl", String.join (cases.map fun row => row.compress ++ "\n")⟩
 
-def fixtures : List Fixture := [selftest]
+def fixtures : List Fixture :=
+  [selftest,
+   ⟨"erase", "link/areas/erase_kernel/fixtures.tsv", RTDB.Erase.Exec.emit⟩,
+   ⟨"fold", "../../rust/crates/fold/tests/fixtures/fold.json", RTDB.Recovery.Oracle.fixture⟩,
+   ⟨"writer_session", "../../rust/crates/tenure/tests/replay.txt", RTDB.TenureReplay.fixture⟩]
 
 def emit (fixture : Fixture) : IO Unit := do
   let temporary := fixture.path.addExtension s!"{← IO.Process.getPID}.tmp"
