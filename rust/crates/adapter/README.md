@@ -38,6 +38,7 @@ The `Backend` performs authorization and executes the request through the ordere
 It returns domain refusals as `proto::refusal::Reason`.
 Submit supplies the complete batch, including conditions and fallbacks, to the resolver in a single call.
 `select_changes` calls the fold's range-selected or first-touch primitive with the snapshot's applied head.
+It lowers the requested ranges and caps the group count at the backend's configured maximum.
 The adapter bounds the in-exchange wait to 30 seconds and asks the backend to observe progress strictly above each pending head.
 The final attempt uses the same deadline and returns its covered page.
 Publication of the resulting feed page remains subject to the live serving admission checks.

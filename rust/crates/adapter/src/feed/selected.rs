@@ -1,14 +1,14 @@
-use std::{future::Future, time::Duration};
+use std::{future::Future, num::NonZeroUsize, time::Duration};
 
 use rtdb_fold::changes::{
     Basis, GroupAdmission, Retained,
-    feed::{self, Effect, FirstTouchPage, Poll, Request, SelectedPage, Wait},
+    feed::{self, Effect, FirstTouchPage, KeyRange, Poll, Request, SelectedPage, Selection, Wait},
 };
 
-use crate::Outcome;
+use crate::{Outcome, proto};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FeedProjection {
+enum FeedProjection {
     Full,
     FirstTouch,
 }
@@ -18,8 +18,50 @@ pub enum FeedPage<'a, G> {
     FirstTouch(FirstTouchPage<'a>),
 }
 
-/// Admit the table-local feed at the supplied snapshot's applied head.
+/// Select changes from the authorized table's applied snapshot.
+/// The caller supplies the maximum selected groups and the per-group admission.
 pub fn select_changes<'a, G>(
+    history: Retained<'a, Effect<'a, G>>,
+    request: &proto::ChangesRequest,
+    seen: u64,
+    wait: Wait,
+    max_groups: NonZeroUsize,
+    admit: impl FnMut(Basis, &Effect<'a, G>) -> GroupAdmission,
+) -> Outcome<Poll<FeedPage<'a, G>>> {
+    let invalid = || proto::refusal::Reason::IncompleteHistory(proto::Empty {});
+    let ranges = request
+        .ranges
+        .iter()
+        .map(|range| KeyRange::new(&range.start, range.end.as_deref()).ok_or_else(invalid))
+        .collect::<Result<Vec<_>, _>>()?;
+    let selection = if ranges.is_empty() {
+        Selection::All
+    } else {
+        Selection::Ranges(&ranges)
+    };
+    let limit_groups = NonZeroUsize::new(request.limit_groups as usize)
+        .map_or(max_groups, |requested| requested.min(max_groups));
+    let projection = match request.projection() {
+        proto::ChangeProjection::Full => FeedProjection::Full,
+        proto::ChangeProjection::FirstTouch => FeedProjection::FirstTouch,
+        proto::ChangeProjection::Unspecified => return Err(invalid()),
+    };
+    select(
+        history,
+        Request {
+            after: request.after,
+            through: request.through,
+            selection,
+            wait,
+            limit_groups: Some(limit_groups),
+        },
+        seen,
+        projection,
+        admit,
+    )
+}
+
+fn select<'a, G>(
     history: Retained<'a, Effect<'a, G>>,
     request: Request<'_>,
     seen: u64,
@@ -83,9 +125,9 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::Cell, num::NonZeroUsize};
+    use std::cell::Cell;
 
-    use rtdb_fold::changes::feed::{KeyRange, Selection, Touch};
+    use rtdb_fold::changes::feed::Touch;
 
     use super::*;
 
@@ -123,7 +165,7 @@ mod tests {
             limit_groups: Some(NonZeroUsize::MIN),
         };
         let Poll::Ready(FeedPage::Full(full)) =
-            select_changes(history(), request, 3, FeedProjection::Full, |_, _| VISIBLE).unwrap()
+            select(history(), request, 3, FeedProjection::Full, |_, _| VISIBLE).unwrap()
         else {
             panic!("expected full page");
         };
@@ -132,7 +174,7 @@ mod tests {
         assert_eq!(full.batches[0].groups[0].touch(), Touch::Erase(erase));
 
         let Poll::Ready(FeedPage::FirstTouch(first)) =
-            select_changes(history(), request, 3, FeedProjection::FirstTouch, |_, _| {
+            select(history(), request, 3, FeedProjection::FirstTouch, |_, _| {
                 VISIBLE
             })
             .unwrap()
@@ -149,7 +191,7 @@ mod tests {
     #[test]
     fn adapter_feed_refuses_at_the_effective_cursor_floor() {
         let entries: [Option<Vec<Effect<'_, ()>>>; 2] = [None, None];
-        let result = select_changes(
+        let result = select(
             Retained {
                 trimmed_through: 6,
                 history_floor: 7,
@@ -170,6 +212,53 @@ mod tests {
             matches!(result, Err(crate::proto::refusal::Reason::CursorExpired(refusal))
             if refusal.floor == 7)
         );
+    }
+
+    #[test]
+    fn adapter_feed_request_lowers_unbounded_selection_and_caps_group_limits() {
+        let entries = [
+            Some(vec![Effect::Key {
+                key: b"a",
+                group: (),
+            }]),
+            Some(vec![Effect::Key {
+                key: b"b",
+                group: (),
+            }]),
+            Some(vec![Effect::Key {
+                key: b"c",
+                group: (),
+            }]),
+        ];
+        let history = || Retained {
+            trimmed_through: 0,
+            history_floor: 0,
+            entries: &entries,
+        };
+        let request = proto::ChangesRequest {
+            ranges: vec![proto::ByteRange {
+                start: bytes::Bytes::from_static(b"b"),
+                end: None,
+            }],
+            through: Some(3),
+            projection: proto::ChangeProjection::Full.into(),
+            limit_groups: 9,
+            ..Default::default()
+        };
+        let Poll::Ready(FeedPage::Full(page)) = select_changes(
+            history(),
+            &request,
+            3,
+            Wait::Immediate,
+            NonZeroUsize::MIN,
+            |_, _| VISIBLE,
+        )
+        .unwrap() else {
+            panic!("expected full page")
+        };
+        assert_eq!(page.inspected_through, 2);
+        assert_eq!(page.batches.len(), 1);
+        assert_eq!(page.batches[0].groups[0].touch(), Touch::Key(b"b"));
     }
 
     #[tokio::test]

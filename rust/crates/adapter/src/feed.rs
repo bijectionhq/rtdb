@@ -3,7 +3,7 @@ use rtdb_fold::changes;
 use crate::proto::{Empty, Refusal, refusal};
 
 mod selected;
-pub use selected::{FeedPage, FeedProjection, poll_changes, select_changes};
+pub use selected::{FeedPage, poll_changes, select_changes};
 
 fn change_refusal(error: changes::Refusal, floor: u64) -> refusal::Reason {
     match error {

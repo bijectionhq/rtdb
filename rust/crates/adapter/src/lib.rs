@@ -10,7 +10,7 @@ mod feed;
 mod flight;
 mod validate;
 
-pub use feed::{FeedPage, FeedProjection, select_changes};
+pub use feed::{FeedPage, select_changes};
 pub use flight::{
     Backend, ChangePoll, Outcome, ReadStream, Row, Rows, SubmitSuccess, Verb, exchange,
 };
