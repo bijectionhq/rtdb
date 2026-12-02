@@ -102,10 +102,8 @@ def applied (h : List (Option (Entry V))) : List (Intake × Pos) := accepts empt
 def watermarks (logical : Machine S (Batch V)) (h : List (Entry V)) : Watermarks :=
   (fold (machine logical) h).2
 
-def resumePoint (hw : Watermarks) : Coord :=
-  match hw .source with
-  | none => ⟨0, 0⟩
-  | some c => ⟨c.t, c.ord + 1⟩
+def resumePoint (hw : Watermarks) : Option Coord :=
+  (hw .source).map fun c => ⟨c.t, c.ord + 1⟩
 
 theorem coord_lt_trans {a b c : Coord} (ab : a < b) (bc : b < c) : a < c := by
   change Coord.Lt a b at ab
@@ -213,14 +211,15 @@ theorem source_resolved_at_most_once (h : List (Option (Entry V))) :
 theorem resume_exact (logical : Machine S (Batch V)) (h : List (Entry V)) (installed : Watermarks)
     (exactInstall : installed = watermarks logical h) :
     resumePoint installed = resumePoint (watermarks logical h) ∧
-      ∀ c, installed .source = some c → resumePoint installed = ⟨c.t, c.ord + 1⟩ := by
+      ∀ c, installed .source = some c → resumePoint installed = some ⟨c.t, c.ord + 1⟩ := by
   exact ⟨congrArg resumePoint exactInstall, fun c known => by simp [resumePoint, known]⟩
 
 
 theorem resume_is_first_after_watermark (hw : Watermarks) (c next : Coord)
-    (known : hw .source = some c) :
-    c < next ↔ resumePoint hw = next ∨ resumePoint hw < next := by
-  simp only [resumePoint, known]
+    (known : hw .source = some c) (resuming : resumePoint hw = some resume) :
+    c < next ↔ resume = next ∨ resume < next := by
+  have position : (⟨c.t, c.ord + 1⟩ : Coord) = resume := by simpa [resumePoint, known] using resuming
+  subst resume
   change Coord.Lt c next ↔ { t := c.t, ord := c.ord + 1 } = next ∨
     Coord.Lt { t := c.t, ord := c.ord + 1 } next
   cases c with

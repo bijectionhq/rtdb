@@ -18,8 +18,11 @@ theorem apply_ignoring_intake_hw_duplicates_resolution :
   decide
 
 theorem resume_from_intake_hw_restarts_at_an_applied_submission :
-    Intake.resumePoint (Intake.advance Intake.empty duplicate) ≠ duplicate.coord := by
+    Intake.resumePoint (Intake.advance Intake.empty duplicate) ≠ some duplicate.coord := by
   decide
+
+theorem fresh_intake_starts_at_the_source_beginning :
+    Intake.resumePoint Intake.empty = none := rfl
 
 private def redacted : Resolve.Receipt.State Unit := fun _ => some (.redacted 3 10)
 
