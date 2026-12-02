@@ -140,7 +140,7 @@ impl Acquirer {
                 .await?.ok_or_else(invalid_plan)?;
             if prepared.key_hold != plan.key_hold || prepared.lineage != plan.lineage { return Err(invalid_plan()); }
             let versions = plan.versions.iter().map(|version| (version.key.as_str(), version)).collect::<BTreeMap<_, _>>();
-            if prepared.files.iter().any(|version| versions.get(version.key.as_str()) != Some(&version)) {
+            if prepared.files().any(|version| versions.get(version.key.as_str()) != Some(&version)) {
                 return Err(invalid_plan());
             }
             Some(prepared)
@@ -170,7 +170,7 @@ impl Acquirer {
         }).await?;
         phase(operation, "apply_object_holds", async {
             let already_held = prepared.as_ref().into_iter()
-                .flat_map(|plan| plan.files.iter().chain(plan.lineage.versions()))
+                .flat_map(|plan| plan.files().chain(plan.lineage.versions()))
                 .map(|version| version.key.as_str()).collect::<BTreeSet<_>>();
             for (key, version) in targets {
                 if already_held.contains(version.key.as_str()) { continue; }

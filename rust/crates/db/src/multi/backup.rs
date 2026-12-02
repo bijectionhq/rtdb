@@ -27,7 +27,7 @@ mod prepared_replay;
 pub use prepared_replay::{PreparedCheckpointCache, PreparedCheckpointOffer, PreparedDelta, PreparedRecoveryBackup, PreparedReplaySource};
 pub(crate) use prepared_replay::PreparedRestore;
 use prepared_replay::PreparedSourcePages;
-pub use prestage::PreparedBackupFiles;
+pub use prestage::{PreparedAttachments, PreparedBackupFiles};
 pub use files::BackupFileRelocation;
 use files::{ArchivedFiles, RelocationIndex};
 mod salvage;
@@ -248,6 +248,7 @@ pub struct VerifiedBackup {
     custody_generation: Generation,
     prepared_restore: Option<PreparedRestore>,
     prepared_pages: Option<PreparedSourcePages>,
+    prepared_attachments: Option<PreparedAttachments>,
 }
 
 impl VerifiedBackup {
@@ -258,7 +259,8 @@ impl VerifiedBackup {
     ) -> Result<Self> {
         transactions.require_authenticated_portable_checkpoint()?;
         custody_keys.check_readable(custody_generation).await?;
-        Ok(Self { source, manifest_sha256, transactions, files, custody_keys, custody_generation, prepared_restore: None, prepared_pages: None })
+        Ok(Self { source, manifest_sha256, transactions, files, custody_keys, custody_generation,
+            prepared_restore: None, prepared_pages: None, prepared_attachments: None })
     }
 
     async fn package_checkpoint(&self, proof: &[u8]) -> Result<PortableBackup> {
@@ -473,7 +475,8 @@ impl MultiDatabase {
         &mut self, backup: VerifiedBackup, hold: Option<RecoveryKeyHold>, operation: Option<Uuid>,
     ) -> Result<InstalledBackup> {
         Box::pin(async move {
-            let VerifiedBackup { mut source, manifest_sha256, mut transactions, files, custody_keys, custody_generation, prepared_restore, prepared_pages: _ } = backup;
+            let VerifiedBackup { mut source, manifest_sha256, mut transactions, files, custody_keys, custody_generation,
+                prepared_restore, prepared_pages: _, prepared_attachments } = backup;
             if source.cut.basis.incarnation() == self.incarnation() {
                 return Err(Anomaly::incorrect("rtdb/restore-same-deployment", "Restore needs a fresh deployment identity"));
             }
@@ -520,10 +523,11 @@ impl MultiDatabase {
                 self.check_backup_key_hold(hold, state.generation)?;
                 self.stream.kms.retain_recovery_key(hold).await?;
             }
-            let (portable_file_index, destination_files) = match files {
-                Some(files) => {
+            let generation = Generation { database: self.options.database, number: state.generation };
+            let relocations = match (files, prepared_attachments) {
+                (None, Some(attachments)) if hold.is_some() && custody_generation == generation => attachments.relocations(generation)?,
+                (Some(files), None) => {
                     let mut index = RelocationIndex::default();
-                    let generation = Generation { database: self.options.database, number: state.generation };
                     for (source_file, attachment) in files.entries() {
                         custody_keys.check_readable(custody_generation).await?;
                         let destination_file = match attachment {
@@ -540,11 +544,17 @@ impl MultiDatabase {
                         };
                         index.relocations.push(BackupFileRelocation { source_file, destination_file });
                     }
-                    custody_keys.check_readable(custody_generation).await?;
-                    let index_id = self.write_file(&files::encode_relocations(&index)?).await?;
-                    (Some(index_id), relocation_ids(index_id, &index.relocations).collect())
+                    index
                 }
-                None => (None, Vec::new()),
+                (None, None) => RelocationIndex::default(),
+                _ => return Err(invalid_backup()),
+            };
+            let (portable_file_index, destination_files) = if relocations.relocations.is_empty() {
+                (None, Vec::new())
+            } else {
+                custody_keys.check_readable(custody_generation).await?;
+                let index_id = self.write_file(&files::encode_relocations(&relocations)?).await?;
+                (Some(index_id), relocation_ids(index_id, &relocations.relocations).collect())
             };
             source.authentication.signed_installation = Some(SignedInstallationAnchor {
                 journal,

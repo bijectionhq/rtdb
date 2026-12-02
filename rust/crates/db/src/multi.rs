@@ -44,7 +44,7 @@ pub(crate) mod store_hold;
 mod timed_store;
 mod timing;
 pub(crate) mod writer_checkpoint;
-pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, PreparedBackupFiles, PreparedCheckpointCache, PreparedCheckpointOffer, PreparedDelta, PreparedRecoveryBackup, PreparedReplaySource, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
+pub use backup::{BackupFileRelocation, BackupObjectReadback, CheckpointRef, HoldRef, InstalledBackup, PortableBackup, PreparedAttachments, PreparedBackupFiles, PreparedCheckpointCache, PreparedCheckpointOffer, PreparedDelta, PreparedRecoveryBackup, PreparedReplaySource, RecoveryBackup, SalvageEvidence, SalvageSource, SalvagedBackup, VerifiedBackup};
 pub(crate) use backup::PreparedRestore;
 pub use handoff::ReleasedHolding;
 pub use keeper_clock::{KeeperClock, KeeperTime};

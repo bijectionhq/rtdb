@@ -74,7 +74,10 @@ impl Release {
                 }
             }
             prepared_inputs::release_temporary(store.as_ref(), &inventory, hold, manifest_sha256).await?;
-            inventory.staging_uploads(hold.authority, readback.incarnation)?.retire_source_archive().await?;
+            let uploads = inventory.staging_uploads(hold.authority, readback.incarnation)?;
+            prepared_inputs::retire_unselected_attachments(store.as_ref(), &inventory, &uploads,
+                readback.incarnation, hold.operation, &readback.held_versions).await?;
+            uploads.retire_source_archive().await?;
             Ok::<(), Anomaly>(())
         }.await;
         io.close_and_wait().await;

@@ -27,8 +27,48 @@ struct FileReceipt {
     ciphertext_bytes: usize,
 }
 
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreparedAttachments {
+    entries: Vec<PreparedAttachment>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PreparedAttachment {
+    source: String,
+    destination: String,
+    version: PhysicalObjectVersion,
+}
+
+impl PreparedAttachments {
+    pub fn versions(&self) -> impl Iterator<Item = &PhysicalObjectVersion> {
+        self.entries.iter().map(|entry| &entry.version)
+    }
+
+    pub(super) fn require_sources(&self, files: &[String]) -> Result<()> {
+        if !self.entries.iter().map(|entry| &entry.source).eq(files) { return Err(invalid_backup()); }
+        Ok(())
+    }
+
+    pub(super) fn relocations(&self, generation: Generation) -> Result<super::RelocationIndex> {
+        let mut index = super::RelocationIndex::default();
+        for entry in &self.entries {
+            let source_file = entry.source.parse()?;
+            let destination_file: ObjectId = entry.destination.parse()?;
+            if destination_file.database != generation.database || destination_file.kind != ObjectKind::File
+                || index.prepared_versions.insert(destination_file, super::files::version_digest(&entry.version)).is_some()
+            {
+                return Err(invalid_backup());
+            }
+            index.relocations.push(super::BackupFileRelocation { source_file, destination_file });
+        }
+        Ok(index)
+    }
+}
+
 impl PreparedBackupFiles<'_> {
-    pub(super) async fn lookup(&self, source: ObjectId) -> Result<Option<Bytes>> {
+    async fn read_receipt(&self, source: ObjectId) -> Result<Option<(Bytes, ObjectId, PhysicalObjectVersion)>> {
         let key = receipt_key(self.generation, source)?;
         let size = match self.store.head_fresh(&key).await {
             Ok(meta) => usize::try_from(meta.size).ok().filter(|size| *size <= MAX_RECEIPT_BYTES).ok_or_else(invalid_backup)?,
@@ -36,8 +76,21 @@ impl PreparedBackupFiles<'_> {
             Err(error) => return Err(error.into()),
         };
         let sealed = self.store.get_fresh_exact(&key, size).await?;
-        self.destination(source, &sealed).await?;
-        Ok(Some(sealed))
+        let (destination, version) = self.destination(source, &sealed).await?;
+        Ok(Some((sealed, destination, version)))
+    }
+
+    pub(super) async fn lookup(&self, source: ObjectId) -> Result<Option<Bytes>> {
+        Ok(self.read_receipt(source).await?.map(|(receipt, _, _)| receipt))
+    }
+
+    pub(super) async fn verify_attachments(&self, sources: &[String]) -> Result<PreparedAttachments> {
+        let mut entries = Vec::with_capacity(sources.len());
+        for source in sources {
+            let (_, destination, version) = self.read_receipt(source.parse()?).await?.ok_or_else(invalid_backup)?;
+            entries.push(PreparedAttachment { source: source.clone(), destination: destination.to_string(), version });
+        }
+        Ok(PreparedAttachments { entries })
     }
 
     pub(super) async fn destination(&self, source: ObjectId, sealed: &[u8]) -> Result<(ObjectId, PhysicalObjectVersion)> {

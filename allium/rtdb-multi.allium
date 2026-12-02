@@ -474,6 +474,7 @@ contract HostedMulti {
         -- Expiry cancels an unfrozen operation, releases source admission, and queues retirement of its standby and staged custody.
         -- A committed freeze wins over expiry and recovery continues through the reserved cut.
         -- A bounded cutover binds its budget to the exact predecessor, recovery operation and verified destination replay base version.
+        -- That version binds the exact receipt-verified destination attachment versions and is selected only after their legal holds are confirmed.
         -- Before source admission is paused, a fresher verified replay base for that operation can advance its watermark.
         -- A tail that exceeds the budget at the observed live cut leaves source grants open.
         -- Before pausing admission, the requester durably queues work for the exact recovery and verified watermark.
@@ -491,6 +492,7 @@ contract HostedMulti {
         -- A later reservation attempt requires its own drain evidence.
         -- The certified tail must fit the record and byte budgets and preserve the base's reachable object identities.
         -- A fitting reservation pins the read-back version of the destination-encrypted restore package before freeze.
+        -- The package binds the held attachment catalog by digest and carries only the certified tail and its replay inputs.
         -- A failed final check releases the pause before the worker refreshes the watermark for a later reservation request.
         -- A successful reservation lets the worker freeze and run the existing installation workflow.
         -- Writer replacement leaves the pause and reservation in force.
@@ -502,6 +504,9 @@ contract HostedMulti {
         -- A pending lossless operation may select and stage its own successor while source grants remain open.
         -- Pre-staging verifies the source archive on the current application's authenticated history and re-encrypts its immutable files under the successor's key.
         -- A receipt binds the exact source file identity to a verified destination ciphertext and provider version.
+        -- For a bounded move, pre-staging records exact attachment hold targets under the candidate's upload admission before requesting holds.
+        -- Abandonment closes and drains that admission, then retires every recorded attachment version.
+        -- Successful custody settlement retires registered attachment versions omitted from the installed restore.
         -- Pre-staging may select a replay base that recovers transaction state and file reachability from the verified source prefix.
         -- The base is an immutable destination object bound to the exact recovery intent.
         -- The durable preparation protects its data key in the source generation until the installer verifies the eligible certified tail.
@@ -516,7 +521,8 @@ contract HostedMulti {
         -- For an ordinary write tail, the installer extends the saved frontier with exact record digests and verifies the result against the certified source seal before applying records.
         -- When the certified tail preserves the paged catalog, the installer folds it over the catalog and verifies the receipt keys it touches.
         -- Final staging verifies the source tail and selects a destination-encrypted restore point that binds the exact prepared image, certified history, verified replay records and attachment receipts.
-        -- Before the restore append, the destination records the exact provider versions of the restore point, prepared base, attachments and lineage and confirms a legal hold on each version.
+        -- Before the restore append, the destination records the exact provider versions of the restore point, prepared base, attachments and lineage and acquires the remaining legal holds.
+        -- Before publication, the destination reader checks attachment versions and their holds against the installed relocation index.
         -- Abandonment closes staging and either prevents version selection or retires each exact selected version, including when a hold request overlaps retirement.
         -- The selected generation has a destination key hold before the installer commits the restore.
         -- A retry reopens the restore point against the chosen image and verifies the same cut and object versions using destination custody before or after the restore commits.

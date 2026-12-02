@@ -24,7 +24,7 @@ use crate::{
 };
 
 use super::{
-    BackupFormat, BackupHeader, MultiDatabase, backup_context, PortableBackup, PreparedBackupFiles, RecoveryBackup, SalvageSource, VerifiedBackup,
+    BackupFormat, BackupHeader, MultiDatabase, backup_context, PortableBackup, PreparedAttachments, PreparedBackupFiles, RecoveryBackup, SalvageSource, VerifiedBackup,
     backup_too_large, files::{self, ArchivedFiles, Attachment}, invalid_backup, require_durable_custody, signed_cut,
     salvage::{Retained, portable_source_files},
 };
@@ -435,6 +435,12 @@ impl PreparedBackupFiles<'_> {
         Ok((prefix.cut, object, prefix.image.bytes))
     }
 
+    pub async fn verify_replay_attachments(&self, binding: [u8; 32], image: &[u8]) -> Result<PreparedAttachments> {
+        let base = self.open_replay_base(binding, image).await?;
+        let (prefix, _) = ReplayPrefix::decode(&base.bytes)?;
+        self.verify_attachments(&prefix.files).await
+    }
+
     pub async fn checkpoint_offer(
         &self, binding: [u8; 32], image: &[u8], source: &PreparedReplaySource<'_>,
     ) -> Result<PreparedCheckpointOffer> {
@@ -460,13 +466,13 @@ impl PreparedBackupFiles<'_> {
         &self, binding: [u8; 32], image: &[u8], source: &SalvageSource<'_>, sealed: SignedApplicationCut,
         prefix_metadata: &[u8],
     ) -> Result<Option<(PortableBackup, PreparedRecoveryBackup)>> {
-        Ok(self.replay_bounded_tail(binding, image, source, sealed, prefix_metadata, None).await?
+        Ok(self.replay_bounded_tail(binding, image, source, sealed, prefix_metadata, None, None).await?
             .map(|(package, backup, _)| (package, backup)))
     }
 
     pub async fn replay_bounded_tail(
         &self, binding: [u8; 32], image: &[u8], source: &SalvageSource<'_>, sealed: SignedApplicationCut,
-        prefix_metadata: &[u8], budget: Option<PreparedDelta>,
+        prefix_metadata: &[u8], budget: Option<PreparedDelta>, attachments: Option<&PreparedAttachments>,
     ) -> Result<Option<(PortableBackup, PreparedRecoveryBackup, PreparedDelta)>> {
         let base = self.open_replay_base(binding, image).await?;
         let (prefix, capsule) = ReplayPrefix::decode(&base.bytes)?;
@@ -502,18 +508,24 @@ impl PreparedBackupFiles<'_> {
             Err(error) if generation_unavailable(&error) => return Ok(None),
             Err(error) => return Err(error),
         };
-        let mut payload = Sha256::digest(image).to_vec();
+        let mut payload = replay_base_digest(image, attachments)?.to_vec();
         restore.append_tail(&mut payload)?;
         let source_tail_bytes = records.iter().map(|(_, bytes)| bytes.len()).sum::<usize>();
         let usage = PreparedDelta { records: record_count, bytes: source_tail_bytes.max(restore.tail.len()) as u64, objects: 0 };
         if budget.is_some_and(|budget| !budget.covers(usage)) { return Ok(None); }
-        let mut body = files::archive_prefix(&payload, prefix.files.len())?;
-        for key in &prefix.files {
-            let id: ObjectId = key.parse()?;
-            let Some(receipt) = self.lookup(id).await? else { return Ok(None); };
-            if body.len() + receipt.len() > PortableBackup::MAX_BYTES { return Ok(None); }
-            files::append_archive_file(&mut body, id, Attachment::Prepared(&receipt))?;
-        }
+        let body = if let Some(attachments) = attachments {
+            attachments.require_sources(&prefix.files)?;
+            files::archive_prefix(&payload, 0)?
+        } else {
+            let mut body = files::archive_prefix(&payload, prefix.files.len())?;
+            for key in &prefix.files {
+                let id: ObjectId = key.parse()?;
+                let Some(receipt) = self.lookup(id).await? else { return Ok(None); };
+                if body.len() + receipt.len() > PortableBackup::MAX_BYTES { return Ok(None); }
+                files::append_archive_file(&mut body, id, Attachment::Prepared(&receipt))?;
+            }
+            body
+        };
         replay.keys.check_readable(Generation { database: replay.database, number: prefix.state.generation }).await?;
         let cut_basis = state.index().head();
         let mut proof = Vec::new();
@@ -527,8 +539,9 @@ impl PreparedBackupFiles<'_> {
             Err(error) => return Err(error),
         };
         let (_, files) = ArchivedFiles::parse(Plaintext { generation: self.generation, bytes: body.into() }, replay.database)?;
-        prefix.require_files(&files)?;
-        let backup = self.assemble(&package.0, &suffix, state, files, restore, pages).await?;
+        if attachments.is_none() { prefix.require_files(&files)?; }
+        let mut backup = self.assemble(&package.0, &suffix, state, files, restore, pages).await?;
+        backup.prepared_attachments = attachments.cloned();
         tracing::info!(target: "rtdb::recovery", stream = ?source.stream, base_lsn = prefix.cut.through.0,
             sealed_lsn = sealed.through.0, replayed_records = records.len(), certificate_bytes = suffix.certificate_bytes(),
             replay_base_bytes = prefix.image.bytes, source_tail_bytes, tail_package_bytes = package.0.len(),
@@ -538,7 +551,7 @@ impl PreparedBackupFiles<'_> {
 
     pub async fn open_sealed_tail(
         &self, binding: [u8; 32], image: &[u8], application: ApplicationStream<'_>, bytes: &[u8],
-        expected_prefix: &[u8],
+        expected_prefix: &[u8], attachments: Option<&PreparedAttachments>,
     ) -> Result<PreparedRecoveryBackup> {
         require_durable_custody(self.keys.as_ref())?;
         let header = BackupHeader::parse(bytes)?;
@@ -559,19 +572,25 @@ impl PreparedBackupFiles<'_> {
             backup_context(header.context), header.ciphertext).await?;
         if plaintext.generation != self.generation { return Err(invalid_backup()); }
         let (payload, files) = ArchivedFiles::parse(plaintext, source)?;
-        prefix.require_files(&files)?;
-        for (source_file, attachment) in files.entries() {
-            let Attachment::Prepared(receipt) = attachment else { return Err(invalid_backup()); };
-            self.destination(source_file, receipt).await?;
+        if let Some(attachments) = attachments {
+            attachments.require_sources(&prefix.files)?;
+            if !files.is_empty() { return Err(invalid_backup()); }
+        } else {
+            prefix.require_files(&files)?;
+            for (source_file, attachment) in files.entries() {
+                let Attachment::Prepared(receipt) = attachment else { return Err(invalid_backup()); };
+                self.destination(source_file, receipt).await?;
+            }
         }
         let (digest, replay_bytes) = files.as_bytes()[payload].split_first_chunk::<32>().ok_or_else(invalid_backup)?;
-        if *digest != <[u8; 32]>::from(Sha256::digest(image)) { return Err(invalid_backup()); }
+        if *digest != replay_base_digest(image, attachments)? { return Err(invalid_backup()); }
         let restore = PreparedRestore::decode_tail(RestoreBase {
             image: prefix.image, binding, from: next(prefix.cut.through)?, state: prefix.state,
         }, replay_bytes)?;
         let (state, pages) = self.fold_restore(&restore, cut.end(), BTreeSet::new()).await?.ok_or_else(invalid_backup)?;
         if state.index().head() != header.cut { return Err(invalid_backup()); }
-        let backup = self.assemble(bytes, &suffix, state, files, restore, pages).await?;
+        let mut backup = self.assemble(bytes, &suffix, state, files, restore, pages).await?;
+        backup.prepared_attachments = attachments.cloned();
         Ok(PreparedRecoveryBackup { suffix, backup })
     }
 
@@ -932,19 +951,31 @@ impl PreparedRestore {
 }
 
 impl VerifiedBackup {
-    pub async fn prepared_object_versions(&self, prepared: &PreparedBackupFiles<'_>) -> Result<Vec<PhysicalObjectVersion>> {
+    pub async fn prepared_object_versions(&self, prepared: &PreparedBackupFiles<'_>) -> Result<(PhysicalObjectVersion, Vec<PhysicalObjectVersion>)> {
         let restore = self.prepared_restore.as_ref().ok_or_else(invalid_backup)?;
         if self.custody_generation != prepared.generation { return Err(invalid_backup()); }
         let base = restore.base.image.object(prepared.generation)?;
-        let mut versions = vec![restore.observe_version(base, prepared.store.as_ref(), None).await?];
+        let image = restore.observe_version(base, prepared.store.as_ref(), None).await?;
+        let mut versions = Vec::new();
+        if let Some(attachments) = &self.prepared_attachments {
+            versions.extend(attachments.versions().cloned());
+        }
         for (source, attachment) in self.files.iter().flat_map(|files| files.entries()) {
             let Attachment::Prepared(receipt) = attachment else { return Err(invalid_backup()); };
             let (_, version) = prepared.destination(source, receipt).await?;
             versions.push(version);
         }
         versions.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-        Ok(versions)
+        Ok((image, versions))
     }
+}
+
+fn replay_base_digest(image: &[u8], attachments: Option<&PreparedAttachments>) -> Result<[u8; 32]> {
+    let image_digest = Sha256::digest(image);
+    let Some(attachments) = attachments else { return Ok(image_digest.into()); };
+    let catalog = serde_json::to_vec(attachments).map_err(|_| invalid_backup())?;
+    Ok(Sha256::new().chain_update(b"rtdb.recovery.held-attachments/v1\0")
+        .chain_update(image_digest).chain_update(&catalog).finalize().into())
 }
 
 impl PreparedBackupFiles<'_> {

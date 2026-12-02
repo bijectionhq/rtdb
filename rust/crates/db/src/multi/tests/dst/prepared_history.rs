@@ -946,25 +946,25 @@ async fn run(trace: &mut Trace<'_>) -> bool {
         let application = ApplicationStream { stream, anchor: journal.anchor() };
         selected_error(
             prepared
-                .open_sealed_tail(BINDING, &image, application, &tail, b"wrong immutable source prefix")
+                .open_sealed_tail(BINDING, &image, application, &tail, b"wrong immutable source prefix", None)
                 .await,
             "rtdb/invalid-backup",
         );
         selected_error(
-            prepared.open_sealed_tail(BINDING, &replacement.unwrap(), application, &tail, LINEAGE).await,
+            prepared.open_sealed_tail(BINDING, &replacement.unwrap(), application, &tail, LINEAGE, None).await,
             "rtdb/invalid-backup",
         );
         let mut corrupt = tail.to_vec();
         *corrupt.last_mut().unwrap() ^= 1;
         selected_error(
-            prepared.open_sealed_tail(BINDING, &image, application, &corrupt, LINEAGE).await,
+            prepared.open_sealed_tail(BINDING, &image, application, &corrupt, LINEAGE, None).await,
             "rtdb.crypt/invalid-envelope",
         );
         trace.record("offline_artifact_substitutions_refused", end, "lineage,base,tail");
         let local_prepared =
             PreparedBackupFiles { store: &(local_reads.clone() as Arc<dyn ObjectStore>), keys: destination_keys.clone(), generation, checkpoints: None };
         let exact = local_prepared
-            .open_sealed_tail(BINDING, &image, application, &tail, LINEAGE)
+            .open_sealed_tail(BINDING, &image, application, &tail, LINEAGE, None)
             .await
             .unwrap()
             .into_backup();

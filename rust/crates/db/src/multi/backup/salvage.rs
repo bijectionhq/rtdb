@@ -1019,14 +1019,14 @@ mod tests {
             }
             assert!(prepared.replay_sealed_tail(binding, &staged, &source, unrelated, metadata).await.is_err());
             let budget = PreparedDelta { records: final_cut.through.0 - base_cut.through.0, bytes: 8 << 20, objects: 0 };
-            let (package, installed, usage) = prepared.replay_bounded_tail(binding, &staged, &source, final_cut, metadata, Some(budget))
+            let (package, installed, usage) = prepared.replay_bounded_tail(binding, &staged, &source, final_cut, metadata, Some(budget), None)
                 .await.unwrap().unwrap();
             assert_eq!(usage.records, budget.records);
             assert_eq!(usage.objects, 0);
             let low_records = PreparedDelta { records: usage.records - 1, ..usage };
             let low_bytes = PreparedDelta { bytes: usage.bytes - 1, ..usage };
             for insufficient in [low_records, low_bytes] {
-                assert!(prepared.replay_bounded_tail(binding, &staged, &source, final_cut, metadata, Some(insufficient))
+                assert!(prepared.replay_bounded_tail(binding, &staged, &source, final_cut, metadata, Some(insufficient), None)
                     .await.unwrap().is_none());
             }
             assert!(installed.cut().same_prefix(&cut));
@@ -1035,12 +1035,12 @@ mod tests {
             let keepers = cluster.keepers();
             cluster.lose(&keepers[1..]).await.unwrap();
             assert!(PortableBackup::verify_history_for(&package, DATABASE, application, source.kms.clone()).await.is_err());
-            assert!(prepared.open_sealed_tail(binding, &staged, application, &package, b"a replacement version").await.is_err());
-            assert!(prepared.open_sealed_tail(binding, &replacement, application, &package, metadata).await.is_err());
+            assert!(prepared.open_sealed_tail(binding, &staged, application, &package, b"a replacement version", None).await.is_err());
+            assert!(prepared.open_sealed_tail(binding, &replacement, application, &package, metadata, None).await.is_err());
             let original = Generation { database: DATABASE, number: 1 };
             source.kms.retire(original, 10).await.unwrap();
             source.kms.destroy(original).await.unwrap();
-            let exact = prepared.open_sealed_tail(binding, &staged, application, &package, metadata).await.unwrap().into_backup();
+            let exact = prepared.open_sealed_tail(binding, &staged, application, &package, metadata, None).await.unwrap().into_backup();
             assert_eq!(exact.source_lsn(), cut.end());
             first.replayed = true;
             second.replayed = true;

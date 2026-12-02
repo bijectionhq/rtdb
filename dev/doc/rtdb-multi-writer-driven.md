@@ -317,6 +317,8 @@ Retry the same prepare after capacity becomes available, or cancel the open oper
 
 Pass `--delta-records N --delta-bytes N` to `multi-backup prestage` to select a bounded cross-cell move.
 Activation records the verified source watermark and exact version of its destination replay descriptor under the pending operation.
+Before recording the watermark, pre-staging verifies the destination attachment receipts, records the exact hold targets under the candidate's upload admission, and confirms the provider holds while the source serves.
+The pinned replay descriptor authenticates that attachment catalog.
 The budget permits up to 256 journal records and 8 MiB and requires zero new reachable objects.
 The byte count covers both the encoded journal range and the expanded replay frames, and the reported charge is the larger count.
 Repeat pre-staging with a fresh export to advance the watermark for the same operation before reserving the delta.
@@ -345,11 +347,14 @@ For a stable retained floor and ordinary write tail, it verifies the source seal
 Custody binds and holds the original prefix version and a small suffix proof.
 The held lineage command can prove positions on either side of that boundary after the predecessor journal is gone.
 A move without a delta budget uses normal authenticated source selection and a full signed source archive after a trim, generation change, dependency change or transaction with a keeper-timed original.
-The prepared path persists the certified tail and attachment receipts in a restore point addressed to the exact prepared image.
-A destination provider record selects the exact restore point, replay base, attachment and lineage versions before the installer acquires their legal holds.
-The installer confirms those holds before appending the restore and uses the selected archive and descriptor versions on retry.
+The bounded restore package contains the certified tail and commits to the attachment catalog by digest.
+The installer builds the relocation index from that catalog and uses its exact versions on retry.
+A destination provider record selects the exact restore point, replay base, attachment and lineage versions before the installer acquires the remaining legal holds and appends the restore.
+The independent destination reader still confirms the exact attachment versions and holds against the installed index before publication.
 Abandonment closes upload admission and selects either an empty terminal record or the existing version plan.
 It retires the exact selected versions, so a delayed hold request can only delay settlement until retry or fail against a retired version.
+Abandonment also retires registered attachment versions from preparations that never reached the watermark.
+Successful custody settlement retires registered attachment versions left out of the selected restore.
 A retry reads that pair and verifies the tail using the source trust anchor and destination media.
 Final installation writes a compact restore root containing the replay records and a destination-wrapped key for the exact prepared checkpoint.
 The restore root and its prepared checkpoint are retained in independent destination custody and can be reopened after the source generation and preparation record are gone.

@@ -319,8 +319,9 @@ impl tracing::Subscriber for RecoveryIo {
                 return;
             }
             "Admitted prepared hold request" => {
+                let count = self.prepared_hold_requests.fetch_add(1, Ordering::Relaxed);
                 if let Some((InterruptAt::HoldRequest, path)) = &self.interrupt
-                    && self.prepared_hold_requests.fetch_add(1, Ordering::Relaxed) == 1
+                    && count == 1
                 {
                     let pending = path.with_extension("tmp");
                     write_json(&pending, &serde_json::Value::Null);
@@ -654,6 +655,16 @@ async fn stage_round_trip(source_state: SourceState) {
         let provisional = if budget.is_some() {
             let uploads = inventory.staging_uploads(identity, abandoned.incarnation).unwrap();
             let version = uploads.reserve_source_archive(Bytes::from_static(b"uncommitted")).await.unwrap();
+            let prefix = ObjectKey::new(format!("db/{}/file", abandoned.incarnation)).unwrap();
+            let checkpoint = prepared["prepared_checkpoint"].as_str().unwrap();
+            let files = inventory.data_versions_under(&prefix).await.unwrap();
+            let held = files.into_iter().filter(|(key, _, _)| key.as_str() != checkpoint).collect::<Vec<_>>();
+            assert_eq!(held.len(), file_count);
+            for (key, version, _) in &held {
+                inventory.require_held(key, version).await.unwrap();
+            }
+            let serving = commissioner.serving_authority_for_cell(DATABASE, predecessor, Some(source_cell)).unwrap();
+            serving.acquire().await.unwrap();
             Some((uploads, version))
         } else {
             None
@@ -688,6 +699,10 @@ async fn stage_round_trip(source_state: SourceState) {
 
         let operation = replacement;
         let stager = Stage { operation, ..stager };
+        if matches!(source_state, SourceState::ReservationCoordinator(_)) {
+            acquire_writer(&mut database).await.unwrap();
+            fs::write(&archive_file, database.portable_backup().await.unwrap().into_bytes()).unwrap();
+        }
         let prepared = Box::pin(stager.clone().prestage_bounded(&reader, budget)).await.unwrap();
         assert_eq!(prepared["staged_files"], file_count);
         assert_eq!(Box::pin(stager.clone().prestage_bounded(&reader, budget)).await.unwrap(), prepared);
@@ -746,7 +761,10 @@ async fn stage_round_trip(source_state: SourceState) {
                 let receipt = database.transact(&request).with_subscriber(io).await;
                 (database, receipt)
             });
-            tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap().unwrap();
+            if tokio::time::timeout(Duration::from_secs(5), waiting).await.unwrap().is_err() {
+                let (_, receipt) = append.await.unwrap();
+                panic!("the source append completed before reaching its admission gate: {receipt:?}");
+            }
             let marker = files.path().join("admission-paused.json");
             let boundary = if use_quorum_expiry { InterruptAt::DeltaExpiry } else { InterruptAt::DeltaChecking };
             let mut coordinator = start_installer(
@@ -925,6 +943,11 @@ async fn stage_round_trip(source_state: SourceState) {
             let checkpoint = ObjectKey::new(refreshed["prepared_checkpoint"].as_str().unwrap()).unwrap();
             checkpoint_versions = inventory.data_versions_under(&prepared_prefix).await.unwrap()
                 .into_iter().filter(|(key, _, _)| *key == checkpoint).collect();
+            for (key, version, _) in &staged_files {
+                inventory.require_held(key, version).await.unwrap();
+            }
+            let receipts = ObjectKey::new(format!("db/{}/recovery-prestage", candidate.incarnation)).unwrap();
+            inventory.purge(&receipts).await.unwrap();
             extra_writes.push(database.transact(&write(7)).await.unwrap());
             last_source_ack = Some(Instant::now());
             let reserved = Box::pin(stager.reserve_delta(&reader)).await.unwrap();
@@ -998,7 +1021,7 @@ async fn stage_round_trip(source_state: SourceState) {
                 fs::write(path.with_extension("resume"), []).unwrap();
                 assert!(child.wait().unwrap().success());
                 assert_eq!(backup("abandon-object-acquisition", abandon).await.unwrap(), retired);
-                for (key, version) in plan.targets(&inventory, &uploads).unwrap() {
+                for (key, version) in plan.targets(&inventory, &uploads, true).unwrap() {
                     assert!(inventory.exact_retirement_absent(&key, version).await.unwrap());
                 }
                 assert!(destination_keys.generation_destroyed(plan.key_hold.generation).await.unwrap());
@@ -1026,7 +1049,7 @@ async fn stage_round_trip(source_state: SourceState) {
                 assert_eq!(&plan.source_archive, expected);
             }
             let uploads = inventory.staging_uploads(identity, candidate.incarnation).unwrap();
-            for (key, version) in plan.targets(&inventory, &uploads).unwrap() {
+            for (key, version) in plan.targets(&inventory, &uploads, true).unwrap() {
                 inventory.require_held(&key, version).await.unwrap();
             }
         }
@@ -1132,6 +1155,7 @@ async fn stage_round_trip(source_state: SourceState) {
             writes.transact(write(3)).await.unwrap()
         };
         if let Some(last_source_ack) = last_source_ack {
+            assert_eq!(recovery_io.prepared_hold_requests.load(Ordering::Relaxed), 5);
             eprintln!("loopback reserved cutover with {history_writes} seeded writes, {file_count} files and one final record: {:?} from last source ack to first successor ack",
                 last_source_ack.elapsed());
         }

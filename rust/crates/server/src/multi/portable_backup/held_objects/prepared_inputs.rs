@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use rtdb_format::journal::{ObjectId, ObjectKind};
 use rtdb_s3::{StagingUploads, VersionedInventory};
-use rtdb_storage::{ObjectKey, remote::decode_provider_key};
+use rtdb_storage::{ObjectKey, ObjectVersionHold, remote::decode_provider_key};
 
 use super::{HeldLineage, read_provider_record, *};
 
@@ -13,6 +13,7 @@ pub(in crate::multi::portable_backup) struct PreparedInputPlan {
     pub key_hold: RecoveryKeyHold,
     pub source_archive: PhysicalObjectVersion,
     pub replay_base: PhysicalObjectVersion,
+    pub image: PhysicalObjectVersion,
     pub files: Vec<PhysicalObjectVersion>,
     pub lineage: HeldLineage,
 }
@@ -54,20 +55,17 @@ impl PreparedInputPlan {
     }
 
     pub(in crate::multi::portable_backup) fn targets<'a>(
-        &'a self, inventory: &VersionedInventory, uploads: &StagingUploads,
+        &'a self, inventory: &VersionedInventory, uploads: &StagingUploads, include_attachments: bool,
     ) -> Result<Vec<(ObjectKey, &'a PhysicalObjectVersion)>> {
         let candidate = self.key_hold.generation.database;
         let mut targets = self.temporary_targets(uploads)?.into_iter().map(|(key, version)| (key.clone(), version)).collect::<Vec<_>>();
-        let mut seen = BTreeSet::new();
-        if self.files.is_empty() { return Err(invalid()); }
-        for version in &self.files {
-            let relative = version.key.strip_prefix("multi/").ok_or_else(invalid)?;
-            let key = decode_provider_key(relative)?;
-            let id: ObjectId = key.as_str().parse()?;
-            if id.database != candidate || id.kind != ObjectKind::File || !seen.insert(key.clone()) {
-                return Err(invalid());
+        targets.push((file_key(candidate, &self.image)?, &self.image));
+        if include_attachments {
+            let mut seen = BTreeSet::from([&self.image.key]);
+            for version in &self.files {
+                if !seen.insert(&version.key) { return Err(invalid()); }
+                targets.push((file_key(candidate, version)?, version));
             }
-            targets.push((key, version));
         }
         let prefix = self.lineage.prefix.as_ref().ok_or_else(invalid)?;
         targets.push((prefix.key(candidate)?, &prefix.version));
@@ -76,6 +74,10 @@ impl PreparedInputPlan {
             inventory.check_legal_hold_target(key, version)?;
         }
         Ok(targets)
+    }
+
+    pub(super) fn files(&self) -> impl Iterator<Item = &PhysicalObjectVersion> {
+        std::iter::once(&self.image).chain(&self.files)
     }
 
     fn temporary_targets<'a, 'b>(&'a self, uploads: &'b StagingUploads) -> Result<[(&'b ObjectKey, &'a PhysicalObjectVersion); 2]> {
@@ -107,12 +109,84 @@ pub(in crate::multi::portable_backup) async fn retire_abandoned(
         }
         let uploads = inventory.staging_uploads(hold.authority, candidate)?;
         uploads.require_closed().await?;
-        for (key, version) in plan.targets(inventory, &uploads)? {
+        for (key, version) in plan.targets(inventory, &uploads, true)? {
             retire_held_version(inventory, &key, version, hold.operation).await?;
         }
+        retire_unselected_attachments(store, inventory, &uploads, candidate, hold.operation, &[]).await?;
         return Ok(hold);
     }
+    let uploads = inventory.staging_uploads(evidence.authority, candidate)?;
+    retire_unselected_attachments(store, inventory, &uploads, candidate, evidence.operation, &[]).await?;
     Ok(evidence)
+}
+
+pub(in crate::multi::portable_backup) async fn hold_attachments(
+    writes: &dyn ObjectStore, reads: &dyn ObjectStore, inventory: &VersionedInventory, uploads: &StagingUploads, candidate: Uuid,
+    versions: Vec<PhysicalObjectVersion>,
+) -> Result<()> {
+    if versions.is_empty() { return Ok(()); }
+    let mut keys = BTreeSet::new();
+    for version in &versions {
+        let key = file_key(candidate, version)?;
+        inventory.check_legal_hold_target(&key, version)?;
+        if !keys.insert(key) { return Err(invalid()); }
+    }
+    let bytes = serde_json::to_vec(&versions).map_err(|_| invalid())?;
+    if bytes.len() > MAX_PLAN_BYTES { return Err(invalid()); }
+    let record = attachment_plan(candidate, &bytes)?;
+    let written = writes.put(&record, Bytes::copy_from_slice(&bytes)).await;
+    if reads.get_fresh_exact(&record, bytes.len()).await?.as_ref() != bytes {
+        written?;
+        return Err(invalid());
+    }
+    for version in &versions {
+        let key = file_key(candidate, version)?;
+        if inventory.require_held(&key, version).await.is_ok() { continue; }
+        if uploads.is_closed().await? { return Err(invalid()); }
+        inventory.acquire_legal_hold(&key, version).await?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+pub(in crate::multi::portable_backup) async fn retire_unselected_attachments(
+    store: &dyn ObjectStore, inventory: &VersionedInventory, uploads: &StagingUploads, candidate: Uuid,
+    operation: Uuid, selected: &[PhysicalObjectVersion],
+) -> Result<()> {
+    uploads.require_closed().await?;
+    let prefix = attachment_plans(candidate)?;
+    let selected = selected.iter().map(|version| (&version.key, &version.version)).collect::<BTreeSet<_>>();
+    let mut retired = BTreeSet::new();
+    for entry in store.list(Some(&prefix)).await? {
+        let size = usize::try_from(entry.size).ok().filter(|size| *size <= MAX_PLAN_BYTES).ok_or_else(invalid)?;
+        let bytes = store.get_fresh_exact(&entry.key, size).await?;
+        if entry.key != attachment_plan(candidate, &bytes)? { return Err(invalid()); }
+        let versions: Vec<PhysicalObjectVersion> = serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+        for version in versions {
+            let key = file_key(candidate, &version)?;
+            inventory.check_legal_hold_target(&key, &version)?;
+            if !selected.contains(&(&version.key, &version.version)) && retired.insert((version.key.clone(), version.version.clone())) {
+                retire_held_version(inventory, &key, &version, operation).await?;
+            }
+        }
+    }
+    inventory.purge(&prefix).await
+}
+
+fn file_key(candidate: Uuid, version: &PhysicalObjectVersion) -> Result<ObjectKey> {
+    let relative = version.key.strip_prefix("multi/").ok_or_else(invalid)?;
+    let key = decode_provider_key(relative)?;
+    let id: ObjectId = key.as_str().parse()?;
+    if id.database != candidate || id.kind != ObjectKind::File { return Err(invalid()); }
+    Ok(key)
+}
+
+fn attachment_plans(candidate: Uuid) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("db/{candidate}/recovery-holds"))?)
+}
+
+fn attachment_plan(candidate: Uuid, bytes: &[u8]) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/{:x}", attachment_plans(candidate)?, Sha256::digest(bytes)))?)
 }
 
 #[cfg(unix)]

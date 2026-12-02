@@ -378,20 +378,21 @@ impl Stage {
             }
             let (lineage_version, _) = order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
             if let Some(selection) = selection {
+                let (image, files) = backup.prepared_object_versions(&prepared).await?;
                 let plan = PreparedInputPlan {
                     key_hold: hold, source_archive: archive_version, replay_base: selection.replay_base,
-                    files: backup.prepared_object_versions(&prepared).await?,
+                    image, files,
                     lineage: HeldLineage {
                         object: order.lineage, manifest, version: lineage_version, prefix: Some(selection.prefix),
                     },
                 };
-                plan.targets(&inventory, &uploads)?;
+                plan.targets(&inventory, &uploads, true)?;
                 let plan = plan.save(prepared.store.as_ref()).await?;
                 let custody = admission.as_ref().map(|admission| inventory.clone().with_io_region(Arc::clone(&admission.custody)));
                 let custody = custody.as_ref().unwrap_or(&inventory);
                 if let Some(admission) = &mut admission { admission.permit = None; }
                 phase(self.operation.operation_id, "retain_prepared_inputs", async {
-                    for (key, version) in plan.targets(custody, &uploads)? {
+                    for (key, version) in plan.targets(custody, &uploads, candidate.prepared_move.is_none())? {
                         Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
                         #[cfg(test)]
                         tracing::debug!(target: "rtdb::recovery", "Admitted prepared hold request");
@@ -514,10 +515,10 @@ impl Stage {
             if let Some(sealed) = candidate.sealed_source
                 && let Some(base) = candidate.read_cutover_replay_metadata(prepared.store.as_ref(), uploads).await?
             {
-                let (prefix, image) = prestage::open_prepared_base(&base.value, prepared, candidate.replay_binding()?).await?;
+                let (prestage::PreparedBase { prefix, .. }, image) = prestage::open_prepared_base(&base.value, prepared, candidate.replay_binding()?).await?;
                 if prefix.floor == boundary.floor
                     && let Some((package, backup, _)) = phase(self.operation.operation_id, "replay_prepared_tail",
-                        prepared.replay_bounded_tail(candidate.replay_binding()?, image, &source, sealed, &prefix.metadata()?, None),
+                        prepared.replay_bounded_tail(candidate.replay_binding()?, image, &source, sealed, &prefix.metadata()?, None, None),
                     ).await?
                 {
                     let selection = PreparedSelection { prefix, replay_base: base.version.ok_or_else(stage_source)? };
@@ -598,7 +599,7 @@ async fn read_staged_source(store: &dyn ObjectStore, key: &ObjectKey) -> Result<
 async fn read_pinned_replay_base(
     uploads: &rtdb_s3::StagingUploads, version: &PhysicalObjectVersion, size: usize,
 ) -> Result<Bytes> {
-    if size > PortableBackup::MAX_BYTES + MAX_STAGING_ORDER + 4 { return Err(stage_source()); }
+    if size > PortableBackup::MAX_BYTES + prestage::MAX_PREPARED_DESCRIPTOR + 4 { return Err(stage_source()); }
     uploads.read_replay_base(version, size).await
 }
 
@@ -610,7 +611,8 @@ async fn observe_replay_base(store: &dyn ObjectStore, key: &ObjectKey) -> Result
     match store.head_fresh(key).await {
         Ok(meta) if meta.size == 0 => Ok(None),
         Ok(meta) => {
-            let size = usize::try_from(meta.size).ok().filter(|size| *size <= PortableBackup::MAX_BYTES + MAX_STAGING_ORDER + 4).ok_or_else(stage_source)?;
+            let size = usize::try_from(meta.size).ok()
+                .filter(|size| *size <= PortableBackup::MAX_BYTES + prestage::MAX_PREPARED_DESCRIPTOR + 4).ok_or_else(stage_source)?;
             Ok(Some(store.observe_fresh_exact(key, size).await?))
         }
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
@@ -676,9 +678,10 @@ impl SourceVerification<'_> {
         let binding = self.candidate.replay_binding()?;
         let base = self.candidate.read_cutover_replay_metadata(self.archive_store, self.uploads).await?
             .ok_or_else(stage_source)?;
-        let (prefix, image) = prestage::open_prepared_base(&base.value, self.prepared, binding).await?;
+        let (prestage::PreparedBase { prefix, attachments }, image) = prestage::open_prepared_base(&base.value, self.prepared, binding).await?;
         if expected_prefix.is_some_and(|expected| expected != &prefix) { return Err(stage_source()); }
-        let backup = self.prepared.open_sealed_tail(binding, image, self.application, package, &prefix.metadata()?).await?;
+        let attachments = if self.candidate.prepared_move.is_some() { Some(attachments.as_ref().ok_or_else(stage_source)?) } else { None };
+        let backup = self.prepared.open_sealed_tail(binding, image, self.application, package, &prefix.metadata()?, attachments).await?;
         let selection = PreparedSelection { prefix, replay_base: base.version.ok_or_else(stage_source)? };
         self.prepared_backup(package, selection, backup)
     }

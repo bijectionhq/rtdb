@@ -12,7 +12,7 @@ use super::{
     Generation, PreparedBackupFiles, SalvageSource, Stage, SystemClock, Clock, phase,
     read_pinned_replay_base, root_stream, stage_journal_error, stage_source,
 };
-use super::prestage::open_prepared_base;
+use super::prestage::{PreparedBase, open_prepared_base};
 
 pub(super) fn delta_unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb/recovery-delta-unavailable",
@@ -88,12 +88,13 @@ impl Stage {
             };
             let binding = candidate.replay_binding()?;
             let bundle = read_pinned_replay_base(&uploads, &watermark.version, watermark.bytes).await?;
-            let (prefix, image) = open_prepared_base(&bundle, &files, binding).await?;
+            let (PreparedBase { prefix, attachments }, image) = open_prepared_base(&bundle, &files, binding).await?;
+            let attachments = attachments.as_ref().ok_or_else(stage_source)?;
             if prefix.cut != watermark.cut || prefix.floor != floor { return Err(stage_source()); }
             prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
             let metadata = prefix.metadata()?;
             let replay = async |cut| {
-                Ok::<_, Anomaly>(files.replay_bounded_tail(binding, image, &source, cut, &metadata, Some(prepared.budget))
+                Ok::<_, Anomaly>(files.replay_bounded_tail(binding, image, &source, cut, &metadata, Some(prepared.budget), Some(attachments))
                     .await?.map(|(package, _, usage)| (package, usage)))
             };
 

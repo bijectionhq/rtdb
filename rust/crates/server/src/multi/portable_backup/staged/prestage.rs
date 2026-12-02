@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use bytes::Bytes;
 use rtdb_crypt::Context;
 
-use rtdb_db::PreparedDelta;
+use rtdb_db::{PreparedAttachments, PreparedDelta};
 use rtdb_lineage::SignedApplicationCut;
 use rtdb_node::Clock;
 use rtdb_storage::{IoRegion, ObjectKey};
@@ -12,11 +12,20 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::{
-    ActivationAuthority, ApplicationStream, Candidate, FileKms, LossPolicy, MAX_STAGING_ORDER,
+    ActivationAuthority, ApplicationStream, Candidate, FileKms, LossPolicy,
     PortableBackup, PreparedBackupFiles, PreparedLineage, Stage,
-    SystemClock, order_size, phase, read_replay_base, root_stream, stage_closed, stage_source,
+    SystemClock, phase, read_replay_base, root_stream, stage_closed, stage_source,
 };
 use crate::multi::activation::{self, HostedDurability, recovery::{PreparedWatermark, SourceAdmission}};
+
+pub(super) const MAX_PREPARED_DESCRIPTOR: usize = 32 << 20;
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PreparedBase {
+    pub(super) prefix: PreparedLineage,
+    pub(super) attachments: Option<PreparedAttachments>,
+}
 
 impl Stage {
     pub(in crate::multi::portable_backup) async fn prewarm(
@@ -42,7 +51,7 @@ impl Stage {
                 generation: super::Generation { database: candidate.incarnation, number: super::DESTINATION_GENERATION },
                 checkpoints: Some(checkpoints),
             };
-            let (prefix, image) = open_prepared_base(&bundle.value, &prepared, binding).await?;
+            let (PreparedBase { prefix, .. }, image) = open_prepared_base(&bundle.value, &prepared, binding).await?;
             if prefix.floor != floor || prefix.cut.through < source.minimum_head { return Ok(None); }
             prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
             let source = super::PreparedReplaySource {
@@ -178,7 +187,20 @@ impl Stage {
                     let prefix = PreparedLineage::stage(
                         candidate.incarnation, backup.archive(), cut, floor, writes.as_ref(), store.as_ref(),
                     ).await?;
-                    Ok(Some(seal_prepared_base(&prepared, binding, &prefix, base).await?))
+                    let attachments = if budget.is_some() {
+                        let attachments = phase(self.operation.operation_id, "prestage_attachment_holds", async {
+                            let attachments = prepared.verify_replay_attachments(binding, &base).await?;
+                            super::super::held_objects::prepared_inputs::hold_attachments(
+                                writes.as_ref(), store.as_ref(), &inventory, &uploads, candidate.incarnation,
+                                attachments.versions().cloned().collect(),
+                            ).await?;
+                            Ok(attachments)
+                        }).await?;
+                        Some(attachments)
+                    } else {
+                        None
+                    };
+                    Ok(Some(seal_prepared_base(&prepared, binding, &PreparedBase { prefix, attachments }, base).await?))
                 };
                 let (selected, provider) = if budget.is_some() {
                     let previous = uploads.observe_replay_base().await?;
@@ -187,7 +209,10 @@ impl Stage {
                         None => None,
                     };
                     let needs_refresh = match &bundle {
-                        Some(bundle) => open_prepared_base(bundle, &prepared, binding).await?.0.cut.through < cut.through,
+                        Some(bundle) => {
+                            let (selected, _) = open_prepared_base(bundle, &prepared, binding).await?;
+                            selected.attachments.is_none() || selected.prefix.cut.through < cut.through
+                        }
                         None => true,
                     };
                     if needs_refresh {
@@ -215,12 +240,14 @@ impl Stage {
                 };
                 let (replay_base, prepared_checkpoint) = match selected {
                     Some(bundle) => {
-                        let (prefix, image) = open_prepared_base(&bundle, &prepared, binding).await?;
+                        let (PreparedBase { prefix, attachments }, image) = open_prepared_base(&bundle, &prepared, binding).await?;
                         let (base, checkpoint, _) = prepared.replay_base_details(binding, image).await?;
                         if prefix.cut != base { return Err(stage_source()); }
                         prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
                         if let (Some(budget), Some(provider)) = (budget, provider) {
-                            if prefix.floor != floor || base.through < cut.through || base.stream != cut.stream || base.journal != cut.journal {
+                            if attachments.is_none() || prefix.floor != floor || base.through < cut.through
+                                || base.stream != cut.stream || base.journal != cut.journal
+                            {
                                 return Err(stage_source());
                             }
                             authority.record_prepared_watermark(name, self.operation, budget, PreparedWatermark {
@@ -258,12 +285,13 @@ fn prefix_context(binding: [u8; 32], image: &[u8]) -> Context {
 }
 
 async fn seal_prepared_base(
-    prepared: &PreparedBackupFiles<'_>, binding: [u8; 32], prefix: &PreparedLineage, image: Bytes,
+    prepared: &PreparedBackupFiles<'_>, binding: [u8; 32], base: &PreparedBase, image: Bytes,
 ) -> Result<Bytes> {
+    let metadata = serde_json::to_vec(base).map_err(|_| stage_source())?;
     let descriptor = rtdb_crypt::seal(
-        prepared.keys.as_ref(), prepared.generation, prefix_context(binding, &image), &prefix.metadata()?,
+        prepared.keys.as_ref(), prepared.generation, prefix_context(binding, &image), &metadata,
     ).await?;
-    if descriptor.len() > MAX_STAGING_ORDER { return Err(stage_source()); }
+    if descriptor.len() > MAX_PREPARED_DESCRIPTOR { return Err(stage_source()); }
     let mut bundle = Vec::with_capacity(4 + descriptor.len() + image.len());
     bundle.extend_from_slice(&(descriptor.len() as u32).to_be_bytes());
     bundle.extend_from_slice(&descriptor);
@@ -273,13 +301,15 @@ async fn seal_prepared_base(
 
 pub(super) async fn open_prepared_base<'a>(
     bundle: &'a [u8], prepared: &PreparedBackupFiles<'_>, binding: [u8; 32],
-) -> Result<(PreparedLineage, &'a [u8])> {
-    let size = order_size(bundle.get(..4).ok_or_else(stage_source)?)?;
+) -> Result<(PreparedBase, &'a [u8])> {
+    let (size, _) = bundle.split_first_chunk::<4>().ok_or_else(stage_source)?;
+    let size = u32::from_be_bytes(*size) as usize;
+    if size > MAX_PREPARED_DESCRIPTOR { return Err(stage_source()); }
     let (descriptor, image) = bundle[4..].split_at_checked(size).ok_or_else(stage_source)?;
     let opened = rtdb_crypt::open(
         prepared.keys.as_ref(), prepared.generation.database, prefix_context(binding, image), descriptor,
     ).await?;
     if opened.generation != prepared.generation { return Err(stage_source()); }
-    let prefix = serde_json::from_slice(&opened.bytes).map_err(|_| stage_source())?;
-    Ok((prefix, image))
+    let base = serde_json::from_slice(&opened.bytes).map_err(|_| stage_source())?;
+    Ok((base, image))
 }
