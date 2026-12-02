@@ -74,6 +74,10 @@ impl LocalKms {
 
 #[async_trait]
 impl Kms for LocalKms {
+    fn max_wrapped_key_bytes(&self) -> Option<usize> {
+        aead::sealed_size(32)
+    }
+
     async fn create(&self, generation: Generation) -> Result<()> {
         match self.keys.lock().entry(generation) {
             Entry::Vacant(entry) => {

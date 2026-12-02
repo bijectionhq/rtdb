@@ -515,6 +515,10 @@ impl Slot {
 
 #[async_trait]
 impl Kms for FileKms {
+    fn max_wrapped_key_bytes(&self) -> Option<usize> {
+        aead::sealed_size(32)
+    }
+
     fn protects_replay_keys(&self) -> bool { self.replicas.is_some() }
 
     fn supports_durable_generation_retirement(&self) -> bool {

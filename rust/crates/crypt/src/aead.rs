@@ -10,6 +10,10 @@ use super::{DataKey, invalid_envelope};
 
 const SALT_LEN: usize = 32;
 
+pub(super) fn sealed_size(plaintext_bytes: usize) -> Option<usize> {
+    plaintext_bytes.checked_add(SALT_LEN + AES_256_GCM.tag_len())
+}
+
 pub(super) fn random_key() -> Result<DataKey> {
     let mut key = DataKey::new([0; 32]);
     random(&mut *key)?;

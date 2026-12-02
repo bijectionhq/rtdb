@@ -59,6 +59,10 @@ pub struct RecoveryKeyHold {
 /// Implementations serving durable databases preserve retirement and destruction across restart.
 #[async_trait]
 pub trait Kms: Send + Sync {
+    fn max_wrapped_key_bytes(&self) -> Option<usize> {
+        None
+    }
+
     fn protects_replay_keys(&self) -> bool {
         false
     }
@@ -203,8 +207,23 @@ pub async fn seal(
     let data_key = aead::random_key()?;
     let aad = context.aad(generation);
     let wrapped = kms.wrap(generation, &data_key, &aad).await?;
+    if kms
+        .max_wrapped_key_bytes()
+        .is_some_and(|max| wrapped.len() > max)
+    {
+        return Err(invalid_envelope());
+    }
     let ciphertext = aead::seal(&data_key, &aad, plaintext)?;
     envelope::Envelope::encode(generation, &wrapped, &ciphertext)
+}
+
+/// The provider's wrapping bound lets the append reserve its envelope before allocation.
+pub fn sealed_record_size_bound(kms: &dyn Kms, plaintext_bytes: usize) -> Option<usize> {
+    let wrapped = kms.max_wrapped_key_bytes()?;
+    u32::try_from(wrapped).ok()?;
+    (HEADER.len() + 12)
+        .checked_add(wrapped)?
+        .checked_add(aead::sealed_size(plaintext_bytes)?)
 }
 
 pub struct SealedRecord(Vec<u8>);
@@ -269,6 +288,12 @@ pub async fn open(
     envelope: &[u8],
 ) -> Result<Plaintext> {
     let envelope = envelope::Envelope::parse(database, envelope)?;
+    if kms
+        .max_wrapped_key_bytes()
+        .is_some_and(|max| envelope.wrapped.len() > max)
+    {
+        return Err(invalid_envelope());
+    }
     let generation = envelope.generation;
     let aad = context.aad(generation);
     let key = kms.unwrap(generation, envelope.wrapped, &aad).await?;

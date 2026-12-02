@@ -1,4 +1,7 @@
-use super::{Context, Generation, Kms, LocalKms, open, seal_record, stored_frame_digest};
+use super::{
+    Context, Generation, Kms, LocalKms, open, seal_record, sealed_record_size_bound,
+    stored_frame_digest,
+};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -43,11 +46,16 @@ async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
         Context::SourceAdmission { id: [2; 16] },
     ];
 
+    assert_eq!(sealed_record_size_bound(&kms, usize::MAX), None);
     for (index, context) in contexts.iter().copied().enumerate() {
         let frame = seal_record(&kms, generation, context, b"row")
             .await
             .unwrap();
         let frame = frame.as_bytes();
+        assert_eq!(
+            sealed_record_size_bound(&kms, b"row".len()),
+            Some(frame.len())
+        );
         let clear = open(&kms, generation.database, context, frame)
             .await
             .unwrap();
