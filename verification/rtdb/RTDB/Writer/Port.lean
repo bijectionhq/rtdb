@@ -42,11 +42,11 @@ structure FencedLog where
 structure TerminalLog extends FencedLog where
   claimedGuarded : Claim → Guard → Prop
   ended : Nat → Prop
-  quietHead : Nat → Prop
+  quietHead : Claim → Nat → Prop
   guarded_claim_is_claim (claim : Claim) (guard : Guard) :
     claimedGuarded claim guard → claimed claim
   seal_exact (claim : Claim) : claimed claim →
-    ∀ z, quietHead z → claim.cover = z
+    ∀ z, quietHead claim z → claim.cover = z
   end_terminal {z : Nat} : ended z → ∀ owner epoch index, effective owner epoch index → index ≤ z
 
 end RTDB.Writer

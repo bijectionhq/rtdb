@@ -4,11 +4,11 @@ namespace RTDB.Serve.Lease
 
 def scale : Nat := 1000000
 
-def defaultWindow : Nat := 30000
+def defaultWindow : Nat := 30000000
 
 def defaultRateError : Nat := 1000
 
-def defaultDeadline : Nat := 120000
+def defaultDeadline : Nat := 120000000
 
 def valid (requestedAt now window : Nat) : Prop :=
   requestedAt ≤ now ∧ now - requestedAt < window

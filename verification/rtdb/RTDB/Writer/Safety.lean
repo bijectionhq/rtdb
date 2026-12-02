@@ -86,6 +86,23 @@ theorem stamp_across_takeover {recorded assigned : Int} (strictlyIncreasing : re
 theorem epoch_fresh {seen epoch : Nat} (claimed : nextEpoch seen = some epoch) : seen < epoch :=
   claim_fresh claimed
 
+theorem emitted_claim_is_fresh (s : State) (event : Event) (epoch : Nat) (guard : Guard)
+    (emitted : Effect.claim epoch guard ∈ (step s event).2) :
+    s.seen < epoch ∧ (step s event).1.seen = epoch := by
+  cases p : s.phase <;> cases event <;> simp [step, p, ready_eq] at emitted ⊢
+  all_goals
+    repeat' first
+      | (solve | simp_all [ready_eq])
+      | (split at emitted <;> try (solve | simp_all [ready_eq]))
+  all_goals
+    have opened : nextEpoch s.seen = some epoch := by simp_all
+    exact ⟨claim_fresh opened, by simp_all⟩
+
+theorem seen_monotone (s : State) (event : Event) : s.seen ≤ (step s event).1.seen := by
+  cases p : s.phase <;> cases event <;> simp [step, p, ready_eq]
+  all_goals repeat' first | (solve | simp_all [ready_eq] <;> omega) | split
+  all_goals exact Nat.le_of_lt (claim_fresh (by assumption))
+
 theorem definite_or_unknown (basis last head : Nat) (mine : Bool) :
     afterUnavailable basis last head none mine = .unknown :=
   unavailable_needs_matching_identity basis last head mine
@@ -94,7 +111,7 @@ theorem regression_stops (s : State) (event : Event) (stopped : s.phase = .regre
     step s event = (s, []) := Session.regression_stops s event stopped
 
 theorem custody_transparent (log : TerminalLog) {claim : Claim} {basis : Nat}
-    (sealed : log.claimed claim) (preserved : log.quietHead basis) : claim.cover = basis :=
+    (sealed : log.claimed claim) (preserved : log.quietHead claim basis) : claim.cover = basis :=
   log.seal_exact claim sealed basis preserved
 
 theorem handoff_exact {expect cover : Nat} (agrees : handoffOk (some expect) cover = true) :
