@@ -484,11 +484,11 @@ mod model {
                 if clip.as_ref().is_some_and(|clip| {
                     !arm.deadline.acknowledged
                         || rotation.is_none_or(|r| ledger.cut_floor() < r.cut)
-                        || !clip.scoped_generations.contains(&arm.from)
                         || clip
                             .scoped_generations
                             .iter()
-                            .any(|&key| key >= arm.to || !allocated(key))
+                            .copied()
+                            .ne(predecessor_generations(ledger, arm.to))
                 }) || arm.receipt.is_some_and(|receipt| {
                     clip.as_ref().is_none_or(|clip| {
                         clip.scoped_generations
@@ -944,11 +944,10 @@ mod model {
     pub struct EraseClip {
         pub at: u64,
         pub now_micros: i64,
-        pub scoped_generations: BTreeSet<u64>,
     }
 
-    /// The fork targets come from restricting the authenticated rotation checkpoint to each captured prefix.
-    /// Key coverage comes from the history of every wrap of scoped material, including settled keys.
+    /// The fork targets restrict the authenticated rotation checkpoint to each captured prefix.
+    /// Every possible wrap of erased material is under a generation that preceded the arm.
     pub fn clip_in_ledger(
         installed: crate::Installed<'_>,
         state: &ErasureState,
@@ -961,9 +960,14 @@ mod model {
         let ledger = installed.state;
         let rotation =
             clip_cut(state, plan.at, plan.now_micros).ok_or(EraseProgressError::ClipPending)?;
+        let arm = &state.armed[&plan.at];
+        let scoped_generations: BTreeSet<_> = predecessor_generations(ledger, arm.to).collect();
+        if state.identity.ledger != ledger.database() || !scoped_generations.contains(&arm.from) {
+            return Err(EraseProgressError::InconsistentKeyScope);
+        }
         let epoch = ledger.epoch().ok_or(EraseProgressError::ClipPending)?;
         let reaches_scoped = |closure: &crate::Reach| {
-            plan.scoped_generations
+            scoped_generations
                 .iter()
                 .any(|&generation| closure.contains(Name::Key(ledger.database(), generation)))
         };
@@ -1018,9 +1022,9 @@ mod model {
             &next,
             plan.at,
             plan.now_micros,
-            plan.scoped_generations.clone(),
+            scoped_generations.clone(),
         )?;
-        for generation in plan.scoped_generations {
+        for generation in scoped_generations {
             let name = Name::Key(next.database(), generation);
             let producer = next.allocations[&name].producer;
             next = crate::release_allocation(&next, producer, name)
@@ -1053,17 +1057,6 @@ mod model {
             .armed
             .get_mut(&at)
             .ok_or(EraseProgressError::ClipPending)?;
-        if state.identity.ledger != ledger.database()
-            || !scoped_generations.contains(&arm.from)
-            || scoped_generations.iter().any(|&generation| {
-                generation >= arm.to
-                    || !ledger
-                        .allocations
-                        .contains_key(&crate::Name::Key(ledger.database(), generation))
-            })
-        {
-            return Err(EraseProgressError::InconsistentKeyScope);
-        }
         let scope = ClippedErase { scoped_generations };
         match &arm.clip {
             Some(prior) if prior != &scope => return Err(EraseProgressError::InconsistentKeyScope),
@@ -1305,6 +1298,22 @@ mod model {
                 crate::Name::Key(domain, generation) if domain == ledger.database() => {
                     Some((generation, allocation.status))
                 }
+                _ => None,
+            })
+    }
+
+    fn predecessor_generations(
+        ledger: &crate::State,
+        successor: u64,
+    ) -> impl Iterator<Item = u64> + '_ {
+        use crate::Name;
+
+        let domain = ledger.database();
+        ledger
+            .allocations
+            .range(Name::Key(domain, 0)..Name::Key(domain, successor))
+            .filter_map(|(&name, _)| match name {
+                Name::Key(_, generation) => Some(generation),
                 _ => None,
             })
     }
@@ -2391,6 +2400,7 @@ mod model {
             let edges = Edgeless(BTreeMap::new());
             let database = IDENTITY.ledger;
             let producer = Incarnation(27);
+            let older = Name::Key(database, 3);
             let old = Name::Key(database, 5);
             let next_key = Name::Key(database, 6);
             let checkpoint_manifest = Edge {
@@ -2398,7 +2408,7 @@ mod model {
                 digest: [9; 32],
             };
             let mut ledger = install(&State::new(database), 1).unwrap();
-            for generation in [5, 6] {
+            for generation in [3, 5, 6] {
                 ledger = ledger
                     .allocate_key(
                         ledger.require_installed(1).unwrap(),
@@ -2486,12 +2496,12 @@ mod model {
             let disposal =
                 plan_disposal_in_ledger(&ledger, &edges, |_| Some(fork_history)).unwrap();
             assert_eq!(disposal.retain, [(5, [fork_history].into())].into());
-            assert_eq!(disposal.destroy, [6].into());
+            assert_eq!(disposal.destroy, [3, 6].into());
             assert_eq!(
                 key_generations(&ledger)
                     .map(|(generation, _)| generation)
                     .collect::<Vec<_>>(),
-                [5, 6]
+                [3, 5, 6]
             );
             let manifest = BTreeMap::<Name, _>::new();
             let plan = plan_rotation(&armed, &BTreeMap::<Name, _>::new()).unwrap();
@@ -2540,7 +2550,6 @@ mod model {
             let plan = EraseClip {
                 at: 9,
                 now_micros: 120_000_000,
-                scoped_generations: [5].into(),
             };
             let installed = ledger.require_installed(1).unwrap();
             assert_eq!(
@@ -2581,15 +2590,32 @@ mod model {
                 crate::AllocationStatus::Allocated
             );
             assert!(clipped_key_candidates(&rotated, &ledger).is_empty());
-            assert_eq!(clipped_key_candidates(&clipped, &ledger), [old].into());
+            assert_eq!(
+                clipped_key_candidates(&clipped, &ledger),
+                [older, old].into()
+            );
+            let mut incomplete = clipped.erasure_image();
+            incomplete.armed.get_mut(&9).unwrap().scoped_generations = Some([5].into());
+            assert_eq!(
+                ErasureState::restore_erasure(&ledger, IDENTITY, incomplete),
+                Err(EraseRestoreError::InvalidArm(9))
+            );
             assert!(clipped_key_candidates(&clipped, &State::new(producer)).is_empty());
             assert!(receipt(&clipped, &ledger, 9, |_| Some(10)).is_none());
             let (granted, grants) = grant(ledger.require_installed(1).unwrap(), &edges, &[old]);
             assert!(receipt(&clipped, &granted, 9, |_| Some(10)).is_none());
-            assert_eq!(clipped_key_candidates(&clipped, &granted), [old].into());
+            assert_eq!(
+                clipped_key_candidates(&clipped, &granted),
+                [older, old].into()
+            );
             let ledger = settle(&granted, &grants[0], Settled::Deleted).unwrap();
+            assert_eq!(clipped_key_candidates(&clipped, &ledger), [older].into());
+            assert!(receipt(&clipped, &ledger, 9, |_| Some(10)).is_none());
+            let (ledger, grants) = grant(ledger.require_installed(1).unwrap(), &edges, &[older]);
+            let ledger = settle(&ledger, &grants[0], Settled::Deleted).unwrap();
             assert!(clipped_key_candidates(&clipped, &ledger).is_empty());
             let receipt = receipt(&clipped, &ledger, 9, |_| Some(10)).unwrap();
+            assert_eq!(receipt.settlements, BTreeMap::from([(3, 10), (5, 10)]));
             assert_eq!(
                 status(&clipped, 9, 121_000_000, 1_000_000),
                 Some(EraseStatus::Overdue(ErasePhase::Receipt))

@@ -31,6 +31,31 @@ theorem confirmed_receipt_blocks_recovery {inventory : Inventory Unit Key} {live
   apply erasure_complete_unrecoverable _ plaintextDrained erased
   exact fun name key removed wrap => irreversible key (settledPlan key (scopeComplete name key removed wrap))
 
+def predecessor_scope (inventory : List RTDB.Core.KeyName) (domain : RTDB.Core.Incarnation)
+    (successor : Nat) : List RTDB.Core.KeyName :=
+  inventory.filter fun key => decide (key.domain = domain ∧ key.generation < successor)
+
+theorem predecessor_receipt_blocks_recovery
+    {inventory : Inventory Unit RTDB.Core.KeyName} {live : RTDB.Core.KeyName → Prop}
+    {tainted : Unit → Prop} {settled : RTDB.Core.KeyName → Bool}
+    {plan issued : Receipts.ErasureReceipt RTDB.Core.KeyName}
+    {keys : List RTDB.Core.KeyName} {domain : RTDB.Core.Incarnation} {successor : Nat}
+    (scope : plan.destroyed = predecessor_scope keys domain successor)
+    (receipt : Receipts.issue_receipt plan settled = some issued)
+    (storedWrap : ∀ name key, inventory.stored name → inventory.wraps name key → key ∈ keys)
+    (closedPublication : ∀ name key, tainted name → inventory.wraps name key →
+      key.domain = domain ∧ key.generation < successor)
+    (irreversible : ∀ key, settled key = true → ¬ live key)
+    (plaintextDrained : ∀ name, tainted name → ¬ inventory.plaintext name)
+    {name : Unit} (erased : tainted name) : ¬ inventory.recoverable live name := by
+  rintro (plain | ⟨stored, key, wrapped, stillLive⟩)
+  · exact plaintextDrained name erased plain
+  · have member : key ∈ plan.destroyed := by
+      rw [scope]
+      simp [predecessor_scope, storedWrap name key stored wrapped, closedPublication name key erased wrapped]
+    have settledKey := ((Receipts.receipt_exact plan settled issued).mp receipt).2 key member
+    exact irreversible key settledKey stillLive
+
 theorem deletion_only_incomplete {inventory : Inventory Unit Key} {live : Key → Prop}
     {name : Unit} {key : Key} (survivingCopy : inventory.stored name)
     (wrap : inventory.wraps name key) (valid : live key) : inventory.recoverable live name :=
