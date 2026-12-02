@@ -24,7 +24,10 @@ Every agent works in RTDB (`github.com/bijectionhq/rtdb`), not Bijection, and fo
 - **Authorization:** the owner authorized local proofs, tests and builds for this programme. Start every such command with `BIJECTION_LOCAL_EXECUTION=owner-authorized` as its first token; a leading `cd` makes the guard hook refuse.
 - **Toolchain** (already installed in `/private/tmp/rtdb-formal.QMjPSJsX`): Verus and Z3 under `verus/verus-arm64-macos/`, `tla2tools.jar`, `alloy.jar`, `apalache-0.63.0/`, mCRL2 under `mcrl2-202607.0/mCRL2.app/Contents/bin`, AutoHyper and dotnet 8 under `autohyper-c94722d1/`.
   The legacy studies use Lean 4.36.0 and Java 21.
-- **Runner:** `verification/run.py` with all tool paths, `--rust-boundary --native-replay` and a fresh `--evidence` directory; the invocation is in `verification/README.adoc`. A full pass takes about an hour. A new Verus area is a directory under `verification/verus/` with `area.json`, `proof.rs` and `laws.rs`; the runner finds it automatically.
+- **Runner:** `verification/run.py` with tool paths, `--rust-boundary` and a fresh `--evidence` directory.
+  The invocation and the targeted kernel replay commands are in `verification/README.adoc`.
+  A full pass takes about an hour.
+  The runner automatically finds each Verus area under `verification/verus/` by its `area.json`, `proof.rs` and `laws.rs`.
 - **Evidence standard.** Every claim needs a passing baseline and a negative control that fails at the declared function or invariant.
   Design models also need a reachability witness and stated bounds.
   Production proofs check the shipped source and the named functions and laws required by each Verus area.

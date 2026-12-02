@@ -133,30 +133,17 @@ It requires a fresh output directory.
 [source,sh]
 ----
 BIJECTION_LOCAL_EXECUTION=owner-authorized VERUS_Z3_PATH=/path/to/z3 \
-  DOTNET_ROOT=/path/to/dotnet8 \
-  python3 verification/run.py \
+  "$HOME/code/lk-kernel-wave/heavy.sh" python3 verification/run.py \
   --lean /path/to/lean --verus /path/to/verus \
   --java /path/to/java --tlc /path/to/tla2tools.jar --alloy /path/to/alloy.jar \
-  --apalache /path/to/apalache-mc \
-  --mcrl2-bin /path/to/mCRL2.app/Contents/bin \
-  --autohyper /path/to/AutoHyper \
   --openjml /path/to/openjml \
-  --rust-boundary --native-replay \
+  --rust-boundary \
   --evidence /path/to/new-evidence-directory
 ----
 
 The local toolchain for this study is Lean 4.36.0, Verus 0.2026.11.20.9da409b with Rust 1.100.0 and Z3 4.16.0, and TLC 2026.11.19.180144 and Alloy 6.2.0 with Java 21.0.13.
-The independent comparison also uses Apalache 0.63.0.
-Pass `--mcrl2-bin` to include the behavioural comparison with mCRL2 202607.0.
-The pinned Apple Silicon image is `mcrl2-202607.0_arm64.dmg`, whose released SHA-256 is
-`e584919454b0d774800eff964f19dad2e0a0eac91e571f788aae4ab1a87a207f`.
-The runner records the identities of `mcrl22lps`, `lps2lts` and `ltscompare` and retains the generated transition systems and distinguishing formulas. https://mcrl2.org/web/home/download.html[mCRL2 release downloads]
-The two-run study uses AutoHyper 2.0 at source revision
-`c94722d1f3c6d6f38a0967fcc580e26146c26109` with its pinned submodules, .NET SDK 8.0.428, and Spot 2.16.3.
-Build the tool at that revision according to its upstream instructions and set its adjacent `paths.json` to the absolute paths for `autfilt` and `ltl2tgba`.
-Pass the resulting executable as `--autohyper` and set `DOTNET_ROOT` for a separately installed .NET 8 runtime.
-The evidence includes the executable, assembly and tool configuration hashes.
-Omit the option to run the other studies without AutoHyper. https://github.com/AutoHyper/AutoHyper/tree/c94722d1f3c6d6f38a0967fcc580e26146c26109[AutoHyper build and setup]
+The release runner dispatches the remaining Lean, TLC and Alloy cases.
+The historical comparison evidence records its source revisions.
 Pass `--openjml` to check the Java merge called by the production Kotlin trie.
 The recorded run used OpenJML 21.0.29 with its bundled Z3 5.1.0.
 The runner retains the baseline, tool version, and three negative controls.
@@ -166,6 +153,8 @@ The head-selection control checks the affected branch through its order assertio
 The unmodified proof checks all branches for arbitrary ordered input runs. https://www.openjml.org/tutorial/SplittingProofs[OpenJML proof splitting]
 The pinned Verus release replaces the earlier proposed source build of 31e44e6.
 The optional Rust boundary check compiles an unchanged copy and two mutated copies of the replica driver imported from the current Git commit.
+The following optional native replay observations describe the historical runner.
+Use the targeted kernel replay commands below for the tracked temporal fixture and the recovery trace.
 The optional native replay compiles the unmodified and unpadded text scorer to replay the binary64 boundary witness.
 The same option runs the local checkpoint interruption, partial compaction, overlapping collection and manifest-recovery tests.
 The production controls publish the root too early and stop on a missing checkpoint without refreshing discovery.
