@@ -56,4 +56,13 @@ theorem frozen_absence_is_retryable (root : Root) (attempt : Nat)
     redeem root root (.pending attempt) = .behind := by
   simp [redeem, absent]
 
+theorem confirmed_pending_iff (selected installed : Root) (attempt position : Nat) :
+    redeem selected installed (.pending attempt) = .confirmed position ↔
+      selected = installed ∧ installed.witness = some attempt ∧ position = installed.cut := by
+  by_cases same : selected = installed
+  · by_cases witnessed : installed.witness = some attempt
+    · simp [redeem, same, witnessed, eq_comm]
+    · simp [redeem, same, witnessed]
+  · simp [redeem, same]
+
 end RTDB.Read.FrozenReceipt
