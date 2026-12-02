@@ -44,7 +44,7 @@ def orderedAfter [Ord Key] (event previous : Event Key Value) : Bool :=
   | .gt => false
   | .eq => event.earlier previous
 
-private def dispatch (meets : Key → Bool) (event : Event Key Value)
+def dispatch (meets : Key → Bool) (event : Event Key Value)
     (erasures later : List (Event Key Value)) : Admission →
     Except Refusal (Cursor Key Value × List (Row Key Value))
   | .skip => .ok (⟨event, erasures, later⟩, [])
