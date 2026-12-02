@@ -219,6 +219,10 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The checked commit target and quorum guard implement the retained-tip condition of `mayTransferGuardedHistory`.
   Source inspection traced the writer's durable acknowledgment inputs and the await of predecessor recovery before either destination path.
   The correspondence assumes distinct authenticated roster slots, faithful durable seal and commit replies, exact entry and origin digest matching, and valid journal clock samples.
+* The link:rtdb/RTDB/Core/History/Time.lean[recorded-time laws] prove strict assignment and show that an applied prefix's final assigned time seeds replay.
+  The link:rtdb/RTDB/Core/Temporal/Laws.lean[reference laws] establish cap and cut agreement and show when settled rows stay unchanged as the history grows.
+  The link:rtdb/RTDB/Core/Temporal/Fold.lean[ordered fold] and link:rtdb/RTDB/Core/Temporal/Refusal.lean[reference refusal laws] agree on whether a view refuses due to erasure.
+  The link:rtdb/RTDB/Core/Temporal/Controls.lean[temporal controls] demonstrate why the model needs both the admission horizon and the intra-batch order.
 * `lean/History.lean` proves laws over a mathematical history and audits the axioms used.
   `lean/Trace.lean` and the Rust temporal tests read the same fixture in `traces/temporal.tsv`.
   `lean/Minimality.lean` exhibits requirements that need a distinct admission horizon, a private resolution prefix, a whole batch boundary, or intra-batch order.
@@ -227,7 +231,6 @@ It also exercises the Azure adapter against a loopback provider and separately m
   `lean/PartitionedTopK.lean` proves that conservative partition pruning preserves the ordered global prefix and the SQL page for any offset and fetch.
   `lean/CatalogRecovery.lean` checks that rebuilding the pending historical-trie index gives the same promotion as scanning the durable catalog.
   `lean/CheckpointDiscovery.lean` proves that any chain of metadata retries advances strictly and fits within the remaining index range.
-  `lean/SystemTime.lean` proves strict system-time order over arbitrary mixed resolver histories and proves that a completed prefix's last assigned time suffices to resume its clock trace.
   The link:rtdb/RTDB/Repr/Layout/Planner.lean[planner laws] compare simultaneous traversal with independently routing each input segment and filtering its flat rows.
   For a finite admitted overlay and correctly placed input rows, the traversal preserves qualifying row occurrences when one input's leaf crosses another input's branch or a job selects a strict prefix.
   The proof takes the outline and row placement as premises.
