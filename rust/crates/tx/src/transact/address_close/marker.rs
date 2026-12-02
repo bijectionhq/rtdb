@@ -109,7 +109,7 @@ impl<'a> ContributionKey<'a> {
         if self.route.world != ROOT || !(1..=MAX_MARKERS).contains(&usize::from(evidence.count)) {
             return Err(invalid_record());
         }
-        let stamp = self.position[..16].try_into().map_err(|_| invalid_record())?;
+        let stamp: [u8; 16] = self.position[..16].try_into().map_err(|_| invalid_record())?;
         let manifest_prefix = [self.fact(carrier).as_slice(), &[DERIVED]].concat();
         let manifest_id = EntityId::Binary(derive::stamped_key(&manifest_prefix, &stamp, evidence.manifest_ordinal));
         let Some(entry) = view.row(&table, &manifest_id, at) else { return Ok(None); };
