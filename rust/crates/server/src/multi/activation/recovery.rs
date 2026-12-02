@@ -159,12 +159,23 @@ pub(super) struct Pending {
     target: RecoveryTarget,
     source_exclusion: Option<SourceExclusion>,
     grant_expiry: Option<clock::GrantExpiry>,
-    source_close_required: bool,
+    source_close: SourceClose,
     pub(super) standby_reserved: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct SourceExclusion;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SourceClose {
+    None,
+    Required,
+    Pinned,
+}
+
+impl SourceClose {
+    fn is_required(self) -> bool { self != Self::None }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum RecoveryTarget {
@@ -213,6 +224,8 @@ struct PendingRecord {
     grant_expiry: Option<clock::GrantExpiry>,
     source_close_required: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    source_close_pinned: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     standby_reserved: bool,
 }
 
@@ -242,9 +255,15 @@ impl TryFrom<PendingRecord> for Pending {
         if record.grant_expiry.is_some_and(|expiry| !expiry.valid()) {
             return Err("a grant expiry must be a positive clock deadline");
         }
+        let source_close = match (record.source_close_required, record.source_close_pinned, record.standby_reserved) {
+            (true, true, true) => SourceClose::Pinned,
+            (true, false, _) => SourceClose::Required,
+            (false, false, _) => SourceClose::None,
+            _ => return Err("a pinned source close requires a funded standby"),
+        };
         Ok(Self { intent: record.intent, planned: record.planned, target: RecoveryTarget::new(record.sealed_source, record.installation),
             source_exclusion: record.grants_drained.then_some(SourceExclusion), grant_expiry: record.grant_expiry,
-            source_close_required: record.source_close_required, standby_reserved: record.standby_reserved })
+            source_close, standby_reserved: record.standby_reserved })
     }
 }
 
@@ -258,7 +277,8 @@ impl From<Pending> for PendingRecord {
             sealed_source: pending.target.seal(),
             grants_drained: pending.source_exclusion.is_some(),
             grant_expiry: pending.grant_expiry,
-            source_close_required: pending.source_close_required,
+            source_close_required: pending.source_close.is_required(),
+            source_close_pinned: pending.source_close == SourceClose::Pinned,
             standby_reserved: pending.standby_reserved,
         }
     }
@@ -359,7 +379,7 @@ impl State {
 
     fn recovery_source(&self, order: Operation) -> Result<HostedRecoverySource> {
         let pending = self.pending(order)?;
-        if !self.grants_closed || !pending.source_close_required || !pending.standby_reserved {
+        if !self.grants_closed || !pending.source_close.is_required() || !pending.standby_reserved {
             return Err(conflict());
         }
         self.source_residence(order)
@@ -414,10 +434,11 @@ impl State {
                     && (!self.grants_closed || self.prepared_move.as_ref().and_then(PreparedMove::reserved).is_some()))
                 && (pending.source_exclusion.is_none() || self.grants_closed)
                 && (pending.grant_expiry.is_none() || self.grants_closed)
-                && (!pending.source_close_required || self.grants_closed
+                && (!pending.source_close.is_required() || self.grants_closed
                     && pending.intent.loss_policy == LossPolicy::Lossless
                     && pending.intent.destination_cell.is_some()
                     && self.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()))
+                && (pending.source_close != SourceClose::Pinned || pending.standby_reserved)
                 && (!pending.standby_reserved || self.recovery_target.is_some()
                     && self.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some()))
                 && pending
@@ -654,7 +675,7 @@ impl ActivationAuthority {
         let (head, record) = self.read_record(name).await?;
         let (state, bytes) = record.ok_or_else(unavailable)?;
         if state.binding != binding || state.serving_cell() != Some(cell) || state.serving_epoch() != serving_epoch
-            || !state.grants_closed || !state.recovery.is_some_and(|pending| pending.source_close_required)
+            || !state.grants_closed || !state.recovery.is_some_and(|pending| pending.source_close.is_required())
         {
             return Ok(false);
         }
@@ -764,7 +785,7 @@ impl ActivationAuthority {
         let expiry = self.wait_for_grant_expiry(
             name, self.recovery_grant_windows.started(name, operation), pending.grant_expiry,
         );
-        let drained = if pending.source_close_required {
+        let drained = if pending.source_close.is_required() {
             tokio::select! {
                 Ok(released) = self.wait_for_released_grants(name, operation) => {
                     tracing::info!(target: "rtdb::recovery", operation_id = %operation.operation_id,
@@ -991,7 +1012,12 @@ impl ActivationAuthority {
                     }
                     let pending = state.pending(operation)?;
                     if state.grants_closed {
-                        return Ok(None);
+                        if pending.source_close != SourceClose::Required || !pending.standby_reserved {
+                            return Ok(None);
+                        }
+                        let mut next = state.clone();
+                        next.recovery = Some(Pending { source_close: SourceClose::Pinned, ..pending });
+                        return Ok(Some(next));
                     }
                     if pending.intent.loss_policy == LossPolicy::Lossless
                         && state.hosted.as_ref().is_some_and(|hosted| hosted.reservation.is_some())
@@ -1010,12 +1036,17 @@ impl ActivationAuthority {
                     };
                     let mut next = state.clone();
                     next.grants_closed = true;
-                    let source_close_required = pending.intent.loss_policy == LossPolicy::Lossless
+                    let source_close = if pending.intent.loss_policy == LossPolicy::Lossless
                         && pending.standby_reserved
                         && state.custody_cell().zip(pending.intent.destination_cell)
-                            .is_some_and(|(source, destination)| source != destination);
+                            .is_some_and(|(source, destination)| source != destination)
+                    {
+                        SourceClose::Pinned
+                    } else {
+                        SourceClose::None
+                    };
                     next.recovery = Some(Pending {
-                        source_close_required,
+                        source_close,
                         source_exclusion: reserved.map(|_| SourceExclusion).or(pending.source_exclusion),
                         ..pending
                     });
@@ -1028,7 +1059,7 @@ impl ActivationAuthority {
             )
             .await?;
         if state.recovery.is_some_and(|pending| pending.intent.operation == operation
-            && pending.source_close_required && pending.source_exclusion.is_none())
+            && pending.source_close.is_required() && pending.source_exclusion.is_none())
         {
             self.recovery_grant_windows.observe_closed(name, operation, self.clock.as_ref());
         }
@@ -1165,18 +1196,18 @@ impl ActivationAuthority {
     ) -> Result<Option<Status>> {
         self.access.require_operator()?;
         let (_, state) = self.read(name).await?;
-        let state = state.ok_or_else(unavailable)?;
+        let mut state = state.ok_or_else(unavailable)?;
         if let Some(status) = state.publication_status(operation)? {
             return Ok(Some(status));
         }
-        let pending = state.pending(operation)?;
+        let mut pending = state.pending(operation)?;
         let source_cell = match predecessor {
             PredecessorStream::Hosted(cell) => Some(cell),
             PredecessorStream::Standalone(_) => None,
         };
         if !state.grants_closed || pending.intent.loss_policy != LossPolicy::Lossless
             || state.custody_cell() != source_cell
-            || pending.source_close_required && !pending.standby_reserved
+            || pending.source_close.is_required() && !pending.standby_reserved
             || !self.control_anchor(name).ok_or_else(unavailable)?.independent_of(source.anchor())
         {
             return Err(conflict());
@@ -1191,10 +1222,19 @@ impl ActivationAuthority {
                 stream
             }
         };
+        if pending.source_close == SourceClose::Required {
+            self.freeze_recovery(name, operation).await?;
+            state = self.read(name).await?.1.ok_or_else(unavailable)?;
+            if let Some(status) = state.publication_status(operation)? {
+                return Ok(Some(status));
+            }
+            pending = state.pending(operation)?;
+            if pending.source_close != SourceClose::Pinned { return Err(conflict()); }
+        }
         if pending.target.seal().is_some() {
             return self.recovery_status_at(name, &state, operation).map(Some);
         }
-        let state = if pending.source_close_required {
+        let state = if pending.source_close.is_required() {
             self.recovery_grant_windows.observe_closed(name, operation, self.clock.as_ref());
             state
         } else if wait_for_exclusion {
@@ -1209,7 +1249,7 @@ impl ActivationAuthority {
         }
         let floor = state.floor.as_ref().map(|floor| floor.source);
         let started = Instant::now();
-        let fence = if pending.source_close_required {
+        let fence = if pending.source_close == SourceClose::Pinned {
             SourceFence::PermanentClose { expected: state.prepared_move.as_ref().and_then(PreparedMove::reserved) }
         } else {
             SourceFence::WriterEpoch
@@ -1492,7 +1532,7 @@ pub(super) fn recovery_intent_update(
     if state.hosted.is_some() && intent.destination_cell.is_none() { return Err(conflict()); }
     let mut next = state.clone();
     let mut seal = None;
-    let mut source_close_required = false;
+    let mut source_close = SourceClose::None;
     if let Some(pending) = state.recovery {
         if pending.intent == intent {
             return Ok(None);
@@ -1500,13 +1540,14 @@ pub(super) fn recovery_intent_update(
         if !state.grants_closed && state.prepared_move.as_ref().is_some_and(PreparedMove::admission_paused)
             || supersedes != Some(pending.intent.operation.operation_id)
             || operation.operation_id == pending.intent.operation.operation_id
-            || ((pending.target.seal().is_some() || pending.source_close_required) && intent.loss_policy != LossPolicy::Lossless)
+            || pending.source_close == SourceClose::Pinned
+            || ((pending.target.seal().is_some() || pending.source_close.is_required()) && intent.loss_policy != LossPolicy::Lossless)
         {
             return Err(conflict());
         }
         if intent.loss_policy == LossPolicy::Lossless {
             seal = pending.target.seal();
-            source_close_required = pending.source_close_required;
+            source_close = pending.source_close;
         }
     } else if supersedes.is_some() {
         return Err(conflict());
@@ -1521,7 +1562,7 @@ pub(super) fn recovery_intent_update(
     }
     next.custody = next.custody.max(Custody::Intent);
     next.recovery = Some(Pending { intent, planned: None, target: RecoveryTarget::new(seal, None), source_exclusion: None, grant_expiry: None,
-        source_close_required, standby_reserved: false });
+        source_close, standby_reserved: false });
     next.recovery_grant_drain = None;
     next.recovery_target = None;
     next.prepared_move = None;
@@ -1604,6 +1645,34 @@ mod tests {
         let mut retired = recorded;
         retired.as_object_mut().unwrap().insert("sealed_head".into(), serde_json::Value::Null);
         assert!(serde_json::from_value::<Pending>(retired).is_err());
+    }
+
+    #[test]
+    fn a_pinned_source_close_serializes_its_destination_requirement() {
+        let intent = Intent {
+            operation: Operation {
+                predecessor: Binding { incarnation: Uuid::from_u128(2), revision: 1 },
+                operation_id: Uuid::from_u128(3),
+            },
+            destination_cell: Some(Uuid::from_u128(4)),
+            loss_policy: LossPolicy::Lossless,
+        };
+        let mut recorded = serde_json::json!({
+            "intent": intent,
+            "installation": null,
+            "sealed_segment_end": null,
+            "source_close_required": true,
+        });
+        let pending: Pending = serde_json::from_value(recorded.clone()).unwrap();
+        assert_eq!(pending.source_close, SourceClose::Required);
+        assert_eq!(serde_json::to_value(pending).unwrap(), recorded);
+
+        recorded["source_close_pinned"] = true.into();
+        assert!(serde_json::from_value::<Pending>(recorded.clone()).is_err());
+        recorded["standby_reserved"] = true.into();
+        let pinned: Pending = serde_json::from_value(recorded.clone()).unwrap();
+        assert_eq!(pinned.source_close, SourceClose::Pinned);
+        assert_eq!(serde_json::to_value(pinned).unwrap(), recorded);
     }
 
     #[tokio::test]
@@ -1801,11 +1870,13 @@ mod tests {
         assert!(!compute.record_recovery_source_grants(NAME, install, ORG, release, source_media, vec![holder]).await.unwrap());
         assert!(!compute.record_recovery_source_grants(NAME, install, ORG, release, source_media, vec![holder, departed]).await.unwrap());
         assert!(compute.record_recovery_source_grants(NAME, install, ORG, release, source_media, vec![Uuid::new_v4()]).await.is_err());
-        let (_, frozen) = cutter.read(NAME).await.unwrap();
-        let replacement = Intent { operation: Operation { operation_id: Uuid::new_v4(), ..operation }, ..intent };
-        let replaced = recovery_intent_update(&frozen.unwrap(), replacement, Some(operation.operation_id)).unwrap().unwrap();
-        assert!(replaced.recovery_grant_drain.is_none());
-        assert!(replaced.recovery_source(operation).is_err());
+        let replacement = Intent {
+            operation: Operation { operation_id: Uuid::new_v4(), ..operation },
+            destination_cell: Some(Uuid::new_v4()),
+            ..intent
+        };
+        assert_eq!(cutter.begin_recovery(NAME, replacement, Some(operation.operation_id)).await.unwrap_err().code,
+            "rtdb/activation-conflict");
         assert!(source.cancel_recovery(NAME, operation).await.is_err());
         let downgrade = Intent {
             operation: Operation { operation_id: Uuid::new_v4(), ..operation },
@@ -1819,6 +1890,22 @@ mod tests {
             Duration::from_secs(3),
             cutter.seal_signed_source(NAME, operation, journal, PredecessorStream::Hosted(source_cell.unwrap())),
         ).await.unwrap().unwrap() else { panic!("expected the sealed predecessor"); };
+        let restarted = control.authority(identity).await;
+        assert_eq!(restarted.begin_recovery(NAME, replacement, Some(operation.operation_id)).await.unwrap_err().code,
+            "rtdb/activation-conflict");
+        let mut legacy = restarted.read(NAME).await.unwrap().1.unwrap();
+        let pending = legacy.pending(operation).unwrap();
+        assert_eq!(pending.source_close, SourceClose::Pinned);
+        legacy.recovery = Some(Pending {
+            source_close: SourceClose::Required, standby_reserved: false, ..pending
+        });
+        legacy.recovery_target = None;
+        legacy.recovery_grant_drain = None;
+        assert!(legacy.valid_recovery());
+        let redirected = recovery_intent_update(&legacy, replacement, Some(operation.operation_id)).unwrap().unwrap();
+        let redirected = redirected.pending(replacement.operation).unwrap();
+        assert_eq!(redirected.source_close, SourceClose::Required);
+        assert_eq!(redirected.target.seal(), Some(cut));
         let latest_epoch = Epoch(100);
         assert_eq!(journal.seal(stream, latest_epoch).await.unwrap(), cut.through);
         assert_eq!(journal.append(stream, latest_epoch, Lsn(cut.through.0 + 1), vec![Bytes::from_static(b"late")]).await,
