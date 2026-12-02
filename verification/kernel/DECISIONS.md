@@ -98,3 +98,29 @@ Bijection's kernel design moves its persistence from `rtdb.store.v1` to a new ad
 | J27, J32 | W9 "Move to Bijection" rows become "retire; Bijection restates them in `Laws/*`"; G21/G22 point at Bijection `Scope.g21`, `Scope.g22` | r-w9-retire-docs |
 | J33 | RTDB keeps the `rtdb.store.v1` server until Bijection W7 S10 lands at a pushed Bijection SHA. E26 deletion waits for it, and the U23 moratorium still forbids new `store.v1` features. | r-w9-retire-docs, W8 |
 | J38 | A-grant: `ERASE`, `Floor`, `DropTable` and disposal grants on a Bijection database (and its `fork_domain`) are issuable only to the adapter principal | W8 (capability issuance), routed through `~/code/AGENTS-COORDINATION.md` |
+
+## Metric-free revisions (owner, 2026-12-02)
+
+The owner said: "dont make numbers as targets ... what we want is to have a system that make sense, we dont care about numbers", and asked to revise every choice made to chase a metric. Counts are never gates or reasons. Changes:
+
+1. **Shell size targets withdrawn.** These are struck:
+   - default recovery "under 600 lines" (`1-logfold.md` l.474, D.2);
+   - Multi recovery "under 1,000 lines";
+   - temporal `Resolver` "under 150 lines" (`3-temporal.md` l.464);
+   - fencing "under 250 lines" (`5-fencing.md` l.532);
+   - step 10 "deleted line counts recorded" (`1-logfold.md` l.599).
+
+   The criteria are structural:
+   - the recovery shell calls only `fold::{step, admit, install, readiness}` and passes the D.2 grep gate (no `through +`/`cut +` outside `fold`, no decision branches), plus trace validation and its crate tests;
+   - the `Resolver` owns buffers and reservations and calls `required`, `admit` and `step` (the merge of the two polygon calculators stays: they are one fold, duplicated);
+   - fencing passes the l.531 grep gate;
+   - step 10 shows ABSENT for `FromRestored` and the repair and reset commands, plus the `install` tests.
+2. **Verus `min_verified_functions` floor replaced** by a named list of required functions per area (the D.1 functions and their laws). The gate fails if any named function is unverified. Owners: r-w1-core for `verification/run.py`, each area's owner for its `area.json`.
+3. **TLA retirements must carry their invariants.** The H.2 CM14 title is reworded to "redundant TLA models; a model of a non-kernel mechanism". The four reclaim models retire only once their invariants are named `RTDBReclaim.tla` configurations (W3-RK-S14). Before `DelegatedScan.tla` retires, its commit maps `ExactAnswer`, `InFlightReadable`, `NoFallbackAfterErase` and `NoCollectionAfterDrain` to their replacements (the `RTDB.Reclaim` reader-root theorems, ER-7/TD5). If any invariant has no target, the model stays. "Not kernel" is a scope remark, never a reason to delete.
+4. **Ruling 18 revised.** The 14 peripheral Lean models that prove live query and storage code (`DelegatedScan`, `OuterJoin`, `TypeJoin`, `PartitionedTopK`, `SearchWindows`, …) are ported to Lean 4.35.0 and kept while the code they verify exists. They retire only when that code is deleted.
+5. **Wording.**
+   - "Minimal" and "fewest primitives" mean "each primitive is forced by a guarantee".
+   - D.3's "18 + 7 + 2 = 27" arithmetic is dropped.
+   - VD-count becomes VD-coverage, a completeness check over the inventory.
+   - "System-time shrink" becomes "delete".
+   - UL12's reason is that a second cross-repo model would restate the Lean composition and could drift.
