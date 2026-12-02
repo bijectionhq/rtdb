@@ -150,6 +150,14 @@ def retire (catalog : TableCat) (position : Pos) : TableCat :=
         if entry.removed.isNone then { entry with removed := some position } else entry)
       retired := some position }
 
+def appliedAt (catalog : TableCat) (pub : Publication) : Option Pos :=
+  (catalog.applied.find? fun receipt => receipt.2 == pub).map Prod.fst
+
+theorem retire_preserves_applied_receipt (catalog : TableCat) (position : Pos) (pub : Publication) :
+    appliedAt (retire catalog position) pub = appliedAt catalog pub := by
+  unfold retire
+  split <;> rfl
+
 def step (catalog : TableCat) (position : Pos) : Record → TableCat × Outcome
   | .publication pub => publish catalog position pub
   | .retireTable => (retire catalog position, .applied)
@@ -546,6 +554,7 @@ theorem stale_has_witness (start : TableCat) (history : List (Pos × Record)) (n
 #print axioms applied_live_membership
 #print axioms publish_retired
 #print axioms retry_idempotent
+#print axioms retire_preserves_applied_receipt
 #print axioms retire_table
 #print axioms retirement_preserves_prior_cut
 #print axioms checkpoint_roundtrip
