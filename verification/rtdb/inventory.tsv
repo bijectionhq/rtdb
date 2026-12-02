@@ -4,7 +4,7 @@ dev/lean/CheckpointTrim.lean	-	lean	retire	r-w9-retire-docs	live model under ver
 dev/lean/IdempotencyWindow.lean	-	lean	retire	r-w9-retire-docs	live model under verification/multi/lean	design	active
 dev/lean/Quorum.lean	-	lean	retire	r-w9-retire-docs	live model under verification/multi/lean	design	active
 dev/lean/Recency.lean	-	lean	retire	r-w9-retire-docs	live model under verification/multi/lean	design	active
-dev/lean/RepairBoundary.lean	-	lean	retire	r-w9-retire-docs	live model under verification/multi/lean	design	active
+dev/lean/RepairBoundary.lean	-	lean	retire	r-w9-retire-docs	byte-identical live model under verification/multi/lean (4d8dee550d)	design	retired
 dev/lean/TemporalCeiling.lean	-	lean	retire	r-w9-retire-docs	live model under verification/multi/lean	design	active
 dev/lean/TemporalHistory.lean	-	lean	retire	r-w9-retire-docs	live model under verification/multi/lean	design	active
 dev/lean/TemporalProjection.lean	-	lean	retire	r-w9-retire-docs	live model under verification/multi/lean	design	active
