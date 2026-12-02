@@ -1,4 +1,5 @@
 use rtdb_fold::{
+    ack::may_acknowledge,
     history::{self, Folded, Machine, StepError, Stepped},
     kafka::{TermFence, TermPosition},
 };
@@ -6,10 +7,10 @@ use rtdb_format::envelope::chained::ChainedReplicaFrame;
 use rtdb_storage::log::{LogMetadata, StoredLogRecord};
 use rtdb_types::{
     Anomaly, Result, Term,
-    kernel::{Entry, Incarnation, Pos, Time},
+    kernel::{Digest, Entry, Incarnation, Pos, Time},
 };
 
-use super::replay_frame::{KafkaReplay, KafkaReplayFrame};
+use super::replay_frame::{KafkaReplay, KafkaReplayFrame, WriteStamp};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct KafkaReplayAnchor {
@@ -34,10 +35,30 @@ pub(super) enum KafkaStepError<M: Machine> {
     Invalid(M::Invalid),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct DurableWrite {
+    pub raw: Pos,
+    pub stamp: WriteStamp,
+    pub stored: Digest,
+}
+
 pub(super) struct AppliedDelivery {
     pub at: KafkaReplayAnchor,
     pub metadata: LogMetadata,
     pub stamp: Option<Time>,
+    identity: Option<DurableWrite>,
+}
+
+impl AppliedDelivery {
+    pub(super) fn confirm(&self, durable: DurableWrite) -> Option<Pos> {
+        may_acknowledge(
+            durable.raw.0,
+            durable.raw.0,
+            self.at.raw.0,
+            self.identity == Some(durable),
+        )
+        .then_some(self.at.effective)
+    }
 }
 
 impl<M: Machine> KafkaFold<M> {
@@ -87,6 +108,11 @@ impl<M: Machine> KafkaFold<M> {
     ) -> std::result::Result<(Self, Option<AppliedDelivery>), KafkaStepError<M>> {
         let frame = KafkaReplayFrame::decode(delivery).map_err(KafkaStepError::Fault)?;
         let metadata = frame.metadata;
+        let identity = frame.write_stamp().map(|stamp| DurableWrite {
+            raw: frame.at,
+            stamp,
+            stored: frame.stored,
+        });
         let staged = frame
             .stage(self.history.cursor(), &self.fence, project)
             .map_err(KafkaStepError::Fault)?;
@@ -94,10 +120,11 @@ impl<M: Machine> KafkaFold<M> {
             return Ok((self, None));
         };
         let stamp = match delivery.entry() {
-            Some(Entry::Batch(batch)) => Some(batch.t),
+            Some(Entry::Batch(batch)) => Some(batch.t_c()),
             _ => None,
         };
-        let effective = if delivery.entry().is_some() {
+        let identity = identity.filter(|_| delivery.entry().is_some());
+        let effective = if identity.is_some() {
             Pos(self.effective.0.checked_add(1).ok_or_else(|| {
                 KafkaStepError::Fault(Anomaly::fault(
                     "rtdb.replication/effective-position-overflow",
@@ -118,6 +145,7 @@ impl<M: Machine> KafkaFold<M> {
                     at: folded.anchor(),
                     metadata,
                     stamp: stamp.filter(|_| stepped == Stepped::AppliedBatch),
+                    identity,
                 };
                 Ok((folded, Some(applied)))
             }
@@ -148,7 +176,7 @@ mod tests {
     use rtdb_storage::log::{LogOffset, LogRecord, stored_frame_digest};
     use rtdb_types::{
         TermSequence, Timestamp,
-        kernel::{Batch, Claim, Epoch, Header, TenureKind},
+        kernel::{Batch, Header},
     };
 
     use super::*;
@@ -208,19 +236,13 @@ mod tests {
         stored(offset, payload)
     }
 
-    fn project(frame: ChainedReplicaFrame) -> Result<Entry<()>> {
-        Ok(match frame.body {
-            ChainedBody::Claim(_) => Entry::Claim(Claim {
-                epoch: Epoch(1),
-                tenure: TenureKind::Writer,
-            }),
-            _ => Entry::Batch(Batch {
-                t: Timestamp(42),
-                ops: vec![],
-                key: None,
-                intake: None,
-            }),
-        })
+    fn project(_: ChainedReplicaFrame) -> Result<Entry<()>> {
+        Ok(Entry::Batch(Batch {
+            t: Timestamp(42),
+            ops: vec![],
+            key: None,
+            intake: None,
+        }))
     }
 
     fn start() -> KafkaFold<AppliedCounter> {
@@ -233,6 +255,53 @@ mod tests {
         );
         let claim = record(&fold, 0, 0, ChainedBody::Claim([2; 16]));
         fold.apply(&claim, project).ok().unwrap().0
+    }
+
+    #[test]
+    fn admission_acknowledgement_confirms_only_the_own_installed_frame() {
+        let fold = KafkaFold::start(
+            Incarnation([1; 32]),
+            AppliedCounter {
+                count: 0,
+                available: Rc::new(Cell::new(true)),
+            },
+        );
+        let nonce = [2; 16];
+        let claim = record(&fold, 0, 0, ChainedBody::Claim(nonce));
+        let own = DurableWrite {
+            raw: Pos(1),
+            stamp: WriteStamp::Claim {
+                term: Term(1),
+                nonce,
+            },
+            stored: claim.digest,
+        };
+        let (_, delivery) = fold
+            .apply(&claim, |_| {
+                panic!("a claim is projected from the wire identity")
+            })
+            .ok()
+            .unwrap();
+        let delivery = delivery.unwrap();
+        assert_eq!(delivery.confirm(own), Some(Pos(1)));
+        assert_eq!(delivery.confirm(DurableWrite { raw: Pos(2), ..own }), None);
+        assert_eq!(
+            delivery.confirm(DurableWrite {
+                stored: [9; 32],
+                ..own
+            }),
+            None
+        );
+        assert_eq!(
+            delivery.confirm(DurableWrite {
+                stamp: WriteStamp::Claim {
+                    term: Term(1),
+                    nonce: [8; 16]
+                },
+                ..own
+            }),
+            None
+        );
     }
 
     #[test]

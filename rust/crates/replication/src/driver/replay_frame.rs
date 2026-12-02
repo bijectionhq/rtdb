@@ -9,9 +9,15 @@ use rtdb_format::envelope::{
 };
 use rtdb_storage::log::{LogMetadata, StoredLogRecord};
 use rtdb_types::{
-    Anomaly, Result,
-    kernel::{Digest, Entry, Framed, Pos, StoredEntry},
+    Anomaly, Result, Term, TermSequence,
+    kernel::{Claim, Digest, Entry, Epoch, Framed, Pos, StoredEntry, TenureKind},
 };
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum WriteStamp {
+    Claim { term: Term, nonce: [u8; 16] },
+    Sequenced { term: Term, sequence: TermSequence },
+}
 
 pub(super) enum KafkaFrame {
     Entry(ChainedReplicaFrame),
@@ -51,6 +57,22 @@ impl KafkaReplayFrame {
             metadata,
             stored: record.digest,
             frame,
+        })
+    }
+
+    pub(super) fn write_stamp(&self) -> Option<WriteStamp> {
+        let KafkaFrame::Entry(frame) = &self.frame else {
+            return None;
+        };
+        Some(match frame.body {
+            ChainedBody::Claim(nonce) => WriteStamp::Claim {
+                term: frame.term,
+                nonce,
+            },
+            _ => WriteStamp::Sequenced {
+                term: frame.term,
+                sequence: frame.sequence,
+            },
         })
     }
 
@@ -112,7 +134,7 @@ impl KafkaReplayFrame {
                     at: self.at,
                     header,
                     stored: StoredEntry {
-                        entry: project(frame)?,
+                        entry: project_entry(frame, project)?,
                         digest: self.stored,
                     },
                 })
@@ -139,6 +161,23 @@ impl KafkaReplayFrame {
                 sequence: frame.sequence,
             },
         }
+    }
+}
+
+fn project_entry<V>(
+    frame: ChainedReplicaFrame,
+    project: impl FnOnce(ChainedReplicaFrame) -> Result<Entry<V>>,
+) -> Result<Entry<V>> {
+    match frame.body {
+        ChainedBody::Claim(_) => Ok(Entry::Claim(Claim {
+            epoch: Epoch(u64::try_from(frame.term.0).map_err(|_| regressed())?),
+            tenure: TenureKind::Writer,
+        })),
+        ChainedBody::Announce(announce) => Ok(Entry::Announce(announce)),
+        _ => match project(frame)? {
+            Entry::Claim(_) | Entry::Announce(_) => Err(regressed()),
+            entry => Ok(entry),
+        },
     }
 }
 
@@ -171,7 +210,7 @@ mod tests {
     use rtdb_storage::log::{LogOffset, LogRecord};
     use rtdb_types::{
         Term, TermSequence, Timestamp,
-        kernel::{Batch, Claim, Epoch, Header, Incarnation, TenureKind},
+        kernel::{Batch, Header, Incarnation},
     };
 
     use super::*;
@@ -285,19 +324,13 @@ mod tests {
         }
     }
 
-    fn project(frame: ChainedReplicaFrame) -> Result<Entry<()>> {
-        match frame.body {
-            ChainedBody::Claim(_) => Ok(Entry::Claim(Claim {
-                epoch: Epoch(frame.term.0 as u64),
-                tenure: TenureKind::Writer,
-            })),
-            _ => Ok(Entry::Batch(Batch {
-                t: Timestamp(42),
-                ops: vec![],
-                key: None,
-                intake: None,
-            })),
-        }
+    fn project(_: ChainedReplicaFrame) -> Result<Entry<()>> {
+        Ok(Entry::Batch(Batch {
+            t: Timestamp(42),
+            ops: vec![],
+            key: None,
+            intake: None,
+        }))
     }
 
     fn install(
