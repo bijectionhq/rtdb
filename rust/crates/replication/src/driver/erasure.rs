@@ -19,7 +19,10 @@ impl ReplicationDriver {
         self
     }
 
-    pub fn with_local_default_erasure_read_fence(mut self, fence: Arc<crate::LocalDefaultErasureReadFence>) -> Self {
+    pub fn with_local_default_erasure_read_fence(
+        mut self,
+        fence: Arc<crate::LocalDefaultErasureReadFence>,
+    ) -> Self {
         self.local_erasure_read_fence = Some(Arc::clone(&fence));
         self.with_default_erasure_read_fence(fence)
     }
@@ -49,10 +52,20 @@ impl ReplicationDriver {
                 let Some(grant) = self.default_erasure_grant_micros else {
                     return Ok(());
                 };
-                let Some(fence) = self.default_erasure_read_fence.as_deref() else { return Ok(()); };
-                let predecessor = selected.evidence.prior_generation.ok_or_else(default_erasure::unsupported)?;
-                fence.seal_prior(uuid::Uuid::from_bytes(selected.evidence.cut.basis.incarnation()),
-                    predecessor, selected.evidence.boundary).await?;
+                let Some(fence) = self.default_erasure_read_fence.as_deref() else {
+                    return Ok(());
+                };
+                let predecessor = selected
+                    .evidence
+                    .prior_generation
+                    .ok_or_else(default_erasure::unsupported)?;
+                fence
+                    .seal_prior(
+                        uuid::Uuid::from_bytes(selected.evidence.cut.basis.incarnation()),
+                        predecessor,
+                        selected.evidence.boundary,
+                    )
+                    .await?;
                 let upper = Timestamp(
                     (self.clock)()
                         .0
@@ -116,7 +129,9 @@ impl ReplicationDriver {
                         ordered_intent,
                         read_closure,
                     };
-                    completed.verify(&self.blocks, &self.logs, authority, fence).await?;
+                    completed
+                        .verify(&self.blocks, &self.logs, authority, fence)
+                        .await?;
                     let block = self.partition.value().live().block_index();
                     self.leader.as_mut().ok_or_else(term_ended)?.enqueue(
                         WriteBody::Message(ReplicaBody::NoOp(completed.message()?)),
@@ -193,7 +208,11 @@ impl ReplicationDriver {
         };
         intent.require_selected(*selected, position)?;
         if self.default_erasure_read_fence.is_some() {
-            let authority = self.serving.as_ref().ok_or_else(serving::unavailable)?.checkpoint_authority();
+            let authority = self
+                .serving
+                .as_ref()
+                .ok_or_else(serving::unavailable)?
+                .checkpoint_authority();
             intent.arm_predecessor(authority).await?;
         }
         self.default_erasure = Some(DefaultErasure::Retiring {
@@ -225,7 +244,12 @@ impl ReplicationDriver {
             .ok_or_else(default_erasure::unsupported)?;
         let serving = self.serving.as_mut().ok_or_else(serving::unavailable)?;
         completed
-            .verify(&self.blocks, &self.logs, serving.checkpoint_authority(), fence)
+            .verify(
+                &self.blocks,
+                &self.logs,
+                serving.checkpoint_authority(),
+                fence,
+            )
             .await?;
         let cut = intent.read_cut()?;
         serving.complete_erasure(intent.cut(), cut.successor, cut.unreadable_by)?;
@@ -265,8 +289,13 @@ impl ReplicationDriver {
         boundary: &'a ReplicaRecord,
         upload: &'a ReplicaRecord,
     ) -> impl Future<Output = Result<Option<SelectedRewrite>>> + Send + 'a {
-        let (erasure, native, blocks, logs, cancellation) =
-            (&self.default_erasure, &self.serving, &self.blocks, &self.logs, &self.cancellation);
+        let (erasure, native, blocks, logs, cancellation) = (
+            &self.default_erasure,
+            &self.serving,
+            &self.blocks,
+            &self.logs,
+            &self.cancellation,
+        );
         async move {
             let Some(DefaultErasure::Applied(captured)) = erasure else {
                 return Ok(None);
@@ -275,15 +304,10 @@ impl ReplicationDriver {
                 .as_ref()
                 .ok_or_else(serving::unavailable)?
                 .checkpoint_authority();
-            let mut selected = default_erasure::selected_rewrite(
-                authority,
-                blocks,
-                logs,
-                catalog,
-                cancellation,
-            )
-            .await?
-            .ok_or_else(default_erasure::invalid)?;
+            let mut selected =
+                default_erasure::selected_rewrite(authority, blocks, logs, catalog, cancellation)
+                    .await?
+                    .ok_or_else(default_erasure::invalid)?;
             if selected.evidence.cut != captured.cut
                 || selected.evidence.boundary != boundary.metadata.position
             {
@@ -292,5 +316,38 @@ impl ReplicationDriver {
             selected.observe_upload(upload)?;
             Ok(Some(selected))
         }
+    }
+}
+
+pub(super) fn first_write_erasure(
+    position: ReplicaPosition,
+    write: &StagedWrite,
+) -> Result<Option<CommittedErasure>> {
+    for table in write.tables().values() {
+        let Some(batch) = table.batch() else {
+            continue;
+        };
+        for row in 0..batch.len() {
+            if batch.header(row)?.op == EventOp::Erase {
+                return Ok(Some(CommittedErasure {
+                    transaction: write.tx_key(),
+                    position,
+                }));
+            }
+        }
+    }
+    Ok(None)
+}
+
+impl ReplicationDriver {
+    pub(super) fn observe_erasure(
+        &mut self,
+        position: ReplicaPosition,
+        write: &StagedWrite,
+    ) -> Result<()> {
+        if self.track_catalog_cut && self.first_erasure.is_none() {
+            self.first_erasure = first_write_erasure(position, write)?;
+        }
+        Ok(())
     }
 }

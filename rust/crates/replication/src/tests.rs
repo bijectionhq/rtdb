@@ -17,7 +17,9 @@ use tokio::sync::oneshot;
 use tokio::sync::oneshot::error::TryRecvError::Empty;
 use tokio_util::sync::CancellationToken;
 
-use super::{Applied, accept_artefacts, admit_search_intents, cached_objects, read_replay_head, source_decode_bound, start_poll};
+use super::catalog_apply::cached_objects;
+use super::intake::source_decode_bound;
+use super::{Applied, accept_artefacts, admit_search_intents, read_replay_head, start_poll};
 use crate::*;
 use crate::logs::replica_decode_bound;
 
