@@ -19,6 +19,8 @@
 -- Every advance of a durable source position has a replica frame, so no reopened source position can reuse a committed coordinate.
 -- The source reports the actual position restored from a checkpoint, advanced by replay or application admission.
 -- The default source and replica logs share the `SharedLog` port for ordered append, latest position, and replay from a prior position.
+-- A sharing fork inherits the verified parent state at its retained cut.
+-- Its independent source starts with empty intake watermarks, and its authenticated lineage record starts the child's replica history.
 -- A Local append attests the digest of the stored payload after its durability fence.
 -- Replay at the same position recomputes that digest before opening a sealed payload.
 -- A chained external transaction binds the source identity and ordered intake coordinate to its original resume token.

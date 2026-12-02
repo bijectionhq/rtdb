@@ -1,4 +1,8 @@
-use rtdb_fold::{digest::chain_seed, history::Delivery};
+use rtdb_fold::{
+    digest::chain_seed,
+    history::{self, Delivery, Folded, Machine, Stepped},
+    install::{self, EvidenceKind, InstallError, VerifiedCut},
+};
 use rtdb_format::envelope::{lineage::LineageBootstrap, seal_header::SealCoordinate};
 use rtdb_storage::log::{LogOffset, StoredLogRecord};
 use rtdb_types::{
@@ -7,21 +11,36 @@ use rtdb_types::{
 };
 
 pub(super) struct ExpectedFork {
+    child: Incarnation,
     stream: Digest,
     bootstrap: LineageBootstrap,
+    parent_chain: Digest,
+}
+
+pub(super) enum ForkInstallError<M: Machine> {
+    Fault(Anomaly),
+    Parent(InstallError<M::Retry, M::Invalid>),
 }
 
 impl ExpectedFork {
-    pub(super) fn new(child: Incarnation, stream: Digest, lineage: Lineage) -> Result<Self> {
+    /// The caller obtains the predecessor chain and lineage evidence from the retained parent root.
+    pub(super) fn new(
+        child: Incarnation,
+        stream: Digest,
+        lineage: Lineage,
+        parent_chain: Digest,
+    ) -> Result<Self> {
         if lineage.predecessor.incarnation == child {
             return Err(invalid_genesis());
         }
         Ok(Self {
+            child,
             stream,
             bootstrap: LineageBootstrap {
                 prev: chain_seed(child),
                 lineage,
             },
+            parent_chain,
         })
     }
 
@@ -47,6 +66,36 @@ impl ExpectedFork {
             },
         }))
     }
+
+    pub(super) fn install_child<M: Machine + Clone>(
+        &self,
+        parent: VerifiedCut<M>,
+        record: &StoredLogRecord,
+    ) -> std::result::Result<Folded<M>, ForkInstallError<M>> {
+        let predecessor = self.bootstrap.lineage.predecessor;
+        let plan = parent.plan();
+        let evidence = plan.evidence();
+        if evidence.kind != EvidenceKind::Fork
+            || evidence.incarnation != predecessor.incarnation
+            || plan.target() != predecessor.through.0
+        {
+            return Err(ForkInstallError::Fault(invalid_genesis()));
+        }
+        let first = self
+            .first_delivery(record)
+            .map_err(ForkInstallError::Fault)?;
+        let parent = install::install(parent).map_err(ForkInstallError::Parent)?;
+        if parent.cursor().chain() != self.parent_chain {
+            return Err(ForkInstallError::Fault(invalid_genesis()));
+        }
+        let child = Folded::start(self.child, parent.machine().clone());
+        let (child, Stepped::AppliedControl) =
+            history::step(child, &first).map_err(|_| ForkInstallError::Fault(invalid_genesis()))?
+        else {
+            return Err(ForkInstallError::Fault(invalid_genesis()));
+        };
+        Ok(child)
+    }
 }
 
 fn invalid_genesis() -> Anomaly {
@@ -59,26 +108,21 @@ fn invalid_genesis() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
+    use rtdb_fold::{
+        codec::Decoded,
+        install::{Candidate, Evidence, ImageHeader, capture, verify_cut},
+    };
     use rtdb_format::envelope::seal_header::SealHeader;
     use rtdb_storage::log::{AuthenticatedFrame, LogMetadata, LogRecord};
-    use rtdb_types::{Timestamp, kernel::Cut};
+    use rtdb_types::{
+        Timestamp,
+        kernel::{Announce, Batch, Coord, Cut, Intake, Src},
+    };
 
     use super::*;
 
-    #[test]
-    fn db_op_fork_genesis_binds_the_first_stored_record_to_the_child_and_parent() {
-        let parent = Incarnation([1; 32]);
-        let child = Incarnation([2; 32]);
-        let stream = [3; 32];
-        let lineage = Lineage {
-            predecessor: Cut {
-                incarnation: parent,
-                through: Pos(10),
-            },
-            evidence: [4; 32],
-        };
-        let fork = ExpectedFork::new(child, stream, lineage).unwrap();
-        let first = |bootstrap: LineageBootstrap, offset, stream| StoredLogRecord {
+    fn stored_first(bootstrap: LineageBootstrap, offset: i64, stream: Digest) -> StoredLogRecord {
+        StoredLogRecord {
             record: LogRecord::new(
                 LogMetadata {
                     offset: LogOffset(offset),
@@ -94,8 +138,23 @@ mod tests {
                 },
                 generation: 1,
             }),
+        }
+    }
+
+    #[test]
+    fn db_op_fork_genesis_binds_the_first_stored_record_to_the_child_and_parent() {
+        let parent = Incarnation([1; 32]);
+        let child = Incarnation([2; 32]);
+        let stream = [3; 32];
+        let lineage = Lineage {
+            predecessor: Cut {
+                incarnation: parent,
+                through: Pos(10),
+            },
+            evidence: [4; 32],
         };
-        let record = first(fork.bootstrap, 0, stream);
+        let fork = ExpectedFork::new(child, stream, lineage, [8; 32]).unwrap();
+        let record = stored_first(fork.bootstrap, 0, stream);
         let Delivery::Admitted(frame) = fork.first_delivery::<()>(&record).unwrap() else {
             panic!("the first lineage record must be admitted");
         };
@@ -112,9 +171,9 @@ mod tests {
             ..fork.bootstrap
         };
         for invalid in [
-            first(fork.bootstrap, 1, stream),
-            first(fork.bootstrap, 0, [7; 32]),
-            first(wrong_parent_root, 0, stream),
+            stored_first(fork.bootstrap, 1, stream),
+            stored_first(fork.bootstrap, 0, [7; 32]),
+            stored_first(wrong_parent_root, 0, stream),
             StoredLogRecord {
                 authenticated: None,
                 ..record
@@ -122,6 +181,149 @@ mod tests {
         ] {
             assert!(fork.first_delivery::<()>(&invalid).is_err());
         }
-        assert!(ExpectedFork::new(parent, stream, lineage).is_err());
+        assert!(ExpectedFork::new(parent, stream, lineage, [8; 32]).is_err());
+    }
+
+    #[derive(Clone)]
+    struct Applied(u64);
+
+    impl Machine for Applied {
+        type Value = ();
+        type Prepared = ();
+        type Retry = ();
+        type Invalid = ();
+
+        fn prepare(&self, _: &Batch<()>) -> std::result::Result<(), ()> {
+            Ok(())
+        }
+
+        fn apply(self, _: Pos, _: ()) -> std::result::Result<Self, ()> {
+            Ok(Self(self.0 + 1))
+        }
+    }
+
+    fn delivery(
+        state: &Folded<Applied>,
+        at: Pos,
+        entry: Entry<()>,
+        digest: Digest,
+    ) -> Delivery<()> {
+        let cursor = state.cursor();
+        Delivery::Admitted(Framed {
+            at,
+            header: Header {
+                prev: cursor.chain(),
+                replay_from: cursor.replay_from().map(Pos),
+            },
+            stored: StoredEntry { entry, digest },
+        })
+    }
+
+    fn sourced(t: i64, ord: u64) -> Entry<()> {
+        Entry::Batch(Batch {
+            t: Timestamp(t),
+            ops: vec![],
+            key: None,
+            intake: Some(Intake {
+                src: Src::Source,
+                coord: Coord {
+                    t: Timestamp(t),
+                    ord,
+                },
+            }),
+        })
+    }
+
+    #[test]
+    fn db_op_fork_inherits_the_verified_parent_state_with_independent_child_intake() {
+        use rtdb_fold::digest::chain_link;
+
+        let parent = Incarnation([1; 32]);
+        let child = Incarnation([2; 32]);
+        let stream = [3; 32];
+        let parent_start = Folded::start(parent, Applied(0));
+        let parent_batch = delivery(&parent_start, Pos(1), sourced(5, 8192), [4; 32]);
+        let (snapshot, _) = history::step(parent_start, &parent_batch).ok().unwrap();
+        let announced = Announce {
+            through: Pos(1),
+            root: [6; 32],
+            codec: 1,
+            keys: vec![],
+            chain: snapshot.cursor().chain(),
+            fold: [7; 32],
+        };
+        let parent_chain = chain_link(announced.chain, [8; 32]);
+        let verified_parent = || {
+            verify_cut(
+                Candidate {
+                    evidence: Some(Evidence {
+                        kind: EvidenceKind::Fork,
+                        incarnation: parent,
+                        floor: 2,
+                        head: 2,
+                    }),
+                    announce_at: 2,
+                    announced: ImageHeader {
+                        incarnation: parent,
+                        through: announced.through.0,
+                        chain: announced.chain,
+                        root: announced.root,
+                        codec: announced.codec,
+                        keys: &announced.keys,
+                        fold: announced.fold,
+                    },
+                    current_codec: 1,
+                    target: 2,
+                    target_chain: parent_chain,
+                    suffix: vec![delivery(
+                        &snapshot,
+                        Pos(2),
+                        Entry::Announce(announced.clone()),
+                        [8; 32],
+                    )],
+                },
+                Decoded {
+                    capture: capture(snapshot.cursor()).into_anchor(),
+                    machine: snapshot.machine().clone(),
+                    intake: snapshot.intake().clone(),
+                    version: 1,
+                    keys: vec![],
+                    root: announced.root,
+                    fold: announced.fold,
+                },
+            )
+            .unwrap()
+        };
+        let lineage = Lineage {
+            predecessor: Cut {
+                incarnation: parent,
+                through: Pos(2),
+            },
+            evidence: [9; 32],
+        };
+        let expected = ExpectedFork::new(child, stream, lineage, parent_chain).unwrap();
+        let first = stored_first(expected.bootstrap, 0, stream);
+        let wrong_chain = ExpectedFork::new(child, stream, lineage, [11; 32]).unwrap();
+        assert!(matches!(
+            wrong_chain.install_child(verified_parent(), &first),
+            Err(ForkInstallError::Fault(_))
+        ));
+
+        let fresh = expected
+            .install_child(verified_parent(), &first)
+            .ok()
+            .unwrap();
+        assert_eq!(fresh.cursor().incarnation(), child);
+        assert_eq!(
+            fresh.cursor().chain(),
+            chain_link(chain_seed(child), first.digest)
+        );
+        assert_eq!(fresh.machine().0, 1);
+        assert_eq!(fresh.intake().hw(&Src::Source), None);
+
+        let first_child_submission = delivery(&fresh, Pos(2), sourced(0, 0), [10; 32]);
+        let (fresh, applied) = history::step(fresh, &first_child_submission).ok().unwrap();
+        assert_eq!(applied, Stepped::AppliedBatch);
+        assert_eq!(fresh.machine().0, 2);
     }
 }
