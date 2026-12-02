@@ -1,0 +1,74 @@
+import Lean
+
+set_option autoImplicit false
+
+namespace OrderedEffectSupplier
+
+abbrev Payload := List Nat
+
+structure Group (Effect : Type) where
+  position : Nat
+  effects : List Effect
+  deriving DecidableEq
+
+inductive Record (Effect : Type) where
+  | tx (group : Group Effect)
+  | other
+  deriving DecidableEq
+
+-- insert source projections
+
+def resolve {Effect : Type} (selected : Group Effect) : Record Effect :=
+  .tx { selected with effects := selectedEffects selected.effects }
+
+def journalTxPayload {Effect : Type} (decode : Payload → Option (Record Effect))
+    (payload : Payload) : Option Payload :=
+  match decode payload with
+  | some (.tx _) => some (envelopePayload payload)
+  | _ => none
+
+def replay {Effect : Type} (decode : Payload → Option (Record Effect)) (payload : Payload) : Option (Group Effect) :=
+  match decode payload with
+  | some (.tx decoded) => some { decoded with effects := replayEffects decoded.effects }
+  | _ => none
+
+def supplied {Effect : Type} (encode : Record Effect → Option Payload)
+    (decode : Payload → Option (Record Effect)) (selected : Group Effect) : Option (Group Effect) := do
+  let encoded ← encode (resolve selected)
+  let envelope ← journalTxPayload decode encoded
+  replay decode envelope
+
+-- begin universal theorems
+
+theorem selected_group_is_used_in_the_resolved_record {Effect : Type} (selected : Group Effect) :
+    resolve selected = .tx selected := by
+  simp [resolve, selectedEffects]
+
+theorem classifying_the_tx_carries_the_exact_payload {Effect : Type}
+    (decode : Payload → Option (Record Effect)) (payload : Payload) (group : Group Effect)
+    (exactDecode : decode payload = some (.tx group)) : journalTxPayload decode payload = some payload := by
+  simp [journalTxPayload, exactDecode, envelopePayload]
+
+theorem decoded_group_is_supplied_without_filtering {Effect : Type}
+    (decode : Payload → Option (Record Effect)) (payload : Payload) (group : Group Effect)
+    (exactDecode : decode payload = some (.tx group)) : replay decode payload = some group := by
+  simp [replay, exactDecode, replayEffects]
+
+theorem exact_codec_carries_every_selected_effect_in_order {Effect : Type}
+    (encode : Record Effect → Option Payload) (decode : Payload → Option (Record Effect))
+    (selected : Group Effect) (payload : Payload)
+    (exactEncode : encode (.tx selected) = some payload)
+    (exactDecode : decode payload = some (.tx selected)) :
+    supplied encode decode selected = some selected := by
+  simp [supplied, selected_group_is_used_in_the_resolved_record, exactEncode,
+    classifying_the_tx_carries_the_exact_payload decode payload selected exactDecode,
+    decoded_group_is_supplied_without_filtering decode payload selected exactDecode]
+
+theorem a_different_record_variant_has_no_tx_group {Effect : Type}
+    (decode : Payload → Option (Record Effect)) (payload : Payload)
+    (differentRecord : decode payload = some .other) : replay decode payload = none := by
+  simp [replay, differentRecord]
+
+-- insert witness assertions
+
+end OrderedEffectSupplier
