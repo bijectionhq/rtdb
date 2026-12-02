@@ -95,7 +95,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let trie = |block| TrieKey::l0(BlockIndex(block)).unwrap();
         let receipt = |block: i64, epoch| EntityDirectoryRoot {
-            root: Some(RootRef { digest: PageDigest([block as u8 + 1; 32]), length: 512, height: 0, summary: Vec::new() }.encode()),
+            root: Some(RootRef::legacy(PageDigest([block as u8 + 1; 32]), 512, 0, Vec::new()).encode()),
             through_block: Some(block), source_rows: Some(10), has_erases: Some(false), allocation: Some(vec![block as u8; 16]),
             writer_fence: Some(epoch), erase_frontier_digest: Some(vec![0; 32]), superseded_at: None,
         };
@@ -130,7 +130,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let key = TrieKey::l0(BlockIndex(0)).unwrap();
         let root = EntityDirectoryRoot {
-            root: Some(RootRef { digest: PageDigest([1; 32]), length: 512, height: 0, summary: Vec::new() }.encode()),
+            root: Some(RootRef::legacy(PageDigest([1; 32]), 512, 0, Vec::new()).encode()),
             through_block: Some(0), source_rows: Some(10), has_erases: Some(false), allocation: Some(vec![0; 16]),
             writer_fence: Some(3), erase_frontier_digest: Some(vec![0; 32]), superseded_at: None,
         };
@@ -167,13 +167,7 @@ mod tests {
         let trie = |block| TrieKey::l0(BlockIndex(block)).unwrap();
         let receipt = |block| EntityDirectoryRoot {
             root: Some(
-                RootRef {
-                    digest: PageDigest([block as u8 + 1; 32]),
-                    length: 512,
-                    height: 0,
-                    summary: Vec::new(),
-                }
-                .encode(),
+                RootRef::legacy(PageDigest([block as u8 + 1; 32]), 512, 0, Vec::new()).encode(),
             ),
             through_block: Some(block),
             source_rows: Some(10),
@@ -243,7 +237,7 @@ mod tests {
     fn a_replaced_root_requires_its_recorded_supersession_time_on_recovery() {
         let key = |block| TrieKey::l0(BlockIndex(block)).unwrap();
         let receipt = |block: i64| EntityDirectoryRoot {
-            root: Some(RootRef { digest: PageDigest([block as u8 + 1; 32]), length: 512, height: 0, summary: Vec::new() }.encode()),
+            root: Some(RootRef::legacy(PageDigest([block as u8 + 1; 32]), 512, 0, Vec::new()).encode()),
             through_block: Some(block), source_rows: Some(10), has_erases: Some(false), allocation: Some(vec![block as u8; 16]),
             writer_fence: Some(1), erase_frontier_digest: Some(vec![0; 32]), superseded_at: None,
         };

@@ -293,8 +293,12 @@ mod tests {
         assert_eq!(search.active().collect::<Vec<_>>(), [&a, &b]);
         assert_eq!(search.term_directory("searchf16", 20), Some(&empty_root(2)));
         let second = term_directory::publication_basis(Some(&empty_root(2)), [[2; 32], [1; 32]]);
-        let rebuilt_page = rtdb_format::cow_tree::RootRef { digest: rtdb_format::cow_tree::PageDigest([42; 32]),
-            length: 4096, height: 0, summary: 1.0f64.to_be_bytes().to_vec() };
+        let rebuilt_page = rtdb_format::cow_tree::RootRef::legacy(
+            rtdb_format::cow_tree::PageDigest([42; 32]),
+            4096,
+            0,
+            1.0f64.to_be_bytes().to_vec(),
+        );
         let rebuilt = TermDirectoryRoot { root: Some(rebuilt_page.encode()), ..empty_root(2) };
         assert!(search.publish(update(a, vec![], rebuilt.clone(), second), Timestamp(3)));
         assert!(!search.publish(replacement(second), Timestamp(4)));
@@ -314,8 +318,9 @@ mod tests {
     #[test]
     fn a_replaced_term_directory_with_pages_is_retired_at_the_replacing_time_until_released() {
         let paged = |digest: u8, runs| TermDirectoryRoot { definition_id: Some("searchf16".into()), definition_version: Some(20),
-            root: Some(rtdb_format::cow_tree::RootRef { digest: rtdb_format::cow_tree::PageDigest([digest; 32]), length: 4096, height: 0,
-                summary: 1.0f64.to_be_bytes().to_vec() }.encode()), runs: Some(runs), run_set: None };
+            root: Some(rtdb_format::cow_tree::RootRef::legacy(
+                rtdb_format::cow_tree::PageDigest([digest; 32]), 4096, 0, 1.0f64.to_be_bytes().to_vec(),
+            ).encode()), runs: Some(runs), run_set: None };
         let update = |run: SearchRun, root, basis: [u8; 32]| SearchRunChange {
             run: Some(run), term_directory: Some(root), replaces_directory: Some(basis.to_vec()), ..Default::default()
         };
