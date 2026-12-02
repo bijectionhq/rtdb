@@ -2,7 +2,7 @@
 
 use rtdb_stream_journal::{
     Epoch, GrantChange, GrantOutcome, HistoricalPublishedCut, JournalError, OrderedWriterCut,
-    ReleasedGrant,
+    ReleasedGrant, WriterRoster,
 };
 use rtdb_types::Result;
 use sha2::{Digest, Sha256};
@@ -38,6 +38,24 @@ impl MultiDatabase {
     pub fn with_ordered_writer_handoff(mut self, token: u128) -> Self {
         self.ordered_handoff = Some(token);
         self
+    }
+
+    /// Commits the exact funded candidates under the incumbent's live writer grant.
+    pub async fn order_writer_roster(&mut self, operation: u128, roster: WriterRoster) -> Result<()> {
+        if !self.stream.ordered_writer_grants {
+            return Err(no_writer());
+        }
+        let lease = self.authority()?;
+        let cut = self.owned_grant_cut(lease.epoch).await?;
+        if !self.before(lease.until) {
+            return Err(no_writer());
+        }
+        let result = self.stream.change_writer_grant(&cut, operation, GrantChange::SetRoster(roster))
+            .await.map_err(journal_error)?;
+        match result {
+            GrantOutcome::Applied(grant) if grant.roster == Some(roster) => Ok(()),
+            _ => Err(no_writer()),
+        }
     }
 
     /// Drain the writer and name the only proposer that may consume this release.
@@ -120,7 +138,12 @@ impl MultiDatabase {
                 {
                     return Ok(self.defer_grant_retry());
                 }
-                if grant.is_some_and(|grant| grant.holder == Some(actor)) && self.observed_lapse() {
+                if let Some(grant) = grant.filter(|grant| grant.holder == Some(actor))
+                    && self.observed_lapse()
+                {
+                    if grant.roster.is_some() {
+                        return Ok(self.defer_grant_retry());
+                    }
                     actor = self.rotate_expired_proposer()?;
                 }
             }
@@ -150,7 +173,7 @@ impl MultiDatabase {
                 self.confirm_clock().await?;
                 return self.activate_ordered_writer(Lease { epoch, until }).await;
             }
-            if self.observed_lapse() {
+            if self.observed_lapse() && prior.roster.is_none() {
                 self.rotate_expired_proposer()?;
             }
             return Ok(self.defer_grant_retry());

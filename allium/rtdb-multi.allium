@@ -221,6 +221,8 @@ contract HostedMulti {
         -- A rejected acquisition preserves the logical grant. Its incumbent can rebind under a later ballot with the same proposer identity.
         -- A named release is consumed by its designated proposer and token. RTDB waits for the recorded predecessor deadline before admitting the successor.
         -- The keeper and the residence identify grants by authenticated principal and proposer nonce, including when residences share one TLS principal.
+        -- An incumbent can order an exact funded pair of grant proposers.
+        -- When a funded incumbent's grant expires, it keeps its proposer identity while an enrolled standby acquires the next writer generation.
 
     @invariant WriterClockAgreesWithKeepers
         -- A hosted application writer leads only while a majority of the stream's governing keepers attest its clock.
