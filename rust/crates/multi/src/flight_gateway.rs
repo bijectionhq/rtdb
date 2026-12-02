@@ -382,19 +382,10 @@ impl Router {
         }
         let now = self.placement_clock.now_ms();
         if let Some(residences) = &record.serving_residences
-            && let Ok(state) = self.directory.capacity_state().await
+            && let Ok(candidates) = self.directory.warm_candidates(&record.id, record.slot_generation).await
         {
-            let mut candidates = Vec::new();
-            if let Some(pair) = state.routes.get(&record.id).filter(|pair| pair.incarnation == record.slot_generation) {
-                candidates.push(pair.backup.clone());
-            }
-            if let Some(pending) = state.pending.as_ref().filter(|pending| {
-                pending.deployment == record.id && pending.next.incarnation == record.slot_generation
-            }) && !candidates.contains(&pending.next.primary) {
-                candidates.push(pending.next.primary.clone());
-            }
             for candidate in candidates {
-                if record.holder.as_ref() == Some(&candidate) || state.draining.contains(&candidate) { continue; }
+                if record.holder.as_ref() == Some(&candidate) { continue; }
                 let Ok(Some(member)) = self.directory.member(&candidate).await else { continue; };
                 if !record.may_place_on(&member, now) || member.storage_namespaces != record.storage_namespaces { continue; }
                 let Some(control) = member.control_address.as_deref() else { continue; };
