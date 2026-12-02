@@ -596,10 +596,20 @@ async fn arrow_coalesce_text_lane_projects_selected_run_text_with_offset_and_lim
     let relation = Relation::new(Schema::new(fields.clone())?, RelationNode::ArrowLiteralPages {
         pages: LiteralArrowPages::new(vec![OwnedBatch::new(page.slice(1, input.len() - 1), &context.memory)?]),
     })?;
-    let filtered = relation.filter(Expr::binary(BinaryOp::NotEq, fields[0].expression(), Expr::Literal(Value::I64(2))))?;
+    let filtered = Arc::new(relation).filter(Expr::binary(
+        BinaryOp::NotEq,
+        fields[0].expression(),
+        Expr::Literal(Value::I64(2)),
+    ))?;
     let expression = Expr::binary(BinaryOp::Concat, fields[1].expression(), Expr::Literal(string("—ß")));
-    let projected = filtered.project(vec![NamedExpr { field: field(2, "text", text), expr: expression }])?;
-    let limited = projected.limit(Some(Expr::Literal(Value::I64(1))), Some(Expr::Literal(Value::I64(3))))?;
+    let projected = Arc::new(filtered).project(vec![NamedExpr {
+        field: field(2, "text", text),
+        expr: expression,
+    }])?;
+    let limited = Arc::new(projected).limit(
+        Some(Expr::Literal(Value::I64(1))),
+        Some(Expr::Literal(Value::I64(3))),
+    )?;
     assert_eq!(collect(Arc::new(limited), Arc::clone(&context)).await?, vec![vec![string("e\u{301}\0—ß")], vec![Value::Null], vec![string("😀—ß")]]);
     assert_eq!(context.memory.used_bytes(), baseline);
     tracer.close();

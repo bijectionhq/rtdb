@@ -690,7 +690,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &MemoryStore, blooms
     }
     let basis = prepared.value().live().latest_completed_tx();
     let block = BlockCatalog::from_proto(pb::Block {
-        latest_processed_msg_id: Some(key.tx_id.0), boundary_replica_msg_id: Some(-1), term_id: Some(0),
+        latest_processed_msg_id: Some(basis.map_or(-1, |tx| tx.tx_id.0)), boundary_replica_msg_id: Some(-1), term_id: Some(0),
         block_index: Some(prepared.block_index().0), latest_completed_tx: basis.map(|key| pb::TxKey { tx_id: Some(key.tx_id.0), system_time: Some(key.system_time.0) }),
         tables: catalog.entries().map(|entry| entry.to_proto()).collect(), ..pb::Block::default()
     }).unwrap();
