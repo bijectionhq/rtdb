@@ -1,6 +1,9 @@
+import RTDB.Erase.Ledger
 import RTDB.Erase.Receipts
 
 namespace RTDB.Erase.Physical
+
+variable {Unit : Type}
 
 structure Inventory (Unit Key : Type) where
   stored : Unit → Prop
@@ -55,6 +58,38 @@ theorem predecessor_receipt_blocks_recovery
       simp [predecessor_scope, storedWrap name key stored wrapped, closedPublication name key erased wrapped]
     have settledKey := ((Receipts.receipt_exact plan settled issued).mp receipt).2 key member
     exact irreversible key settledKey stillLive
+
+theorem published_predecessor_receipt_blocks_recovery
+    {inventory : Inventory Unit RTDB.Core.KeyName} {live : RTDB.Core.KeyName → Prop}
+    {settled : RTDB.Core.KeyName → Bool} {plan issued : Receipts.ErasureReceipt RTDB.Core.KeyName}
+    {keys : List RTDB.Core.KeyName} {domain : RTDB.Core.Incarnation} {successor : Nat}
+    {summary : Unit → Scope.Summary Table Iid} {erase : Scope.Erase Table Iid}
+    {contents : Unit → Scope.Event Table Iid → Prop} {tainted : Unit → Bool}
+    {before : List (Ledger.ManifestEntry Unit)}
+    {after : List (Nat × List (Ledger.ManifestEntry Unit))}
+    (scope : plan.destroyed = predecessor_scope keys domain successor)
+    (receipt : Receipts.issue_receipt plan settled = some issued)
+    (storedWrap : ∀ name key, inventory.stored name → inventory.wraps name key → key ∈ keys)
+    (wrapPublication : ∀ name key, inventory.wraps name key →
+      key.domain = domain ∧ ⟨name, key.generation⟩ ∈ before ++ after.flatMap Prod.snd)
+    (sound : ∀ name event, contents name event → (summary name).covers event)
+    (taintSound : ∀ name, (summary name).tainted erase → tainted name = true)
+    (previous : ∀ entry ∈ before, entry.generation < successor)
+    (subsequent : ∀ publication ∈ after, Ledger.admit_publish tainted publication.1 publication.2 = true)
+    (irreversible : ∀ key, settled key = true → ¬ live key)
+    (plaintextDrained : ∀ name event, contents name event → erase.material event → ¬ inventory.plaintext name)
+    {name : Unit} {event : Scope.Event Table Iid}
+    (contained : contents name event) (erased : erase.material event) : ¬ inventory.recoverable live name := by
+  apply predecessor_receipt_blocks_recovery (tainted := fun name =>
+    ∃ event, contents name event ∧ erase.material event) scope receipt storedWrap
+  · intro name key ⟨item, held, material⟩ wrapped
+    obtain ⟨sameDomain, recorded⟩ := wrapPublication name key wrapped
+    exact ⟨sameDomain, Ledger.erased_wrap_precedes_arm taintSound previous subsequent recorded
+      (sound name item held) material⟩
+  · exact irreversible
+  · rintro name ⟨item, held, material⟩
+    exact plaintextDrained name item held material
+  · exact ⟨event, contained, erased⟩
 
 theorem deletion_only_incomplete {inventory : Inventory Unit Key} {live : Key → Prop}
     {name : Unit} {key : Key} (survivingCopy : inventory.stored name)

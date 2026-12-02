@@ -1,6 +1,8 @@
-import Std
+import RTDB.Erase.Scope
 
 namespace RTDB.Erase.Ledger
+
+variable {Unit : Type}
 
 def rewrite (tainted : Unit → Bool) (live : List Unit) : List Unit := live.filter tainted
 
@@ -32,6 +34,35 @@ theorem publish_clean_after_arm {tainted : Unit → Bool} {generation : Nat}
   · refine ⟨same.symm, ?_⟩
     cases dirty : tainted entry.name <;> simp [publication_tag, same, dirty] at clean ⊢
   · simp [publication_tag, same] at clean
+
+theorem publish_excludes_erased_material {tainted : Unit → Bool}
+    {summary : Unit → Scope.Summary Table Iid} {erase : Scope.Erase Table Iid}
+    {generation : Nat} {entries : List (ManifestEntry Unit)}
+    (taintSound : ∀ name, (summary name).tainted erase → tainted name = true)
+    (admitted : admit_publish tainted generation entries = true)
+    {entry : ManifestEntry Unit} (published : entry ∈ entries)
+    {event : Scope.Event Table Iid} (covers : (summary entry.name).covers event) :
+    ¬ erase.material event := by
+  intro material
+  have dirty := taintSound entry.name (Scope.material_implies_tainted covers material)
+  have clean := (publish_clean_after_arm admitted published).2
+  simp [dirty] at clean
+
+theorem erased_wrap_precedes_arm {tainted : Unit → Bool}
+    {summary : Unit → Scope.Summary Table Iid} {erase : Scope.Erase Table Iid}
+    {successor : Nat} {before : List (ManifestEntry Unit)}
+    {after : List (Nat × List (ManifestEntry Unit))}
+    (taintSound : ∀ name, (summary name).tainted erase → tainted name = true)
+    (previous : ∀ entry ∈ before, entry.generation < successor)
+    (subsequent : ∀ publication ∈ after, admit_publish tainted publication.1 publication.2 = true)
+    {entry : ManifestEntry Unit} (recorded : entry ∈ before ++ after.flatMap Prod.snd)
+    {event : Scope.Event Table Iid} (covers : (summary entry.name).covers event)
+    (material : erase.material event) : entry.generation < successor := by
+  rcases List.mem_append.mp recorded with original | published
+  · exact previous entry original
+  · obtain ⟨publication, isSubsequent, inManifest⟩ := List.mem_flatMap.mp published
+    exact (publish_excludes_erased_material taintSound (subsequent publication isSubsequent)
+      inManifest covers material).elim
 
 inductive ClipAction where
   | keep | retargetFork | endOwner

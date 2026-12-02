@@ -36,6 +36,12 @@ theorem backup_ignores_erase_bound_violates_G8_5 :
 
 theorem parent_cannot_pull_for_child : Forks.child_can_pull (1 : Nat) 2 1 = false := by decide
 
+theorem superseded_publication_can_restore_a_predecessor_wrap :
+    let entries : List (Ledger.ManifestEntry Nat) := [⟨1, 1⟩]
+    let tainted := fun (_ : Nat) => false
+    entries.all (fun entry => !tainted entry.name) = true ∧
+      Ledger.admit_publish tainted 2 entries = false := by decide
+
 theorem disposal_receipt_after_terminal_rejected (log : RTDB.Writer.TerminalLog)
     {plannedThrough receiptAt finalPosition planDigest precedingDigest owner epoch : Nat}
     (ended : log.ended finalPosition) (late : finalPosition < receiptAt) :
