@@ -13,8 +13,8 @@ use rtdb_storage::reclaim::{Settled, deletion::GrantedDeletion};
 use rtdb_storage::{
     Error, IoRegion, ObjectKey, ObjectVersionHold,
     remote::{
-        ClassicVersionRetirement, PublicationResult, PublicationUploads, RemoteKeyLayout,
-        S3_RETIREMENT_ATTRIBUTE, strong_entity_tag, valid_object_version,
+        ClassicVersionRetirement, ExactAllocationDeletion, PublicationResult, PublicationUploads,
+        RemoteKeyLayout, S3_RETIREMENT_ATTRIBUTE, strong_entity_tag, valid_object_version,
     },
 };
 use rtdb_types::{
@@ -126,24 +126,25 @@ impl ClassicVersionRetirement for VersionedInventory {
         }.await;
         result.map_err(|error| Error::Remote { key: path.to_string(), message: error.to_string() })
     }
+}
 
-    async fn erase_granted(
-        &self,
-        deletion: &GrantedDeletion,
-        namespace: &S3ObjectNamespace,
-        path: &Path,
-    ) -> rtdb_storage::Result<Settled> {
+struct AllocationVersionDeletion(Arc<VersionedInventory>);
+
+#[async_trait::async_trait]
+impl ExactAllocationDeletion for AllocationVersionDeletion {
+    async fn erase(&self, deletion: &GrantedDeletion, path: &Path) -> rtdb_storage::Result<Settled> {
         let key = deletion.key().clone();
-        if namespace != &self.namespace || path != &self.object_path(&key)? {
+        if path != &self.0.object_path(&key)? {
             return Err(Error::Closed(
                 "The exact-version inventory belongs to another residence".into(),
             ));
         }
-        self.inspect(key.clone(), |owner, key| async move {
-            owner.erase_allocation_versions(&key).await
-        })
-        .await
-        .map_err(|error| version_error(&key, error))
+        self.0
+            .inspect(key.clone(), |owner, key| async move {
+                owner.erase_allocation_versions(&key).await
+            })
+            .await
+            .map_err(|error| version_error(&key, error))
     }
 }
 
@@ -237,6 +238,16 @@ impl VersionedInventory {
         self.reads.read_async(Arc::new(self.clone()), selection, move |owner, target| async move {
             Ok(Box::pin(inspect(owner, target)).await)
         }).await?
+    }
+
+    pub(crate) fn exact_allocation_deletion(
+        self: &Arc<Self>,
+        namespace: &S3ObjectNamespace,
+    ) -> Option<Arc<dyn ExactAllocationDeletion>> {
+        if self.namespace() != namespace {
+            return None;
+        }
+        Some(Arc::new(AllocationVersionDeletion(Arc::clone(self))))
     }
 
     /// Returns the resolved provider namespace for this inventory's version identities.
@@ -992,6 +1003,15 @@ mod tests {
             .versioned_inventory(&ObjectKey::new("root").unwrap(), &BTreeMap::new())
             .await
             .unwrap();
+        let inventory = Arc::new(inventory);
+        assert!(
+            inventory
+                .exact_allocation_deletion(inventory.namespace())
+                .is_some()
+        );
+        let mut other = inventory.namespace().clone();
+        other.bucket = "other".into();
+        assert!(inventory.exact_allocation_deletion(&other).is_none());
         let key = ObjectKey::new("fresh/allocated/7").unwrap();
         let path = format!("root/{key}");
         let server = tokio::spawn(async move {
@@ -1009,7 +1029,11 @@ mod tests {
             ));
             let absent = list("");
             let versioning = "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>";
+            let held = "<Error><Code>AccessDenied</Code><Message>Object version has an active legal hold</Message></Error>";
             for (method, parameter, value, body) in [
+                ("GET", "versioning", "", versioning),
+                ("GET", "prefix", path.as_str(), present.as_str()),
+                ("DELETE", "versionId", "current+/=", held),
                 ("GET", "versioning", "", versioning),
                 ("GET", "prefix", path.as_str(), present.as_str()),
                 ("DELETE", "versionId", "current+/=", ""),
@@ -1042,8 +1066,15 @@ mod tests {
                 while line != "\r\n" {
                     line.clear();
                     assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                    assert!(!line.split_once(':').is_some_and(|(header, _)| {
+                        header.eq_ignore_ascii_case("x-amz-bypass-governance-retention")
+                    }));
                 }
-                let status = if method == "DELETE" { "204 No Content" } else { "200 OK" };
+                let status = match method {
+                    "DELETE" if body == held => "403 Forbidden",
+                    "DELETE" => "204 No Content",
+                    _ => "200 OK",
+                };
                 let response = format!(
                     "HTTP/1.1 {status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
@@ -1052,6 +1083,10 @@ mod tests {
             }
         });
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            let protected = inventory.erase_allocation_versions(&key).await.unwrap_err();
+            assert_eq!(protected.category, AnomalyCategory::Unavailable);
+            assert!(protected.message.unwrap().starts_with("Removing the observed version failed:"));
+
             let pending = inventory.erase_allocation_versions(&key).await.unwrap_err();
             assert_eq!(pending.message.as_deref(), Some("The allocated path still has a data version"));
             assert!(matches!(

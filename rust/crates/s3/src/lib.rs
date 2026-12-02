@@ -288,8 +288,17 @@ impl S3Config {
             let client = build_client(ordinary.clone())?;
             let store = RemoteStore::new_classic_s3(client, prefix, io, layout).with_catalog_ledger()?;
             #[cfg(feature = "versioning")]
-            let store = store.with_s3_versioning(namespace)
-                .with_classic_versions(Arc::new(classic_inventory.expect("Classic inventory")));
+            let store = {
+                let inventory = Arc::new(classic_inventory.expect("Classic inventory"));
+                let deletion = inventory.exact_allocation_deletion(&namespace);
+                let store = store
+                    .with_s3_versioning(namespace)
+                    .with_classic_versions(inventory);
+                match deletion {
+                    Some(deletion) => store.with_exact_allocation_deletion(deletion),
+                    None => store,
+                }
+            };
             return Ok(Arc::new(store));
         }
         let client = build_client(ordinary)?;

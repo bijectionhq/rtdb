@@ -142,17 +142,6 @@ pub trait ClassicVersionRetirement: Send + Sync {
     async fn erase(&self, key: &ObjectKey, version: &PhysicalObjectVersion) -> Result<()>;
     async fn require_never_versioned(&self, key: &ObjectKey) -> Result<()>;
     async fn settle_staging_upload(&self, upload: uuid::Uuid, version: Option<&str>) -> Result<()>;
-    /// Settles data versions of the permanently closed fresh allocation.
-    async fn erase_granted(
-        &self,
-        _deletion: &GrantedDeletion,
-        _namespace: &S3ObjectNamespace,
-        _path: &Path,
-    ) -> Result<Settled> {
-        Err(Error::Closed(
-            "The provider cannot settle fresh allocations".into(),
-        ))
-    }
 }
 
 #[derive(Clone)]
@@ -669,25 +658,12 @@ impl ObjectStore for RemoteStore {
             return Err(Error::Closed("Cell storage requires provider retirement authority".into()));
         }
         let path = self.objects.path(deletion.key())?;
-        if let Some(provider) = self.allocation_deletion.clone() {
-            return self
-                .io
-                .run_async(async move {
-                    let outcome = provider.erase(&deletion, &path).await?;
-                    Ok(deletion.confirm(outcome))
-                })
-                .await;
-        }
-        let inventory = self.classic_versions.clone().ok_or_else(|| {
-            Error::Closed("The remote store has no exact-version retirement provider".into())
+        let provider = self.allocation_deletion.clone().ok_or_else(|| {
+            Error::Closed("The remote store has no exact allocation deletion provider".into())
         })?;
-        let namespace = self
-            .version_namespace
-            .clone()
-            .ok_or_else(|| Error::Closed("The remote store has no version namespace".into()))?;
         self.io
             .run_async(async move {
-                let outcome = inventory.erase_granted(&deletion, &namespace, &path).await?;
+                let outcome = provider.erase(&deletion, &path).await?;
                 Ok(deletion.confirm(outcome))
             })
             .await
