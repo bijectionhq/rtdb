@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/RepairAnchorRetention.cfg",
+    "source": "verification/tla/RepairAnchorRetention.tla"
+  },
+  "cases": [
+    {
+      "order": 808,
+      "name": "tlc-repair-anchor-retention"
+    },
+    {
+      "order": 809,
+      "name": "tlc-repair-anchor-stale-pin",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"stale_pin\""
+      }
+    },
+    {
+      "order": 810,
+      "name": "tlc-repair-anchor-ignored",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_anchor\""
+      }
+    },
+    {
+      "order": 811,
+      "name": "tlc-repair-anchor-forgotten",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_anchor\""
+      }
+    },
+    {
+      "order": 812,
+      "name": "tlc-repair-anchor-unsynced",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_sync\""
+      }
+    },
+    {
+      "order": 813,
+      "name": "tlc-repair-anchor-reclaim-witness",
+      "violation": "NeverReclaimsAfterAdvance",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverReclaimsAfterAdvance"
+      }
+    }
+  ]
+}

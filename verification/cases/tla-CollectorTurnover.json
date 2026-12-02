@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/CollectorTurnover.cfg",
+    "source": "verification/tla/CollectorTurnover.tla"
+  },
+  "cases": [
+    {
+      "order": 824,
+      "name": "tlc-collector-turnover-reuse-observation",
+      "violation": "WaitsForOwnObservation",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANTS WaitsForOwnObservation RetainsAdmittedIO",
+        "replace": "Mutation = \"reuse_observation\"\nINVARIANT WaitsForOwnObservation"
+      }
+    },
+    {
+      "order": 825,
+      "name": "tlc-collector-turnover-reader-retention",
+      "violation": "RetainsAdmittedIO",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANTS WaitsForOwnObservation RetainsAdmittedIO",
+        "replace": "Mutation = \"reuse_observation\"\nINVARIANT RetainsAdmittedIO"
+      }
+    },
+    {
+      "order": 826,
+      "name": "tlc-collector-turnover-restart-window",
+      "violation": "temporal:ExpiryProgress",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"restart_window\""
+      }
+    },
+    {
+      "order": 827,
+      "name": "tlc-collector-turnover"
+    },
+    {
+      "order": 828,
+      "name": "tlc-collector-turnover-reclaim-witness",
+      "violation": "NeverReclaimsWithChangedClockOrigin",
+      "mutation": {
+        "find": "INVARIANTS WaitsForOwnObservation RetainsAdmittedIO",
+        "replace": "INVARIANT NeverReclaimsWithChangedClockOrigin"
+      }
+    }
+  ]
+}

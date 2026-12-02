@@ -1,0 +1,37 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/RecoveryCustodyHandoff.lean"
+    ],
+    "files": [
+      "verification/lean/RecoveryCustodyHandoff.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 204,
+      "name": "lean-recovery-custody-handoff-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 205,
+      "name": "lean-recovery-custody-handoff-leave-suffix-unchecked",
+      "expect": {
+        "failed_theorems": [
+          "commit_can_arm_erasure_with_a_clean_replacement",
+          "step_preserves_joint_safety"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RecoveryCustodyHandoff.lean",
+          "find": "(clean : Disjoint replacement.needs plan.units)",
+          "replace": "(clean : Disjoint replacement.root plan.units)"
+        }
+      ]
+    }
+  ]
+}

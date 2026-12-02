@@ -1,0 +1,55 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ExactTemporalCut.tla"
+  },
+  "cases": [
+    {
+      "order": 956,
+      "name": "tlc-ExactTemporalCut",
+      "config": "verification/tla/ExactTemporalCut.cfg"
+    },
+    {
+      "order": 957,
+      "name": "tlc-ExactTemporalCutLead",
+      "config": "verification/tla/ExactTemporalCutLead.cfg",
+      "violation": "NoLead"
+    },
+    {
+      "order": 958,
+      "name": "tlc-ExactTemporalCutCap",
+      "config": "verification/tla/ExactTemporalCutCap.cfg",
+      "violation": "ExactResult"
+    },
+    {
+      "order": 959,
+      "name": "tlc-ExactTemporalCutTie",
+      "config": "verification/tla/ExactTemporalCutTie.cfg",
+      "violation": "TiePrecedence"
+    },
+    {
+      "order": 960,
+      "name": "tlc-ExactTemporalCutSurvivor",
+      "config": "verification/tla/ExactTemporalCutSurvivor.cfg",
+      "violation": "ExactResult"
+    },
+    {
+      "order": 961,
+      "name": "tlc-ExactTemporalCutBackdatedReach",
+      "config": "verification/tla/ExactTemporalCutBackdatedReach.cfg",
+      "violation": "NoBackdatedSuffix"
+    },
+    {
+      "order": 962,
+      "name": "tlc-ExactTemporalCutTieReach",
+      "config": "verification/tla/ExactTemporalCutTieReach.cfg",
+      "violation": "NoTiedCut"
+    },
+    {
+      "order": 963,
+      "name": "tlc-ExactTemporalCutErasureReach",
+      "config": "verification/tla/ExactTemporalCutErasureReach.cfg",
+      "violation": "NoErasedWinner"
+    }
+  ]
+}

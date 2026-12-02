@@ -1,0 +1,36 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReadIndexFrontiers.lean"
+    ],
+    "files": [
+      "verification/lean/ReadIndexFrontiers.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 182,
+      "name": "lean-read-index-frontiers-baseline",
+      "expect": {
+        "axiom_reports": 6
+      }
+    },
+    {
+      "order": 183,
+      "name": "lean-read-index-frontiers-offset-without-history",
+      "expect": {
+        "failed_theorems": [
+          "matching_offsets_do_not_bind_history"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadIndexFrontiers.lean",
+          "find": "¬ Extends foreign original",
+          "replace": "¬ (foreign.entries.length = original.entries.length)"
+        }
+      ]
+    }
+  ]
+}

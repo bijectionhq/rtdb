@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/CompactionMerge.lean"
+    ],
+    "files": [
+      "verification/lean/CompactionMerge.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 282,
+      "name": "lean-compaction-merge-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 283,
+      "name": "lean-compaction-merge-admit-larger-head",
+      "expect": {
+        "failed_theorems": [
+          "any_eligible_head_lower_bounds_the_input"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CompactionMerge.lean",
+          "find": "key row ≤ key candidate\n",
+          "replace": "key row ≤ key candidate + 1\n"
+        }
+      ]
+    },
+    {
+      "order": 284,
+      "name": "lean-compaction-merge-stop-before-last",
+      "expect": {
+        "failed_theorems": [
+          "drain_preserves_all_occurrences"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CompactionMerge.lean",
+          "find": "pages.flatten.length ≤ 0",
+          "replace": "pages.flatten.length ≤ 1"
+        }
+      ]
+    }
+  ]
+}

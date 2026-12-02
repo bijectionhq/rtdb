@@ -1,0 +1,31 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/CompactionOverlap.cfg",
+    "source": "verification/tla/CompactionOverlap.tla"
+  },
+  "cases": [
+    {
+      "order": 474,
+      "name": "tlc-compaction-overlap-complete"
+    },
+    {
+      "order": 475,
+      "name": "tlc-compaction-overlap-watermarks",
+      "violation": "CompleteCoverage",
+      "mutation": {
+        "find": "Mode = \"complete\"",
+        "replace": "Mode = \"watermark\""
+      }
+    },
+    {
+      "order": 476,
+      "name": "tlc-compaction-overlap-reachable",
+      "violation": "NoReplacementActivated",
+      "mutation": {
+        "find": "INVARIANTS TypeOK CompleteCoverage",
+        "replace": "INVARIANT NoReplacementActivated"
+      }
+    }
+  ]
+}

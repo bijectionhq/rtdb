@@ -1,0 +1,54 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/SearchMemberBounds.lean"
+    ],
+    "files": [
+      "verification/lean/SearchMemberBounds.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 295,
+      "name": "lean-search-member-bounds-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 296,
+      "name": "lean-search-member-bounds-strict-start",
+      "expect": {
+        "failed_theorems": [
+          "directory_owner_is_the_reference_owner",
+          "empty_members_on_either_side_do_not_own_the_document"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SearchMemberBounds.lean",
+          "find": "prefixCount doc (startsFrom 0 counts) - 1",
+          "replace": "(List.takeWhile (· < doc) (startsFrom 0 counts)).length - 1"
+        }
+      ]
+    },
+    {
+      "order": 297,
+      "name": "lean-search-member-bounds-collapse-empty",
+      "expect": {
+        "failed_theorems": [
+          "directory_owner_is_the_reference_owner",
+          "empty_members_on_either_side_do_not_own_the_document"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SearchMemberBounds.lean",
+          "find": "prefixCount doc (startsFrom 0 counts) - 1",
+          "replace": "prefixCount doc (startsFrom 0 (counts.filter (· != 0))) - 1"
+        }
+      ]
+    }
+  ]
+}

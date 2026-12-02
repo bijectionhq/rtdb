@@ -1,0 +1,68 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/HostedTrieRelease.lean"
+    ],
+    "files": [
+      "verification/lean/HostedTrieRelease.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 192,
+      "name": "lean-hosted-trie-release-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 193,
+      "name": "lean-hosted-trie-release-queue-before-floor",
+      "expect": {
+        "failed_theorems": [
+          "step_preserves_release_authority"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/HostedTrieRelease.lean",
+          "find": "state.pending = true ∧ state.receipt = true ∧ state.floor = true ∧ state.interrupted = false",
+          "replace": "state.pending = true ∧ state.receipt = true ∧ state.interrupted = false"
+        }
+      ]
+    },
+    {
+      "order": 194,
+      "name": "lean-hosted-trie-release-discard-unfinished-plan",
+      "expect": {
+        "failed_theorems": [
+          "step_retains_an_unfinished_plan"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/HostedTrieRelease.lean",
+          "find": "state.pending = true ∧ state.remaining = []",
+          "replace": "state.pending = true"
+        }
+      ]
+    },
+    {
+      "order": 195,
+      "name": "lean-hosted-trie-release-lose-an-unreleased-file",
+      "expect": {
+        "failed_theorems": [
+          "step_accounts_for_every_file"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/HostedTrieRelease.lean",
+          "find": "remaining := rest, released := file :: state.released",
+          "replace": "remaining := rest.drop 1, released := file :: state.released"
+        }
+      ]
+    }
+  ]
+}

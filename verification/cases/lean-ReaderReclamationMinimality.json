@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReaderReclamationMinimality.lean"
+    ],
+    "files": [
+      "verification/lean/ReaderReclamationMinimality.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 63,
+      "name": "lean-reader-reclamation-minimality-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 64,
+      "name": "lean-reader-reclamation-minimality-reap-too-early",
+      "expect": {
+        "failed_theorems": [
+          "a_valid_bound_makes_timed_reclamation_safe"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReaderReclamationMinimality.lean",
+          "find": "| [time] => decide (limit ≤ time)",
+          "replace": "| [time] => decide (limit ≤ time + 1)"
+        }
+      ]
+    },
+    {
+      "order": 65,
+      "name": "lean-reader-reclamation-minimality-assume-drained",
+      "expect": {
+        "failed_theorems": [
+          "confirmed_drain_makes_reclamation_safe"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReaderReclamationMinimality.lean",
+          "find": "| [result] => result.drained",
+          "replace": "| [_] => true"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/QueuedReadBack.lean"
+    ],
+    "files": [
+      "verification/lean/QueuedReadBack.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 147,
+      "name": "lean-queued-read-back-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 148,
+      "name": "lean-queued-read-back-reverse-durable-order",
+      "expect": {
+        "failed_theorems": [
+          "step_preserves_order"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/QueuedReadBack.lean",
+          "find": "unread := flow.unread ++ [entry]",
+          "replace": "unread := entry :: flow.unread"
+        }
+      ]
+    },
+    {
+      "order": 149,
+      "name": "lean-queued-read-back-reverse-held-order",
+      "expect": {
+        "failed_theorems": [
+          "step_preserves_order"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/QueuedReadBack.lean",
+          "find": "held := flow.held ++ [entry]",
+          "replace": "held := entry :: flow.held"
+        }
+      ]
+    },
+    {
+      "order": 150,
+      "name": "lean-queued-read-back-replace-applied-prefix",
+      "expect": {
+        "failed_theorems": [
+          "successful_publication_consumes_the_first_held_entry"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/QueuedReadBack.lean",
+          "find": "published := flow.published ++ [entry]",
+          "replace": "published := [entry]"
+        }
+      ]
+    },
+    {
+      "order": 151,
+      "name": "lean-queued-read-back-discard-held-on-term-end",
+      "expect": {
+        "failed_theorems": [
+          "resignation_preserves_accepted_and_unread_durable_entries"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/QueuedReadBack.lean",
+          "find": "replayCandidates := flow.held ++ flow.unread",
+          "replace": "replayCandidates := flow.unread"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ReplicaTrimArchive.cfg",
+    "source": "verification/tla/ReplicaTrimArchive.tla"
+  },
+  "cases": [
+    {
+      "order": 908,
+      "name": "tlc-replica-trim-archive"
+    },
+    {
+      "order": 909,
+      "name": "tlc-replica-trim-ignore-pending-archive",
+      "violation": "PendingPinRetainsJournal",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_pending_archive\""
+      }
+    },
+    {
+      "order": 910,
+      "name": "tlc-replica-trim-publish-unverified-archive",
+      "violation": "PublishedArchiveVerified",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"publish_unverified\""
+      }
+    },
+    {
+      "order": 911,
+      "name": "tlc-replica-trim-ignore-copy-drain",
+      "violation": "ActiveCopyRetainsJournal",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_copy_drain\""
+      }
+    },
+    {
+      "order": 912,
+      "name": "tlc-replica-trim-archive-handoff-witness",
+      "violation": "JournalReleasedDuringCapture",
+      "mutation": {
+        "find": "INVARIANTS PendingPinRetainsJournal PublishedArchiveVerified ActiveCopyRetainsJournal",
+        "replace": "INVARIANT JournalReleasedDuringCapture"
+      }
+    }
+  ]
+}

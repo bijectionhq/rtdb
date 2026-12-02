@@ -1,0 +1,82 @@
+{
+  "defaults": {
+    "config": "verification/tla/PublishedCheckpoint.cfg",
+    "source": "verification/tla/PublishedCheckpoint.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 496,
+      "name": "tlc-published-checkpoint"
+    },
+    {
+      "tool": "tlc",
+      "order": 497,
+      "name": "tlc-published-checkpoint-trust-block",
+      "violation": "MatchesAdmittedBoundary",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_block\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 498,
+      "name": "tlc-published-checkpoint-ignore-journal",
+      "violation": "MatchesAdmittedBoundary",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_journal\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 499,
+      "name": "tlc-published-checkpoint-forget-retry-anchor",
+      "violation": "MatchesAdmittedBoundary",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_retry_anchor\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 500,
+      "name": "tlc-published-checkpoint-open-wrong-journal",
+      "violation": "OpensAdmittedJournal",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"open_wrong_journal\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 501,
+      "name": "tlc-published-checkpoint-advance-witness",
+      "violation": "NeverOpensAfterAdvancing",
+      "mutation": {
+        "find": "INVARIANTS MatchesAdmittedBoundary OpensAdmittedJournal",
+        "replace": "INVARIANT NeverOpensAfterAdvancing"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 987,
+      "name": "apalache-published-checkpoint",
+      "invariant": "Safe",
+      "length": 5
+    },
+    {
+      "tool": "apalache",
+      "order": 988,
+      "name": "apalache-published-checkpoint-forget-retry-anchor",
+      "invariant": "MatchesAdmittedBoundary",
+      "length": 5,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_retry_anchor\""
+      },
+      "counterexample": "retry regresses the installed boundary"
+    }
+  ]
+}

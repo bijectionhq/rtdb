@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/RetainedReleaseReceipt.cfg",
+    "source": "verification/tla/RetainedReleaseReceipt.tla"
+  },
+  "cases": [
+    {
+      "order": 635,
+      "name": "tlc-retained-release-receipt"
+    },
+    {
+      "order": 636,
+      "name": "tlc-retained-release-discard-hidden-marker",
+      "violation": "KeepsEvidence",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"discard_hidden_marker\"\nINVARIANT KeepsEvidence"
+      }
+    },
+    {
+      "order": 637,
+      "name": "tlc-retained-release-ignore-marker-reader",
+      "violation": "KeepsReaders",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_marker_reader\"\nINVARIANT KeepsReaders"
+      }
+    },
+    {
+      "order": 638,
+      "name": "tlc-retained-release-ignore-cut",
+      "violation": "KeepsReplacement",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_cut\"\nINVARIANT KeepsReplacement"
+      }
+    },
+    {
+      "order": 639,
+      "name": "tlc-retained-release-ignore-authentication",
+      "violation": "KeepsReplacement",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_authentication\"\nINVARIANT KeepsReplacement"
+      }
+    },
+    {
+      "order": 640,
+      "name": "tlc-retained-release-resume-without-receipt-witness",
+      "violation": "NeverResumesWithoutReceipt",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverResumesWithoutReceipt"
+      }
+    }
+  ]
+}

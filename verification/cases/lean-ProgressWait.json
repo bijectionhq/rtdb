@@ -1,0 +1,84 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ProgressWait.lean"
+    ],
+    "files": [
+      "verification/lean/ProgressWait.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 162,
+      "name": "lean-progress-wait-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 163,
+      "name": "lean-progress-wait-native-fault-before-ready",
+      "expect": {
+        "failed_theorems": [
+          "native_wait_can_observe_an_applied_prefix_after_failure"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ProgressWait.lean",
+          "find": "if engine = .native ∧ ready snapshot request = true then reached snapshot request",
+          "replace": "if False then reached snapshot request"
+        }
+      ]
+    },
+    {
+      "order": 164,
+      "name": "lean-progress-wait-kotlin-ready-before-fault",
+      "expect": {
+        "failed_theorems": [
+          "kotlin_wait_reports_the_observed_terminal_state"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ProgressWait.lean",
+          "find": "if engine = .native ∧ ready snapshot request = true then reached snapshot request",
+          "replace": "if ready snapshot request = true then reached snapshot request"
+        }
+      ]
+    },
+    {
+      "order": 165,
+      "name": "lean-progress-wait-return-newer-result",
+      "expect": {
+        "failed_theorems": [
+          "an_older_wait_never_reuses_a_newer_transaction_result"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ProgressWait.lean",
+          "find": "(snapshot.latestResult.filter (fun receipt => receipt.1 == id)).map Prod.snd",
+          "replace": "snapshot.latestResult.map Prod.snd"
+        }
+      ]
+    },
+    {
+      "order": 166,
+      "name": "lean-progress-wait-cancel-the-other-wait",
+      "expect": {
+        "failed_theorems": [
+          "cancelling_one_wait_preserves_the_other_and_the_snapshot"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ProgressWait.lean",
+          "find": "{ subscriptions with first := .cancelled }",
+          "replace": "{ subscriptions with first := .cancelled, second := .cancelled }"
+        }
+      ]
+    }
+  ]
+}

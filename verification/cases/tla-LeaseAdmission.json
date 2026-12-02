@@ -1,0 +1,39 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/LeaseAdmission.cfg",
+    "source": "verification/tla/LeaseAdmission.tla"
+  },
+  "cases": [
+    {
+      "order": 458,
+      "name": "tlc-validated-reader-lease"
+    },
+    {
+      "order": 459,
+      "name": "tlc-coordinated-reader-pin",
+      "mutation": {
+        "find": "Mode = \"validated_lease\"",
+        "replace": "Mode = \"pin\""
+      }
+    },
+    {
+      "order": 460,
+      "name": "tlc-age-only-collection",
+      "violation": "LiveReaderHasObject",
+      "mutation": {
+        "find": "Mode = \"validated_lease\"",
+        "replace": "Mode = \"age_only\""
+      }
+    },
+    {
+      "order": 461,
+      "name": "tlc-stale-follower-admission",
+      "violation": "LiveReaderHasObject",
+      "mutation": {
+        "find": "Mode = \"validated_lease\"",
+        "replace": "Mode = \"stale_follower\""
+      }
+    }
+  ]
+}

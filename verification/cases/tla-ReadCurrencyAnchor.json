@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ReadCurrencyAnchor.cfg",
+    "source": "verification/tla/ReadCurrencyAnchor.tla"
+  },
+  "cases": [
+    {
+      "order": 814,
+      "name": "tlc-read-currency-anchor"
+    },
+    {
+      "order": 815,
+      "name": "tlc-read-currency-anchor-clock-after-tip",
+      "violation": "AnchorCoversPrefix",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"clock_after_tip\""
+      }
+    },
+    {
+      "order": 816,
+      "name": "tlc-read-currency-anchor-confirm-early",
+      "violation": "AnchorCoversPrefix",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"confirm_early\""
+      }
+    },
+    {
+      "order": 817,
+      "name": "tlc-read-currency-anchor-rewind",
+      "violation": "action:AnchorNeverRewinds",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"rewind_anchor\""
+      }
+    },
+    {
+      "order": 818,
+      "name": "tlc-read-currency-anchor-replace-equal-tip",
+      "violation": "action:PendingDoesNotRegress",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"replace_equal_tip\""
+      }
+    },
+    {
+      "order": 819,
+      "name": "tlc-read-currency-anchor-concurrent-progress-witness",
+      "violation": "NeverConfirmsWhileAnotherObservationIsPending",
+      "mutation": {
+        "find": "INVARIANT AnchorCoversPrefix",
+        "replace": "INVARIANT NeverConfirmsWhileAnotherObservationIsPending"
+      }
+    }
+  ]
+}

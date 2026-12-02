@@ -1,0 +1,76 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/TerminalRetirementAdmission.cfg",
+    "source": "verification/tla/TerminalRetirementAdmission.tla"
+  },
+  "cases": [
+    {
+      "order": 614,
+      "name": "tlc-terminal-retirement-admission"
+    },
+    {
+      "order": 615,
+      "name": "tlc-terminal-retirement-without-enrollment",
+      "violation": "QualifiedAuthority",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"bypass_enrollment\""
+      }
+    },
+    {
+      "order": 616,
+      "name": "tlc-terminal-retirement-without-receipt",
+      "violation": "InstalledAuthority",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"bypass_receipt\""
+      }
+    },
+    {
+      "order": 617,
+      "name": "tlc-terminal-retirement-fresh-head-only",
+      "violation": "WriteWitnessMatches",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_fresh_head\""
+      }
+    },
+    {
+      "order": 618,
+      "name": "tlc-terminal-retirement-held-read",
+      "violation": "OwnerDrained",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_hold\""
+      }
+    },
+    {
+      "order": 619,
+      "name": "tlc-terminal-retirement-held-recovery",
+      "violation": "RecoveryCovered",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_recovery\""
+      }
+    },
+    {
+      "order": 620,
+      "name": "tlc-terminal-retirement-forget-upload",
+      "violation": "SettledUpload",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_upload\""
+      }
+    },
+    {
+      "order": 621,
+      "name": "tlc-terminal-retirement-settlement-witness",
+      "violation": "NeverSettles",
+      "mutation": {
+        "find": "INVARIANTS QualifiedAuthority InstalledAuthority WriteWitnessMatches OwnerDrained RecoveryCovered SettledUpload",
+        "replace": "INVARIANT NeverSettles"
+      }
+    }
+  ]
+}

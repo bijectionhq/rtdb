@@ -1,0 +1,53 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/TrieWirePaths.lean"
+    ],
+    "files": [
+      "verification/lean/TrieWirePaths.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 109,
+      "name": "lean-trie-wire-paths-baseline",
+      "expect": {
+        "axiom_reports": 6
+      }
+    },
+    {
+      "order": 110,
+      "name": "lean-trie-wire-paths-drop-nonempty-root",
+      "expect": {
+        "failed_theorems": [
+          "restored_wire_recovers_the_root_and_every_bucket"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/TrieWirePaths.lean",
+          "find": "if rootPath.isEmpty then none else some rootPath, encode root",
+          "replace": "none, encode root"
+        }
+      ]
+    },
+    {
+      "order": 111,
+      "name": "lean-trie-wire-paths-derive-wrong-child-path",
+      "expect": {
+        "failed_theorems": [
+          "decoded_nodes_recover_every_path_and_row",
+          "decoding_reconstructs_a_well_placed_tree"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/TrieWirePaths.lean",
+          "find": "(decode (path ++ [.one]) one)",
+          "replace": "(decode (path ++ [.two]) one)"
+        }
+      ]
+    }
+  ]
+}

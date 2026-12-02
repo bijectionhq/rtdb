@@ -1,0 +1,74 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/multi/lean/TimedEvidenceAudit.lean"
+    ],
+    "files": [
+      "verification/multi/lean/TimedEvidenceAudit.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 178,
+      "name": "lean-logkeeper-timed-evidence-baseline",
+      "expect": {
+        "axiom_reports": 9
+      }
+    },
+    {
+      "order": 179,
+      "name": "lean-logkeeper-timed-evidence-report-the-frame",
+      "expect": {
+        "failed_theorems": [
+          "a_substituted_frame_is_refused",
+          "reported_evidence_is_the_sealed_decision",
+          "timed_evidence_program"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/TimedEvidenceAudit.lean",
+          "find": "if framed = sealed then some sealed else none",
+          "replace": "some framed"
+        }
+      ]
+    },
+    {
+      "order": 180,
+      "name": "lean-logkeeper-timed-evidence-reseal-without-capture",
+      "expect": {
+        "failed_theorems": [
+          "a_resealed_copy_still_names_its_original_voters",
+          "successive_transfers_keep_the_first_original"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/TimedEvidenceAudit.lean",
+          "find": "def retain (entry : Entry) : Entry := { entry with carried := some (originalDigest entry) }",
+          "replace": "def retain (entry : Entry) : Entry := entry"
+        }
+      ]
+    },
+    {
+      "order": 181,
+      "name": "lean-logkeeper-timed-evidence-admit-a-carried-original",
+      "expect": {
+        "failed_theorems": [
+          "a_resealed_copy_still_names_its_original_voters",
+          "an_admitted_original_holds_its_own_link",
+          "resealing_without_capture_loses_the_original_voters",
+          "successive_transfers_keep_the_first_original"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/TimedEvidenceAudit.lean",
+          "find": "def admitsOriginal (entry : Entry) : Bool := entry.carried.isNone",
+          "replace": "def admitsOriginal (entry : Entry) : Bool := true"
+        }
+      ]
+    }
+  ]
+}

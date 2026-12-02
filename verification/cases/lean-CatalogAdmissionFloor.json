@@ -1,0 +1,68 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/CatalogAdmissionFloor.lean"
+    ],
+    "files": [
+      "verification/lean/CatalogAdmissionFloor.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 45,
+      "name": "lean-catalog-floor-preservation-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 46,
+      "name": "lean-catalog-floor-preservation-admit-without-floor-check",
+      "expect": {
+        "failed_theorems": [
+          "a_step_preserves_held_readers"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CatalogAdmissionFloor.lean",
+          "find": "(allowed : permits state.floor cut)",
+          "replace": "(allowed : True)"
+        }
+      ]
+    },
+    {
+      "order": 47,
+      "name": "lean-catalog-floor-preservation-advance-across-a-reader",
+      "expect": {
+        "failed_theorems": [
+          "a_step_preserves_held_readers"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CatalogAdmissionFloor.lean",
+          "find": "(allAllow : ∀ cut ∈ state.readers, permits (some floor) cut)",
+          "replace": "(allAllow : True)"
+        }
+      ]
+    },
+    {
+      "order": 48,
+      "name": "lean-catalog-floor-preservation-rewind-the-floor",
+      "expect": {
+        "failed_theorems": [
+          "a_step_never_lowers_the_floor"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CatalogAdmissionFloor.lean",
+          "find": "(covered : coversPreviousFloor state.floor (some floor))",
+          "replace": "(covered : True)"
+        }
+      ]
+    }
+  ]
+}

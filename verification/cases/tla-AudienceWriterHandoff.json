@@ -1,0 +1,138 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/AudienceWriterHandoff.cfg",
+    "source": "verification/tla/AudienceWriterHandoff.tla"
+  },
+  "cases": [
+    {
+      "order": 318,
+      "name": "tlc-audience-writer-handoff"
+    },
+    {
+      "order": 319,
+      "name": "tlc-audience-writer-handoff-two-turns",
+      "mutation": {
+        "find": "Turns = 1",
+        "replace": "Turns = 2"
+      }
+    },
+    {
+      "order": 320,
+      "name": "tlc-audience-writer-parked",
+      "violation": "Continuity",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"park\""
+      }
+    },
+    {
+      "order": 321,
+      "name": "tlc-audience-writer-early-fence",
+      "violation": "Continuity",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"early-fence\""
+      }
+    },
+    {
+      "order": 322,
+      "name": "tlc-audience-writer-open-late",
+      "violation": "Continuity",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"tick-fenced\""
+      }
+    },
+    {
+      "order": 323,
+      "name": "tlc-audience-writer-foreign-settlement",
+      "violation": "ExactSettlement",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"foreign-settlement\""
+      }
+    },
+    {
+      "order": 324,
+      "name": "tlc-audience-writer-equal-coordinates",
+      "violation": "SettlementOrder",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"equal-coordinates\""
+      }
+    },
+    {
+      "order": 325,
+      "name": "tlc-audience-writer-reuse-epoch",
+      "violation": "EpochOrder",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"reuse-epoch\""
+      }
+    },
+    {
+      "order": 326,
+      "name": "tlc-audience-writer-skip-epoch",
+      "violation": "EpochOrder",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip-epoch\""
+      }
+    },
+    {
+      "order": 327,
+      "name": "tlc-audience-writer-late-dispatch",
+      "violation": "OriginalDispatch",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"late-dispatch\""
+      }
+    },
+    {
+      "order": 328,
+      "name": "tlc-audience-writer-replace-certificate",
+      "violation": "OriginalRelease",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"replace-certificate\""
+      }
+    },
+    {
+      "order": 329,
+      "name": "tlc-audience-writer-extend-cutoff",
+      "violation": "action:CutoffsUnchanged",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"inclusive-release\""
+      }
+    },
+    {
+      "order": 330,
+      "name": "tlc-audience-writer-stalled",
+      "violation": "temporal:EventuallyOpens",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"stalled-opening\""
+      }
+    },
+    {
+      "order": 331,
+      "name": "tlc-audience-writer-straddler",
+      "violation": "NeverStraddles",
+      "mutation": {
+        "find": "PROPERTIES CutoffsUnchanged EventuallyOpens",
+        "replace": "INVARIANT NeverStraddles"
+      }
+    },
+    {
+      "order": 332,
+      "name": "tlc-audience-writer-refusal",
+      "violation": "NeverRefuses",
+      "mutation": {
+        "find": "PROPERTIES CutoffsUnchanged EventuallyOpens",
+        "replace": "INVARIANT NeverRefuses"
+      }
+    }
+  ]
+}

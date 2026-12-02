@@ -1,0 +1,86 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/RetirementIdentity.lean"
+    ],
+    "files": [
+      "verification/lean/RetirementIdentity.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 49,
+      "name": "lean-retirement-identity-baseline",
+      "expect": {
+        "axiom_reports": 7
+      }
+    },
+    {
+      "order": 50,
+      "name": "lean-retirement-identity-select-by-logical-key",
+      "expect": {
+        "failed_theorems": [
+          "a_replacement_can_share_the_key_and_digest",
+          "accepted_observation_identifies_selected",
+          "another_namespace_can_share_the_key_and_version"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RetirementIdentity.lean",
+          "find": "  selected.identity = observed.identity\n",
+          "replace": "  selected.logicalKey = observed.logicalKey\n"
+        }
+      ]
+    },
+    {
+      "order": 51,
+      "name": "lean-retirement-identity-erase-by-physical-key",
+      "expect": {
+        "failed_theorems": [
+          "exact_delete_retains_any_other_publication"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RetirementIdentity.lean",
+          "find": "decide (publication.identity ≠ identity)",
+          "replace": "decide (publication.identity.physicalKey ≠ identity.physicalKey)"
+        }
+      ]
+    },
+    {
+      "order": 52,
+      "name": "lean-retirement-identity-reuse-name-on-reset",
+      "expect": {
+        "failed_theorems": [
+          "reset_disjoins_qualified_names"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RetirementIdentity.lean",
+          "find": "  ⟨logicalKey, epoch, inputDigest⟩",
+          "replace": "  ⟨logicalKey, 0, inputDigest⟩"
+        }
+      ]
+    },
+    {
+      "order": 53,
+      "name": "lean-retirement-identity-omit-input-digest-from-name",
+      "expect": {
+        "failed_theorems": [
+          "different_inputs_disjoin_qualified_names"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RetirementIdentity.lean",
+          "find": "  ⟨logicalKey, epoch, inputDigest⟩",
+          "replace": "  ⟨logicalKey, epoch, 0⟩"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "defaults": {
+    "config": "verification/tla/ExactMarkerSettlement.cfg",
+    "source": "verification/tla/ExactMarkerSettlement.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 581,
+      "name": "tlc-exact-marker-settlement"
+    },
+    {
+      "tool": "tlc",
+      "order": 582,
+      "name": "tlc-exact-marker-delete-marker-by-name",
+      "violation": "NoReplacementLost",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"delete_marker_by_name\"\nINVARIANT NoReplacementLost"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 583,
+      "name": "tlc-exact-marker-confirm-on-reply",
+      "violation": "SettlementFollowsEvidence",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"confirm_on_reply\"\nINVARIANT SettlementFollowsEvidence"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 584,
+      "name": "tlc-exact-marker-skip-marker",
+      "violation": "SettlementFollowsEvidence",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"skip_marker\"\nINVARIANT SettlementFollowsEvidence"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 585,
+      "name": "tlc-exact-marker-leave-owner-closed",
+      "violation": "AtomicReopen",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"leave_owner_closed\"\nINVARIANT AtomicReopen"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 586,
+      "name": "tlc-exact-marker-late-effect-witness",
+      "violation": "NeverSettlesWithLateMarkerEffect",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverSettlesWithLateMarkerEffect"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 964,
+      "name": "apalache-exact-marker-settlement",
+      "invariant": "Safe",
+      "length": 11
+    }
+  ]
+}

@@ -1,0 +1,103 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/TerminalReplayPackRetirement.cfg",
+    "source": "verification/tla/TerminalReplayPackRetirement.tla"
+  },
+  "cases": [
+    {
+      "order": 538,
+      "name": "tlc-terminal-replay-pack-retirement"
+    },
+    {
+      "order": 539,
+      "name": "tlc-terminal-replay-pack-ignore-read-fence",
+      "violation": "CoveredBeforeEffect",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_read_fence\""
+      }
+    },
+    {
+      "order": 540,
+      "name": "tlc-terminal-replay-pack-ignore-prefix",
+      "violation": "CoveredBeforeEffect",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_prefix\""
+      }
+    },
+    {
+      "order": 541,
+      "name": "tlc-terminal-replay-pack-unconditioned-member",
+      "violation": "CoveredBeforeEffect",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"unconditioned_member\""
+      }
+    },
+    {
+      "order": 542,
+      "name": "tlc-terminal-replay-pack-ignore-member",
+      "violation": "CoveredBeforeEffect",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_member\""
+      }
+    },
+    {
+      "order": 543,
+      "name": "tlc-terminal-replay-pack-release-archive",
+      "violation": "ArchivePinned",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"release_archive\""
+      }
+    },
+    {
+      "order": 544,
+      "name": "tlc-terminal-replay-pack-overwrite-tombstone",
+      "violation": "SettlementKeepsTombstone",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"overwrite_tombstone\""
+      }
+    },
+    {
+      "order": 545,
+      "name": "tlc-terminal-replay-pack-unconditional-tombstone",
+      "violation": "action:ReplacementPreserved",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"unconditional_tombstone\""
+      }
+    },
+    {
+      "order": 546,
+      "name": "tlc-terminal-replay-pack-absence-is-receipt",
+      "violation": "SettlementKeepsTombstone",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"absence_is_receipt\""
+      }
+    },
+    {
+      "order": 547,
+      "name": "tlc-terminal-replay-pack-forget-upload",
+      "violation": "SettlementKeepsTombstone",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_upload\""
+      }
+    },
+    {
+      "order": 548,
+      "name": "tlc-terminal-replay-pack-retirement-witness",
+      "violation": "NeverSettles",
+      "mutation": {
+        "find": "CHECK_DEADLOCK FALSE",
+        "replace": "INVARIANT NeverSettles\nCHECK_DEADLOCK FALSE"
+      }
+    }
+  ]
+}

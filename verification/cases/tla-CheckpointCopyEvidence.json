@@ -1,0 +1,114 @@
+{
+  "defaults": {
+    "config": "verification/tla/CheckpointCopyEvidence.cfg",
+    "source": "verification/tla/CheckpointCopyEvidence.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 679,
+      "name": "tlc-checkpoint-copy-evidence"
+    },
+    {
+      "tool": "tlc",
+      "order": 680,
+      "name": "tlc-checkpoint-copy-trust-only-version-token",
+      "violation": "PlanMatchesBody",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"trust_version_token\"\nINVARIANT PlanMatchesBody"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 681,
+      "name": "tlc-checkpoint-copy-accept-lost-evidence",
+      "violation": "PlanMatchesBody",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"accept_lost_evidence\"\nINVARIANT PlanMatchesBody"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 682,
+      "name": "tlc-checkpoint-copy-infer-body-receipt",
+      "violation": "ReceiptNamesBody",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"fabricate_receipt\"\nINVARIANT ReceiptNamesBody"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 683,
+      "name": "tlc-checkpoint-copy-ignore-metadata-digest",
+      "violation": "AuthenticatedMetadata",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_metadata\"\nINVARIANT AuthenticatedMetadata"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 684,
+      "name": "tlc-checkpoint-copy-inherited-witness",
+      "violation": "NeverPublishesInherited",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverPublishesInherited"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 685,
+      "name": "tlc-checkpoint-copy-archive-witness",
+      "violation": "NeverPublishesArchived",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverPublishesArchived"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 686,
+      "name": "tlc-checkpoint-copy-unversioned-witness",
+      "violation": "NeverPublishesUnversioned",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverPublishesUnversioned"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 1005,
+      "name": "apalache-checkpoint-copy-evidence",
+      "invariant": "Safe",
+      "length": 5
+    },
+    {
+      "tool": "apalache",
+      "order": 1006,
+      "name": "apalache-checkpoint-copy-trust-only-version-token",
+      "invariant": "PlanMatchesBody",
+      "length": 5,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_version_token\""
+      },
+      "counterexample": "matching provider tokens can name distinct physical paths"
+    },
+    {
+      "tool": "apalache",
+      "order": 1007,
+      "name": "apalache-checkpoint-copy-infer-body-receipt",
+      "invariant": "ReceiptNamesBody",
+      "length": 5,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"fabricate_receipt\""
+      },
+      "counterexample": "source metadata cannot substitute for the body response identity"
+    }
+  ]
+}

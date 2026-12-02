@@ -1,0 +1,67 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/DelegatedScan.cfg",
+    "source": "verification/tla/DelegatedScan.tla"
+  },
+  "cases": [
+    {
+      "order": 756,
+      "name": "tlc-delegated-scan-ahead",
+      "violation": "ExactAnswer",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"admit_ahead\""
+      }
+    },
+    {
+      "order": 757,
+      "name": "tlc-delegated-scan-trust-probe",
+      "violation": "ExactAnswer",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_probe\""
+      }
+    },
+    {
+      "order": 758,
+      "name": "tlc-delegated-scan-forget-drain",
+      "violation": "InFlightReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_drain\""
+      }
+    },
+    {
+      "order": 759,
+      "name": "tlc-delegated-scan"
+    },
+    {
+      "order": 760,
+      "name": "tlc-delegated-scan-matching-reply",
+      "violation": "NoMatchingReply",
+      "mutation": {
+        "find": "INVARIANTS ExactAnswer InFlightReadable",
+        "replace": "INVARIANT NoMatchingReply"
+      }
+    },
+    {
+      "order": 761,
+      "name": "tlc-delegated-scan-fallback-witness",
+      "violation": "NoFallbackAfterErase",
+      "mutation": {
+        "find": "INVARIANTS ExactAnswer InFlightReadable",
+        "replace": "INVARIANT NoFallbackAfterErase"
+      }
+    },
+    {
+      "order": 762,
+      "name": "tlc-delegated-scan-collection-witness",
+      "violation": "NoCollectionAfterDrain",
+      "mutation": {
+        "find": "INVARIANTS ExactAnswer InFlightReadable",
+        "replace": "INVARIANT NoCollectionAfterDrain"
+      }
+    }
+  ]
+}

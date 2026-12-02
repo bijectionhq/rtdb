@@ -1,0 +1,103 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "files": [
+      "verification/lean/History.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 31,
+      "name": "lean-baseline",
+      "args": [
+        "-o",
+        "History.olean",
+        "verification/lean/History.lean"
+      ],
+      "expect": {
+        "axiom_reports": "at-least-one",
+        "axioms_only": true
+      }
+    },
+    {
+      "order": 314,
+      "name": "lean-closed-upper",
+      "args": [
+        "verification/lean/History.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "contains_between_endpoints",
+          "half_open"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/History.lean",
+          "find": "valid < span.upper",
+          "replace": "valid ≤ span.upper"
+        }
+      ]
+    },
+    {
+      "order": 315,
+      "name": "lean-erase-at-query-time",
+      "args": [
+        "verification/lean/History.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "erased_history_cannot_change_fresh_answer",
+          "key_partition_preserves_answer",
+          "scan_refines_point"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/History.lean",
+          "find": "if key = other then none else scan system key valid tail",
+          "replace": "if key = other ∧ event.commit ≤ system then none else scan system key valid tail"
+        }
+      ]
+    },
+    {
+      "order": 316,
+      "name": "lean-allow-tied-cutoff",
+      "args": [
+        "verification/lean/History.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "cutoff_keeps_possible_ties",
+          "unverified_row_prevents_cutoff"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/History.lean",
+          "find": "    ¬ frontier < kth := by omega",
+          "replace": "    ¬ frontier ≤ kth := by omega"
+        }
+      ]
+    },
+    {
+      "order": 317,
+      "name": "lean-ignore-unexpanded-windows",
+      "args": [
+        "verification/lean/History.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "frontier_covers_supported_row"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/History.lean",
+          "find": "  (pending ++ windows).max?\n",
+          "replace": "  pending.max?\n"
+        }
+      ]
+    }
+  ]
+}

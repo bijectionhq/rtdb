@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ReplicaHoldLifecycle.cfg",
+    "source": "verification/tla/ReplicaHoldLifecycle.tla"
+  },
+  "cases": [
+    {
+      "order": 858,
+      "name": "tlc-replica-hold-lifecycle"
+    },
+    {
+      "order": 859,
+      "name": "tlc-replica-hold-release-on-cancel",
+      "violation": "action:ReleaseAfterDrainOrStop",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"close_on_cancel\""
+      }
+    },
+    {
+      "order": 860,
+      "name": "tlc-replica-hold-timeout-as-stop",
+      "violation": "action:ReleaseAfterDrainOrStop",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"use_timeout_as_stop\""
+      }
+    },
+    {
+      "order": 861,
+      "name": "tlc-replica-hold-skip-empty-close-cas",
+      "violation": "ClosedNeverRegainsHold",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_empty_close_cas\""
+      }
+    },
+    {
+      "order": 862,
+      "name": "tlc-replica-hold-trim-after-stop-witness",
+      "violation": "NeverTrimsAfterConfirmedDeath",
+      "mutation": {
+        "find": "INVARIANTS ActiveHoldCovered ClosedNeverRegainsHold",
+        "replace": "INVARIANT NeverTrimsAfterConfirmedDeath"
+      }
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+  "defaults": {
+    "config": "verification/tla/RecoveryCollection.cfg",
+    "source": "verification/tla/RecoveryCollection.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 488,
+      "name": "tlc-recovery-collection"
+    },
+    {
+      "tool": "tlc",
+      "order": 489,
+      "name": "tlc-recovery-collection-incomplete-root",
+      "violation": "AdvertisedRootsReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"publish_incomplete\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 490,
+      "name": "tlc-recovery-collection-ignores-selection",
+      "violation": "RecoveryReadSetAvailable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_selected_root\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 491,
+      "name": "tlc-recovery-collection-shared-data",
+      "violation": "AdvertisedRootsReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_shared_dependency\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 492,
+      "name": "tlc-recovery-collection-trim-for-head",
+      "violation": "RecoverySuffixAvailable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trim_for_head_only\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 493,
+      "name": "tlc-recovery-collection-select-below-floor",
+      "violation": "RecoverySuffixAvailable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"select_below_floor\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 494,
+      "name": "tlc-recovery-collection-reachable",
+      "violation": "NoReplacementOpenAfterCollection",
+      "mutation": {
+        "find": "INVARIANTS TypeOK AdvertisedRootsReadable RecoveryReadSetAvailable RecoverySuffixAvailable UsableHead",
+        "replace": "INVARIANT NoReplacementOpenAfterCollection"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 974,
+      "name": "apalache-recovery-collection",
+      "invariant": "RecoverySafe",
+      "length": 10
+    },
+    {
+      "tool": "apalache",
+      "order": 985,
+      "name": "apalache-recovery-collection-trim-for-head",
+      "invariant": "RecoverySuffixAvailable",
+      "length": 10,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trim_for_head_only\""
+      },
+      "counterexample": "missing recovery suffix"
+    }
+  ]
+}

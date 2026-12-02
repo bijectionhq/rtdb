@@ -1,0 +1,86 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/StagedPrefix.lean"
+    ],
+    "files": [
+      "verification/lean/StagedPrefix.lean"
+    ],
+    "lean_path": "lean-baseline"
+  },
+  "cases": [
+    {
+      "order": 137,
+      "name": "lean-staged-prefix-baseline",
+      "expect": {
+        "axiom_reports": 8
+      }
+    },
+    {
+      "order": 138,
+      "name": "lean-staged-prefix-ignore-block",
+      "expect": {
+        "failed_theorems": [
+          "success_admits_exactly_the_linked_stage_chain"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/StagedPrefix.lean",
+          "find": "if stage.predecessor = snapshot.head ∧ stage.block = snapshot.block then",
+          "replace": "if stage.predecessor = snapshot.head then"
+        }
+      ]
+    },
+    {
+      "order": 139,
+      "name": "lean-staged-prefix-append-as-oldest",
+      "expect": {
+        "failed_theorems": [
+          "empty_visible_batch_still_advances_the_head",
+          "resolver_reads_the_newest_queued_batches_then_durable"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/StagedPrefix.lean",
+          "find": "stage.rows :: snapshot.history",
+          "replace": "snapshot.history ++ [stage.rows]"
+        }
+      ]
+    },
+    {
+      "order": 140,
+      "name": "lean-staged-prefix-publish-on-stage",
+      "expect": {
+        "failed_theorems": [
+          "staging_preserves_the_external_snapshot"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/StagedPrefix.lean",
+          "find": "| some _ => some ⟨pipeline.applied, pipeline.pending ++ [next]⟩",
+          "replace": "| some resolved => some ⟨resolved, pipeline.pending ++ [next]⟩"
+        }
+      ]
+    },
+    {
+      "order": 141,
+      "name": "lean-staged-prefix-discard-applied-rows",
+      "expect": {
+        "failed_theorems": [
+          "discarding_the_queue_preserves_the_applied_prefix"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/StagedPrefix.lean",
+          "find": "⟨pipeline.applied, []⟩",
+          "replace": "⟨{ pipeline.applied with history := [] }, []⟩"
+        }
+      ]
+    }
+  ]
+}

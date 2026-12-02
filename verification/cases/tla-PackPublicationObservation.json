@@ -1,0 +1,114 @@
+{
+  "defaults": {
+    "config": "verification/tla/PackPublicationObservation.cfg",
+    "source": "verification/tla/PackPublicationObservation.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 717,
+      "name": "tlc-pack-publication-observation"
+    },
+    {
+      "tool": "tlc",
+      "order": 718,
+      "name": "tlc-pack-publication-trust-trailer",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_trailer_version\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 719,
+      "name": "tlc-pack-publication-trust-index",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_index_version\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 720,
+      "name": "tlc-pack-publication-trust-member",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_member_version\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 721,
+      "name": "tlc-pack-publication-rebind-path",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"rebind_same_path\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 722,
+      "name": "tlc-pack-publication-reuse-after-copy",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"reuse_copied_index\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 723,
+      "name": "tlc-pack-publication-cold-read-witness",
+      "violation": "NeverReadsOriginal",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverReadsOriginal"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 724,
+      "name": "tlc-pack-publication-copy-witness",
+      "violation": "NeverReadsCopy",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverReadsCopy"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 1015,
+      "name": "apalache-pack-publication-observation",
+      "invariant": "Safe",
+      "length": 6
+    },
+    {
+      "tool": "apalache",
+      "order": 1016,
+      "name": "apalache-pack-publication-trust-member",
+      "invariant": "MemberCoherent",
+      "length": 6,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_member_version\""
+      },
+      "counterexample": "payload and index observations name different physical versions"
+    },
+    {
+      "tool": "apalache",
+      "order": 1017,
+      "name": "apalache-pack-publication-reuse-after-copy",
+      "invariant": "IndexCoherent",
+      "length": 6,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"reuse_copied_index\""
+      },
+      "counterexample": "a moved reference supplies stale index evidence"
+    }
+  ]
+}

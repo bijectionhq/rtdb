@@ -1,0 +1,67 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ErasureCustody.cfg",
+    "source": "verification/tla/ErasureCustody.tla"
+  },
+  "cases": [
+    {
+      "order": 422,
+      "name": "tlc-erasure-custody"
+    },
+    {
+      "order": 428,
+      "name": "tlc-erasure-skips-successor",
+      "violation": "FreshRootKeepsSurvivors",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_successor\""
+      }
+    },
+    {
+      "order": 429,
+      "name": "tlc-erasure-retains-copied-key",
+      "violation": "NoLateSourceAccess",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"keep_copied_key\""
+      }
+    },
+    {
+      "order": 430,
+      "name": "tlc-erasure-shares-export-key",
+      "violation": "IndependentExportReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"share_export_key\""
+      }
+    },
+    {
+      "order": 431,
+      "name": "tlc-erasure-accepts-unknown-copy",
+      "violation": "NoUnresolvedKeyInstall",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"accept_unknown_copy\""
+      }
+    },
+    {
+      "order": 432,
+      "name": "tlc-erasure-never-expires",
+      "violation": "temporal:ExpiryProgress",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"no_expiry\""
+      }
+    },
+    {
+      "order": 433,
+      "name": "tlc-erasure-with-both-fork-kinds-witness",
+      "violation": "NeverCompletesWithBothKindsOfFork",
+      "mutation": {
+        "find": "NoUnresolvedKeyInstall HeldViewReadableUntilDeadline",
+        "replace": "NoUnresolvedKeyInstall HeldViewReadableUntilDeadline NeverCompletesWithBothKindsOfFork"
+      }
+    }
+  ]
+}

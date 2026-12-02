@@ -1,0 +1,70 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/multi/lean/GatewayReplay.lean"
+    ],
+    "files": [
+      "verification/multi/lean/GatewayReplay.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 20,
+      "name": "lean-gateway-replay-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 21,
+      "name": "lean-gateway-replay-reset-ordinal",
+      "expect": {
+        "failed_theorems": [
+          "reset_preserves_effective_key",
+          "reset_preserves_effective_key"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/GatewayReplay.lean",
+          "find": "{ backend with sqlSettings := [] }",
+          "replace": "{ backend with sqlSettings := [], ordinal := backend.ordinal + 1 }"
+        }
+      ]
+    },
+    {
+      "order": 22,
+      "name": "lean-gateway-replay-malformed-skips-key",
+      "expect": {
+        "failed_theorems": [
+          "malformed_metadata_uses_command_key",
+          "malformed_metadata_uses_command_key"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/GatewayReplay.lean",
+          "find": "| _ => backend.commandKey ++ \"/\" ++ toString backend.ordinal",
+          "replace": "| .absent => backend.commandKey ++ \"/\" ++ toString backend.ordinal\n  | .malformed => \"\""
+        }
+      ]
+    },
+    {
+      "order": 23,
+      "name": "lean-gateway-replay-renew-deadline",
+      "expect": {
+        "failed_theorems": [
+          "replacements_preserve_cutoff"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/GatewayReplay.lean",
+          "find": "deadline.getD (cutoff window now)",
+          "replace": "cutoff window now"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/Minimality.lean"
+    ],
+    "files": [
+      "verification/lean/Minimality.lean"
+    ],
+    "directory": "lean-baseline",
+    "lean_path": "lean-baseline"
+  },
+  "cases": [
+    {
+      "order": 311,
+      "name": "lean-minimality",
+      "expect": {
+        "axiom_reports": "at-least-one",
+        "axioms_only": true
+      }
+    }
+  ]
+}

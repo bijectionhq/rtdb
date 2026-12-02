@@ -1,0 +1,57 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/Checkpoint.cfg",
+    "source": "verification/tla/Checkpoint.tla"
+  },
+  "cases": [
+    {
+      "order": 482,
+      "name": "tlc-checkpoint-root-last"
+    },
+    {
+      "order": 483,
+      "name": "tlc-checkpoint-root-after-data",
+      "violation": "CompletePublishedRoot",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"root_after_data\""
+      }
+    },
+    {
+      "order": 484,
+      "name": "tlc-checkpoint-lost-dependency",
+      "violation": "CompletePublishedRoot",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"durability_lie\""
+      }
+    },
+    {
+      "order": 485,
+      "name": "tlc-checkpoint-trim-with-stale-listing",
+      "violation": "RecoveryHasRepresentation",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trim_with_unvalidated_listing\""
+      }
+    },
+    {
+      "order": 486,
+      "name": "tlc-checkpoint-check-copy-completion",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"check_copy_completion\""
+      }
+    },
+    {
+      "order": 487,
+      "name": "tlc-checkpoint-trust-copy-acceptance",
+      "violation": "CompletePublishedRoot",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_copy_acceptance\""
+      }
+    }
+  ]
+}

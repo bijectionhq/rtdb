@@ -1,0 +1,107 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/Kernel.tla"
+  },
+  "cases": [
+    {
+      "order": 434,
+      "name": "tlc-pinned-reader",
+      "config": "verification/tla/Kernel.cfg"
+    },
+    {
+      "order": 435,
+      "name": "tlc-copied-reader",
+      "config": "verification/tla/Kernel.cfg",
+      "mutation": {
+        "find": "CopyOnRead = FALSE",
+        "replace": "CopyOnRead = TRUE"
+      }
+    },
+    {
+      "order": 436,
+      "name": "tlc-early-ack",
+      "config": "verification/tla/Kernel.cfg",
+      "violation": "AckHasDurableBatch",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"early_ack\""
+      }
+    },
+    {
+      "order": 437,
+      "name": "tlc-stale-term",
+      "config": "verification/tla/Kernel.cfg",
+      "violation": "Fenced",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"stale_term\""
+      }
+    },
+    {
+      "order": 438,
+      "name": "tlc-missing-root",
+      "config": "verification/tla/Kernel.cfg",
+      "violation": "RootDurable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"undurable_publish\""
+      }
+    },
+    {
+      "order": 439,
+      "name": "tlc-collect-pinned",
+      "config": "verification/tla/Kernel.cfg",
+      "violation": "PinReachable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"collect_pinned\""
+      }
+    },
+    {
+      "order": 440,
+      "name": "tlc-torn-batch",
+      "config": "verification/tla/Kernel.cfg",
+      "violation": "WholeBatches",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"torn_batch\""
+      }
+    },
+    {
+      "order": 441,
+      "name": "tlc-duplicate-retry",
+      "config": "verification/tla/Kernel.cfg",
+      "violation": "UniqueRequest",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"duplicate_retry\""
+      }
+    },
+    {
+      "order": 442,
+      "name": "tlc-moving-pin",
+      "config": "verification/tla/Kernel.cfg",
+      "violation": "PinStable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"move_pin\""
+      }
+    },
+    {
+      "order": 446,
+      "name": "tlc-eventual-ack",
+      "config": "verification/tla/KernelProgress.cfg"
+    },
+    {
+      "order": 447,
+      "name": "tlc-unfair-apply",
+      "config": "verification/tla/KernelProgress.cfg",
+      "violation": "temporal:EventuallyAcknowledged",
+      "mutation": {
+        "find": "SPECIFICATION FairSpec",
+        "replace": "SPECIFICATION Spec"
+      }
+    }
+  ]
+}

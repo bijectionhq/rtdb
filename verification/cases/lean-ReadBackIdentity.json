@@ -1,0 +1,85 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReadBackIdentity.lean"
+    ],
+    "files": [
+      "verification/lean/ReadBackIdentity.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 142,
+      "name": "lean-read-back-identity-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 143,
+      "name": "lean-read-back-identity-accept-missing-sequence",
+      "expect": {
+        "failed_theorems": [
+          "confirmation_proves_equal_frames_given_no_collision",
+          "missing_sequence_refuses"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadBackIdentity.lean",
+          "find": "delivery.sequence = some pending.sequence ∧ delivery.resolved = true ∧",
+          "replace": "(delivery.sequence = some pending.sequence ∨ delivery.sequence = none) ∧ delivery.resolved = true ∧"
+        }
+      ]
+    },
+    {
+      "order": 144,
+      "name": "lean-read-back-identity-accept-control-as-transaction",
+      "expect": {
+        "failed_theorems": [
+          "control_at_pending_sequence_refuses"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadBackIdentity.lean",
+          "find": " ∧ delivery.resolved = true",
+          "replace": ""
+        }
+      ]
+    },
+    {
+      "order": 145,
+      "name": "lean-read-back-identity-ignore-different-fingerprint",
+      "expect": {
+        "failed_theorems": [
+          "confirmation_proves_equal_frames_given_no_collision"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadBackIdentity.lean",
+          "find": "hash delivery.frame = hash pending.frame)",
+          "replace": "hash delivery.frame = hash delivery.frame)"
+        }
+      ]
+    },
+    {
+      "order": 146,
+      "name": "lean-read-back-identity-ignore-queue-head",
+      "expect": {
+        "failed_theorems": [
+          "publication_uses_the_confirmed_queue_head"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadBackIdentity.lean",
+          "find": " ∧ head = some pending.staged then",
+          "replace": " then"
+        }
+      ]
+    }
+  ]
+}

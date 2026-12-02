@@ -1,0 +1,54 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/PartitionedTopK.lean"
+    ],
+    "files": [
+      "verification/lean/PartitionedTopK.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 303,
+      "name": "lean-partitioned-top-k-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 304,
+      "name": "lean-partitioned-top-k-drop-ties",
+      "expect": {
+        "failed_theorems": [
+          "prefix_row_survives_partition_pruning",
+          "tied_rows_remain_eligible"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PartitionedTopK.lean",
+          "find": "row.score < candidate.score",
+          "replace": "(row.score < candidate.score ∨ row.score = candidate.score ∧ candidate.id < row.id)"
+        }
+      ]
+    },
+    {
+      "order": 305,
+      "name": "lean-partitioned-top-k-ignore-offset",
+      "expect": {
+        "failed_theorems": [
+          "an_offset_keeps_the_following_row",
+          "ordered_page_survives_partition_pruning"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PartitionedTopK.lean",
+          "find": "rows.filter (keeps rows (offset + fetch))",
+          "replace": "rows.filter (keeps rows fetch)"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/LimitOpen.lean"
+    ],
+    "files": [
+      "verification/lean/LimitOpen.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 132,
+      "name": "lean-limit-open-baseline",
+      "expect": {
+        "axiom_reports": 10
+      }
+    },
+    {
+      "order": 133,
+      "name": "lean-limit-open-offset-before-input-failure",
+      "expect": {
+        "failed_theorems": [
+          "input_failure_precedes_every_bound"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/LimitOpen.lean",
+          "find": "| .error issue => ([.input], .error issue)",
+          "replace": "| .error issue => match bound .offset offset with\n    | .error offsetIssue => ([.offset], .error offsetIssue)\n    | .ok _ => ([.input], .error issue)"
+        }
+      ]
+    },
+    {
+      "order": 134,
+      "name": "lean-limit-open-fetch-before-offset",
+      "expect": {
+        "failed_theorems": [
+          "direct_bounds_can_skip_evaluating_the_counts",
+          "fetch_refusal_follows_valid_offset",
+          "offset_refusal_precedes_fetch"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/LimitOpen.lean",
+          "find": "match bound .offset offset with",
+          "replace": "match bound .fetch fetch with"
+        }
+      ]
+    },
+    {
+      "order": 135,
+      "name": "lean-limit-open-coerce-direct-negative-to-zero",
+      "expect": {
+        "failed_theorems": [
+          "direct_bound_has_the_same_success"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/LimitOpen.lean",
+          "find": "if 0 ≤ integer ∧ integer ≤ 9223372036854775807 then some (some integer.toNat) else none",
+          "replace": "if integer ≤ 9223372036854775807 then some (some integer.toNat) else none"
+        }
+      ]
+    },
+    {
+      "order": 136,
+      "name": "lean-limit-open-overflow-positive-acceptance",
+      "expect": {
+        "failed_theorems": [
+          "direct_bound_has_the_same_success",
+          "minus_one_and_overflow_are_refused",
+          "nonnegative_representable_integer_is_preserved"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/LimitOpen.lean",
+          "find": "if 0 ≤ integer ∧ integer ≤ 9223372036854775807 then .ok (some integer.toNat)",
+          "replace": "if 0 ≤ integer ∧ integer ≤ 9223372036854775808 then .ok (some integer.toNat)"
+        }
+      ]
+    }
+  ]
+}

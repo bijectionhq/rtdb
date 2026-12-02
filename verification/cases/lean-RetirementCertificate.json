@@ -1,0 +1,128 @@
+{
+  "defaults": {
+    "tool": "lean"
+  },
+  "cases": [
+    {
+      "order": 54,
+      "name": "lean-retirement-certificate-dependency",
+      "args": [
+        "-o",
+        "RetirementIdentity.olean",
+        "verification/lean/RetirementIdentity.lean"
+      ],
+      "files": [
+        "verification/lean/RetirementIdentity.lean"
+      ],
+      "expect": {
+        "exit": 0
+      }
+    },
+    {
+      "order": 55,
+      "name": "lean-retirement-certificate-baseline",
+      "args": [
+        "verification/lean/RetirementCertificate.lean"
+      ],
+      "files": [
+        "verification/lean/RetirementCertificate.lean"
+      ],
+      "expect": {
+        "axiom_reports": 6
+      },
+      "lean_path": "lean-retirement-certificate-dependency"
+    },
+    {
+      "order": 56,
+      "name": "lean-retirement-certificate-ignore-holds",
+      "args": [
+        "verification/lean/RetirementCertificate.lean"
+      ],
+      "files": [
+        "verification/lean/RetirementCertificate.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "certificate_preserved_by_step"
+        ]
+      },
+      "lean_path": "lean-retirement-certificate-dependency",
+      "mutations": [
+        {
+          "file": "verification/lean/RetirementCertificate.lean",
+          "find": "retirement ≤ state.head ∧ allHoldsAfter retirement state",
+          "replace": "retirement ≤ state.head ∧ True"
+        }
+      ]
+    },
+    {
+      "order": 57,
+      "name": "lean-retirement-certificate-accept-stale-observation",
+      "args": [
+        "verification/lean/RetirementCertificate.lean"
+      ],
+      "files": [
+        "verification/lean/RetirementCertificate.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "certificate_preserved_by_step"
+        ]
+      },
+      "lean_path": "lean-retirement-certificate-dependency",
+      "mutations": [
+        {
+          "file": "verification/lean/RetirementCertificate.lean",
+          "find": "(fresh : state.proposal = some state.revision)",
+          "replace": "(fresh : state.proposal.isSome = true)"
+        }
+      ]
+    },
+    {
+      "order": 58,
+      "name": "lean-retirement-certificate-match-by-key",
+      "args": [
+        "verification/lean/RetirementCertificate.lean"
+      ],
+      "files": [
+        "verification/lean/RetirementCertificate.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "certificate_preserved_by_step"
+        ]
+      },
+      "lean_path": "lean-retirement-certificate-dependency",
+      "mutations": [
+        {
+          "file": "verification/lean/RetirementCertificate.lean",
+          "find": "(samePublication : selected = observed)",
+          "replace": "(samePublication : selected.physicalKey = observed.physicalKey)"
+        }
+      ]
+    },
+    {
+      "order": 59,
+      "name": "lean-retirement-certificate-admit-below-floor",
+      "args": [
+        "verification/lean/RetirementCertificate.lean"
+      ],
+      "files": [
+        "verification/lean/RetirementCertificate.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "certificate_preserved_by_step"
+        ]
+      },
+      "lean_path": "lean-retirement-certificate-dependency",
+      "mutations": [
+        {
+          "file": "verification/lean/RetirementCertificate.lean",
+          "find": "(aboveFloor : state.floor ≤ hold.generation)",
+          "replace": "(aboveFloor : 0 ≤ hold.generation)"
+        }
+      ]
+    }
+  ]
+}

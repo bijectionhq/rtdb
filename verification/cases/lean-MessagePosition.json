@@ -1,0 +1,55 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/MessagePosition.lean"
+    ],
+    "files": [
+      "verification/lean/MessagePosition.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 39,
+      "name": "lean-message-position-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 40,
+      "name": "lean-message-position-allow-sign-bit",
+      "expect": {
+        "failed_theorems": [
+          "an_epoch_fits_exactly_within_the_supported_range",
+          "supported_positions_fit_signed_order"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/MessagePosition.lean",
+          "find": "def epochLimit : Int := 32768",
+          "replace": "def epochLimit : Int := 32769"
+        }
+      ]
+    },
+    {
+      "order": 41,
+      "name": "lean-message-position-short-epoch-spacing",
+      "expect": {
+        "failed_theorems": [
+          "an_epoch_fits_exactly_within_the_supported_range",
+          "order_is_lexicographic",
+          "packed_round_trip"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/MessagePosition.lean",
+          "find": "epoch * offsetLimit + offset",
+          "replace": "epoch * (offsetLimit - 1) + offset"
+        }
+      ]
+    }
+  ]
+}

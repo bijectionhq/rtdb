@@ -1,0 +1,85 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/UnversionedRetirement.cfg",
+    "source": "verification/tla/UnversionedRetirement.tla"
+  },
+  "cases": [
+    {
+      "order": 626,
+      "name": "tlc-unversioned-retirement"
+    },
+    {
+      "order": 627,
+      "name": "tlc-unversioned-retirement-unfenced-read",
+      "violation": "DrainBeforeEffect",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"skip_read_fence\"\nINVARIANT DrainBeforeEffect"
+      }
+    },
+    {
+      "order": 628,
+      "name": "tlc-unversioned-retirement-blind-replace",
+      "violation": "action:KeepsReplacement",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"unconditional_replace\""
+      }
+    },
+    {
+      "order": 629,
+      "name": "tlc-unversioned-retirement-settle-on-missing",
+      "violation": "OneWayKey",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"settle_on_missing\"\nINVARIANT OneWayKey"
+      }
+    },
+    {
+      "order": 630,
+      "name": "tlc-unversioned-retirement-allow-versioning",
+      "violation": "NoHiddenPayload",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"allow_versioning\"\nINVARIANT NoHiddenPayload"
+      }
+    },
+    {
+      "order": 631,
+      "name": "tlc-unversioned-retirement-leave-owner-closed",
+      "violation": "AtomicReopen",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"leave_owner_closed\"\nINVARIANT AtomicReopen"
+      }
+    },
+    {
+      "order": 632,
+      "name": "tlc-unversioned-retirement-purge-before-disposal",
+      "violation": "OneWayKey",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"purge_before_disposal\"\nINVARIANT OneWayKey"
+      }
+    },
+    {
+      "order": 633,
+      "name": "tlc-unversioned-retirement-late-create-witness",
+      "violation": "NeverSettlesWithLateCreate",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverSettlesWithLateCreate"
+      }
+    },
+    {
+      "order": 634,
+      "name": "tlc-unversioned-retirement-late-retirement-witness",
+      "violation": "NeverSettlesWithLateRetirement",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverSettlesWithLateRetirement"
+      }
+    }
+  ]
+}

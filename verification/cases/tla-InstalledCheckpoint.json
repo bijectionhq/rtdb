@@ -1,0 +1,62 @@
+{
+  "defaults": {
+    "config": "verification/tla/InstalledCheckpoint.cfg",
+    "source": "verification/tla/InstalledCheckpoint.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 763,
+      "name": "tlc-installed-checkpoint"
+    },
+    {
+      "tool": "tlc",
+      "order": 764,
+      "name": "tlc-installed-checkpoint-follows-current",
+      "violation": "InstalledReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"follow_current\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 765,
+      "name": "tlc-installed-checkpoint-ignores-nascent",
+      "violation": "InstalledReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_nascent\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 766,
+      "name": "tlc-installed-checkpoint-collection-witness",
+      "violation": "OldFilesNeverCollected",
+      "mutation": {
+        "find": "INVARIANTS TypeOK InstalledReadable ReaderReadable",
+        "replace": "INVARIANT OldFilesNeverCollected"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 1025,
+      "name": "apalache-installed-checkpoint",
+      "invariant": "RetentionSafe",
+      "length": 10
+    },
+    {
+      "tool": "apalache",
+      "order": 1026,
+      "name": "apalache-installed-checkpoint-ignores-nascent",
+      "invariant": "InstalledReadable",
+      "length": 10,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_nascent\""
+      },
+      "counterexample": "lost nascent dependency"
+    }
+  ]
+}

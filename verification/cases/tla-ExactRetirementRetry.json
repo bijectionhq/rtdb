@@ -1,0 +1,82 @@
+{
+  "defaults": {
+    "config": "verification/tla/ExactRetirementRetry.cfg",
+    "source": "verification/tla/ExactRetirementRetry.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 576,
+      "name": "tlc-exact-retirement-retry"
+    },
+    {
+      "tool": "tlc",
+      "order": 646,
+      "name": "tlc-exact-retirement-delete-by-path",
+      "violation": "ReplacementSurvivesRemoval",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safety",
+        "replace": "Mutation = \"remove_path\"\nINVARIANT ReplacementSurvivesRemoval"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 647,
+      "name": "tlc-exact-retirement-trust-reply",
+      "violation": "SettlementRequiresExactAbsence",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safety",
+        "replace": "Mutation = \"accept_mutation_reply\"\nINVARIANT SettlementRequiresExactAbsence"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 648,
+      "name": "tlc-exact-retirement-trust-partial-inventory",
+      "violation": "SettlementRequiresExactAbsence",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safety",
+        "replace": "Mutation = \"accept_unfinished_inventory\"\nINVARIANT SettlementRequiresExactAbsence"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 649,
+      "name": "tlc-exact-retirement-expose-older-data",
+      "violation": "OlderDataStaysHidden",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safety",
+        "replace": "Mutation = \"skip_current_version_guard\"\nINVARIANT OlderDataStaysHidden"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 650,
+      "name": "tlc-exact-retirement-late-retry-witness",
+      "violation": "NeverCompletesAfterSettlement",
+      "mutation": {
+        "find": "INVARIANT Safety",
+        "replace": "INVARIANT NeverCompletesAfterSettlement"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 999,
+      "name": "apalache-exact-retirement-retry",
+      "invariant": "Safety",
+      "length": 10
+    },
+    {
+      "tool": "apalache",
+      "order": 1000,
+      "name": "apalache-exact-retirement-trust-partial-inventory",
+      "invariant": "SettlementRequiresExactAbsence",
+      "length": 10,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"accept_unfinished_inventory\""
+      },
+      "counterexample": "an incomplete inventory settles an object version that still exists"
+    }
+  ]
+}

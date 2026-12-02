@@ -1,0 +1,92 @@
+{
+  "defaults": {
+    "config": "verification/tla/LineageRetirementAdmission.cfg",
+    "source": "verification/tla/LineageRetirementAdmission.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 651,
+      "name": "tlc-lineage-retirement-admission"
+    },
+    {
+      "tool": "tlc",
+      "order": 652,
+      "name": "tlc-lineage-retirement-open-gate-alone",
+      "violation": "PublishedForkHasBytes",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"check_only_open_gate\"\nINVARIANT PublishedForkHasBytes"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 653,
+      "name": "tlc-lineage-retirement-ignore-active-reader",
+      "violation": "ReadersKeepTheirSource",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_active_reader\"\nINVARIANT ReadersKeepTheirSource"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 654,
+      "name": "tlc-lineage-retirement-admit-during-retirement",
+      "violation": "ReadersKeepTheirSource",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"admit_during_retirement\"\nINVARIANT ReadersKeepTheirSource"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 655,
+      "name": "tlc-lineage-retirement-skip-transfer",
+      "violation": "PublishedForkHasBytes",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"skip_transfer\"\nINVARIANT PublishedForkHasBytes"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 656,
+      "name": "tlc-lineage-retirement-refuses-stale-after-settlement-witness",
+      "violation": "NeverRefusesOldPreparationAfterSettlement",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverRefusesOldPreparationAfterSettlement"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 657,
+      "name": "tlc-lineage-retirement-transfers-and-settles-witness",
+      "violation": "NeverTransfersAndSettles",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverTransfersAndSettles"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 1001,
+      "name": "apalache-lineage-retirement-admission",
+      "invariant": "Safe",
+      "length": 10
+    },
+    {
+      "tool": "apalache",
+      "order": 1002,
+      "name": "apalache-lineage-retirement-open-gate-alone",
+      "invariant": "PublishedForkHasBytes",
+      "length": 10,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"check_only_open_gate\""
+      },
+      "counterexample": "publication would accept an old preparation after retirement reopens admission"
+    }
+  ]
+}

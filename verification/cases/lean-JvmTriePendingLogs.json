@@ -1,0 +1,70 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/JvmTriePendingLogs.lean"
+    ],
+    "files": [
+      "verification/lean/JvmTriePendingLogs.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 105,
+      "name": "lean-jvm-trie-pending-logs-baseline",
+      "expect": {
+        "axiom_reports": 6
+      }
+    },
+    {
+      "order": 106,
+      "name": "lean-jvm-trie-pending-logs-overwrite-shared-buffer",
+      "expect": {
+        "failed_theorems": [
+          "child_reads_its_parent_prefix_and_added_rows",
+          "fork_history_extends_the_allocated_buffers",
+          "fork_preserves_every_retained_log"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/JvmTriePendingLogs.lean",
+          "find": "(buffers ++ [log], ⟨buffers.length, log.length⟩)",
+          "replace": "(buffers.set parent.buffer log, ⟨parent.buffer, log.length⟩)"
+        }
+      ]
+    },
+    {
+      "order": 107,
+      "name": "lean-jvm-trie-pending-logs-discard-parent-prefix",
+      "expect": {
+        "failed_theorems": [
+          "child_reads_its_parent_prefix_and_added_rows"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/JvmTriePendingLogs.lean",
+          "find": "let log := read buffers parent ++ added\n  (buffers",
+          "replace": "let log := added\n  (buffers"
+        }
+      ]
+    },
+    {
+      "order": 108,
+      "name": "lean-jvm-trie-pending-logs-copy-only-one-new-row",
+      "expect": {
+        "failed_theorems": [
+          "bounded_batch_matches_visible_append"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/JvmTriePendingLogs.lean",
+          "find": "destination.take start ++ rows ++ destination.drop (start + rows.length)",
+          "replace": "destination.take start ++ rows.take 1 ++ destination.drop (start + rows.length)"
+        }
+      ]
+    }
+  ]
+}

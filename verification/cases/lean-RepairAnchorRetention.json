@@ -1,0 +1,36 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/RepairAnchorRetention.lean"
+    ],
+    "files": [
+      "verification/lean/RepairAnchorRetention.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 202,
+      "name": "lean-repair-anchor-retention-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 203,
+      "name": "lean-repair-anchor-retention-allow-older-anchor",
+      "expect": {
+        "failed_theorems": [
+          "every_transition_preserves_coverage"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RepairAnchorRetention.lean",
+          "find": "(atHead : first = s.head)",
+          "replace": "(atHead : first ≤ s.head)"
+        }
+      ]
+    }
+  ]
+}

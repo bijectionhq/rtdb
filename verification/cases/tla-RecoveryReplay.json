@@ -1,0 +1,92 @@
+{
+  "defaults": {
+    "config": "verification/tla/RecoveryReplay.cfg",
+    "source": "verification/tla/RecoveryReplay.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 924,
+      "name": "tlc-checkpoint-replay-prefix"
+    },
+    {
+      "tool": "tlc",
+      "order": 925,
+      "name": "tlc-checkpoint-replay-skip-probe",
+      "violation": "ObservedAdmission",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_probe\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 926,
+      "name": "tlc-checkpoint-replay-fail-fast",
+      "violation": "RefreshBeforeRefusing",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"fail_fast\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 927,
+      "name": "tlc-checkpoint-replay-retry-same",
+      "violation": "OnlyNewerCheckpointsRetried",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"retry_same\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 928,
+      "name": "tlc-checkpoint-replay-trust-probe",
+      "violation": "TailStartCovered",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_probe\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 929,
+      "name": "tlc-checkpoint-replay-replacement-witness",
+      "violation": "NeverOpenedReplacement",
+      "mutation": {
+        "find": "INVARIANTS ObservedAdmission OnlyNewerCheckpointsRetried RefreshBeforeRefusing TailStartCovered",
+        "replace": "INVARIANT NeverOpenedReplacement"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 930,
+      "name": "tlc-checkpoint-replay-post-probe-loss-witness",
+      "violation": "NeverLostAfterProbe",
+      "mutation": {
+        "find": "INVARIANTS ObservedAdmission OnlyNewerCheckpointsRetried RefreshBeforeRefusing TailStartCovered",
+        "replace": "INVARIANT NeverLostAfterProbe"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 1027,
+      "name": "apalache-checkpoint-replay-prefix",
+      "invariant": "ReplaySafe",
+      "length": 10
+    },
+    {
+      "tool": "apalache",
+      "order": 1028,
+      "name": "apalache-checkpoint-replay-trust-probe",
+      "invariant": "TailStartCovered",
+      "length": 10,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_probe\""
+      },
+      "counterexample": "log no longer retained when the tail opens"
+    }
+  ]
+}

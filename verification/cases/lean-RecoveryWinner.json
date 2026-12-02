@@ -1,0 +1,40 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/multi/lean/RecoveryWinner.lean"
+    ],
+    "files": [
+      "verification/multi/lean/RecoveryWinner.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 170,
+      "name": "lean-logkeeper-winner-baseline",
+      "expect": {
+        "axiom_reports": 3
+      }
+    },
+    {
+      "order": 171,
+      "name": "lean-logkeeper-winner-prefer-smaller-rank",
+      "expect": {
+        "failed_theorems": [
+          "choose_dominates_both",
+          "choose_dominates_both",
+          "choose_dominates_both",
+          "choose_dominates_both",
+          "choose_dominates_both"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/RecoveryWinner.lean",
+          "find": "if Dominates candidate current then candidate else current",
+          "replace": "if Dominates candidate current then current else candidate"
+        }
+      ]
+    }
+  ]
+}

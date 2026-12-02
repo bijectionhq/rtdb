@@ -1,0 +1,54 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/multi/lean/RetainedAudit.lean"
+    ],
+    "files": [
+      "verification/multi/lean/RetainedAudit.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 172,
+      "name": "lean-logkeeper-audit-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 173,
+      "name": "lean-logkeeper-audit-restart-chain-on-every-page",
+      "expect": {
+        "failed_theorems": [
+          "online_pages_preserve_the_flat_committed_chain"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/RetainedAudit.lean",
+          "find": "pages.foldl (chain link) seed",
+          "replace": "pages.foldl (fun _ page => chain link seed page) seed"
+        }
+      ]
+    },
+    {
+      "order": 174,
+      "name": "lean-logkeeper-audit-accept-without-quorum",
+      "expect": {
+        "failed_theorems": [
+          "strict_agreement_reports_insufficient_when_agreeing_proofs_fall_short",
+          "strict_agreement_requires_equal_returned_digests",
+          "strict_agreement_requires_quorum_coverage"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/RetainedAudit.lean",
+          "find": "quorum ≤ covered.length",
+          "replace": "0 ≤ covered.length"
+        }
+      ]
+    }
+  ]
+}

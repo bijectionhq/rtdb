@@ -1,0 +1,48 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/PublicationTagIdentity.cfg",
+    "source": "verification/tla/PublicationTagIdentity.tla"
+  },
+  "cases": [
+    {
+      "order": 603,
+      "name": "tlc-publication-tag-terminal-key"
+    },
+    {
+      "order": 604,
+      "name": "tlc-publication-tag-atomic-identity",
+      "mutation": {
+        "find": "Policy = \"terminal_key\"",
+        "replace": "Policy = \"atomic_identity\""
+      }
+    },
+    {
+      "order": 605,
+      "name": "tlc-publication-tag-reused-tag",
+      "violation": "action:Safe",
+      "mutation": {
+        "find": "Policy = \"terminal_key\"",
+        "replace": "Policy = \"tag_only\""
+      }
+    },
+    {
+      "order": 606,
+      "name": "tlc-publication-tag-new-key-witness",
+      "violation": "NeverRetiresAndPublishes",
+      "mutation": {
+        "find": "PROPERTY Safe",
+        "replace": "INVARIANT NeverRetiresAndPublishes"
+      }
+    },
+    {
+      "order": 607,
+      "name": "tlc-publication-tag-exact-replacement-witness",
+      "violation": "NeverFinishesAfterSameTagReplacement",
+      "mutation": {
+        "find": "Policy = \"terminal_key\"\nPROPERTY Safe",
+        "replace": "Policy = \"atomic_identity\"\nINVARIANT NeverFinishesAfterSameTagReplacement"
+      }
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ExplicitSession.lean"
+    ],
+    "files": [
+      "verification/lean/ExplicitSession.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 119,
+      "name": "lean-explicit-session-baseline",
+      "expect": {
+        "axiom_reports": 9
+      }
+    },
+    {
+      "order": 120,
+      "name": "lean-explicit-session-use-fresh-basis-instead-of-pin",
+      "expect": {
+        "failed_theorems": [
+          "a_later_query_observes_the_pinned_basis",
+          "a_later_query_observes_the_pinned_basis"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ExplicitSession.lean",
+          "find": "| .active (.reading pinned) false, .query _ => (.active (.reading pinned) false, .read pinned)",
+          "replace": "| .active (.reading pinned) false, .query fresh => (.active (.reading pinned) false, .read fresh)"
+        }
+      ]
+    },
+    {
+      "order": 121,
+      "name": "lean-explicit-session-allow-dml-in-pending-read-only",
+      "expect": {
+        "failed_theorems": [
+          "first_dml_resolves_only_an_unspecified_pending_transaction"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ExplicitSession.lean",
+          "find": "| .active (.pending false) false, .dml op",
+          "replace": "| .active (.pending _) false, .dml op"
+        }
+      ]
+    },
+    {
+      "order": 122,
+      "name": "lean-explicit-session-submit-on-rollback",
+      "expect": {
+        "failed_theorems": [
+          "rollback_and_close_discard_the_buffer_without_submission"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ExplicitSession.lean",
+          "find": "  | _, .rollback => (.idle, .done)",
+          "replace": "  | .active (.writing buffered) _, .rollback => (.idle, .submit buffered)\n  | _, .rollback => (.idle, .done)"
+        }
+      ]
+    },
+    {
+      "order": 123,
+      "name": "lean-explicit-session-reverse-buffer-order",
+      "expect": {
+        "failed_theorems": [
+          "admitted_dml_preserves_complete_operation_order"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ExplicitSession.lean",
+          "find": "(.writing (buffered ++ [op]))",
+          "replace": "(.writing (op :: buffered))"
+        }
+      ]
+    },
+    {
+      "order": 124,
+      "name": "lean-explicit-session-clear-closed-state",
+      "expect": {
+        "failed_theorems": [
+          "a_closed_session_remains_closed",
+          "a_closed_session_remains_closed",
+          "a_closed_session_remains_closed",
+          "a_closed_session_remains_closed",
+          "a_closed_session_remains_closed",
+          "a_closed_session_remains_closed"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ExplicitSession.lean",
+          "find": "| .closed, _ => (.closed, .refused)",
+          "replace": "| .closed, _ => (.idle, .refused)"
+        }
+      ]
+    }
+  ]
+}

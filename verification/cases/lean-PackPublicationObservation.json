@@ -1,0 +1,68 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/PackPublicationObservation.lean"
+    ],
+    "files": [
+      "verification/lean/PackPublicationObservation.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 252,
+      "name": "lean-pack-publication-observation-baseline",
+      "expect": {
+        "axiom_reports": 2
+      }
+    },
+    {
+      "order": 253,
+      "name": "lean-pack-publication-observation-trust-trailer",
+      "expect": {
+        "failed_theorems": [
+          "each_step_preserves_publication"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PackPublicationObservation.lean",
+          "find": "trailerMatches : head = current",
+          "replace": "trailerMatches : True"
+        }
+      ]
+    },
+    {
+      "order": 254,
+      "name": "lean-pack-publication-observation-trust-index",
+      "expect": {
+        "failed_theorems": [
+          "each_step_preserves_publication"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PackPublicationObservation.lean",
+          "find": "indexMatches : head = current",
+          "replace": "indexMatches : True"
+        }
+      ]
+    },
+    {
+      "order": 255,
+      "name": "lean-pack-publication-observation-trust-member",
+      "expect": {
+        "failed_theorems": [
+          "each_step_preserves_publication"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/PackPublicationObservation.lean",
+          "find": "memberMatches : index = current",
+          "replace": "memberMatches : True"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/CheckpointDiscovery.lean"
+    ],
+    "files": [
+      "verification/lean/CheckpointDiscovery.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 309,
+      "name": "lean-checkpoint-discovery-baseline",
+      "expect": {
+        "axiom_reports": 3
+      }
+    },
+    {
+      "order": 310,
+      "name": "lean-checkpoint-discovery-allow-same",
+      "expect": {
+        "failed_theorems": [
+          "attempts_strictly_increase",
+          "attempts_strictly_increase",
+          "attempts_strictly_increase",
+          "retries_fit_in_the_remaining_indices",
+          "retries_fit_in_the_remaining_indices",
+          "same_index_cannot_be_repeated"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointDiscovery.lean",
+          "find": "if attempted < index",
+          "replace": "if attempted ≤ index"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReadBackInterleaving.lean"
+    ],
+    "files": [
+      "verification/lean/ReadBackInterleaving.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 152,
+      "name": "lean-read-back-interleaving-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 153,
+      "name": "lean-read-back-interleaving-expose-before-stamp",
+      "expect": {
+        "failed_theorems": [
+          "transition_preserves_safe"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadBackInterleaving.lean",
+          "find": "if flow.stamped then { flow with exposed := true } else flow",
+          "replace": "{ flow with exposed := true }"
+        }
+      ]
+    },
+    {
+      "order": 154,
+      "name": "lean-read-back-interleaving-hold-before-confirmation",
+      "expect": {
+        "failed_theorems": [
+          "transition_preserves_safe"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadBackInterleaving.lean",
+          "find": "if frame = .original then",
+          "replace": "if frame = .original ∨ resolverBorrowed = true then"
+        }
+      ]
+    },
+    {
+      "order": 155,
+      "name": "lean-read-back-interleaving-apply-after-term-loss",
+      "expect": {
+        "failed_theorems": [
+          "an_ended_term_step_preserves_import"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadBackInterleaving.lean",
+          "find": "if flow.active && flow.exposed then",
+          "replace": "if flow.exposed then"
+        }
+      ]
+    },
+    {
+      "order": 156,
+      "name": "lean-read-back-interleaving-wait-for-append-receipt",
+      "expect": {
+        "failed_theorems": [
+          "a_visible_frame_can_apply_before_its_receipt"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReadBackInterleaving.lean",
+          "find": "if flow.active && flow.exposed then",
+          "replace": "if flow.active && flow.exposed && flow.receiptSeen then"
+        }
+      ]
+    }
+  ]
+}

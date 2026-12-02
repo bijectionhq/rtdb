@@ -1,0 +1,86 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/GenerationRetention.lean"
+    ],
+    "files": [
+      "verification/lean/GenerationRetention.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 187,
+      "name": "lean-generation-retention-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 188,
+      "name": "lean-generation-retention-publish-pending-object",
+      "expect": {
+        "failed_theorems": [
+          "step_preserves_entitlement"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/GenerationRetention.lean",
+          "find": "dependencies generation object → state.present object ∧ ¬ state.pendingDeletion object) →",
+          "replace": "dependencies generation object → state.present object) →"
+        }
+      ]
+    },
+    {
+      "order": 189,
+      "name": "lean-generation-retention-close-drops-inflight",
+      "expect": {
+        "failed_theorems": [
+          "closing_a_reader_preserves_its_inflight_operations"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/GenerationRetention.lean",
+          "find": "state with readers := state.readers.erase generation }",
+          "replace": "state with readers := state.readers.erase generation, inflight := [] }"
+        }
+      ]
+    },
+    {
+      "order": 190,
+      "name": "lean-generation-retention-authorize-current-generation-only",
+      "expect": {
+        "failed_theorems": [
+          "an_unreferenced_object_can_be_collected",
+          "step_preserves_entitlement"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/GenerationRetention.lean",
+          "find": "(∀ generation, entitled state generation → ¬ dependencies generation object) →",
+          "replace": "(¬ dependencies state.current object) →"
+        }
+      ]
+    },
+    {
+      "order": 191,
+      "name": "lean-generation-retention-finish-all-of-generation",
+      "expect": {
+        "failed_theorems": [
+          "completing_one_read_preserves_all_other_references",
+          "completing_one_read_preserves_all_other_references"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/GenerationRetention.lean",
+          "find": "inflight := state.inflight.erase generation",
+          "replace": "inflight := state.inflight.filter (· != generation)"
+        }
+      ]
+    }
+  ]
+}

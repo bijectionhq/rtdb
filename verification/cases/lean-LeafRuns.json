@@ -1,0 +1,130 @@
+{
+  "defaults": {
+    "tool": "lean"
+  },
+  "cases": [
+    {
+      "order": 87,
+      "name": "lean-leaf-runs-rank",
+      "args": [
+        "-DwarningAsError=true",
+        "-o",
+        "IidByteOrder.olean",
+        "verification/lean/IidByteOrder.lean"
+      ],
+      "files": [
+        "verification/lean/IidByteOrder.lean"
+      ],
+      "expect": {
+        "exit": 0
+      }
+    },
+    {
+      "order": 88,
+      "name": "lean-leaf-runs-baseline",
+      "args": [
+        "verification/lean/LeafRuns.lean"
+      ],
+      "files": [
+        "verification/lean/LeafRuns.lean"
+      ],
+      "expect": {
+        "axiom_reports": 7
+      },
+      "lean_path": "lean-leaf-runs-rank"
+    },
+    {
+      "order": 89,
+      "name": "lean-leaf-runs-reuse-stale-cache",
+      "args": [
+        "verification/lean/LeafRuns.lean"
+      ],
+      "files": [
+        "verification/lean/LeafRuns.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "pending_append_preserves_order"
+        ]
+      },
+      "lean_path": "lean-leaf-runs-rank",
+      "mutations": [
+        {
+          "file": "verification/lean/LeafRuns.lean",
+          "find": "⟨leaf.data, leaf.pending ++ added, none⟩",
+          "replace": "⟨leaf.data, leaf.pending ++ added, leaf.cached⟩"
+        }
+      ]
+    },
+    {
+      "order": 90,
+      "name": "lean-leaf-runs-omit-pending-on-overflow",
+      "args": [
+        "verification/lean/LeafRuns.lean"
+      ],
+      "files": [
+        "verification/lean/LeafRuns.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "bulk_represents_all_old_and_new_occurrences"
+        ]
+      },
+      "lean_path": "lean-leaf-runs-rank",
+      "mutations": [
+        {
+          "file": "verification/lean/LeafRuns.lean",
+          "find": "settled (mergeRuns rank leaf.data (mergeRuns rank (canonical rank leaf.pending) (canonical rank batch)))",
+          "replace": "settled (mergeRuns rank leaf.data (canonical rank batch))"
+        }
+      ]
+    },
+    {
+      "order": 91,
+      "name": "lean-leaf-runs-skip-bucket-filter",
+      "args": [
+        "verification/lean/LeafRuns.lean"
+      ],
+      "files": [
+        "verification/lean/LeafRuns.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "child_represents_the_matching_occurrences"
+        ]
+      },
+      "lean_path": "lean-leaf-runs-rank",
+      "mutations": [
+        {
+          "file": "verification/lean/LeafRuns.lean",
+          "find": "settled ((rowsOf rank leaf).filter select)",
+          "replace": "settled (rowsOf rank leaf)"
+        }
+      ]
+    },
+    {
+      "order": 92,
+      "name": "lean-leaf-runs-skip-adjacent-comparison",
+      "args": [
+        "verification/lean/LeafRuns.lean"
+      ],
+      "files": [
+        "verification/lean/LeafRuns.lean"
+      ],
+      "expect": {
+        "failed_theorems": [
+          "adjacent_validation_implies_leaf_order",
+          "adjacent_validation_implies_leaf_order"
+        ]
+      },
+      "lean_path": "lean-leaf-runs-rank",
+      "mutations": [
+        {
+          "file": "verification/lean/LeafRuns.lean",
+          "find": "∀ second, tail.head? = some second → rowLE rank first second = true",
+          "replace": "∀ second, tail.head? = some second → rowLE rank second second = true"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/RepairArchiveCustody.lean"
+    ],
+    "files": [
+      "verification/lean/RepairArchiveCustody.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 224,
+      "name": "lean-repair-archive-custody-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 225,
+      "name": "lean-repair-archive-custody-drop-repair",
+      "expect": {
+        "failed_theorems": [
+          "a_region_retains_its_repair"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RepairArchiveCustody.lean",
+          "find": "slots.destination = some archive ∨ slots.repair = some archive",
+          "replace": "slots.destination = some archive"
+        }
+      ]
+    },
+    {
+      "order": 226,
+      "name": "lean-repair-archive-custody-admit-after-close",
+      "expect": {
+        "failed_theorems": [
+          "transitions_preserve_archive_custody"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RepairArchiveCustody.lean",
+          "find": "(∀ archive, Covers slots archive → ¬ state.closed archive) →",
+          "replace": "(∀ archive, Covers slots archive → True) →"
+        }
+      ]
+    },
+    {
+      "order": 227,
+      "name": "lean-repair-archive-custody-erase-held-archive",
+      "expect": {
+        "failed_theorems": [
+          "transitions_preserve_archive_custody"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RepairArchiveCustody.lean",
+          "find": "(∀ region slots, state.regions region = some slots → ¬ Covers slots archive) →",
+          "replace": "(∀ region slots, state.regions region = some slots → True) →"
+        }
+      ]
+    },
+    {
+      "order": 228,
+      "name": "lean-repair-archive-custody-release-before-drain",
+      "expect": {
+        "failed_theorems": [
+          "transitions_preserve_archive_custody"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RepairArchiveCustody.lean",
+          "find": "¬ state.reading region → Step state (setRegion state region none)",
+          "replace": "True → Step state (setRegion state region none)"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/CheckpointMetadataRetention.lean"
+    ],
+    "files": [
+      "verification/lean/CheckpointMetadataRetention.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 206,
+      "name": "lean-checkpoint-metadata-retention-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 207,
+      "name": "lean-checkpoint-metadata-retention-allow-stale-admission",
+      "expect": {
+        "failed_theorems": [
+          "plans_survive_interleavings"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointMetadataRetention.lean",
+          "find": "  state.published ≤ floor ∨",
+          "replace": "  True ∨"
+        }
+      ]
+    },
+    {
+      "order": 208,
+      "name": "lean-checkpoint-metadata-retention-ignore-existing-holds",
+      "expect": {
+        "failed_theorems": [
+          "plans_survive_interleavings"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointMetadataRetention.lean",
+          "find": "(block : Nat) : MayAuthorize state block →",
+          "replace": "(block : Nat) : block < state.published →"
+        }
+      ]
+    },
+    {
+      "order": 209,
+      "name": "lean-checkpoint-metadata-retention-publish-backwards",
+      "expect": {
+        "failed_theorems": [
+          "plans_survive_interleavings"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointMetadataRetention.lean",
+          "find": "state.published ≤ head → Step state { state with published := head }",
+          "replace": "True → Step state { state with published := head }"
+        }
+      ]
+    },
+    {
+      "order": 210,
+      "name": "lean-checkpoint-metadata-retention-ignore-pack-member-bound",
+      "expect": {
+        "failed_theorems": [
+          "pack_member_is_below_every_hold"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointMetadataRetention.lean",
+          "find": "MayAuthorize state pack ∧ MayAuthorize state youngest",
+          "replace": "MayAuthorize state pack ∧ MayAuthorize state pack"
+        }
+      ]
+    }
+  ]
+}

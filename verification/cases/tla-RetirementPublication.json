@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/RetirementPublication.cfg",
+    "source": "verification/tla/RetirementPublication.tla"
+  },
+  "cases": [
+    {
+      "order": 767,
+      "name": "tlc-retirement-premature-certificate",
+      "violation": "CertificateFollowsInstall",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"certify_before_install\""
+      }
+    },
+    {
+      "order": 768,
+      "name": "tlc-retirement-missing-admission-floor",
+      "violation": "AdmittedReaderReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"no_admission_floor\""
+      }
+    },
+    {
+      "order": 769,
+      "name": "tlc-retirement-erase-by-key",
+      "violation": "CurrentCatalogReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"erase_by_key\""
+      }
+    },
+    {
+      "order": 770,
+      "name": "tlc-retirement-publication"
+    },
+    {
+      "order": 771,
+      "name": "tlc-retirement-collection-and-reuse",
+      "violation": "NeverCollectsAndReuses",
+      "mutation": {
+        "find": "INVARIANTS CertificateFollowsInstall CurrentCatalogReadable AdmittedReaderReadable",
+        "replace": "INVARIANT NeverCollectsAndReuses"
+      }
+    }
+  ]
+}

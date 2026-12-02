@@ -1,0 +1,80 @@
+{
+  "defaults": {
+    "config": "verification/tla/ReferenceDisposalPublication.cfg",
+    "source": "verification/tla/ReferenceDisposalPublication.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 658,
+      "name": "tlc-reference-disposal-publication"
+    },
+    {
+      "tool": "tlc",
+      "order": 659,
+      "name": "tlc-reference-disposal-publish-stale",
+      "violation": "ForksReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"publish_stale\"\nINVARIANT ForksReadable"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 660,
+      "name": "tlc-reference-disposal-scan-before-close",
+      "violation": "ForksReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"scan_before_close\"\nINVARIANT ForksReadable"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 661,
+      "name": "tlc-reference-disposal-skip-copy",
+      "violation": "ForksReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"skip_copy\"\nINVARIANT ForksReadable"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 662,
+      "name": "tlc-reference-disposal-early-reopen",
+      "violation": "ReceiptFollowsErasure",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"early_reopen\"\nINVARIANT ReceiptFollowsErasure"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 663,
+      "name": "tlc-reference-disposal-lose-gate-on-restart",
+      "violation": "DurableGate",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"forget_gate_on_restart\"\nINVARIANT DurableGate"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 664,
+      "name": "tlc-reference-disposal-new-preparation-witness",
+      "violation": "NeverPublishesAfterSettlement",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverPublishesAfterSettlement"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 965,
+      "name": "apalache-reference-disposal-publication",
+      "invariant": "Safe",
+      "length": 11
+    }
+  ]
+}

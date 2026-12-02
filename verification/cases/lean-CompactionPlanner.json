@@ -1,0 +1,68 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/CompactionPlanner.lean"
+    ],
+    "files": [
+      "verification/lean/CompactionPlanner.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 278,
+      "name": "lean-compaction-planner-baseline",
+      "expect": {
+        "axiom_reports": 3
+      }
+    },
+    {
+      "order": 279,
+      "name": "lean-compaction-planner-drop-coarse-leaf",
+      "expect": {
+        "failed_theorems": [
+          "expose_preserves_route"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CompactionPlanner.lean",
+          "find": "| .leaf rows => .leaf rows",
+          "replace": "| .leaf _ => .empty"
+        }
+      ]
+    },
+    {
+      "order": 280,
+      "name": "lean-compaction-planner-route-bucket-one-to-zero",
+      "expect": {
+        "failed_theorems": [
+          "read_task_agrees_with_per_segment_route"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CompactionPlanner.lean",
+          "find": "then readTask iid (depth + 1) remaining one",
+          "replace": "then readTask iid (depth + 1) remaining zero"
+        }
+      ]
+    },
+    {
+      "order": 281,
+      "name": "lean-compaction-planner-ignore-job-partition",
+      "expect": {
+        "failed_theorems": [
+          "read_part_preserves_matching_occurrences"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CompactionPlanner.lean",
+          "find": "if admitsPrefix iid 0 part then",
+          "replace": "if true || admitsPrefix iid 0 part then"
+        }
+      ]
+    }
+  ]
+}

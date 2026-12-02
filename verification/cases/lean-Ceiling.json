@@ -1,0 +1,56 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/Ceiling.lean"
+    ],
+    "files": [
+      "verification/lean/Ceiling.lean"
+    ],
+    "lean_path": "lean-baseline"
+  },
+  "cases": [
+    {
+      "order": 32,
+      "name": "lean-ceiling-baseline",
+      "expect": {
+        "axiom_reports": 2,
+        "axioms_only": true
+      }
+    },
+    {
+      "order": 33,
+      "name": "lean-ceiling-closed-upper",
+      "expect": {
+        "failed_theorems": [
+          "emitted_below_closed_ceiling"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/Ceiling.lean",
+          "find": "  | some upper => decide (system < upper)",
+          "replace": "  | some upper => decide (system ≤ upper)"
+        }
+      ]
+    },
+    {
+      "order": 34,
+      "name": "lean-ceiling-unchanged-ceiling",
+      "expect": {
+        "failed_theorems": [
+          "emission_refines_latest",
+          "emission_refines_latest",
+          "emitted_below_closed_ceiling"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/Ceiling.lean",
+          "find": "let later := emit system (some head.1) tail",
+          "replace": "let later := emit system ceiling tail"
+        }
+      ]
+    }
+  ]
+}

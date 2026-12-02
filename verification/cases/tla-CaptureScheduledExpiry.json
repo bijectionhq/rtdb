@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/CaptureScheduledExpiry.cfg",
+    "source": "verification/tla/CaptureScheduledExpiry.tla"
+  },
+  "cases": [
+    {
+      "order": 416,
+      "name": "tlc-capture-scheduled-expiry"
+    },
+    {
+      "order": 417,
+      "name": "tlc-capture-scheduled-expiry-reports-before-arm",
+      "violation": "AcknowledgedIsDurable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ack_before_arm\""
+      }
+    },
+    {
+      "order": 418,
+      "name": "tlc-capture-scheduled-expiry-forgets-the-schedule",
+      "violation": "AcknowledgedIsDurable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_schedule\""
+      }
+    },
+    {
+      "order": 419,
+      "name": "tlc-capture-scheduled-expiry-changes-deadline",
+      "violation": "DueIsImmutable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"change_due\""
+      }
+    },
+    {
+      "order": 420,
+      "name": "tlc-capture-scheduled-expiry-returns-late-crypto",
+      "violation": "NoCryptoResultAtOrAfterExpiry",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_completion_check\""
+      }
+    },
+    {
+      "order": 421,
+      "name": "tlc-capture-scheduled-expiry-recovers-arm-after-lost-reply-witness",
+      "violation": "NeverRecoversArmingAfterLostReply",
+      "mutation": {
+        "find": "INVARIANTS AcknowledgedIsDurable DueIsImmutable NoCryptoResultAtOrAfterExpiry",
+        "replace": "INVARIANT NeverRecoversArmingAfterLostReply"
+      }
+    }
+  ]
+}

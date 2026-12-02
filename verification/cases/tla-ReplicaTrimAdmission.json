@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ReplicaTrimAdmission.cfg",
+    "source": "verification/tla/ReplicaTrimAdmission.tla"
+  },
+  "cases": [
+    {
+      "order": 890,
+      "name": "tlc-replica-trim-admission"
+    },
+    {
+      "order": 891,
+      "name": "tlc-replica-trim-trust-physical-floor",
+      "violation": "ActiveRecoveryCovered",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_physical_floor\""
+      }
+    },
+    {
+      "order": 892,
+      "name": "tlc-replica-trim-ignore-recovery",
+      "violation": "ActiveRecoveryCovered",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_recovery\""
+      }
+    },
+    {
+      "order": 893,
+      "name": "tlc-replica-trim-publish-incomplete",
+      "violation": "PublishedManifestComplete",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"publish_incomplete\""
+      }
+    },
+    {
+      "order": 894,
+      "name": "tlc-replica-trim-uncertified-root",
+      "violation": "AuthorizedTrimHasManifest",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trim_uncertified\""
+      }
+    },
+    {
+      "order": 895,
+      "name": "tlc-replica-trim-replacement-witness",
+      "violation": "NeverRecoveredAfterTrim",
+      "mutation": {
+        "find": "INVARIANTS PublishedCheckpointCovered ActiveRecoveryCovered PublishedManifestComplete AuthorizedTrimHasManifest",
+        "replace": "INVARIANT NeverRecoveredAfterTrim"
+      }
+    }
+  ]
+}

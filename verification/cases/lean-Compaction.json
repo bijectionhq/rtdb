@@ -1,0 +1,54 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/Compaction.lean"
+    ],
+    "files": [
+      "verification/lean/Compaction.lean"
+    ],
+    "lean_path": "lean-baseline"
+  },
+  "cases": [
+    {
+      "order": 275,
+      "name": "lean-compaction-baseline",
+      "expect": {
+        "axiom_reports": 2,
+        "axioms_only": true
+      }
+    },
+    {
+      "order": 276,
+      "name": "lean-compaction-write-to-other-bucket",
+      "expect": {
+        "failed_theorems": [
+          "key_projection_through_its_bucket"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/Compaction.lean",
+          "find": "bucketOf event.fact.key = bucket",
+          "replace": "bucketOf event.fact.key + 1 = bucket"
+        }
+      ]
+    },
+    {
+      "order": 277,
+      "name": "lean-compaction-read-from-other-bucket",
+      "expect": {
+        "failed_theorems": [
+          "partitioned_point_refines_the_reference"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/Compaction.lean",
+          "find": "point (forBucket view bucketOf (bucketOf key)) system key valid",
+          "replace": "point (forBucket view bucketOf (bucketOf key + 1)) system key valid"
+        }
+      ]
+    }
+  ]
+}

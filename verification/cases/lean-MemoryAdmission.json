@@ -1,0 +1,53 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/MemoryAdmission.lean"
+    ],
+    "files": [
+      "verification/lean/MemoryAdmission.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 76,
+      "name": "lean-memory-admission-baseline",
+      "expect": {
+        "axiom_reports": 6
+      }
+    },
+    {
+      "order": 77,
+      "name": "lean-memory-admission-omit-rollback",
+      "expect": {
+        "failed_theorems": [
+          "a_refused_admission_restores_both_counters"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/MemoryAdmission.lean",
+          "find": "else (false, rollBack provisional request)",
+          "replace": "else (false, provisional)"
+        }
+      ]
+    },
+    {
+      "order": 78,
+      "name": "lean-memory-admission-omit-parent-limit",
+      "expect": {
+        "failed_theorems": [
+          "a_refused_admission_restores_both_counters",
+          "admitted_charge_stays_within_its_limits"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/MemoryAdmission.lean",
+          "find": "nextGrant ≤ limits.wordMaximum ∧ nextParent ≤ limits.parent",
+          "replace": "nextGrant ≤ limits.wordMaximum"
+        }
+      ]
+    }
+  ]
+}

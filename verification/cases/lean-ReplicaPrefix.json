@@ -1,0 +1,84 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReplicaPrefix.lean"
+    ],
+    "files": [
+      "verification/lean/ReplicaPrefix.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 157,
+      "name": "lean-replica-prefix-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 158,
+      "name": "lean-replica-prefix-ignore-predecessor",
+      "expect": {
+        "failed_theorems": [
+          "a_successful_stage_uses_the_decoded_predecessor"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReplicaPrefix.lean",
+          "find": "staged.predecessor = state.head ∧ staged.block = state.block",
+          "replace": "staged.block = state.block"
+        }
+      ]
+    },
+    {
+      "order": 159,
+      "name": "lean-replica-prefix-allow-source-regression",
+      "expect": {
+        "failed_theorems": [
+          "a_successful_stage_advances_the_transaction_and_source"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReplicaPrefix.lean",
+          "find": "advances staged.body.key state.head ∧ state.source ≤ staged.body.source",
+          "replace": "advances staged.body.key state.head"
+        }
+      ]
+    },
+    {
+      "order": 160,
+      "name": "lean-replica-prefix-replace-applied-history",
+      "expect": {
+        "failed_theorems": [
+          "successful_local_apply_appends_one_result"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReplicaPrefix.lean",
+          "find": "history := state.history ++ [staged.body]",
+          "replace": "history := [staged.body]"
+        }
+      ]
+    },
+    {
+      "order": 161,
+      "name": "lean-replica-prefix-drop-replica-tail",
+      "expect": {
+        "failed_theorems": [
+          "a_linked_prefix_replays_to_the_same_published_state"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReplicaPrefix.lean",
+          "find": "(applyReplica state body).bind (fun next => replicaPrefix decode next rest)",
+          "replace": "applyReplica state body"
+        }
+      ]
+    }
+  ]
+}

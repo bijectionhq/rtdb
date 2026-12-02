@@ -1,0 +1,80 @@
+{
+  "defaults": {
+    "config": "verification/tla/ReferenceReadDisposal.cfg",
+    "source": "verification/tla/ReferenceReadDisposal.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 665,
+      "name": "tlc-reference-read-disposal"
+    },
+    {
+      "tool": "tlc",
+      "order": 666,
+      "name": "tlc-reference-read-wrong-owner",
+      "violation": "PendingIsOwned",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"wrong_owner\"\nINVARIANT PendingIsOwned"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 667,
+      "name": "tlc-reference-read-drop-on-cancel",
+      "violation": "PendingIsOwned",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"drop_on_cancel\"\nINVARIANT PendingIsOwned"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 668,
+      "name": "tlc-reference-read-late-admission",
+      "violation": "ClosedDoesNotAdmit",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"late_admission\"\nINVARIANT ClosedDoesNotAdmit"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 669,
+      "name": "tlc-reference-read-skip-drain",
+      "violation": "EraseAfterDrain",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"skip_drain\"\nINVARIANT EraseAfterDrain"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 670,
+      "name": "tlc-reference-read-skip-transfer",
+      "violation": "ForkStillHasBytes",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"skip_transfer\"\nINVARIANT ForkStillHasBytes"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 671,
+      "name": "tlc-reference-read-disposal-witness",
+      "violation": "NeverDisposesAfterCancelledRead",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverDisposesAfterCancelledRead"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 966,
+      "name": "apalache-reference-read-disposal",
+      "invariant": "Safe",
+      "length": 10
+    }
+  ]
+}

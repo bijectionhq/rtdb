@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/FrozenReceiptCut.cfg",
+    "source": "verification/tla/FrozenReceiptCut.tla"
+  },
+  "cases": [
+    {
+      "order": 368,
+      "name": "tlc-frozen-receipt-cut"
+    },
+    {
+      "order": 369,
+      "name": "tlc-frozen-receipt-trusts-matching-position",
+      "violation": "ConfirmedAgainstSelectedRoot",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_same_position\""
+      }
+    },
+    {
+      "order": 370,
+      "name": "tlc-frozen-receipt-ignores-journal",
+      "violation": "ConfirmedWithinCut",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_journal\""
+      }
+    },
+    {
+      "order": 371,
+      "name": "tlc-frozen-receipt-ignores-bound",
+      "violation": "ConfirmedWithinCut",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_bound\""
+      }
+    },
+    {
+      "order": 372,
+      "name": "tlc-frozen-receipt-answers-absence",
+      "violation": "FrozenAbsenceIsRetryable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"absence_is_final\""
+      }
+    },
+    {
+      "order": 373,
+      "name": "tlc-frozen-receipt-confirms-witness",
+      "violation": "NeverConfirms",
+      "mutation": {
+        "find": "INVARIANTS ConfirmedAgainstSelectedRoot ConfirmedWithinCut FrozenAbsenceIsRetryable",
+        "replace": "INVARIANT NeverConfirms"
+      }
+    }
+  ]
+}

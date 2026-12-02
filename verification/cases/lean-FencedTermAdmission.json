@@ -1,0 +1,85 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/multi/lean/FencedTermAdmission.lean"
+    ],
+    "files": [
+      "verification/multi/lean/FencedTermAdmission.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 15,
+      "name": "lean-fenced-term-admission-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 16,
+      "name": "lean-fenced-term-admission-promote-without-grant",
+      "expect": {
+        "failed_theorems": [
+          "fenced_promotion_after_empty_read"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/FencedTermAdmission.lean",
+          "find": "recognizedPrefix && mayLead && !alreadyLeading && holdsGrant",
+          "replace": "recognizedPrefix && mayLead && !alreadyLeading && (holdsGrant || !holdsGrant)"
+        }
+      ]
+    },
+    {
+      "order": 17,
+      "name": "lean-fenced-term-admission-promote-after-unrecognized-prefix",
+      "expect": {
+        "failed_theorems": [
+          "fenced_promotion_after_empty_read"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/FencedTermAdmission.lean",
+          "find": "recognizedPrefix && mayLead && !alreadyLeading && holdsGrant",
+          "replace": "(recognizedPrefix || !recognizedPrefix) && mayLead && !alreadyLeading && holdsGrant"
+        }
+      ]
+    },
+    {
+      "order": 18,
+      "name": "lean-fenced-term-admission-promote-after-nonempty-read",
+      "expect": {
+        "failed_theorems": [
+          "fenced_promotion_after_empty_read"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/FencedTermAdmission.lean",
+          "find": "Bool := recordCount == 0",
+          "replace": "Bool := (recordCount == 0) || (recordCount == 1)"
+        }
+      ]
+    },
+    {
+      "order": 19,
+      "name": "lean-fenced-term-admission-accept-adjacent-stale-term",
+      "expect": {
+        "failed_theorems": [
+          "a_superseded_record_is_fenced",
+          "promotion_and_fencing_are_reachable"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/FencedTermAdmission.lean",
+          "find": "decide (arriving < highest)",
+          "replace": "decide (arriving + 1 < highest)"
+        }
+      ]
+    }
+  ]
+}

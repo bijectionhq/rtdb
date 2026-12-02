@@ -1,0 +1,55 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/BasisTokens.lean"
+    ],
+    "files": [
+      "verification/lean/BasisTokens.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 66,
+      "name": "lean-basis-tokens-baseline",
+      "expect": {
+        "axiom_reports": 6
+      }
+    },
+    {
+      "order": 67,
+      "name": "lean-basis-tokens-take-the-smaller-required-position",
+      "expect": {
+        "failed_theorems": [
+          "a_common_upper_bound_covers_the_merge",
+          "merged_positions_cover_both_tokens"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/BasisTokens.lean",
+          "find": "List.zipWith max left right",
+          "replace": "List.zipWith min left right"
+        }
+      ]
+    },
+    {
+      "order": 68,
+      "name": "lean-basis-tokens-treat-the-entire-first-second-as-absent",
+      "expect": {
+        "failed_theorems": [
+          "every_non_default_time_round_trips_without_losing_precision",
+          "maps_preserve_positions_and_normalize_only_the_default_time",
+          "maps_preserve_positions_and_normalize_only_the_default_time"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/BasisTokens.lean",
+          "find": "if wire = zeroTime then none else some wire",
+          "replace": "if wire.seconds = 0 then none else some wire"
+        }
+      ]
+    }
+  ]
+}

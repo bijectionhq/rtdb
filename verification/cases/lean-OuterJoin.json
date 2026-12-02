@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/OuterJoin.lean"
+    ],
+    "files": [
+      "verification/lean/OuterJoin.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 112,
+      "name": "lean-outer-join-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 113,
+      "name": "lean-outer-join-lose-null-extension",
+      "expect": {
+        "failed_theorems": [
+          "moving_nullable_side_where_can_create_a_row"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/OuterJoin.lean",
+          "find": "| [] => [none]",
+          "replace": "| [] => []"
+        }
+      ]
+    },
+    {
+      "order": 114,
+      "name": "lean-outer-join-accept-unknown",
+      "expect": {
+        "failed_theorems": [
+          "an_unknown_predicate_does_not_accept"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/OuterJoin.lean",
+          "find": "| .yes => true",
+          "replace": "| .yes | .unknown => true"
+        }
+      ]
+    }
+  ]
+}

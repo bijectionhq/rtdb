@@ -1,0 +1,118 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ObservedClockAndRetry.lean"
+    ],
+    "files": [
+      "verification/lean/ObservedClockAndRetry.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 24,
+      "name": "lean-observed-clock-and-retry-baseline",
+      "expect": {
+        "axiom_reports": 8
+      }
+    },
+    {
+      "order": 25,
+      "name": "lean-observed-clock-and-retry-report-projected-time",
+      "expect": {
+        "failed_theorems": [
+          "ordered_projection_preserves_the_unsmoothed_observation"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ObservedClockAndRetry.lean",
+          "find": "⟨position, sample, max sample (previous.projected + 1)⟩",
+          "replace": "⟨position, max sample (previous.projected + 1), max sample (previous.projected + 1)⟩"
+        }
+      ]
+    },
+    {
+      "order": 26,
+      "name": "lean-observed-clock-and-retry-allow-regressed-clock",
+      "expect": {
+        "failed_theorems": [
+          "observing_expiry_is_irreversible",
+          "same_body_redeems_the_original_terminal_outcome"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ObservedClockAndRetry.lean",
+          "find": "let observed := max state.clock sample",
+          "replace": "let observed := sample"
+        }
+      ]
+    },
+    {
+      "order": 27,
+      "name": "lean-observed-clock-and-retry-rerun-original",
+      "expect": {
+        "failed_theorems": [
+          "same_body_redeems_the_original_terminal_outcome",
+          "the_first_terminal_outcome_survives_all_other_attempts"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ObservedClockAndRetry.lean",
+          "find": "then (withClock, .existing original.outcome)",
+          "replace": "then ({ withClock with receipt := some body }, .applied body.outcome)"
+        }
+      ]
+    },
+    {
+      "order": 28,
+      "name": "lean-observed-clock-and-retry-keep-expired-rows",
+      "expect": {
+        "failed_theorems": [
+          "retirement_selects_exactly_open_payloads"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ObservedClockAndRetry.lean",
+          "find": "rows.filter (retained clock)",
+          "replace": "rows"
+        }
+      ]
+    },
+    {
+      "order": 29,
+      "name": "lean-observed-clock-and-retry-accept-unmarked-multirow-outcome",
+      "expect": {
+        "failed_theorems": [
+          "legacy_accepts_only_the_single_current_outcome"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ObservedClockAndRetry.lean",
+          "find": "(versioned || events.length == 1)",
+          "replace": "true"
+        }
+      ]
+    },
+    {
+      "order": 30,
+      "name": "lean-observed-clock-and-retry-erase-current-outcome",
+      "expect": {
+        "failed_theorems": [
+          "accepted_outcome_cannot_erase_its_current_attempt"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ObservedClockAndRetry.lean",
+          "find": "| .erase id => id != current",
+          "replace": "| .erase _ => true"
+        }
+      ]
+    }
+  ]
+}

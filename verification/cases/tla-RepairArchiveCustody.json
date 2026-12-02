@@ -1,0 +1,134 @@
+{
+  "defaults": {
+    "config": "verification/tla/RepairArchiveCustody.cfg",
+    "source": "verification/tla/RepairArchiveCustody.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 555,
+      "name": "tlc-repair-archive-custody"
+    },
+    {
+      "tool": "tlc",
+      "order": 556,
+      "name": "tlc-repair-archive-custody-omit-repair",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"drop_repair_hold\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 557,
+      "name": "tlc-repair-archive-custody-retire-by-destination",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_repair_when_erasing\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 558,
+      "name": "tlc-repair-archive-custody-admit-closed-archive",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"admit_after_retirement\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 559,
+      "name": "tlc-repair-archive-custody-read-after-close",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"read_when_closed\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 560,
+      "name": "tlc-repair-archive-custody-release-before-drain",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"release_before_drain\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 561,
+      "name": "tlc-repair-archive-custody-source-read-witness",
+      "violation": "NeverReadsRepair",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverReadsRepair"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 562,
+      "name": "tlc-repair-archive-custody-debt-witness",
+      "violation": "NeverClosesWithProviderDebt",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverClosesWithProviderDebt"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 563,
+      "name": "tlc-repair-archive-custody-unrelated-retirement-witness",
+      "violation": "NeverErasesUnrelatedDuringRead",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverErasesUnrelatedDuringRead"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 564,
+      "name": "tlc-repair-archive-custody-drain-settlement-witness",
+      "violation": "NeverErasesBothAfterRelease",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverErasesBothAfterRelease"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 994,
+      "name": "apalache-repair-archive-custody",
+      "invariant": "Safe",
+      "length": 12
+    },
+    {
+      "tool": "apalache",
+      "order": 995,
+      "name": "apalache-repair-archive-custody-retire-by-destination",
+      "invariant": "RetainedArchivesSurvive",
+      "length": 12,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_repair_when_erasing\""
+      },
+      "counterexample": "erasure ignores the region's independent source archive"
+    },
+    {
+      "tool": "apalache",
+      "order": 996,
+      "name": "apalache-repair-archive-custody-admit-closed-archive",
+      "invariant": "AdmissionUsesOpenArchives",
+      "length": 12,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"admit_after_retirement\""
+      },
+      "counterexample": "a new region admits an already retired archive"
+    }
+  ]
+}

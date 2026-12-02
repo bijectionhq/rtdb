@@ -1,0 +1,90 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/SharedPlans.lean"
+    ],
+    "files": [
+      "verification/lean/SharedPlans.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 298,
+      "name": "lean-shared-plans-baseline",
+      "expect": {
+        "axiom_reports": 10
+      }
+    },
+    {
+      "order": 299,
+      "name": "lean-shared-plans-serve-without-replay",
+      "expect": {
+        "failed_theorems": [
+          "a_cached_plan_had_the_same_inputs",
+          "a_cached_plan_had_the_same_inputs",
+          "a_stale_plan_is_never_served"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SharedPlans.lean",
+          "find": "  | some e => if replays cat e.trace then some e.plan else none",
+          "replace": "  | some e => some e.plan"
+        }
+      ]
+    },
+    {
+      "order": 300,
+      "name": "lean-shared-plans-admit-past-budget",
+      "expect": {
+        "failed_theorems": [
+          "admit_keeps_the_invariant"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SharedPlans.lean",
+          "find": "  if c.reserved + bytes ≤ budget ∧ c.entries.length < capacity",
+          "replace": "  if c.reserved ≤ budget ∧ c.entries.length < capacity"
+        }
+      ]
+    },
+    {
+      "order": 301,
+      "name": "lean-shared-plans-evict-without-release",
+      "expect": {
+        "failed_theorems": [
+          "evict_keeps_the_invariant",
+          "evict_keeps_the_invariant",
+          "evicting_every_entry_releases_every_reservation"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SharedPlans.lean",
+          "find": "  | e :: rest => ⟨rest, c.reserved - e.bytes⟩",
+          "replace": "  | e :: rest => ⟨rest, c.reserved⟩"
+        }
+      ]
+    },
+    {
+      "order": 302,
+      "name": "lean-shared-plans-explain-enters-cache",
+      "expect": {
+        "failed_theorems": [
+          "every_step_keeps_the_budget",
+          "explain_and_dml_bypass_the_cache",
+          "explain_and_dml_bypass_the_cache"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SharedPlans.lean",
+          "find": "  | _ => (fresh planner k cat, c)",
+          "replace": "  | _ => (fresh planner k cat, admit planner budget capacity k cat bytes c)"
+        }
+      ]
+    }
+  ]
+}

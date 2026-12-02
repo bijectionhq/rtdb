@@ -1,0 +1,67 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/RecoveryCustodyHandoff.cfg",
+    "source": "verification/tla/RecoveryCustodyHandoff.tla"
+  },
+  "cases": [
+    {
+      "order": 791,
+      "name": "tlc-recovery-custody-handoff"
+    },
+    {
+      "order": 792,
+      "name": "tlc-recovery-custody-incomplete",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"incomplete_replacement\""
+      }
+    },
+    {
+      "order": 793,
+      "name": "tlc-recovery-custody-reuses-erased-suffix",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"reuse_erased_suffix\""
+      }
+    },
+    {
+      "order": 794,
+      "name": "tlc-recovery-custody-ignores-independent-fork",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_independent\""
+      }
+    },
+    {
+      "order": 795,
+      "name": "tlc-recovery-custody-early-acknowledgment",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"confirm_without_coverage\""
+      }
+    },
+    {
+      "order": 796,
+      "name": "tlc-recovery-custody-misses-deadline",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"miss_deadline\""
+      }
+    },
+    {
+      "order": 797,
+      "name": "tlc-recovery-custody-completed-erasure-witness",
+      "violation": "NeverFinishesWithIndependentCopy",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverFinishesWithIndependentCopy"
+      }
+    }
+  ]
+}

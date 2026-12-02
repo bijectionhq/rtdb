@@ -1,0 +1,142 @@
+{
+  "defaults": {
+    "config": "verification/tla/ResidenceRetirement.cfg",
+    "source": "verification/tla/ResidenceRetirement.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 841,
+      "name": "tlc-residence-retirement"
+    },
+    {
+      "tool": "tlc",
+      "order": 842,
+      "name": "tlc-residence-early-reply",
+      "violation": "ReceiptCoversInstalled",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"reply_before_install\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 843,
+      "name": "tlc-residence-forget-intent",
+      "violation": "CoveredIntent",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_intent\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 844,
+      "name": "tlc-residence-forget-installed-intent",
+      "violation": "CoveredIntent",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_installed_intent\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 845,
+      "name": "tlc-residence-ignore-admission-floor",
+      "violation": "RetainedRootsReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_floor\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 846,
+      "name": "tlc-residence-forget-provider-io",
+      "violation": "RetainedRootsReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_provider_io\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 847,
+      "name": "tlc-residence-forget-recovery",
+      "violation": "RetainedRootsReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_recovery\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 848,
+      "name": "tlc-residence-forget-checkpoint",
+      "violation": "RetainedRootsReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_checkpoint\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 849,
+      "name": "tlc-residence-forget-fork",
+      "violation": "RetainedRootsReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_fork\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 850,
+      "name": "tlc-residence-erase-by-key",
+      "violation": "HeadReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"erase_by_key\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 851,
+      "name": "tlc-residence-early-shared-retirement",
+      "violation": "HeadReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"retire_shared_early\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 852,
+      "name": "tlc-residence-retirement-witness",
+      "violation": "RetirementWitness",
+      "mutation": {
+        "find": "INVARIANTS CoveredIntent ReceiptCoversInstalled HeadReadable RetainedRootsReadable",
+        "replace": "INVARIANT RetirementWitness"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 983,
+      "name": "apalache-residence-retirement",
+      "invariant": "Safety",
+      "length": 10
+    },
+    {
+      "tool": "apalache",
+      "order": 984,
+      "name": "apalache-residence-retirement-forget-checkpoint",
+      "invariant": "RetainedRootsReadable",
+      "length": 10,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_checkpoint\""
+      },
+      "counterexample": "collection across a retained checkpoint"
+    }
+  ]
+}

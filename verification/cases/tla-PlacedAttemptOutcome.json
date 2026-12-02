@@ -1,0 +1,67 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/PlacedAttemptOutcome.cfg",
+    "source": "verification/tla/PlacedAttemptOutcome.tla"
+  },
+  "cases": [
+    {
+      "order": 333,
+      "name": "tlc-placed-attempt-outcome"
+    },
+    {
+      "order": 334,
+      "name": "tlc-placed-attempt-visible-before-commit",
+      "violation": "WitnessesCoverInstalledPrefix",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"visible_before_commit\""
+      }
+    },
+    {
+      "order": 335,
+      "name": "tlc-placed-attempt-forgotten-at-restore",
+      "violation": "WitnessesCoverInstalledPrefix",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_witness_at_restore\""
+      }
+    },
+    {
+      "order": 336,
+      "name": "tlc-placed-attempt-lookup-ignores-history",
+      "violation": "LookupNamesExactAttempt",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_history\""
+      }
+    },
+    {
+      "order": 337,
+      "name": "tlc-placed-attempt-lookup-ignores-epoch",
+      "violation": "LookupNamesExactAttempt",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_epoch\""
+      }
+    },
+    {
+      "order": 338,
+      "name": "tlc-placed-attempt-lookup-ignores-principal",
+      "violation": "LookupNamesExactAttempt",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_principal\""
+      }
+    },
+    {
+      "order": 339,
+      "name": "tlc-placed-attempt-recovered-witness",
+      "violation": "NeverRecoversWitness",
+      "mutation": {
+        "find": "INVARIANTS WitnessesCoverInstalledPrefix LookupNamesExactAttempt",
+        "replace": "INVARIANT NeverRecoversWitness"
+      }
+    }
+  ]
+}

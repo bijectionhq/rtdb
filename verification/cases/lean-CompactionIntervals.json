@@ -1,0 +1,106 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/CompactionIntervals.lean"
+    ],
+    "files": [
+      "verification/lean/CompactionIntervals.lean"
+    ],
+    "lean_path": "lean-baseline"
+  },
+  "cases": [
+    {
+      "order": 285,
+      "name": "lean-compaction-intervals-baseline",
+      "expect": {
+        "axiom_reports": 7
+      }
+    },
+    {
+      "order": 286,
+      "name": "lean-compaction-intervals-drop-first-uncovered-point",
+      "expect": {
+        "failed_theorems": [
+          "subtraction_preserves_exactly_uncovered_points",
+          "subtraction_preserves_exactly_uncovered_points"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CompactionIntervals.lean",
+          "find": "max span.lower blocker.upper",
+          "replace": "max span.lower (blocker.upper + 1)"
+        }
+      ]
+    },
+    {
+      "order": 287,
+      "name": "lean-compaction-intervals-forget-new-blocker",
+      "expect": {
+        "failed_theorems": [
+          "normalization_makes_all_output_fragments_disjoint",
+          "normalization_makes_all_output_fragments_disjoint",
+          "normalization_preserves_visible_winners",
+          "normalized_commands_respect_prior_blockers"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CompactionIntervals.lean",
+          "find": "normalize (command.span :: blockers) older",
+          "replace": "normalize blockers older"
+        }
+      ]
+    },
+    {
+      "order": 288,
+      "name": "lean-compaction-intervals-lose-payload",
+      "expect": {
+        "failed_theorems": [
+          "clipped_command_preserves_payload_when_visible",
+          "clipped_command_preserves_payload_when_visible"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CompactionIntervals.lean",
+          "find": "map fun piece => { command with span := piece }",
+          "replace": "map fun piece => { command with span := piece, value := none }"
+        }
+      ]
+    },
+    {
+      "order": 289,
+      "name": "lean-compaction-intervals-drop-passthrough-event",
+      "expect": {
+        "failed_theorems": [
+          "normalization_preserves_arbitrary_surrounding_history"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CompactionIntervals.lean",
+          "find": "| .cohort key commit commands => (normalize [] commands).map (encode key commit)\n  | .event passthrough => [passthrough]",
+          "replace": "| .cohort key commit commands => (normalize [] commands).map (encode key commit)\n  | .event _ => []"
+        }
+      ]
+    },
+    {
+      "order": 290,
+      "name": "lean-compaction-intervals-reverse-command-priority",
+      "expect": {
+        "failed_theorems": [
+          "normalization_preserves_arbitrary_surrounding_history"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CompactionIntervals.lean",
+          "find": "| .cohort key commit commands => (normalize [] commands).map (encode key commit)",
+          "replace": "| .cohort key commit commands => (normalize [] commands.reverse).map (encode key commit)"
+        }
+      ]
+    }
+  ]
+}

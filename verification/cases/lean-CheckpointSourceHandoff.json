@@ -1,0 +1,69 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/CheckpointSourceHandoff.lean"
+    ],
+    "files": [
+      "verification/lean/CheckpointSourceHandoff.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 215,
+      "name": "lean-checkpoint-source-handoff-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 216,
+      "name": "lean-checkpoint-source-handoff-admit-after-removal-authorized",
+      "expect": {
+        "failed_theorems": [
+          "exchanges_preserve_exact_dependencies"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointSourceHandoff.lean",
+          "find": "Covered needs state root →\n      Step needs state (setHold",
+          "replace": "(∀ publication, needs root publication → state.present publication) →\n      Step needs state (setHold"
+        }
+      ]
+    },
+    {
+      "order": 217,
+      "name": "lean-checkpoint-source-handoff-ignore-held-dependencies",
+      "expect": {
+        "failed_theorems": [
+          "an_unrelated_publication_can_be_authorized",
+          "exchanges_preserve_exact_dependencies"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointSourceHandoff.lean",
+          "find": "Unheld needs state publication →",
+          "replace": "True →"
+        }
+      ]
+    },
+    {
+      "order": 218,
+      "name": "lean-checkpoint-source-handoff-release-before-drain",
+      "expect": {
+        "failed_theorems": [
+          "exchanges_preserve_exact_dependencies"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointSourceHandoff.lean",
+          "find": "¬ state.reading owner → Step needs state (setHold state owner none)",
+          "replace": "True → Step needs state (setHold state owner none)"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/CheckpointReplayClosure.lean"
+    ],
+    "files": [
+      "verification/lean/CheckpointReplayClosure.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 259,
+      "name": "lean-checkpoint-replay-closure-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 260,
+      "name": "lean-checkpoint-replay-closure-omit-retained-input",
+      "expect": {
+        "failed_theorems": [
+          "a_required_payload_keeps_both_files",
+          "a_required_payload_keeps_both_files"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointReplayClosure.lean",
+          "find": "if payloadRequired trie then [trie.data, trie.metadata] else []",
+          "replace": "if trie.state ≠ .garbage then [trie.data, trie.metadata] else []"
+        }
+      ]
+    },
+    {
+      "order": 261,
+      "name": "lean-checkpoint-replay-closure-omit-artefact",
+      "expect": {
+        "failed_theorems": [
+          "a_usable_member_keeps_its_artefact"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointReplayClosure.lean",
+          "find": "if trie.state ≠ .garbage then trie.artefacts else []",
+          "replace": "[]"
+        }
+      ]
+    }
+  ]
+}

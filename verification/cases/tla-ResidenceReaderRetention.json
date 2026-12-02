@@ -1,0 +1,128 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ResidenceReaderRetention.cfg",
+    "source": "verification/tla/ResidenceReaderRetention.tla"
+  },
+  "cases": [
+    {
+      "order": 871,
+      "name": "tlc-residence-reader-floor-stale-admission",
+      "violation": "ReaderReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"admit_stale\""
+      }
+    },
+    {
+      "order": 872,
+      "name": "tlc-residence-reader-floor-ignore-holds",
+      "violation": "ReaderReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_holds\""
+      }
+    },
+    {
+      "order": 873,
+      "name": "tlc-residence-reader-floor-late-release",
+      "violation": "ReaderReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_late_release\""
+      }
+    },
+    {
+      "order": 874,
+      "name": "tlc-residence-reader-floor-ignore-drain",
+      "violation": "ReaderReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_drain\""
+      }
+    },
+    {
+      "order": 875,
+      "name": "tlc-residence-reader-exact-ignore-drain",
+      "violation": "ReaderReadable",
+      "mutation": {
+        "find": "Policy = \"floor\"\n    Mutation = \"none\"",
+        "replace": "Policy = \"exact\"\n    Mutation = \"ignore_drain\""
+      }
+    },
+    {
+      "order": 876,
+      "name": "tlc-residence-reader-exact-late-release",
+      "violation": "ReaderReadable",
+      "mutation": {
+        "find": "Policy = \"floor\"\n    Mutation = \"none\"",
+        "replace": "Policy = \"exact\"\n    Mutation = \"trust_late_release\""
+      }
+    },
+    {
+      "order": 877,
+      "name": "tlc-residence-reader-floor"
+    },
+    {
+      "order": 878,
+      "name": "tlc-residence-reader-floor-conservative",
+      "mutation": {
+        "find": "INVARIANTS TypeOK ServingReadable ReaderReadable",
+        "replace": "INVARIANTS TypeOK ServingReadable ReaderReadable LaterObjectRetainedWithEarlierReader"
+      }
+    },
+    {
+      "order": 879,
+      "name": "tlc-residence-reader-exact-selective-progress",
+      "violation": "LaterObjectRetainedWithEarlierReader",
+      "mutation": {
+        "find": "Policy = \"floor\"\n    Mutation = \"none\"\nINVARIANTS TypeOK ServingReadable ReaderReadable",
+        "replace": "Policy = \"exact\"\n    Mutation = \"none\"\nINVARIANT LaterObjectRetainedWithEarlierReader"
+      }
+    },
+    {
+      "order": 880,
+      "name": "tlc-residence-reader-exact",
+      "mutation": {
+        "find": "Policy = \"floor\"",
+        "replace": "Policy = \"exact\""
+      }
+    },
+    {
+      "order": 881,
+      "name": "tlc-residence-reader-exact-stale-admission",
+      "violation": "ReaderReadable",
+      "mutation": {
+        "find": "Policy = \"floor\"\n    Mutation = \"none\"",
+        "replace": "Policy = \"exact\"\n    Mutation = \"admit_stale\""
+      }
+    },
+    {
+      "order": 882,
+      "name": "tlc-residence-reader-exact-ignore-holds",
+      "violation": "ReaderReadable",
+      "mutation": {
+        "find": "Policy = \"floor\"\n    Mutation = \"none\"",
+        "replace": "Policy = \"exact\"\n    Mutation = \"ignore_holds\""
+      }
+    },
+    {
+      "order": 883,
+      "name": "tlc-residence-reader-floor-collection-witness",
+      "violation": "ReleasedWhileLatestReaderNeverObserved",
+      "mutation": {
+        "find": "INVARIANTS TypeOK ServingReadable ReaderReadable",
+        "replace": "INVARIANT ReleasedWhileLatestReaderNeverObserved"
+      }
+    },
+    {
+      "order": 884,
+      "name": "tlc-residence-reader-exact-collection-witness",
+      "violation": "ReleasedWhileLatestReaderNeverObserved",
+      "mutation": {
+        "find": "Policy = \"floor\"\n    Mutation = \"none\"\nINVARIANTS TypeOK ServingReadable ReaderReadable",
+        "replace": "Policy = \"exact\"\n    Mutation = \"none\"\nINVARIANT ReleasedWhileLatestReaderNeverObserved"
+      }
+    }
+  ]
+}

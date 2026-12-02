@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReceiptedCheckpointStartup.lean"
+    ],
+    "files": [
+      "verification/lean/ReceiptedCheckpointStartup.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 256,
+      "name": "lean-receipted-checkpoint-startup-baseline",
+      "expect": {
+        "axiom_reports": 2
+      }
+    },
+    {
+      "order": 257,
+      "name": "lean-receipted-checkpoint-startup-ignore-trim-bound",
+      "expect": {
+        "failed_theorems": [
+          "each_effect_preserves_recovery"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReceiptedCheckpointStartup.lean",
+          "find": "keeps : state.phase ≠ .finished → first ≤ state.firstRequired",
+          "replace": "keeps : True"
+        }
+      ]
+    },
+    {
+      "order": 258,
+      "name": "lean-receipted-checkpoint-startup-collect-during-startup",
+      "expect": {
+        "failed_theorems": [
+          "each_effect_preserves_recovery"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReceiptedCheckpointStartup.lean",
+          "find": "released : state.phase ≠ .startup",
+          "replace": "released : True"
+        }
+      ]
+    }
+  ]
+}

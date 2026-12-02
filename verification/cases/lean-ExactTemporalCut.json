@@ -1,0 +1,20 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ExactTemporalCut.lean"
+    ],
+    "files": [
+      "verification/lean/ExactTemporalCut.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 69,
+      "name": "lean-exact-temporal-cut-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/TableSlugs.lean"
+    ],
+    "files": [
+      "verification/lean/TableSlugs.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 115,
+      "name": "lean-table-slugs-baseline",
+      "expect": {
+        "axiom_reports": 6
+      }
+    },
+    {
+      "order": 116,
+      "name": "lean-table-slugs-select-claimed-slug",
+      "expect": {
+        "failed_theorems": [
+          "a_selected_slug_is_unclaimed",
+          "enough_distinct_candidates_supply_a_slug"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/TableSlugs.lean",
+          "find": "candidates.find? (fun slug => decide (slug ∉ used))",
+          "replace": "candidates.find? (fun slug => decide (slug ∈ used))"
+        }
+      ]
+    },
+    {
+      "order": 117,
+      "name": "lean-table-slugs-omit-old-records",
+      "expect": {
+        "failed_theorems": [
+          "registration_preserves_recorded_slugs"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/TableSlugs.lean",
+          "find": "item ∈ (name, slug) :: records := by",
+          "replace": "item ∈ [(name, slug)] := by"
+        }
+      ]
+    },
+    {
+      "order": 118,
+      "name": "lean-table-slugs-scope-too-few-candidates",
+      "expect": {
+        "failed_theorems": [
+          "first_sufficient_suffixes_always_supply_a_slug"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/TableSlugs.lean",
+          "find": "List.range' 1 (used.length + 1)",
+          "replace": "List.range' 1 used.length"
+        }
+      ]
+    }
+  ]
+}

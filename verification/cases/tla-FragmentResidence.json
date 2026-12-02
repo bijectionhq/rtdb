@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/FragmentResidence.cfg",
+    "source": "verification/tla/FragmentResidence.tla"
+  },
+  "cases": [
+    {
+      "order": 750,
+      "name": "tlc-fragment-residence-rebind",
+      "violation": "SameHistory",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"rebind_to_route\""
+      }
+    },
+    {
+      "order": 751,
+      "name": "tlc-fragment-residence-trust-plan",
+      "violation": "SameHistory",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_plan\""
+      }
+    },
+    {
+      "order": 752,
+      "name": "tlc-fragment-residence-ignore-epoch",
+      "violation": "SameHistory",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_epoch\""
+      }
+    },
+    {
+      "order": 753,
+      "name": "tlc-fragment-residence"
+    },
+    {
+      "order": 754,
+      "name": "tlc-fragment-residence-matching-witness",
+      "violation": "NoMatchingResponse",
+      "mutation": {
+        "find": "INVARIANT SameHistory",
+        "replace": "INVARIANT NoMatchingResponse"
+      }
+    },
+    {
+      "order": 755,
+      "name": "tlc-fragment-residence-receiver-refusal-witness",
+      "violation": "NoReceiverFallback",
+      "mutation": {
+        "find": "INVARIANT SameHistory",
+        "replace": "INVARIANT NoReceiverFallback"
+      }
+    }
+  ]
+}

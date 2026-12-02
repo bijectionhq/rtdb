@@ -1,0 +1,54 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/MemoryTrie.lean"
+    ],
+    "files": [
+      "verification/lean/MemoryTrie.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 79,
+      "name": "lean-memory-trie-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 80,
+      "name": "lean-memory-trie-drop-at-max-depth",
+      "expect": {
+        "failed_theorems": [
+          "lookup_rebuild",
+          "rebuild_preserves_rows"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/MemoryTrie.lean",
+          "find": "| 0 => .leaf rows",
+          "replace": "| 0 => .leaf []"
+        }
+      ]
+    },
+    {
+      "order": 81,
+      "name": "lean-memory-trie-look-in-wrong-bucket",
+      "expect": {
+        "failed_theorems": [
+          "lookup_addAll",
+          "lookup_rebuild"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/MemoryTrie.lean",
+          "find": "| .three => lookup iidOf route target (depth + 1) three",
+          "replace": "| .three => lookup iidOf route target (depth + 1) two"
+        }
+      ]
+    }
+  ]
+}

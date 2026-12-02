@@ -1,0 +1,88 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/multi/compose/ForkCustody.lean"
+    ],
+    "files": [
+      "verification/multi/compose/ForkCustody.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 5,
+      "name": "lean-fork-custody-baseline",
+      "expect": {
+        "axiom_reports": 9
+      }
+    },
+    {
+      "order": 6,
+      "name": "lean-fork-custody-withdraw-while-held",
+      "expect": {
+        "failed_theorems": [
+          "step_preserves_custody"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/compose/ForkCustody.lean",
+          "find": "def mayWithdraw (held : Bool) : Prop := held = false",
+          "replace": "def mayWithdraw (held : Bool) : Prop := held = false ∨ held = true"
+        }
+      ]
+    },
+    {
+      "order": 7,
+      "name": "lean-fork-custody-release-unpublished-stage",
+      "expect": {
+        "failed_theorems": [
+          "release_requires_a_settled_outcome",
+          "step_preserves_custody"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/compose/ForkCustody.lean",
+          "find": "if !hasStage then some true else if deleted then some false else none",
+          "replace": "if !hasStage then some true else if deleted then some false else some false"
+        }
+      ]
+    },
+    {
+      "order": 8,
+      "name": "lean-fork-custody-dependent-fork-in-another-domain",
+      "expect": {
+        "failed_theorems": [
+          "dependent_fork_reaches_publication_with_its_hold",
+          "dependent_publication_is_in_the_source_domain",
+          "step_preserves_custody"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/compose/ForkCustody.lean",
+          "find": "| .dependent => some .source",
+          "replace": "| .dependent => some .independent"
+        }
+      ]
+    },
+    {
+      "order": 9,
+      "name": "lean-fork-custody-export-before-reencryption",
+      "expect": {
+        "failed_theorems": [
+          "export_refuses_before_reencryption",
+          "step_preserves_custody"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/compose/ForkCustody.lean",
+          "find": "| .export => if reencrypted then some .independent else none",
+          "replace": "| .export => if reencrypted then some .independent else some .independent"
+        }
+      ]
+    }
+  ]
+}

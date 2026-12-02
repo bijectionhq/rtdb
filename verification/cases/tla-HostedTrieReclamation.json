@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/HostedTrieReclamation.cfg",
+    "source": "verification/tla/HostedTrieReclamation.tla"
+  },
+  "cases": [
+    {
+      "order": 566,
+      "name": "tlc-hosted-trie-reclamation"
+    },
+    {
+      "order": 567,
+      "name": "tlc-hosted-trie-reclamation-allows-legacy-marker",
+      "violation": "ErasureHasReceipt",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"allow_legacy\""
+      }
+    },
+    {
+      "order": 568,
+      "name": "tlc-hosted-trie-reclamation-ignores-residence",
+      "violation": "ErasureHasReceipt",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_scope\""
+      }
+    },
+    {
+      "order": 569,
+      "name": "tlc-hosted-trie-reclamation-ignores-observed-floor",
+      "violation": "ErasureUsesObservedFloor",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_observation\""
+      }
+    },
+    {
+      "order": 570,
+      "name": "tlc-hosted-trie-reclamation-during-unrelated-hold-witness",
+      "violation": "NeverErasesWithOtherHold",
+      "mutation": {
+        "find": "INVARIANTS ErasureHasReceipt ErasureUsesObservedFloor HeldFilesSurvive",
+        "replace": "INVARIANT NeverErasesWithOtherHold"
+      }
+    }
+  ]
+}

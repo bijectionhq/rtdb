@@ -1,0 +1,67 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/LocalReplayPackRetirement.cfg",
+    "source": "verification/tla/LocalReplayPackRetirement.tla"
+  },
+  "cases": [
+    {
+      "order": 520,
+      "name": "tlc-local-replay-pack-retirement"
+    },
+    {
+      "order": 521,
+      "name": "tlc-local-replay-pack-primary-restore",
+      "violation": "ServingCovered",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"primary_restore\""
+      }
+    },
+    {
+      "order": 522,
+      "name": "tlc-local-replay-pack-reader",
+      "violation": "ServingCovered",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_reader\""
+      }
+    },
+    {
+      "order": 523,
+      "name": "tlc-local-replay-pack-copy",
+      "violation": "ReferencesCovered",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_copy\""
+      }
+    },
+    {
+      "order": 524,
+      "name": "tlc-local-replay-pack-descendant",
+      "violation": "ReferencesCovered",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_descendant\""
+      }
+    },
+    {
+      "order": 525,
+      "name": "tlc-local-replay-pack-journal",
+      "violation": "BoundaryCovered",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_journal\""
+      }
+    },
+    {
+      "order": 526,
+      "name": "tlc-local-replay-pack-retirement-witness",
+      "violation": "NeverOpensAfterErasure",
+      "mutation": {
+        "find": "INVARIANTS ServingCovered ReferencesCovered BoundaryCovered",
+        "replace": "INVARIANT NeverOpensAfterErasure"
+      }
+    }
+  ]
+}

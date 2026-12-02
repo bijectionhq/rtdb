@@ -1,0 +1,55 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/CatalogRecovery.lean"
+    ],
+    "files": [
+      "verification/lean/CatalogRecovery.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 306,
+      "name": "lean-catalog-recovery-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 307,
+      "name": "lean-catalog-recovery-forget-pending",
+      "expect": {
+        "failed_theorems": [
+          "an_exact_block_promotes_both_recencies",
+          "restored_pending_is_exact"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CatalogRecovery.lean",
+          "find": "catalog.filterMap pendingEntry",
+          "replace": "[]"
+        }
+      ]
+    },
+    {
+      "order": 308,
+      "name": "lean-catalog-recovery-query-next-block",
+      "expect": {
+        "failed_theorems": [
+          "an_exact_block_promotes_both_recencies",
+          "current_after_restore_matches_catalog_scan",
+          "current_after_restore_matches_catalog_scan"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CatalogRecovery.lean",
+          "find": "if (atBlock, trie.recency) ∈ pending",
+          "replace": "if (atBlock + 1, trie.recency) ∈ pending"
+        }
+      ]
+    }
+  ]
+}

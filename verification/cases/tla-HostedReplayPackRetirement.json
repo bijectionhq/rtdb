@@ -1,0 +1,103 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/HostedReplayPackRetirement.cfg",
+    "source": "verification/tla/HostedReplayPackRetirement.tla"
+  },
+  "cases": [
+    {
+      "order": 527,
+      "name": "tlc-hosted-replay-pack-retirement"
+    },
+    {
+      "order": 528,
+      "name": "tlc-hosted-replay-pack-skip-version-match",
+      "violation": "CoveredPack",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_version_match\""
+      }
+    },
+    {
+      "order": 529,
+      "name": "tlc-hosted-replay-pack-skip-member",
+      "violation": "CoveredPack",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_member\""
+      }
+    },
+    {
+      "order": 530,
+      "name": "tlc-hosted-replay-pack-skip-prefix",
+      "violation": "CoveredPack",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"skip_prefix\""
+      }
+    },
+    {
+      "order": 531,
+      "name": "tlc-hosted-replay-pack-ignore-read-fence",
+      "violation": "DependenciesIntact",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_read_fence\""
+      }
+    },
+    {
+      "order": 532,
+      "name": "tlc-hosted-replay-pack-release-pinned-archive",
+      "violation": "CustodyRetained",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"release_pinned_archive\""
+      }
+    },
+    {
+      "order": 533,
+      "name": "tlc-hosted-replay-pack-abandon-authorized",
+      "violation": "AuthorizedUntilAbsent",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"abandon_authorized\""
+      }
+    },
+    {
+      "order": 534,
+      "name": "tlc-hosted-replay-pack-settle-before-absence",
+      "violation": "AuthorizedUntilAbsent",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"settle_before_absence\""
+      }
+    },
+    {
+      "order": 535,
+      "name": "tlc-hosted-replay-pack-erase-current",
+      "violation": "action:ReplacementSurvives",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"erase_current\""
+      }
+    },
+    {
+      "order": 536,
+      "name": "tlc-hosted-replay-pack-erase-successor",
+      "violation": "SuccessorSurvives",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"erase_successor\""
+      }
+    },
+    {
+      "order": 537,
+      "name": "tlc-hosted-replay-pack-reopen-witness",
+      "violation": "NeverReopens",
+      "mutation": {
+        "find": "CHECK_DEADLOCK FALSE",
+        "replace": "INVARIANT NeverReopens\nCHECK_DEADLOCK FALSE"
+      }
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/LiveRowAddress.lean"
+    ],
+    "files": [
+      "verification/lean/LiveRowAddress.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 98,
+      "name": "lean-live-row-address-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 99,
+      "name": "lean-live-row-address-include-own-chunk-in-start",
+      "expect": {
+        "failed_theorems": [
+          "chunk_read_matches_flat_history",
+          "last_start_locates_a_row",
+          "next_chunk_starts_at_exclusive_end"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/LiveRowAddress.lean",
+          "find": "(chunks.take index).flatten.length",
+          "replace": "(chunks.take (index + 1)).flatten.length"
+        }
+      ]
+    },
+    {
+      "order": 100,
+      "name": "lean-live-row-address-reverse-joined-chunks",
+      "expect": {
+        "failed_theorems": [
+          "edit_preserves_existing_rows"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/LiveRowAddress.lean",
+          "find": "prior ++ (left ++ right) :: suffix",
+          "replace": "prior ++ (right ++ left) :: suffix"
+        }
+      ]
+    }
+  ]
+}

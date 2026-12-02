@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ExternalConfirmation.cfg",
+    "source": "verification/tla/ExternalConfirmation.tla"
+  },
+  "cases": [
+    {
+      "order": 913,
+      "name": "tlc-external-confirmation"
+    },
+    {
+      "order": 914,
+      "name": "tlc-external-confirmation-volatile-apply",
+      "violation": "ConfirmedRecoverable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_applied\""
+      }
+    },
+    {
+      "order": 915,
+      "name": "tlc-external-confirmation-first-block-exception",
+      "violation": "ConfirmedRecoverable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"first_block_exception\""
+      }
+    },
+    {
+      "order": 916,
+      "name": "tlc-external-confirmation-received-wal",
+      "violation": "ConfirmedRecoverable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_received\""
+      }
+    },
+    {
+      "order": 917,
+      "name": "tlc-external-confirmation-preblock-witness",
+      "violation": "NeverConfirmsBeforeFirstBlock",
+      "mutation": {
+        "find": "INVARIANT ConfirmedRecoverable",
+        "replace": "INVARIANT NeverConfirmsBeforeFirstBlock"
+      }
+    }
+  ]
+}

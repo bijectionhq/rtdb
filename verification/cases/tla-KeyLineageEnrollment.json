@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/KeyLineageEnrollment.cfg",
+    "source": "verification/tla/KeyLineageEnrollment.tla"
+  },
+  "cases": [
+    {
+      "order": 423,
+      "name": "tlc-key-lineage-enrollment"
+    },
+    {
+      "order": 424,
+      "name": "tlc-enrollment-trusts-missing-directory-history",
+      "violation": "AnchorBindsCiphertext",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"directory_only\""
+      }
+    },
+    {
+      "order": 425,
+      "name": "tlc-enrollment-installs-another-attempt",
+      "violation": "InstalledKeyMatchesAnchor",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"unbound_install\""
+      }
+    },
+    {
+      "order": 426,
+      "name": "tlc-enrollment-forgets-tombstone",
+      "violation": "RetirementIsTerminal",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"forget_tombstone\""
+      }
+    },
+    {
+      "order": 427,
+      "name": "tlc-enrollment-reopens-without-directory-history-witness",
+      "violation": "NeverReopensWithoutDirectoryHistory",
+      "mutation": {
+        "find": "INVARIANTS InstalledKeyMatchesAnchor AnchorBindsCiphertext RetirementIsTerminal",
+        "replace": "INVARIANT NeverReopensWithoutDirectoryHistory"
+      }
+    }
+  ]
+}

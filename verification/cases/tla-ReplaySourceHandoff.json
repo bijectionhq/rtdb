@@ -1,0 +1,67 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ReplaySourceHandoff.cfg",
+    "source": "verification/tla/ReplaySourceHandoff.tla"
+  },
+  "cases": [
+    {
+      "order": 513,
+      "name": "tlc-replay-source-handoff"
+    },
+    {
+      "order": 514,
+      "name": "tlc-replay-source-handoff-unsynced",
+      "violation": "ArchiveComplete",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"publish_unsynced\""
+      }
+    },
+    {
+      "order": 515,
+      "name": "tlc-replay-source-handoff-foreign-cut",
+      "violation": "ArchiveComplete",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"accept_foreign_cut\""
+      }
+    },
+    {
+      "order": 516,
+      "name": "tlc-replay-source-handoff-original-reader",
+      "violation": "OriginalReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_original_reader\""
+      }
+    },
+    {
+      "order": 517,
+      "name": "tlc-replay-source-handoff-confirmation",
+      "violation": "OriginalReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_confirmation\""
+      }
+    },
+    {
+      "order": 518,
+      "name": "tlc-replay-source-handoff-copy-drain",
+      "violation": "CopyReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trim_before_drain\""
+      }
+    },
+    {
+      "order": 519,
+      "name": "tlc-replay-source-handoff-retirement-witness",
+      "violation": "NeverReadsArchiveAfterOriginalRetirement",
+      "mutation": {
+        "find": "INVARIANTS ArchiveComplete OriginalReadable CopyReadable",
+        "replace": "INVARIANT NeverReadsArchiveAfterOriginalRetirement"
+      }
+    }
+  ]
+}

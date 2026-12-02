@@ -1,0 +1,112 @@
+{
+  "defaults": {
+    "config": "verification/tla/HostedPackRetirement.cfg",
+    "source": "verification/tla/HostedPackRetirement.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 587,
+      "name": "tlc-hosted-pack-retirement"
+    },
+    {
+      "tool": "tlc",
+      "order": 588,
+      "name": "tlc-hosted-pack-retirement-allow-partial-coverage",
+      "violation": "CompleteCoverage",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT Members = {1, 2}\nINVARIANT Safe",
+        "replace": "Mutation = \"allow_partial_coverage\"\nCONSTANT Members = {1, 2}\nINVARIANT CompleteCoverage"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 589,
+      "name": "tlc-hosted-pack-retirement-count-stale-evidence",
+      "violation": "CompleteCoverage",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT Members = {1, 2}\nINVARIANT Safe",
+        "replace": "Mutation = \"count_stale_evidence\"\nCONSTANT Members = {1, 2}\nINVARIANT CompleteCoverage"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 590,
+      "name": "tlc-hosted-pack-retirement-ignore-grace",
+      "violation": "CompleteCoverage",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT Members = {1, 2}\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_grace\"\nCONSTANT Members = {1, 2}\nINVARIANT CompleteCoverage"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 591,
+      "name": "tlc-hosted-pack-retirement-ignore-current-root",
+      "violation": "SuccessorAvailable",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT Members = {1, 2}\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_current_root\"\nCONSTANT Members = {1, 2}\nINVARIANT SuccessorAvailable"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 592,
+      "name": "tlc-hosted-pack-retirement-ignore-hold",
+      "violation": "HoldsRespected",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT Members = {1, 2}\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_hold\"\nCONSTANT Members = {1, 2}\nINVARIANT HoldsRespected"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 593,
+      "name": "tlc-hosted-pack-retirement-ignore-reference",
+      "violation": "HoldsRespected",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT Members = {1, 2}\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_reference\"\nCONSTANT Members = {1, 2}\nINVARIANT HoldsRespected"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 594,
+      "name": "tlc-hosted-pack-retirement-erase-path",
+      "violation": "ReplacementSurvives",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT Members = {1, 2}\nINVARIANT Safe",
+        "replace": "Mutation = \"erase_path\"\nCONSTANT Members = {1, 2}\nINVARIANT ReplacementSurvives"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 595,
+      "name": "tlc-hosted-pack-retirement-completion-witness",
+      "violation": "NeverSettlesAllMarkersAfterReplacement",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverSettlesAllMarkersAfterReplacement"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 1013,
+      "name": "apalache-hosted-pack-retirement",
+      "invariant": "Safe",
+      "length": 8
+    },
+    {
+      "tool": "apalache",
+      "order": 1014,
+      "name": "apalache-hosted-pack-retirement-partial-coverage",
+      "invariant": "CompleteCoverage",
+      "length": 8,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"allow_partial_coverage\""
+      },
+      "counterexample": "incomplete pack release coverage"
+    }
+  ]
+}

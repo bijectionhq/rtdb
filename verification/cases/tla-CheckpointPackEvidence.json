@@ -1,0 +1,88 @@
+{
+  "defaults": {
+    "config": "verification/tla/CheckpointPackEvidence.cfg",
+    "source": "verification/tla/CheckpointPackEvidence.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 732,
+      "name": "tlc-checkpoint-pack-evidence"
+    },
+    {
+      "tool": "tlc",
+      "order": 733,
+      "name": "tlc-checkpoint-pack-evidence-trust-staged",
+      "violation": "CheckRequiresStoredPack",
+      "mutation": {
+        "find": "Mode = \"fresh\"",
+        "replace": "Mode = \"trust_staged\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 734,
+      "name": "tlc-checkpoint-pack-evidence-trust-cached",
+      "violation": "CheckRequiresStoredPack",
+      "mutation": {
+        "find": "Mode = \"fresh\"",
+        "replace": "Mode = \"trust_cached\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 735,
+      "name": "tlc-checkpoint-pack-evidence-collection-between-check-and-submit",
+      "violation": "SubmitRequiresStoredPack",
+      "mutation": {
+        "find": "INVARIANT CheckRequiresStoredPack",
+        "replace": "INVARIANT SubmitRequiresStoredPack"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 736,
+      "name": "tlc-checkpoint-pack-evidence-with-hold",
+      "mutation": {
+        "find": "Mode = \"fresh\"\nINVARIANT CheckRequiresStoredPack",
+        "replace": "Mode = \"hold\"\nINVARIANTS CheckRequiresStoredPack SubmitRequiresStoredPack"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 737,
+      "name": "tlc-checkpoint-pack-evidence-submit-witness",
+      "violation": "NeverSubmitsStoredPack",
+      "mutation": {
+        "find": "INVARIANT CheckRequiresStoredPack",
+        "replace": "INVARIANT NeverSubmitsStoredPack"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 1021,
+      "name": "apalache-checkpoint-pack-evidence",
+      "invariant": "CheckRequiresStoredPack",
+      "length": 7
+    },
+    {
+      "tool": "apalache",
+      "order": 1022,
+      "name": "apalache-checkpoint-pack-evidence-collection-between-check-and-submit",
+      "invariant": "SubmitRequiresStoredPack",
+      "length": 7,
+      "counterexample": "collection follows the fresh check before submission"
+    },
+    {
+      "tool": "apalache",
+      "order": 1023,
+      "name": "apalache-checkpoint-pack-evidence-with-hold",
+      "invariant": "SubmitRequiresStoredPack",
+      "length": 7,
+      "mutation": {
+        "find": "Mode = \"fresh\"",
+        "replace": "Mode = \"hold\""
+      }
+    }
+  ]
+}

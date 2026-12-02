@@ -1,0 +1,73 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/SearchWindows.lean"
+    ],
+    "files": [
+      "verification/lean/SearchWindows.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 291,
+      "name": "lean-search-windows-baseline",
+      "expect": {
+        "axiom_reports": 7
+      }
+    },
+    {
+      "order": 292,
+      "name": "lean-search-windows-longest-document",
+      "expect": {
+        "failed_theorems": [
+          "summary_bounds_every_posting",
+          "summary_bounds_every_posting",
+          "summary_combines_extrema_from_different_postings"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SearchWindows.lean",
+          "find": "min posting.length impact.length",
+          "replace": "max posting.length impact.length"
+        }
+      ]
+    },
+    {
+      "order": 293,
+      "name": "lean-search-windows-intersect-next-window",
+      "expect": {
+        "failed_theorems": [
+          "intersection_keeps_a_shared_window",
+          "intersection_keeps_every_matching_document"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SearchWindows.lean",
+          "find": "(windows term).contains window",
+          "replace": "(windows term).contains (window + 1)"
+        }
+      ]
+    },
+    {
+      "order": 294,
+      "name": "lean-search-windows-shift-lower-bound",
+      "expect": {
+        "failed_theorems": [
+          "a_window_reads_its_first_document",
+          "scanning_interval_matches_assignment",
+          "scanning_interval_matches_assignment"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SearchWindows.lean",
+          "find": "min (window * 128) maxWord",
+          "replace": "min (window * 128 + 1) maxWord"
+        }
+      ]
+    }
+  ]
+}

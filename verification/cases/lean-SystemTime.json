@@ -1,0 +1,71 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/SystemTime.lean"
+    ],
+    "files": [
+      "verification/lean/SystemTime.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 35,
+      "name": "lean-system-time-baseline",
+      "expect": {
+        "axiom_reports": 6
+      }
+    },
+    {
+      "order": 36,
+      "name": "lean-system-time-raw-catalog-clock",
+      "expect": {
+        "failed_theorems": [
+          "catalog_and_explicit_refusals_use_the_same_clock",
+          "chosen_time_advances"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SystemTime.lean",
+          "find": "| .catalog clock => automatic maximum previous clock",
+          "replace": "| .catalog clock => some clock"
+        }
+      ]
+    },
+    {
+      "order": 37,
+      "name": "lean-system-time-admit-an-equal-time",
+      "expect": {
+        "failed_theorems": [
+          "an_admitted_time_follows_its_predecessor",
+          "catalog_and_explicit_refusals_use_the_same_clock",
+          "chosen_time_advances"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SystemTime.lean",
+          "find": "| some floor => decide (floor < requested)",
+          "replace": "| some floor => decide (floor ≤ requested)"
+        }
+      ]
+    },
+    {
+      "order": 38,
+      "name": "lean-system-time-refuse-a-future-time",
+      "expect": {
+        "failed_theorems": [
+          "catalog_and_explicit_refusals_use_the_same_clock"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SystemTime.lean",
+          "find": "| some floor => decide (floor < requested)",
+          "replace": "| some floor => decide (floor < requested) && decide (requested ≤ 25)"
+        }
+      ]
+    }
+  ]
+}

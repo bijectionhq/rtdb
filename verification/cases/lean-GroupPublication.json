@@ -1,0 +1,55 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/GroupPublication.lean"
+    ],
+    "files": [
+      "verification/lean/GroupPublication.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 60,
+      "name": "lean-group-publication-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 61,
+      "name": "lean-group-publication-accept-unwitnessed-group",
+      "expect": {
+        "failed_theorems": [
+          "a_binding_covers_each_held_record",
+          "an_unwitnessed_group_cannot_bind"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/GroupPublication.lean",
+          "find": "!records.isEmpty && records.all",
+          "replace": "records.all"
+        }
+      ]
+    },
+    {
+      "order": 62,
+      "name": "lean-group-publication-trust-any-member",
+      "expect": {
+        "failed_theorems": [
+          "a_binding_covers_each_held_record",
+          "a_legacy_member_cannot_bind_the_group",
+          "several_versions_cannot_bind_the_same_group"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/GroupPublication.lean",
+          "find": "records.all (fun publication",
+          "replace": "records.any (fun publication"
+        }
+      ]
+    }
+  ]
+}

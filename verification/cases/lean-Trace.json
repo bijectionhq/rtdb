@@ -1,0 +1,39 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "directory": "lean-baseline",
+    "lean_path": "lean-baseline"
+  },
+  "cases": [
+    {
+      "order": 312,
+      "name": "lean-shared-trace",
+      "args": [
+        "--run",
+        "verification/lean/Trace.lean",
+        "verification/traces/temporal.tsv"
+      ],
+      "files": [
+        "verification/lean/Trace.lean",
+        "verification/traces/temporal.tsv"
+      ],
+      "expect": {
+        "stdout_contains": "13 trace observations match"
+      }
+    },
+    {
+      "order": 313,
+      "name": "lean-generated-trace",
+      "args": [
+        "--run",
+        "verification/lean/Trace.lean"
+      ],
+      "files": [
+        "verification/lean/Trace.lean"
+      ],
+      "expect": {
+        "generated_temporal_trace": true
+      }
+    }
+  ]
+}

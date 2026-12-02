@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/CacheGeneration.cfg",
+    "source": "verification/tla/CacheGeneration.tla"
+  },
+  "cases": [
+    {
+      "order": 448,
+      "name": "tlc-cache-current-publisher"
+    },
+    {
+      "order": 449,
+      "name": "tlc-cache-late-publisher",
+      "violation": "FreshLeaseReachable",
+      "mutation": {
+        "find": "LatePublish = FALSE",
+        "replace": "LatePublish = TRUE"
+      }
+    }
+  ]
+}

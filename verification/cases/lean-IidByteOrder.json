@@ -1,0 +1,84 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/IidByteOrder.lean"
+    ],
+    "files": [
+      "verification/lean/IidByteOrder.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 82,
+      "name": "lean-iid-byte-order-baseline",
+      "expect": {
+        "axiom_reports": 7
+      }
+    },
+    {
+      "order": 83,
+      "name": "lean-iid-byte-order-compare-signed-words",
+      "expect": {
+        "failed_theorems": [
+          "arrow_word_comparison_matches_eight_bytes"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/IidByteOrder.lean",
+          "find": "(left ^^^ 0x8000000000000000#64).slt (right ^^^ 0x8000000000000000#64) = true",
+          "replace": "left.slt right = true"
+        }
+      ]
+    },
+    {
+      "order": 84,
+      "name": "lean-iid-byte-order-reverse-head-order",
+      "expect": {
+        "failed_theorems": [
+          "arrow_leaf_comparison_matches_iid_then_descending_row"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/IidByteOrder.lean",
+          "find": "arrowWordBefore leftHead rightHead ∨",
+          "replace": "arrowWordBefore rightHead leftHead ∨"
+        }
+      ]
+    },
+    {
+      "order": 85,
+      "name": "lean-iid-byte-order-older-row-first",
+      "expect": {
+        "failed_theorems": [
+          "arrow_leaf_comparison_matches_iid_then_descending_row"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/IidByteOrder.lean",
+          "find": "(leftTail = rightTail ∧ rightRow < leftRow)))",
+          "replace": "(leftTail = rightTail ∧ leftRow < rightRow)))"
+        }
+      ]
+    },
+    {
+      "order": 86,
+      "name": "lean-iid-byte-order-rank-orders-oldest-first",
+      "expect": {
+        "failed_theorems": [
+          "iid_row_rank_agrees_with_the_key"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/IidByteOrder.lean",
+          "find": "unsignedWord iid * 4294967296 + (4294967295 - row)",
+          "replace": "unsignedWord iid * 4294967296 + row"
+        }
+      ]
+    }
+  ]
+}

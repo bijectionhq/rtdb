@@ -1,0 +1,40 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/TombstoneDisposal.cfg",
+    "source": "verification/tla/TombstoneDisposal.tla"
+  },
+  "cases": [
+    {
+      "order": 622,
+      "name": "tlc-tombstone-disposal"
+    },
+    {
+      "order": 623,
+      "name": "tlc-tombstone-disposal-untracked-retry",
+      "violation": "ReceiptMeansEmpty",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"untracked_retry\""
+      }
+    },
+    {
+      "order": 624,
+      "name": "tlc-tombstone-disposal-settle-before-drain",
+      "violation": "ReceiptMeansEmpty",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"settle_before_drain\""
+      }
+    },
+    {
+      "order": 625,
+      "name": "tlc-tombstone-disposal-late-completion-witness",
+      "violation": "NeverPurgesWithLateProviderWork",
+      "mutation": {
+        "find": "INVARIANT ReceiptMeansEmpty",
+        "replace": "INVARIANT NeverPurgesWithLateProviderWork"
+      }
+    }
+  ]
+}

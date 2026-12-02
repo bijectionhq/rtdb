@@ -1,0 +1,100 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ResidenceReaderRetention.lean"
+    ],
+    "files": [
+      "verification/lean/ResidenceReaderRetention.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 265,
+      "name": "lean-residence-reader-retention-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 266,
+      "name": "lean-residence-reader-retention-floor-omit-holds",
+      "expect": {
+        "failed_theorems": [
+          "floor_preserves_dependencies"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ResidenceReaderRetention.lean",
+          "find": "(mayDelete : FloorAllows retirement sweep)\n    (generation : Nat)",
+          "replace": "(mayDelete : retirement ≤ sweep.head ∧ True)\n    (generation : Nat)"
+        }
+      ]
+    },
+    {
+      "order": 267,
+      "name": "lean-residence-reader-retention-exact-omit-release-order",
+      "expect": {
+        "failed_theorems": [
+          "exact_preserves_dependencies"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ResidenceReaderRetention.lean",
+          "find": "(mayDelete : ExactAllows used retirement sweep)",
+          "replace": "(mayDelete : True ∧ ∀ cut, sweep.held cut → ¬ used cut)"
+        }
+      ]
+    },
+    {
+      "order": 268,
+      "name": "lean-residence-reader-retention-exact-omit-holds",
+      "expect": {
+        "failed_theorems": [
+          "exact_preserves_dependencies"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ResidenceReaderRetention.lean",
+          "find": "(mayDelete : ExactAllows used retirement sweep)",
+          "replace": "(mayDelete : retirement ≤ sweep.head ∧ True)"
+        }
+      ]
+    },
+    {
+      "order": 269,
+      "name": "lean-residence-reader-retention-compare-without-certificate",
+      "expect": {
+        "failed_theorems": [
+          "exact_allows_every_floor_deletion"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ResidenceReaderRetention.lean",
+          "find": "theorem exact_allows_every_floor_deletion (certified : Certified used retirement)",
+          "replace": "theorem exact_allows_every_floor_deletion (_certified : True)"
+        }
+      ]
+    },
+    {
+      "order": 270,
+      "name": "lean-residence-reader-retention-witness-overlaps-held-generation",
+      "expect": {
+        "failed_theorems": [
+          "exact_can_collect_with_an_unrelated_earlier_hold"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ResidenceReaderRetention.lean",
+          "find": "refine ⟨(· = 1), 2, ⟨2, (· = 0)⟩, ?_, ⟨1, rfl⟩, ?_, ?_⟩",
+          "replace": "refine ⟨(· = 0), 2, ⟨2, (· = 0)⟩, ?_, ⟨0, rfl⟩, ?_, ?_⟩"
+        }
+      ]
+    }
+  ]
+}

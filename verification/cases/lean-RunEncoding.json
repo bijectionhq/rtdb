@@ -1,0 +1,108 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/RunEncoding.lean"
+    ],
+    "files": [
+      "verification/lean/RunEncoding.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 70,
+      "name": "lean-run-encoding-baseline",
+      "expect": {
+        "axiom_reports": 9
+      }
+    },
+    {
+      "order": 71,
+      "name": "lean-run-encoding-inclusive-end",
+      "expect": {
+        "failed_theorems": [
+          "a_returned_value_has_a_covering_run",
+          "a_returned_value_has_a_covering_run",
+          "end_lookup_matches_expansion",
+          "end_lookup_matches_expansion",
+          "first_end_after_at_position",
+          "first_end_after_at_position"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RunEncoding.lean",
+          "find": "if logicalIndex < stop",
+          "replace": "if logicalIndex ≤ stop"
+        }
+      ]
+    },
+    {
+      "order": 72,
+      "name": "lean-run-encoding-lose-slice-origin",
+      "expect": {
+        "failed_theorems": [
+          "arrow_search_for_a_slice_matches_plain",
+          "encoded_slice_read_matches_plain"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RunEncoding.lean",
+          "find": "firstEndAfter (start + row) runs",
+          "replace": "firstEndAfter (0 + row) runs"
+        }
+      ]
+    },
+    {
+      "order": 73,
+      "name": "lean-run-encoding-stay-at-exact-end",
+      "expect": {
+        "failed_theorems": [
+          "arrow_physical_index_is_first_exclusive_end",
+          "arrow_physical_index_is_first_exclusive_end"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RunEncoding.lean",
+          "find": "| .found j => j + 1",
+          "replace": "| .found j => j"
+        }
+      ]
+    },
+    {
+      "order": 74,
+      "name": "lean-run-encoding-read-before-insertion",
+      "expect": {
+        "failed_theorems": [
+          "arrow_physical_index_is_first_exclusive_end",
+          "arrow_physical_index_is_first_exclusive_end"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RunEncoding.lean",
+          "find": "| .absent j => j",
+          "replace": "| .absent j => j - 1"
+        }
+      ]
+    },
+    {
+      "order": 75,
+      "name": "lean-run-encoding-drop-slice-offset-in-cast",
+      "expect": {
+        "failed_theorems": [
+          "signed_index_cast_preserves_sliced_coordinate"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/RunEncoding.lean",
+          "find": "(BitVec.ofNat width (start + row)).toInt = Int.ofNat (start + row)",
+          "replace": "(BitVec.ofNat width row).toInt = Int.ofNat (start + row)"
+        }
+      ]
+    }
+  ]
+}

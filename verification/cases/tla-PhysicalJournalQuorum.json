@@ -1,0 +1,40 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/PhysicalJournalQuorum.cfg",
+    "source": "verification/tla/PhysicalJournalQuorum.tla"
+  },
+  "cases": [
+    {
+      "order": 374,
+      "name": "tlc-physical-journal-quorum"
+    },
+    {
+      "order": 375,
+      "name": "tlc-physical-journal-quorum-counts-endpoints",
+      "violation": "DistinctVoteIdentities",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"count_endpoints\""
+      }
+    },
+    {
+      "order": 376,
+      "name": "tlc-physical-journal-quorum-trusts-opening-route",
+      "violation": "OnlyAdmittedJournalsVote",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_open_route\""
+      }
+    },
+    {
+      "order": 377,
+      "name": "tlc-physical-journal-quorum-rebound-witness",
+      "violation": "NeverConfirmsWithUnaffectedQuorum",
+      "mutation": {
+        "find": "INVARIANTS DistinctVoteIdentities OnlyAdmittedJournalsVote IntersectsPriorWrite",
+        "replace": "INVARIANT NeverConfirmsWithUnaffectedQuorum"
+      }
+    }
+  ]
+}

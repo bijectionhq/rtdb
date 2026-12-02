@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/CheckpointMetadataRetention.cfg",
+    "source": "verification/tla/CheckpointMetadataRetention.tla"
+  },
+  "cases": [
+    {
+      "order": 885,
+      "name": "tlc-checkpoint-metadata-retention"
+    },
+    {
+      "order": 886,
+      "name": "tlc-checkpoint-metadata-stale-admission",
+      "violation": "AdmittedMetadataPresent",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"allow_stale\""
+      }
+    },
+    {
+      "order": 887,
+      "name": "tlc-checkpoint-metadata-ignore-existing-holds",
+      "violation": "AdmittedMetadataPresent",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_existing_holds\""
+      }
+    },
+    {
+      "order": 888,
+      "name": "tlc-checkpoint-metadata-publish-backwards",
+      "violation": "PublishedMetadataPresent",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"publish_backwards\""
+      }
+    },
+    {
+      "order": 889,
+      "name": "tlc-checkpoint-metadata-collection-witness",
+      "violation": "NeverCollectsSupersededMetadata",
+      "mutation": {
+        "find": "INVARIANTS PublishedMetadataPresent AdmittedMetadataPresent",
+        "replace": "INVARIANT NeverCollectsSupersededMetadata"
+      }
+    }
+  ]
+}

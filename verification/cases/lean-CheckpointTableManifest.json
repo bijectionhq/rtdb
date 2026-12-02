@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/CheckpointTableManifest.lean"
+    ],
+    "files": [
+      "verification/lean/CheckpointTableManifest.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 249,
+      "name": "lean-checkpoint-table-manifest-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 250,
+      "name": "lean-checkpoint-table-manifest-include-unregistered-tables",
+      "expect": {
+        "failed_theorems": [
+          "published_manifest_covers_exactly_the_registered_tables"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointTableManifest.lean",
+          "find": "if registry table then some (digest (written table)) else none",
+          "replace": "some (digest (written table))"
+        }
+      ]
+    },
+    {
+      "order": 251,
+      "name": "lean-checkpoint-table-manifest-trust-any-table-block",
+      "expect": {
+        "failed_theorems": [
+          "acceptance_preserves_each_bound_table"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointTableManifest.lean",
+          "find": "manifest table = some (digest (observed table))",
+          "replace": "(manifest table).isSome"
+        }
+      ]
+    }
+  ]
+}

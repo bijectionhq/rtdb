@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReplicaTrimAdmission.lean"
+    ],
+    "files": [
+      "verification/lean/ReplicaTrimAdmission.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 196,
+      "name": "lean-replica-trim-admission-baseline",
+      "expect": {
+        "axiom_reports": 3
+      }
+    },
+    {
+      "order": 197,
+      "name": "lean-replica-trim-admission-trust-physical-floor",
+      "expect": {
+        "failed_theorems": [
+          "step_preserves_admission"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReplicaTrimAdmission.lean",
+          "find": "  state.authorized ≤ first\n",
+          "replace": "  state.floor ≤ first\n"
+        }
+      ]
+    },
+    {
+      "order": 198,
+      "name": "lean-replica-trim-admission-ignore-recovery",
+      "expect": {
+        "failed_theorems": [
+          "step_preserves_admission"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReplicaTrimAdmission.lean",
+          "find": "  ∀ reader lowest, state.held reader = some lowest → first ≤ lowest\n",
+          "replace": "  True\n"
+        }
+      ]
+    }
+  ]
+}

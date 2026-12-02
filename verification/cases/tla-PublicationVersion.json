@@ -1,0 +1,92 @@
+{
+  "defaults": {
+    "config": "verification/tla/PublicationVersion.cfg",
+    "source": "verification/tla/PublicationVersion.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 772,
+      "name": "tlc-publication-version"
+    },
+    {
+      "tool": "tlc",
+      "order": 773,
+      "name": "tlc-publication-version-head-after-write",
+      "violation": "BindsCheckedVersion",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"head_after_write\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 774,
+      "name": "tlc-publication-version-head-after-read",
+      "violation": "BindsCheckedVersion",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"head_after_read\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 775,
+      "name": "tlc-publication-version-ignore-attempt",
+      "violation": "BindsCheckedVersion",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_attempt\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 776,
+      "name": "tlc-publication-version-ignore-publication",
+      "violation": "RetirementMatchesBinding",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_publication\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 777,
+      "name": "tlc-publication-version-lost-reply",
+      "violation": "LostReplyWitness",
+      "mutation": {
+        "find": "INVARIANTS BindsCheckedVersion RetirementMatchesBinding",
+        "replace": "INVARIANT LostReplyWitness"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 778,
+      "name": "tlc-publication-version-verified-retry",
+      "violation": "VerifiedRetryWitness",
+      "mutation": {
+        "find": "INVARIANTS BindsCheckedVersion RetirementMatchesBinding",
+        "replace": "INVARIANT VerifiedRetryWitness"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 975,
+      "name": "apalache-publication-version",
+      "invariant": "Safety",
+      "length": 6
+    },
+    {
+      "tool": "apalache",
+      "order": 976,
+      "name": "apalache-publication-version-head-after-read",
+      "invariant": "BindsCheckedVersion",
+      "length": 6,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"head_after_read\""
+      },
+      "counterexample": "a later version substituted for the verified read"
+    }
+  ]
+}

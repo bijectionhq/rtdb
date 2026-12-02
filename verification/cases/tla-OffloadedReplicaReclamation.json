@@ -1,0 +1,112 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/OffloadedReplicaReclamation.cfg",
+    "source": "verification/tla/OffloadedReplicaReclamation.tla"
+  },
+  "cases": [
+    {
+      "order": 896,
+      "name": "tlc-offloaded-replica-reclamation"
+    },
+    {
+      "order": 897,
+      "name": "tlc-offloaded-replica-pending-append",
+      "violation": "BindingNamesCommittedRecord",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"trust_pending_append\"\nINVARIANT BindingNamesCommittedRecord"
+      }
+    },
+    {
+      "order": 898,
+      "name": "tlc-offloaded-replica-incomplete-successor",
+      "violation": "FenceHasCompleteSuccessor",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"omit_successor_member\"\nINVARIANT FenceHasCompleteSuccessor"
+      }
+    },
+    {
+      "order": 899,
+      "name": "tlc-offloaded-replica-live-read",
+      "violation": "AdmittedReaderCanResolve",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_live_read\"\nINVARIANT AdmittedReaderCanResolve"
+      }
+    },
+    {
+      "order": 900,
+      "name": "tlc-offloaded-replica-reopen-fenced-route",
+      "violation": "ExcludedRouteStaysClosed",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"reopen_fenced_route\"\nINVARIANT ExcludedRouteStaysClosed"
+      }
+    },
+    {
+      "order": 901,
+      "name": "tlc-offloaded-replica-delete-without-key-withdrawal",
+      "violation": "DeletionHasExactGrant",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"delete_without_key_withdrawal\"\nINVARIANT DeletionHasExactGrant"
+      }
+    },
+    {
+      "order": 902,
+      "name": "tlc-offloaded-replica-lose-grant-on-crash",
+      "violation": "SettlementHasExactPlan",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"lose_grant_on_crash\"\nINVARIANT SettlementHasExactPlan"
+      }
+    },
+    {
+      "order": 903,
+      "name": "tlc-offloaded-replica-unrelated-hold",
+      "violation": "temporal:ReclaimsExcludedPublication",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"global_floor\""
+      }
+    },
+    {
+      "order": 904,
+      "name": "tlc-offloaded-replica-absent-journal",
+      "violation": "temporal:ReclaimsExcludedPublication",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"wait_for_all_journals\""
+      }
+    },
+    {
+      "order": 905,
+      "name": "tlc-offloaded-replica-delete-key",
+      "violation": "OtherVersionsSurvive",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"delete_by_key\"\nINVARIANT OtherVersionsSurvive"
+      }
+    },
+    {
+      "order": 906,
+      "name": "tlc-offloaded-replica-lost-reply-and-crash-witness",
+      "violation": "NeverSettlesLostReplyAfterCrash",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverSettlesLostReplyAfterCrash"
+      }
+    },
+    {
+      "order": 907,
+      "name": "tlc-offloaded-replica-lost-delete-reply-witness",
+      "violation": "NeverSettlesAfterDeleteCrash",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverSettlesAfterDeleteCrash"
+      }
+    }
+  ]
+}

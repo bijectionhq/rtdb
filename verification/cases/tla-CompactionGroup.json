@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/CompactionGroup.cfg",
+    "source": "verification/tla/CompactionGroup.tla"
+  },
+  "cases": [
+    {
+      "order": 469,
+      "name": "tlc-complete-compaction-group"
+    },
+    {
+      "order": 470,
+      "name": "tlc-compaction-group-early-child",
+      "violation": "ExactCoverage",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"early_child\""
+      }
+    },
+    {
+      "order": 471,
+      "name": "tlc-compaction-group-early-parent",
+      "violation": "ExactCoverage",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"early_parent\""
+      }
+    },
+    {
+      "order": 472,
+      "name": "tlc-compaction-group-pending-write",
+      "violation": "PublishedOutputReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"pending_write\""
+      }
+    },
+    {
+      "order": 473,
+      "name": "tlc-compaction-group-reachable",
+      "violation": "OnlyParentsCaptured",
+      "mutation": {
+        "find": "INVARIANTS TypeOK ExactCoverage PublishedOutputReadable",
+        "replace": "INVARIANT OnlyParentsCaptured"
+      }
+    }
+  ]
+}

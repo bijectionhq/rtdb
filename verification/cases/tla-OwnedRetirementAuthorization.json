@@ -1,0 +1,40 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/OwnedRetirementAuthorization.cfg",
+    "source": "verification/tla/OwnedRetirementAuthorization.tla"
+  },
+  "cases": [
+    {
+      "order": 577,
+      "name": "tlc-owned-retirement-authorization"
+    },
+    {
+      "order": 578,
+      "name": "tlc-owned-retirement-authorize-stale-owner",
+      "violation": "AuthorizationUsesCurrentOwner",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"skip_revision\"\nINVARIANT AuthorizationUsesCurrentOwner"
+      }
+    },
+    {
+      "order": 579,
+      "name": "tlc-owned-retirement-authorize-unfenced",
+      "violation": "AuthorizationFencesBoth",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"skip_fence\"\nINVARIANT AuthorizationFencesBoth"
+      }
+    },
+    {
+      "order": 580,
+      "name": "tlc-owned-retirement-recheck-witness",
+      "violation": "NeverSettlesAfterRecheck",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverSettlesAfterRecheck"
+      }
+    }
+  ]
+}

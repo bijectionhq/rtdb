@@ -1,0 +1,72 @@
+{
+  "defaults": {
+    "config": "verification/tla/SystemClock.cfg",
+    "source": "verification/tla/SystemClock.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 453,
+      "name": "tlc-system-clock"
+    },
+    {
+      "tool": "tlc",
+      "order": 454,
+      "name": "tlc-system-clock-raw-catalog",
+      "violation": "StrictSystemTime",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"raw_catalog\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 455,
+      "name": "tlc-system-clock-durable-head",
+      "violation": "StrictSystemTime",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"durable_head\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 456,
+      "name": "tlc-system-clock-empty-restart",
+      "violation": "StrictSystemTime",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"empty_restart\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 457,
+      "name": "tlc-system-clock-recovery-witness",
+      "violation": "NoCatalogAfterRestart",
+      "mutation": {
+        "find": "INVARIANT StrictSystemTime",
+        "replace": "INVARIANT NoCatalogAfterRestart"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 970,
+      "name": "apalache-system-clock",
+      "invariant": "StrictSystemTime",
+      "length": 8
+    },
+    {
+      "tool": "apalache",
+      "order": 971,
+      "name": "apalache-system-clock-empty-restart",
+      "invariant": "StrictSystemTime",
+      "length": 8,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"empty_restart\""
+      },
+      "counterexample": "regressing restart clock"
+    }
+  ]
+}

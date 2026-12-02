@@ -1,0 +1,130 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/JournalProvenance.cfg",
+    "source": "verification/tla/JournalProvenance.tla"
+  },
+  "cases": [
+    {
+      "order": 378,
+      "name": "tlc-journal-provenance"
+    },
+    {
+      "order": 379,
+      "name": "tlc-journal-provenance-overwrites-observed-original",
+      "violation": "action:OverwriteProtectsObservedOriginal",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"overwrite_observed\""
+      }
+    },
+    {
+      "order": 380,
+      "name": "tlc-journal-provenance-compaction-drops-provenance",
+      "violation": "action:CompactionPreservesEvidence",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"compact_drops_provenance\""
+      }
+    },
+    {
+      "order": 381,
+      "name": "tlc-journal-provenance-compaction-drops-sample",
+      "violation": "action:CompactionPreservesEvidence",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"compact_drops_sample\""
+      }
+    },
+    {
+      "order": 382,
+      "name": "tlc-journal-provenance-replay-drops-provenance",
+      "violation": "action:ReplayRestoresEvidence",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"replay_drops_provenance\""
+      }
+    },
+    {
+      "order": 383,
+      "name": "tlc-journal-provenance-replay-drops-sample",
+      "violation": "action:ReplayRestoresEvidence",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"replay_drops_sample\""
+      }
+    },
+    {
+      "order": 384,
+      "name": "tlc-journal-provenance-samples-copy",
+      "violation": "action:NewSamplesHaveOriginalSync",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"sample_copy\""
+      }
+    },
+    {
+      "order": 385,
+      "name": "tlc-journal-provenance-imports-move-sample",
+      "violation": "action:NewSamplesHaveOriginalSync",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"import_move_sample\""
+      }
+    },
+    {
+      "order": 386,
+      "name": "tlc-journal-provenance-resamples-replayed-original",
+      "violation": "action:NewSamplesHaveOriginalSync",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"resample_replayed_original\""
+      }
+    },
+    {
+      "order": 387,
+      "name": "tlc-journal-provenance-reports-copy-as-original",
+      "violation": "ReportsMatchLocalEvidence",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"report_copy_as_original\""
+      }
+    },
+    {
+      "order": 388,
+      "name": "tlc-journal-provenance-reports-sample-after-compacted-replay-witness",
+      "violation": "NeverReportsSampleAfterCompactedReplay",
+      "mutation": {
+        "find": "INVARIANT ReportsMatchLocalEvidence",
+        "replace": "INVARIANTS ReportsMatchLocalEvidence NeverReportsSampleAfterCompactedReplay"
+      }
+    },
+    {
+      "order": 389,
+      "name": "tlc-journal-provenance-reports-interrupted-original-witness",
+      "violation": "NeverReportsInterruptedOriginalAfterCompactedReplay",
+      "mutation": {
+        "find": "INVARIANT ReportsMatchLocalEvidence",
+        "replace": "INVARIANTS ReportsMatchLocalEvidence NeverReportsInterruptedOriginalAfterCompactedReplay"
+      }
+    },
+    {
+      "order": 390,
+      "name": "tlc-journal-provenance-reports-moved-copy-witness",
+      "violation": "NeverReportsMovedCopyAfterCompactedReplay",
+      "mutation": {
+        "find": "INVARIANT ReportsMatchLocalEvidence",
+        "replace": "INVARIANTS ReportsMatchLocalEvidence NeverReportsMovedCopyAfterCompactedReplay"
+      }
+    },
+    {
+      "order": 391,
+      "name": "tlc-journal-provenance-reports-replacement-witness",
+      "violation": "NeverReportsReplacementOfSampledOriginal",
+      "mutation": {
+        "find": "INVARIANT ReportsMatchLocalEvidence",
+        "replace": "INVARIANTS ReportsMatchLocalEvidence NeverReportsReplacementOfSampledOriginal"
+      }
+    }
+  ]
+}

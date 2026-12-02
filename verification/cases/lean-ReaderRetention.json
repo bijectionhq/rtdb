@@ -1,0 +1,53 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReaderRetention.lean"
+    ],
+    "files": [
+      "verification/lean/ReaderRetention.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 184,
+      "name": "lean-reader-retention-baseline",
+      "expect": {
+        "axiom_reports": 3,
+        "axioms_only": true
+      }
+    },
+    {
+      "order": 185,
+      "name": "lean-reader-retention-include-expiry",
+      "expect": {
+        "failed_theorems": [
+          "lease_read_finishes_before_reclamation"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReaderRetention.lean",
+          "find": "readerClock + skewBound + ioBound < expiry",
+          "replace": "readerClock + skewBound + ioBound ≤ expiry"
+        }
+      ]
+    },
+    {
+      "order": 186,
+      "name": "lean-reader-retention-drop-on-close",
+      "expect": {
+        "failed_theorems": [
+          "pin_step_preserves_entitlement"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReaderRetention.lean",
+          "find": "opened := false, pinned := decide (0 < s.active)",
+          "replace": "opened := false, pinned := false"
+        }
+      ]
+    }
+  ]
+}

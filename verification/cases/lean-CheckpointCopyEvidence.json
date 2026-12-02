@@ -1,0 +1,85 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/CheckpointCopyEvidence.lean"
+    ],
+    "files": [
+      "verification/lean/CheckpointCopyEvidence.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 219,
+      "name": "lean-checkpoint-copy-evidence-baseline",
+      "expect": {
+        "axiom_reports": 5
+      }
+    },
+    {
+      "order": 220,
+      "name": "lean-checkpoint-copy-evidence-erase-physical-binding",
+      "expect": {
+        "failed_theorems": [
+          "copied_members_match_the_plan"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointCopyEvidence.lean",
+          "find": "  planned.version = body.version ∧",
+          "replace": "  True ∧"
+        }
+      ]
+    },
+    {
+      "order": 221,
+      "name": "lean-checkpoint-copy-evidence-erase-bound-metadata",
+      "expect": {
+        "failed_theorems": [
+          "copied_members_match_the_plan"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointCopyEvidence.lean",
+          "find": "  ∀ digest, planned.digest = some digest → body.digest = digest",
+          "replace": "  True"
+        }
+      ]
+    },
+    {
+      "order": 222,
+      "name": "lean-checkpoint-copy-evidence-skip-budget-debit",
+      "expect": {
+        "failed_theorems": [
+          "a_funded_inventory_uses_its_exact_cost",
+          "successful_plan_conserves_budget"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointCopyEvidence.lean",
+          "find": "then charge (remaining - cost) tail else none",
+          "replace": "then charge remaining tail else none"
+        }
+      ]
+    },
+    {
+      "order": 223,
+      "name": "lean-checkpoint-copy-evidence-exclude-legacy-overhead",
+      "expect": {
+        "failed_theorems": [
+          "a_funded_framed_copy_fits_the_source_preflight"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/CheckpointCopyEvidence.lean",
+          "find": "(headerCoversLegacy : legacyOverhead ≤ header)",
+          "replace": "(headerCoversLegacy : True)"
+        }
+      ]
+    }
+  ]
+}

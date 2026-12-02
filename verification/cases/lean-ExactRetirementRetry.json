@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ExactRetirementRetry.lean"
+    ],
+    "files": [
+      "verification/lean/ExactRetirementRetry.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 229,
+      "name": "lean-exact-retirement-retry-baseline",
+      "expect": {
+        "axiom_reports": 4
+      }
+    },
+    {
+      "order": 230,
+      "name": "lean-exact-retirement-retry-ignore-version",
+      "expect": {
+        "failed_theorems": [
+          "an_exact_removal_preserves_other_versions"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ExactRetirementRetry.lean",
+          "find": "¬ (listedKey = key ∧ listedVersion = version)",
+          "replace": "¬ (listedKey = key)"
+        }
+      ]
+    },
+    {
+      "order": 231,
+      "name": "lean-exact-retirement-retry-trust-incomplete-inventory",
+      "expect": {
+        "failed_theorems": [
+          "a_complete_negative_observation_establishes_absence"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ExactRetirementRetry.lean",
+          "find": "  actual key version → listed key version",
+          "replace": "  listed key version → actual key version"
+        }
+      ]
+    }
+  ]
+}

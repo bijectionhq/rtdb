@@ -1,0 +1,67 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/FundedRecoveryEndgame.cfg",
+    "source": "verification/tla/FundedRecoveryEndgame.tla"
+  },
+  "cases": [
+    {
+      "order": 392,
+      "name": "tlc-funded-recovery-endgame"
+    },
+    {
+      "order": 393,
+      "name": "tlc-funded-recovery-early-acknowledgement",
+      "violation": "AcknowledgementsAreVisible",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ack_before_publication\""
+      }
+    },
+    {
+      "order": 394,
+      "name": "tlc-funded-recovery-expired-grant-acknowledgement",
+      "violation": "ExpiredGrantCannotAcknowledge",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ack_after_grant\""
+      }
+    },
+    {
+      "order": 395,
+      "name": "tlc-funded-recovery-trim-crosses-live-hold",
+      "violation": "TrimPreservesHolds",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trim_held\""
+      }
+    },
+    {
+      "order": 396,
+      "name": "tlc-funded-recovery-selects-older-survivor",
+      "violation": "ExactGreatestCut",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"salvage_first\""
+      }
+    },
+    {
+      "order": 397,
+      "name": "tlc-funded-recovery-resends-unknown-attempt",
+      "violation": "OriginalDispatchedAtMostOnce",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"resend_unknown\""
+      }
+    },
+    {
+      "order": 398,
+      "name": "tlc-funded-recovery-publishes-late-timed-record",
+      "violation": "TimedRecordIsVisibleOnlyWithEvidence",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"late_timed_commit\""
+      }
+    }
+  ]
+}

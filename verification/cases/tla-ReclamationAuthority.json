@@ -1,0 +1,49 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/ReclamationAuthority.cfg",
+    "source": "verification/tla/ReclamationAuthority.tla"
+  },
+  "cases": [
+    {
+      "order": 477,
+      "name": "tlc-reclamation-authority"
+    },
+    {
+      "order": 478,
+      "name": "tlc-reclamation-one-reader",
+      "violation": "ReaderDependenciesAvailable",
+      "mutation": {
+        "find": "Mode = \"normal\"",
+        "replace": "Mode = \"one_reader\""
+      }
+    },
+    {
+      "order": 479,
+      "name": "tlc-reclamation-stale-after-authorization",
+      "violation": "ReaderDependenciesAvailable",
+      "mutation": {
+        "find": "Mode = \"normal\"",
+        "replace": "Mode = \"allow_stale\""
+      }
+    },
+    {
+      "order": 480,
+      "name": "tlc-reclamation-reuse-path",
+      "violation": "CurrentGenerationAvailable",
+      "mutation": {
+        "find": "Mode = \"normal\"",
+        "replace": "Mode = \"reuse_path\""
+      }
+    },
+    {
+      "order": 481,
+      "name": "tlc-reclamation-reachable",
+      "violation": "OldGenerationNeverDeleted",
+      "mutation": {
+        "find": "INVARIANTS TypeOK ReaderDependenciesAvailable CurrentGenerationAvailable",
+        "replace": "INVARIANT OldGenerationNeverDeleted"
+      }
+    }
+  ]
+}

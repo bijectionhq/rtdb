@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReplicaHoldClose.lean"
+    ],
+    "files": [
+      "verification/lean/ReplicaHoldClose.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 199,
+      "name": "lean-replica-hold-close-baseline",
+      "expect": {
+        "axiom_reports": 3
+      }
+    },
+    {
+      "order": 200,
+      "name": "lean-replica-hold-close-leave-revision-unchanged",
+      "expect": {
+        "failed_theorems": [
+          "close_fences_prior_admissions"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReplicaHoldClose.lean",
+          "find": "revision := registry.revision + 1",
+          "replace": "revision := registry.revision"
+        }
+      ]
+    },
+    {
+      "order": 201,
+      "name": "lean-replica-hold-close-drop-every-hold",
+      "expect": {
+        "failed_theorems": [
+          "close_consumes_only_its_hold"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReplicaHoldClose.lean",
+          "find": "else registry.holds current",
+          "replace": "else none"
+        }
+      ]
+    }
+  ]
+}

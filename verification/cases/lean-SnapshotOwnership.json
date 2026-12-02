@@ -1,0 +1,71 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/SnapshotOwnership.lean"
+    ],
+    "files": [
+      "verification/lean/SnapshotOwnership.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 101,
+      "name": "lean-snapshot-ownership-baseline",
+      "expect": {
+        "axiom_reports": 7
+      }
+    },
+    {
+      "order": 102,
+      "name": "lean-snapshot-ownership-retain-retired-owner",
+      "expect": {
+        "failed_theorems": [
+          "any_step_preserves_reference_ownership"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SnapshotOwnership.lean",
+          "find": "published := false\n    references := s.references - 1",
+          "replace": "published := true\n    references := s.references - 1"
+        }
+      ]
+    },
+    {
+      "order": 103,
+      "name": "lean-snapshot-ownership-release-with-another-reader",
+      "expect": {
+        "failed_theorems": [
+          "after_retirement_last_reader_releases_resources",
+          "any_step_preserves_reference_ownership",
+          "any_step_preserves_reference_ownership"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SnapshotOwnership.lean",
+          "find": "readers := s.readers - 1\n    references := s.references - 1\n    released := s.released || s.references == 1",
+          "replace": "readers := s.readers - 1\n    references := s.references - 1\n    released := s.released || s.references == 2"
+        }
+      ]
+    },
+    {
+      "order": 104,
+      "name": "lean-snapshot-ownership-acquire-after-retirement",
+      "expect": {
+        "failed_theorems": [
+          "any_step_preserves_reference_ownership",
+          "released_resources_admit_no_further_operations"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/SnapshotOwnership.lean",
+          "find": "s.published = true → Step s (openReader s)",
+          "replace": "s.published = s.published → Step s (openReader s)"
+        }
+      ]
+    }
+  ]
+}

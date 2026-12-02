@@ -1,0 +1,53 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/multi/lean/ReplayClosure.lean"
+    ],
+    "files": [
+      "verification/multi/lean/ReplayClosure.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 262,
+      "name": "lean-typed-replay-closure-baseline",
+      "expect": {
+        "axiom_reports": 19
+      }
+    },
+    {
+      "order": 263,
+      "name": "lean-typed-replay-closure-retain-expired-receipt-tries",
+      "expect": {
+        "failed_theorems": [
+          "expiring_receipt_garbage_l0_is_outside_the_checkpoint",
+          "replay_trie_selection_matches_retention"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/ReplayClosure.lean",
+          "find": "(tableTries table).filter fun trie => !(table.storesExpiringTransactionMetadata && trie.state == .garbage)",
+          "replace": "tableTries table"
+        }
+      ]
+    },
+    {
+      "order": 264,
+      "name": "lean-typed-replay-closure-skip-first-checkpointless-block",
+      "expect": {
+        "failed_theorems": [
+          "a_suffix_without_a_checkpoint_can_adopt_block_zero"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/multi/lean/ReplayClosure.lean",
+          "find": "(selected.checkpoint.map (fun checkpoint => checkpoint.root + 1)).getD 0",
+          "replace": "(selected.checkpoint.map (fun checkpoint => checkpoint.root + 1)).getD 1"
+        }
+      ]
+    }
+  ]
+}

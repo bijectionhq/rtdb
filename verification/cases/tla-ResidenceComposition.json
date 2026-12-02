@@ -1,0 +1,399 @@
+{
+  "defaults": {
+    "config": "verification/tla/ResidenceComposition.cfg",
+    "source": "verification/tla/ResidenceComposition.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 829,
+      "name": "tlc-residence-composition"
+    },
+    {
+      "tool": "tlc",
+      "order": 830,
+      "name": "tlc-residence-composition-admit-below-floor",
+      "violation": "RetainedCutsReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"admit_below_floor\""
+      },
+      "check_only": "RetainedCutsReadable"
+    },
+    {
+      "tool": "tlc",
+      "order": 831,
+      "name": "tlc-residence-composition-ignore-recovery",
+      "violation": "RetainedCutsReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_recovery\""
+      },
+      "check_only": "RetainedCutsReadable"
+    },
+    {
+      "tool": "tlc",
+      "order": 832,
+      "name": "tlc-residence-composition-trim-ignores-recovery",
+      "violation": "ReplaySurvivesTrim",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trim_ignores_recovery\""
+      },
+      "check_only": "ReplaySurvivesTrim"
+    },
+    {
+      "tool": "tlc",
+      "order": 833,
+      "name": "tlc-residence-composition-publish-after-close",
+      "violation": "PublicationRespectsClose",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"publish_after_close\""
+      },
+      "check_only": "PublicationRespectsClose"
+    },
+    {
+      "tool": "tlc",
+      "order": 834,
+      "name": "tlc-residence-composition-remove-by-path",
+      "violation": "RetainedCutsReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"remove_by_path\""
+      },
+      "check_only": "RetainedCutsReadable"
+    },
+    {
+      "tool": "tlc",
+      "order": 835,
+      "name": "tlc-residence-composition-dispose-before-drain",
+      "violation": "ClosedAfterDrain",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"dispose_before_drain\""
+      },
+      "check_only": "ClosedAfterDrain"
+    },
+    {
+      "tool": "tlc",
+      "order": 836,
+      "name": "tlc-residence-composition-copy-wrong-identity",
+      "violation": "ForkCopyMatches",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"copy_wrong_identity\""
+      },
+      "check_only": "ForkCopyMatches"
+    },
+    {
+      "tool": "tlc",
+      "order": 837,
+      "name": "tlc-residence-composition-erase-before-copy",
+      "violation": "ForkReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"erase_before_copy\""
+      },
+      "check_only": "ForkReadable"
+    },
+    {
+      "tool": "tlc",
+      "order": 838,
+      "name": "tlc-residence-composition-settle-before-absence",
+      "violation": "ReceiptConfirmsAbsence",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"settle_before_absence\""
+      },
+      "check_only": "ReceiptConfirmsAbsence"
+    },
+    {
+      "tool": "tlc",
+      "order": 839,
+      "name": "tlc-residence-composition-retirement-witness",
+      "violation": "NeverReclaimsWhileCurrentQueryOpen",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverReclaimsWhileCurrentQueryOpen"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 840,
+      "name": "tlc-residence-composition-disposal-witness",
+      "violation": "NeverDisposesAfterTrimAndForkCopy",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverDisposesAfterTrimAndForkCopy"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 931,
+      "name": "tlc-residence-authorities",
+      "mutation": {
+        "find": "ExtendAuthorities = FALSE",
+        "replace": "ExtendAuthorities = TRUE"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 932,
+      "name": "tlc-residence-reachability",
+      "mutation": {
+        "find": "SPECIFICATION Spec",
+        "replace": "SPECIFICATION ReachabilitySpec"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 933,
+      "name": "tlc-residence-detached-progress",
+      "violation": "NeverSettlesBodyAcrossHoldAndMissingJournal",
+      "mutation": {
+        "find": "SPECIFICATION Spec\nCONSTANT Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "SPECIFICATION ReachabilitySpec\nCONSTANT Mutation = \"none\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT NeverSettlesBodyAcrossHoldAndMissingJournal"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 934,
+      "name": "tlc-residence-reopen-body-dependency",
+      "violation": "ClosedBodyDependencies",
+      "mutation": {
+        "find": "SPECIFICATION Spec\nCONSTANT Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "SPECIFICATION ReachabilitySpec\nCONSTANT Mutation = \"reopen_body_dependency\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT ClosedBodyDependencies"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 935,
+      "name": "tlc-residence-grant-held-body",
+      "violation": "BodyGrantExcludesRecovery",
+      "mutation": {
+        "find": "SPECIFICATION Spec\nCONSTANT Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "SPECIFICATION ReachabilitySpec\nCONSTANT Mutation = \"grant_held_body\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT BodyGrantExcludesRecovery"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 936,
+      "name": "tlc-residence-fork-before-inventory",
+      "violation": "PublishedForkHasInventory",
+      "mutation": {
+        "find": "SPECIFICATION Spec\nCONSTANT Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "SPECIFICATION ReachabilitySpec\nCONSTANT Mutation = \"fork_before_inventory\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT PublishedForkHasInventory"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 937,
+      "name": "tlc-residence-replay-unverified-primary",
+      "violation": "RepairUsedVerifiedInventory",
+      "mutation": {
+        "find": "SPECIFICATION Spec\nCONSTANT Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "SPECIFICATION ReachabilitySpec\nCONSTANT Mutation = \"replay_unverified_primary\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT RepairUsedVerifiedInventory"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 938,
+      "name": "tlc-residence-accept-future-time",
+      "violation": "BoundedAppend",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"accept_future_time\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT BoundedAppend"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 939,
+      "name": "tlc-residence-unclamped-external",
+      "violation": "ExternalClamp",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"unclamped_external\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT ExternalClamp"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 940,
+      "name": "tlc-residence-reuse-names",
+      "violation": "DistinctNamingEpoch",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"reuse_names\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT DistinctNamingEpoch"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 941,
+      "name": "tlc-residence-ignore-floor-readers",
+      "violation": "FloorKeepsHeldCatalogs",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_floor_readers\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT FloorKeepsHeldCatalogs"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 942,
+      "name": "tlc-residence-rewind-receipt-clock",
+      "violation": "ReceiptExpiry",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"rewind_receipt_clock\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT ReceiptExpiry"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 943,
+      "name": "tlc-residence-collect-live-receipt",
+      "violation": "ReceiptExpiry",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"collect_live_receipt\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT ReceiptExpiry"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 944,
+      "name": "tlc-residence-replace-receipt-outcome",
+      "violation": "ReceiptReplay",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"replace_receipt_outcome\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT ReceiptReplay"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 945,
+      "name": "tlc-residence-use-stale-index",
+      "violation": "FreshCapture",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"use_stale_index\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT FreshCapture"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 946,
+      "name": "tlc-residence-ack-before-closure",
+      "violation": "AcknowledgedClosure",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"ack_before_closure\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT AcknowledgedClosure"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 947,
+      "name": "tlc-residence-arm-before-successor",
+      "violation": "ErasureHasSuccessor",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"arm_before_successor\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT ErasureHasSuccessor"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 948,
+      "name": "tlc-residence-use-revoked-cache",
+      "violation": "RevokedCacheClosed",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"use_revoked_cache\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT RevokedCacheClosed"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 949,
+      "name": "tlc-residence-skip-transport-deadline",
+      "violation": "OnlyLiveTransportWrites",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"skip_transport_deadline\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT OnlyLiveTransportWrites"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 950,
+      "name": "tlc-residence-dispose-ignores-answer",
+      "violation": "ClosedAfterDrain",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"dispose_ignores_answer\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT ClosedAfterDrain"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 951,
+      "name": "tlc-residence-ack-payload-quorum",
+      "violation": "AcknowledgedDecision",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"ack_payload_quorum\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT AcknowledgedDecision"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 952,
+      "name": "tlc-residence-read-unpublished-decision",
+      "violation": "FreshIndexHasPublication",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"read_unpublished_decision\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT FreshIndexHasPublication"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 953,
+      "name": "tlc-residence-lose-decision-on-activation",
+      "violation": "DecisionSurvivesActivation",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"lose_decision_on_activation\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT DecisionSurvivesActivation"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 954,
+      "name": "tlc-residence-grant-without-fence",
+      "violation": "RecoveryFenceProtectsDeletion",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"grant_without_fence\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT RecoveryFenceProtectsDeletion"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 955,
+      "name": "tlc-residence-trim-without-fence",
+      "violation": "RecoveryFenceProtectsDeletion",
+      "mutation": {
+        "find": "Mutation = \"none\"\nCONSTANT ExtendAuthorities = FALSE\nINVARIANT Safe",
+        "replace": "Mutation = \"trim_without_fence\"\nCONSTANT ExtendAuthorities = TRUE\nINVARIANT RecoveryFenceProtectsDeletion"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 981,
+      "name": "apalache-residence-composition",
+      "invariant": "Safe",
+      "length": 11
+    },
+    {
+      "tool": "apalache",
+      "order": 982,
+      "name": "apalache-residence-composition-trim-ignores-recovery",
+      "invariant": "ReplaySurvivesTrim",
+      "length": 8,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trim_ignores_recovery\""
+      },
+      "counterexample": "the replica suffix of an admitted recovery is missing"
+    }
+  ]
+}

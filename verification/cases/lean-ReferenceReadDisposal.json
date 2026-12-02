@@ -1,0 +1,68 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/ReferenceReadDisposal.lean"
+    ],
+    "files": [
+      "verification/lean/ReferenceReadDisposal.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 235,
+      "name": "lean-reference-read-disposal-baseline",
+      "expect": {
+        "axiom_reports": 3
+      }
+    },
+    {
+      "order": 236,
+      "name": "lean-reference-read-disposal-release-pending",
+      "expect": {
+        "failed_theorems": [
+          "every_step_keeps_reads_and_the_fork"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReferenceReadDisposal.lean",
+          "find": "      ¬ s.pending r →",
+          "replace": "      True →"
+        }
+      ]
+    },
+    {
+      "order": 237,
+      "name": "lean-reference-read-disposal-ignore-held-reads",
+      "expect": {
+        "failed_theorems": [
+          "every_step_keeps_reads_and_the_fork"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReferenceReadDisposal.lean",
+          "find": "(∀ r, ¬ s.held r) →",
+          "replace": "True →"
+        }
+      ]
+    },
+    {
+      "order": 238,
+      "name": "lean-reference-read-disposal-skip-copy",
+      "expect": {
+        "failed_theorems": [
+          "every_step_keeps_reads_and_the_fork"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/ReferenceReadDisposal.lean",
+          "find": "s.closed = true → s.copy = true →",
+          "replace": "s.closed = true → True →"
+        }
+      ]
+    }
+  ]
+}

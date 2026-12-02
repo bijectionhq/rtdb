@@ -1,0 +1,62 @@
+{
+  "defaults": {
+    "config": "verification/tla/Resolution.cfg",
+    "source": "verification/tla/Resolution.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 443,
+      "name": "tlc-validated"
+    },
+    {
+      "tool": "tlc",
+      "order": 444,
+      "name": "tlc-serialized",
+      "mutation": {
+        "find": "Mode = \"validated\"",
+        "replace": "Mode = \"serialized\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 445,
+      "name": "tlc-blind",
+      "violation": "NoLostUpdates",
+      "mutation": {
+        "find": "Mode = \"validated\"",
+        "replace": "Mode = \"blind\""
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 967,
+      "name": "apalache-validated",
+      "invariant": "NoLostUpdates",
+      "length": 8
+    },
+    {
+      "tool": "apalache",
+      "order": 968,
+      "name": "apalache-serialized",
+      "invariant": "NoLostUpdates",
+      "length": 8,
+      "mutation": {
+        "find": "Mode = \"validated\"",
+        "replace": "Mode = \"serialized\""
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 969,
+      "name": "apalache-blind",
+      "invariant": "NoLostUpdates",
+      "length": 8,
+      "mutation": {
+        "find": "Mode = \"validated\"",
+        "replace": "Mode = \"blind\""
+      },
+      "counterexample": "lost-update"
+    }
+  ]
+}

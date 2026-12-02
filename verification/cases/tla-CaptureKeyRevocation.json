@@ -1,0 +1,76 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "config": "verification/tla/CaptureKeyRevocation.cfg",
+    "source": "verification/tla/CaptureKeyRevocation.tla"
+  },
+  "cases": [
+    {
+      "order": 408,
+      "name": "tlc-capture-key-revocation"
+    },
+    {
+      "order": 409,
+      "name": "tlc-capture-key-bypasses-tombstone",
+      "violation": "NoPostClosureUse",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"bypass_tombstone\""
+      }
+    },
+    {
+      "order": 410,
+      "name": "tlc-capture-key-ignores-active-provider",
+      "violation": "NoPostClosureUse",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_active_provider\""
+      }
+    },
+    {
+      "order": 411,
+      "name": "tlc-capture-key-exports-material",
+      "violation": "CommitHasClosedKey",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"export_material\""
+      }
+    },
+    {
+      "order": 412,
+      "name": "tlc-capture-key-publishes-before-withdrawal",
+      "violation": "CommitHasClosedKey",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"publish_before_withdrawal\""
+      }
+    },
+    {
+      "order": 413,
+      "name": "tlc-capture-key-assumes-empty-inventory",
+      "violation": "SettlementHasEmptyInventory",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"assume_inventory_empty\""
+      }
+    },
+    {
+      "order": 414,
+      "name": "tlc-capture-key-aliases-export",
+      "violation": "IndependentCopyStaysReadable",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"alias_destination\""
+      }
+    },
+    {
+      "order": 415,
+      "name": "tlc-capture-key-lost-reply-witness",
+      "violation": "NeverRecoverAfterLostReply",
+      "mutation": {
+        "find": "INVARIANTS NoPostClosureUse CommitHasClosedKey SettlementHasEmptyInventory IndependentCopyStaysReadable",
+        "replace": "INVARIANT NeverRecoverAfterLostReply"
+      }
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "defaults": {
+    "tool": "lean",
+    "args": [
+      "verification/lean/MonotoneReferenceManifest.lean"
+    ],
+    "files": [
+      "verification/lean/MonotoneReferenceManifest.lean"
+    ]
+  },
+  "cases": [
+    {
+      "order": 232,
+      "name": "lean-monotone-reference-manifest-baseline",
+      "expect": {
+        "axiom_reports": 7
+      }
+    },
+    {
+      "order": 233,
+      "name": "lean-monotone-reference-manifest-omit-withdrawal",
+      "expect": {
+        "failed_theorems": [
+          "a_requested_current_edge_is_removed"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/MonotoneReferenceManifest.lean",
+          "find": "current name owner ∧ ¬ requested name owner",
+          "replace": "current name owner"
+        }
+      ]
+    },
+    {
+      "order": 234,
+      "name": "lean-monotone-reference-manifest-prune-head",
+      "expect": {
+        "failed_theorems": [
+          "a_confirmed_cleanup_cannot_remove_a_future_head",
+          "a_confirmed_head_is_never_pruned"
+        ]
+      },
+      "mutations": [
+        {
+          "file": "verification/lean/MonotoneReferenceManifest.lean",
+          "find": "def mayPrune (slot confirmed : Nat) : Prop := slot < confirmed",
+          "replace": "def mayPrune (slot confirmed : Nat) : Prop := slot ≤ confirmed"
+        }
+      ]
+    }
+  ]
+}

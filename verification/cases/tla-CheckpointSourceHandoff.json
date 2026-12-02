@@ -1,0 +1,162 @@
+{
+  "defaults": {
+    "config": "verification/tla/CheckpointSourceHandoff.cfg",
+    "source": "verification/tla/CheckpointSourceHandoff.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 704,
+      "name": "tlc-source-handoff-exact"
+    },
+    {
+      "tool": "tlc",
+      "order": 705,
+      "name": "tlc-source-handoff-residence",
+      "mutation": {
+        "find": "Design = \"exact\"\n    Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Design = \"residence\"\n    Mutation = \"none\"\nINVARIANTS Safe NeverReclaimsWhileHeld"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 706,
+      "name": "tlc-source-handoff-hold-wrong-cut",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"hold_wrong_cut\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 707,
+      "name": "tlc-source-handoff-authorize-current-root",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"authorize_current_root\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 708,
+      "name": "tlc-source-handoff-ignore-authorized-removal",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_authorized_removal\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 709,
+      "name": "tlc-source-handoff-ignore-inherited-pack",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_inherited_pack\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 710,
+      "name": "tlc-source-handoff-release-before-drain",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"release_before_drain\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 711,
+      "name": "tlc-source-handoff-publish-staged",
+      "violation": "Safe",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"publish_staged\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 712,
+      "name": "tlc-source-handoff-startup-witness",
+      "violation": "NeverPublishes",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverPublishes"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 713,
+      "name": "tlc-source-handoff-reclaim-while-held-witness",
+      "violation": "NeverReclaimsWhileHeld",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverReclaimsWhileHeld"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 714,
+      "name": "tlc-source-handoff-cancel-drain-witness",
+      "violation": "NeverDrainsCancelledRead",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverDrainsCancelledRead"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 715,
+      "name": "tlc-source-handoff-fair-completion",
+      "mutation": {
+        "find": "SPECIFICATION Spec\nCONSTANTS\n    Design = \"exact\"\n    Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "SPECIFICATION FairSpec\nCONSTANTS\n    Design = \"exact\"\n    Mutation = \"none\"\nINVARIANT Safe\nPROPERTY CopyEventuallyFinishes"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 716,
+      "name": "tlc-source-handoff-stuck-copy",
+      "violation": "temporal:CopyEventuallyFinishes",
+      "mutation": {
+        "find": "SPECIFICATION Spec\nCONSTANTS\n    Design = \"exact\"\n    Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "SPECIFICATION FairSpec\nCONSTANTS\n    Design = \"exact\"\n    Mutation = \"omit_handoff\"\nINVARIANT Safe\nPROPERTY CopyEventuallyFinishes"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 1010,
+      "name": "apalache-source-handoff-exact",
+      "invariant": "Safe",
+      "length": 11
+    },
+    {
+      "tool": "apalache",
+      "order": 1011,
+      "name": "apalache-source-handoff-ignore-inherited-pack",
+      "invariant": "SourceIsRetained",
+      "length": 11,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"ignore_inherited_pack\""
+      },
+      "counterexample": "the selected source still depends on an inherited pack"
+    },
+    {
+      "tool": "apalache",
+      "order": 1012,
+      "name": "apalache-source-handoff-publish-staged",
+      "invariant": "PublicationIsDurable",
+      "length": 11,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"publish_staged\""
+      },
+      "counterexample": "the archive is visible before its destination is accepted"
+    }
+  ]
+}

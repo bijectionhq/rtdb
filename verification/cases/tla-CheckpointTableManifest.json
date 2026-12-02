@@ -1,0 +1,62 @@
+{
+  "defaults": {
+    "config": "verification/tla/CheckpointTableManifest.cfg",
+    "source": "verification/tla/CheckpointTableManifest.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 502,
+      "name": "tlc-checkpoint-table-manifest"
+    },
+    {
+      "tool": "tlc",
+      "order": 503,
+      "name": "tlc-checkpoint-table-manifest-partial",
+      "violation": "CompletePublication",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"partial_manifest\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 504,
+      "name": "tlc-checkpoint-table-manifest-trust-path",
+      "violation": "AcceptedMetadataMatches",
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_path\""
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 505,
+      "name": "tlc-checkpoint-table-manifest-open-witness",
+      "violation": "NeverOpensPublishedRoot",
+      "mutation": {
+        "find": "INVARIANTS CompletePublication AcceptedMetadataMatches",
+        "replace": "INVARIANT NeverOpensPublishedRoot"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 989,
+      "name": "apalache-checkpoint-table-manifest",
+      "invariant": "Safe",
+      "length": 8
+    },
+    {
+      "tool": "apalache",
+      "order": 990,
+      "name": "apalache-checkpoint-table-manifest-trust-path",
+      "invariant": "AcceptedMetadataMatches",
+      "length": 8,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"trust_path\""
+      },
+      "counterexample": "a valid table block appears under a different registered path"
+    }
+  ]
+}

@@ -1,0 +1,101 @@
+{
+  "defaults": {
+    "config": "verification/tla/CheckpointPhysicalOwners.cfg",
+    "source": "verification/tla/CheckpointPhysicalOwners.tla"
+  },
+  "cases": [
+    {
+      "tool": "tlc",
+      "order": 687,
+      "name": "tlc-physical-owners-separate-admission"
+    },
+    {
+      "tool": "tlc",
+      "order": 688,
+      "name": "tlc-physical-owners-atomic-admission",
+      "mutation": {
+        "find": "Design = \"per_owner\"\n    Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Design = \"atomic\"\n    Mutation = \"none\"\nINVARIANTS Safe NeverHasPartialAcquisition"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 689,
+      "name": "tlc-physical-owners-accept-one-owner",
+      "violation": "ReadsRequireEveryOwner",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"accept_one_owner\"\nINVARIANT ReadsRequireEveryOwner"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 690,
+      "name": "tlc-physical-owners-ignore-prior-authorization",
+      "violation": "HeldVersionsAreRetained",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"ignore_prior_authorization\"\nINVARIANT HeldVersionsAreRetained"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 691,
+      "name": "tlc-physical-owners-release-before-drain",
+      "violation": "ReadsRequireEveryOwner",
+      "mutation": {
+        "find": "Mutation = \"none\"\nINVARIANT Safe",
+        "replace": "Mutation = \"release_before_drain\"\nINVARIANT ReadsRequireEveryOwner"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 692,
+      "name": "tlc-physical-owners-partial-acquisition-witness",
+      "violation": "NeverHasPartialAcquisition",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverHasPartialAcquisition"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 693,
+      "name": "tlc-physical-owners-cancellation-witness",
+      "violation": "NeverCancelsAfterRefusal",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverCancelsAfterRefusal"
+      }
+    },
+    {
+      "tool": "tlc",
+      "order": 694,
+      "name": "tlc-physical-owners-publication-witness",
+      "violation": "NeverPublishes",
+      "mutation": {
+        "find": "INVARIANT Safe",
+        "replace": "INVARIANT NeverPublishes"
+      }
+    },
+    {
+      "tool": "apalache",
+      "order": 1008,
+      "name": "apalache-physical-owners-separate-admission",
+      "invariant": "Safe",
+      "length": 10
+    },
+    {
+      "tool": "apalache",
+      "order": 1009,
+      "name": "apalache-physical-owners-accept-one-owner",
+      "invariant": "ReadsRequireEveryOwner",
+      "length": 10,
+      "mutation": {
+        "find": "Mutation = \"none\"",
+        "replace": "Mutation = \"accept_one_owner\""
+      },
+      "counterexample": "a provider read begins before every physical owner accepts"
+    }
+  ]
+}
