@@ -3,6 +3,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
 #[cfg_attr(verus_keep_ghost, verus_spec(can_promote => ensures
     can_promote == (recognized_prefix && prefix_applied && may_lead && !already_leading && holds_grant),
 ))]
@@ -25,12 +26,14 @@ pub(super) fn publish_installed_prefix(
     }
 }
 
+#[cfg(verus_keep_ghost)]
 #[derive(Clone, Copy)]
 pub(super) enum WriterActivation {
     Recovering,
     Active,
 }
 
+#[cfg(verus_keep_ghost)]
 #[cfg_attr(verus_keep_ghost, verus_spec(activation => ensures
     activation is Active <==> !fenced,
 ))]
@@ -38,6 +41,7 @@ pub(super) fn writer_activation(fenced: bool) -> WriterActivation {
     if fenced { WriterActivation::Recovering } else { WriterActivation::Active }
 }
 
+#[cfg(verus_keep_ghost)]
 impl WriterActivation {
     #[cfg_attr(verus_keep_ghost, verus_spec(active => ensures active == (self is Active)))]
     pub(super) fn is_active(self) -> bool {

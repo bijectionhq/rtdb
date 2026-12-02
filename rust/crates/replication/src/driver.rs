@@ -17,7 +17,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-use crate::promotion::{initial_term_sequence, replica_read_is_empty, should_start_claim};
+use crate::promotion::{replica_read_is_empty, should_start_claim};
 use crate::{BlockCycle, BlockStore, FlushTimer, PartitionLogs, PendingBlock, ProgressMonitor, PublishedCheckpoint, PublishedPrimaryReset, RecoveredPartition, ReplicaMetadata, ReplicaRecord, TermFence, Verdict};
 use crate::admission::AdmittedReplica;
 use crate::appender::{Applied, AppenderHandle, CommitLagBasis, PendingWrite, PreparedInteractivePublication, ReplicaAppender, WriteBody, complete_record, join_error, now};
@@ -29,7 +29,7 @@ use crate::logs::{APPEND_CAPACITY, DecodedReplica, PartitionReplay, STRICT_DISPA
 use crate::progress::{AppliedTransaction, DriverRestart, stopped, term_ended};
 use crate::readback_identity::{TransactionEvent, matching_present_integer, own_readback_term, readback_matches_transaction, transaction_completion};
 use crate::applied_prefix::AppliedPrefix;
-use crate::recovery_promotion::{WriterActivation, publish_installed_prefix, writer_activation};
+use crate::recovery_promotion::publish_installed_prefix;
 use crate::state::fail_pending;
 use crate::serving::{self, NativeRequest, NativeServing, NativeServingAuthority, NativeServingHandle, ServingCheckpointSeal, SourceRequest};
 use crate::checkpoint_admin::{PinControl, ReleaseControl};
@@ -485,7 +485,6 @@ async fn pending_production(production: &mut Option<Production>) -> ProductionRe
 
 struct LeaderState {
     term: Term, resolver: Option<TxResolver>, resolution: Option<Resolution>, production: Option<Production>, confirmed: bool,
-    activation: WriterActivation,
     checkpoint_preparer: Option<CheckpointPreparer>,
     recovery_write: Option<Arc<PendingWrite>>,
     held: VecDeque<AdmittedReplica>, held_bytes: usize, cycle: BlockCycle, pending: VecDeque<Arc<PendingWrite>>,
@@ -556,7 +555,7 @@ impl LeaderState {
     fn resolver(&self) -> Result<&TxResolver> { self.resolver.as_ref().ok_or_else(|| invalid("Resolver is owned by an in-flight transaction")) }
     fn resolver_mut(&mut self) -> Result<&mut TxResolver> { self.resolver.as_mut().ok_or_else(|| invalid("Resolver is owned by an in-flight transaction")) }
     fn can_poll_source(&self) -> bool {
-        self.activation.is_active() && self.recovery_write.is_none() && self.cycle.accepting() && !self.pending_strict_write()
+        self.recovery_write.is_none() && self.cycle.accepting() && !self.pending_strict_write()
             && self.awaiting_placed.is_none() && !self.settling_placed
     }
     fn pending_strict_write(&self) -> bool {
@@ -820,7 +819,7 @@ impl ReplicationDriver {
                 Event::ReplicaPolled(tail, head) => {
                     self.replica_poll = None; self.replica_tail = Some(tail);
                     self.replica_head = head?;
-                    self.lead_after_empty_read(usize::from(self.replica_head.is_some())).await?;
+                    self.lead_after_empty_read(usize::from(self.replica_head.is_some()))?;
                 }
                 Event::Replica => {
                     if !self.consume_replica_batch().await? { return Ok(()); }
@@ -1154,9 +1153,6 @@ impl ReplicationDriver {
                 if self.logs.is_copied_replica_position(position) {
                     return Err(invalid("The held transfer contains an unrecognized replica frame"));
                 }
-                if self.logs.fences_writer_terms() && self.leader.is_some() {
-                    return Err(invalid("The current writer cannot apply an unrecognized replica frame"));
-                }
                 self.recognized_prefix &= !lost_prefix;
                 (term, admission, None, lost_prefix)
             }
@@ -1398,8 +1394,7 @@ impl ReplicationDriver {
         let memory_triggered = self.leader.as_ref().is_some_and(|leader| {
             !leader.cycle.is_full(self.config.rows_per_block) && self.block_needs_memory_cut(leader)
         });
-        let deferred_enabled = self.config.deferred_checkpoints || (self.config.hosted_deferred_checkpoints
-            && self.logs.fences_writer_terms() && self.logs.requires_checkpoint_digest());
+        let deferred_enabled = self.config.deferred_checkpoints;
         let deferred_checkpoint = (deferred_enabled && !self.config.external_source
             && self.default_erasure.is_none()
             && self.local_erasure_read_fence.is_none() && self.default_erasure_read_fence.is_none()

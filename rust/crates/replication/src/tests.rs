@@ -547,7 +547,7 @@ async fn catalog_cut_cannot_cross_an_unrecognized_replica_body() {
     assert_eq!(fixture.handle.status().installed.map(|prefix| prefix.replica), Some(ReplicaPosition(0)));
     assert_eq!(partition.snapshot().tx_basis().unwrap().tx_id, TxId(2));
     assert_eq!(partition.snapshot().catalog_cut().unwrap().through, ReplicaPosition(0));
-    fixture.driver.lead_after_empty_read(0).await.unwrap();
+    fixture.driver.lead_after_empty_read(0).unwrap();
     assert!(fixture.driver.claiming.is_none());
 }
 
@@ -4805,19 +4805,13 @@ async fn stale_and_foreign_bodies_contribute_only_an_oversized_payload() {
     assert_eq!(tail, BTreeSet::from([replayed.stale_payload.clone()]));
 }
 
-/// A journal that fences writer terms, counting what it charges to the maintenance lane.
-struct FencedTermLog {
+struct MaintenanceLog {
     log: Arc<MemoryLog>,
-    holds_grant: std::sync::atomic::AtomicBool,
     maintenance: std::sync::atomic::AtomicUsize,
 }
 
 #[async_trait::async_trait]
-impl Log for FencedTermLog {
-    fn fences_writer_terms(&self) -> bool { true }
-    async fn holds_writer_grant(&self) -> rtdb_storage::Result<bool> {
-        Ok(self.holds_grant.load(std::sync::atomic::Ordering::SeqCst))
-    }
+impl Log for MaintenanceLog {
     async fn enqueue(&self, payload: Bytes, timestamp: Timestamp) -> rtdb_storage::Result<rtdb_storage::log::AppendReceipt> {
         self.log.enqueue(payload, timestamp).await
     }
@@ -4831,28 +4825,32 @@ impl Log for FencedTermLog {
     async fn read_range(&self, from: LogOffset, to: LogOffset) -> rtdb_storage::Result<Vec<LogRecord>> { self.log.read_range(from, to).await }
 }
 
-async fn fenced_term_fixture(holds_grant: bool) -> (Fixture, Arc<FencedTermLog>) {
-    let fenced = std::sync::Mutex::new(None);
+async fn maintenance_log_fixture() -> (Fixture, Arc<MaintenanceLog>) {
+    let recording = std::sync::Mutex::new(None);
     let fixture = fixture_with_replica(ReplicationConfig { may_lead: false, ..Default::default() }, 1 << 27, None, |log| {
-        let log = Arc::new(FencedTermLog { log, holds_grant: holds_grant.into(), maintenance: 0.into() });
-        *fenced.lock().unwrap() = Some(Arc::clone(&log));
+        let log = Arc::new(MaintenanceLog { log, maintenance: 0.into() });
+        *recording.lock().unwrap() = Some(Arc::clone(&log));
         log
     }).await;
-    let fenced = fenced.into_inner().unwrap().unwrap();
-    (fixture, fenced)
+    let recording = recording.into_inner().unwrap().unwrap();
+    (fixture, recording)
 }
 
 #[tokio::test]
-async fn a_fenced_replacement_starts_serving_after_its_inherited_checkpoint_is_installed() {
-    let (fixture, fenced) = fenced_term_fixture(true).await;
+async fn promotion_waits_for_the_inherited_checkpoint_after_the_replacement_claim() {
+    let (fixture, recording) = maintenance_log_fixture().await;
     let config = ReplicationConfig { idle_heartbeat: false, ..leading_config() };
     let (handle, mut driver) = reopen_memory_checkpoint_with_config(&fixture, config).await;
     driver.update_installed_prefix().unwrap();
     let boundary = raw(0, 1, 0, boundary(0, -1));
-    fenced.log.enqueue(boundary.payload.clone(), boundary.metadata.timestamp).await.unwrap().durable().await.unwrap();
+    recording.log.enqueue(boundary.payload.clone(), boundary.metadata.timestamp).await.unwrap().durable().await.unwrap();
     driver.consume(boundary).await.unwrap();
 
-    driver.lead_after_empty_read(0).await.unwrap();
+    driver.lead_after_empty_read(0).unwrap();
+    let claim = super::pending_claim(&mut driver.claiming).await;
+    driver.claim_finished(claim).await.unwrap();
+    let claim = recording.log.read_range(LogOffset(1), LogOffset(2)).await.unwrap().pop().unwrap();
+    driver.consume(claim).await.unwrap();
     assert_eq!(handle.status().role, Role::Following);
     for _ in 0..2 {
         let production = &mut driver.leader.as_mut().unwrap().production;
@@ -4860,9 +4858,9 @@ async fn a_fenced_replacement_starts_serving_after_its_inherited_checkpoint_is_i
         driver.production_finished(result).await.unwrap();
     }
     assert_eq!(handle.status().role, Role::Following);
-    assert_eq!(fenced.log.latest().unwrap(), LogOffset(1));
+    assert_eq!(recording.log.latest().unwrap(), LogOffset(2));
 
-    let upload = fenced.log.read_range(LogOffset(1), LogOffset(2)).await.unwrap().pop().unwrap();
+    let upload = recording.log.read_range(LogOffset(2), LogOffset(3)).await.unwrap().pop().unwrap();
     driver.consume(upload).await.unwrap();
     let status = handle.status();
     assert_eq!(status.role, Role::Leading(Term(2)));
@@ -4876,8 +4874,8 @@ fn leading_config() -> ReplicationConfig {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_journal_fenced_term_opens_without_a_claim_or_maintenance_record_across_replacements() {
-    let (fixture, fenced) = fenced_term_fixture(true).await;
+async fn promotion_opens_every_replacement_term_with_one_claim() {
+    let (fixture, recording) = maintenance_log_fixture().await;
     let mut terms = Vec::new();
     for _ in 0..6 {
         let (handle, driver) = reopen_memory_checkpoint_with_config(&fixture, leading_config()).await;
@@ -4899,8 +4897,7 @@ async fn a_journal_fenced_term_opens_without_a_claim_or_maintenance_record_acros
         terms.push(term);
     }
     assert_eq!(terms, (1..=6).map(Term).collect::<Vec<_>>());
-    assert_eq!(fenced.maintenance.load(std::sync::atomic::Ordering::SeqCst), 0,
-        "replacements without block progress charge nothing to the maintenance lane");
+    assert_eq!(recording.maintenance.load(std::sync::atomic::Ordering::SeqCst), terms.len());
 
     // Each term begins at sequence zero, and a follower admits every term without voiding one.
     let records = fixture.replica.read_range(LogOffset(0), LogOffset(fixture.replica.latest().unwrap().0 + 1)).await.unwrap();
@@ -4918,31 +4915,18 @@ async fn a_journal_fenced_term_opens_without_a_claim_or_maintenance_record_acros
     assert_eq!(opened, terms);
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_worker_without_the_current_grant_never_leads_a_journal_fenced_term() {
-    let (fixture, fenced) = fenced_term_fixture(false).await;
-    let (handle, driver) = reopen_memory_checkpoint_with_config(&fixture, leading_config()).await;
-    let running = tokio::spawn(driver.run());
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(handle.status().role, Role::Following);
-    assert_eq!(fixture.replica.latest().unwrap(), LogOffset(-1));
-    handle.shutdown();
-    tokio::time::timeout(Duration::from_secs(5), running).await.unwrap().unwrap().unwrap();
-    assert_eq!(fenced.maintenance.load(std::sync::atomic::Ordering::SeqCst), 0);
-}
-
 #[tokio::test]
-async fn fenced_appends_charge_only_boundaries_and_uploads_to_maintenance() {
-    let (fixture, fenced) = fenced_term_fixture(true).await;
+async fn term_claims_boundaries_and_uploads_use_the_maintenance_lane() {
+    let (fixture, recording) = maintenance_log_fixture().await;
     let cases = [
-        (TermSequence(0), ReplicaBody::NoOp(proto::NoOp { src_msg_id: None, ..Default::default() }), 0),
-        (TermSequence(1), boundary(0, -1), 1),
-        (TermSequence(2), upload(0, -1), 2),
+        (TermSequence(0), ReplicaBody::NoOp(proto::NoOp { src_msg_id: None, ..Default::default() }), 1),
+        (TermSequence(1), boundary(0, -1), 2),
+        (TermSequence(2), upload(0, -1), 3),
     ];
     for (sequence, message, maintenance) in cases {
         let envelope = ReplicaEnvelope { term: Term(1), term_sequence: Some(sequence), message };
         fixture.driver.logs.enqueue_replica(&envelope, BlockIndex(0), Timestamp(0)).await.unwrap().durable().await.unwrap();
-        assert_eq!(fenced.maintenance.load(std::sync::atomic::Ordering::SeqCst), maintenance);
+        assert_eq!(recording.maintenance.load(std::sync::atomic::Ordering::SeqCst), maintenance);
     }
 }
 

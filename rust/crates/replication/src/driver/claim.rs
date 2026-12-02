@@ -1,37 +1,9 @@
 use super::*;
 
 impl ReplicationDriver {
-    /// A journal that fences writer terms promotes its grant holder only after an empty read, so every record of
-    /// an earlier term has been admitted before the new term's sequence-zero record can open it.
-    pub(super) async fn lead_after_empty_read(&mut self, record_count: usize) -> Result<()> {
-        if !replica_read_is_empty(record_count) || self.cancellation.is_cancelled() {
-            return Ok(());
-        }
-        if self.logs.placed_transfer().is_some_and(|transfer| {
-            self.read_position.after_offset(self.logs.replica_epoch) < transfer.through
-        }) {
-            return Ok(());
-        }
-        if !self.logs.fences_writer_terms() {
-            return self.start_claim();
-        }
-        let holds_grant =
-            self.config.may_lead && self.leader.is_none() && self.logs.holds_writer_grant().await?;
-        if !crate::recovery_promotion::may_promote(
-            self.recognized_prefix,
-            self.applied_prefix.is_complete_at(self.read_position.0),
-            self.config.may_lead,
-            self.leader.is_some(),
-            holds_grant,
-        ) {
-            return Ok(());
-        }
-        let term = self.fence.claim_term()?;
-        if let Err(error) = self.promote_term(term).await {
-            self.promotion_failed(error).await?;
-        } else {
-            self.status
-                .send_modify(|status| status.promotion_failure = None);
+    pub(super) fn lead_after_empty_read(&mut self, record_count: usize) -> Result<()> {
+        if replica_read_is_empty(record_count) && !self.cancellation.is_cancelled() {
+            self.start_claim()?;
         }
         Ok(())
     }
@@ -44,9 +16,8 @@ impl ReplicationDriver {
         }) {
             return Ok(());
         }
-        // Promotion waits for the next empty read instead of appending a claim.
         if !should_start_claim(
-            self.logs.fences_writer_terms(),
+            false,
             self.config.may_lead,
             self.leader.is_some(),
             self.claim.is_some() || self.claiming.is_some(),
@@ -155,12 +126,7 @@ impl ReplicationDriver {
             cancellation.clone(),
             Arc::clone(&self.clock),
         );
-        // Without a claim, the term's first appended record opens it.
-        let pump = pump
-            .starting_at(TermSequence(initial_term_sequence(
-                self.logs.fences_writer_terms(),
-            )))
-            .with_execution_observer(self.resolve.execution_observer.clone());
+        let pump = pump.with_execution_observer(self.resolve.execution_observer.clone());
         let pump = match self.resolve.execution_observer.clone() {
             Some(observer) => pump.with_durable_commit_observer(move |basis, lag| match basis {
                 CommitLagBasis::Ordered => observer.record_durable_commit_lag(lag),
@@ -209,7 +175,6 @@ impl ReplicationDriver {
             resolution: None,
             production: None,
             confirmed,
-            activation: writer_activation(self.logs.fences_writer_terms()),
             checkpoint_preparer,
             recovery_write,
             held: VecDeque::new(),
@@ -233,7 +198,6 @@ impl ReplicationDriver {
         if produce_inherited {
             self.produce_pending()?;
         }
-        self.activate_installed_writer();
         self.publish_status(self.role());
         Ok(())
     }
@@ -280,23 +244,10 @@ impl ReplicationDriver {
         }
         Ok(VecDeque::new())
     }
-    pub(super) fn activate_installed_writer(&mut self) {
-        let prefix_applied = self.applied_prefix.is_complete_at(self.read_position.0);
-        if let Some(leader) = &mut self.leader {
-            leader.activation = leader.activation.installed(
-                leader.confirmed,
-                self.recognized_prefix,
-                prefix_applied,
-                self.read_position.0,
-                self.installed.map(|prefix| prefix.replica.0),
-            );
-        }
-    }
-
     pub(super) fn role(&self) -> Role {
         self.leader
             .as_ref()
-            .filter(|leader| leader.confirmed && leader.activation.is_active())
+            .filter(|leader| leader.confirmed)
             .map_or(Role::Following, |leader| Role::Leading(leader.term))
     }
 

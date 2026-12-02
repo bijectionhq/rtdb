@@ -19,13 +19,6 @@ impl ReplicationDriver {
             let through = ReplicaPosition(through);
             let checkpoint = self.partition.value();
             let progress = self.progress.current();
-            if self.logs.fences_writer_terms()
-                && checkpoint.live().latest_completed_tx() != progress.tx_key
-            {
-                return Err(invalid(
-                    "Installed replica state and transaction progress disagree",
-                ));
-            }
             if self.track_catalog_cut
                 && checkpoint.table_catalog().block().is_none_or(|block| {
                     block.boundary_replica_position().is_some_and(|boundary| {
@@ -61,7 +54,6 @@ impl ReplicationDriver {
                     .complete();
             }
         }
-        self.activate_installed_writer();
         self.complete_trie_removals();
         Ok(())
     }

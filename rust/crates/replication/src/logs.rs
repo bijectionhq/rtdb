@@ -194,11 +194,9 @@ impl PartitionLogs {
         if through.0 < 0 { return Ok(false); }
         Ok(self.replica.confirms_recovery_checkpoint(catalog.block_index().0, through, root).await?)
     }
-    pub(crate) fn fences_writer_terms(&self) -> bool { self.replica.fences_writer_terms() }
     pub(crate) fn has_exclusive_local_writers(&self) -> bool {
         self.source.has_exclusive_file_writer() && self.replica.has_exclusive_file_writer()
     }
-    pub(crate) async fn holds_writer_grant(&self) -> Result<bool> { Ok(self.replica.holds_writer_grant().await?) }
     pub fn retains_recovery_history(&self) -> bool {
         self.source.retains_synced_history() && self.replica.retains_synced_history() && self.store.syncs_checkpoints()
     }
@@ -461,14 +459,13 @@ impl PartitionLogs {
         }
         let now = clock();
         // An offload reference is charged for the body it replaces.
-        let fenced = matches!(body, ReplicaBody::NoOp(_)) && self.fences_writer_terms();
         let fenced_terminal = match body {
             ReplicaBody::ResolvedTx(tx) => tx.placed_slot_terminal.as_deref()
                 .map(rtdb_types::PlacedTerminal::decode).transpose()?.is_some_and(|terminal| terminal.fenced),
             _ => false,
         };
         let maintenance = is_maintenance(
-            body, sequence.map(|sequence| sequence.0), fenced, fenced_terminal,
+            body, sequence.map(|sequence| sequence.0), false, fenced_terminal,
         );
         let receipt = match self.append_replica_buffer(&mut payload, now, maintenance).await {
             Ok(receipt) => receipt,

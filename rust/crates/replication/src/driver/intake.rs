@@ -726,7 +726,6 @@ impl ReplicationDriver {
             return Ok(());
         };
         if !leader.confirmed
-            || !leader.activation.is_active()
             || leader.settling_placed
             || leader.resolution.is_some()
             || !leader.drained_for_strict_source()

@@ -18,13 +18,12 @@ struct TraceLog {
 
 #[async_trait]
 impl Log for TraceLog {
-    fn fences_writer_terms(&self) -> bool { true }
-
-    async fn holds_writer_grant(&self) -> rtdb_storage::Result<bool> {
-        Ok(!self.gate.revoked.load(Ordering::Acquire))
-    }
-
     async fn enqueue(&self, payload: Bytes, timestamp: Timestamp) -> rtdb_storage::Result<rtdb_storage::log::AppendReceipt> {
+        if ReplicaEnvelope::decode(&payload).ok().flatten().is_some_and(|envelope| {
+            envelope.term_sequence == Some(TermSequence(0)) && matches!(envelope.message, ReplicaBody::NoOp(_))
+        }) {
+            return self.log.enqueue(payload, timestamp).await;
+        }
         self.gate.submitted.notify_one();
         self.gate.order.notified().await;
         if self.gate.revoked.load(Ordering::Acquire) {
@@ -78,9 +77,15 @@ async fn capture(scenario: Scenario) -> Vec<String> {
     let mut tail = fixture.logs.replica_tail(fixture.driver.read_position).await.unwrap();
     let empty = tail.poll(Duration::ZERO).await.unwrap();
     assert!(empty.is_empty());
-    fixture.driver.lead_after_empty_read(empty.len()).await.unwrap();
-    let Role::Leading(term) = fixture.handle.status().role else { panic!("expected fenced promotion"); };
-    let mut trace = vec!["empty".into(), "grant 0".into(), format!("promote {}", term.0)];
+    fixture.driver.lead_after_empty_read(empty.len()).unwrap();
+    let appended = super::super::pending_claim(&mut fixture.driver.claiming).await;
+    fixture.driver.claim_finished(appended).await.unwrap();
+    let claim = tail.poll(Duration::from_secs(5)).await.unwrap().pop().unwrap();
+    let claim_at = claim.metadata.offset;
+    let observed_claim = record_read("claim", &claim);
+    fixture.driver.consume(claim.clone()).await.unwrap();
+    let Role::Leading(term) = fixture.handle.status().role else { panic!("expected admitted claim"); };
+    let mut trace = vec!["empty".into(), observed_claim, format!("promote {}", term.0)];
 
     let snapshot = fixture.driver.partition.value().snapshot();
     let resolve = Arc::clone(&fixture.driver.resolve);
@@ -103,7 +108,7 @@ async fn capture(scenario: Scenario) -> Vec<String> {
         trace.push("replace 1".into());
         gate.order.notify_one();
         assert!(receipt.await.unwrap().unwrap_err().to_string().contains("writer replaced"));
-        assert_eq!(fixture.replica.latest().unwrap(), LogOffset(-1));
+        assert_eq!(fixture.replica.latest().unwrap(), claim_at);
         trace.push("providerFault 0".into());
         assert!(fixture.driver.demote().await.is_err());
         assert_eq!(fixture.driver.role(), Role::Following);
@@ -125,6 +130,7 @@ async fn capture(scenario: Scenario) -> Vec<String> {
             &fixture, ReplicationConfig { may_lead: false, ..ReplicationConfig::default() },
         ).await;
         trace.push("crash".into());
+        follower.consume(claim).await.unwrap();
         trace.push(record_read("replay", &record));
         follower.consume(record).await.unwrap();
         let applied = reopened.progress().current();

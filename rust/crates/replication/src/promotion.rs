@@ -17,6 +17,7 @@ pub(crate) fn should_start_claim(fenced: bool, may_lead: bool, already_leading: 
     !fenced && may_lead && !already_leading && !claim_pending
 }
 
+#[cfg(verus_keep_ghost)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if fenced { 0i64 } else { 1i64 },
 ))]
