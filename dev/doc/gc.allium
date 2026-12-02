@@ -705,6 +705,7 @@ contract LedgerBackedObjectCollection {
     @invariant MirrorBeforeProviderEffect
         -- The cycle reads back an applied removal mirror for each committed grant before its provider deletion.
         -- The provider deletion resolves the permanent grant's exact address in the same database residence.
+        -- The configured provider confirms removal or conclusive absence of every readable version at the granted path.
         -- Settlement records provider deletion or conclusive absence in a later ledger revision.
 
     @invariant RecoverableRemoval

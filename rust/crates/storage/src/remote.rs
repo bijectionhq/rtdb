@@ -127,6 +127,14 @@ pub trait PublicationUploads: Send + Sync {
     }
 }
 
+/// Confirms physical settlement of a permanently closed allocation in this provider residence.
+#[async_trait]
+pub trait ExactAllocationDeletion: Send + Sync {
+    /// The path is encoded for the provider and scoped to the store's configured prefix.
+    /// Return an error if any retained version can still be read or the outcome is uncertain.
+    async fn erase(&self, deletion: &GrantedDeletion, path: &Path) -> Result<Settled>;
+}
+
 /// Provider inventory used to settle exactly the Classic publication selected by a grant.
 #[async_trait]
 pub trait ClassicVersionRetirement: Send + Sync {
@@ -156,6 +164,7 @@ pub struct RemoteStore {
     terminal_allocation: Option<uuid::Uuid>,
     catalog: Option<Arc<catalog::CatalogLedger>>,
     classic_versions: Option<Arc<dyn ClassicVersionRetirement>>,
+    allocation_deletion: Option<Arc<dyn ExactAllocationDeletion>>,
 }
 
 impl RemoteStore {
@@ -168,7 +177,7 @@ impl RemoteStore {
     /// Uses the owner's I/O region, which must be closed and joined after all store consumers finish.
     /// Every admitted operation remains owned through caller cancellation, including publication cleanup.
     pub fn new_in(client: Arc<dyn ProviderStore>, prefix: Option<ObjectKey>, io: Arc<IoRegion>) -> Self {
-        Self { objects: Arc::new(RemoteObjects { client, prefix, key_layout: RemoteKeyLayout::Escaped, uploads: None, hide_tombstones: false, read_drain: None }), io, cell: false, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None }
+        Self { objects: Arc::new(RemoteObjects { client, prefix, key_layout: RemoteKeyLayout::Escaped, uploads: None, hide_tombstones: false, read_drain: None }), io, cell: false, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
     }
 
     pub fn new_classic_s3(client: Arc<dyn ProviderStore>, prefix: ObjectKey, io: Arc<IoRegion>, key_layout: RemoteKeyLayout) -> Self {
@@ -180,7 +189,7 @@ impl RemoteStore {
     /// Cell storage publishes a final object with one conditional provider
     /// write for untracked cell operations.
     pub fn new_single_put(client: Arc<dyn ProviderStore>, prefix: ObjectKey, io: Arc<IoRegion>) -> Self {
-        Self { objects: Arc::new(RemoteObjects { client, prefix: Some(prefix), key_layout: RemoteKeyLayout::Escaped, uploads: None, hide_tombstones: true, read_drain: None }), io, cell: true, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None }
+        Self { objects: Arc::new(RemoteObjects { client, prefix: Some(prefix), key_layout: RemoteKeyLayout::Escaped, uploads: None, hide_tombstones: true, read_drain: None }), io, cell: true, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
     }
 
     /// Opens a cell store with abortable, journaled publication.
@@ -191,7 +200,7 @@ impl RemoteStore {
         uploads: Arc<dyn PublicationUploads>,
     ) -> Self {
         let objects = Arc::new(RemoteObjects { client, prefix: Some(prefix), key_layout: RemoteKeyLayout::Escaped, uploads: Some(uploads), hide_tombstones: true, read_drain: None });
-        Self { objects, io, cell: true, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None }
+        Self { objects, io, cell: true, version_namespace: None, terminal_allocation: None, catalog: None, classic_versions: None, allocation_deletion: None }
     }
 
     pub fn with_catalog_ledger(mut self) -> Result<Self> {
@@ -237,6 +246,15 @@ impl RemoteStore {
 
     pub fn with_classic_versions(mut self, inventory: Arc<dyn ClassicVersionRetirement>) -> Self {
         self.classic_versions = Some(inventory);
+        self
+    }
+
+    /// The deletion provider must use the same physical namespace as this store.
+    pub fn with_exact_allocation_deletion(
+        mut self,
+        provider: Arc<dyn ExactAllocationDeletion>,
+    ) -> Self {
+        self.allocation_deletion = Some(provider);
         self
     }
 
@@ -640,6 +658,16 @@ impl ObjectStore for RemoteStore {
         if self.cell {
             return Err(Error::Closed("Cell storage requires provider retirement authority".into()));
         }
+        let path = self.objects.path(deletion.key())?;
+        if let Some(provider) = self.allocation_deletion.clone() {
+            return self
+                .io
+                .run_async(async move {
+                    let outcome = provider.erase(&deletion, &path).await?;
+                    Ok(deletion.confirm(outcome))
+                })
+                .await;
+        }
         let inventory = self.classic_versions.clone().ok_or_else(|| {
             Error::Closed("The remote store has no exact-version retirement provider".into())
         })?;
@@ -647,7 +675,6 @@ impl ObjectStore for RemoteStore {
             .version_namespace
             .clone()
             .ok_or_else(|| Error::Closed("The remote store has no version namespace".into()))?;
-        let path = self.objects.path(deletion.key())?;
         self.io
             .run_async(async move {
                 let outcome = inventory.erase_granted(&deletion, &namespace, &path).await?;

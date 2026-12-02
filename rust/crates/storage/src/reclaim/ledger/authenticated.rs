@@ -1205,6 +1205,82 @@ mod tests {
         assert!(first.read().await.is_err());
     }
 
+    #[cfg(feature = "remote")]
+    #[tokio::test]
+    async fn ledger_grant_reaches_the_configured_remote_provider_at_its_scoped_path() {
+        use object_store::{
+            ObjectStore as ProviderStore, ObjectStoreExt, memory::InMemory, path::Path,
+        };
+
+        use crate::remote::{ExactAllocationDeletion, RemoteStore};
+
+        struct Provider(Arc<dyn ProviderStore>);
+
+        #[async_trait::async_trait]
+        impl ExactAllocationDeletion for Provider {
+            async fn erase(
+                &self,
+                deletion: &crate::reclaim::deletion::GrantedDeletion,
+                path: &Path,
+            ) -> crate::Result<Settled> {
+                assert_eq!(path, &Path::from(format!("part/{}", deletion.key())));
+                self.0.delete(path).await.unwrap();
+                assert!(matches!(
+                    self.0.head(path).await,
+                    Err(object_store::Error::NotFound { .. })
+                ));
+                Ok(Settled::Deleted)
+            }
+        }
+
+        let provider: Arc<dyn ProviderStore> = Arc::new(InMemory::new());
+        let ordinary = RemoteStore::new(provider.clone(), Some(ObjectKey::new("part").unwrap()));
+        let granted = ordinary
+            .clone()
+            .with_exact_allocation_deletion(Arc::new(Provider(provider)));
+        let ledger = Arc::new(ReclamationLedger::new(
+            ordinary.reclamation_ledger().unwrap(),
+            Incarnation([4; 32]),
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        ));
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        let writer = AllocationWriter::new(Arc::clone(&ledger), Arc::new(ordinary.clone()));
+        let body = Bytes::from_static(b"same bytes");
+        let retired = writer
+            .put_at(0, &EmptyEdges, &[], body.clone())
+            .await
+            .unwrap();
+        let kept = writer
+            .put_at(0, &EmptyEdges, &[], body.clone())
+            .await
+            .unwrap();
+        writer.release(&retired).await.unwrap();
+        let retired = ObjectCoordinate::Default(retired.name);
+        let kept = ObjectCoordinate::Default(kept.name);
+        let GrantOutcome::Committed { grants, .. } = ledger
+            .read()
+            .await
+            .unwrap()
+            .grant(1, &EmptyEdges, &[retired.name()])
+            .await
+            .unwrap()
+        else {
+            panic!("the released name must receive a grant");
+        };
+        let ordinary = ReclamationDeleter::new(&ledger, Arc::new(ordinary));
+        assert!(ordinary.delete_grant(&grants[0]).await.is_err());
+        let provider = ReclamationDeleter::new(&ledger, Arc::new(granted.clone()));
+        assert_eq!(
+            provider.delete_grant(&grants[0]).await.unwrap().outcome(),
+            Settled::Deleted
+        );
+        assert!(matches!(
+            granted.get(&retired.key().unwrap()).await,
+            Err(Error::MissingObject(_))
+        ));
+        assert_eq!(granted.get(&kept.key().unwrap()).await.unwrap(), body);
+    }
+
     #[tokio::test]
     async fn ledger_reopens_with_the_same_grant_after_fencing_the_old_writer() {
         let database = Incarnation([0xff; 32]);
