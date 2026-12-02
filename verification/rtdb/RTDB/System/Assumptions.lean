@@ -1,0 +1,192 @@
+import RTDB.System.Params
+
+set_option autoImplicit false
+
+namespace RTDB.System
+
+open Units
+
+structure CryptoPrimitives where
+  TaggedInput : Type
+  Digest : Type
+  Genesis : Type
+  StreamId : Type
+  SigningKey : Type
+  Message : Type
+  Signature : Type
+  hash : TaggedInput → Digest
+  builtGenesis : Genesis → Prop
+  streamId : Genesis → StreamId
+  verifies : SigningKey → Message → Signature → Bool
+  signed : SigningKey → Message → Prop
+  everStolen : SigningKey → Bool
+
+/-- Domain-tagged encodings identify the inputs to the ideal hash. -/
+structure CryptoModel (crypto : CryptoPrimitives) : Prop where
+  hashInjective : ∀ ⦃a b⦄, crypto.hash a = crypto.hash b → a = b
+  genesisInjective : ∀ ⦃a b⦄, crypto.builtGenesis a → crypto.builtGenesis b →
+    crypto.streamId a = crypto.streamId b → a = b
+  unforgeable : ∀ ⦃key message signature⦄, crypto.verifies key message signature = true →
+    crypto.everStolen key = false → crypto.signed key message
+
+theorem CryptoModel.digest_injective {crypto : CryptoPrimitives} (model : CryptoModel crypto)
+    {Value : Type} {admitted : Value → Prop} {encode : Value → crypto.TaggedInput}
+    (encoding : ∀ ⦃a b⦄, admitted a → admitted b → encode a = encode b → a = b)
+    {a b : Value} (admittedA : admitted a) (admittedB : admitted b)
+    (same : crypto.hash (encode a) = crypto.hash (encode b)) : a = b :=
+  encoding admittedA admittedB (model.hashInjective same)
+
+structure Enrollment (Keeper : Type) where
+  identity : Keeper
+  storeId : Nat
+
+structure FaultWindow (Keeper Zone : Type) where
+  role : StreamRole
+  members : List Keeper
+  zoneOf : Keeper → Zone
+  unavailable : Keeper → Bool
+  zoneFailure : Zone → Keeper → Prop
+
+structure Delivery where
+  sent : Duration
+  received : Option Duration
+  responsive : Bool
+
+structure KeyObservation (Key : Type) where
+  active : Nat → Key → Prop
+  destroyed : Nat → Key → Prop
+  readable : Nat → Key → Prop
+
+structure Authorization (Principal Capability Request : Type) where
+  presentedAs : Request → Principal
+  transportIdentity : Request → Principal
+  accepts : Capability → Request → Bool
+  issuedFor : Capability → Principal → Request → Prop
+
+structure Environment where
+  Keeper : Type
+  Zone : Type
+  Process : Type
+  Principal : Type
+  Capability : Type
+  Request : Type
+  DataKey : Type
+  crypto : CryptoPrimitives
+  enrollments : List (Enrollment Keeper)
+  faultWindows : List (FaultWindow Keeper Zone)
+  keys : KeyObservation DataKey
+  governingSigners : List (StreamRole × List crypto.SigningKey)
+  authorization : Authorization Principal Capability Request
+  stabilizedAt : Duration
+  deliveries : List Delivery
+  monotonicReading : Process → Nat → Nat
+  wallReading : Process → Nat → Int
+
+/-- External premises over the composed execution's environment. -/
+structure Assumptions (params : Params) (env : Environment)
+    (crashRestart storage objectStore deterministic : Prop) : Prop where
+  aNode : crashRestart
+  aStore : storage
+  aIdentity : ∀ a ∈ env.enrollments, ∀ b ∈ env.enrollments,
+    a.identity = b.identity → a.storeId = b.storeId
+  aLoss : ∀ window ∈ env.faultWindows,
+    window.members.countP window.unavailable ≤ window.role.faultBudget
+  aDomain : ∀ window ∈ env.faultWindows, ∀ zone keeper,
+    window.zoneFailure zone keeper → window.zoneOf keeper = zone
+  aObj : objectStore
+  aKeys : (∀ atTime key, env.keys.active atTime key → env.keys.readable atTime key) ∧
+    (∀ destroyedAt later key, destroyedAt ≤ later → env.keys.destroyed destroyedAt key →
+      ¬ env.keys.readable later key)
+  aHistoryKeys : ∀ (role : StreamRole) (signers : List env.crypto.SigningKey),
+    (role, signers) ∈ env.governingSigners →
+    signers.countP env.crypto.everStolen ≤ role.faultBudget
+  aAuth : ∀ capability request, env.authorization.accepts capability request = true →
+    env.authorization.presentedAs request = env.authorization.transportIdentity request ∧
+    env.authorization.issuedFor capability (env.authorization.transportIdentity request) request
+  aDet : deterministic
+  aCrypto : CryptoModel env.crypto
+  aRate : ∀ process start finish, start ≤ finish →
+    env.monotonicReading process start ≤ env.monotonicReading process finish ∧
+    RateBound params.rateErrorPpm (finish - start)
+      (env.monotonicReading process finish - env.monotonicReading process start)
+  aClock : ∀ process (real : Nat),
+    (real : Int) - (params.uncertainty.microseconds : Int) ≤ env.wallReading process real ∧
+    env.wallReading process real ≤ (real : Int) + (params.uncertainty.microseconds : Int)
+  aSync : ∀ delivery ∈ env.deliveries, delivery.responsive = true →
+    env.stabilizedAt.microseconds ≤ delivery.sent.microseconds →
+    ∃ received, delivery.received = some received ∧
+      delivery.sent.microseconds ≤ received.microseconds ∧
+      received.microseconds ≤ delivery.sent.microseconds + params.messageDelay.microseconds
+
+namespace Assumptions
+
+variable {params : Params} {env : Environment} {crashRestart storage objectStore deterministic : Prop}
+
+theorem one_zone_loss_leaves_majority [DecidableEq env.Zone]
+    (assumptions : Assumptions params env crashRestart storage objectStore deterministic)
+    {window : FaultWindow env.Keeper env.Zone} (governing : window ∈ env.faultWindows) (zone : env.Zone)
+    (admitted : AdmittedEnsemble window.role window.members window.zoneOf)
+    (singleFailure : ∀ keeper, window.unavailable keeper = true → window.zoneFailure zone keeper) :
+    window.role.faultBudget + 1 ≤ window.members.countP (fun keeper => !window.unavailable keeper) := by
+  apply admitted.live_majority
+  apply Nat.le_trans (List.countP_mono_left ?_) (admitted.zoneLimit zone)
+  intro keeper _ unavailable
+  exact decide_eq_true (assumptions.aDomain window governing zone keeper (singleFailure keeper unavailable))
+
+theorem keeper_clock_monotone (assumptions : Assumptions params env crashRestart storage objectStore deterministic)
+    (process : env.Process) {start finish : Nat} (ordered : start ≤ finish) :
+    keeperReading (env.monotonicReading process) start ≤ keeperReading (env.monotonicReading process) finish :=
+  floorMillis_monotone (assumptions.aRate process _ _ (ofMillis_le_ofMillis.mpr ordered)).1
+
+theorem keeper_clock_rate (assumptions : Assumptions params env crashRestart storage objectStore deterministic)
+    (process : env.Process) {start finish : Nat} (ordered : start ≤ finish) :
+    let localElapsed := keeperReading (env.monotonicReading process) finish -
+      keeperReading (env.monotonicReading process) start
+    (finish - start) * (partsPerMillion - params.rateErrorPpm) ≤ localElapsed * partsPerMillion + (partsPerMillion - 1) ∧
+      localElapsed * partsPerMillion ≤ (finish - start) * (partsPerMillion + params.rateErrorPpm) + (partsPerMillion - 1) := by
+  have limit := assumptions.aRate process _ _ (ofMillis_le_ofMillis.mpr ordered)
+  exact keeperReading_rate limit.1 limit.2
+
+theorem keeper_delivery_bound (assumptions : Assumptions params env crashRestart storage objectStore deterministic)
+    {delivery : Delivery} (sent : delivery ∈ env.deliveries) (responsive : delivery.responsive = true)
+    (afterGST : ceilMillis env.stabilizedAt ≤ floorMillis delivery.sent) :
+    ∃ received, delivery.received = some received ∧
+      floorMillis delivery.sent ≤ floorMillis received ∧
+      floorMillis received ≤ floorMillis delivery.sent + ceilMillis params.messageDelay := by
+  have after : env.stabilizedAt.microseconds ≤ delivery.sent.microseconds :=
+    Nat.le_trans ((ceilMillis_spec _ _).mp afterGST) ((floorMillis_spec _ _).mp (Nat.le_refl _))
+  obtain ⟨received, receipt, ordered, bounded⟩ := assumptions.aSync delivery sent responsive after
+  exact ⟨received, receipt, floorMillis_monotone ordered, floorMillis_delay bounded⟩
+
+end Assumptions
+
+inductive KafkaRetention where
+  | unlimitedDelete
+  | boundedOrCompacting
+  deriving DecidableEq
+
+structure KafkaConfig where
+  acknowledgementsAll : Bool
+  minInSyncReplicas : Nat
+  replicationFactor : Nat
+  declaredReplicationFactor : Nat
+  uncleanElection : Bool
+  retention : KafkaRetention
+  rackDiverseIsr : Bool
+  flushMessages : Option Nat
+  flushMillis : Option Nat
+  deriving DecidableEq
+
+def KafkaConfig.hasFlushBound (config : KafkaConfig) : Bool :=
+  config.flushMessages.any (fun n => decide (0 < n)) ||
+    config.flushMillis.any (fun n => decide (0 < n))
+
+/-- Opening a default deployment requires the X38 broker contract. -/
+def KafkaConfig.admitsOpen (config : KafkaConfig) : Bool :=
+  config.acknowledgementsAll && decide (2 ≤ config.minInSyncReplicas) &&
+    decide (config.minInSyncReplicas ≤ config.replicationFactor) &&
+    decide (config.declaredReplicationFactor ≤ config.replicationFactor) &&
+    !config.uncleanElection && config.retention == .unlimitedDelete &&
+    (config.rackDiverseIsr || config.hasFlushBound)
+
+end RTDB.System

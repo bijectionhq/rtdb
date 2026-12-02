@@ -1,0 +1,113 @@
+import RTDB.System.Scope
+import RTDB.System.Units
+
+set_option autoImplicit false
+
+namespace RTDB.System
+
+open Units
+
+def StreamRole.faultBudget : StreamRole → Nat
+  | .journal | .rootControl | .activationControl => 2
+  | .application => 1
+
+def StreamRole.ensembleSize (role : StreamRole) : Nat :=
+  2 * role.faultBudget + 1
+
+/-- Applies to each governing ensemble with zones resolved from its authenticated roster. -/
+structure AdmittedEnsemble (role : StreamRole) {Keeper Zone : Type}
+    [DecidableEq Zone] (members : List Keeper) (zoneOf : Keeper → Zone) : Prop where
+  distinct : members.Nodup
+  size : members.length = role.ensembleSize
+  zoneLimit : ∀ zone, members.countP (fun keeper => decide (zoneOf keeper = zone)) ≤ role.faultBudget
+
+theorem AdmittedEnsemble.live_majority {role : StreamRole} {Keeper Zone : Type}
+    [DecidableEq Zone] {members : List Keeper} {zoneOf : Keeper → Zone}
+    (admitted : AdmittedEnsemble role members zoneOf) {unavailable : Keeper → Bool}
+    (withinBudget : members.countP unavailable ≤ role.faultBudget) :
+    role.faultBudget + 1 ≤ members.countP (fun keeper => !unavailable keeper) := by
+  have size := admitted.size
+  have total := List.length_eq_countP_add_countP unavailable (l := members)
+  have complement : (fun keeper => decide (¬ unavailable keeper = true)) =
+      (fun keeper => !unavailable keeper) := by
+    funext keeper
+    cases unavailable keeper <;> rfl
+  rw [complement] at total
+  unfold StreamRole.ensembleSize at size
+  omega
+
+/-- U2 with a positive rate denominator, expressed in scaled microseconds. -/
+def ErasureDeadlineMargin (rateErrorPpm : Nat)
+    (servingLease uncertainty erasureDeadline : Duration) : Prop :=
+  let minimumRate := partsPerMillion - rateErrorPpm
+  servingLease.microseconds * partsPerMillion + 2 * uncertainty.microseconds * minimumRate <
+    erasureDeadline.microseconds * minimumRate
+
+/-- Shared clock bounds and role-indexed deployment constraints. -/
+structure Params where
+  rateErrorPpm : Nat
+  uncertainty : Duration
+  messageDelay : Duration
+  servingLease : Duration
+  erasureDeadline : Duration
+  writerQuiet : Duration
+  custodyQuietMs : Nat
+  rate_lt_one : rateErrorPpm < partsPerMillion
+  serving_lease_positive : 0 < servingLease.microseconds
+  writer_quiet_positive : 0 < writerQuiet.microseconds
+  custody_quiet_margin : 4 * ceilMillis writerQuiet ≤ custodyQuietMs
+  erasure_deadline_margin : ErasureDeadlineMargin rateErrorPpm servingLease uncertainty erasureDeadline
+
+namespace Params
+
+def defaultRateErrorPpm : Nat := 1000
+def defaultServingLease : Duration := ofMillis 30000
+def defaultErasureDeadline : Duration := ofMillis 120000
+
+def writerQuietMs (params : Params) : Nat :=
+  ceilMillis params.writerQuiet
+
+theorem writerQuiet_covered (params : Params) :
+    params.writerQuiet.microseconds ≤ (ofMillis params.writerQuietMs).microseconds :=
+  (ceilMillis_spec _ _).mp (Nat.le_refl _)
+
+theorem custody_quiet_covers_writer (params : Params) :
+    4 * params.writerQuiet.microseconds ≤ (ofMillis params.custodyQuietMs).microseconds := by
+  have covered := Nat.mul_le_mul_left 4 params.writerQuiet_covered
+  have margin := Nat.mul_le_mul_right 1000 params.custody_quiet_margin
+  exact Nat.le_trans (by simpa [writerQuietMs, ofMillis, Nat.mul_assoc] using covered) margin
+
+theorem custody_waits_through_writer_guard (params : Params) {idleMs : Nat}
+    (active : idleMs < 4 * params.writerQuietMs) : idleMs < params.custodyQuietMs :=
+  Nat.lt_of_lt_of_le active params.custody_quiet_margin
+
+def armBudgetScaled (params : Params) : Nat :=
+  (params.erasureDeadline.microseconds - 2 * params.uncertainty.microseconds) *
+    (partsPerMillion - params.rateErrorPpm) - params.servingLease.microseconds * partsPerMillion
+
+theorem arm_budget_positive (params : Params) : 0 < params.armBudgetScaled := by
+  have deadline := params.erasure_deadline_margin
+  unfold ErasureDeadlineMargin at deadline
+  unfold armBudgetScaled
+  rw [Nat.sub_mul]
+  omega
+
+theorem stale_duration_before_deadline (params : Params) (elapsed : Duration)
+    (stale : elapsed.microseconds * (partsPerMillion - params.rateErrorPpm) <
+      params.servingLease.microseconds * partsPerMillion) :
+    elapsed.microseconds + 2 * params.uncertainty.microseconds < params.erasureDeadline.microseconds := by
+  have margin := params.erasure_deadline_margin
+  unfold ErasureDeadlineMargin at margin
+  have scaled := Nat.lt_trans (Nat.add_lt_add_right stale _) margin
+  rw [← Nat.add_mul] at scaled
+  exact Nat.lt_of_mul_lt_mul_right scaled
+
+theorem serving_duration_before_deadline (params : Params) {elapsed localElapsed : Duration}
+    (clock : RateBound params.rateErrorPpm elapsed.microseconds localElapsed.microseconds)
+    (fresh : localElapsed.microseconds < params.servingLease.microseconds) :
+    elapsed.microseconds + 2 * params.uncertainty.microseconds < params.erasureDeadline.microseconds :=
+  params.stale_duration_before_deadline elapsed
+    (Nat.lt_of_le_of_lt clock.1 (Nat.mul_lt_mul_of_pos_right fresh (by decide)))
+
+end Params
+end RTDB.System
