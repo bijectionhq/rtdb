@@ -268,6 +268,18 @@ impl ObjectStore for CachedStore {
         self.cache.wrote(length);
         Ok(())
     }
+    async fn create_allocated(
+        &self,
+        allocation: crate::reclaim::allocate::ReservedAllocation,
+        bytes: Bytes,
+    ) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        let _scope = self.io.admit()?;
+        let _operation = self.cache.operations.admit()?;
+        let length = bytes.len() as u64;
+        let publication = self.remote.create_allocated(allocation, bytes).await?;
+        self.cache.wrote(length);
+        Ok(publication)
+    }
     async fn put_with_publication(&self, key: &ObjectKey, bytes: Bytes) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;

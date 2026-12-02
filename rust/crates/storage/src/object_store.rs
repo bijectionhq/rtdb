@@ -2,6 +2,7 @@ use crate::{AppleSync, Error, IoRegion, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::RwLock;
+use crate::reclaim::allocate::ReservedAllocation;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -603,6 +604,16 @@ pub trait ObjectStore: Send + Sync {
     }
     /// Publishes an immutable object, accepting an identical existing object as a completed retry.
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()>;
+    /// Publishes a fresh allocation, returning a conflict if the name exists.
+    async fn create_allocated(
+        &self,
+        _allocation: ReservedAllocation,
+        _bytes: Bytes,
+    ) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        Err(Error::Closed(
+            "The store has no create-only allocation path".into(),
+        ))
+    }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()>;
     /// Publishes from a private file descriptor without requiring a plaintext path.
     async fn put_private_file(&self, _key: &ObjectKey, _source: File, _with_publication: bool)
@@ -705,6 +716,24 @@ impl ObjectStore for MemoryStore {
             Some(existing) if existing != &bytes => Err(Error::ConflictingObject(key.to_string())),
             Some(_) => Ok(()),
             None => { objects.insert(key.clone(), bytes); Ok(()) }
+        }
+    }
+
+    async fn create_allocated(
+        &self,
+        allocation: ReservedAllocation,
+        bytes: Bytes,
+    ) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        let key = ObjectKey::new(allocation.name().to_string())?;
+        let mut objects = self.objects.write();
+        match objects.entry(key) {
+            std::collections::btree_map::Entry::Vacant(slot) => {
+                slot.insert(bytes);
+                Ok(None)
+            }
+            std::collections::btree_map::Entry::Occupied(slot) => {
+                Err(Error::ConflictingObject(slot.key().to_string()))
+            }
         }
     }
 
@@ -991,6 +1020,12 @@ impl LocalCheckpointReader<'_> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WriteMode {
+    Create,
+    ImmutableRetry,
+}
+
 impl LocalStore {
     pub fn root(&self) -> &Path { &self.root }
 
@@ -1175,6 +1210,55 @@ impl LocalStore {
             }
         };
         destination.publish_file(key, AdmittedFile { file: local.into_reader(), _admission: admission }).await
+    }
+
+    async fn publish_bytes(&self, key: &ObjectKey, bytes: Bytes, mode: WriteMode) -> Result<()> {
+        let (root, path, key) = (self.root.clone(), self.path(key), key.clone());
+        let catalog = self.catalog.clone();
+        let apple_sync = self.apple_sync;
+        let segments = Arc::clone(&self.segments);
+        self.io
+            .run_sized(bytes.len() as u64, move || {
+                check_key(&key)?;
+                if let Some(member) = segments.open(&key)? {
+                    return match mode {
+                        WriteMode::Create => Err(Error::ConflictingObject(key.to_string())),
+                        WriteMode::ImmutableRetry => same_member_bytes(&member, &key, &bytes),
+                    };
+                }
+                let parent = path
+                    .parent()
+                    .ok_or_else(|| Error::InvalidKey(key.to_string()))?;
+                fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?;
+                let temp_dir = root.join(".tmp");
+                fs::create_dir_all(&temp_dir).map_err(|error| Error::io(&temp_dir, error))?;
+                let mut upload = tempfile::NamedTempFile::new_in(&temp_dir)
+                    .map_err(|error| Error::io(&temp_dir, error))?;
+                upload
+                    .write_all(&bytes)
+                    .map_err(|error| Error::io(upload.path(), error))?;
+                crate::sync_file(upload.as_file(), apple_sync)
+                    .map_err(|error| Error::io(upload.path(), error))?;
+                let _gate = match catalog.as_ref() {
+                    Some(catalog) => catalog.publication_gate(&key)?,
+                    None => None,
+                };
+                match upload.persist_noclobber(&path) {
+                    Ok(_) => (),
+                    Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+                        if mode == WriteMode::Create {
+                            return Err(Error::ConflictingObject(key.to_string()));
+                        }
+                        let existing = fs::read(&path).map_err(|error| Error::io(&path, error))?;
+                        if existing.as_slice() != bytes.as_ref() {
+                            return Err(Error::ConflictingObject(key.to_string()));
+                        }
+                    }
+                    Err(error) => return Err(Error::io(&path, error.error)),
+                }
+                sync_publication_parents(&path, &root, apple_sync)
+            })
+            .await
     }
 
     async fn publish_file(&self, key: &ObjectKey, input: AdmittedFile) -> Result<()> {
@@ -1449,36 +1533,18 @@ impl ObjectStore for LocalStore {
     }
 
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
-        let (root, path, key) = (self.root.clone(), self.path(key), key.clone());
-        let catalog = self.catalog.clone();
-        let apple_sync = self.apple_sync;
-        let segments = Arc::clone(&self.segments);
-        self.io.run_sized(bytes.len() as u64, move || {
-            check_key(&key)?;
-            if let Some(member) = segments.open(&key)? { return same_member_bytes(&member, &key, &bytes); }
-            let parent = path.parent().ok_or_else(|| Error::InvalidKey(key.to_string()))?;
-            fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?;
-            let temp_dir = root.join(".tmp");
-            fs::create_dir_all(&temp_dir).map_err(|error| Error::io(&temp_dir, error))?;
-            let mut upload = tempfile::NamedTempFile::new_in(&temp_dir).map_err(|error| Error::io(&temp_dir, error))?;
-            upload.write_all(&bytes).map_err(|error| Error::io(upload.path(), error))?;
-            crate::sync_file(upload.as_file(), apple_sync).map_err(|error| Error::io(upload.path(), error))?;
-            let _gate = match catalog.as_ref() {
-                Some(catalog) => catalog.publication_gate(&key)?,
-                None => None,
-            };
-            match upload.persist_noclobber(&path) {
-                Ok(_) => (),
-                Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let existing = fs::read(&path).map_err(|error| Error::io(&path, error))?;
-                    if existing.as_slice() != bytes.as_ref() {
-                        return Err(Error::ConflictingObject(key.to_string()));
-                    }
-                }
-                Err(error) => return Err(Error::io(&path, error.error)),
-            }
-            sync_publication_parents(&path, &root, apple_sync)
-        }).await
+        self.publish_bytes(key, bytes, WriteMode::ImmutableRetry)
+            .await
+    }
+
+    async fn create_allocated(
+        &self,
+        allocation: ReservedAllocation,
+        bytes: Bytes,
+    ) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        self.publish_bytes(&ObjectKey::new(allocation.name().to_string())?, bytes, WriteMode::Create)
+            .await?;
+        Ok(None)
     }
 
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {

@@ -1,11 +1,15 @@
 use std::sync::Arc;
 
 use bytes::{BufMut, Bytes, BytesMut};
-use rtdb_reclaim::{Edges, Epoch, Grant, Incarnation, Name, Refusal, Settled, State};
+use rtdb_format::keys::PhysicalObjectName;
+use rtdb_reclaim::{Digest, Edge, Edges, Epoch, Grant, Incarnation, Name, Refusal, Settled, State};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::{CasOutcome, Ledger, LedgerSnapshot};
-use crate::{reclaim::image, sealing::cipher::Cipher};
+use crate::{
+    reclaim::{image, names::ObjectCoordinate},
+    sealing::cipher::Cipher,
+};
 
 /// The authenticated state of one database's reclamation ledger.
 pub struct ReclamationLedger {
@@ -177,6 +181,25 @@ impl ReclamationSnapshot {
         self.state.retry_grant(name).map(CommittedGrant)
     }
 
+    pub(in crate::reclaim) async fn register_allocation(
+        self,
+        name: PhysicalObjectName,
+        digest: Digest,
+        children: &[Edge],
+        edges: &(dyn Edges + Sync),
+    ) -> Result<CasOutcome> {
+        let state = rtdb_reclaim::create(
+            &self.state,
+            edges,
+            Incarnation(name.incarnation.as_u128()),
+            ObjectCoordinate::Default(name).name(),
+            digest,
+            children,
+        )
+        .map_err(refused)?;
+        self.cas(state).await
+    }
+
     /// Commits grants against the supplied applied head.
     /// The writer holds its publication lock from the ledger and history reads through this CAS.
     pub async fn grant(
@@ -253,7 +276,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::LocalStore;
+    use crate::{LocalStore, MemoryStore, ObjectStore, reclaim::allocate::AllocationWriter};
 
     struct EmptyEdges;
 
@@ -279,6 +302,89 @@ mod tests {
         fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> {
             static EMPTY_HEADS: BTreeMap<Src, SourcePosition> = BTreeMap::new();
             Some(&EMPTY_HEADS)
+        }
+    }
+
+    #[tokio::test]
+    async fn allocation_writer_registers_distinct_names_for_equal_bytes() {
+        let ledger = Arc::new(ReclamationLedger::new(
+            Ledger::memory(),
+            Incarnation(4),
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        ));
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let writer = AllocationWriter::new(Arc::clone(&ledger), Arc::clone(&store));
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        let body = Bytes::from_static(b"same page bytes");
+        assert!(
+            writer
+                .put_at(1, &EmptyEdges, &[], body.clone())
+                .await
+                .is_err()
+        );
+        assert!(store.list(None).await.unwrap().is_empty());
+        assert_eq!(ledger.read().await.unwrap().revision(), 1);
+
+        let first = writer
+            .put_at(0, &EmptyEdges, &[], body.clone())
+            .await
+            .unwrap();
+        let second = writer
+            .put_at(0, &EmptyEdges, &[], body.clone())
+            .await
+            .unwrap();
+        assert_eq!(first.digest, second.digest);
+        assert_ne!(first.name, second.name);
+        assert_eq!(second.revision, first.revision + 1);
+        let snapshot = ledger.read().await.unwrap();
+        let allocations = snapshot.state().to_image().allocations;
+        for allocated in [first, second] {
+            let coordinate = ObjectCoordinate::Default(allocated.name);
+            assert_eq!(
+                allocations[&coordinate.name()].digest,
+                Some(allocated.digest)
+            );
+            assert_eq!(store.get(&coordinate.key().unwrap()).await.unwrap(), body);
+        }
+    }
+
+    #[tokio::test]
+    async fn allocated_create_rejects_equal_bytes_at_an_existing_name() {
+        let directory = tempfile::tempdir().unwrap();
+        let stores: Vec<Arc<dyn ObjectStore>> = vec![
+            Arc::new(MemoryStore::default()),
+            Arc::new(LocalStore::open(directory.path()).unwrap()),
+        ];
+        #[cfg(feature = "remote")]
+        let stores = {
+            let mut stores = stores;
+            stores.push(Arc::new(crate::remote::RemoteStore::new(
+                Arc::new(object_store::memory::InMemory::new()),
+                None,
+            )));
+            stores
+        };
+        let ledger = Arc::new(ReclamationLedger::new(
+            Ledger::memory(),
+            Incarnation(4),
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        ));
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        let body = Bytes::from_static(b"identical");
+        for store in stores {
+            let writer = AllocationWriter::new(Arc::clone(&ledger), Arc::clone(&store));
+            let name = PhysicalObjectName {
+                incarnation: uuid::Uuid::from_u128(writer.producer().0),
+                sequence: 0,
+            };
+            let key = ObjectCoordinate::Default(name).key().unwrap();
+            store.put(&key, body.clone()).await.unwrap();
+            let error = writer
+                .put_at(0, &EmptyEdges, &[], body.clone())
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, "rtdb.storage/immutable-object-conflict");
+            assert_eq!(store.get(&key).await.unwrap(), body);
         }
     }
 

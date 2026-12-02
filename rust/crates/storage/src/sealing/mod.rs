@@ -1014,6 +1014,16 @@ impl ObjectStore for EncryptingStore {
             written => written,
         }
     }
+    async fn create_allocated(
+        &self,
+        allocation: crate::reclaim::allocate::ReservedAllocation,
+        bytes: Bytes,
+    ) -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        let key = ObjectKey::new(allocation.name().to_string())?;
+        self.inner
+            .create_allocated(allocation, self.seal(&key, bytes).await?)
+            .await
+    }
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> crate::Result<()> {
         if object::framed(key) {
             return self.put_framed_file(key, source, false).await.map(|_| ());

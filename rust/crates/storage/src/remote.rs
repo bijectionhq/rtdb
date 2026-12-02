@@ -1,10 +1,19 @@
-use crate::{Error, IoRegion, ObjectKey, ObjectObservation, ObjectStore, ReadReservation, Result, RetainedBytes, StoredObject};
 use crate::object_store::{ScanFetch, ScanSink};
+use crate::{
+    Error, IoRegion, ObjectKey, ObjectObservation, ObjectStore, ReadReservation, Result,
+    RetainedBytes, StoredObject,
+};
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures::TryStreamExt;
-use object_store::{Attribute, GetOptions, GetResult, ObjectMeta, ObjectStore as ProviderStore, ObjectStoreExt, PutMode, PutOptions, path::Path};
-use rtdb_types::{PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace, TerminalObjectPublication};
+use object_store::{
+    Attribute, GetOptions, GetResult, ObjectMeta, ObjectStore as ProviderStore, ObjectStoreExt,
+    PutMode, PutOptions, path::Path,
+};
+use crate::reclaim::allocate::ReservedAllocation;
+use rtdb_types::{
+    PhysicalObjectPublication, PhysicalObjectVersion, S3ObjectNamespace, TerminalObjectPublication,
+};
 use std::{ops::Range, sync::Arc};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
@@ -527,6 +536,31 @@ impl ObjectStore for RemoteStore {
     async fn put(&self, key: &ObjectKey, bytes: Bytes) -> Result<()> {
         self.put_with_publication(key, bytes).await.map(drop)
     }
+    async fn create_allocated(
+        &self,
+        allocation: ReservedAllocation,
+        bytes: Bytes,
+    ) -> Result<Option<PhysicalObjectPublication>> {
+        if self.cell {
+            return Err(Error::Closed(
+                "Cell storage requires its publication journal".into(),
+            ));
+        }
+        let key = ObjectKey::new(allocation.name().to_string())?;
+        let objects = self.objects.clone();
+        let namespace = self.version_namespace.clone();
+        self.io
+            .run_async_sized(bytes.len() as u64, async move {
+                let published = objects.create(&key, bytes).await?;
+                Ok(physical_version(
+                    namespace.as_deref(),
+                    &objects.path(&key)?,
+                    published.version,
+                )
+                .map(PhysicalObjectPublication::Version))
+            })
+            .await
+    }
     async fn put_with_publication(&self, key: &ObjectKey, bytes: Bytes) -> Result<Option<PhysicalObjectPublication>> {
         let (objects, key) = (Arc::clone(&self.objects), key.clone());
         let io = self.io.clone();
@@ -866,15 +900,27 @@ impl RemoteObjects {
         }).await
     }
 
-    async fn put(&self, key: &ObjectKey, bytes: Bytes, authority: Option<&IoRegion>) -> Result<ProviderPublication> {
+    async fn put(
+        &self,
+        key: &ObjectKey,
+        bytes: Bytes,
+        authority: Option<&IoRegion>,
+    ) -> Result<ProviderPublication> {
         if let Some(journal) = authority.and_then(IoRegion::publication_journal) {
             return self.put_journaled(key, bytes, journal).await;
         }
+        match self.create(key, bytes.clone()).await {
+            Err(Error::ConflictingObject(_)) => self.compare_existing(key, bytes).await,
+            result => result,
+        }
+    }
+
+    async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<ProviderPublication> {
         let options = PutOptions { mode: PutMode::Create, ..Default::default() };
-        match self.client.put_opts(&self.path(key)?, bytes.clone().into(), options).await {
+        match self.client.put_opts(&self.path(key)?, bytes.into(), options).await {
             Ok(written) => Ok(ProviderPublication { version: written.version, etag: written.e_tag }),
             Err(object_store::Error::AlreadyExists { .. } | object_store::Error::Precondition { .. }) => {
-                self.compare_existing(key, bytes).await
+                Err(Error::ConflictingObject(key.to_string()))
             }
             Err(error) => Err(provider_error(key, error)),
         }

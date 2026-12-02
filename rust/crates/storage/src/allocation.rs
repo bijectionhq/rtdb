@@ -35,6 +35,10 @@ impl ObjectAllocator {
             sequence,
         })
     }
+
+    pub fn incarnation(&self) -> Uuid {
+        self.incarnation
+    }
 }
 
 #[cfg(test)]
