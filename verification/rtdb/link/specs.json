@@ -111,6 +111,7 @@
       "installed": "RTDB.Reclaim.LinkReference.installed",
       "may_install": "RTDB.Reclaim.LinkReference.mayInstall",
       "interval_live": "RTDB.Reclaim.LinkReference.intervalLive",
+      "uncovered_beside": "RTDB.Reclaim.LinkReference.uncoveredBeside",
       "admit": "RTDB.Reclaim.LinkReference.mayAdmit",
       "classify_fault": "RTDB.Reclaim.LinkReference.missingIsFault",
       "clip_first": "RTDB.Reclaim.LinkReference.clipFirst",

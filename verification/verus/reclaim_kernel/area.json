@@ -16,6 +16,7 @@
     "proof::production::installed": "rust/crates/reclaim/src/decision.rs",
     "proof::production::may_install": "rust/crates/reclaim/src/decision.rs",
     "proof::production::interval_live": "rust/crates/reclaim/src/decision.rs",
+    "proof::production::uncovered_beside": "rust/crates/reclaim/src/decision.rs",
     "proof::production::admit": "rust/crates/reclaim/src/decision.rs",
     "proof::production::classify_fault": "rust/crates/reclaim/src/decision.rs",
     "proof::production::clip_first": "rust/crates/reclaim/src/decision.rs",
@@ -27,6 +28,7 @@
     "proof::laws::uninstalled_epoch_cannot_admit": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::epoch_cannot_regress": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::retirement_cut_is_excluded": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::laws::uncovered_frontier_partitions_the_range": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::admission_protects_both_proposals": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::missing_covered_name_is_fault": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::clip_excludes_all_older_cuts": "verification/verus/reclaim_kernel/laws.rs",
@@ -106,6 +108,45 @@
           "file": "rust/crates/reclaim/src/decision.rs",
           "function": "interval_live",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revisit_covered_endpoint": {
+      "defect": "The remaining reachability interval visits its covered endpoint again.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "        Some(covered_last + 1)",
+          "replace": "        Some(covered_last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "uncovered_beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "revisit_covered_endpoint_and_contract": {
+      "defect": "The remaining reachability interval visits its covered endpoint again and the contract permits it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "        Some(covered_last + 1)",
+          "replace": "        Some(covered_last)"
+        },
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "if covered_last < last { Some((covered_last + 1) as u128) } else { None }",
+          "replace": "if covered_last < last { Some(covered_last) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "uncovered_frontier_partitions_the_range",
+          "category": "assertion failed"
         }
       ]
     },

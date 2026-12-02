@@ -47,6 +47,31 @@ pub(crate) fn interval_live(born: u64, retired: Option<u64>, first: u64, last: u
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (
+        if first < covered_first { Some((covered_first - 1) as u128) } else { None },
+        if covered_last < last { Some((covered_last + 1) as u128) } else { None },
+    ),
+))]
+pub(crate) fn uncovered_beside(
+    first: u128,
+    last: u128,
+    covered_first: u128,
+    covered_last: u128,
+) -> (Option<u128>, Option<u128>) {
+    let gap_last = if first < covered_first {
+        Some(covered_first - 1)
+    } else {
+        None
+    };
+    let next = if covered_last < last {
+        Some(covered_last + 1)
+    } else {
+        None
+    };
+    (gap_last, next)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == ((published <= cut || published_exact)
         && (match pending { Some(first) => first <= cut || pending_exact, None => true, })),
 ))]

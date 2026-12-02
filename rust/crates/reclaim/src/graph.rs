@@ -32,10 +32,11 @@ impl Intervals {
         let mut end = last;
         for (lo, hi) in overlap {
             if let Some(at) = cursor {
-                if at < lo {
-                    uncovered.push((at, lo - 1));
+                let (gap_last, next) = crate::decision::uncovered_beside(at, last, lo, hi);
+                if let Some(gap_last) = gap_last {
+                    uncovered.push((at, gap_last));
                 }
-                cursor = (hi < last).then(|| hi + 1);
+                cursor = next;
             }
             end = end.max(hi);
             self.0.remove(&lo);
@@ -501,4 +502,19 @@ pub(crate) fn clip_target(target: &mut Target, floor: Position, owner: Owner) ->
         .names
         .retain(|name| !matches!(name, Name::Cut(cut) if *cut < floor));
     !matches!(owner, Owner::Recovery(_)) || target.cuts.is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Intervals;
+
+    #[test]
+    fn interval_extension_reports_only_unvisited_gaps() {
+        let last = u128::MAX;
+        let mut intervals = Intervals::default();
+        assert_eq!(intervals.extend(1, 2), vec![(1, 2)]);
+        assert_eq!(intervals.extend(last - 1, last), vec![(last - 1, last)]);
+        assert_eq!(intervals.extend(0, last), vec![(0, 0), (3, last - 2)]);
+        assert!(intervals.extend(0, last).is_empty());
+    }
 }

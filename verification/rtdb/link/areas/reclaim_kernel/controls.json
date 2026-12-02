@@ -12,5 +12,12 @@
     "file": "rust/crates/reclaim/src/decision.rs",
     "find": "    cut < floor || (match cap {\n        Some(time) => time < floor_time,\n        None => false,\n    })",
     "replace": "    cut < floor"
+  },
+  {
+    "name": "uncovered-revisits-endpoint",
+    "theorem": "link_uncovered_beside",
+    "file": "rust/crates/reclaim/src/decision.rs",
+    "find": "if covered_last < last { Some((covered_last + 1) as u128) } else { None }",
+    "replace": "if covered_last < last { Some(covered_last) } else { None }"
   }
 ]

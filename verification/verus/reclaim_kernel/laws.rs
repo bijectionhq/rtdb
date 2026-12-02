@@ -1,6 +1,6 @@
 use crate::production::{
     admit, below_history_floor, classify_fault, clip_first, feed_hold_due, grantable, installed,
-    interval_live, may_install, recovery_suffix, source_trim_bound,
+    interval_live, may_install, recovery_suffix, source_trim_bound, uncovered_beside,
 };
 use vstd::prelude::*;
 
@@ -31,6 +31,26 @@ fn retirement_cut_is_excluded(born: u64, retired: u64)
 {
     let active = interval_live(born, Some(retired), retired, retired);
     assert(!active);
+}
+
+// LEAN RTDB.Reclaim.uncovered_beside_partitions
+fn uncovered_frontier_partitions_the_range(
+    first: u128, last: u128, covered_first: u128, covered_last: u128, point: u128,
+)
+    requires covered_first <= covered_last, covered_first <= last, first <= covered_last,
+{
+    let (gap_last, next) = uncovered_beside(first, last, covered_first, covered_last);
+    let in_gap = match gap_last {
+        Some(end) => first <= point && point <= end,
+        None => false,
+    };
+    let in_suffix = match next {
+        Some(begin) => begin <= point && point <= last,
+        None => false,
+    };
+    assert((in_gap || in_suffix)
+        <==> (first <= point && point <= last && (point < covered_first || covered_last < point)));
+    assert(!(in_gap && in_suffix));
 }
 
 fn admission_protects_both_proposals(

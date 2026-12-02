@@ -27,6 +27,16 @@ theorem interval_reach_iff {life : Life} {lo hi : Position}
     intro finish someFinish
     exact Nat.lt_of_le_of_lt lo' (before finish someFinish)
 
+theorem uncovered_beside_partitions {first last coveredFirst coveredLast point : Nat}
+    (covered : coveredFirst ≤ coveredLast) (beforeEnd : coveredFirst ≤ last)
+    (afterStart : first ≤ coveredLast) :
+    let gap := first < coveredFirst ∧ first ≤ point ∧ point ≤ coveredFirst - 1
+    let suffix := coveredLast < last ∧ coveredLast + 1 ≤ point ∧ point ≤ last
+    ((first ≤ point ∧ point ≤ last ∧ (point < coveredFirst ∨ coveredLast < point)) ↔
+      gap ∨ suffix) ∧ ¬ (gap ∧ suffix) := by
+  dsimp
+  constructor <;> omega
+
 theorem garbage_as_of_exact {time : Position → Int} {retired lo : Position}
     (strict : ∀ a b, a < b → time a < time b) :
     retired ≤ lo ↔ time retired ≤ time lo := by

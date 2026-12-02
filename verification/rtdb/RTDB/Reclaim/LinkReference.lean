@@ -14,6 +14,10 @@ def mayInstall (current : Option Epoch) (requested : Epoch) : Prop :=
 def intervalLive (born : Position) (retired : Option Position) (first last : Position) : Prop :=
   RTDB.Reclaim.intervalLive ⟨born, retired⟩ first last
 
+def uncoveredBeside (first last coveredFirst coveredLast : Nat) : Option Nat × Option Nat :=
+  (if first < coveredFirst then some (coveredFirst - 1) else none,
+   if coveredLast < last then some (coveredLast + 1) else none)
+
 def mayAdmit (cut published : Position) (publishedExact : Bool)
     (pending : Option Position) (pendingExact : Bool) : Prop :=
   (published ≤ cut ∨ publishedExact = true) ∧

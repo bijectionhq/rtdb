@@ -22,6 +22,24 @@ theorem link_interval_live (born : Position) (retired : Option Position) (first 
     interval_live born retired first last ↔ LinkReference.intervalLive born retired first last := by
   cases retired <;> simp [interval_live, LinkReference.intervalLive, intervalLive, and_assoc]
 
+theorem link_uncovered_beside (first last coveredFirst coveredLast : Nat)
+    (lastBound : last < 2 ^ 128) (coveredBound : coveredFirst < 2 ^ 128) :
+    uncovered_beside first last coveredFirst coveredLast =
+      LinkReference.uncoveredBeside first last coveredFirst coveredLast := by
+  have gapClip (_ : first < coveredFirst) :
+      clipUnsigned 128 ((coveredFirst : Int) - 1) = coveredFirst - 1 := by
+    have cast : ((coveredFirst - 1 : Nat) : Int) = (coveredFirst : Int) - 1 := by omega
+    rw [← cast, clipUnsigned_nat _ _ (by omega : coveredFirst - 1 < 2 ^ 128)]
+  have suffixClip (_ : coveredLast < last) :
+      clipUnsigned 128 ((coveredLast : Int) + 1) = coveredLast + 1 := by
+    have cast : ((coveredLast + 1 : Nat) : Int) = (coveredLast : Int) + 1 := by omega
+    rw [← cast, clipUnsigned_nat _ _ (by omega : coveredLast + 1 < 2 ^ 128)]
+  by_cases gap : first < coveredFirst <;> by_cases suffix : coveredLast < last
+  · simp [uncovered_beside, LinkReference.uncoveredBeside, gap, suffix, gapClip gap, suffixClip suffix]
+  · simp [uncovered_beside, LinkReference.uncoveredBeside, gap, suffix, gapClip gap]
+  · simp [uncovered_beside, LinkReference.uncoveredBeside, gap, suffix, suffixClip suffix]
+  · simp [uncovered_beside, LinkReference.uncoveredBeside, gap, suffix]
+
 theorem link_admit (cut published : Position) (publishedExact : Bool)
     (pending : Option Position) (pendingExact : Bool) :
     admit cut published publishedExact pending pendingExact ↔
