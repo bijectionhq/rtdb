@@ -148,5 +148,21 @@
     "verification/verus/idempotency_window/link_projection.rs": {
       "redacted_retry": "RTDB.Core.Resolve.Receipt.admit"
     }
+  },
+  "sql_resolution_candidate": {
+    "verification/verus/sql_resolution_candidate/proof.rs": {
+      "release_candidate": "RTDB.Core.Resolve.resolve"
+    }
+  },
+  "apply_before_observe": {
+    "verification/verus/apply_before_observe/link_projection.rs": {
+      "may_observe": "RTDB.Core.Resolve.Pipeline.publish"
+    }
+  },
+  "interval_intersection": {
+    "verification/verus/interval_intersection/link_projection.rs": {
+      "intersects": "RTDB.Core.Span.inter",
+      "project": "RTDB.Core.Temporal.project"
+    }
   }
 }

@@ -5,6 +5,7 @@ namespace RTDB.Link.temporal
 
 open RTDB.Core (Coord tMax)
 open RTDB.Core.Temporal (admissionRefuses admit_refuses systemWindowCap capSystem point)
+open RTDB.Core.Temporal (Basis Event Window answer erased_iff)
 
 theorem link_admit (time : Int) (erase : Bool) (cut seen cap : Int) (alreadyErased : Bool) :
     admit time erase cut seen ↔ admissionRefuses time erase cut seen cap alreadyErased := by
@@ -14,6 +15,25 @@ theorem link_admit (time : Int) (erase : Bool) (cut seen cap : Int) (alreadyEras
 theorem link_step (time previous : Int) (ordinal previousOrdinal : Nat) :
     step time ordinal previous previousOrdinal ↔ Coord.Lt ⟨time, ordinal⟩ ⟨previous, previousOrdinal⟩ :=
   Iff.rfl
+
+theorem link_answer [Ord Key] [DecidableEq Key] (events : List (Event Key Value))
+    (basis : Basis) (meets : Key → Bool) (queryWindow : Window) :
+    (∃ event ∈ events, meets event.iid = true ∧
+      admit event.time event.op.isErase basis.cut basis.seen) ↔
+      answer events basis meets queryWindow = .error .erasedUnderView := by
+  have refuses (event : Event Key Value) : admit event.time event.op.isErase basis.cut basis.seen ↔
+      event.op.isErase = true ∧ basis.cut < event.time ∧ event.time ≤ basis.seen := by
+    rw [link_admit _ _ _ _ basis.cap false, admissionRefuses, admit_refuses]
+  have equivalent : (∃ event ∈ events, meets event.iid = true ∧
+      admit event.time event.op.isErase basis.cut basis.seen) ↔ RTDB.Core.Temporal.Erased events basis meets := by
+    simp only [refuses, RTDB.Core.Temporal.Erased]
+    constructor
+    · rintro ⟨event, member, domain, erase, afterCut, untilSeen⟩
+      exact ⟨event, member, erase, afterCut, untilSeen, domain⟩
+    · rintro ⟨event, member, erase, afterCut, untilSeen, domain⟩
+      exact ⟨event, member, domain, erase, afterCut, untilSeen⟩
+  rw [equivalent, erased_iff]
+  simp [answer]
 
 theorem link_window (cut lo hi : Int) (addressable : cut < tMax) :
     window cut lo hi = systemWindowCap cut lo hi := by

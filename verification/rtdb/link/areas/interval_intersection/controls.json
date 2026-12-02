@@ -1,0 +1,16 @@
+[
+  {
+    "name": "touching_spans_intersect",
+    "theorem": "link_intersects",
+    "file": "verification/verus/interval_intersection/link_projection.rs",
+    "find": "left_lo < right_hi",
+    "replace": "left_lo <= right_hi"
+  },
+  {
+    "name": "projection_drops_system_overlap",
+    "theorem": "link_project",
+    "file": "verification/verus/interval_intersection/link_projection.rs",
+    "find": "\n        && intersects(system_lo, system_hi, query_slo, query_shi)",
+    "replace": ""
+  }
+]

@@ -19,5 +19,11 @@
     "file": "verification/verus/temporal/link_projection.rs",
     "find": "if lo < hi && cut < lo { cut + 1 }",
     "replace": "if lo < hi && cut < lo { hi }"
+  },
+  {
+    "name": "substitute_an_ordering_refusal_for_erasure",
+    "theorem": "link_answer",
+    "find": "answer events basis meets queryWindow = .error .erasedUnderView := by",
+    "replace": "answer events basis meets queryWindow = .error .unsorted := by"
   }
 ]

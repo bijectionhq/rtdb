@@ -1,0 +1,9 @@
+[
+  {
+    "name": "release_writes_after_failed_requirement",
+    "theorem": "link_release_candidate",
+    "file": "verification/verus/sql_resolution_candidate/proof.rs",
+    "find": "Err(error) => Err(error),",
+    "replace": "Err(error) => Ok((candidate, prepared_writes)),"
+  }
+]

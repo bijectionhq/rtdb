@@ -1,0 +1,100 @@
+{
+  "summary": "The transaction exposes its exact receipt and ordered effect group after successful application.",
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--crate-type=lib",
+    "--verify-module",
+    "publication",
+    "--verify-root",
+    "--verify-module",
+    "link_projection"
+  ],
+  "min_verified_functions": 9,
+  "controls": {
+    "skip_the_first_effect": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        ordered == effects@,",
+          "replace": "    let _ = pending.next();\n    #[cfg_attr(verus_keep_ghost, verus_spec(invariant\n        ordered == effects@,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "function": "apply_effects",
+          "category": "invariant not satisfied before loop"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "reverse_the_effect_order": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "find": "        let Some(effect) = pending.next() else {",
+          "replace": "        let Some(effect) = pending.next_back() else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "function": "apply_effects",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "function": "apply_effects",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "capture_a_different_effect_group": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "find": "    let observed = observe(&effects);",
+          "replace": "    let observed = observe(&Vec::new());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "function": "publish",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "function": "publish",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "apply_a_different_effect_group": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "find": "    let result = apply(&receipt, effects);",
+          "replace": "    let result = apply(&receipt, Vec::new());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "function": "publish",
+          "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "function": "publish",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 8
+    }
+  }
+}

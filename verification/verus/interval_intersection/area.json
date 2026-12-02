@@ -1,7 +1,7 @@
 {
   "summary": "Shared half-open interval intersection and rectangle admission preserve validity at every point in the query.",
-  "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws"],
-  "min_verified_functions": 6,
+  "flags": ["--no-external-by-default", "--verify-module", "production", "--verify-module", "laws", "--verify-module", "link_projection"],
+  "min_verified_functions": 8,
   "controls": {
     "admit_touching_ranges": {
       "defect": "A zero-width overlap is returned as an intersection.",
