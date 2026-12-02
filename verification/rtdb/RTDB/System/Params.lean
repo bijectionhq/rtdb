@@ -81,6 +81,12 @@ theorem custody_waits_through_writer_guard (params : Params) {idleMs : Nat}
     (active : idleMs < 4 * params.writerQuietMs) : idleMs < params.custodyQuietMs :=
   Nat.lt_of_lt_of_le active params.custody_quiet_margin
 
+theorem writer_guard_survives_genesis_cap (params : Params) :
+    min params.writerQuietMs params.custodyQuietMs = params.writerQuietMs := by
+  apply Nat.min_eq_left
+  have margin : 4 * params.writerQuietMs ≤ params.custodyQuietMs := params.custody_quiet_margin
+  omega
+
 def armBudgetScaled (params : Params) : Nat :=
   (params.erasureDeadline.microseconds - 2 * params.uncertainty.microseconds) *
     (partsPerMillion - params.rateErrorPpm) - params.servingLease.microseconds * partsPerMillion
