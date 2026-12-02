@@ -131,10 +131,16 @@ contract HostedMulti {
         -- Serving verifies the journal anchor and directory storage namespaces against the current incarnation's signed durability record.
         -- The authenticated application scope uses the custody cell selected for the stream.
         -- Activation records the application roster's funding authority before that incarnation can serve with application-only admission.
+        -- The directory charges and pins the exact cross-zone pair before its proposer identities can be ordered into the application roster.
+        -- The two workers arm the same funding commitment only after verifying its signed activation record and certified application roster.
+        -- An armed worker retains its residence through directory loss and advances its writer state from the application quorum.
+        -- An armed residence obtains its ordinary SQL clock from the time corroborated by the application keepers.
         -- A funded placement binds the exact capacity reservation and both residences to the application roster's signed commitment.
         -- The funding administrator is separate from the application principal of either enrolled residence.
         -- An incumbent can order the initial roster or repeat it.
         -- Only its funding administrator can replace the roster after the incumbent's grant has expired.
+        -- A gateway that knows the funded placement locates the writer by confirming a fresh challenge with both registered worker addresses.
+        -- A PostgreSQL session distinguishes the application writer epoch from the directory placement epoch when reconnecting.
 
     @invariant RegionalInstallationAdmission
         -- Every regional target checks the same commissioned activation authority and its own exact cell before admission.

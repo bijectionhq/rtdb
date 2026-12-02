@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc, time::{Duration, Instant}};
 
 use parking_lot::Mutex;
+use futures::{StreamExt, stream};
 use rtdb_directory::{DeploymentRecord, PlacementResources, WarmPlacement};
 use rtdb_flight_sql::ExactReplicaAttachment;
 use rtdb_storage::{IoClass, IoRegion, MemoryStore, cache::BufferPool};
@@ -10,7 +11,7 @@ use uuid::Uuid;
 
 use super::NodeAgent;
 use crate::{
-    application::{ApplicationResidence, HoldingPlacement, ResidenceRegistration, not_held},
+    application::{ApplicationResidence, FundingResidence, HoldingPlacement, ResidenceRegistration, not_held},
     placement_capacity::{CapacityGrant, Ledger},
 };
 
@@ -34,6 +35,14 @@ pub(super) struct WarmReplicas {
 }
 
 impl WarmReplicas {
+    pub(super) fn funding_residence(&self, name: &str, installation: Uuid, directory_epoch: u64) -> Option<FundingResidence> {
+        let replicas = self.replicas.lock();
+        let replica = replicas.get(name).filter(|replica| {
+            replica.installation == installation && replica.residence.placement.epoch() == directory_epoch && replica.ready()
+        })?;
+        replica.residence.funding_residence()
+    }
+
     pub(super) fn new(bytes: NonZeroUsize) -> Self {
         Self {
             memory: Ledger::new(PlacementResources { memory_bytes: bytes.get() as u64, ..PlacementResources::default() }),
@@ -47,7 +56,7 @@ impl WarmReplicas {
 
     pub(super) fn status(&self, name: &str, flight_endpoint: Option<String>) -> Option<crate::control::WarmReplicaStatus> {
         let replicas = self.replicas.lock();
-        let replica = replicas.get(name).filter(|replica| replica.expires > Instant::now())?;
+        let replica = replicas.get(name).filter(|replica| replica.ready())?;
         Some(crate::control::WarmReplicaStatus {
             instance: replica.residence.registration.as_ref()?.instance(),
             through: replica.through?,
@@ -57,7 +66,7 @@ impl WarmReplicas {
 
     pub(super) fn exact_attachment(&self, name: &str, installation: Uuid, instance: Uuid) -> Option<ExactReplicaAttachment> {
         let replicas = self.replicas.lock();
-        let replica = replicas.get(name).filter(|replica| replica.expires > Instant::now() && replica.through.is_some())?;
+        let replica = replicas.get(name).filter(|replica| replica.ready())?;
         if replica.installation != installation || replica.residence.registration.as_ref()?.instance() != instance {
             return None;
         }
@@ -80,6 +89,9 @@ impl WarmReplicas {
         replica.expires = Instant::now();
         let closed = async {
             replica.residence.driver.drain_residence().await?;
+            if replica.residence.driver.application_funding().is_some() && !replica.residence.driver.application_funding_closed() {
+                replica.residence.driver.shutdown_writer().await?;
+            }
             replica.residence.drain_provider_io().await;
             replica.residence.release_registration().await
         }.await;
@@ -88,12 +100,27 @@ impl WarmReplicas {
     }
 }
 
+impl WarmReplica {
+    fn funded(&self) -> bool { self.residence.driver.application_funding().is_some() }
+
+    fn ready(&self) -> bool {
+        self.through.is_some() && if self.funded() {
+            !self.residence.driver.application_funding_closed()
+        } else {
+            self.expires > Instant::now()
+        }
+    }
+}
+
 impl NodeAgent {
     pub(crate) fn has_warm_replicas(&self) -> bool { self.warm.is_some() }
 
     pub(crate) fn exact_replica(&self, name: &str, installation: Uuid, instance: Uuid) -> Option<ExactReplicaAttachment> {
-        if self.lease.lost().is_cancelled() { return None; }
-        self.warm.as_ref()?.exact_attachment(name, installation, instance)
+        let warm = self.warm.as_ref()?;
+        if self.lease.lost().is_cancelled() && !warm.matches(name, |residence| residence.driver.application_funding().is_some()) {
+            return None;
+        }
+        warm.exact_attachment(name, installation, instance)
     }
 
     pub(super) async fn take_warm_residence(
@@ -103,7 +130,7 @@ impl NodeAgent {
         let replica = {
             let mut replicas = warm.replicas.lock();
             let replica = replicas.get(&record.name)?;
-            if Some(replica.demand) != demand || replica.through.is_none() || replica.expires <= Instant::now() { return None; }
+            if replica.funded() || Some(replica.demand) != demand || !replica.ready() { return None; }
             replicas.remove(&record.name)?
         };
         if self.application.confirm_warm(record, &replica.residence).await.is_err() {
@@ -141,6 +168,14 @@ impl NodeAgent {
         let turn = self.turn(&record.name);
         let Some(_turn) = turn.try_lock() else { return Ok(()); };
         if self.holdings.lock().contains_key(&record.name) { return warm.close(&record.name).await; }
+        if warm.matches(&record.name, |residence| residence.driver.application_funding().is_some()) { return Ok(()); }
+        if self.options.application_grants
+            && let Ok(installation) = record.id.parse()
+            && let Some(candidate) = warm.funding_residence(&record.name, installation, record.epoch)
+            && self.reconcile_funding(&record, candidate).await?
+        {
+            return Ok(());
+        }
         let existing = {
             let replicas = warm.replicas.lock();
             replicas.get(&record.name).map(|replica| (
@@ -193,15 +228,18 @@ impl NodeAgent {
             tokio::select! {
                 biased;
                 _ = cancellation.cancelled() => break,
-                _ = lost.cancelled() => break,
+                _ = lost.cancelled() => {
+                    self.close_unfunded_warm_residences().await;
+                    return;
+                }
                 _ = ticker.tick() => {}
             }
             let now = Instant::now();
             if self.lease.record().state != rtdb_directory::MemberState::Eligible {
-                self.close_warm_residences().await;
+                self.close_unfunded_warm_residences().await;
                 continue;
             }
-            let expired: Vec<_> = warm.replicas.lock().iter().filter(|(_, replica)| replica.expires <= now)
+            let expired: Vec<_> = warm.replicas.lock().iter().filter(|(_, replica)| !replica.funded() && replica.expires <= now)
                 .map(|(name, _)| name.clone()).take(8).collect();
             for name in expired {
                 let turn = self.turn(&name);
@@ -224,10 +262,61 @@ impl NodeAgent {
         self.close_warm_residences().await;
     }
 
+    pub(crate) async fn run_funded_standbys(self: Arc<Self>, cancellation: CancellationToken) {
+        let Some(warm) = &self.warm else { return; };
+        let mut ticker = tokio::time::interval(REFRESH_INTERVAL);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        while cancellation.run_until_cancelled(ticker.tick()).await.is_some() {
+            let candidates: Vec<_> = warm.replicas.lock().iter().filter(|(_, replica)| replica.funded() || replica.ready())
+                .map(|(name, _)| name.clone()).collect();
+            let advance = stream::iter(candidates).for_each_concurrent(8, |name| {
+                let agent = Arc::clone(&self);
+                async move {
+                    let Some(warm) = &agent.warm else { return; };
+                    if let Err(error) = agent.advance_standby(warm, &name).await {
+                        tracing::debug!(target: "rtdb_multi::failover", %name, code = %error.code, "Funded standby renewal deferred");
+                    }
+                }
+            });
+            if cancellation.run_until_cancelled(advance).await.is_none() { return; }
+        }
+    }
+
+    async fn advance_standby(&self, warm: &WarmReplicas, name: &str) -> Result<()> {
+        let turn = self.turn(name);
+        let Some(_turn) = turn.try_lock() else { return Ok(()); };
+        let unarmed = warm.replicas.lock().get(name).filter(|replica| !replica.funded() && replica.ready())
+            .map(|replica| (replica.installation, replica.residence.placement.epoch(), replica.residence.funding_residence()));
+        if let Some((installation, epoch, Some(residence))) = unarmed {
+            let record = self.record(name).await?;
+            if record.id != installation.to_string() || record.epoch != epoch { return Err(not_held()); }
+            if !self.reconcile_funding(&record, residence).await? { return Ok(()); }
+        }
+        let Some((driver, demand)) = warm.replicas.lock().get(name)
+            .filter(|replica| replica.funded()).map(|replica| (replica.residence.driver.clone(), replica.demand))
+        else { return Ok(()); };
+        let admission = tokio::time::timeout(REPLAY_TIMEOUT, driver.confirm_application_serving()).await;
+        if driver.application_funding_closed() { return warm.close(name).await; }
+        admission.map_err(|_| not_held())??;
+        let replay = self.reserve_placed_open()?;
+        let capacity = self.capacity_ledger.as_ref().ok_or_else(not_held)?.reserve(demand)?;
+        let assignment = rtdb_db::Assigned { preferred: None, known: false };
+        let role = tokio::time::timeout(REPLAY_TIMEOUT, driver.tick(&assignment)).await.map_err(|_| not_held())??;
+        if !matches!(role, rtdb_db::Role::Writer(_)) { return Ok(()); }
+        let (installation, directory_epoch) = warm.replicas.lock().get(name)
+            .map(|replica| (replica.installation, replica.residence.placement.epoch())).ok_or_else(not_held)?;
+        let attached = self.node.attach_multi(name.to_owned(), driver, rtdb_node::ApplicationPlacement {
+            installation, directory_epoch,
+        }, replay).await?;
+        let replica = warm.replicas.lock().remove(name).expect("the placement turn protects the funded residence");
+        self.attach_funded_standby(name, replica.residence, &attached, capacity);
+        Ok(())
+    }
+
     pub(super) async fn relieve_warm_memory(&self, protected: Option<&str>, target_bytes: usize) {
         let Some(warm) = &self.warm else { return; };
-        let names: Vec<_> = warm.replicas.lock().keys().filter(|name| Some(name.as_str()) != protected)
-            .take(super::PRESSURE_PARKS_PER_PASS).cloned().collect();
+        let names: Vec<_> = warm.replicas.lock().iter().filter(|(name, replica)| Some(name.as_str()) != protected && !replica.funded())
+            .take(super::PRESSURE_PARKS_PER_PASS).map(|(name, _)| name.clone()).collect();
         for name in names {
             if self.node.memory().used_bytes() <= target_bytes { break; }
             let turn = self.turn(&name);
@@ -236,11 +325,21 @@ impl NodeAgent {
     }
 
     pub(super) async fn close_warm_residences(&self) {
+        self.close_selected_warm_residences(true).await;
+    }
+
+    async fn close_unfunded_warm_residences(&self) {
+        self.close_selected_warm_residences(false).await;
+    }
+
+    async fn close_selected_warm_residences(&self, include_funded: bool) {
         let Some(warm) = &self.warm else { return; };
-        let names: Vec<_> = warm.replicas.lock().keys().cloned().collect();
+        let names: Vec<_> = warm.replicas.lock().iter().filter(|(_, replica)| include_funded || !replica.funded())
+            .map(|(name, _)| name.clone()).collect();
         for name in names {
             let turn = self.turn(&name);
             let _turn = turn.lock().await;
+            if !include_funded && warm.matches(&name, |residence| residence.driver.application_funding().is_some()) { continue; }
             if let Err(error) = warm.close(&name).await {
                 tracing::debug!(target: "rtdb_multi::failover", %name, %error, "Could not release a warm replica");
             }

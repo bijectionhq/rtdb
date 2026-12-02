@@ -16,6 +16,8 @@ mod holder;
 pub use holder::{HolderObservation, observe_holder};
 pub(crate) use holder::observe_holder_record;
 mod holder_handoff;
+mod funding;
+pub use funding::commission_application_funding;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(35);
 const CONCURRENT_SUSPICION_PROBES: usize = 16;
 

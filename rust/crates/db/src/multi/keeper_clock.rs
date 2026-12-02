@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use rtdb_stream_journal::{BoxFuture, StreamId, StreamJournal};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 
 use super::MultiDatabase;
 use crate::journal::journal_error;
@@ -87,21 +87,28 @@ impl MultiDatabase {
 
     /// Requires a keeper majority to attest this residence's clock within the drift bound.
     pub(super) async fn confirm_clock(&self) -> Result<()> {
-        self.judge_clock().await?.into_result()
+        self.judge_clock().await?.0.into_result()
     }
 
     /// Confirms the clock before a lease renewal. A refuted writer stops now; an unconfirmed one keeps its current lease, which lapses unrenewed.
     pub(super) async fn confirm_clock_to_renew(&mut self) -> Result<()> {
-        let judgement = self.judge_clock().await?;
+        let (judgement, _) = self.judge_clock().await?;
         if judgement == Judgement::Skewed {
             self.withdraw_writer();
         }
         judgement.into_result()
     }
 
+    pub async fn corroborated_application_time(&self) -> Result<Timestamp> {
+        if self.keeper_clock.is_none() { return Err(unconfirmed()); }
+        let (judgement, observed) = self.judge_clock().await?;
+        judgement.into_result()?;
+        Ok(observed)
+    }
+
     /// A residence without a keeper clock keeps the deployment's drift assumption.
-    async fn judge_clock(&self) -> Result<Judgement> {
-        let Some(keepers) = &self.keeper_clock else { return Ok(Judgement::Agrees) };
+    async fn judge_clock(&self) -> Result<(Judgement, Timestamp)> {
+        let Some(keepers) = &self.keeper_clock else { return Ok((Judgement::Agrees, (self.clock)())) };
         let started = std::time::Instant::now();
         let before = (self.clock)().0;
         let sample = keepers.sample(self.options.stream).await;
@@ -110,7 +117,7 @@ impl MultiDatabase {
         tracing::debug!(database = %self.options.database, stream = ?self.options.stream,
             elapsed_micros = started.elapsed().as_micros(), judgement = ?judgement.as_ref().ok(),
             refusal = judgement.as_ref().err().map(|error| error.code.as_str()), "Sampled journal keeper clocks");
-        judgement
+        Ok((judgement?, Timestamp(after)))
     }
 }
 

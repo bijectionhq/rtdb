@@ -803,6 +803,10 @@ impl Directory for DynamoDirectory {
         Ok(state)
     }
 
+    async fn committed_placement(&self, deployment: &str, incarnation: u64) -> Result<Option<crate::CommittedPlacement>> {
+        self.committed_placement_for(deployment, incarnation).await
+    }
+
     async fn warm_candidates(&self, deployment: &str, incarnation: u64) -> Result<Vec<MemberId>> {
         self.warm_candidates_for(deployment, incarnation).await
     }

@@ -26,7 +26,16 @@ pub struct FundedServing {
     window: Duration,
 }
 
+#[derive(Clone, Copy)]
+pub struct OrderedWriterIdentity {
+    pub actor: [u8; 32],
+    pub principal: [u8; 32],
+}
+
 impl FundedServing {
+    pub fn commitment(&self) -> [u8; 32] { self.funding.commitment }
+    pub fn is_closed(&self) -> bool { self.funding.is_closed() }
+
     pub async fn acquire(&self) -> Result<ServingPermit> {
         let started = continuous_now().ok_or_else(no_writer)?;
         self.require_open().await?;
@@ -36,14 +45,23 @@ impl FundedServing {
         }))
     }
 
+    pub async fn writer_epoch(&self) -> Result<u64> {
+        let grant = self.admitted_grant().await?;
+        if !grant.holds(self.journal.grant_actor()) { return Err(no_writer()); }
+        Ok(grant.generation.0)
+    }
+
     async fn require_open(&self) -> Result<()> {
+        self.admitted_grant().await.map(drop)
+    }
+
+    async fn admitted_grant(&self) -> Result<WriterGrant> {
         if self.funding.is_closed() { return Err(no_writer()); }
         let observed = self.journal.grant_admission_cut(self.stream).await.map_err(journal_error)?;
         let grants = observed.proof.verified_grant_history(self.journal.anchor())
             .map_err(|_| journal_error(JournalError::Corrupted))?;
         if grants.is_closed() { self.funding.observe_close(); }
-        if !self.funding.admits(grants.tip(), self.journal.grant_actor()) { return Err(no_writer()); }
-        Ok(())
+        grants.tip().filter(|grant| self.funding.admits(Some(*grant), self.journal.grant_actor())).ok_or_else(no_writer)
     }
 }
 
@@ -64,15 +82,13 @@ impl MultiDatabase {
 
     /// Identifies this candidate as the destination of a named application handoff.
     pub fn ordered_writer_actor(&self) -> Option<[u8; 32]> {
-        self.stream
-            .ordered_writer_grants
-            .then(|| {
-                self.stream
-                    .history
-                    .as_ref()
-                    .map(|journal| journal.grant_actor())
-            })
-            .flatten()
+        self.ordered_writer_identity().map(|identity| identity.actor)
+    }
+
+    pub fn ordered_writer_identity(&self) -> Option<OrderedWriterIdentity> {
+        if !self.stream.ordered_writer_grants { return None; }
+        let journal = self.stream.history.as_ref()?;
+        Some(OrderedWriterIdentity { actor: journal.grant_actor(), principal: journal.funding_authority() })
     }
 
     /// Present the exact release token previously issued to this writer.
@@ -83,19 +99,32 @@ impl MultiDatabase {
 
     /// Grants application-side admission after verifying this residence and its funding in the signed journal.
     pub async fn with_funded_application_writer(mut self, funding: [u8; 32]) -> Result<Self> {
+        self.enable_funded_application_writer(funding).await?;
+        Ok(self)
+    }
+
+    pub async fn enable_funded_application_writer(&mut self, commitment: [u8; 32]) -> Result<FundedServing> {
         if !self.stream.ordered_writer_grants || self.startup_only || self.handoff_fence.is_some()
             || self.stream.staging_prepared_restore
         {
             return Err(no_writer());
         }
-        self.stream.writer_funding = Some(Arc::new(WriterFunding::new(funding)));
-        self.funded_serving().ok_or_else(no_writer)?.require_open().await?;
-        Ok(self)
+        if let Some(existing) = self.funded_serving() {
+            return (existing.commitment() == commitment).then_some(existing).ok_or_else(no_writer);
+        }
+        let funded = self.funded_admission(Arc::new(WriterFunding::new(commitment))).ok_or_else(no_writer)?;
+        funded.require_open().await?;
+        self.stream.writer_funding = Some(funded.funding.clone());
+        Ok(funded)
     }
 
     pub fn funded_serving(&self) -> Option<FundedServing> {
+        self.funded_admission(self.stream.writer_funding.as_ref()?.clone())
+    }
+
+    fn funded_admission(&self, funding: Arc<WriterFunding>) -> Option<FundedServing> {
         Some(FundedServing {
-            funding: self.stream.writer_funding.as_ref()?.clone(), journal: self.stream.history.as_ref()?.clone(),
+            funding, journal: self.stream.history.as_ref()?.clone(),
             stream: self.stream.id,
             window: Duration::from_micros((self.options.lease_micros - 2 * self.options.drift_micros) as u64)
                 .min(MAX_FUNDED_SERVING_WINDOW),
