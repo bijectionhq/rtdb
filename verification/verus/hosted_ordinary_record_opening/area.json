@@ -1,0 +1,41 @@
+{
+  "summary": "Under the same authorized retained Logkeeper cut, an ordinary originally acknowledged append at the next replay LSN provides the original exact sealed bytes and database context. The commissioned envelope and plain frame decoder pass the same original epoch, generation and packed record body to native Record decoding. Authentic committed leaf/payload binding, retained IO, physical durability, cryptographic opening, typed payload decoding and installed correspondence stay supplied.",
+  "flags": ["--no-external-by-default", "--triggers-mode", "silent"],
+  "min_verified_functions": 16,
+  "controls": {
+    "certified_read_uses_the_next_ordinary_occurrence": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_ordinary_record_opening/laws.rs",
+          "find": "let observed_at = input.at;",
+          "replace": "let observed_at = neighboring_at;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_ordinary_record_opening/laws.rs",
+          "function": "historical_opening_keeps_the_acknowledged_record",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 15
+    },
+    "certified_read_uses_the_next_ordinary_record_body": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_ordinary_record_opening/laws.rs",
+          "find": "let observed_body = decoded.body;",
+          "replace": "let observed_body = neighboring_body;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_ordinary_record_opening/laws.rs",
+          "function": "historical_opening_keeps_the_acknowledged_record",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 15
+    }
+  }
+}

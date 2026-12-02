@@ -1,0 +1,41 @@
+{
+  "summary": "Every position in a finite authenticated committed prefix of ordinary same-key Store puts advances the native replay cursor exactly once and inserts the exact decoded event at its own ordered receipt cut. After the complete prefix reaches the certified head, the held first row retains its original key, full value and writing version. Durable prefix completeness, actual typed decoding, key custody and installed IO remain supplied.",
+  "flags": ["--no-external-by-default", "--triggers-mode", "silent"],
+  "min_verified_functions": 72,
+  "controls": {
+    "held_result_uses_the_next_ordinary_write_version": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_ordinary_replay_prefix/laws.rs",
+          "find": "let version = original.written;",
+          "replace": "let version = items[1].receipt.position;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_ordinary_replay_prefix/laws.rs",
+          "function": "earlier_held_occurrence_survives_later_writes",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 71
+    },
+    "held_result_uses_the_next_ordinary_write_value": {
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_ordinary_replay_prefix/laws.rs",
+          "find": "let bytes = original.value.as_slice();",
+          "replace": "let bytes = items[1].write.value;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_ordinary_replay_prefix/laws.rs",
+          "function": "earlier_held_occurrence_survives_later_writes",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 71
+    }
+  }
+}
