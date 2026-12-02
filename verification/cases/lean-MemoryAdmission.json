@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/MemoryAdmission.lean"
+      "verification/rtdb/RTDB/Query/MemoryAdmission.lean"
     ],
     "files": [
-      "verification/lean/MemoryAdmission.lean"
+      "verification/rtdb/RTDB/Query/MemoryAdmission.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/MemoryAdmission.lean",
+          "file": "verification/rtdb/RTDB/Query/MemoryAdmission.lean",
           "find": "else (false, rollBack provisional request)",
           "replace": "else (false, provisional)"
         }
@@ -43,7 +43,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/MemoryAdmission.lean",
+          "file": "verification/rtdb/RTDB/Query/MemoryAdmission.lean",
           "find": "nextGrant ≤ limits.wordMaximum ∧ nextParent ≤ limits.parent",
           "replace": "nextGrant ≤ limits.wordMaximum"
         }

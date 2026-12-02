@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/PartitionedTopK.lean"
+      "verification/rtdb/RTDB/Query/PartitionedTopK.lean"
     ],
     "files": [
-      "verification/lean/PartitionedTopK.lean"
+      "verification/rtdb/RTDB/Query/PartitionedTopK.lean"
     ]
   },
   "cases": [
@@ -27,7 +27,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/PartitionedTopK.lean",
+          "file": "verification/rtdb/RTDB/Query/PartitionedTopK.lean",
           "find": "row.score < candidate.score",
           "replace": "(row.score < candidate.score ∨ row.score = candidate.score ∧ candidate.id < row.id)"
         }
@@ -44,7 +44,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/PartitionedTopK.lean",
+          "file": "verification/rtdb/RTDB/Query/PartitionedTopK.lean",
           "find": "rows.filter (keeps rows (offset + fetch))",
           "replace": "rows.filter (keeps rows fetch)"
         }

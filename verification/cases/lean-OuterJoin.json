@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/OuterJoin.lean"
+      "verification/rtdb/RTDB/Query/OuterJoin.lean"
     ],
     "files": [
-      "verification/lean/OuterJoin.lean"
+      "verification/rtdb/RTDB/Query/OuterJoin.lean"
     ]
   },
   "cases": [
@@ -26,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/OuterJoin.lean",
+          "file": "verification/rtdb/RTDB/Query/OuterJoin.lean",
           "find": "| [] => [none]",
           "replace": "| [] => []"
         }
@@ -42,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/OuterJoin.lean",
+          "file": "verification/rtdb/RTDB/Query/OuterJoin.lean",
           "find": "| .yes => true",
           "replace": "| .yes | .unknown => true"
         }

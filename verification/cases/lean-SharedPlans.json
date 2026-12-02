@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/SharedPlans.lean"
+      "verification/rtdb/RTDB/Query/SharedPlans.lean"
     ],
     "files": [
-      "verification/lean/SharedPlans.lean"
+      "verification/rtdb/RTDB/Query/SharedPlans.lean"
     ]
   },
   "cases": [
@@ -28,7 +28,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SharedPlans.lean",
+          "file": "verification/rtdb/RTDB/Query/SharedPlans.lean",
           "find": "  | some e => if replays cat e.trace then some e.plan else none",
           "replace": "  | some e => some e.plan"
         }
@@ -44,7 +44,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SharedPlans.lean",
+          "file": "verification/rtdb/RTDB/Query/SharedPlans.lean",
           "find": "  if c.reserved + bytes ≤ budget ∧ c.entries.length < capacity",
           "replace": "  if c.reserved ≤ budget ∧ c.entries.length < capacity"
         }
@@ -62,7 +62,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SharedPlans.lean",
+          "file": "verification/rtdb/RTDB/Query/SharedPlans.lean",
           "find": "  | e :: rest => ⟨rest, c.reserved - e.bytes⟩",
           "replace": "  | e :: rest => ⟨rest, c.reserved⟩"
         }
@@ -80,7 +80,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SharedPlans.lean",
+          "file": "verification/rtdb/RTDB/Query/SharedPlans.lean",
           "find": "  | _ => (fresh planner k cat, c)",
           "replace": "  | _ => (fresh planner k cat, admit planner budget capacity k cat bytes c)"
         }

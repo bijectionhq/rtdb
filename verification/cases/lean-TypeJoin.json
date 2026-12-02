@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/TypeJoin.lean"
+      "verification/rtdb/RTDB/Query/TypeJoin.lean"
     ],
     "files": [
-      "verification/lean/TypeJoin.lean"
+      "verification/rtdb/RTDB/Query/TypeJoin.lean"
     ]
   },
   "cases": [
@@ -31,7 +31,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/TypeJoin.lean",
+          "file": "verification/rtdb/RTDB/Query/TypeJoin.lean",
           "find": "first.accepts kind ∨ second.accepts kind, first.allowsNull",
           "replace": "first.accepts kind ∧ second.accepts kind, first.allowsNull"
         }
@@ -47,7 +47,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/TypeJoin.lean",
+          "file": "verification/rtdb/RTDB/Query/TypeJoin.lean",
           "find": "some (joinScalars null value)",
           "replace": "some value"
         }

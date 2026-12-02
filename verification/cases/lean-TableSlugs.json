@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/TableSlugs.lean"
+      "verification/rtdb/RTDB/Query/TableSlugs.lean"
     ],
     "files": [
-      "verification/lean/TableSlugs.lean"
+      "verification/rtdb/RTDB/Query/TableSlugs.lean"
     ]
   },
   "cases": [
@@ -27,7 +27,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/TableSlugs.lean",
+          "file": "verification/rtdb/RTDB/Query/TableSlugs.lean",
           "find": "candidates.find? (fun slug => decide (slug ∉ used))",
           "replace": "candidates.find? (fun slug => decide (slug ∈ used))"
         }
@@ -43,7 +43,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/TableSlugs.lean",
+          "file": "verification/rtdb/RTDB/Query/TableSlugs.lean",
           "find": "item ∈ (name, slug) :: records := by",
           "replace": "item ∈ [(name, slug)] := by"
         }
@@ -59,7 +59,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/TableSlugs.lean",
+          "file": "verification/rtdb/RTDB/Query/TableSlugs.lean",
           "find": "List.range' 1 (used.length + 1)",
           "replace": "List.range' 1 used.length"
         }

@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/SearchMemberBounds.lean"
+      "verification/rtdb/RTDB/Query/SearchMemberBounds.lean"
     ],
     "files": [
-      "verification/lean/SearchMemberBounds.lean"
+      "verification/rtdb/RTDB/Query/SearchMemberBounds.lean"
     ]
   },
   "cases": [
@@ -27,7 +27,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SearchMemberBounds.lean",
+          "file": "verification/rtdb/RTDB/Query/SearchMemberBounds.lean",
           "find": "prefixCount doc (startsFrom 0 counts) - 1",
           "replace": "(List.takeWhile (· < doc) (startsFrom 0 counts)).length - 1"
         }
@@ -44,7 +44,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SearchMemberBounds.lean",
+          "file": "verification/rtdb/RTDB/Query/SearchMemberBounds.lean",
           "find": "prefixCount doc (startsFrom 0 counts) - 1",
           "replace": "prefixCount doc (startsFrom 0 (counts.filter (· != 0))) - 1"
         }

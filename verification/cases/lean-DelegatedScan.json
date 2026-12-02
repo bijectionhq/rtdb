@@ -2,12 +2,11 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/DelegatedScan.lean"
+      "verification/rtdb/RTDB/Query/DelegatedScan.lean"
     ],
     "files": [
-      "verification/lean/DelegatedScan.lean"
-    ],
-    "lean_path": "lean-baseline"
+      "verification/rtdb/RTDB/Query/DelegatedScan.lean"
+    ]
   },
   "cases": [
     {
@@ -27,7 +26,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/DelegatedScan.lean",
+          "file": "verification/rtdb/RTDB/Query/DelegatedScan.lean",
           "find": "if worker = coordinator ∧ privateEvents = [] then",
           "replace": "if coordinator ≤ worker ∧ privateEvents = [] then"
         }
@@ -43,7 +42,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/DelegatedScan.lean",
+          "file": "verification/rtdb/RTDB/Query/DelegatedScan.lean",
           "find": "if worker = coordinator ∧ privateEvents = [] then",
           "replace": "if worker = coordinator then"
         }
@@ -59,9 +58,9 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/DelegatedScan.lean",
-          "find": "point (admit [correction, original] 2) 1 0 3",
-          "replace": "point (admit [correction, original] 1) 1 0 3"
+          "file": "verification/rtdb/RTDB/Query/DelegatedScan.lean",
+          "find": "some (historicalAnswerAt 2)",
+          "replace": "some (historicalAnswerAt 1)"
         }
       ]
     }

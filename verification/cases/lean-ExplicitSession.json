@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/ExplicitSession.lean"
+      "verification/rtdb/RTDB/Query/ExplicitSession.lean"
     ],
     "files": [
-      "verification/lean/ExplicitSession.lean"
+      "verification/rtdb/RTDB/Query/ExplicitSession.lean"
     ]
   },
   "cases": [
@@ -27,7 +27,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ExplicitSession.lean",
+          "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
           "find": "| .active (.reading pinned) false, .query _ => (.active (.reading pinned) false, .read pinned)",
           "replace": "| .active (.reading pinned) false, .query fresh => (.active (.reading pinned) false, .read fresh)"
         }
@@ -43,7 +43,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ExplicitSession.lean",
+          "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
           "find": "| .active (.pending false) false, .dml op",
           "replace": "| .active (.pending _) false, .dml op"
         }
@@ -59,7 +59,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ExplicitSession.lean",
+          "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
           "find": "  | _, .rollback => (.idle, .done)",
           "replace": "  | .active (.writing buffered) _, .rollback => (.idle, .submit buffered)\n  | _, .rollback => (.idle, .done)"
         }
@@ -75,7 +75,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ExplicitSession.lean",
+          "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
           "find": "(.writing (buffered ++ [op]))",
           "replace": "(.writing (op :: buffered))"
         }
@@ -96,7 +96,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/ExplicitSession.lean",
+          "file": "verification/rtdb/RTDB/Query/ExplicitSession.lean",
           "find": "| .closed, _ => (.closed, .refused)",
           "replace": "| .closed, _ => (.idle, .refused)"
         }

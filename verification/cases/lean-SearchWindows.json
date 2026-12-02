@@ -2,10 +2,10 @@
   "defaults": {
     "tool": "lean",
     "args": [
-      "verification/lean/SearchWindows.lean"
+      "verification/rtdb/RTDB/Query/SearchWindows.lean"
     ],
     "files": [
-      "verification/lean/SearchWindows.lean"
+      "verification/rtdb/RTDB/Query/SearchWindows.lean"
     ]
   },
   "cases": [
@@ -28,7 +28,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SearchWindows.lean",
+          "file": "verification/rtdb/RTDB/Query/SearchWindows.lean",
           "find": "min posting.length impact.length",
           "replace": "max posting.length impact.length"
         }
@@ -45,7 +45,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SearchWindows.lean",
+          "file": "verification/rtdb/RTDB/Query/SearchWindows.lean",
           "find": "(windows term).contains window",
           "replace": "(windows term).contains (window + 1)"
         }
@@ -63,7 +63,7 @@
       },
       "mutations": [
         {
-          "file": "verification/lean/SearchWindows.lean",
+          "file": "verification/rtdb/RTDB/Query/SearchWindows.lean",
           "find": "min (window * 128) maxWord",
           "replace": "min (window * 128 + 1) maxWord"
         }
