@@ -1017,6 +1017,7 @@ The staging order, installation and signed attestation all require explicit sour
 The attestation signs the backup or salvage variant and the keeper identity for salvage.
 The activation broker registers bound source and destination journals with `source.journal_binding` and `destination_journal_readers.<cell>.journal_binding`.
 It seals a lossless recovery on the registered predecessor stream and verifies a candidate's held checkpoint under its registered destination anchor.
+After a temporary failure reading the control head, sealing its epoch or appending the transition, the operator rereads the committed state before trying again.
 Published recovery reports identify the exact predecessor stream and control record. The held lineage command reads that predecessor's retained S3 archive using the caller's `--application-anchor FILE --application-stream HEX`.
 The local `multi-backup export --journal FILE` command opens the bound source without claiming its writer epoch.
 It exports the exact observed head once its certificate is readable and reports unavailability when it cannot prove that head.
