@@ -301,7 +301,7 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     missing.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
         if matches!(&event.id, EntityId::Binary(key) if key.starts_with(&marker_prefix))));
     assert!(state.apply(3, TransactionRecord::Tx(missing)).is_err());
-    let mut missing_policy = original;
+    let mut missing_policy = original.clone();
     missing_policy.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
         if matches!(&event.id, EntityId::Binary(key) if key.starts_with(&policy_prefix))));
     assert!(state.apply(3, TransactionRecord::Tx(missing_policy)).is_err());
