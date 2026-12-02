@@ -166,15 +166,15 @@ impl ReclamationCollector {
             let mut pending = snapshot
                 .pending_grants()
                 .filter(|grant| matches!(grant.grant().name(), Name::Obj(..)))
-                .map(|grant| (grant.grant().name(), grant))
+                .map(|grant| (grant.grant().name().clone(), grant))
                 .collect::<BTreeMap<_, _>>();
             for coordinate in discovered {
-                if let Some(grant) = snapshot.retry_grant(coordinate.name())
+                if let Some(grant) = snapshot.retry_grant(&coordinate.name())
                     && coordinate
                         .recorded_digest()
                         .is_none_or(|digest| grant.grant().digest() == Some(digest))
                 {
-                    pending.insert(grant.grant().name(), grant);
+                    pending.insert(grant.grant().name().clone(), grant);
                 }
             }
             let candidates = snapshot
@@ -192,7 +192,7 @@ impl ReclamationCollector {
                     pending.extend(
                         grants
                             .into_iter()
-                            .map(|grant| (grant.grant().name(), grant)),
+                            .map(|grant| (grant.grant().name().clone(), grant)),
                     );
                 }
                 GrantOutcome::NoEligibleObjects => {}
@@ -918,7 +918,7 @@ mod tests {
     }
 
     impl SourceWatermarks for TestHistory {
-        fn intake_at(&self, _: Src, _: Position) -> Option<SourcePosition> {
+        fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> {
             None
         }
     }
@@ -930,7 +930,7 @@ mod tests {
         fn replica(&self, _: RangeInclusive<Position>) -> EdgeSet {
             EdgeSet::Known(Vec::new())
         }
-        fn source(&self, _: Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
+        fn source(&self, _: &Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
             EdgeSet::Known(Vec::new())
         }
         fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> {
@@ -968,7 +968,7 @@ mod tests {
                 .mirrored
                 .lock()
                 .unwrap()
-                .extend(grants.iter().map(|grant| grant.grant().name()));
+                .extend(grants.iter().map(|grant| grant.grant().name().clone()));
             Ok(())
         }
     }
@@ -986,7 +986,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation(1),
+            Incarnation([1; 32]),
             Arc::new(Cipher::new(&[1; 32]).unwrap()),
         ));
         ledger.initialize(1, Bytes::new()).await.unwrap();
@@ -1024,7 +1024,7 @@ mod tests {
         assert_eq!(
             pending
                 .pending_grants()
-                .map(|grant| grant.grant().name())
+                .map(|grant| grant.grant().name().clone())
                 .collect::<Vec<_>>(),
             [retired.name()]
         );
@@ -1044,7 +1044,7 @@ mod tests {
                 .await
                 .unwrap()
                 .state()
-                .is_settled(retired.name())
+                .is_settled(&retired.name())
         );
         assert!(matches!(
             store.get(&retired_key).await,

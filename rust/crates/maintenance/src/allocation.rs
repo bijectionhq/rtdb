@@ -119,7 +119,7 @@ mod tests {
     struct EmptyHistory(BTreeMap<Src, SourcePosition>);
 
     impl SourceWatermarks for EmptyHistory {
-        fn intake_at(&self, _: Src, _: Position) -> Option<SourcePosition> {
+        fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> {
             None
         }
     }
@@ -131,7 +131,7 @@ mod tests {
         fn replica(&self, _: RangeInclusive<Position>) -> EdgeSet {
             EdgeSet::Known(Vec::new())
         }
-        fn source(&self, _: Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
+        fn source(&self, _: &Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
             EdgeSet::Known(Vec::new())
         }
         fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> {
@@ -143,7 +143,7 @@ mod tests {
     async fn allocated_trie_metadata_holds_the_exact_data_allocation() {
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation(4),
+            Incarnation([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         ledger.initialize(1, Bytes::new()).await.unwrap();

@@ -5,7 +5,7 @@ use parking_lot::Mutex;
 use rtdb_reclaim::erase::{CondemnedKey, ErasureProfile};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use crate::{DataKey, Generation, aead, invalid_envelope, key_state};
+use crate::{DataKey, ServiceGeneration, aead, invalid_envelope, key_state};
 
 pub type DestructionGrant = CondemnedKey;
 
@@ -43,7 +43,7 @@ pub fn qualify_key_service(
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Destroyed {
-    pub generation: Generation,
+    pub generation: ServiceGeneration,
 }
 
 #[derive(Debug)]
@@ -74,11 +74,20 @@ impl From<KeyFailure> for Anomaly {
 #[async_trait]
 pub trait KeyService: Send + Sync {
     fn qualification(&self) -> Qualification;
-    async fn create(&self, generation: Generation) -> Result<()>;
-    async fn wrap(&self, generation: Generation, key: &DataKey, context: &[u8]) -> Result<Vec<u8>>;
+
+    fn max_wrapped_key_bytes(&self) -> Option<usize> {
+        None
+    }
+    async fn create(&self, generation: ServiceGeneration) -> Result<()>;
+    async fn wrap(
+        &self,
+        generation: ServiceGeneration,
+        key: &DataKey,
+        context: &[u8],
+    ) -> Result<Vec<u8>>;
     async fn unwrap(
         &self,
-        generation: Generation,
+        generation: ServiceGeneration,
         wrapped: &[u8],
         context: &[u8],
     ) -> std::result::Result<DataKey, KeyFailure>;
@@ -90,7 +99,7 @@ pub trait KeyService: Send + Sync {
     /// }
     /// ```
     async fn destroy(&self, grant: &DestructionGrant) -> Result<Destroyed>;
-    async fn destroyed(&self, generation: Generation) -> Result<bool>;
+    async fn destroyed(&self, generation: ServiceGeneration) -> Result<bool>;
 }
 
 enum Slot {
@@ -108,13 +117,13 @@ fn slot_state(slot: Option<&Slot>) -> key_state::KeyState {
 
 #[derive(Default)]
 pub struct LocalKeyService {
-    keys: Mutex<BTreeMap<Generation, Slot>>,
+    keys: Mutex<BTreeMap<ServiceGeneration, Slot>>,
 }
 
 impl LocalKeyService {
     fn with_key<T>(
         &self,
-        generation: Generation,
+        generation: ServiceGeneration,
         operation: impl FnOnce(&DataKey) -> std::result::Result<T, KeyFailure>,
     ) -> std::result::Result<T, KeyFailure> {
         match self.keys.lock().get(&generation) {
@@ -127,6 +136,10 @@ impl LocalKeyService {
 
 #[async_trait]
 impl KeyService for LocalKeyService {
+    fn max_wrapped_key_bytes(&self) -> Option<usize> {
+        wrapped_data_key_size()
+    }
+
     fn qualification(&self) -> Qualification {
         Qualification {
             durable: false,
@@ -134,7 +147,7 @@ impl KeyService for LocalKeyService {
         }
     }
 
-    async fn create(&self, generation: Generation) -> Result<()> {
+    async fn create(&self, generation: ServiceGeneration) -> Result<()> {
         let mut keys = self.keys.lock();
         match key_state::create(slot_state(keys.get(&generation))) {
             key_state::CreateKey::Provision => {
@@ -146,7 +159,12 @@ impl KeyService for LocalKeyService {
         }
     }
 
-    async fn wrap(&self, generation: Generation, key: &DataKey, context: &[u8]) -> Result<Vec<u8>> {
+    async fn wrap(
+        &self,
+        generation: ServiceGeneration,
+        key: &DataKey,
+        context: &[u8],
+    ) -> Result<Vec<u8>> {
         self.with_key(generation, |master| {
             aead::seal(master, context, &**key).map_err(KeyFailure::Unavailable)
         })
@@ -155,7 +173,7 @@ impl KeyService for LocalKeyService {
 
     async fn unwrap(
         &self,
-        generation: Generation,
+        generation: ServiceGeneration,
         wrapped: &[u8],
         context: &[u8],
     ) -> std::result::Result<DataKey, KeyFailure> {
@@ -176,7 +194,7 @@ impl KeyService for LocalKeyService {
         Ok(Destroyed { generation })
     }
 
-    async fn destroyed(&self, generation: Generation) -> Result<bool> {
+    async fn destroyed(&self, generation: ServiceGeneration) -> Result<bool> {
         Ok(matches!(
             self.keys.lock().get(&generation),
             Some(Slot::Destroyed)
@@ -184,11 +202,15 @@ impl KeyService for LocalKeyService {
     }
 }
 
-pub fn condemned_generation(grant: &DestructionGrant) -> Generation {
-    Generation {
-        database: uuid::Uuid::from_u128(grant.domain().0),
-        number: grant.generation(),
+pub fn condemned_generation(grant: &DestructionGrant) -> ServiceGeneration {
+    ServiceGeneration {
+        domain: grant.domain(),
+        generation: grant.generation(),
     }
+}
+
+pub fn wrapped_data_key_size() -> Option<usize> {
+    aead::sealed_size(std::mem::size_of::<[u8; 32]>())
 }
 
 pub fn wrap_with_key(master: &DataKey, key: &DataKey, context: &[u8]) -> Result<Vec<u8>> {

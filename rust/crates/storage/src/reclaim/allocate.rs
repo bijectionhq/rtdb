@@ -13,7 +13,10 @@ use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectPublication, Result};
 
 use crate::{Error, ObjectStore, allocation::ObjectAllocator};
 
-use super::ledger::{CasOutcome, ReclamationLedger};
+use super::{
+    ledger::{CasOutcome, ReclamationLedger},
+    names::legacy_incarnation,
+};
 
 /// Writes fresh allocation names within one producer incarnation.
 pub struct AllocationWriter {
@@ -63,7 +66,7 @@ impl AllocationWriter {
 
     /// Identifies this producer to the owner that tracks session expiry.
     pub fn producer(&self) -> Incarnation {
-        Incarnation(self.names.incarnation().as_u128())
+        legacy_incarnation(self.names.incarnation())
     }
 
     /// Records the allocation and its authenticated children before any provider write.

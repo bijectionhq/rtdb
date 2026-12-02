@@ -1,5 +1,8 @@
 use rtdb_reclaim::{Epoch, Grant, Incarnation, Name, Position, Settled, Src};
-use rtdb_types::{Result, dst_trace};
+use rtdb_types::{
+    Result, dst_trace,
+    kernel::{Cut, Intake, KeyName, ObjectName, Pos},
+};
 use serde_json::{Value, json};
 
 pub(super) struct CasObservation {
@@ -73,7 +76,7 @@ pub(super) fn observe_delete(grant: &Grant, outcome: Settled) {
 }
 
 fn incarnation(id: Incarnation) -> String {
-    format!("{:032x}", id.0)
+    dst_trace::hex(&id.0)
 }
 
 fn grant_identity(grant: &Grant) -> Value {
@@ -83,6 +86,31 @@ fn grant_identity(grant: &Grant) -> Value {
     })
 }
 
+fn name(name: &Name) -> Value {
+    match name {
+        Name::Obj(ObjectName {
+            incarnation: producer,
+            seq,
+        }) => json!({"object": {"producer": incarnation(*producer), "sequence": seq}}),
+        Name::Key(KeyName { domain, generation }) => {
+            json!({"key": {"domain": incarnation(*domain), "generation": generation}})
+        }
+        Name::Pos(Pos(position)) => json!({"replica": position}),
+        Name::Cut(Cut {
+            incarnation: database,
+            through,
+        }) => json!({"cut": {"database": incarnation(*database), "through": through.0}}),
+        Name::Src(Intake { src, coord }) => match src {
+            Src::Source => {
+                json!({"source": {"kind": "source", "time": coord.t.0, "ordinal": coord.ord}})
+            }
+            Src::External(id) => {
+                json!({"source": {"kind": "external", "id": id, "time": coord.t.0, "ordinal": coord.ord}})
+            }
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,7 +118,7 @@ mod tests {
     #[test]
     fn ledger_trace_distinguishes_confirmed_conflicted_and_uncertain_cas() {
         let context = CasObservation {
-            database: Incarnation(u128::MAX),
+            database: Incarnation([0xff; 32]),
             epoch: Some(u64::MAX),
             head: 12,
             change: "advance_head",
@@ -106,33 +134,15 @@ mod tests {
             (unknown, "unknown"),
         ] {
             let event = cas_fields(Some(&context), 20, 21, &result);
-            assert_eq!(event["database"], "ffffffffffffffffffffffffffffffff");
+            assert_eq!(
+                event["database"],
+                "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+            );
             assert_eq!(event["head"], 12);
             assert_eq!(event["epoch"], u64::MAX);
             assert_eq!(event["expected_revision"], 20);
             assert_eq!(event["replacement_revision"], 21);
             assert_eq!(event["outcome"], outcome);
-        }
-    }
-}
-
-fn name(name: Name) -> Value {
-    match name {
-        Name::Obj(producer, sequence) => {
-            json!({"object": {"producer": incarnation(producer), "sequence": sequence}})
-        }
-        Name::Key(domain, generation) => {
-            json!({"key": {"domain": incarnation(domain), "generation": generation}})
-        }
-        Name::Pos(position) => json!({"replica": position}),
-        Name::Cut(cut) => json!({"cut": cut}),
-        Name::Src(source, position) => {
-            let (time, ordinal) = position.parts();
-            let source = match source {
-                Src::Source => "source".to_owned(),
-                Src::External(id) => format!("{id:032x}"),
-            };
-            json!({"source": {"id": source, "time": time, "ordinal": ordinal}})
         }
     }
 }

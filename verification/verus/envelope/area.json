@@ -13,7 +13,9 @@
     "proof::identical_bindings_have_identical_coordinates": "verification/verus/envelope/proof.rs",
     "proof::source_aad_authenticates_the_position": "verification/verus/envelope/proof.rs",
     "proof::kafka_aad_authenticates_term_and_sequence": "verification/verus/envelope/proof.rs",
-    "proof::crash_aad_authenticates_the_complete_object_digest": "verification/verus/envelope/proof.rs"
+    "proof::crash_aad_authenticates_the_complete_object_digest": "verification/verus/envelope/proof.rs",
+    "proof::production::service_prefix": "rust/crates/crypt/src/aad.rs",
+    "proof::identical_service_prefixes_have_identical_domains_and_generations": "verification/verus/envelope/proof.rs"
   },
   "controls": {
     "drop_the_second_coordinate_word": {
@@ -37,6 +39,18 @@
       "expect": [{
         "file": "rust/crates/crypt/src/aad.rs",
         "function": "bind_position",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "truncate_the_service_incarnation": {
+      "mutate": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "find": "    bytes.extend_from_slice(domain);",
+        "replace": "    bytes.extend_from_slice(&domain[16..]);"
+      }],
+      "expect": [{
+        "file": "rust/crates/crypt/src/aad.rs",
+        "function": "service_prefix",
         "category": "postcondition not satisfied"
       }]
     },

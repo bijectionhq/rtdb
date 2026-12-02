@@ -1,48 +1,50 @@
 use std::collections::BTreeSet;
 
+use rtdb_types::kernel::{KeyName, Pos};
+
 use crate::graph::{clip_target, reach, reach_target};
 use crate::state::{AllocationRecord, AllocationStatus};
 use crate::{
     Digest, Edge, EdgeSet, Edges, Incarnation, Installed, Name, Owner, Position, Reason, Refusal,
-    Root, RootId, State, Target,
+    Root, RootId, SourcePosition, State, Target,
 };
 
 pub fn create(
     state: &State,
     edges: &dyn Edges,
     producer: Incarnation,
-    name: Name,
+    name: &Name,
     digest: Digest,
     children: &[Edge],
 ) -> Result<State, Refusal> {
-    if !matches!(name, Name::Obj(owner, _) if owner == producer) {
-        return Err(Refusal::WrongProducer(name));
+    if !matches!(name, Name::Obj(object) if object.incarnation == producer) {
+        return Err(Refusal::WrongProducer(name.clone()));
     }
     let reachable = reach(state, edges);
     for edge in children {
         if matches!(edge.name, Name::Cut(_)) {
-            return Err(Refusal::InvalidEdge(edge.name));
+            return Err(Refusal::InvalidEdge(edge.name.clone()));
         }
         let existing = state.allocations.get(&edge.name);
         let same_producer = existing.is_some_and(|allocation| {
             allocation.producer == producer && state.is_inflight(allocation)
         });
-        if state.is_closed(edge.name) || (!same_producer && !reachable.contains(edge.name)) {
-            return Err(Refusal::Retired(edge.name));
+        if state.is_closed(&edge.name) || (!same_producer && !reachable.contains(&edge.name)) {
+            return Err(Refusal::Retired(edge.name.clone()));
         }
-        match edge.name {
+        match &edge.name {
             Name::Obj(..) | Name::Key(..) if existing.is_none() => {
-                return Err(Refusal::InvalidEdge(edge.name));
+                return Err(Refusal::InvalidEdge(edge.name.clone()));
             }
-            Name::Pos(at) if at <= state.floor || state.head < at => {
-                return Err(Refusal::InvalidEdge(edge.name));
+            Name::Pos(Pos(at)) if *at <= state.floor || state.head < *at => {
+                return Err(Refusal::InvalidEdge(edge.name.clone()));
             }
-            Name::Src(source, at)
+            Name::Src(intake)
                 if state
-                    .source_trim_floor(source)
-                    .is_some_and(|floor| at <= floor) =>
+                    .source_trim_floor(&intake.src)
+                    .is_some_and(|floor| SourcePosition::from(intake.coord) <= floor) =>
             {
-                return Err(Refusal::InvalidEdge(edge.name));
+                return Err(Refusal::InvalidEdge(edge.name.clone()));
             }
             _ => {}
         }
@@ -50,13 +52,13 @@ pub fn create(
             .and_then(|allocation| allocation.digest)
             .is_some_and(|digest| digest != edge.digest)
         {
-            return Err(Refusal::InvalidEdge(edge.name));
+            return Err(Refusal::InvalidEdge(edge.name.clone()));
         }
     }
     allocate(
         state,
         producer,
-        name,
+        name.clone(),
         Some(digest),
         EdgeSet::Known(children.to_vec()),
     )
@@ -81,7 +83,7 @@ impl State {
         allocate(
             self,
             producer,
-            Name::Key(domain, generation),
+            Name::Key(KeyName { domain, generation }),
             None,
             EdgeSet::Known(Vec::new()),
         )
@@ -178,8 +180,8 @@ fn retain_root(
             state
                 .allocations
                 .keys()
-                .copied()
-                .find(|&name| state.is_closed(name) && closure.contains(name))
+                .find(|name| state.is_closed(name) && closure.contains(*name))
+                .cloned()
         }) {
             return Err(Refusal::Retired(name));
         }
@@ -221,26 +223,31 @@ pub(crate) fn validate_target(state: &State, target: &Target) -> Result<(), Refu
     if target.from.is_some_and(|first| first <= state.floor) {
         return Err(Refusal::BelowFloor { floor: state.floor });
     }
-    for &name in &target.names {
+    for name in &target.names {
         match name {
-            Name::Cut(cut) => validate_cut(state, cut)?,
-            Name::Pos(at) if at <= state.floor => {
+            Name::Cut(cut) => {
+                if cut.incarnation != state.database {
+                    return Err(Refusal::InvalidTarget);
+                }
+                validate_cut(state, cut.through.0)?;
+            }
+            Name::Pos(Pos(at)) if *at <= state.floor => {
                 return Err(Refusal::BelowFloor { floor: state.floor });
             }
-            Name::Pos(at) if state.head < at => {
+            Name::Pos(Pos(at)) if state.head < *at => {
                 return Err(Refusal::BeyondHead { head: state.head });
             }
-            Name::Src(source, at)
+            Name::Src(intake)
                 if state
-                    .source_trim_floor(source)
-                    .is_some_and(|floor| at <= floor) =>
+                    .source_trim_floor(&intake.src)
+                    .is_some_and(|floor| SourcePosition::from(intake.coord) <= floor) =>
             {
-                return Err(Refusal::Retired(name));
+                return Err(Refusal::Retired(name.clone()));
             }
             Name::Obj(..) | Name::Key(..)
-                if !state.allocations.contains_key(&name) || state.is_closed(name) =>
+                if !state.allocations.contains_key(name) || state.is_closed(name) =>
             {
-                return Err(Refusal::Retired(name));
+                return Err(Refusal::Retired(name.clone()));
             }
             _ => {}
         }
@@ -277,19 +284,19 @@ pub fn release(state: &State, id: RootId, reason: Reason) -> Result<State, Refus
 pub fn release_allocation(
     state: &State,
     producer: Incarnation,
-    name: Name,
+    name: &Name,
 ) -> Result<State, Refusal> {
-    let Some(allocation) = state.allocations.get(&name) else {
+    let Some(allocation) = state.allocations.get(name) else {
         return Ok(state.clone());
     };
     if allocation.producer != producer {
-        return Err(Refusal::WrongProducer(name));
+        return Err(Refusal::WrongProducer(name.clone()));
     }
     let mut next = state.clone();
     if allocation.status == AllocationStatus::Allocated {
         let mut released = allocation.clone();
         released.status = AllocationStatus::Released;
-        next.allocations.insert(name, released);
+        next.allocations.insert(name.clone(), released);
     }
     Ok(next)
 }
@@ -325,7 +332,7 @@ pub fn clip(
                     .target
                     .names
                     .iter()
-                    .any(|name| matches!(name, Name::Cut(cut) if *cut < rotation)))
+                    .any(|name| matches!(name, Name::Cut(cut) if cut.through.0 < rotation)))
         {
             return Err(Refusal::ForkNeedsRetarget(id));
         }
@@ -365,8 +372,8 @@ pub fn advance_head(
         state
             .allocations
             .keys()
-            .copied()
-            .find(|&name| state.is_closed(name) && closure.contains(name))
+            .find(|name| state.is_closed(name) && closure.contains(*name))
+            .cloned()
     }) {
         return Err(Refusal::ClosureConflict(name));
     }
@@ -386,9 +393,9 @@ fn recovery_target(
         let record = state
             .allocations
             .get(&edge.name)
-            .ok_or(Refusal::InvalidEdge(edge.name))?;
+            .ok_or(Refusal::InvalidEdge(edge.name.clone()))?;
         if record.digest.is_some_and(|digest| digest != edge.digest) {
-            return Err(Refusal::InvalidEdge(edge.name));
+            return Err(Refusal::InvalidEdge(edge.name.clone()));
         }
         names.insert(edge.name);
     }

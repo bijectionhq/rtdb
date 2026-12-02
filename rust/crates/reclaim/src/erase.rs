@@ -119,7 +119,7 @@ mod model {
 
     use rtdb_types::{
         Iid, TableRef,
-        kernel::{Incarnation as HistoryIncarnation, Op, Pos, Receipt},
+        kernel::{Incarnation as HistoryIncarnation, KeyName, Op, Pos, Receipt},
     };
 
     use super::{
@@ -171,10 +171,10 @@ mod model {
         disposal: Option<ArmedDisposal>,
     }
 
-    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-    pub struct ErasureIdentity {
-        pub history: HistoryIncarnation,
-        pub ledger: crate::Incarnation,
+    pub type ErasureIdentity = HistoryIncarnation;
+
+    fn key_name(domain: HistoryIncarnation, generation: u64) -> crate::Name {
+        crate::Name::Key(KeyName { domain, generation })
     }
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -184,7 +184,7 @@ mod model {
     }
 
     impl ErasureState {
-        /// Install the identity pair from the authenticated database opening.
+        /// Use the incarnation from the authenticated database opening.
         pub fn new(identity: ErasureIdentity, current: u64, profile: ErasureProfile) -> Self {
             Self {
                 identity,
@@ -443,13 +443,13 @@ mod model {
             identity: ErasureIdentity,
             image: ErasureStateImage,
         ) -> Result<Self, EraseRestoreError> {
-            if identity != image.identity || identity.ledger != ledger.database() {
+            if identity != image.identity || identity != ledger.database() {
                 return Err(EraseRestoreError::Identity);
             }
             let allocated = |generation| {
                 ledger
                     .allocations
-                    .contains_key(&crate::Name::Key(identity.ledger, generation))
+                    .contains_key(&key_name(identity, generation))
             };
             if !allocated(image.current) {
                 return Err(EraseRestoreError::MissingCurrentGeneration);
@@ -460,7 +460,7 @@ mod model {
                     || arm.erase.bound > at
                     || at > ledger.head()
                     || arm.deadline.identity.position != at
-                    || arm.deadline.identity.incarnation != identity.history
+                    || arm.deadline.identity.incarnation != identity
                     || arm.from.checked_add(1) != Some(arm.to)
                     || arm.to > image.current
                     || !allocated(arm.from)
@@ -493,7 +493,7 @@ mod model {
                     clip.as_ref().is_none_or(|clip| {
                         clip.scoped_generations
                             .iter()
-                            .any(|&key| !ledger.is_settled(crate::Name::Key(identity.ledger, key)))
+                            .any(|&key| !ledger.is_settled(key_name(identity, key)))
                     }) || receipt.erase != arm.deadline.identity
                         || rotation.is_none_or(|r| {
                             receipt.rotation_cut != r.cut
@@ -520,7 +520,7 @@ mod model {
             let mut inherited = BTreeSet::new();
             if image.inherited.iter().any(|pending| {
                 let origin = pending.op.origin;
-                origin.incarnation == identity.history
+                origin.incarnation == identity
                     || pending.op.bound > origin.position
                     || !inherited.insert((origin.incarnation, origin.position))
             }) {
@@ -533,12 +533,12 @@ mod model {
                     let terminal = arm.terminal;
                     let receipt = DisposalRecord {
                         plan: arm.plan,
-                        incarnation: identity.history,
+                        incarnation: identity,
                         position: arm.plan_record_position,
                         digest: arm.plan_record_digest,
                     };
-                    if terminal.incarnation != identity.history
-                        || source.incarnation != identity.history
+                    if terminal.incarnation != identity
+                        || source.incarnation != identity
                         || source.position != terminal.final_database_position
                         || source.digest != terminal.terminal_digest
                         || terminal.final_database_position != ledger.head()
@@ -582,7 +582,7 @@ mod model {
         sample: ArmSample,
         policy: ArmPolicy,
     ) -> Result<Arm, ArmRefusal> {
-        if readback.incarnation != state.identity.history
+        if readback.incarnation != state.identity
             || erase.at != readback.position
             || erase.bound > erase.at
         {
@@ -811,7 +811,7 @@ mod model {
         Ok(next)
     }
 
-    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    #[derive(Clone, Debug, Eq, PartialEq)]
     pub struct RotationReadback {
         pub incarnation: HistoryIncarnation,
         pub through: u64,
@@ -831,8 +831,8 @@ mod model {
     ) -> Result<ErasureState, PublishRefusal<'a, crate::Name>> {
         use crate::{Cuts, Name, Owner};
 
-        if state.identity.ledger != ledger.database()
-            || state.identity.history != readback.incarnation
+        if state.identity != ledger.database()
+            || state.identity != readback.incarnation
             || plan.generation != readback.generation
             || ledger.head() < readback.through
             || !matches!(readback.manifest, Name::Obj(..))
@@ -844,7 +844,7 @@ mod model {
         {
             return Err(PublishRefusal::StalePlan);
         }
-        let generation = Name::Key(ledger.database(), readback.generation);
+        let generation = key_name(ledger.database(), readback.generation);
         let retained = ledger.roots().any(|(_, root)| {
             if !matches!(root.owner, Owner::Recovery(_))
                 || root.target.cuts != Some(Cuts::point(readback.through))
@@ -852,7 +852,7 @@ mod model {
                 return false;
             }
             let closure = crate::graph::reach_target(ledger, edges, &root.target);
-            closure.known() && closure.contains(readback.manifest) && closure.contains(generation)
+            closure.known() && closure.contains(&readback.manifest) && closure.contains(&generation)
         });
         if !retained {
             return Err(PublishRefusal::StalePlan);
@@ -923,7 +923,7 @@ mod model {
         scoped_generations: BTreeSet<u64>,
     }
 
-    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    #[derive(Clone, Debug, Eq, PartialEq)]
     pub enum EraseProgressError {
         ClipPending,
         InconsistentKeyScope,
@@ -962,14 +962,14 @@ mod model {
             clip_cut(state, plan.at, plan.now_micros).ok_or(EraseProgressError::ClipPending)?;
         let arm = &state.armed[&plan.at];
         let scoped_generations: BTreeSet<_> = predecessor_generations(ledger, arm.to).collect();
-        if state.identity.ledger != ledger.database() || !scoped_generations.contains(&arm.from) {
+        if state.identity != ledger.database() || !scoped_generations.contains(&arm.from) {
             return Err(EraseProgressError::InconsistentKeyScope);
         }
         let epoch = ledger.epoch().ok_or(EraseProgressError::ClipPending)?;
         let reaches_scoped = |closure: &crate::Reach| {
             scoped_generations
                 .iter()
-                .any(|&generation| closure.contains(Name::Key(ledger.database(), generation)))
+                .any(|&generation| closure.contains(key_name(ledger.database(), generation)))
         };
         let mut next = ledger.clone();
         for (root_id, root) in ledger.roots() {
@@ -980,7 +980,7 @@ mod model {
                     .target
                     .names
                     .iter()
-                    .any(|&name| matches!(name, Name::Cut(cut) if cut < rotation));
+                    .any(|name| matches!(name, Name::Cut(cut) if cut.through.0 < rotation));
             if matches!(root.owner, Owner::Fork(_)) && (old_cut || reaches_keys) {
                 let replacement = fork_targets
                     .get(&root_id)
@@ -1025,14 +1025,36 @@ mod model {
             scoped_generations.clone(),
         )?;
         for generation in scoped_generations {
-            let name = Name::Key(next.database(), generation);
+            let name = key_name(next.database(), generation);
             let producer = next.allocations[&name].producer;
-            next = crate::release_allocation(&next, producer, name)
+            next = crate::release_allocation(&next, producer, &name)
                 .map_err(EraseProgressError::Reclaim)?;
         }
         Ok((next, erasure))
     }
 
+    pub struct ClippedLedger<'a> {
+        original: &'a crate::State,
+        next: crate::State,
+    }
+
+    impl ClippedLedger<'_> {
+        pub fn for_snapshot(self, snapshot: &crate::State) -> Option<crate::State> {
+            std::ptr::eq(self.original, snapshot).then_some(self.next)
+        }
+    }
+
+    pub fn clip_for_commit<'a>(
+        installed: crate::Installed<'a>,
+        state: &ErasureState,
+        edges: &dyn crate::Edges,
+        plan: EraseClip,
+        forks: &BTreeMap<crate::RootId, ForkRetarget>,
+    ) -> Result<(ClippedLedger<'a>, ErasureState), EraseProgressError> {
+        let original = installed.state;
+        let (next, erase) = clip_in_ledger(installed, state, edges, plan, forks)?;
+        Ok((ClippedLedger { original, next }, erase))
+    }
     fn record_clip(
         state: &ErasureState,
         ledger: &crate::State,
@@ -1110,7 +1132,7 @@ mod model {
         let arm = state.armed.get(&at)?;
         let erase = arm.deadline.proposal.erase;
         let clip = arm.clip.as_ref()?;
-        if state.identity.ledger != ledger.database() {
+        if state.identity != ledger.database() {
             return None;
         }
         let settlements =
@@ -1132,8 +1154,8 @@ mod model {
         scope
             .iter()
             .map(|&generation| {
-                let name = crate::Name::Key(ledger.database(), generation);
-                if !ledger.is_settled(name) {
+                let name = key_name(ledger.database(), generation);
+                if !ledger.is_settled(&name) {
                     return None;
                 }
                 Some((generation, settlement_version(name)?))
@@ -1298,9 +1320,9 @@ mod model {
         ledger
             .allocations
             .iter()
-            .filter_map(|(&name, allocation)| match name {
-                crate::Name::Key(domain, generation) if domain == ledger.database() => {
-                    Some((generation, allocation.status))
+            .filter_map(|(name, allocation)| match name {
+                crate::Name::Key(key) if key.domain == ledger.database() => {
+                    Some((key.generation, allocation.status))
                 }
                 _ => None,
             })
@@ -1310,14 +1332,12 @@ mod model {
         ledger: &crate::State,
         successor: u64,
     ) -> impl Iterator<Item = u64> + '_ {
-        use crate::Name;
-
         let domain = ledger.database();
         ledger
             .allocations
-            .range(Name::Key(domain, 0)..Name::Key(domain, successor))
-            .filter_map(|(&name, _)| match name {
-                Name::Key(_, generation) => Some(generation),
+            .range(key_name(domain, 0)..key_name(domain, successor))
+            .filter_map(|(name, _)| match name {
+                crate::Name::Key(key) => Some(key.generation),
                 _ => None,
             })
     }
@@ -1327,7 +1347,7 @@ mod model {
         state: &ErasureState,
         ledger: &crate::State,
     ) -> BTreeSet<crate::Name> {
-        if state.identity.ledger != ledger.database() {
+        if state.identity != ledger.database() {
             return BTreeSet::new();
         }
         state
@@ -1335,8 +1355,8 @@ mod model {
             .values()
             .filter_map(|arm| arm.clip.as_ref())
             .flat_map(|clip| clip.scoped_generations.iter())
-            .map(|&generation| crate::Name::Key(ledger.database(), generation))
-            .filter(|&key| !ledger.is_settled(key))
+            .map(|&generation| key_name(ledger.database(), generation))
+            .filter(|key| !ledger.is_settled(key))
             .collect()
     }
 
@@ -1366,7 +1386,6 @@ mod model {
     fn live_fork_coverages(
         ledger: &crate::State,
         edges: &dyn crate::Edges,
-        mut lookup_history: impl FnMut(crate::Incarnation) -> Option<HistoryIncarnation>,
     ) -> Result<Vec<(HistoryIncarnation, crate::Reach)>, EraseProgressError> {
         ledger
             .roots()
@@ -1375,10 +1394,11 @@ mod model {
                     return None;
                 };
                 let closure = crate::graph::reach_target(ledger, edges, &root.target);
-                let incarnation = lookup_history(child)
-                    .filter(|_| closure.known())
-                    .ok_or(EraseProgressError::UnknownForkCoverage(root_id));
-                Some(incarnation.map(|incarnation| (incarnation, closure)))
+                Some(if closure.known() {
+                    Ok((child, closure))
+                } else {
+                    Err(EraseProgressError::UnknownForkCoverage(root_id))
+                })
             })
             .collect()
     }
@@ -1387,36 +1407,34 @@ mod model {
         state: &ErasureState,
         ledger: &crate::State,
         edges: &dyn crate::Edges,
-        lookup_history: impl FnMut(crate::Incarnation) -> Option<HistoryIncarnation>,
     ) -> Result<BTreeSet<HistoryIncarnation>, EraseProgressError> {
-        if state.identity.ledger != ledger.database() {
+        if state.identity != ledger.database() {
             return Err(EraseProgressError::InconsistentKeyScope);
         }
-        let forks = live_fork_coverages(ledger, edges, lookup_history)?;
+        let forks = live_fork_coverages(ledger, edges)?;
         Ok(forks
             .into_iter()
             .filter(|(_, closure)| {
                 key_generations(ledger).any(|(generation, _)| {
-                    closure.contains(crate::Name::Key(ledger.database(), generation))
+                    closure.contains(key_name(ledger.database(), generation))
                 })
             })
             .map(|(incarnation, _)| incarnation)
-            .chain([state.identity.history])
+            .chain([state.identity])
             .collect())
     }
 
     pub fn plan_disposal_in_ledger(
         ledger: &crate::State,
         edges: &dyn crate::Edges,
-        lookup_history: impl FnMut(crate::Incarnation) -> Option<HistoryIncarnation>,
     ) -> Result<DisposalPlan, EraseProgressError> {
-        let forks = live_fork_coverages(ledger, edges, lookup_history)?;
+        let forks = live_fork_coverages(ledger, edges)?;
         let keys = key_generations(ledger).map(|(generation, _)| generation);
         Ok(disposal_inventory(ledger.head(), keys, |generation| {
-            let key = crate::Name::Key(ledger.database(), generation);
+            let key = key_name(ledger.database(), generation);
             forks
                 .iter()
-                .filter(|(_, closure)| closure.contains(key))
+                .filter(|(_, closure)| closure.contains(&key))
                 .map(|(incarnation, _)| *incarnation)
                 .collect()
         }))
@@ -1445,7 +1463,7 @@ mod model {
         sample: ArmSample,
         policy: ArmPolicy,
     ) -> Result<Arm, ArmRefusal> {
-        if end.incarnation != state.identity.history {
+        if end.incarnation != state.identity {
             return Err(ArmRefusal::AnotherErasure);
         }
         disposal_receipt(&receipt, end).ok_or(ArmRefusal::AnotherErasure)?;
@@ -1516,6 +1534,54 @@ mod model {
             .eq(planned)
     }
 
+    pub struct DisposalAuthorization<'a> {
+        ledger: &'a crate::State,
+        terminal: TerminalReadback,
+        deadline: i64,
+    }
+
+    impl DisposalAuthorization<'_> {
+        pub fn authorizes(&self, ledger: &crate::State) -> bool {
+            std::ptr::eq(self.ledger, ledger)
+        }
+
+        pub fn terminal(&self) -> TerminalReadback {
+            self.terminal
+        }
+
+        pub fn deadline(&self) -> i64 {
+            self.deadline
+        }
+    }
+
+    pub fn authorize_disposal<'a>(
+        installed: crate::Installed<'a>,
+        state: &ErasureState,
+        now_micros: i64,
+    ) -> Option<DisposalAuthorization<'a>> {
+        let ledger = installed.state;
+        let (disposal, deadline) = due_disposal(state, ledger, now_micros)?;
+        Some(DisposalAuthorization {
+            ledger,
+            terminal: disposal.terminal,
+            deadline,
+        })
+    }
+
+    fn due_disposal<'a>(
+        state: &'a ErasureState,
+        ledger: &crate::State,
+        now_micros: i64,
+    ) -> Option<(&'a ArmedDisposal, i64)> {
+        let disposal = state.disposal()?;
+        let deadline = disposal.deadline().acknowledged_at()?;
+        (state.identity == ledger.database()
+            && now_micros >= deadline
+            && ledger.head() == disposal.terminal.final_database_position
+            && disposal_inventory_matches(ledger, disposal.plan_receipt().plan()))
+        .then_some((disposal, deadline))
+    }
+
     #[derive(Clone, Debug, Eq, PartialEq)]
     pub struct DisposalCompletion {
         pub plan: DisposalPlan,
@@ -1532,21 +1598,14 @@ mod model {
         now_micros: i64,
         settlement_version: impl FnMut(crate::Name) -> Option<u64>,
     ) -> Option<DisposalCompletion> {
-        let disposal = state.disposal()?;
-        let deadline = disposal.deadline().acknowledged_at()?;
-        if state.identity.ledger != ledger.database()
-            || now_micros < deadline
-            || ledger.head() != disposal.terminal.final_database_position
-            || ledger
-                .roots()
-                .any(|(_, root)| !matches!(root.owner, crate::Owner::Fork(_)))
+        let (disposal, deadline) = due_disposal(state, ledger, now_micros)?;
+        if ledger
+            .roots()
+            .any(|(_, root)| !matches!(root.owner, crate::Owner::Fork(_)))
         {
             return None;
         }
         let plan = disposal.plan_receipt().plan();
-        if !disposal_inventory_matches(ledger, plan) {
-            return None;
-        }
         let settlement_versions = settlement_versions(ledger, &plan.destroy, settlement_version)?;
         Some(DisposalCompletion {
             plan: plan.clone(),
@@ -1902,7 +1961,7 @@ mod model {
             .retain(|pending| !already_committed.contains(&pending.op.origin));
         for observed in observed {
             let origin = observed.op.origin;
-            if origin.incarnation == state.identity.history || observed.op.bound > origin.position {
+            if origin.incarnation == state.identity || observed.op.bound > origin.position {
                 return Err(ChangedInheritedErase(origin));
             }
             let same_coordinate = |other: CommittedErase| {
@@ -1966,7 +2025,7 @@ mod model {
             state: &crate::State,
             grant: crate::Grant,
         ) -> Result<Self, crate::Refusal> {
-            let crate::Name::Key(domain, generation) = grant.name() else {
+            let &crate::Name::Key(KeyName { domain, generation }) = grant.name() else {
                 return Err(crate::Refusal::InvalidGrant);
             };
             if state.retry_grant(grant.name()).as_ref() != Some(&grant) {
@@ -1990,7 +2049,7 @@ mod model {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    #[derive(Clone, Debug, Eq, PartialEq)]
     pub enum LedgerArmRefusal {
         Erasure(ArmRefusal),
         Ledger(crate::Refusal),
@@ -2006,6 +2065,26 @@ mod model {
         },
     }
 
+    pub fn plan_committed_arm(
+        installed: crate::Installed<'_>,
+        state: &ErasureState,
+        erase: Erase,
+        readback: CommittedErase,
+        sample: ArmSample,
+        policy: ArmPolicy,
+    ) -> Result<Arm, LedgerArmRefusal> {
+        let ledger = installed.state;
+        if state.identity != ledger.database() {
+            return Err(LedgerArmRefusal::Ledger(crate::Refusal::WrongKeyDomain));
+        }
+        if readback.position > ledger.head() {
+            return Err(LedgerArmRefusal::Ledger(crate::Refusal::BeyondHead {
+                head: ledger.head(),
+            }));
+        }
+        arm(state, erase, readback, sample, policy).map_err(LedgerArmRefusal::Erasure)
+    }
+
     pub fn arm_in_ledger(
         installed: crate::Installed<'_>,
         state: &ErasureState,
@@ -2016,15 +2095,7 @@ mod model {
         policy: ArmPolicy,
     ) -> Result<LedgerArm, LedgerArmRefusal> {
         let ledger = installed.state;
-        if state.identity.ledger != ledger.database() {
-            return Err(LedgerArmRefusal::Ledger(crate::Refusal::WrongKeyDomain));
-        }
-        if readback.position > ledger.head() {
-            return Err(LedgerArmRefusal::Ledger(crate::Refusal::BeyondHead {
-                head: ledger.head(),
-            }));
-        }
-        match arm(state, erase, readback, sample, policy).map_err(LedgerArmRefusal::Erasure)? {
+        match plan_committed_arm(installed, state, erase, readback, sample, policy)? {
             Arm::Acknowledged(due) => Ok(LedgerArm::Acknowledged(due)),
             Arm::Propose {
                 next,
@@ -2050,13 +2121,10 @@ mod model {
     mod tests {
         use super::*;
 
-        const IDENTITY: ErasureIdentity = ErasureIdentity {
-            history: HistoryIncarnation([1; 32]),
-            ledger: crate::Incarnation(u128::from_be_bytes([1; 16])),
-        };
+        const IDENTITY: ErasureIdentity = HistoryIncarnation([1; 32]);
 
         const ERASE: CommittedErase = CommittedErase {
-            incarnation: IDENTITY.history,
+            incarnation: IDENTITY,
             position: 9,
             digest: [2; 32],
         };
@@ -2107,10 +2175,9 @@ mod model {
                 key: None,
                 intake: None,
             };
-            let (erase, readback) =
-                committed_batch_erase(IDENTITY.history, at, ERASE.digest, &batch)
-                    .unwrap()
-                    .unwrap();
+            let (erase, readback) = committed_batch_erase(IDENTITY, at, ERASE.digest, &batch)
+                .unwrap()
+                .unwrap();
             assert_eq!(readback, ERASE);
             assert_eq!(
                 erase.scope.iids(&people),
@@ -2121,20 +2188,20 @@ mod model {
                 *bound = Pos(8);
             }
             assert_eq!(
-                committed_batch_erase(IDENTITY.history, at, ERASE.digest, &batch),
+                committed_batch_erase(IDENTITY, at, ERASE.digest, &batch),
                 Err(ArmRefusal::MixedEraseBounds)
             );
             batch.ops.clear();
             assert_eq!(
-                committed_batch_erase(IDENTITY.history, at, ERASE.digest, &batch),
+                committed_batch_erase(IDENTITY, at, ERASE.digest, &batch),
                 Ok(None)
             );
         }
 
         #[test]
         fn erase_arm_reserves_the_next_key_in_the_same_ledger_proposal() {
-            let domain = IDENTITY.ledger;
-            let producer = crate::Incarnation(7);
+            let domain = IDENTITY;
+            let producer = HistoryIncarnation([7; 32]);
             let mut ledger = crate::install(&crate::State::new(domain), 3).unwrap();
             let state = ErasureState::new(IDENTITY, 5, ErasureProfile::Qualified);
             let erase = Erase {
@@ -2193,7 +2260,7 @@ mod model {
                 panic!()
             };
             assert_eq!(armed.current(), 6);
-            let key = crate::Name::Key(domain, armed.current());
+            let key = key_name(domain, armed.current());
             assert!(!ledger.allocations.contains_key(&key));
             assert_eq!(next.allocations[&key].producer, producer);
             assert!(next.retry_grant(key).is_none());
@@ -2365,15 +2432,15 @@ mod model {
             use std::ops::RangeInclusive;
 
             use crate::{
-                Cuts, Edge, EdgeSet, Edges, Incarnation, Name, Owner, RecoveryEdges, RootId,
-                Settled, SourcePosition, SourceWatermarks, Src, State, Target, advance_head,
-                create, grant, install, retain, retain_recovery, settle,
+                Cuts, Edge, EdgeSet, Edges, Name, Owner, RecoveryEdges, RootId, Settled,
+                SourcePosition, SourceWatermarks, Src, State, Target, advance_head, create, grant,
+                install, retain, retain_recovery, settle,
             };
 
             struct Edgeless(BTreeMap<Src, SourcePosition>);
 
             impl SourceWatermarks for Edgeless {
-                fn intake_at(&self, _: Src, _: u64) -> Option<SourcePosition> {
+                fn intake_at(&self, _: &Src, _: u64) -> Option<SourcePosition> {
                     None
                 }
             }
@@ -2385,7 +2452,7 @@ mod model {
                 fn replica(&self, _: RangeInclusive<u64>) -> EdgeSet {
                     EdgeSet::Known(Vec::new())
                 }
-                fn source(&self, _: Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
+                fn source(&self, _: &Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
                     EdgeSet::Known(Vec::new())
                 }
                 fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> {
@@ -2397,18 +2464,21 @@ mod model {
 
             impl RecoveryEdges for Checkpoint {
                 fn cover_edges(&self) -> EdgeSet {
-                    EdgeSet::Known(vec![self.0])
+                    EdgeSet::Known(vec![self.0.clone()])
                 }
             }
 
             let edges = Edgeless(BTreeMap::new());
-            let database = IDENTITY.ledger;
-            let producer = Incarnation(27);
-            let older = Name::Key(database, 3);
-            let old = Name::Key(database, 5);
-            let next_key = Name::Key(database, 6);
+            let database = IDENTITY;
+            let producer = HistoryIncarnation([27; 32]);
+            let older = key_name(database, 3);
+            let old = key_name(database, 5);
+            let next_key = key_name(database, 6);
             let checkpoint_manifest = Edge {
-                name: Name::Obj(producer, 1),
+                name: Name::Obj(rtdb_types::kernel::ObjectName {
+                    incarnation: producer,
+                    seq: 1,
+                }),
                 digest: [9; 32],
             };
             let mut ledger = install(&State::new(database), 1).unwrap();
@@ -2427,10 +2497,10 @@ mod model {
                 &ledger,
                 &edges,
                 producer,
-                checkpoint_manifest.name,
+                &checkpoint_manifest.name,
                 checkpoint_manifest.digest,
                 &[Edge {
-                    name: next_key,
+                    name: next_key.clone(),
                     digest: [0; 32],
                 }],
             )
@@ -2441,20 +2511,20 @@ mod model {
                 Owner::Hold(1),
                 RootId(1),
                 Target {
-                    names: [old].into(),
+                    names: [old.clone()].into(),
                     cuts: Some(Cuts::point(8)),
                     from: None,
                 },
             )
             .unwrap();
-            let fork = Owner::Fork(Incarnation(83));
+            let fork = Owner::Fork(HistoryIncarnation([83; 32]));
             ledger = retain(
                 ledger.require_installed(1).unwrap(),
                 &edges,
                 fork,
                 RootId(3),
                 Target {
-                    names: [old].into(),
+                    names: [old.clone()].into(),
                     cuts: Some(Cuts::point(8)),
                     from: None,
                 },
@@ -2466,7 +2536,7 @@ mod model {
                 2,
                 RootId(2),
                 12,
-                &Checkpoint(checkpoint_manifest),
+                &Checkpoint(checkpoint_manifest.clone()),
             )
             .unwrap();
 
@@ -2489,16 +2559,10 @@ mod model {
             let armed = confirm_arm(&next, attempt, 1).unwrap();
             let fork_history = HistoryIncarnation([83; 32]);
             assert_eq!(
-                fork_domain_in_ledger(&armed, &ledger, &edges, |_| None),
-                Err(EraseProgressError::UnknownForkCoverage(RootId(3)))
+                fork_domain_in_ledger(&armed, &ledger, &edges),
+                Ok([IDENTITY, fork_history].into())
             );
-            assert_eq!(
-                fork_domain_in_ledger(&armed, &ledger, &edges, |child| (child == Incarnation(83))
-                    .then_some(fork_history)),
-                Ok([IDENTITY.history, fork_history].into())
-            );
-            let disposal =
-                plan_disposal_in_ledger(&ledger, &edges, |_| Some(fork_history)).unwrap();
+            let disposal = plan_disposal_in_ledger(&ledger, &edges).unwrap();
             assert_eq!(disposal.retain, [(5, [fork_history].into())].into());
             assert_eq!(disposal.destroy, [3, 6].into());
             assert_eq!(
@@ -2510,7 +2574,7 @@ mod model {
             let manifest = BTreeMap::<Name, _>::new();
             let plan = plan_rotation(&armed, &BTreeMap::<Name, _>::new()).unwrap();
             let readback = RotationReadback {
-                incarnation: IDENTITY.history,
+                incarnation: IDENTITY,
                 through: 12,
                 generation: 6,
                 manifest: checkpoint_manifest.name,
@@ -2523,7 +2587,7 @@ mod model {
                     &edges,
                     RotationReadback {
                         manifest_digest: [8; 32],
-                        ..readback
+                        ..readback.clone()
                     },
                     &manifest,
                     &plan,
@@ -2546,9 +2610,13 @@ mod model {
                 Err(EraseProgressError::ClipPending)
             );
             assert!(
-                grant(ledger.require_installed(1).unwrap(), &edges, &[old])
-                    .1
-                    .is_empty()
+                grant(
+                    ledger.require_installed(1).unwrap(),
+                    &edges,
+                    std::slice::from_ref(&old)
+                )
+                .1
+                .is_empty()
             );
 
             let plan = EraseClip {
@@ -2565,7 +2633,7 @@ mod model {
                 ForkRetarget {
                     replacement: RootId(4),
                     target: Target {
-                        names: [old].into(),
+                        names: [old.clone()].into(),
                         cuts: Some(Cuts::point(12)),
                         from: None,
                     },
@@ -2576,9 +2644,13 @@ mod model {
                 clip_in_ledger(installed, &rotated, &edges, plan.clone(), &retargets),
                 Err(EraseProgressError::DirtyRetarget(RootId(3)))
             );
-            retargets.get_mut(&RootId(3)).unwrap().target.names = [next_key].into();
-            let (ledger, clipped) =
-                clip_in_ledger(installed, &rotated, &edges, plan, &retargets).unwrap();
+            retargets.get_mut(&RootId(3)).unwrap().target.names = [next_key.clone()].into();
+            let (proposal, clipped) =
+                clip_for_commit(installed, &rotated, &edges, plan.clone(), &retargets).unwrap();
+            assert!(proposal.for_snapshot(&ledger.clone()).is_none());
+            let (proposal, _) =
+                clip_for_commit(installed, &rotated, &edges, plan, &retargets).unwrap();
+            let ledger = proposal.for_snapshot(&ledger).unwrap();
             assert!(
                 ledger
                     .roots()
@@ -2596,7 +2668,7 @@ mod model {
             assert!(clipped_key_candidates(&rotated, &ledger).is_empty());
             assert_eq!(
                 clipped_key_candidates(&clipped, &ledger),
-                [older, old].into()
+                [older.clone(), old.clone()].into()
             );
             let mut incomplete = clipped.erasure_image();
             incomplete.armed.get_mut(&9).unwrap().scoped_generations = Some([5].into());
@@ -2606,14 +2678,21 @@ mod model {
             );
             assert!(clipped_key_candidates(&clipped, &State::new(producer)).is_empty());
             assert!(receipt(&clipped, &ledger, 9, |_| Some(10)).is_none());
-            let (granted, grants) = grant(ledger.require_installed(1).unwrap(), &edges, &[old]);
+            let (granted, grants) = grant(
+                ledger.require_installed(1).unwrap(),
+                &edges,
+                std::slice::from_ref(&old),
+            );
             assert!(receipt(&clipped, &granted, 9, |_| Some(10)).is_none());
             assert_eq!(
                 clipped_key_candidates(&clipped, &granted),
-                [older, old].into()
+                [older.clone(), old].into()
             );
             let ledger = settle(&granted, &grants[0], Settled::Deleted).unwrap();
-            assert_eq!(clipped_key_candidates(&clipped, &ledger), [older].into());
+            assert_eq!(
+                clipped_key_candidates(&clipped, &ledger),
+                [older.clone()].into()
+            );
             assert!(receipt(&clipped, &ledger, 9, |_| Some(10)).is_none());
             let (ledger, grants) = grant(ledger.require_installed(1).unwrap(), &edges, &[older]);
             let ledger = settle(&ledger, &grants[0], Settled::Deleted).unwrap();
@@ -2636,7 +2715,10 @@ mod model {
             assert!(CommittedReceipt::from_erasure_op(ERASE, 12, 6, 12, &operation).is_none());
             let committed =
                 CommittedReceipt::from_erasure_op(ERASE, 12, 6, 13, &operation).unwrap();
-            assert_eq!(committed.evidence, digest(&receipt.canonical_bytes()));
+            assert_eq!(
+                committed.stored_evidence(),
+                (13, digest(&receipt.canonical_bytes()))
+            );
             assert_eq!(
                 record_receipt(
                     &clipped,
@@ -2684,7 +2766,7 @@ mod model {
             });
             assert_eq!(plan.destroy, [3, 4].into());
             assert_eq!(plan.retain, [(2, [holder].into())].into());
-            let operation = plan.disposal_op::<()>(IDENTITY.history, |_| [8; 32]);
+            let operation = plan.disposal_op::<()>(IDENTITY, |_| [8; 32]);
             assert!(
                 DisposalRecord::from_readback(plan.clone(), 11, [2; 32], &operation, |_| [9; 32])
                     .is_none()
@@ -2692,7 +2774,7 @@ mod model {
             let receipt =
                 DisposalRecord::from_readback(plan, 11, [2; 32], &operation, |_| [8; 32]).unwrap();
             let end = TerminalReadback {
-                incarnation: IDENTITY.history,
+                incarnation: IDENTITY,
                 final_database_position: 11,
                 last_record_digest: [2; 32],
                 terminal_digest: [3; 32],
@@ -2745,26 +2827,48 @@ mod model {
                 Some(vec![ClipOp::EndDisposed(1)])
             );
 
-            use crate::{AllocationStatus, Incarnation, Name, State, install};
+            use crate::{AllocationStatus, State, install};
 
-            let writer = Incarnation(31);
-            let mut ledger = install(&State::new(IDENTITY.ledger), 1).unwrap();
+            let writer = HistoryIncarnation([31; 32]);
+            let mut ledger = install(&State::new(IDENTITY), 1).unwrap();
             ledger.head = end.final_database_position;
             for generation in [2, 3, 4] {
                 ledger = ledger
                     .allocate_key(
                         ledger.require_installed(1).unwrap(),
                         writer,
-                        IDENTITY.ledger,
+                        IDENTITY,
                         generation,
                     )
                     .unwrap();
             }
             assert!(disposal_completion(&confirmed, &ledger, 130_000_000, |_| Some(7)).is_none());
+            assert!(
+                authorize_disposal(ledger.require_installed(1).unwrap(), &next, 130_000_000)
+                    .is_none()
+            );
+            assert!(
+                authorize_disposal(
+                    ledger.require_installed(1).unwrap(),
+                    &confirmed,
+                    129_999_999
+                )
+                .is_none()
+            );
+            let authority = authorize_disposal(
+                ledger.require_installed(1).unwrap(),
+                &confirmed,
+                130_000_000,
+            )
+            .unwrap();
+            assert!(authority.authorizes(&ledger));
+            assert!(!authority.authorizes(&ledger.clone()));
+            assert_eq!(authority.terminal(), end);
+            assert_eq!(authority.deadline(), 130_000_000);
             for generation in [3, 4] {
                 ledger
                     .allocations
-                    .get_mut(&Name::Key(IDENTITY.ledger, generation))
+                    .get_mut(&key_name(IDENTITY, generation))
                     .unwrap()
                     .status = AllocationStatus::Settled;
             }
@@ -2775,12 +2879,7 @@ mod model {
             assert_eq!(completed.plan.retain, [(2, [holder].into())].into());
             assert_eq!(completed.terminal_digest, end.terminal_digest);
             let wrong_inventory = ledger
-                .allocate_key(
-                    ledger.require_installed(1).unwrap(),
-                    writer,
-                    IDENTITY.ledger,
-                    5,
-                )
+                .allocate_key(ledger.require_installed(1).unwrap(), writer, IDENTITY, 5)
                 .unwrap();
             assert!(
                 disposal_completion(&confirmed, &wrong_inventory, 130_000_000, |_| Some(7))
@@ -2943,10 +3042,7 @@ mod model {
             };
             let inherited = inherited_for(&erase, ERASE, 500, 7, |_, _| true).unwrap();
             let empty = BTreeSet::new();
-            let child = ErasureIdentity {
-                history: HistoryIncarnation([5; 32]),
-                ledger: crate::Incarnation(11),
-            };
+            let child = HistoryIncarnation([5; 32]);
             let state = pull_inherited(
                 &ErasureState::new(child, 0, ErasureProfile::Qualified),
                 [inherited.clone()],
@@ -3084,9 +3180,9 @@ mod model {
                 };
                 let record = DisposalRecord {
                     plan: disposal_inventory(rotation, [0, 1], |k| {
-                        (k == 0).then_some(IDENTITY.history).into_iter().collect()
+                        (k == 0).then_some(IDENTITY).into_iter().collect()
                     }),
-                    incarnation: IDENTITY.history,
+                    incarnation: IDENTITY,
                     position: rotation + 1,
                     digest: [17; 32],
                 };

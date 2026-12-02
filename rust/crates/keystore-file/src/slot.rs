@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use rtdb_crypt::{DataKey, Generation, key_state::KeyState};
+use rtdb_crypt::{DataKey, ServiceGeneration, key_state::KeyState};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 pub(crate) struct Slot<'a> {
@@ -14,12 +14,8 @@ pub(crate) struct Slot<'a> {
 }
 
 impl<'a> Slot<'a> {
-    pub(crate) fn lock(root: &'a Path, generation: Generation) -> Result<Self> {
-        let base = root.join(format!(
-            "{}-{:016x}",
-            generation.database.simple(),
-            generation.number
-        ));
+    pub(crate) fn lock(root: &'a Path, generation: ServiceGeneration) -> Result<Self> {
+        let base = slot_base(root, generation);
         let lock = private_file(&base.with_extension("lock"), false)?;
         lock.lock().map_err(io_error)?;
         Ok(Self {
@@ -129,4 +125,15 @@ pub(crate) fn io_error(error: io::Error) -> Anomaly {
         "rtdb.keystore-file/io",
         error.to_string(),
     )
+}
+
+pub(crate) fn slot_base(root: &Path, generation: ServiceGeneration) -> PathBuf {
+    let (upper, lower) = generation.domain.0.split_first_chunk::<16>().unwrap();
+    let lower: [u8; 16] = lower.try_into().unwrap();
+    root.join(format!(
+        "{:032x}{:032x}-{:016x}",
+        u128::from_be_bytes(*upper),
+        u128::from_be_bytes(lower),
+        generation.generation
+    ))
 }

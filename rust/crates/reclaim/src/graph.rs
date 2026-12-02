@@ -1,8 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::{
+    borrow::Borrow,
+    collections::{BTreeMap, BTreeSet, VecDeque},
+};
+
+use rtdb_types::kernel::{Intake, Pos};
 
 use crate::state::State;
 use crate::{
-    Cuts, EdgeSet, Edges, Name, Owner, Position, RootId, Scope, SourcePosition, Src, Target,
+    Cuts, EdgeSet, Edges, Incarnation, Name, Owner, Position, RootId, Scope, SourcePosition, Src,
+    Target,
 };
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -49,8 +55,9 @@ impl Intervals {
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Reach {
+    incarnation: Incarnation,
     names: BTreeSet<Name>,
     cuts: Intervals,
     replica_from: Option<Position>,
@@ -62,24 +69,24 @@ pub struct Reach {
 }
 
 impl Reach {
-    pub fn contains(&self, name: Name) -> bool {
-        match name {
-            Name::Pos(at) => {
-                (1..=self.head).contains(&at)
-                    && (self.database || self.replica_from.is_some_and(|first| first <= at))
+    pub fn contains(&self, name: impl Borrow<Name>) -> bool {
+        match name.borrow() {
+            Name::Pos(Pos(at)) => {
+                (1..=self.head).contains(at)
+                    && (self.database || self.replica_from.is_some_and(|first| first <= *at))
             }
-            Name::Cut(at) => {
-                (self.cut_floor..=self.head).contains(&at)
-                    && (self.database || self.cuts.contains(u128::from(at)))
+            Name::Cut(cut) => {
+                cut.incarnation == self.incarnation
+                    && (self.cut_floor..=self.head).contains(&cut.through.0)
+                    && (self.database || self.cuts.contains(u128::from(cut.through.0)))
             }
-            Name::Src(source, at) => {
+            Name::Src(intake) => {
                 self.database
-                    || self
-                        .source
-                        .get(&source)
-                        .is_some_and(|intervals| intervals.contains(at.0))
+                    || self.source.get(&intake.src).is_some_and(|intervals| {
+                        intervals.contains(SourcePosition::from(intake.coord).0)
+                    })
             }
-            Name::Obj(..) | Name::Key(..) => self.database || self.names.contains(&name),
+            name @ (Name::Obj(..) | Name::Key(..)) => self.database || self.names.contains(name),
         }
     }
 
@@ -97,20 +104,25 @@ impl Reach {
 
     pub(crate) fn first_trimmed(&self, state: &State) -> Option<Name> {
         if let Some(position) = self.replica_from().filter(|&first| first <= state.floor) {
-            return Some(Name::Pos(position));
+            return Some(Name::Pos(Pos(position)));
         }
-        state.source_floors.iter().find_map(|(&source, &floor)| {
+        state.source_floors.iter().find_map(|(source, &floor)| {
             self.first_source(source)
                 .filter(|&first| first <= floor)
-                .map(|first| Name::Src(source, first))
+                .map(|first| {
+                    Name::Src(Intake {
+                        src: source.clone(),
+                        coord: first.into(),
+                    })
+                })
         })
     }
 
     pub(crate) fn contains_target(&self, target: &Target, head: Position) -> bool {
-        target.names.iter().all(|&name| self.contains(name))
+        target.names.iter().all(|name| self.contains(name))
             && target
                 .from
-                .is_none_or(|first| first > head || self.contains(Name::Pos(first)))
+                .is_none_or(|first| first > head || self.contains(Name::Pos(Pos(first))))
             && target.cuts.is_none_or(|cuts| {
                 let last = u128::from(cuts.last().unwrap_or(head));
                 let mut at = u128::from(cuts.first());
@@ -132,19 +144,19 @@ impl Reach {
             })
     }
 
-    pub(crate) fn first_source(&self, source: Src) -> Option<SourcePosition> {
+    pub(crate) fn first_source(&self, source: &Src) -> Option<SourcePosition> {
         if self.database {
             return Some(SourcePosition::FIRST);
         }
         self.source
-            .get(&source)?
+            .get(source)?
             .0
             .first_key_value()
             .map(|(&at, _)| SourcePosition(at))
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Origin {
     Head,
     Root(RootId),
@@ -159,7 +171,7 @@ pub struct Explanation {
     pub path: Vec<PathStep>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum PathStep {
     Name(Name),
     Cuts {
@@ -178,7 +190,6 @@ pub enum PathStep {
     Unknown,
 }
 
-#[derive(Clone, Copy)]
 enum Work {
     Name(Name),
     Cuts(Position, Position),
@@ -204,9 +215,15 @@ impl<'a> Closure<'a> {
             paths: trace.then(Vec::new),
             database_path: None,
             reached: Reach {
+                incarnation: state.database,
+                names: BTreeSet::new(),
+                cuts: Intervals::default(),
+                replica_from: None,
                 head: state.head,
                 cut_floor: state.cut_floor(),
-                ..Reach::default()
+                source: BTreeMap::new(),
+                database: false,
+                unknown: false,
             },
         }
     }
@@ -222,8 +239,8 @@ impl<'a> Closure<'a> {
         if let Some(from) = target.from {
             self.push(Work::Replica(from), None);
         }
-        for &name in &target.names {
-            self.push(Work::Name(name), None);
+        for name in &target.names {
+            self.push(Work::Name(name.clone()), None);
         }
     }
 
@@ -235,13 +252,13 @@ impl<'a> Closure<'a> {
         }
     }
 
-    fn source_tail(&mut self, source: Src, head: SourcePosition) {
+    fn source_tail(&mut self, source: &Src, head: SourcePosition) {
         let first = match self.edges.intake_at(source, self.state.floor) {
             Some(watermark) => watermark.next(),
             None => Some(SourcePosition::FIRST),
         };
         if let Some(first) = first.filter(|first| *first <= head) {
-            self.push(Work::Source(source, first, head), None);
+            self.push(Work::Source(source.clone(), first, head), None);
         }
     }
 
@@ -249,14 +266,14 @@ impl<'a> Closure<'a> {
         match edges {
             EdgeSet::Known(edges) => {
                 for edge in edges {
-                    let valid_position = match edge.name {
+                    let valid_position = match &edge.name {
                         Name::Cut(_) => false,
-                        Name::Pos(at) => (1..=self.state.head).contains(&at),
-                        Name::Src(source, at) => self
+                        Name::Pos(Pos(at)) => (1..=self.state.head).contains(at),
+                        Name::Src(intake) => self
                             .edges
                             .source_heads()
-                            .and_then(|heads| heads.get(&source))
-                            .is_some_and(|&head| at <= head),
+                            .and_then(|heads| heads.get(&intake.src))
+                            .is_some_and(|&head| SourcePosition::from(intake.coord) <= head),
                         Name::Obj(..) | Name::Key(..) => true,
                     };
                     let matches_digest = self
@@ -286,9 +303,9 @@ impl<'a> Closure<'a> {
                 }
             }
             Scope::Producer(producer) => {
-                for (&name, allocation) in &self.state.allocations {
+                for (name, allocation) in &self.state.allocations {
                     if allocation.producer == producer {
-                        self.push(Work::Name(name), parent);
+                        self.push(Work::Name(name.clone()), parent);
                     }
                 }
             }
@@ -307,23 +324,23 @@ impl<'a> Closure<'a> {
         })
     }
 
-    fn path(&self, mut at: Option<usize>, target: Name) -> Vec<PathStep> {
+    fn path(&self, mut at: Option<usize>, target: &Name) -> Vec<PathStep> {
         at = self.database_path.or(at);
-        let mut path = vec![PathStep::Name(target)];
+        let mut path = vec![PathStep::Name(target.clone())];
         if let Some(paths) = &self.paths {
             while let Some(index) = at {
-                let (step, parent) = paths[index];
-                if path.last() != Some(&step) {
-                    path.push(step);
+                let (step, parent) = &paths[index];
+                if path.last() != Some(step) {
+                    path.push(step.clone());
                 }
-                at = parent;
+                at = *parent;
             }
         }
         path.reverse();
         path
     }
 
-    fn run(&mut self, target: Option<Name>) -> Option<Vec<PathStep>> {
+    fn run(&mut self, target: Option<&Name>) -> Option<Vec<PathStep>> {
         if self.reached.database {
             return target
                 .filter(|&target| self.reached.contains(target))
@@ -332,12 +349,20 @@ impl<'a> Closure<'a> {
         while let Some((work, parent)) = self.queue.pop_front() {
             let at = match work {
                 Work::Name(name) => {
-                    match name {
-                        Name::Cut(at) => self.cut_range(Cuts::point(at), parent),
-                        Name::Pos(at) => self.push(Work::Replica(at), parent),
-                        Name::Src(source, at) => self.push(Work::Source(source, at, at), parent),
-                        Name::Obj(..) | Name::Key(..) if self.reached.names.insert(name) => {
-                            let at = self.trace(PathStep::Name(name), parent);
+                    match &name {
+                        Name::Cut(cut) if cut.incarnation == self.state.database => {
+                            self.cut_range(Cuts::point(cut.through.0), parent);
+                        }
+                        Name::Cut(_) => self.unknown(Scope::Database, parent),
+                        Name::Pos(Pos(at)) => self.push(Work::Replica(*at), parent),
+                        Name::Src(intake) => {
+                            let at = SourcePosition::from(intake.coord);
+                            self.push(Work::Source(intake.src.clone(), at, at), parent);
+                        }
+                        Name::Obj(..) | Name::Key(..)
+                            if self.reached.names.insert(name.clone()) =>
+                        {
+                            let at = self.trace(PathStep::Name(name.clone()), parent);
                             if let Some(allocation) = self.state.allocations.get(&name) {
                                 self.batch(allocation.edges.clone(), at);
                             } else {
@@ -396,20 +421,20 @@ impl<'a> Closure<'a> {
                     let ranges = self
                         .reached
                         .source
-                        .entry(source)
+                        .entry(source.clone())
                         .or_default()
                         .extend(first.0, last.0);
                     for (lo, hi) in ranges {
                         let (lo, hi) = (SourcePosition(lo), SourcePosition(hi));
                         let at = self.trace(
                             PathStep::Source {
-                                source,
+                                source: source.clone(),
                                 first: lo,
                                 last: hi,
                             },
                             parent,
                         );
-                        self.batch(self.edges.source(source, lo..=hi), at);
+                        self.batch(self.edges.source(&source, lo..=hi), at);
                         if target.is_some_and(|target| self.reached.contains(target)) {
                             return target.map(|target| self.path(at, target));
                         }
@@ -433,14 +458,14 @@ pub fn reach(state: &State, edges: &dyn Edges) -> Reach {
     for (_, root) in state.roots() {
         closure.target(&root.target);
     }
-    for (&name, allocation) in &state.allocations {
+    for (name, allocation) in &state.allocations {
         if state.is_inflight(allocation) {
-            closure.push(Work::Name(name), None);
+            closure.push(Work::Name(name.clone()), None);
         }
     }
     match edges.source_heads() {
         Some(heads) => {
-            for (&source, &head) in heads {
+            for (source, &head) in heads {
                 closure.source_tail(source, head);
             }
         }
@@ -457,7 +482,8 @@ pub(crate) fn reach_target(state: &State, edges: &dyn Edges, target: &Target) ->
     closure.reached
 }
 
-pub fn why(state: &State, edges: &dyn Edges, name: Name) -> Option<Explanation> {
+pub fn why(state: &State, edges: &dyn Edges, name: impl Borrow<Name>) -> Option<Explanation> {
+    let name = name.borrow();
     let mut origins = vec![Origin::Head];
     origins.extend(state.roots().map(|(id, _)| Origin::Root(id)));
     origins.extend(
@@ -465,20 +491,20 @@ pub fn why(state: &State, edges: &dyn Edges, name: Name) -> Option<Explanation> 
             .allocations
             .iter()
             .filter(|(_, allocation)| state.is_inflight(allocation))
-            .map(|(&name, _)| Origin::Allocation(name)),
+            .map(|(name, _)| Origin::Allocation(name.clone())),
     );
     match edges.source_heads() {
-        Some(heads) => origins.extend(heads.keys().copied().map(Origin::Source)),
+        Some(heads) => origins.extend(heads.keys().cloned().map(Origin::Source)),
         None => origins.push(Origin::UnknownIntake),
     }
     for origin in origins {
         let mut closure = Closure::new(state, edges, true);
-        match origin {
+        match &origin {
             Origin::Head => closure.cut_range(Cuts::point(state.head), None),
-            Origin::Root(id) => closure.target(&state.roots[&id].target),
-            Origin::Allocation(name) => closure.push(Work::Name(name), None),
+            Origin::Root(id) => closure.target(&state.roots[id].target),
+            Origin::Allocation(name) => closure.push(Work::Name(name.clone()), None),
             Origin::Source(source) => {
-                if let Some(head) = edges.source_heads().and_then(|heads| heads.get(&source)) {
+                if let Some(head) = edges.source_heads().and_then(|heads| heads.get(source)) {
                     closure.source_tail(source, *head);
                 }
             }
@@ -500,7 +526,7 @@ pub(crate) fn clip_target(target: &mut Target, floor: Position, owner: Owner) ->
     }
     target
         .names
-        .retain(|name| !matches!(name, Name::Cut(cut) if *cut < floor));
+        .retain(|name| !matches!(name, Name::Cut(cut) if cut.through.0 < floor));
     !matches!(owner, Owner::Recovery(_)) || target.cuts.is_some()
 }
 

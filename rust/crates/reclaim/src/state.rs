@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use rtdb_types::kernel::{Cut, Pos};
+
 use crate::{
     Digest, EdgeSet, Epoch, Incarnation, Name, Owner, Position, Reason, Refusal, RootId,
     SourcePosition, Src, Target,
@@ -60,6 +62,13 @@ impl State {
         self.database
     }
 
+    pub fn cut_name(&self, cut: Position) -> Name {
+        Name::Cut(Cut {
+            incarnation: self.database,
+            through: Pos(cut),
+        })
+    }
+
     pub fn epoch(&self) -> Option<Epoch> {
         self.epoch
     }
@@ -72,8 +81,8 @@ impl State {
         self.floor
     }
 
-    pub fn source_trim_floor(&self, source: Src) -> Option<SourcePosition> {
-        self.source_floors.get(&source).copied()
+    pub fn source_trim_floor(&self, source: &Src) -> Option<SourcePosition> {
+        self.source_floors.get(source).copied()
     }
 
     pub fn cut_floor(&self) -> Position {
@@ -87,9 +96,9 @@ impl State {
             .map(|(&id, root)| (id, root))
     }
 
-    pub fn is_settled(&self, name: Name) -> bool {
+    pub fn is_settled(&self, name: impl std::borrow::Borrow<Name>) -> bool {
         self.allocations
-            .get(&name)
+            .get(name.borrow())
             .is_some_and(|allocation| allocation.status == AllocationStatus::Settled)
     }
 
@@ -120,8 +129,8 @@ impl State {
                 .contains_key(&Owner::Session(allocation.producer))
     }
 
-    pub(crate) fn is_closed(&self, name: Name) -> bool {
-        self.allocations.get(&name).is_some_and(|allocation| {
+    pub(crate) fn is_closed(&self, name: &Name) -> bool {
+        self.allocations.get(name).is_some_and(|allocation| {
             matches!(
                 allocation.status,
                 AllocationStatus::Granted | AllocationStatus::Settled

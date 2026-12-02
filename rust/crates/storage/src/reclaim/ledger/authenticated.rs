@@ -13,7 +13,7 @@ use crate::{
     Error, ObjectKey,
     reclaim::{
         image,
-        names::ObjectCoordinate,
+        names::{ObjectCoordinate, legacy_incarnation},
         trace::{CasObservation, observe_grant},
     },
     sealing::cipher::Cipher,
@@ -207,7 +207,7 @@ impl ReclamationSnapshot {
             .map(|grant| self.read_back_grant(grant))
     }
 
-    pub fn retry_grant(&self, name: Name) -> Option<CommittedGrant> {
+    pub fn retry_grant(&self, name: &Name) -> Option<CommittedGrant> {
         self.state
             .retry_grant(name)
             .map(|grant| self.read_back_grant(grant))
@@ -228,8 +228,8 @@ impl ReclamationSnapshot {
         let state = rtdb_reclaim::create(
             &self.state,
             edges,
-            Incarnation(name.incarnation.as_u128()),
-            ObjectCoordinate::Default(name).name(),
+            legacy_incarnation(name.incarnation),
+            &ObjectCoordinate::Default(name).name(),
             digest,
             children,
         )
@@ -244,7 +244,7 @@ impl ReclamationSnapshot {
     ) -> Result<bool> {
         let name = ObjectCoordinate::Default(name).name();
         let state =
-            rtdb_reclaim::release_allocation(&self.state, producer, name).map_err(refused)?;
+            rtdb_reclaim::release_allocation(&self.state, producer, &name).map_err(refused)?;
         if self.state == state {
             return Ok(true);
         }
@@ -367,7 +367,10 @@ impl ReclamationSnapshot {
 }
 
 fn associated(database: Incarnation, revision: u64) -> String {
-    format!("rtdb.reclaim/ledger-v1/{:032x}/{revision}", database.0)
+    format!(
+        "rtdb.reclaim/ledger-v2/{}/{revision}",
+        rtdb_types::dst_trace::hex(&database.0)
+    )
 }
 
 fn encode(state: &State, erasure: &[u8]) -> Result<Bytes> {
@@ -403,6 +406,7 @@ mod tests {
     use rtdb_reclaim::{
         EdgeSet, Position, SourcePosition, SourceWatermarks, Src, create, release_allocation,
     };
+    use rtdb_types::kernel::ObjectName;
 
     use super::*;
     use crate::{
@@ -419,12 +423,12 @@ mod tests {
 
     impl RecoveryEdges for CheckpointEdges {
         fn cover_edges(&self) -> EdgeSet {
-            EdgeSet::Known(vec![self.0])
+            EdgeSet::Known(vec![self.0.clone()])
         }
     }
 
     impl SourceWatermarks for EmptyEdges {
-        fn intake_at(&self, _: Src, _: Position) -> Option<SourcePosition> {
+        fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> {
             None
         }
     }
@@ -438,7 +442,7 @@ mod tests {
             EdgeSet::Known(Vec::new())
         }
 
-        fn source(&self, _: Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
+        fn source(&self, _: &Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
             EdgeSet::Known(Vec::new())
         }
 
@@ -452,7 +456,7 @@ mod tests {
     async fn ledger_keeps_the_newest_confirmed_recovery_roots() {
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation(3),
+            Incarnation([3; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -531,7 +535,7 @@ mod tests {
     async fn allocation_writer_registers_distinct_names_for_equal_bytes() {
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation(4),
+            Incarnation([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -575,7 +579,7 @@ mod tests {
         let objects: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation(4),
+            Incarnation([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         let initialized = ledger.initialize(1, Bytes::new()).await.unwrap();
@@ -644,7 +648,7 @@ mod tests {
         };
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation(4),
+            Incarnation([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         ledger.initialize(1, Bytes::new()).await.unwrap();
@@ -652,7 +656,7 @@ mod tests {
         for store in stores {
             let writer = AllocationWriter::new(Arc::clone(&ledger), Arc::clone(&store));
             let name = PhysicalObjectName {
-                incarnation: uuid::Uuid::from_u128(writer.producer().0),
+                incarnation: uuid::Uuid::from_bytes(writer.producer().0[16..].try_into().unwrap()),
                 sequence: 0,
             };
             let key = ObjectCoordinate::Default(name).key().unwrap();
@@ -672,7 +676,7 @@ mod tests {
         let local = Arc::new(LocalStore::open(directory.path()).unwrap());
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::local(&local),
-            Incarnation(4),
+            Incarnation([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
         let store: Arc<dyn ObjectStore> = local;
@@ -691,7 +695,7 @@ mod tests {
         let survivor = ObjectCoordinate::Default(second.name);
         let snapshot = ledger.read().await.unwrap();
         let released =
-            release_allocation(snapshot.state(), writer.producer(), retired.name()).unwrap();
+            release_allocation(snapshot.state(), writer.producer(), &retired.name()).unwrap();
         assert!(matches!(
             snapshot
                 .cas(released, "release_allocation", &[])
@@ -716,7 +720,7 @@ mod tests {
         let retired_key = retired.key().unwrap();
         let foreign = ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation(5),
+            Incarnation([5; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         );
         let other: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -740,7 +744,7 @@ mod tests {
         store.put(&retired_key, body.clone()).await.unwrap();
         let snapshot = ledger.read().await.unwrap();
         assert_eq!(snapshot.pending_grants().count(), 0);
-        let late = snapshot.retry_grant(retired.name()).unwrap();
+        let late = snapshot.retry_grant(&retired.name()).unwrap();
         deleter.delete_grant(&late).await.unwrap();
         assert!(matches!(
             store.get(&retired_key).await,
@@ -753,7 +757,7 @@ mod tests {
     async fn ledger_epoch_install_preserves_the_erasure_subrecord() {
         let ledger = ReclamationLedger::new(
             Ledger::memory(),
-            Incarnation(u128::MAX),
+            Incarnation([0xff; 32]),
             Arc::new(Cipher::new(&[0x42; 32]).unwrap()),
         );
         let erasure = Bytes::from_static(b"the erasure subrecord");
@@ -762,7 +766,7 @@ mod tests {
         assert_eq!(initial.revision(), 1);
         assert!(ledger.initialize(7, Bytes::new()).await.is_err());
         let installed = ledger.install(7).await.unwrap();
-        assert_eq!(installed.database(), Incarnation(u128::MAX));
+        assert_eq!(installed.database(), Incarnation([0xff; 32]));
         assert_eq!(installed.epoch(), 7);
         assert_eq!(installed.revision(), 2);
         assert_eq!(ledger.install(7).await.unwrap(), installed);
@@ -776,9 +780,10 @@ mod tests {
     async fn ledger_bytes_are_bound_to_the_database_and_revision() {
         let storage = Ledger::memory();
         let cipher = Arc::new(Cipher::new(&[3; 32]).unwrap());
-        let first = ReclamationLedger::new(storage.clone(), Incarnation(1), Arc::clone(&cipher));
+        let first =
+            ReclamationLedger::new(storage.clone(), Incarnation([1; 32]), Arc::clone(&cipher));
         first.initialize(1, Bytes::new()).await.unwrap();
-        let other = ReclamationLedger::new(storage.clone(), Incarnation(2), cipher);
+        let other = ReclamationLedger::new(storage.clone(), Incarnation([2; 32]), cipher);
         assert!(other.read().await.is_err());
 
         let raw = storage.read().await.unwrap();
@@ -792,9 +797,12 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_reopens_with_the_same_grant_after_fencing_the_old_writer() {
-        let database = Incarnation(u128::MAX);
-        let producer = Incarnation(u128::MAX - 1);
-        let object = Name::Obj(producer, u64::MAX - 1);
+        let database = Incarnation([0xff; 32]);
+        let producer = Incarnation([0xfe; 32]);
+        let object = Name::Obj(ObjectName {
+            incarnation: producer,
+            seq: u64::MAX - 1,
+        });
         let directory = tempfile::tempdir().unwrap();
         let cipher = Arc::new(Cipher::new(&[5; 32]).unwrap());
         let open = || {
@@ -808,12 +816,12 @@ mod tests {
             snapshot.state(),
             &EmptyEdges,
             producer,
-            object,
+            &object,
             [0x42; 32],
             &[],
         )
         .unwrap();
-        let released = release_allocation(&allocated, producer, object).unwrap();
+        let released = release_allocation(&allocated, producer, &object).unwrap();
         assert_eq!(
             snapshot
                 .cas(released, "release_allocation", &[])
@@ -828,7 +836,7 @@ mod tests {
             .read()
             .await
             .unwrap()
-            .grant(1, &EmptyEdges, &[object])
+            .grant(1, &EmptyEdges, &[object.clone()])
             .await
             .unwrap()
         else {
@@ -845,6 +853,6 @@ mod tests {
         let recovered = successor.read().await.unwrap();
         assert!(recovered.state().require_installed(1).is_err());
         assert_eq!(recovered.pending_grants().collect::<Vec<_>>(), grants);
-        assert_eq!(recovered.retry_grant(object).as_ref(), grants.first());
+        assert_eq!(recovered.retry_grant(&object).as_ref(), grants.first());
     }
 }

@@ -30,7 +30,7 @@ pub fn encode_erasure_state(state: &ErasureState) -> Result<Bytes> {
     let image = state.erasure_image();
     let wire = Image {
         version: IMAGE_VERSION,
-        history: image.identity.history.0,
+        history: image.identity.0,
         current: image.current,
         qualified: image.profile == ErasureProfile::Qualified,
         armed: image.armed.into_values().map(ArmImage::from).collect(),
@@ -42,7 +42,7 @@ pub fn encode_erasure_state(state: &ErasureState) -> Result<Bytes> {
 
 fn decode(ledger: &State, identity: ErasureIdentity, bytes: &[u8]) -> Result<ErasureState> {
     let image: Image = serde_json::from_slice(bytes).map_err(invalid)?;
-    if image.version != IMAGE_VERSION || image.history != identity.history.0 {
+    if image.version != IMAGE_VERSION || image.history != identity.0 {
         return Err(invalid("Erasure image has a different format or history"));
     }
     let mut armed = BTreeMap::new();
@@ -344,21 +344,17 @@ mod tests {
     use super::*;
 
     fn fixture() -> (State, ErasureIdentity, ErasureState, CommittedErase) {
-        let domain = rtdb_reclaim::Incarnation(13);
-        let identity = ErasureIdentity {
-            history: Incarnation([3; 32]),
-            ledger: domain,
-        };
-        let ledger = rtdb_reclaim::install(&State::new(domain), 1).unwrap();
+        let identity = Incarnation([3; 32]);
+        let ledger = rtdb_reclaim::install(&State::new(identity), 1).unwrap();
         let ledger = ledger
-            .allocate_key(ledger.require_installed(1).unwrap(), domain, domain, 5)
+            .allocate_key(ledger.require_installed(1).unwrap(), identity, identity, 5)
             .unwrap();
         let ledger = ledger
-            .allocate_key(ledger.require_installed(1).unwrap(), domain, domain, 6)
+            .allocate_key(ledger.require_installed(1).unwrap(), identity, identity, 6)
             .unwrap();
         let state = ErasureState::new(identity, 5, ErasureProfile::Qualified);
         let committed = CommittedErase {
-            incarnation: identity.history,
+            incarnation: identity,
             position: 0,
             digest: [9; 32],
         };
@@ -377,7 +373,7 @@ mod tests {
         let (_, identity, state, _) = fixture();
         let ledger = ReclamationLedger::new(
             Ledger::memory(),
-            identity.ledger,
+            identity,
             Arc::new(Cipher::new(&[5; 32]).unwrap()),
         );
         ledger
@@ -482,7 +478,7 @@ mod tests {
         assert_eq!(encode_erasure_state(&decoded).unwrap(), encoded);
 
         let mut wrong_identity = identity;
-        wrong_identity.history.0[0] ^= 1;
+        wrong_identity.0[0] ^= 1;
         assert!(decode(&ledger, wrong_identity, &encoded).is_err());
     }
 

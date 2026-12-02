@@ -3,10 +3,10 @@ use std::{fs, io, path::Path, sync::Arc};
 use async_trait::async_trait;
 use ring::rand::{SecureRandom, SystemRandom};
 use rtdb_crypt::{
-    DataKey, Destroyed, DestructionGrant, Generation, KeyFailure, KeyService, Qualification,
+    DataKey, Destroyed, DestructionGrant, KeyFailure, KeyService, Qualification, ServiceGeneration,
     condemned_generation,
     key_state::{self, CreateKey, DestroyKey, KeyState},
-    unwrap_wrapped_key, wrap_with_key,
+    unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -66,7 +66,7 @@ impl FileKeyService {
 
     async fn access<T: Send + 'static>(
         &self,
-        generation: Generation,
+        generation: ServiceGeneration,
         effect: impl FnOnce(Slot<'_>) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let root = self.root.clone();
@@ -84,11 +84,15 @@ impl FileKeyService {
 
 #[async_trait]
 impl KeyService for FileKeyService {
+    fn max_wrapped_key_bytes(&self) -> Option<usize> {
+        wrapped_data_key_size()
+    }
+
     fn qualification(&self) -> Qualification {
         self.qualification
     }
 
-    async fn create(&self, generation: Generation) -> Result<()> {
+    async fn create(&self, generation: ServiceGeneration) -> Result<()> {
         self.access(generation, |slot| match key_state::create(slot.state()?) {
             CreateKey::RefuseDestroyed => Err(KeyFailure::Destroyed.into()),
             CreateKey::AlreadyLive => {
@@ -109,7 +113,12 @@ impl KeyService for FileKeyService {
         .await
     }
 
-    async fn wrap(&self, generation: Generation, key: &DataKey, context: &[u8]) -> Result<Vec<u8>> {
+    async fn wrap(
+        &self,
+        generation: ServiceGeneration,
+        key: &DataKey,
+        context: &[u8],
+    ) -> Result<Vec<u8>> {
         let key = key.clone();
         let context = context.to_vec();
         self.access(generation, move |slot| match slot.state()? {
@@ -122,7 +131,7 @@ impl KeyService for FileKeyService {
 
     async fn unwrap(
         &self,
-        generation: Generation,
+        generation: ServiceGeneration,
         wrapped: &[u8],
         context: &[u8],
     ) -> std::result::Result<DataKey, KeyFailure> {
@@ -153,7 +162,7 @@ impl KeyService for FileKeyService {
         .await
     }
 
-    async fn destroyed(&self, generation: Generation) -> Result<bool> {
+    async fn destroyed(&self, generation: ServiceGeneration) -> Result<bool> {
         self.access(generation, |slot| slot.destroyed()).await
     }
 }
@@ -173,14 +182,13 @@ mod tests {
         EdgeSet, Edges, Incarnation, Name, Position, SourcePosition, SourceWatermarks, Src, State,
         erase::CondemnedKey, grant, install, release_allocation,
     };
-    use uuid::Uuid;
 
     use super::*;
 
     struct EmptyDatabase(BTreeMap<Src, SourcePosition>);
 
     impl SourceWatermarks for EmptyDatabase {
-        fn intake_at(&self, _: Src, _: Position) -> Option<SourcePosition> {
+        fn intake_at(&self, _: &Src, _: Position) -> Option<SourcePosition> {
             None
         }
     }
@@ -192,7 +200,7 @@ mod tests {
         fn replica(&self, _: RangeInclusive<Position>) -> EdgeSet {
             EdgeSet::Known(Vec::new())
         }
-        fn source(&self, _: Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
+        fn source(&self, _: &Src, _: RangeInclusive<SourcePosition>) -> EdgeSet {
             EdgeSet::Known(Vec::new())
         }
         fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>> {
@@ -200,20 +208,20 @@ mod tests {
         }
     }
 
-    fn condemned(generation: Generation) -> CondemnedKey {
-        let database = Incarnation(generation.database.as_u128());
-        let producer = Incarnation(99);
-        let name = Name::Key(database, generation.number);
+    fn condemned(generation: ServiceGeneration) -> CondemnedKey {
+        let database = generation.domain;
+        let producer = Incarnation([99; 32]);
+        let name = Name::Key(generation);
         let initial = install(&State::new(database), 1).unwrap();
         let allocated = initial
             .allocate_key(
                 initial.require_installed(1).unwrap(),
                 producer,
                 database,
-                generation.number,
+                generation.generation,
             )
             .unwrap();
-        let released = release_allocation(&allocated, producer, name).unwrap();
+        let released = release_allocation(&allocated, producer, &name).unwrap();
         let (committed, grants) = grant(
             released.require_installed(1).unwrap(),
             &EmptyDatabase(BTreeMap::new()),
@@ -228,9 +236,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("vault");
         FileKeyService::create_directory(&path).unwrap();
-        let generation = Generation {
-            database: Uuid::from_u128(42),
-            number: 7,
+        let generation = ServiceGeneration {
+            domain: Incarnation([42; 32]),
+            generation: 7,
         };
         let vault = FileKeyService::open(&path, false).unwrap();
         assert_eq!(
@@ -248,11 +256,7 @@ mod tests {
             &*clear
         );
 
-        let staged = path.join(format!(
-            "{}-{:016x}.staging",
-            generation.database.simple(),
-            generation.number
-        ));
+        let staged = super::super::slot::slot_base(&path, generation).with_extension("staging");
         std::fs::write(&staged, [3; 32]).unwrap();
         Slot::lock(&path, generation)
             .unwrap()
@@ -282,9 +286,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("vault");
         FileKeyService::create_directory(&path).unwrap();
-        let generation = Generation {
-            database: Uuid::from_u128(42),
-            number: 8,
+        let generation = ServiceGeneration {
+            domain: Incarnation([42; 32]),
+            generation: 8,
         };
         let vault = FileKeyService::open(&path, false).unwrap();
         let grant = condemned(generation);
@@ -292,5 +296,11 @@ mod tests {
         vault.destroy(&grant).await.unwrap();
         assert!(vault.destroyed(generation).await.unwrap());
         assert!(vault.create(generation).await.is_err());
+
+        let mut other = generation;
+        other.domain.0[0] ^= 0x80;
+        vault.create(other).await.unwrap();
+        assert!(!vault.destroyed(other).await.unwrap());
+        assert!(vault.destroyed(generation).await.unwrap());
     }
 }

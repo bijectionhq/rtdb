@@ -1,7 +1,7 @@
 #[path = "../../../rust/crates/crypt/src/aad.rs"]
 mod production;
 
-use production::{associated_prefix, big_endian};
+use production::{associated_prefix, big_endian, service_associated_prefix};
 use vstd::prelude::*;
 
 verus! {
@@ -48,6 +48,24 @@ proof fn identical_bindings_have_identical_coordinates(
     assert(left[30] == domain && right[30] == other_domain);
     assert(left.skip(31) =~= suffix);
     assert(right.skip(31) =~= other_suffix);
+    word_bytes_injective(generation, other_generation);
+}
+
+proof fn identical_service_prefixes_have_identical_domains_and_generations(
+    domain: Seq<u8>, generation: u64, other_domain: Seq<u8>, other_generation: u64,
+)
+    requires
+        domain.len() == 32, other_domain.len() == 32,
+        service_associated_prefix(domain, generation)
+            == service_associated_prefix(other_domain, other_generation),
+    ensures domain == other_domain, generation == other_generation,
+{
+    let left = service_associated_prefix(domain, generation);
+    let right = service_associated_prefix(other_domain, other_generation);
+    assert(left.subrange(6, 38) =~= domain);
+    assert(right.subrange(6, 38) =~= other_domain);
+    assert(left.subrange(38, 46) =~= big_endian(generation));
+    assert(right.subrange(38, 46) =~= big_endian(other_generation));
     word_bytes_injective(generation, other_generation);
 }
 

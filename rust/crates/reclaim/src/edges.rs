@@ -3,7 +3,7 @@ use std::ops::RangeInclusive;
 
 use crate::{Digest, Incarnation, Name, Position, SourcePosition, Src};
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Edge {
     pub name: Name,
     pub digest: Digest,
@@ -47,14 +47,14 @@ impl CutLife {
 pub trait Edges: SourceWatermarks {
     fn catalog(&self, cuts: RangeInclusive<Position>) -> EdgeSet;
     fn replica(&self, positions: RangeInclusive<Position>) -> EdgeSet;
-    fn source(&self, source: Src, positions: RangeInclusive<SourcePosition>) -> EdgeSet;
+    fn source(&self, source: &Src, positions: RangeInclusive<SourcePosition>) -> EdgeSet;
     /// Return the complete source inventory at this snapshot.
     fn source_heads(&self) -> Option<&BTreeMap<Src, SourcePosition>>;
 }
 
 /// The greatest source coordinate resolved by the certified replica prefix at `through`.
 pub trait SourceWatermarks {
-    fn intake_at(&self, source: Src, through: Position) -> Option<SourcePosition>;
+    fn intake_at(&self, source: &Src, through: Position) -> Option<SourcePosition>;
 }
 
 /// The members and key generations decoded from an authenticated checkpoint image.

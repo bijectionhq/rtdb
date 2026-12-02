@@ -1,17 +1,10 @@
 use std::collections::BTreeSet;
 
+pub use rtdb_types::kernel::{Digest, Incarnation, Name, Src};
+use rtdb_types::{Timestamp, kernel::Coord};
+
 pub type Position = u64;
 pub type Epoch = u64;
-pub type Digest = [u8; 32];
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub struct Incarnation(pub u128);
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum Src {
-    Source,
-    External(u128),
-}
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct SourcePosition(pub(crate) u128);
@@ -34,13 +27,20 @@ impl SourcePosition {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum Name {
-    Obj(Incarnation, u64),
-    Pos(Position),
-    Src(Src, SourcePosition),
-    Cut(Position),
-    Key(Incarnation, u64),
+impl From<Coord> for SourcePosition {
+    fn from(coord: Coord) -> Self {
+        Self::from_parts(coord.t.0, coord.ord)
+    }
+}
+
+impl From<SourcePosition> for Coord {
+    fn from(position: SourcePosition) -> Self {
+        let (time, ord) = position.parts();
+        Self {
+            t: Timestamp(time),
+            ord,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -116,7 +116,7 @@ pub enum Reason {
     Floor,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Refusal {
     Ended(Reason),
     Retired(Name),

@@ -1,6 +1,6 @@
 use std::ops::Bound;
 
-use crate::{Name, Position, Reason, RootId, State};
+use crate::{Position, Reason, RootId, State};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadOutcome {
@@ -24,7 +24,7 @@ pub fn classify(state: &State, id: RootId, cut: Position) -> ReadOutcome {
     }
     let covered = state.head >= cut
         && (root.target.cuts.is_some_and(|cuts| cuts.covers(cut))
-            || root.target.names.contains(&Name::Cut(cut)));
+            || root.target.names.contains(&state.cut_name(cut)));
     if crate::decision::classify_fault(state.root_ended(root).is_none(), covered) {
         ReadOutcome::Fault
     } else {

@@ -5,6 +5,7 @@ mod custody;
 pub mod custody_provider;
 mod envelope;
 mod file;
+mod framed_key;
 pub mod key_state;
 mod key_table;
 mod local;
@@ -22,13 +23,19 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 pub use custody::CustodyVault;
-pub use envelope::{open_with_object_key, open_with_service, seal_with_service, unwrap_object_key};
+pub use envelope::{
+    ServicePlaintext, open_in_generation, open_with_object_key, open_with_service,
+    seal_with_service, sealed_service_record_size_bound, unwrap_object_key,
+};
 pub use file::FileKms;
-pub use key_table::{KeyTable, ObjectName};
+pub use framed_key::{open_framed_key, prepare_framed_key};
+pub use key_table::{KeyTable, object_context};
 pub use local::LocalKms;
+pub use rtdb_types::kernel::{KeyName as ServiceGeneration, ObjectName};
 pub use service::{
     Destroyed, DestructionGrant, ErasureRequirement, KeyFailure, KeyService, LocalKeyService,
     Qualification, condemned_generation, qualify_key_service, unwrap_wrapped_key, wrap_with_key,
+    wrapped_data_key_size,
 };
 
 pub type DataKey = Zeroizing<[u8; 32]>;
@@ -145,11 +152,15 @@ pub enum Context {
         id: [u8; 16],
     },
     Object {
-        producer: [u8; 16],
+        producer: [u8; 32],
         sequence: u64,
     },
     ManifestKeyTable {
-        producer: [u8; 16],
+        producer: [u8; 32],
+        sequence: u64,
+    },
+    FramedObject {
+        producer: [u8; 32],
         sequence: u64,
     },
 }
@@ -159,7 +170,20 @@ use aad::HEADER;
 
 impl Context {
     fn aad(self, generation: Generation) -> Vec<u8> {
-        let mut bytes = aad::prefix(generation.database.as_bytes(), generation.number);
+        self.bind(aad::prefix(
+            generation.database.as_bytes(),
+            generation.number,
+        ))
+    }
+
+    fn service_aad(self, generation: ServiceGeneration) -> Vec<u8> {
+        self.bind(aad::service_prefix(
+            &generation.domain.0,
+            generation.generation,
+        ))
+    }
+
+    fn bind(self, mut bytes: Vec<u8>) -> Vec<u8> {
         match self {
             Self::File { epoch, seq } | Self::Manifest { epoch, seq } => {
                 bytes.push(if matches!(self, Self::File { .. }) {
@@ -192,6 +216,9 @@ impl Context {
             Self::ManifestKeyTable { producer, sequence } => {
                 aad::bind_name(&mut bytes, 12, &producer, sequence)
             }
+            Self::FramedObject { producer, sequence } => {
+                aad::bind_name(&mut bytes, 13, &producer, sequence)
+            }
         }
         bytes
     }
@@ -214,7 +241,7 @@ pub async fn seal(
         return Err(invalid_envelope());
     }
     let ciphertext = aead::seal(&data_key, &aad, plaintext)?;
-    envelope::Envelope::encode(generation, &wrapped, &ciphertext)
+    envelope::Envelope::encode(HEADER, generation.number, &wrapped, &ciphertext)
 }
 
 /// The provider's wrapping bound lets the append reserve its envelope before allocation.
@@ -287,14 +314,17 @@ pub async fn open(
     context: Context,
     envelope: &[u8],
 ) -> Result<Plaintext> {
-    let envelope = envelope::Envelope::parse(database, envelope)?;
+    let envelope = envelope::Envelope::parse(HEADER, envelope)?;
     if kms
         .max_wrapped_key_bytes()
         .is_some_and(|max| envelope.wrapped.len() > max)
     {
         return Err(invalid_envelope());
     }
-    let generation = envelope.generation;
+    let generation = Generation {
+        database,
+        number: envelope.number,
+    };
     let aad = context.aad(generation);
     let key = kms.unwrap(generation, envelope.wrapped, &aad).await?;
     let bytes = aead::open(&key, &aad, envelope.ciphertext)?;

@@ -5,18 +5,21 @@ use rtdb_reclaim::{
     AllocationRecord, AllocationStatus, Cuts, Digest, Edge, EdgeSet, Epoch, Incarnation, Name,
     Owner, Position, Reason, Root, RootId, Scope, SourcePosition, Src, State, StateImage, Target,
 };
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::{
+    Anomaly, Result, Timestamp,
+    kernel::{Coord, Cut, Intake, KeyName, ObjectName, Pos},
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Image {
-    database: u128,
+    database: Digest,
     epoch: Option<Epoch>,
     head: Position,
     trim_floor: Position,
     source_floors: Vec<(Source, (i64, u64))>,
-    allocations: Vec<(ObjectName, Allocation)>,
+    allocations: Vec<(WireName, Allocation)>,
     roots: Vec<(u128, RootRecord)>,
     ended: Vec<(RootOwner, EndReason)>,
     clips: Vec<(Position, EndReason)>,
@@ -26,25 +29,25 @@ struct Image {
 #[serde(rename_all = "snake_case")]
 enum Source {
     Source,
-    External(u128),
+    External(String),
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum ObjectName {
-    Object(u128, u64),
+enum WireName {
+    Object(Digest, u64),
     Position(Position),
     Source(Source, i64, u64),
-    Cut(Position),
-    Key(u128, u64),
+    Cut(Digest, Position),
+    Key(Digest, u64),
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum RootOwner {
-    Session(u128),
+    Session(Digest),
     Hold(u128),
-    Fork(u128),
+    Fork(Digest),
     Recovery(u128),
 }
 
@@ -62,7 +65,7 @@ enum EndReason {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Allocation {
-    producer: u128,
+    producer: Digest,
     digest: Option<Digest>,
     edges: RecordedEdges,
     status: Status,
@@ -71,9 +74,9 @@ struct Allocation {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum RecordedEdges {
-    Known(Vec<(ObjectName, Digest)>),
-    Names(Vec<ObjectName>),
-    Producer(u128),
+    Known(Vec<(WireName, Digest)>),
+    Names(Vec<WireName>),
+    Producer(Digest),
     Database,
 }
 
@@ -90,7 +93,7 @@ enum Status {
 #[serde(deny_unknown_fields)]
 struct RootRecord {
     owner: RootOwner,
-    names: Vec<ObjectName>,
+    names: Vec<WireName>,
     cuts: Option<(Position, Option<Position>)>,
     from: Option<Position>,
     released: Option<EndReason>,
@@ -113,7 +116,7 @@ fn unique_map<K: Ord, V>(
     Ok(map)
 }
 
-fn unique_names(names: Vec<ObjectName>) -> Result<BTreeSet<Name>> {
+fn unique_names(names: Vec<WireName>) -> Result<BTreeSet<Name>> {
     let count = names.len();
     let names = names.into_iter().map(Name::from).collect::<BTreeSet<_>>();
     if names.len() != count {
@@ -229,31 +232,44 @@ impl From<Source> for Src {
     }
 }
 
-impl From<Name> for ObjectName {
+impl From<Name> for WireName {
     fn from(name: Name) -> Self {
         match name {
-            Name::Obj(producer, sequence) => Self::Object(producer.0, sequence),
-            Name::Pos(position) => Self::Position(position),
-            Name::Src(source, position) => {
-                let (time, ordinal) = position.parts();
-                Self::Source(source.into(), time, ordinal)
-            }
-            Name::Cut(position) => Self::Cut(position),
-            Name::Key(domain, generation) => Self::Key(domain.0, generation),
+            Name::Obj(ObjectName { incarnation, seq }) => Self::Object(incarnation.0, seq),
+            Name::Pos(Pos(position)) => Self::Position(position),
+            Name::Src(Intake { src, coord }) => Self::Source(src.into(), coord.t.0, coord.ord),
+            Name::Cut(Cut {
+                incarnation,
+                through,
+            }) => Self::Cut(incarnation.0, through.0),
+            Name::Key(KeyName { domain, generation }) => Self::Key(domain.0, generation),
         }
     }
 }
 
-impl From<ObjectName> for Name {
-    fn from(name: ObjectName) -> Self {
+impl From<WireName> for Name {
+    fn from(name: WireName) -> Self {
         match name {
-            ObjectName::Object(producer, sequence) => Self::Obj(Incarnation(producer), sequence),
-            ObjectName::Position(position) => Self::Pos(position),
-            ObjectName::Source(source, time, ordinal) => {
-                Self::Src(source.into(), SourcePosition::from_parts(time, ordinal))
-            }
-            ObjectName::Cut(position) => Self::Cut(position),
-            ObjectName::Key(domain, generation) => Self::Key(Incarnation(domain), generation),
+            WireName::Object(producer, sequence) => Self::Obj(ObjectName {
+                incarnation: Incarnation(producer),
+                seq: sequence,
+            }),
+            WireName::Position(position) => Self::Pos(Pos(position)),
+            WireName::Source(source, time, ordinal) => Self::Src(Intake {
+                src: source.into(),
+                coord: Coord {
+                    t: Timestamp(time),
+                    ord: ordinal,
+                },
+            }),
+            WireName::Cut(incarnation, position) => Self::Cut(Cut {
+                incarnation: Incarnation(incarnation),
+                through: Pos(position),
+            }),
+            WireName::Key(domain, generation) => Self::Key(KeyName {
+                domain: Incarnation(domain),
+                generation,
+            }),
         }
     }
 }
@@ -404,5 +420,41 @@ impl TryFrom<RootRecord> for Root {
             },
             released: record.released.map(Into::into),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ledger_image_preserves_shared_name_width_and_source_identity() {
+        let identity = Incarnation([0xd1; 32]);
+        let names = [
+            Name::Obj(ObjectName {
+                incarnation: identity,
+                seq: u64::MAX,
+            }),
+            Name::Cut(Cut {
+                incarnation: identity,
+                through: Pos(u64::MAX - 1),
+            }),
+            Name::Key(KeyName {
+                domain: identity,
+                generation: u64::MAX,
+            }),
+            Name::Src(Intake {
+                src: Src::External("tenant/δ/source".into()),
+                coord: Coord {
+                    t: Timestamp(i64::MIN),
+                    ord: u64::MAX,
+                },
+            }),
+        ];
+        for name in names {
+            let bytes = serde_json::to_vec(&WireName::from(name.clone())).unwrap();
+            let restored = serde_json::from_slice::<WireName>(&bytes).unwrap();
+            assert_eq!(Name::from(restored), name);
+        }
     }
 }

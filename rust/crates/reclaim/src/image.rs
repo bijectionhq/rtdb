@@ -18,7 +18,7 @@ pub struct StateImage {
     pub clips: BTreeMap<Position, Reason>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RestoreError {
     WrongDatabase,
     InvalidFloor,
@@ -57,12 +57,12 @@ impl State {
         }) {
             return Err(RestoreError::InvalidClip);
         }
-        for (&name, record) in &image.allocations {
+        for (name, record) in &image.allocations {
             match name {
-                Name::Obj(producer, _)
-                    if producer == record.producer && record.digest.is_some() => {}
-                Name::Key(domain, _) if domain == database && record.digest.is_none() => {}
-                _ => return Err(RestoreError::InvalidAllocation(name)),
+                Name::Obj(object)
+                    if object.incarnation == record.producer && record.digest.is_some() => {}
+                Name::Key(key) if key.domain == database && record.digest.is_none() => {}
+                _ => return Err(RestoreError::InvalidAllocation(name.clone())),
             }
         }
         let state = Self {
