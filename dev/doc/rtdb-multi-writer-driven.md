@@ -1382,6 +1382,13 @@ The application journal and verified manifests carry the recovery boundaries, ch
 The DynamoDB directory uses the deployments, deployment-names and members tables.
 The local directory uses snapshot format 2.
 
+A protected placement controller initializes DynamoDB route and worker reservation records in the deployment-names table.
+Each write compares the route revision and changes its affected worker reservations in the same transaction.
+The directory can confirm independent moves without a shared placement revision.
+Upgrade directory servers, placement controllers and directory clients before starting the protected placement controller on this version.
+For an existing protected directory, that first startup freezes capacity changes, copies the installed routes and their worker reservations, and selects the new records durably.
+A restarted controller completes an interrupted copy from the same frozen revision.
+
 Create the DynamoDB deployments table with an `application-checkpoints` global secondary index using binary partition key `application_checkpoint_scope`, binary sort key `application_checkpoint_due`, and a `KEYS_ONLY` projection.
 Create an `application-retirements` global secondary index with binary partition key `application_retirement_scope`, binary sort key `application_retirement_due`, and a `KEYS_ONLY` projection.
 Installation control durably marks the exact directory installation before scheduling its signed retirement.
