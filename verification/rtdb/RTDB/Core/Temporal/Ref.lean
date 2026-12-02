@@ -1,8 +1,10 @@
 import RTDB.Core.Temporal.Basis
+import RTDB.Core.Temporal.Segments
 
 namespace RTDB.Core.Temporal
 
 open RTDB.Core (tMax)
+open Segments
 
 inductive Operation (Value : Type) where
   | put (value : Value) (valid : Span)
@@ -78,35 +80,196 @@ def winner [DecidableEq Key] [Ord Key] (events : List (Event Key Value))
 def sysTo (later : List (Event Key Value)) (valid : Int) : Int :=
   later.foldl (fun ceiling event => if event.covers valid then min ceiling event.time else ceiling) tMax
 
-private def cells (valid : Span) (later : List (Event Key Value)) : List Span :=
+private def cellBounds (valid : Span) (later : List (Event Key Value)) : List Int :=
   let bounds := later.filterMap fun event => event.op.valid.map (·.inter valid)
   let ends := bounds.flatMap fun span => [span.lo, span.hi]
-  let ordered := (valid.lo :: valid.hi :: ends.filter (fun t => valid.lo < t && t < valid.hi)).mergeSort
-  (ordered.zip ordered.tail).filterMap fun (lo, hi) =>
-    if lo < hi then some ⟨lo, hi⟩ else none
+  valid.lo :: valid.hi :: ends.filter (fun t => valid.lo < t && t < valid.hi)
 
-private def coalesce : List (Span × Int) → List (Span × Int)
-  | [] => []
-  | (valid, ceiling) :: rest =>
-    match coalesce rest with
-    | (next, nextUntil) :: remaining =>
-      if ceiling == nextUntil && valid.hi == next.lo then
-        (⟨valid.lo, next.hi⟩, ceiling) :: remaining
-      else
-        (valid, ceiling) :: (next, nextUntil) :: remaining
-    | [] => [(valid, ceiling)]
+private def cells (valid : Span) (later : List (Event Key Value)) : List Span :=
+  adjacentCells (cellBounds valid later).mergeSort
+
+private theorem cellsOrdered (valid : Span) (later : List (Event Key Value)) :
+    (cells valid later).Pairwise (fun left right => left.hi ≤ right.lo) :=
+  adjacentCellsOrdered _ (boundsOrdered _)
+
+private theorem cellsProper {valid : Span} {later : List (Event Key Value)} {cell : Span}
+    (member : cell ∈ cells valid later) : cell.lo < cell.hi :=
+  (adjacentCellShape member).2.2
+
+private theorem cellBoundsWithin {valid : Span} {later : List (Event Key Value)} {bound : Int}
+    (proper : valid.lo ≤ valid.hi) (member : bound ∈ cellBounds valid later) :
+    valid.lo ≤ bound ∧ bound ≤ valid.hi := by
+  unfold cellBounds at member
+  rcases List.mem_cons.mp member with rfl | remaining
+  · exact ⟨Int.le_refl _, proper⟩
+  · rcases List.mem_cons.mp remaining with rfl | middle
+    · exact ⟨proper, Int.le_refl _⟩
+    · have interior := (List.mem_filter.mp middle).2
+      have sides : valid.lo < bound ∧ bound < valid.hi := by simpa using interior
+      exact ⟨Int.le_of_lt sides.1, Int.le_of_lt sides.2⟩
+
+private theorem cells_cover {valid : Span} {later : List (Event Key Value)} (point : Int)
+    (proper : valid.lo ≤ valid.hi) :
+    (∃ span ∈ cells valid later, span.mem point) ↔ valid.mem point := by
+  constructor
+  · rintro ⟨span, member, inside⟩
+    obtain ⟨left, right, _⟩ := adjacentCellShape member
+    exact ⟨Int.le_trans (cellBoundsWithin proper (List.mem_mergeSort.mp left)).1 inside.1,
+      Int.lt_of_lt_of_le inside.2 (cellBoundsWithin proper (List.mem_mergeSort.mp right)).2⟩
+  · intro inside
+    apply adjacentCellCovers point _ (boundsOrdered _)
+    · exact ⟨valid.lo, List.mem_mergeSort.mpr (by simp [cellBounds]), inside.1⟩
+    · exact ⟨valid.hi, List.mem_mergeSort.mpr (by simp [cellBounds]), inside.2⟩
+
+private theorem cellImpliesValid {valid : Span} {later : List (Event Key Value)} {cell : Span}
+    {point : Int}
+    (proper : valid.lo ≤ valid.hi) (member : cell ∈ cells valid later) (inside : cell.mem point) :
+    valid.mem point :=
+  (cells_cover point proper).mp ⟨cell, member, inside⟩
+
+private theorem clippedBoundaryOutsideCell {valid other cell : Span}
+    {later : List (Event Key Value)} {event : Event Key Value}
+    (proper : valid.lo ≤ valid.hi) (member : cell ∈ cells valid later)
+    (eventIn : event ∈ later) (eventSpan : event.op.valid = some other)
+    (endpoint : Int) (isEnd : endpoint ∈ [(other.inter valid).lo, (other.inter valid).hi]) :
+    endpoint ≤ cell.lo ∨ cell.hi ≤ endpoint := by
+  obtain ⟨loIn, hiIn, _⟩ := adjacentCellShape member
+  by_cases left : endpoint ≤ valid.lo
+  · exact Or.inl (Int.le_trans left (cellBoundsWithin proper (List.mem_mergeSort.mp loIn)).1)
+  by_cases right : valid.hi ≤ endpoint
+  · exact Or.inr (Int.le_trans (cellBoundsWithin proper (List.mem_mergeSort.mp hiIn)).2 right)
+  have inIntersection : other.inter valid ∈ later.filterMap
+      (fun event => event.op.valid.map (·.inter valid)) :=
+    List.mem_filterMap.mpr ⟨event, eventIn, by simp [eventSpan]⟩
+  have inBounds : endpoint ∈ cellBounds valid later := by
+    unfold cellBounds
+    apply List.mem_cons_of_mem _ (List.mem_cons_of_mem _ _)
+    apply List.mem_filter.mpr
+    refine ⟨List.mem_flatMap.mpr ⟨other.inter valid, inIntersection, isEnd⟩, ?_⟩
+    simp [Int.not_le.mp left, Int.not_le.mp right]
+  exact adjacentCellExcludesInterior (boundsOrdered _) member (List.mem_mergeSort.mpr inBounds)
+
+private theorem coversConstantInCell {valid cell : Span} {later : List (Event Key Value)}
+    {event : Event Key Value} (proper : valid.lo ≤ valid.hi) (member : cell ∈ cells valid later)
+    (eventIn : event ∈ later) (point : Int) (inside : cell.mem point) :
+    event.covers cell.lo = event.covers point := by
+  cases eventSpan : event.op.valid with
+  | none => simp [Event.covers, eventSpan]
+  | some other =>
+    have cellStart : cell.mem cell.lo := ⟨Int.le_refl _, cellsProper member⟩
+    have left := clippedBoundaryOutsideCell proper member eventIn eventSpan (other.inter valid).lo (by simp)
+    have right := clippedBoundaryOutsideCell proper member eventIn eventSpan (other.inter valid).hi (by simp)
+    have contained (position : Int) (inCell : cell.mem position) :
+        other.mem position ↔ (other.inter valid).mem position := by
+      rw [Span.mem_inter, and_iff_left (cellImpliesValid proper member inCell)]
+    simp only [Event.covers, eventSpan, Option.any_some, decide_eq_decide]
+    rw [contained cell.lo cellStart, contained point inside]
+    constructor
+    · intro atStart
+      refine ⟨Int.le_trans atStart.1 inside.1, ?_⟩
+      rcases right with endsBefore | endsAfter
+      · exact False.elim (Int.not_lt.mpr endsBefore atStart.2)
+      · exact Int.lt_of_lt_of_le inside.2 endsAfter
+    · intro atPoint
+      refine ⟨?_, Int.lt_of_le_of_lt inside.1 atPoint.2⟩
+      rcases left with startsBefore | startsAfter
+      · exact startsBefore
+      · exact False.elim (Int.not_lt.mpr (Int.le_trans startsAfter atPoint.1) inside.2)
+
+private theorem foldlCeilingConstant (later : List (Event Key Value)) (initial first second : Int)
+    (same : ∀ event ∈ later, event.covers first = event.covers second) :
+    later.foldl (fun ceiling event => if event.covers first then min ceiling event.time else ceiling) initial =
+      later.foldl (fun ceiling event => if event.covers second then min ceiling event.time else ceiling) initial := by
+  induction later generalizing initial with
+  | nil => rfl
+  | cons event remaining ih =>
+    simp only [List.foldl_cons, same event (by simp)]
+    apply ih
+    intro next inTail
+    exact same next (List.mem_cons_of_mem _ inTail)
+
+private theorem sysToConstantInCell {valid cell : Span} {later : List (Event Key Value)}
+    (proper : valid.lo ≤ valid.hi) (member : cell ∈ cells valid later)
+    (point : Int) (inside : cell.mem point) :
+    sysTo later cell.lo = sysTo later point :=
+  foldlCeilingConstant later tMax cell.lo point (fun _ eventIn =>
+    coversConstantInCell proper member eventIn point inside)
+
+private def ceilingSegments (valid : Span) (later : List (Event Key Value)) : List (Span × Int) :=
+  (cells valid later).map (fun cell => (cell, sysTo later cell.lo))
+
+private theorem ceilingSegmentsOrdered (valid : Span) (later : List (Event Key Value)) :
+    (ceilingSegments valid later).Pairwise (fun left right => left.1.hi ≤ right.1.lo) :=
+  (cellsOrdered valid later).map _ (fun _ _ h => h)
+
+private theorem ceilingSegmentsProper {valid : Span} {later : List (Event Key Value)}
+    (cell : Span × Int) (member : cell ∈ ceilingSegments valid later) : cell.1.lo < cell.1.hi := by
+  obtain ⟨span, included, rfl⟩ := List.mem_map.mp member
+  exact cellsProper included
 
 def rowsFor (event : Event Key Value) (later : List (Event Key Value)) :
     List (Row Key Value) :=
   match event.op with
   | .put value valid =>
-    let runs := coalesce ((cells valid later).map fun cell => (cell, sysTo later cell.lo))
+    let runs := coalesce (ceilingSegments valid later)
     runs.filterMap fun (cell, ceiling) =>
       if event.time < ceiling then
         some ⟨event.iid, event.coord, value, cell, ⟨event.time, ceiling⟩⟩
       else
         none
   | .delete _ | .erase | .eraseBefore _ => []
+
+theorem rowsFor_canonical (event : Event Key Value) (later : List (Event Key Value)) :
+    (rowsFor event later).Pairwise (fun left right =>
+      left.valid.hi ≤ right.valid.lo ∧
+        (left.valid.hi = right.valid.lo → left.system.hi ≠ right.system.hi)) := by
+  cases operation : event.op with
+  | delete | erase | eraseBefore => simp [rowsFor, operation]
+  | put value valid =>
+    rw [rowsFor, operation]
+    apply (coalesceNormal _ (ceilingSegmentsOrdered valid later) ceilingSegmentsProper).1.filterMap
+    rintro ⟨left, leftCeiling⟩ ⟨right, rightCeiling⟩ normal leftRow leftKept rightRow rightKept
+    simp only [Option.ite_none_right_eq_some, Option.some.injEq] at leftKept rightKept
+    obtain ⟨_, rfl⟩ := leftKept
+    obtain ⟨_, rfl⟩ := rightKept
+    exact normal
+
+theorem rowsFor_covers {event : Event Key Value} {value : Value} {valid : Span}
+    (operation : event.op = .put value valid) (proper : valid.lo ≤ valid.hi)
+    (later : List (Event Key Value)) (point system : Int) :
+    (∃ row ∈ rowsFor event later, row.valid.mem point ∧ row.system.mem system) ↔
+      valid.mem point ∧ event.time ≤ system ∧ system < sysTo later point := by
+  let segments := ceilingSegments valid later
+  have ordered := ceilingSegmentsOrdered valid later
+  rw [rowsFor, operation]
+  constructor
+  · rintro ⟨row, member, validPoint, systemPoint⟩
+    obtain ⟨⟨span, ceiling⟩, included, selection⟩ := List.mem_filterMap.mp member
+    simp only [Option.ite_none_right_eq_some, Option.some.injEq] at selection
+    obtain ⟨_, rfl⟩ := selection
+    have coveredCell : covered point ceiling (coalesce segments) := ⟨span, included, validPoint⟩
+    obtain ⟨original, originalIn, originalPoint⟩ :=
+      (coalesceCovered segments ordered ceilingSegmentsProper point ceiling).mp coveredCell
+    obtain ⟨cell, cellIn, sameSegment⟩ := List.mem_map.mp originalIn
+    change (cell, sysTo later cell.lo) = (original, ceiling) at sameSegment
+    simp only [Prod.mk.injEq] at sameSegment
+    obtain ⟨rfl, ceilingEq⟩ := sameSegment
+    have same := sysToConstantInCell proper cellIn point originalPoint
+    refine ⟨cellImpliesValid proper cellIn originalPoint, systemPoint.1, ?_⟩
+    rw [← same, ceilingEq]
+    exact systemPoint.2
+  · rintro ⟨validPoint, systemStart, systemEnd⟩
+    obtain ⟨cell, cellIn, cellPoint⟩ := (cells_cover point proper).mpr validPoint
+    have same := sysToConstantInCell proper cellIn point cellPoint
+    have cellKept : covered point (sysTo later point) segments := by
+      refine ⟨cell, List.mem_map.mpr ⟨cell, cellIn, ?_⟩, cellPoint⟩
+      rw [same]
+    obtain ⟨span, spanIn, spanPoint⟩ :=
+      (coalesceCovered segments ordered ceilingSegmentsProper point (sysTo later point)).mpr cellKept
+    refine ⟨⟨event.iid, event.coord, value, span, ⟨event.time, sysTo later point⟩⟩,
+      List.mem_filterMap.mpr ⟨(span, sysTo later point), spanIn, ?_⟩,
+      spanPoint, systemStart, systemEnd⟩
+    simp [Int.lt_of_le_of_lt systemStart systemEnd]
 
 def rows [DecidableEq Key] [Ord Key] (events : List (Event Key Value)) (basis : Basis) :
     List (Row Key Value) :=

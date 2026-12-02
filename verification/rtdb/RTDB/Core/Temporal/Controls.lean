@@ -23,4 +23,8 @@ theorem timestamp_only_cannot_order_a_batch :
     first.time = next.time ∧ orderedAfter first next = true ∧ orderedAfter next first = false := by
   decide
 
+theorem adjacent_spans_at_one_system_end_form_one_row :
+    Segments.coalesce [(⟨0, 5⟩, 2), (⟨5, 10⟩, 2)] = [(⟨0, 10⟩, 2)] := by
+  rfl
+
 end RTDB.Core.Temporal.Controls
