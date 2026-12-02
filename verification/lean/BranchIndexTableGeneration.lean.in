@@ -1,0 +1,159 @@
+import Lean
+
+set_option autoImplicit false
+
+namespace BranchIndexTableGeneration
+
+abbrev Relation := String × String
+abbrev Key := List Nat
+
+structure Revision where
+  position : Nat
+  generation : Nat
+  dropped : Bool
+  deriving DecidableEq
+
+structure Event where
+  position : Nat
+  lower : Int
+  upper : Int
+  value : List Nat
+  deriving DecidableEq
+
+structure Row where
+  generation : Nat
+  event : Event
+  deriving DecidableEq
+
+structure Index where
+  catalog : Relation → List Revision
+  rows : (Relation × Key) → List Row
+
+-- insert source projections
+
+def update {K V : Type} [DecidableEq K] (current : K → V) (key : K) (value : V) : K → V :=
+  fun other => if other = key then value else current other
+
+private theorem update_overwrite {K V : Type} [DecidableEq K] (current : K → V)
+    (key : K) (old new : V) : update (update current key old) key new = update current key new := by
+  funext other
+  by_cases same : other = key <;> simp [update, same]
+
+def definitionAt (index : Index) (table : Relation) (position : Nat) : Option Revision :=
+  (definitionOrder (index.catalog table)).find? (revisionApplies position)
+
+def declare (index : Index) (table : Relation) (revision : Revision) : Index :=
+  let slot := declarationRelation table
+  { index with catalog := update index.catalog slot (index.catalog slot ++ [revision]) }
+
+def write (index : Index) (table : Relation) (key : Key) (event : Event) : Option Index :=
+  (writeDefinition (index.catalog table)).map fun definition =>
+    let rows := index.rows (table, key) ++ [⟨definition.generation, event⟩]
+    { index with rows := update index.rows (table, key) rows }
+
+def dropAndReopen (index : Index) (table : Relation) (key : Key) (dropPosition : Nat)
+    (event : Event) : Option Index :=
+  let dropped := declare index table (dropRevision dropPosition)
+  (definitionAt dropped table event.position).bind fun previous =>
+    let reopened := declare dropped table (schemaRevision previous event.position)
+    write reopened table key event
+
+def rowApplies (position : Nat) (validAt : Int) (definition : Revision) (row : Row) : Bool :=
+  matchingGeneration definition row &&
+    decide (row.event.position ≤ position ∧ row.event.lower ≤ validAt ∧ validAt < row.event.upper)
+
+def point (index : Index) (table : Relation) (key : Key) (position : Nat) (validAt : Int) : Option Event :=
+  ((definitionAt index table position).filter visibleDefinition).bind fun definition =>
+    ((index.rows (table, key)).reverse.find? (rowApplies position validAt definition)).map (·.event)
+
+-- begin universal theorems
+
+theorem transition_records_exact_generation (index : Index) (table : Relation) (key : Key)
+    (dropPosition : Nat) (event : Event) (inOrder : dropPosition ≤ event.position) :
+    dropAndReopen index table key dropPosition event = some {
+      catalog := update index.catalog table
+        (index.catalog table ++ [⟨dropPosition, dropPosition, true⟩, ⟨event.position, dropPosition, false⟩])
+      rows := update index.rows (table, key) (index.rows (table, key) ++ [⟨dropPosition, event⟩]) } := by
+  simp [dropAndReopen, declare, declarationRelation, update, definitionAt, definitionOrder,
+    revisionApplies, dropRevision, inOrder, schemaRevision, write, writeDefinition, List.reverse_append,
+    List.append_assoc, update_overwrite]
+
+theorem other_tables_keep_their_revisions_and_rows (index next : Index) (table other : Relation)
+    (key otherKey : Key) (dropPosition : Nat) (event : Event)
+    (inOrder : dropPosition ≤ event.position) (distinct : other ≠ table)
+    (applied : dropAndReopen index table key dropPosition event = some next) :
+    next.catalog other = index.catalog other ∧ next.rows (other, otherKey) = index.rows (other, otherKey) := by
+  rw [transition_records_exact_generation index table key dropPosition event inOrder] at applied
+  have equal := Option.some.inj applied
+  subst next
+  simp [update, distinct]
+
+theorem retained_point_before_drop_keeps_its_original_revision (index next : Index)
+    (table : Relation) (key queriedKey : Key) (dropPosition position : Nat) (event : Event) (validAt : Int)
+    (inOrder : dropPosition ≤ event.position) (older : position < dropPosition)
+    (applied : dropAndReopen index table key dropPosition event = some next) :
+    definitionAt next table position = definitionAt index table position ∧
+      point next table queriedKey position validAt = point index table queriedKey position validAt := by
+  rw [transition_records_exact_generation index table key dropPosition event inOrder] at applied
+  have equal := Option.some.inj applied
+  subst next
+  have later : ¬ event.position ≤ position := Nat.not_le_of_lt (Nat.lt_of_lt_of_le older inOrder)
+  have afterQuery : ¬ dropPosition ≤ position := Nat.not_le_of_lt older
+  let catalog := update index.catalog table
+    (index.catalog table ++ [⟨dropPosition, dropPosition, true⟩, ⟨event.position, dropPosition, false⟩])
+  let rows := update index.rows (table, key) (index.rows (table, key) ++ [⟨dropPosition, event⟩])
+  have earlierDefinition :
+    definitionAt { catalog := catalog, rows := rows } table position = definitionAt index table position := by
+    simp [catalog, definitionAt, definitionOrder, revisionApplies, update, List.reverse_append, later, afterQuery]
+  refine ⟨earlierDefinition, ?_⟩
+  unfold point
+  rw [earlierDefinition]
+  by_cases same : queriedKey = key
+  · subst queriedKey
+    simp [update, List.reverse_append, rowApplies, later]
+  · simp [update, same]
+
+theorem exact_reopen_read_uses_the_new_generation (index next : Index) (table : Relation) (key : Key)
+    (dropPosition : Nat) (event : Event) (validAt : Int)
+    (inOrder : dropPosition ≤ event.position) (valid : event.lower ≤ validAt ∧ validAt < event.upper)
+    (applied : dropAndReopen index table key dropPosition event = some next) :
+    point next table key event.position validAt = some event := by
+  rw [transition_records_exact_generation index table key dropPosition event inOrder] at applied
+  have equal := Option.some.inj applied
+  subst next
+  simp [point, definitionAt, definitionOrder, update, List.reverse_append, revisionApplies, Option.filter,
+    visibleDefinition, rowApplies, matchingGeneration, valid.1, valid.2]
+
+theorem gap_between_drop_and_reopen_has_no_point (index next : Index) (table : Relation)
+    (key queriedKey : Key) (dropPosition position : Nat) (event : Event) (validAt : Int)
+    (afterDrop : dropPosition ≤ position) (beforeReopen : position < event.position)
+    (applied : dropAndReopen index table key dropPosition event = some next) :
+    point next table queriedKey position validAt = none := by
+  have inOrder := Nat.le_trans afterDrop (Nat.le_of_lt beforeReopen)
+  rw [transition_records_exact_generation index table key dropPosition event inOrder] at applied
+  have equal := Option.some.inj applied
+  subst next
+  simp [point, definitionAt, definitionOrder, revisionApplies, visibleDefinition, update,
+    List.reverse_append, Nat.not_le_of_lt beforeReopen, afterDrop]
+
+theorem untouched_older_generation_rows_cannot_supply_a_reopened_point (index next : Index)
+    (table : Relation) (key untouched : Key) (dropPosition : Nat) (event : Event) (validAt : Int)
+    (inOrder : dropPosition ≤ event.position) (distinct : untouched ≠ key)
+    (older : ∀ row ∈ index.rows (table, untouched), row.generation ≠ dropPosition)
+    (applied : dropAndReopen index table key dropPosition event = some next) :
+    point next table untouched event.position validAt = none := by
+  rw [transition_records_exact_generation index table key dropPosition event inOrder] at applied
+  have equal := Option.some.inj applied
+  subst next
+  have noWinner : ((index.rows (table, untouched)).reverse.find?
+      (rowApplies event.position validAt ⟨event.position, dropPosition, false⟩)) = none := by
+    rw [List.find?_eq_none]
+    intro row member
+    have wrong := older row (List.mem_reverse.mp member)
+    simp [rowApplies, matchingGeneration, wrong]
+  simp [point, definitionAt, definitionOrder, revisionApplies, update, List.reverse_append, Option.filter,
+    visibleDefinition, distinct, noWinner]
+
+-- insert witness assertions
+
+end BranchIndexTableGeneration
