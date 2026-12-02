@@ -95,6 +95,7 @@ Applicable custody can withhold that winner's bytes and cannot substitute an ear
 |History retention and privacy erasure
 |A recorded history floor withdraws logical cuts and bounds system-time caps.
 The collector grants deletion from reachability in the current ledger.
+A table drop is a logical batch operation and the catalog interprets it as table retirement at the batch position.
 ERASE removes the targeted history from the logical fold at commit.
 The writer records the erasure deadline after read-back, publishes a clean rotation cut and clips old roots at the later of deadline and rotation.
 The key provider destroys the generations the resulting ledger grants.

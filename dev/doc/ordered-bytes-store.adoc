@@ -5,6 +5,28 @@ The host keeps every meaning above it: labels, worlds, indexes, catalogs and dec
 This is the layering FoundationDB uses, an ordered key-value store with conflict ranges and every data model above it.
 The `rtdb.owned.*` and Bijection-specific `rtdb.v1.*` actions are retired onto this contract one family at a time.
 
+== Kernel rollout
+
+RTDB owns and versions the Store wire.
+An adapter implements the wire over ordinary SQL batches and consumes the engine's read-basis, Changes and Hold contracts.
+The sections below record the earlier native Store implementation.
+
+The adapter resolves an append's read-range preconditions, bound checks and writes against one ordered predecessor through serializable SQL resolution.
+The version it returns is that batch's journal position.
+The adapter's derived index can be rebuilt from committed batches.
+Its read path applies byte ordering, filtering, projection and pagination at one admitted cut.
+It must preserve the same observable results after rebuilding the index.
+
+Watch and ChangedKeys consume Changes at an admitted cut and filter the projected batches to the requested key ranges.
+When the wire splits a batch across pages, the adapter advances its whole-batch watermark only after its final slice.
+An explicit Hold retains the cut for a consumer that needs it beyond its session.
+The engine supplies the floor, erasure and label-scope checks described in link:rtdb-kernel-guarantees.adoc[the kernel guarantees].
+
+The engine handoff operation takes a database and its departing writer epoch and returns the verified cut and last writer.
+Placement policy uses that result outside the engine.
+Bijection owns funded timing, original evidence and settlement, and represents their effects as ordinary RTDB batches.
+The engine continues to own the per-batch history time and retry receipts.
+
 == Operations
 
 The wire is `rust/proto/rtdb.store.v1.proto`, served as Flight `DoAction` calls on an unscoped database route.

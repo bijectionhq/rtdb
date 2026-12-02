@@ -22,6 +22,10 @@ It acknowledges only after reading back its effect in the admitted epoch.
 
 **Placement and clock observations.** The directory and gateway select and route to the preferred holder.
 They influence when a candidate attempts a claim.
+A holding record supplies the preferred member and the routing identity for a placement.
+The selected process obtains write authority through a journal claim.
+A change to the directory assignment can prompt a release and handoff.
+Directory placement does not supply a decision clock.
 A live holder can reconfigure the keeper ensemble without changing its epoch.
 A Custody tenure can repair the ensemble and the preferred writer can claim it immediately.
 Stream genesis and startup enforce `quiet_ms ≥ 4 × q_W`.
