@@ -81,6 +81,10 @@ def keyFieldsBefore (leftIid : Nat) (left : Prec) (leftValid : Int)
   leftIid < rightIid ∨
     (leftIid = rightIid ∧ (right.before left ∨ (left = right ∧ leftValid < rightValid)))
 
+theorem equal_precedence_orders_by_valid_start (iid : Nat) (prec : Prec) (left right : Int) :
+    keyFieldsBefore iid prec left iid prec right ↔ left < right := by
+  simp [keyFieldsBefore, Prec.before]
+
 abbrev keyFieldsAtOrBefore (leftIid : Nat) (left : Prec) (leftValid : Int)
     (rightIid : Nat) (right : Prec) (rightValid : Int) : Prop :=
   ¬ keyFieldsBefore rightIid right rightValid leftIid left leftValid
@@ -95,6 +99,17 @@ def Disjoint (pieces : List (Piece Image)) : Prop :=
       (left.event = right.event →
         left.span.upper ≤ right.span.lower ∨ right.span.upper ≤ left.span.lower)
 
+theorem disjoint_same_event_spans_follow_key_order {left right : Piece Image}
+    (same : left.event = right.event) (ordered : keyBefore left right)
+    (disjoint : Disjoint [left, right]) (validRight : right.span.lower ≤ right.span.upper) :
+    left.span.upper ≤ right.span.lower := by
+  have starts : left.span.lower < right.span.lower := by
+    simpa [keyBefore, same, equal_precedence_orders_by_valid_start] using ordered
+  have separated := ((List.pairwise_cons.mp disjoint).1 right (by simp)).2 same
+  rcases separated with before | after
+  · exact before
+  · omega
+
 def CompleteBelow (pieces : List (Piece Image)) (bound : Nat) : Prop :=
   ∀ piece ∈ pieces, bound < piece.event.pos
 
@@ -105,6 +120,8 @@ theorem extended_span_covers {outer inner : Span} {point : Int}
 
 #print axioms Prec.before_trans
 #print axioms Prec.eq_of_neither_before
+#print axioms equal_precedence_orders_by_valid_start
+#print axioms disjoint_same_event_spans_follow_key_order
 #print axioms extended_span_covers
 #print axioms Op.erasesAt_downward
 
