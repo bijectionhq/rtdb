@@ -50,17 +50,47 @@ def replay (lines : List String) : Except String Nat := do
     | _ => throw s!"{name}: malformed trace row {line}"
   pure observations
 
+private def smokeTrace : String := String.intercalate "\n" [
+  "case\terase_and_reinsert",
+  "put\t1\t0\t0\t10\t20",
+  "put\t1\t1\t0\t10\t90",
+  "erase\t2\t0",
+  "put\t2\t0\t2\t4\t35",
+  "expect\t1\t1\t0\t3\t20",
+  "expect\t2\t1\t0\t3\tnone",
+  "expect\t2\t2\t0\t2\t35",
+  "expect\t2\t2\t0\t4\tnone",
+  "expect\t2\t1\t1\t3\t90",
+  "case\tsame_commit_erase_wins",
+  "put\t1\t0\t0\t10\t20",
+  "put\t2\t0\t2\t4\t35",
+  "erase\t2\t0",
+  "expect\t2\t2\t0\t3\tnone",
+  "case\tretroactive_delete",
+  "put\t1\t0\t0\t10\t20",
+  "delete\t2\t0\t3\t7",
+  "put\t2\t0\t5\t8\t35",
+  "expect\t2\t1\t0\t6\t20",
+  "expect\t2\t2\t0\t2\t20",
+  "expect\t2\t2\t0\t3\tnone",
+  "expect\t2\t2\t0\t5\t35",
+  "expect\t2\t2\t0\t7\t35",
+  "expect\t2\t2\t0\t8\t20",
+  "expect\t2\t2\t0\t10\tnone"]
+
+private def runTrace (content : String) : IO UInt32 := do
+  match replay (content.splitOn "\n") with
+  | .ok count =>
+    IO.println s!"{count} trace observations match"
+    pure (if count > 0 then 0 else 1)
+  | .error message =>
+    IO.eprintln message
+    pure 1
+
 def main (args : List String) : IO UInt32 := do
   match args with
-  | [source] =>
-    let content ← IO.FS.readFile source
-    match replay (content.splitOn "\n") with
-    | .ok count =>
-      IO.println s!"{count} trace observations match"
-      pure (if count > 0 then 0 else 1)
-    | .error message =>
-      IO.eprintln message
-      pure 1
+  | [] => runTrace smokeTrace
+  | [source] => runTrace (← IO.FS.readFile source)
   | _ =>
-    IO.eprintln "usage: Trace.lean <temporal.tsv>"
+    IO.eprintln "usage: Trace.lean [temporal.tsv]"
     pure 1

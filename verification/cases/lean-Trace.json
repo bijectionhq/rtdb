@@ -10,12 +10,10 @@
       "name": "lean-shared-trace",
       "args": [
         "--run",
-        "verification/lean/Trace.lean",
-        "verification/traces/temporal.tsv"
+        "verification/lean/Trace.lean"
       ],
       "files": [
-        "verification/lean/Trace.lean",
-        "verification/traces/temporal.tsv"
+        "verification/lean/Trace.lean"
       ],
       "expect": {
         "stdout_contains": "13 trace observations match"
