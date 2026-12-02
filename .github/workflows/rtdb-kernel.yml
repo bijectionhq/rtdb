@@ -1,0 +1,94 @@
+name: RTDB kernel
+
+on:
+  pull_request:
+    paths:
+      - 'rust/**'
+      - 'verification/**'
+      - '.github/workflows/rtdb-kernel.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'rust/**'
+      - 'verification/**'
+      - '.github/workflows/rtdb-kernel.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  infrastructure:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - run: |
+          python3 verification/rtdb/gate.py --selftest
+          python3 verification/rtdb/check_owners.py
+          python3 verification/rtdb/check_inventory.py
+          python3 verification/rtdb/shell_gate.py
+          if test -f verification/rtdb/check_retired_names.py; then
+            python3 verification/rtdb/check_retired_names.py
+          fi
+
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - name: Read the private provider pin
+        id: provider
+        shell: bash
+        run: |
+          pin=$(sed -nE 's@^source = "git\+https://github\.com/bijectionhq/bijection\?rev=([a-f0-9]{40})#[a-f0-9]{40}"$@\1@p' rust/Cargo.lock | sort -u)
+          [[ "$pin" =~ ^[a-f0-9]{40}$ ]]
+          echo "pin=$pin" >> "$GITHUB_OUTPUT"
+      - name: Fetch the pinned provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+        with:
+          repository: bijectionhq/bijection
+          ref: ${{ steps.provider.outputs.pin }}
+          path: build/kernel-provider
+          token: ${{ secrets.RTDB_NATIVE_DEPS_TOKEN }}
+          persist-credentials: false
+      - name: Set up Rust dependencies
+        run: |
+          git config --global "url.file://$GITHUB_WORKSPACE/build/kernel-provider.insteadOf" https://github.com/bijectionhq/bijection
+          rustup toolchain install 1.94.1 --profile minimal
+          sudo apt-get update
+          sudo apt-get install -y protobuf-compiler
+      - name: Check kernel crates and feature-gated shells
+        working-directory: rust
+        run: |
+          BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked --features= \
+            -p rtdb-fold -p rtdb-reclaim -p rtdb-tenure -p rtdb-keystore-file
+          BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked -p rtdb-db --features dst
+          BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 check --locked -p rtdb-server --features multi
+      - name: Verify the kernel dependency DAG
+        working-directory: rust
+        run: |
+          BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 test --locked --features= -p rtdb-fold --test deps deps
+          BIJECTION_LOCAL_EXECUTION=owner-authorized cargo +1.94.1 test --locked --features= -p rtdb-reclaim --test deps deps
+
+  lean:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
+      - name: Install Elan
+        if: hashFiles('verification/rtdb/lean-toolchain') != ''
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build and audit RTDB
+        if: hashFiles('verification/rtdb/lean-toolchain') != ''
+        working-directory: verification/rtdb
+        run: |
+          BIJECTION_LOCAL_EXECUTION=owner-authorized lake build RTDB
+          BIJECTION_LOCAL_EXECUTION=owner-authorized python3 audit_axioms.py --module RTDB
