@@ -14,8 +14,8 @@ The [kernel design](../kernel/README.md) and its [applied decisions](../kernel/D
 | R3 Epoch-qualified physical names | — | Landed `ae7b66e10` (naming epoch only; an input digest proved unnecessary) |
 | R4 Residence ledger, holds and collection floor | [R4-residence-ledger.md](R4-residence-ledger.md) | Multi and native local storage enforce a catalog admission floor and retry retirement from installed receipts. Remote classic storage, renewable holds and timer removal remain. |
 | R5 Recovery roots; collectable L0 | [R5-recovery-roots.md](R5-recovery-roots.md) | Multi commits its replay inventory and suffix together before trim and trie-file retirement, and archive copies protect their journal range through provider drain. Offline native repair rebuilds after source checkpoint and L0 loss, and a retained local export can protect its successor metadata and offloaded replay payloads across restarts. Online reset and automatic L0 collection still need held known-good cuts, and terminal pack coverage and provider qualification remain open. |
-| R6 Sealing with destroyable data keys | [R6-sealing.md](R6-sealing.md) | Multi seals under a per-deployment key; classic unsealed; no per-unit keys |
-| R7 History collection and privacy erasure | [R7-eraser.md](R7-eraser.md) | Contract and bounded custody model; runtime pending |
+| R6 Sealing with destroyable data keys | [Earlier sealing design](R6-sealing.md) | Superseded for the rollout by sealed frames and ledger-derived generation inventories under G12 |
+| R7 History collection and privacy erasure | [Earlier erasure design](R7-eraser.md) | Superseded for the rollout by G11.2 and G12 with timed refusal, rotation, root clipping and physical completion |
 | R8 Retention of receipts and transaction metadata | [R8-metadata-retention.md](R8-metadata-retention.md) | Ordered expiry and receipt compaction land. New checkpoints omit covered receipt tries. Directory deployments retire exact loose receipt L0 after successor publication and replay exclusion. Classic local retirement uses a detached repair anchor. Closure over remaining copies stays open. |
 | R9 Capabilities and composed model | [R9-capabilities-and-composition.md](R9-capabilities-and-composition.md) | Typed query holds, fresh-read and retirement authority, revocable-store cache exclusion, and hosted feedback recovery gates land. The bounded model represents R1–R8 and the T1/T2 prerequisites. Native captures join recovery owners. Full provider, cursor-local key and cross-owner replay coverage remains open. |
 
@@ -25,12 +25,14 @@ Dependency order: R4 and R6 can proceed in parallel; R5 needs R4; R7 needs R5 an
 
 - A client-supplied system time must advance the previous batch's time, be addressable and respect the configured lead bound.
 - A basis is a logical coordinate; an admitted handle is never resumed, and clients re-admit at the same basis.
-- A view admitted before an erasure keeps its answers until the erasure deadline (at most 120 s after the erase commits), then fails with `rtdb/erased-under-view`; SNAP-1 and DUR-1 are amended accordingly.
-- Privacy erasure reaches forks sharing the custody domain.
+- A view admitted before an erasure keeps its answers until the recorded erasure deadline.
+  At and after that deadline a touching read at an earlier cut refuses with `rtdb/erased-under-view`.
+  A new admission with the erasure in its applied prefix already refuses such a touching read.
+- Privacy erasure reaches same-tenant forks sharing the key domain.
   Independent exports and archives use independent keys and obligations.
 - Retry identities are scoped to (database, principal, key) with a body digest; transaction metadata is retained only for the receipt window.
-- Physical erasure (OPT-2) is in scope with a declared bound; non-interference (OPT-3) only for rows and search scores of fresh views.
-- XTDB wire, configuration and storage compatibility is not a constraint; hard cutovers are allowed.
+- G12 includes every in-domain copy and cache, with a declared bound after the recorded deadline.
+- The kernel rollout versions its own wire and storage formats.
 
 ## Kernel temporal coordinates
 

@@ -1,5 +1,10 @@
 # R6 · Seal durable units within a custody domain
 
+The [erasure boundary](../kernel/6-erasure.md) and the [unified design](../kernel/README.md) replace this increment for the kernel rollout.
+Sealed frames and objects carry generation references, and manifest edges make those keys reachable from admitted roots.
+The engine obtains key destruction from `KeyService` for a ledger-granted generation.
+The design below records the earlier per-unit custody approach.
+
 ## Contract
 
 Every durable data unit is sealed under an independently destroyable data key.

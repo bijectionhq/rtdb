@@ -33,15 +33,15 @@ The second review narrows the fork decision to shared custody and defines how er
 | Decision | Outcome |
 | --- | --- |
 | Read basis and resumption | An await token is a causal lower bound. A time cap filters a captured prefix. SNAP-1 reopens only an authenticated exact applied cut with its original selectors and query clock, subject to current scope, retention and custody. Fresh admissions can include later corrections beneath the same cap. |
-| Reader lifetime | Readers are protected by renewable holds on the residence ledger (R4). Until R4 lands, bounded monotonic leases (default 1 h, 1 min margin) protect them. |
-| Erasure versus admitted views | A view admitted before an erasure keeps its answers until the erasure deadline (≤ 120 s); after that a read that needs destroyed key material fails with `rtdb/erased-under-view`. SNAP-1 and DUR-1 are amended accordingly. |
-| Forks | Erasure reaches shared history within its key custody domain. Independently keyed copies have their own erasure authority. |
-| Future system time | Explicit system time lies strictly after the preceding SQL system time and, as in XTDB, may lead the original source-log append observation. Live decisions use the independent installed clock. |
+| Reader lifetime | Renewable sessions keep their reachable data and the one-hour default inactivity bound ends silent sessions. |
+| Erasure versus admitted views | G11.2 records the pre-deadline entitlement and the immediate or deadline-based refusal rules for touching reads. |
+| Forks | Same-tenant sharing forks follow their domain's erasures and independently keyed exports have their own erasure authority. |
+| Future system time | An explicit time must advance the history and respect the configured lead bound and addressable range. |
 | Retry identities | An exact transaction retry is scoped to its registered receiver, database and principal, with a body digest and a conflict outcome. An owned publication orders its separate slot witness with the guarded decision and effects. Business intent and application command comparison belong to the application boundary. |
 | Acceptance-relative periods | The placed resolver instantiates explicit relative periods from the original receiver observation or the advertised prepared reading. A local receiver without that authority uses the original source append sample. The replica stores concrete effects and recovery carries those effects forward. The system-time harness checks the production selection and substitutes append time as a negative control. |
 | Transaction metadata | Retained only for the receipt window, and erasable with its unit before then (R8). |
-| Physical erasure and non-interference | OPT-2 is in scope with the declared bound; OPT-3 only for rows and search scores of fresh views. |
-| XTDB compatibility | Not a constraint. |
+| Physical erasure and noninterference | G12 bounds physical erasure over the complete in-domain inventory, while G11 and G19.4 govern visible results. |
+| Compatibility | The kernel rollout versions its own wire and storage formats and retires the JVM parity obligations. |
 
 ## Workstreams
 
@@ -63,7 +63,15 @@ W1, W2, W4 and W6 can start now and in parallel; W7 runs alongside all of them, 
 
 Goal: no entitled reader on any node, and no admitted in-flight request, ever loses a file it depends on, whichever path deletes it.
 
-**Already in place:** provider leases (hosted journal, sealed delivery) hold bounded deadlines on monotonic clocks, checked when each provider request is admitted. Superseded tries and search runs are retained for XTDB's garbage window (`blocksToKeep` / `approxRunDuration`). Multi deletes become releases that the cell reaper erases after its grace. Verus area `read_lease` covers the strict deadline guard.
+**Kernel target:** In both modes the installed writer grants deletion only for names outside the reach of every live root.
+Readers, caches and compaction jobs hold session roots, and ending a root also ends the dependent process-local state.
+The history floor bounds logical admission and the journal trim floor follows recovery coverage.
+RL-1–RL-17 and the reclaim model carry GC-1, GC-2 and LIVE-2.
+The checks cover reader I/O, collector turnover, authority changes and the composed root transitions.
+
+**Earlier evidence:** Provider leases (hosted journal, sealed delivery) used bounded deadlines on monotonic clocks, checked when each provider request was admitted.
+Superseded tries and search runs were retained through the legacy garbage window.
+Verus area `read_lease` covered the strict deadline guard.
 Query capture, delegated fragments and membership queries refuse unconfirmed or expired leases at admission with the retryable `rtdb.node/catalog-not-current` error.
 The native query fixture also checks that offline admission needs no replica lease.
 The [collector turnover study](tla/CollectorTurnover.tla) checks fresh observation and conditional reclamation in a successor term.
@@ -92,7 +100,12 @@ The local ledger fixture verifies that the transaction and its cursor retain the
 
 Goal: a recovery always finds a complete, readable root and the replica suffix it needs, while compaction, collection and trimming continue on any authority.
 
-**Already in place:** discovery advances past a collected root or table block; recovery cursors are admitted before checkpoint install; the trie collector protects the installed checkpoint's live and nascent tries; Multi replica recovery holds and checkpoint metadata holds exist, with TLC, Apalache, mCRL2, AutoHyper and Lean evidence.
+**Kernel target:** A certified recovery root covers its checkpoint image closure, the journal suffix above its cut and all associated key generations.
+The recovery fold admits the checkpoint from its ordered announcement.
+The writer trims only to the bound derived from the active roots and a covering announcement.
+LF L19 follows from RL-9 and ER-9.
+
+**Earlier evidence:** The prior recovery models checked listing-based discovery, replay cursor admission and protection of installed checkpoints using TLC, Apalache, mCRL2, AutoHyper and Lean.
 
 Archive capture now acquires or inherits a source metadata hold and keeps it until the provider work drains.
 A model compares exact physical and whole-residence source holds and records the extra reclamation possible with exact holds.
@@ -227,7 +240,16 @@ Provider-wide replay correspondence, the remaining owned history addresses and p
 
 Goal: eligible compaction preserves every in-scope read at a fixed basis through every publication route.
 
-**Already in place:** Verus checks the production merge heap and base-four bucketing. Lean proves overlay routing, row occurrence coverage, and same-time normalization under surrounding history. Native replays cover mixed IID depths, recency branches, erases, and the exact-generation catalog guard.
+**Kernel target:** CL-1–CL-11 describe the merge, its logical denotation, and conservative metadata used for pruning.
+CL-12–CL-17 govern atomic catalog publication for one job with explicitly named inputs.
+CL-18–CL-20 bind object lifetimes, checkpoint recovery and logical table retirement to that same catalog.
+CL-21 states compaction progress under fair scheduling.
+Placement, scheduling and encoded output can vary while answers at admissible cuts agree.
+The catalogue's previous COMPACT-1 obligation maps to these laws and to the composed compaction fragment.
+
+**Earlier evidence:** Verus checked the production merge heap and base-four bucketing.
+Lean covered overlay routing, row occurrence coverage and same-time normalization.
+Native replays covered mixed IID depths, recency branches, erasures and the exact-generation catalog guard.
 
 **Start from:** `maintenance/src/{merge,job,publication}.rs` and `merge/`; Verus areas `compaction_heap`, `iid_partition`, `tiered_publication`; `lean/` compaction files; `tla/CompactionGroup.tla`.
 
@@ -240,7 +262,8 @@ Goal: eligible compaction preserves every in-scope read at a fixed basis through
 5. Cohort formation, erase handling and final layout through catalog publication.
 6. Equal query answers through concurrent storage operations, with full data and metadata closure.
 
-**Done when:** COMPACT-1's observation (the same basis before, during and after a partition group's publication) holds natively, and each listed route has a mutation that fails.
+**Done when:** The same basis returns the same answer across a job's atomic publication, including where the job emits multiple outputs or replaces several inputs.
+The composed gate also checks refusal of stale plans after ERASE, lifetime updates, replay and the matching negative controls.
 
 ## W6 · Ranked search completeness
 

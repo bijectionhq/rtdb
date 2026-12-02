@@ -10,6 +10,37 @@ The first combined run is recorded in link:results/2026-11-21.adoc[the evidence 
 The inherited-read disposal study is recorded in link:results/2026-11-22.adoc[the next evidence entry].
 The link:../dev/doc/rtdb-engine-verification-ledger.md[engine-wide catalog ledger] tracks the status of individual properties across the classic and multi-mode baselines.
 
+== Kernel rollout
+
+The link:kernel/README.md[unified kernel design] and link:kernel/DECISIONS.md[applied decisions] define the current programme.
+The link:../dev/doc/rtdb-kernel-guarantees.adoc[kernel guarantees] describe the observable contract.
+The release gate uses the kernel inventory, Lean 4.35.0 proofs and axiom audit, the applicable Verus areas and the composed TLA+ configurations.
+The studies below record the verification of earlier mechanisms.
+The link:future/README.md[future studies] are outside the kernel release gate.
+
+[cols="1,2",options="header"]
+|===
+|Earlier property |Kernel evidence target
+
+|Exact checkpoint selection, installation and suffix replay
+|LF L7–L16, L20 and the recovery cases of the composed model.
+
+|Reader I/O, reclamation authority, collector turnover and composition
+|RK RL-1–RL-17 and the reclaim configurations of the composed model.
+
+|Time selection, precedence, visibility and canonical row fragments
+|B3 TS1–TS10, TH1, TB1–TB7, TD1–TD5, TR1–TR18 and TF1–TF7.
+
+|Compaction coverage, atomic publication and old object retention
+|B4 CL-1–CL-21 and the compaction configurations.
+
+|Writer fences, handoff and bounded stale service
+|B5 S0–S12, A1–A5, P1–P3 and the takeover fairness cases.
+
+|Erasure, key safety, fork inheritance and disposal
+|ER-1–ER-22, the timed erasure proof and the erasure configurations.
+|===
+
 == Independent derivations
 
 Three isolated GPT-6.2 Astra designers received the same requirements brief, with the production source and the other reports withheld.
@@ -144,24 +175,14 @@ It also exercises the Azure adapter against a loopback provider and separately m
 
 == Evidence boundaries
 
-* link:verus/journal_custody/README.md[Journal custody] checks the eligibility epoch succession, the journal reference fence and copy release admission behind logkeeper decommission, and models their custody and durability laws in link:lean/JournalCustody.lean[Lean].
-  On 2026-11-26, Verus 0.2026.11.02.8bf68ee verified 14 functions and rejected all six controls at their declared functions, and Lean 4.35.0 proved the seven audited theorems with standard axioms and rejected all five model controls.
 * link:verus/shared_plans/README.md[Shared plans] checks the node plan cache's key lookup, catalog replay and bounded admission, and models its reuse, invalidation, exclusion and budget laws in link:lean/SharedPlans.lean[Lean].
   On 2026-11-25, Verus 0.2026.11.02.8bf68ee verified 12 functions and rejected all five controls at their declared functions, and Lean 4.35.0 proved the ten audited theorems with standard axioms and rejected all four model controls.
 * link:verus/installed_directory_bypass/README.md[Installed directory bypass] checks the installed-UUID ingress guards, node route and move guards, and pressure candidate selection.
-* link:verus/installed_custodian_retention/README.md[Installed custodian retention] checks the exclusive checkpoint cut, exact trim target and disposal-before-trim attempt order.
-* link:verus/survivor_checkpoint/README.md[Survivor checkpoint] checks the shipped event and member decisions against a Lean exact-head filter and a native conformance fixture.
-* link:verus/fork_custody/README.md[Fork custody] checks the shipped dependent-fork release guards and models dependent and independent publication in Lean.
 * link:verus/installed_append_binding/README.md[Installed append binding] checks the chosen result guards, exact ciphertext selection, recorded key generation and detached-frame decoder.
   The link:multi/compose/README.md[Lean composition] relates those decisions to the chosen prefix through the barrier and to a typed replay of the selected checkpoint and suffix.
 * link:verus/owned_flight_decision/area.json[Owned Flight decisions] checks the hosted predecessor stamps, primary and refusal selection, and create-only marker command.
   The resolver uses these decisions for ordinary and prepared hosted publications.
   The surrounding resolver supplies observations and executes commands on its transaction candidate.
-* link:verus/installed_adapter/README.md[Installed adapter contract] checks the exact request identities against a named Lean reference and records Logkeeper's admission preconditions at RTDB's pin.
-* link:verus/ordered_recovery_cursor/area.json[Installed replay cursor] checks hold binding, preparation and delivery as a single cut transition.
-  A failed page open or record retention leaves the selected record eligible for retry, and snapshot references become available for admission only after successful delivery.
-  link:multi/lean/CheckpointReplay.lean[Checkpoint replay] relates any finite trace of exact deliveries and retries to the original checkpoint and journal prefix.
-  The provider must supply the original certified records, and the partition installer must apply their complete decoded effects.
 * link:verus/framing_decoders/area.json[Framing decoders] imports the Rust functions used for source and replica envelopes, replica retirement attempts and journal framing.
   On 2026-11-24, Verus 0.2026.11.20.9da409b with Rust 1.100.0 and Z3 4.16.0 checked 56 items, and all 27 mutations failed at their declared laws.
   A journal read requires a complete header and the whole declared body with its matching checksum, and a retained location requires exact consumption.

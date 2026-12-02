@@ -1,5 +1,11 @@
 # R7 · History collection and privacy erasure
 
+The [unified design](../kernel/README.md) and [applied decisions](../kernel/DECISIONS.md) govern the kernel rollout.
+A recorded history floor retires logical history, while an ERASE removes targeted versions from the fold.
+A timed refusal gate withholds affected bytes from earlier or lagging readers at the erasure deadline.
+After a clean rotation and the deadline, the writer clips affected roots, retargets sharing-fork roots, and obtains key destruction for unreachable generations.
+The design below records the earlier custody protocol.
+
 ## Two operations
 
 History collection retires data below an authorized logical horizon.

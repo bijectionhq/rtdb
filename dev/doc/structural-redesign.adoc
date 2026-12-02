@@ -16,9 +16,11 @@ The link:rtdb-kernel-guarantees.adoc[RTDB kernel guarantees] define the target f
   An issued exact snapshot token identifies the same applied cut on every successful re-admission under current authorization, retention and custody.
   A token names a logical database incarnation and cut.
   Re-admission applies the original statement context and checks the current history floor and erasure state.
-* A view admitted before an erasure keeps its answers until the erasure deadline; afterwards a read that needs destroyed key material fails with `rtdb/erased-under-view`.
-  SNAP-1 and DUR-1 are amended accordingly.
-* An erasure reaches forks that retain shared custody of that history.
+* A view admitted before an erasure keeps its answers until the recorded deadline.
+  At and after that deadline a touching read at an earlier cut refuses with `rtdb/erased-under-view`.
+  New admissions already past the erasure in their applied history refuse touching reads at earlier cuts.
+* An erasure reaches same-tenant forks in its sharing key domain.
+  Each child's writer applies the inherited erasure under its own epoch.
   An independent export or archive is re-encrypted and governed by its own custody authority.
 * Transaction user metadata is retained only for the retry-receipt window, and is erasable with its unit before then.
 * XTDB wire, configuration and storage compatibility is not a constraint.
@@ -40,16 +42,16 @@ A later ordinal in the same batch wins where it covers the same valid point, and
 == Reclamation and recovery guarantees
 
 GC-1::
-An admitted read or fork holds every physical publication reachable from its admitted scope at the original basis for the promised lifetime, subject to ordered erasure.
-In-flight operations keep their dependencies through their final use and provider drain.
-A published recovery root holds its complete dependencies and required replay suffix.
-A packed member holds the physical pack that supplies it.
+While a read, fork, job or recovery root is live, every object, log position, cut and key reachable from that root remains available.
+In-flight operations keep their dependencies through final use.
+A recovery root retains its full checkpoint closure, replay suffix and key generations.
+Compaction publication lifetimes and packed members supply edges to their physical objects.
 
 GC-2::
-Only the physical owner may grant deletion of an immutable provider publication.
-In one ordered decision it consumes retirement evidence, establishes that the publication has no eligible dependencies, and permanently excludes new references or a late publication that could re-establish the dependency.
-The grant names the exact provider version or terminal creation identity and remains valid through retry and owner replacement.
-The owner keeps a publication in custody whenever a dependency lacks exact replacement evidence or future use lacks exact exclusion evidence. An incomplete inventory leaves the affected scope in custody.
+The installed writer epoch grants deletion only for an allocated name outside the transitive reach of every live root.
+The grant and exclusion of new edges occur in one conditional ledger update.
+The grantee can retry the same exact deletion and settle the grant after successful deletion or conclusive absence.
+The next writer installs its epoch in the same ledger before it can admit durable roots or append.
 
 DUR-2::
 Every selectable recovery path authenticates a checkpoint fold and a contiguous suffix of receiver-resolved effects under the current recovery authority.
@@ -59,10 +61,10 @@ Replacing a path preserves reconstruction of the acknowledged history within the
 A pointer in a fenced journal range confers no access to a detached payload, including when that journal returns or is restored.
 
 LIVE-2::
-Each retired physical publication becomes eligible after its last dependency drains and future use is fenced.
-Fair collection and eventual provider settlement or conclusive absence reclaim it while unrelated holds survive or excluded historical journals are unavailable.
-A publication awaiting exact replacement or exclusion evidence stays in custody. The collection obligation starts once the evidence establishes eligibility.
-Media disposal has independent evidence.
+An unreachable name becomes eligible once its final root ends.
+Under fair scheduling and eventual provider settlement or conclusive absence, the collector settles it within the declared reclamation bound.
+Continuously renewed sessions keep their roots, and session expiry ends only silent sessions.
+Media disposal also requires destruction evidence from the key provider.
 
 == Mechanisms
 
@@ -91,9 +93,11 @@ Applicable custody can withhold that winner's bytes and cannot substitute an ear
 |Timestamp-vector snapshot tokens and lower-bound-plus-cap resumption.
 
 |History retention and privacy erasure
-|History collection withdraws publications and grants deletion when no admitted scope reaches their physical identities.
-Privacy erasure prepares readable successors, then publishes them and arms bounded key revocation within the affected custody domain.
-Recovery and compactor reset start from held recovery roots.
+|A recorded history floor withdraws logical cuts and bounds system-time caps.
+The collector grants deletion from reachability in the current ledger.
+ERASE removes the targeted history from the logical fold at commit.
+The writer records the erasure deadline after read-back, publishes a clean rotation cut and clips old roots at the later of deadline and rotation.
+The key provider destroys the generations the resulting ledger grants.
 |Permanent L0 retention, `reset_to_l0`, live recovery data sharing a destruction deadline without a successor.
 
 |Shared bytes and independently erasable custody
@@ -121,10 +125,11 @@ Corpus-relative scores take the corpus statistics as arguments.
 |Scan-driven registration of SQL score parameters.
 
 |No reference authority
-|One linearizable residence ledger per database: the Multi directory record, or a conditional-write object in classic deployments.
-Readers register the exact manifest scope before opening storage.
-The catalog floor controls admission to advertised history.
-The physical owner checks reachability and orders deletion against new references at the same ledger head.
+|One conditional-write ledger per incarnation.
+Readers register their session before opening storage.
+Live roots and digest-bearing edges define physical reachability.
+The logical history floor controls read admission, and the recovery-root closure bounds journal trim.
+The installed writer orders grants against prospective references in the same ledger update.
 |`garbage_lifetime`, the fixed read lease and its collector wait, the reaper grace and wall-clock release stamps, the unbounded in-process registry.
 
 |Positional names
@@ -246,7 +251,13 @@ Full recovery closures and live provider qualification remain open.
 
 |6
 |Sealing and the key ledger for every durable unit.
-|Installed serving objects and independently copied checkpoint members, including their manifests and preparation records, use per-publication slots in the local or S3 key vault.
+|The kernel rollout seals log frames and objects and records their generation references in the reclamation ledger.
+The inventory includes durable copies and process-local roots.
+The key provider's destruction result supplies physical-erasure completion evidence.
+
+Earlier implementation evidence:
+
+Installed serving objects and independently copied checkpoint members, including their manifests and preparation records, use per-publication slots in the local or S3 key vault.
 Installed replay opens detached payloads under the original serving slot.
 Local and S3 checkpoint and serving-prefix retirement fence and withdraw the vault namespace census, including slots registered before interrupted writes.
 Local and S3 checkpoint captures and ordered transfer manifests, segments, and detached payloads hold independent slots within their capture or destination authority.
@@ -281,7 +292,12 @@ Provider qualification remains outside this increment's implementation work.
 
 |7
 |History collection and custody-scoped erasure with readable successors and `erased-under-view`.
-|The operation-only local archive broker persists scheduled capture-key revocation and attests physical settlement on the original media.
+|The kernel rollout uses G11.2 for read refusal and G12 for the deadline, clean rotation, fork propagation, root clipping and physical completion.
+The verification programme tracks the composed erasure proof, key-service evidence and deadline controls.
+
+Earlier implementation evidence:
+
+The operation-only local archive broker persists scheduled capture-key revocation and attests physical settlement on the original media.
 Installed serving reads enforce their journal lease through body delivery, and installed payload cryptography bounds each provider operation.
 Installed recovery opens independently sealed checkpoint closures before their publication, then serves and replays from the selected closure.
 The installed journal orders clean checkpoint publication, key rotation, and old-root and replay admission closure together. Its accepting quorum reads back both durable voter slots and the installed RTDB custodian verifies the signed evidence before it asks for a deadline.

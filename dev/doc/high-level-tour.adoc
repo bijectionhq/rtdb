@@ -14,7 +14,8 @@ Initial notes:
 ** In-process Clojure-only API - this now talks over pgwire too.
 * XTDB has two 'golden stores' - the log and the object-store.
   XTDB nodes do not currently communicate with each other except through these external services.
-  Indexing is coordinated by electing a single leader per database (see 'Leader election and handover' below); compactors, by contrast, run on every node and must produce byte-identical files, because multiple compactors may independently pick up the same task.
+  In the JVM engine a single elected leader indexes each database, while compactors run on every node and produce byte-identical outputs for the same task.
+  The native RTDB kernel rollout publishes each compaction job atomically under the database writer and requires equal answers at admissible cuts.
 * The overall aim of the nodes in the XTDB cluster is to maintain a performant primary index for each table in the object-store.
   This primary index is an https://en.wikipedia.org/wiki/Log-structured_merge-tree[LSM tree^] of 'events' (puts, deletes and erases), sorted first by IID (a 16-byte representation of the entity's primary key), then system-time descending, written in https://arrow.apache.org[Apache Arrow^] files.
 +
@@ -109,7 +110,10 @@ Compaction, essentially, is pre-computing as much of this merge-sort as possible
 
 Unlike the indexers — where a single leader writes L0 files for each database — the compactors share the work of compacting the LSM tree across all nodes, again without communication save for through the golden stores.
 There is plenty of work to go around: because each compaction task is relatively fine-grained, and the compactors pick up work at random, there is a sufficiently low chance of compactors picking the same task at the same time.
-If two compactors _do_ pick the same task, that's fine: compaction output is deterministic, so they produce byte-identical files — only the wasted CPU is lost.
+If two JVM compactors pick the same task, they produce byte-identical files.
+In the native kernel, compaction jobs write fresh immutable outputs and submit their named inputs and complete outputs to the writer.
+The first admissible publication replaces its inputs atomically.
+A competing publication against those superseded inputs refuses, and the collector can reclaim its unreferenced outputs.
 --
 4. *Queries combine the LSM tree and the live-index to serve query results*
 +

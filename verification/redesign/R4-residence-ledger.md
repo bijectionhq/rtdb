@@ -1,5 +1,11 @@
 # R4 · Residence ledger, reader holds and deletion grants
 
+The [reclamation boundary](../kernel/2-reclamation.md) and the [unified design](../kernel/README.md) specify the kernel rollout.
+Each incarnation uses one conditional ledger, with session, hold, recovery and fork roots.
+The writer that installed the current journal epoch grants an allocated name only when no live root reaches it.
+Floor advancement governs logical read admission, and the recovery roots bound journal trim.
+The design below records the earlier residence-ledger approach.
+
 ## Goal
 
 Replace every timer that today stands in for knowing who still reads a file with one linearizable record per database.

@@ -254,9 +254,12 @@ Remove a required frame, effect slot or omission witness from an otherwise valid
 
 |COMPACT-1
 |Eligible compaction preserves every in-scope read at a fixed basis.
-Publication changes the selected coverage coherently, including complete sibling groups, without hiding or duplicating rows.
-|Observe the same basis before, during, and after publication of a partition group.
+One publication replaces exactly its named live inputs with all of a job's outputs.
+Accepted output must preserve the observable rows and endpoints at every admissible cut and cap.
+Plans from before an erasure of their table refuse, and replaced objects remain reachable while an earlier admitted cut needs them.
+|Observe the same basis before and after each atomic publication, including a job with multiple outputs.
 Compare narrow historical reads and full-range output, including an IID and valid interval on a partition boundary.
+Exercise matching retries, overlapping jobs, an erasure after planning, and a replay that restores the published lifetimes.
 
 |GC-1
 |A required object stays readable while an entitled reader, an in-flight operation covered by the contract, or an eligible recovery path depends on it.
