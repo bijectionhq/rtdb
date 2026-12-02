@@ -8,7 +8,10 @@ use rtdb_types::{TableRef, Timestamp};
 use serde::Serialize;
 use sha2::{Digest as _, Sha256};
 
-use crate::{system_time, transact::encoding};
+use crate::{
+    system_time::{self, TimeRefusal, TimeReq},
+    transact::encoding,
+};
 
 mod bounded_add;
 
@@ -276,22 +279,16 @@ pub enum Resolution {
     Append(PreparedBatch),
 }
 
-fn assigned_time(
-    previous: Option<Timestamp>,
-    request: Timestamp,
-    observed: Timestamp,
-    lead: u64,
-) -> Result<Timestamp, Refusal> {
-    if let Some(predecessor) = previous.filter(|previous| request <= *previous) {
-        return Err(Refusal::NotAfterPredecessor { predecessor });
+impl From<TimeRefusal> for Refusal {
+    fn from(refusal: TimeRefusal) -> Self {
+        match refusal {
+            TimeRefusal::NotAfterPredecessor { predecessor } => Self::NotAfterPredecessor {
+                predecessor: Timestamp(predecessor),
+            },
+            TimeRefusal::LeadsTooFar => Self::LeadsTooFar,
+            TimeRefusal::Exhausted => Self::ClockExhausted,
+        }
     }
-    if i128::from(request.0) > i128::from(observed.0) + i128::from(lead) {
-        return Err(Refusal::LeadsTooFar);
-    }
-    if request == Timestamp::MAX {
-        return Err(Refusal::ClockExhausted);
-    }
-    Ok(request)
 }
 
 fn guard_conflict(
@@ -514,17 +511,20 @@ pub fn resolve(
         .checked_add(1)
         .map(Pos)
         .ok_or(Refusal::EvidenceUnavailable)?;
-    let (time, outcome) = match assigned_time(head.time, submit.requested, observed, lead_micros) {
+    let previous = head.time.map(|time| time.0);
+    let lead = Some(lead_micros);
+    let request = TimeReq::Explicit {
+        requested: submit.requested.0,
+        observed: observed.0,
+    };
+    let (time, outcome) = match system_time::assign(lead, previous, request) {
         Ok(time) => {
             let writes = materialize(view, writes, ops)?;
-            (time, BatchOutcome::Writes { branch, writes })
+            (Timestamp(time), BatchOutcome::Writes { branch, writes })
         }
         Err(refusal) => {
-            let automatic = system_time::automatic_time(head.time.map(|time| time.0), observed.0)
-                .map(Timestamp)
-                .filter(|time| *time != Timestamp::MAX)
-                .ok_or(Refusal::ClockExhausted)?;
-            (automatic, BatchOutcome::Refused(refusal))
+            let automatic = system_time::assign(lead, previous, TimeReq::Observed(observed.0))?;
+            (Timestamp(automatic), BatchOutcome::Refused(refusal.into()))
         }
     };
     Ok(Resolution::Append(PreparedBatch {
