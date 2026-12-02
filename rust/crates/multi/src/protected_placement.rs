@@ -168,6 +168,8 @@ async fn sample_demand(
 fn choose_read_replicas(
     available: &[&MemberId],
     members: &BTreeMap<MemberId, MemberRecord>,
+    warm: &BTreeMap<MemberId, PlacementResources>,
+    workers: &BTreeMap<MemberId, PlacementResources>,
     primary: &MemberId,
     backup: &MemberId,
     old: Option<&PlacementPair>,
@@ -198,8 +200,14 @@ fn choose_read_replicas(
             }
         }
     }
+    let mut ranked: Vec<&MemberId> = available.to_vec();
+    ranked.sort_by(|a, b| {
+        let pa = warm.get(*a).copied().unwrap_or_default().pressure(workers[*a]);
+        let pb = warm.get(*b).copied().unwrap_or_default().pressure(workers[*b]);
+        pa.total_cmp(&pb).then_with(|| a.cmp(b))
+    });
     for distinct_zone_only in [true, false] {
-        for &candidate in available {
+        for &candidate in &ranked {
             if selected.len() >= extra_warm_replicas { break; }
             if !compatible(candidate) || selected.contains(candidate) { continue; }
             let zone = members[candidate].availability_zone.as_str();
@@ -218,13 +226,20 @@ fn choose(
     let incumbent = live_holder(record, members, now);
     let old = state.routes.get(&record.id);
     let mut normal = BTreeMap::<MemberId, PlacementResources>::new();
-    for pair in state.routes.values() {
+    let mut warm = BTreeMap::<MemberId, PlacementResources>::new();
+    for (id, pair) in &state.routes {
         let used = normal.entry(pair.primary.clone()).or_default();
         *used = used.add(pair.demand)?;
+        if id != &record.id {
+            for replica in std::iter::once(&pair.backup).chain(pair.read_replicas.iter()) {
+                let replica_used = warm.entry(replica.clone()).or_default();
+                *replica_used = replica_used.add(pair.demand)?;
+            }
+        }
     }
     let pressure = |id: &MemberId, amount: PlacementResources| amount.pressure(state.workers[id]);
     let available: Vec<_> = state.workers.keys().filter(|id| eligible(state, members, record, id, now)).collect();
-    let mut best: Option<(bool, f64, PlacementPair)> = None;
+    let mut best: Option<(bool, f64, f64, PlacementPair)> = None;
     for &primary in &available {
         let moving = incumbent.is_some_and(|holder| holder != primary);
         if moving && !spread && old.is_some_and(|old| {
@@ -249,7 +264,9 @@ fn choose(
             let second = &members[backup];
             if first.availability_zone == second.availability_zone || first.engine_version != second.engine_version
                 || first.storage_namespaces != second.storage_namespaces { continue; }
-            let read_replicas = choose_read_replicas(&available, members, primary, backup, old, extra_warm_replicas);
+            let read_replicas = choose_read_replicas(
+                &available, members, &warm, &state.workers, primary, backup, old, extra_warm_replicas,
+            );
             let pair = PlacementPair {
                 incarnation: record.slot_generation, primary: primary.clone(), backup: backup.clone(),
                 read_replicas, demand,
@@ -260,10 +277,59 @@ fn choose(
             }
             let Some(recovery_pressure) = state.projected_pressure(members, &record.id, &pair, moving) else { continue; };
             let score = normal_pressure + recovery_pressure;
-            if best.as_ref().is_none_or(|(current_move, current_score, _)| (moving, score) < (*current_move, *current_score)) {
-                best = Some((moving, score, pair));
+            let warm_pressure = pressure(backup, warm.get(backup).copied().unwrap_or_default().add(demand)?);
+            let better = best.as_ref().is_none_or(|(current_move, current_score, current_warm, _)| {
+                moving < *current_move
+                    || (moving == *current_move
+                        && (score + 1e-9 < *current_score
+                            || ((score - *current_score).abs() <= 1e-9 && warm_pressure < *current_warm)))
+            });
+            if better {
+                best = Some((moving, score, warm_pressure, pair));
             }
         }
     }
-    best.map(|(_, _, pair)| pair)
+    best.map(|(_, _, _, pair)| pair)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_directory::{MemberPool, MemberRole, MemberState, StorageNamespaces};
+
+    #[test]
+    fn choose_balances_warm_backups_and_read_replicas_across_workers() {
+        let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [7; 32] };
+        let capacity = PlacementResources { memory_bytes: 512 << 20, cpu_millis_per_second: 4000, replay_bytes: 128 << 20 };
+        let demand = PlacementResources { memory_bytes: 128 << 20, cpu_millis_per_second: 1000, replay_bytes: 32 << 20 };
+        let now = rtdb_directory::now_ms();
+        let mut members = BTreeMap::new();
+        let mut state = PlacementCapacityState::default();
+        state.default_demand = Some(demand);
+        for (i, zone) in ["a", "b", "c", "d"].into_iter().enumerate() {
+            let id = MemberId(format!("w{i}"));
+            members.insert(id.clone(), MemberRecord {
+                id: id.clone(), role: MemberRole::Node, assigned_writer: None, address: String::new(),
+                control_address: Some(format!("127.0.0.1:710{i}")), availability_zone: zone.into(),
+                engine_version: "v1".into(), lease_expires_at_ms: now + 60_000, state: MemberState::Eligible,
+                drain_target_engine: None, pool: MemberPool::General, storage_namespaces: Some(namespaces), version: 0,
+            });
+            state.workers.insert(id, capacity);
+        }
+
+        let mut backup_counts = BTreeMap::<MemberId, usize>::new();
+        let mut primary_counts = BTreeMap::<MemberId, usize>::new();
+        for idx in 0..4 {
+            let mut record = DeploymentRecord::new(format!("tenant-{idx}"), "acme", now);
+            record.storage_namespaces = Some(namespaces);
+            let pair = choose(&state, &members, &record, demand, now, false, 0).expect("placement fits");
+            *primary_counts.entry(pair.primary.clone()).or_default() += 1;
+            *backup_counts.entry(pair.backup.clone()).or_default() += 1;
+            state.routes.insert(record.id.clone(), pair);
+        }
+        assert_eq!(primary_counts.len(), 4);
+        assert!(primary_counts.values().all(|&count| count == 1), "primaries not balanced: {primary_counts:?}");
+        assert_eq!(backup_counts.len(), 4);
+        assert!(backup_counts.values().all(|&count| count == 1), "warm backups not balanced: {backup_counts:?}");
+    }
 }
