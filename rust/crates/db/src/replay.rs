@@ -749,6 +749,9 @@ impl Committed {
             Ok(grants) => grants,
             Err(_) => return Err(ReplayError::failed(journal_error(JournalError::Corrupted), previous)),
         };
+        if grants.is_closed() && let Some(funding) = &stream.writer_funding {
+            funding.observe_close();
+        }
         let cut_identity = (cut.proof.end(), cut.proof.root());
         if allow_live_pages
             && end == cut.prefix.head

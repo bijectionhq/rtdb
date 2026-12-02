@@ -1,4 +1,4 @@
-use std::{sync::Arc, time::Duration};
+use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
 
 use bytes::Bytes;
 use rtdb_crypt::{Context, Generation, Kms};
@@ -128,7 +128,7 @@ pub(crate) struct Stream {
     genesis: Option<Genesis>,
     pub(crate) history: Option<Arc<StreamJournal>>,
     pub(crate) ordered_writer_grants: bool,
-    pub(crate) writer_funding: Option<[u8; 32]>,
+    pub(crate) writer_funding: Option<Arc<WriterFunding>>,
     protected_journal: Arc<tokio::sync::OnceCell<()>>,
     pub(crate) stream_quota_bytes: Option<u64>,
     /// Verified history supplied by offline salvage for replay.
@@ -140,6 +140,25 @@ pub(crate) struct Stream {
     pub(crate) prepared_checkpoints: Option<Arc<crate::PreparedCheckpointCache>>,
     pub(crate) staging_prepared_restore: bool,
     tail: Arc<TailPoll>,
+}
+
+pub(crate) struct WriterFunding {
+    pub(crate) commitment: [u8; 32],
+    closed: AtomicBool,
+}
+
+impl WriterFunding {
+    pub(crate) fn new(commitment: [u8; 32]) -> Self {
+        Self { commitment, closed: AtomicBool::new(false) }
+    }
+
+    pub(crate) fn observe_close(&self) {
+        self.closed.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
 }
 
 pub(crate) struct JournalAck<T> {
@@ -346,8 +365,8 @@ impl Stream {
     }
 
     async fn mutation_permit(&self) -> JournalResult<Option<ServingPermit>> {
-        if self.writer_funding.is_some() {
-            return Ok(None);
+        if let Some(funding) = &self.writer_funding {
+            return if funding.is_closed() { Err(JournalError::Unavailable) } else { Ok(None) };
         }
         let started = self.serving_authority.as_ref().map(|_| std::time::Instant::now());
         let acquired = self.serving_permit().await;

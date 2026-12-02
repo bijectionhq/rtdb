@@ -8,6 +8,8 @@ use rtdb_types::Result;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
+use crate::journal::WriterFunding;
+
 use super::{
     Committed, IoClass, IoRegion, Lease, MultiDatabase, Role, WriterAssignment, journal_error,
     no_writer,
@@ -51,7 +53,7 @@ impl MultiDatabase {
         let cut = history.historical_published_cut(self.stream.id).await.map_err(journal_error)?;
         let grant = cut.proof.verified_grant_history(history.anchor())
             .map_err(|_| journal_error(JournalError::Corrupted))?.tip();
-        self.stream.writer_funding = Some(funding);
+        self.stream.writer_funding = Some(Arc::new(WriterFunding::new(funding)));
         if !self.matches_writer_funding(grant, history.grant_actor())
             || cut.proof.verified_closure(history.anchor()).map_err(|_| journal_error(JournalError::Corrupted))?.is_some()
         {
@@ -65,7 +67,7 @@ impl MultiDatabase {
         if !self.stream.ordered_writer_grants {
             return Err(no_writer());
         }
-        if self.stream.writer_funding.is_some_and(|funding| roster.funding() != funding) {
+        if self.stream.writer_funding.as_ref().is_some_and(|funding| roster.funding() != funding.commitment) {
             return Err(no_writer());
         }
         self.stream.require_serving().await?;
@@ -252,9 +254,9 @@ impl MultiDatabase {
     }
 
     fn matches_writer_funding(&self, grant: Option<WriterGrant>, actor: [u8; 32]) -> bool {
-        self.stream.writer_funding.is_none_or(|funding| {
-            grant.is_some_and(|grant| grant.pause.is_none() && grant.roster
-                .is_some_and(|roster| roster.funding() == funding && roster.contains(actor)))
+        self.stream.writer_funding.as_ref().is_none_or(|funding| {
+            !funding.is_closed() && grant.is_some_and(|grant| grant.pause.is_none() && grant.roster
+                .is_some_and(|roster| roster.funding() == funding.commitment && roster.contains(actor)))
         })
     }
 

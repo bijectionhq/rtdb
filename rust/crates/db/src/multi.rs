@@ -2075,7 +2075,9 @@ impl MultiDatabase {
     }
 
     fn require_active(&self) -> Result<()> {
-        if self.committed.as_ref().is_some_and(|state| state.retired.is_some()) {
+        if self.committed.as_ref().is_some_and(|state| state.retired.is_some())
+            || self.stream.writer_funding.as_ref().is_some_and(|funding| funding.is_closed())
+        {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/deployment-retired", "The deployment has permanently closed admission"));
         }
         Ok(())

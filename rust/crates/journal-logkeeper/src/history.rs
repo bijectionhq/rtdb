@@ -194,6 +194,7 @@ pub struct GrantHistory {
 impl GrantHistory {
     pub fn before(&self, at: Lsn) -> Option<journal_history::WriterGrant> { self.chain.grant_before(at) }
     pub fn tip(&self) -> Option<journal_history::WriterGrant> { self.grant }
+    pub fn is_closed(&self) -> bool { self.chain.checkpoint().closed_floor.is_some() }
 }
 
 /// A leaf opened by a verified inclusion proof.
