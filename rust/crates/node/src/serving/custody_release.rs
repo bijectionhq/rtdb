@@ -14,7 +14,7 @@ mod mounted;
 mod original;
 pub use derivative_retirement::{
     DerivativeGeneration, DerivativeKeyDisposition, DerivativeRetirementMode, FactDerivativeRetirement,
-    FactDerivativePage, FactDerivativePageRequest,
+    FactDerivativePage, FactDerivativePageRequest, FactRetirementFrame,
 };
 pub use epoch_retirement::{
     EpochDerivativeRetirement, EpochDerivativePage, EpochDerivativePageRequest,
@@ -26,7 +26,7 @@ pub use epoch_retirement::{
 pub(crate) use mounted::CustodyProviderSlot;
 pub use mounted::{
     CapturedCustodyRank, CustodyContributors, CustodyProviderInstallation, CustodyProviderMount,
-    CustodyResponseOwner, MountedResponseRelease, NativeAuthoring, NativeAuthoringLine, NativeAuthoringRewrite, NativeLandingOrder, NativeLandingReview, NativeLandingWitness,
+    CustodyResponseOwner, MountedFactRetirement, MountedResponseRelease, NativeAuthoring, NativeAuthoringLine, NativeAuthoringRewrite, NativeLandingOrder, NativeLandingReview, NativeLandingWitness,
     RegisteredCustodyResponse, VerifiedNativeLanding,
     custody_frame_commitment,
 };

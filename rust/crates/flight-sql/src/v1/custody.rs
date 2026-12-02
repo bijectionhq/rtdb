@@ -1,4 +1,6 @@
-use std::{collections::HashMap, fmt, sync::Arc, time::Duration};
+use std::{collections::HashMap, fmt, future::Future, sync::Arc, time::Duration};
+
+use arrow_flight as flight;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use prost::Message as _;
@@ -10,19 +12,19 @@ use rtdb_node::{
     serving::custody_release::{
         CustodyCarrierAuthority, CustodyContributors, CustodyProviderInstallation,
         CustodyProviderMount, CustodyReleasePhase, CustodyReleaseRegistration,
-        CustodyResponseAdmission, CustodyResponseOwner, CustodyResponsePart, OriginalReceipt, RetiredEpochSource,
+        CustodyResponseAdmission, CustodyResponseOwner, CustodyResponsePart, FactRetirementFrame, OriginalReceipt, RetiredEpochSource,
     },
 };
 use rtdb_tx::transact::{ClosureRoute, CustodyGroupId, CustodyOccurrence, EpochCloseRetirementRequest, FactCloseRetirementRequest, Op, Outcome, Transact};
 use rtdb_types::{TableRef, Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::sync::Mutex;
-use tonic::Status;
+use tokio::{sync::Mutex, time::Instant};
+use tonic::{Response, Status};
 use uuid::Uuid;
 
 use super::{error, proto};
-use crate::service::{Call, Service};
+use crate::service::{Call, Output, Service, result_stream};
 
 pub(crate) const RELEASE: &str = "rtdb.custody.v1.Release";
 const MAX_RELEASE_BYTES: usize = 2 * 1024 * 1024;
@@ -31,6 +33,16 @@ const MAX_READ_PROOFS: usize = 8;
 const MAX_SCOPED_READS: usize = 1024;
 const MAX_SCOPED_READ_MICROS: i64 = 120_000_000;
 pub(super) const SCOPED_CUSTODY: &str = "row-visibility.custody-release";
+
+#[derive(Clone, Copy)]
+struct CustodyCutoff {
+    at: Timestamp,
+    deadline: Instant,
+}
+
+fn expired_custody_control() -> Status {
+    Status::permission_denied("The Original custody control credential expired")
+}
 
 #[derive(Default)]
 pub(super) struct ScopedReads(Mutex<HashMap<Uuid, ScopedRead>>);
@@ -431,9 +443,6 @@ enum Reply {
     Drain {
         drained: bool,
     },
-    FactCloseDerivatives {
-        retirement: Option<rtdb_node::serving::custody_release::FactDerivativeRetirement>,
-    },
     EpochCloseDerivatives {
         retirement: Option<rtdb_node::serving::custody_release::EpochDerivativeRetirement>,
     },
@@ -443,6 +452,12 @@ enum Reply {
     PredecessorEpochDerivatives {
         retirement: Option<rtdb_node::serving::custody_release::PredecessorEpochDerivativeRetirement>,
     },
+}
+
+fn custody_result(call: &Call, reply: &impl Serialize) -> Result<flight::Result, Status> {
+    let body = serde_json::to_vec(reply).map_err(|_| Status::internal("Cannot encode the custody release response"))?;
+    let charge = call.reserve(body.len()).map_err(error::map_status)?;
+    Ok(flight::Result { body: call.retain_store_read_body(crate::wire::retain(body, charge)) })
 }
 
 fn terminal(phase: CustodyReleasePhase) -> Result<Reply, Status> {
@@ -767,48 +782,100 @@ impl Service {
     }
 
     pub(super) async fn custody_release_action(
-        &self,
-        call: &Call,
-        body: &[u8],
-    ) -> Result<Vec<u8>, Status> {
+        &self, call: Call, body: &[u8],
+    ) -> Result<Response<Output<flight::Result>>, Status> {
         if body.len() > MAX_RELEASE_BYTES {
-            return Err(Status::resource_exhausted(
-                "Custody release request exceeds its bound",
-            ));
+            return Err(call.error(Status::resource_exhausted("Custody release request exceeds its bound")));
         }
-        let _charge = call.reserve(body.len() * 3 + 4096)?;
+        let charge = call.reserve(body.len() * 3 + 4096).map_err(|status| call.error(status))?;
         let request = serde_json::from_slice(body)
-            .map_err(|_| error::incorrect("Invalid custody release request"))?;
+            .map_err(|_| call.error(error::incorrect("Invalid custody release request")))?;
+        let (route, database, cutoff) = async {
+            if let Some(grant) = call.session.caller.principal.workload_grant() {
+                let (route, database, cutoff) = self.managed_custody_control(&call, &request, grant)?;
+                Ok((route, database, Some(cutoff)))
+            } else {
+                if matches!(&request, Request::RetiredEpochCloseDerivativesRetired { .. }
+                    | Request::PredecessorEpochDerivativesRetired { .. } | Request::RetiredPredecessorEpochDerivativesRetired { .. })
+                {
+                    return Err(Status::permission_denied("Retired evidence requires a managed Original custody grant"));
+                }
+                Ok((self.custody_route(&call)?, self.wire_attachment(&call, DatabaseAccess::Write).await?, None))
+            }
+        }.await.map_err(|status| call.error(status))?;
+        let deadline = self.custody_cutoff(cutoff).map_err(|status| call.error(status))?;
+
+        if let Request::FactCloseDerivativesRetired { close } = request {
+            let owner = self.with_custody_cutoff(deadline, route.acquire(self, &call, &database)).await
+                .map_err(|status| call.error(status))?;
+            let headers = call.response(())?.metadata().clone();
+            let service = self.clone();
+            let stream: Output<flight::Result> = Box::pin(async_stream::try_stream! {
+                let _charge = charge;
+                let mounted = owner.response_release(&SystemClock, &call.cancellation)
+                    .map_err(error::anomaly).map_err(|status| call.error(status))?;
+                let mut scan = service.with_custody_cutoff(deadline, async {
+                    mounted.open_fact_retirement(close, call.memory()).await.map_err(error::anomaly)
+                }).await.map_err(|status| call.error(status))?;
+                loop {
+                    let frame = match &mut scan {
+                        Some(scan) => service.with_custody_cutoff(deadline, async {
+                            scan.next().await.map_err(error::anomaly)
+                        }).await.map_err(|status| call.error(status))?,
+                        None => Some(FactRetirementFrame::Pending),
+                    }.ok_or_else(|| call.error(Status::internal("Retirement stream ended without a terminal receipt")))?;
+                    let terminal = !matches!(&frame, FactRetirementFrame::Page { .. });
+                    let result = custody_result(&call, &frame).map_err(|status| call.error(status))?;
+                    service.check_attachment(&call, &database).map_err(|status| call.error(status))?;
+                    service.require_custody_cutoff(deadline).map_err(|status| call.error(status))?;
+                    if call.cancellation.is_cancelled() {
+                        Err::<(), _>(call.error(Status::cancelled("The Original custody call was cancelled")))?;
+                    }
+                    yield result;
+                    if terminal { break; }
+                }
+            });
+            let mut response = Response::new(stream);
+            *response.metadata_mut() = headers;
+            return Ok(response);
+        }
+
         let _occurrence_charge = match &request {
-            Request::ResolveScopedOccurrences { .. } => Some(call.reserve(MAX_SCOPED_OCCURRENCE_INVENTORY_BYTES * 4)?),
+            Request::ResolveScopedOccurrences { .. } => Some(call.reserve(MAX_SCOPED_OCCURRENCE_INVENTORY_BYTES * 4)
+                .map_err(|status| call.error(status))?),
             _ => None,
         };
-        let (route, database, control_cutoff) = if let Some(grant) = call.session.caller.principal.workload_grant() {
-            let (route, database, cutoff) = self.managed_custody_control(call, &request, grant)?;
-            (route, database, Some(cutoff))
-        } else {
-            if matches!(&request, Request::RetiredEpochCloseDerivativesRetired { .. }
-                | Request::PredecessorEpochDerivativesRetired { .. } | Request::RetiredPredecessorEpochDerivativesRetired { .. })
-            {
-                return Err(Status::permission_denied("Retired evidence requires a managed Original custody grant"));
+        let reply = self.with_custody_cutoff(deadline, self.dispatch_custody_release(&call, &database, route, request, cutoff))
+            .await.map_err(|status| call.error(status))?;
+        self.check_attachment(&call, &database).map_err(|status| call.error(status))?;
+        let result = custody_result(&call, &reply).map_err(|status| call.error(status))?;
+        result_stream(call, vec![Ok(result)]).map_err(error::map_status)
+    }
+
+    fn custody_cutoff(&self, cutoff: Option<Timestamp>) -> Result<Option<CustodyCutoff>, Status> {
+        cutoff.map(|at| {
+            let remaining = at.0.saturating_sub(self.0.node.now().0);
+            if remaining <= 0 {
+                return Err(expired_custody_control());
             }
-            (self.custody_route(call)?, self.wire_attachment(call, DatabaseAccess::Write).await?, None)
-        };
-        let dispatch = self.dispatch_custody_release(call, &database, route, request, control_cutoff);
-        let reply = if let Some(cutoff) = control_cutoff {
-            let denied = || Status::permission_denied("The Original custody control credential expired");
-            let remaining = cutoff.0.saturating_sub(self.0.node.now().0);
-            if remaining <= 0 { return Err(denied()); }
-            let reply = tokio::time::timeout(Duration::from_micros(remaining as u64), dispatch)
-                .await.map_err(|_| denied())??;
-            if cutoff <= self.0.node.now() { return Err(denied()); }
-            reply
-        } else {
-            dispatch.await?
-        };
-        self.check_attachment(call, &database)?;
-        serde_json::to_vec(&reply)
-            .map_err(|_| Status::internal("Cannot encode the custody release response"))
+            let deadline = Instant::now().checked_add(Duration::from_micros(remaining as u64)).ok_or_else(expired_custody_control)?;
+            Ok(CustodyCutoff { at, deadline })
+        }).transpose()
+    }
+
+    fn require_custody_cutoff(&self, cutoff: Option<CustodyCutoff>) -> Result<(), Status> {
+        if cutoff.is_some_and(|cutoff| cutoff.at <= self.0.node.now() || cutoff.deadline <= Instant::now()) {
+            return Err(expired_custody_control());
+        }
+        Ok(())
+    }
+
+    async fn with_custody_cutoff<T>(&self, cutoff: Option<CustodyCutoff>, work: impl Future<Output = Result<T, Status>>) -> Result<T, Status> {
+        let Some(cutoff) = cutoff else { return work.await };
+        self.require_custody_cutoff(Some(cutoff))?;
+        let result = tokio::time::timeout_at(cutoff.deadline, work).await.map_err(|_| expired_custody_control())??;
+        self.require_custody_cutoff(Some(cutoff))?;
+        Ok(result)
     }
 
     async fn dispatch_custody_release(
@@ -985,9 +1052,7 @@ impl Service {
                     .await
                     .map_err(error::anomaly)?,
             },
-            Request::FactCloseDerivativesRetired { close } => Reply::FactCloseDerivatives {
-                retirement: mounted.fact_close_derivatives_retired(close).await.map_err(error::anomaly)?,
-            },
+            Request::FactCloseDerivativesRetired { .. } => return Err(unavailable()),
             Request::EpochCloseDerivativesRetired { close } => Reply::EpochCloseDerivatives {
                 retirement: mounted.epoch_close_derivatives_retired(close).await.map_err(error::anomaly)?,
             },

@@ -4,6 +4,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
+use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_storage::sealing::DeliveryDeadline;
 use rtdb_tx::transact::{
     ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
@@ -14,6 +15,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::*;
+use super::derivative_retirement::FactRetirementScan;
 use super::epoch_retirement::{EpochEvidenceSource, EpochRetirement};
 use crate::{
     Database, DatabaseCatalog,
@@ -207,6 +209,57 @@ pub struct MountedResponseRelease<'a> {
     cancellation: &'a CancellationToken,
 }
 
+pub struct MountedFactRetirement<'read, 'mount> {
+    reader: &'read MountedResponseRelease<'mount>,
+    memory: &'read MemoryBudget,
+    original: OriginalFactClose,
+    writer: CustodyWriterFence,
+    scan: Option<FactRetirementScan>,
+    reader_key_backing: Vec<Arc<MemoryReservation>>,
+}
+
+impl MountedFactRetirement<'_, '_> {
+    pub async fn next(&mut self) -> Result<Option<FactRetirementFrame>> {
+        let reader = self.reader;
+        let installed = &reader.owner.provider.installation;
+        let authority = installed.authority;
+        let release = reader.release();
+        loop {
+            let Some(scan) = &mut self.scan else { return Ok(None) };
+            if scan.exhausted {
+                let receipt = self.scan.take().and_then(FactRetirementScan::finish);
+                let Some(receipt) = receipt else { return Ok(Some(FactRetirementFrame::Pending)) };
+                let (index, after) = reader.while_mounted(release.current_with_writer(authority)).await?;
+                let exact = self.writer == after && OriginalFactClose::authenticate(&index, self.original.request().clone())?
+                    .as_ref() == Some(&self.original);
+                reader.owner.with_live_mount(|| release.require_authority(authority))?;
+                return Ok(Some(if exact { FactRetirementFrame::Retired { receipt } } else { FactRetirementFrame::Pending }));
+            }
+            let page = reader.while_mounted(async {
+                let observation = installed.observations.fact_close_derivative_retirement_page(&scan.request, reader.cancellation).await?;
+                let index = release.driver.current_custody(reader.cancellation).await?;
+                Ok(if self.writer.matches(&index, reader.clock.now())? { observation } else { None })
+            }).await?;
+            reader.owner.with_live_mount(|| release.require_authority(authority))?;
+            let Some(page) = page else {
+                self.scan = None;
+                return Ok(Some(FactRetirementFrame::Pending));
+            };
+            // The page payload leaves with the frame. Only the exact set of
+            // reader fingerprints and its accounting survive each page.
+            let backing = self.memory.reserve(page.keys.len().saturating_mul(128).saturating_add(32))?;
+            if scan.advance(&page).is_none() {
+                self.scan = None;
+                return Ok(Some(FactRetirementFrame::Pending));
+            }
+            self.reader_key_backing.push(backing);
+            if !page.keys.is_empty() {
+                return Ok(Some(FactRetirementFrame::Page { keys: page.keys }));
+            }
+        }
+    }
+}
+
 impl CustodyResponseOwner {
     pub fn mount_id(&self) -> Uuid {
         self.provider.id
@@ -255,7 +308,7 @@ impl CustodyResponseOwner {
     }
 }
 
-impl MountedResponseRelease<'_> {
+impl<'mount> MountedResponseRelease<'mount> {
     pub fn release(&self) -> ResponseRelease<'_> {
         ResponseRelease {
             driver: self.journal.attachment(),
@@ -288,34 +341,20 @@ impl MountedResponseRelease<'_> {
         Ok(writer)
     }
 
-    pub async fn fact_close_derivatives_retired(
-        &self, request: FactCloseRetirementRequest,
-    ) -> Result<Option<FactDerivativeRetirement>> {
+    pub async fn open_fact_retirement<'read>(
+        &'read self, request: FactCloseRetirementRequest, memory: &'read MemoryBudget,
+    ) -> Result<Option<MountedFactRetirement<'read, 'mount>>> {
         let installed = &self.owner.provider.installation;
         let authority = installed.authority;
         if request.original != authority.incarnation {
             return Ok(None);
         }
         let release = self.release();
-        let disposition = self.while_mounted(async {
-            let (index, before) = release.current_with_writer(authority).await?;
-            let Some(original) = OriginalFactClose::authenticate(&index, request)? else {
-                return Ok(None);
-            };
-            drop(index);
-            let Some(confirmed) = FactDerivativeRetirement::collect(
-                &original, authority, before.written, installed.observations.as_ref(), self.cancellation,
-            ).await? else {
-                return Ok(None);
-            };
-            let (index, after) = release.current_with_writer(authority).await?;
-            if before != after || OriginalFactClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
-                return Ok(None);
-            }
-            Ok(Some(confirmed))
-        }).await?;
+        let (index, writer) = self.while_mounted(release.current_with_writer(authority)).await?;
+        let Some(original) = OriginalFactClose::authenticate(&index, request)? else { return Ok(None) };
+        let Some(scan) = FactRetirementScan::for_original(&original, authority, writer.written) else { return Ok(None) };
         self.owner.with_live_mount(|| release.require_authority(authority))?;
-        Ok(disposition)
+        Ok(Some(MountedFactRetirement { reader: self, memory, original, writer, scan: Some(scan), reader_key_backing: Vec::new() }))
     }
 
     pub async fn epoch_close_derivatives_retired(

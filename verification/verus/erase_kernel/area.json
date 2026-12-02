@@ -23,6 +23,8 @@
     "proof::retired_cut::retired_cut_covers": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
     "proof::retired_cut::retirement_presenter_cut_matches": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
     "proof::retirement_page::confirms_retirement_page": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+    "proof::retirement_page::completes_retirement_census": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+    "proof::a_retirement_terminal_requires_exhaustion_and_the_original_inventory": "verification/verus/erase_kernel/proof.rs",
     "proof::retirement_page::page_end": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
     "proof::retirement_pages_require_a_positive_cut_in_the_presenting_incarnation": "verification/verus/erase_kernel/proof.rs",
     "proof::retirement_pages_refuse_a_different_request_or_census": "verification/verus/erase_kernel/proof.rs",
@@ -30,6 +32,22 @@
     "proof::recovered_census_keeps_the_closing_store_cut_and_the_older_cut_distinct": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
+    "allow_a_retirement_terminal_before_exhaustion": {
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/page.rs",
+          "find": "    out == (exhausted && seen == sealed && inventory_matches),\n))]\npub(crate) fn completes_retirement_census(exhausted: bool, seen: u64, sealed: u64, inventory_matches: bool) -> bool {\n    exhausted && seen == sealed && inventory_matches",
+          "replace": "    out == (seen == sealed && inventory_matches),\n))]\npub(crate) fn completes_retirement_census(_exhausted: bool, seen: u64, sealed: u64, inventory_matches: bool) -> bool {\n    seen == sealed && inventory_matches"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_kernel/proof.rs",
+          "function": "a_retirement_terminal_requires_exhaustion_and_the_original_inventory",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "allow_a_page_from_another_retirement_request": {
       "mutate": [
         {

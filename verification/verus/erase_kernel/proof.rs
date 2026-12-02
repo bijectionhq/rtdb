@@ -32,6 +32,13 @@ fn a_retirement_census_cannot_finish_on_a_proper_prefix(prior: u64, size: u64, t
     assert(truncated.is_none());
 }
 
+fn a_retirement_terminal_requires_exhaustion_and_the_original_inventory(seen: u64) {
+    let incomplete = retirement_page::completes_retirement_census(false, seen, seen, true);
+    let wrong = retirement_page::completes_retirement_census(true, seen, seen, false);
+    assert(!incomplete);
+    assert(!wrong);
+}
+
 fn a_lagging_follower_refuses_touching_reads_at_the_deadline() {
     let withheld = production::should_withhold(9, 8, 9, 500, 500, false);
     assert(withheld);

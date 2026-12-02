@@ -1,13 +1,13 @@
 use rtdb_tx::transact::{FactCloseRetirementRequest, OriginalFactClose};
-use rtdb_types::{Result, rtdb_v1::Basis};
+use rtdb_types::rtdb_v1::Basis;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio_util::sync::CancellationToken;
 
-use super::{BTreeSet, CustodyCarrierAuthority, OriginalCarrierObservations};
-use super::epoch_retirement::{has_retirement_presenter, page::{confirms_retirement_page, page_end}};
+use super::{BTreeSet, CustodyCarrierAuthority};
+use super::epoch_retirement::{has_retirement_presenter, page::{completes_retirement_census, confirms_retirement_page, page_end}};
 
 const INVENTORY_DOMAIN: &[u8] = b"rtdb/v1/fact-derivative-inventory\0";
+const DISPOSITION_DOMAIN: &[u8] = b"rtdb/v1/fact-derivative-disposition\0";
 
 /// Fingerprints from the sealed publication record and its enrolled custody key.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,17 +67,28 @@ pub struct FactDerivativePage {
 pub struct FactDerivativeRetirement {
     close: FactCloseRetirementRequest,
     policy_sha256: [u8; 32],
+    generation_count: u64,
     inventory_sha256: [u8; 32],
-    keys: Vec<DerivativeKeyDisposition>,
+    disposition_sha256: [u8; 32],
 }
 
-struct FactRetirementScan {
-    request: FactDerivativePageRequest,
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum FactRetirementFrame {
+    Page { keys: Vec<DerivativeKeyDisposition> },
+    Retired { receipt: FactDerivativeRetirement },
+    Pending,
+}
+
+pub(super) struct FactRetirementScan {
+    pub(super) request: FactDerivativePageRequest,
     closed_ns: u64,
     hold_cutoff_ns: u64,
     seal: Option<(u64, [u8; 32])>,
+    seen: u64,
+    pub(super) exhausted: bool,
     inventory: Sha256,
-    keys: Vec<DerivativeKeyDisposition>,
+    disposition: Sha256,
     reader_keys: BTreeSet<[u8; 32]>,
 }
 
@@ -85,19 +96,29 @@ impl FactRetirementScan {
     fn new(request: FactDerivativePageRequest, closed_ns: u64, hold_cutoff_ns: u64) -> Self {
         let mut inventory = Sha256::new();
         inventory.update(INVENTORY_DOMAIN);
-        Self {
-            request, closed_ns, hold_cutoff_ns, seal: None, inventory,
-            keys: Vec::new(), reader_keys: BTreeSet::new(),
-        }
+        let mut disposition = Sha256::new();
+        disposition.update(DISPOSITION_DOMAIN);
+        Self { request, closed_ns, hold_cutoff_ns, seal: None, seen: 0, exhausted: false,
+            inventory, disposition, reader_keys: BTreeSet::new() }
     }
 
-    fn advance(&mut self, page: FactDerivativePage) -> Option<bool> {
+    pub(super) fn for_original(original: &OriginalFactClose, authority: CustodyCarrierAuthority, writer: Basis) -> Option<Self> {
+        let close = original.request();
+        let closed_ns = u64::try_from(close.first_micros).ok()?.checked_mul(1_000)?;
+        let request = FactDerivativePageRequest {
+            authority, presenter_written: writer.to_bytes(), close: close.clone(),
+            policy_sha256: original.policy_sha256(), after_publication: None,
+        };
+        request.matches_presenter(authority).then(|| Self::new(request, closed_ns, original.hold_cutoff_ns()))
+    }
+
+    pub(super) fn advance(&mut self, page: &FactDerivativePage) -> Option<()> {
         let seal = (page.generation_count, page.inventory_sha256);
-        if !confirms_retirement_page(page.request == self.request, seal.1 != [0; 32], self.seal.is_none_or(|prior| prior == seal)) {
+        if self.exhausted || !confirms_retirement_page(page.request == self.request, seal.1 != [0; 32], self.seal.is_none_or(|prior| prior == seal)) {
             return None;
         }
-        page_end(u64::try_from(self.keys.len()).ok()?, u64::try_from(page.keys.len()).ok()?, seal.0, page.exhausted)?;
-        for terminal in page.keys {
+        let seen = page_end(self.seen, u64::try_from(page.keys.len()).ok()?, seal.0, page.exhausted)?;
+        for terminal in &page.keys {
             let publication = terminal.generation.publication_sha256;
             let reader_key = terminal.generation.reader_key_sha256;
             if self.request.after_publication.is_some_and(|prior| publication <= prior)
@@ -108,56 +129,45 @@ impl FactRetirementScan {
             }
             self.inventory.update(publication);
             self.inventory.update(reader_key);
-            self.keys.push(terminal);
+            self.disposition.update(publication);
+            self.disposition.update(reader_key);
+            terminal.commit_terminal(&mut self.disposition);
             self.request.after_publication = Some(publication);
         }
         self.seal = Some(seal);
-        Some(page.exhausted)
+        self.seen = seen;
+        self.exhausted = page.exhausted;
+        Some(())
     }
 
-    fn finish(self) -> Option<FactDerivativeRetirement> {
+    pub(super) fn finish(self) -> Option<FactDerivativeRetirement> {
         let (count, sealed) = self.seal?;
         let inventory_sha256: [u8; 32] = self.inventory.finalize().into();
-        if u64::try_from(self.keys.len()).ok()? != count || inventory_sha256 != sealed {
+        if !completes_retirement_census(self.exhausted, self.seen, count, inventory_sha256 == sealed) {
             return None;
         }
         Some(FactDerivativeRetirement {
-            close: self.request.close, policy_sha256: self.request.policy_sha256, inventory_sha256, keys: self.keys,
+            close: self.request.close, policy_sha256: self.request.policy_sha256,
+            generation_count: count, inventory_sha256, disposition_sha256: self.disposition.finalize().into(),
         })
     }
 }
 
-impl FactDerivativeRetirement {
-    pub(super) async fn collect(
-        original: &OriginalFactClose, authority: CustodyCarrierAuthority, writer: Basis,
-        observations: &dyn OriginalCarrierObservations, cancellation: &CancellationToken,
-    ) -> Result<Option<Self>> {
-        let close = original.request();
-        let Some(closed_ns) = u64::try_from(close.first_micros).ok().and_then(|micros| micros.checked_mul(1_000)) else {
-            return Ok(None);
-        };
-        let request = FactDerivativePageRequest {
-            authority, presenter_written: writer.to_bytes(), close: close.clone(),
-            policy_sha256: original.policy_sha256(), after_publication: None,
-        };
-        if !request.matches_presenter(authority) {
-            return Ok(None);
-        }
-        let mut scan = FactRetirementScan::new(request, closed_ns, original.hold_cutoff_ns());
-        loop {
-            let Some(page) = observations.fact_close_derivative_retirement_page(&scan.request, cancellation).await? else {
-                return Ok(None);
-            };
-            match scan.advance(page) {
-                Some(false) => {},
-                Some(true) => return Ok(scan.finish()),
-                None => return Ok(None),
-            }
+impl DerivativeKeyDisposition {
+    pub(super) fn commit_terminal(&self, digest: &mut Sha256) {
+        digest.update(self.excluded_at_ns.to_be_bytes());
+        digest.update(self.destroyed_at_ns.to_be_bytes());
+        digest.update(self.exclusion_sha256);
+        digest.update(self.destruction_sha256);
+        match self.mode {
+            DerivativeRetirementMode::Rebuilt { survivor_sha256 } => {
+                digest.update([0]);
+                digest.update(survivor_sha256);
+            },
+            DerivativeRetirementMode::RetiredPending => digest.update([1]),
         }
     }
-}
 
-impl DerivativeKeyDisposition {
     pub(super) fn confirms(&self, closed_ns: u64, hold_cutoff_ns: u64, retire_ns: u64) -> bool {
         ![
             self.generation.publication_sha256,
@@ -228,19 +238,19 @@ mod tests {
     #[test]
     fn terminal_readback_requires_the_sealed_census_across_pages() {
         let mut held = scan();
-        assert_eq!(held.advance(page(&held, &[8, 10], vec![key(8)], false)), Some(false));
-        assert_eq!(held.advance(page(&held, &[8, 10], vec![key(10)], true)), Some(true));
-        assert_eq!(held.finish().unwrap().keys.len(), 2);
+        assert_eq!(held.advance(&page(&held, &[8, 10], vec![key(8)], false)), Some(()));
+        assert_eq!(held.advance(&page(&held, &[8, 10], vec![key(10)], true)), Some(()));
+        assert_eq!(held.finish().unwrap().generation_count, 2);
 
         let mut held = scan();
-        assert!(held.advance(page(&held, &[8, 10], vec![key(8)], true)).is_none());
+        assert!(held.advance(&page(&held, &[8, 10], vec![key(8)], true)).is_none());
 
         let mut held = scan();
-        assert_eq!(held.advance(page(&held, &[8, 10], vec![key(8)], false)), Some(false));
-        assert!(held.advance(page(&held, &[8, 11], vec![key(11)], true)).is_none());
+        assert_eq!(held.advance(&page(&held, &[8, 10], vec![key(8)], false)), Some(()));
+        assert!(held.advance(&page(&held, &[8, 11], vec![key(11)], true)).is_none());
 
         let mut held = scan();
-        assert_eq!(held.advance(page(&held, &[8, 10], vec![key(8), key(11)], true)), Some(true));
+        assert_eq!(held.advance(&page(&held, &[8, 10], vec![key(8), key(11)], true)), Some(()));
         assert!(held.finish().is_none());
     }
 
@@ -249,22 +259,22 @@ mod tests {
         let mut held = scan();
         let mut foreign = page(&held, &[8], vec![key(8)], true);
         foreign.request.presenter_written = Basis::new(held.request.authority.incarnation, 2).to_bytes();
-        assert!(held.advance(foreign).is_none());
+        assert!(held.advance(&foreign).is_none());
         let mut held = scan();
         let mut second = key(10);
         second.generation.reader_key_sha256 = key(8).generation.reader_key_sha256;
-        assert!(held.advance(page(&held, &[8, 10], vec![key(8), second], true)).is_none());
+        assert!(held.advance(&page(&held, &[8, 10], vec![key(8), second], true)).is_none());
     }
 
     #[test]
     fn empty_inventory_is_bound_to_the_empty_seal() {
         let mut held = scan();
-        assert_eq!(held.advance(page(&held, &[], vec![], true)), Some(true));
-        assert!(held.finish().unwrap().keys.is_empty());
+        assert_eq!(held.advance(&page(&held, &[], vec![], true)), Some(()));
+        assert_eq!(held.finish().unwrap().generation_count, 0);
         let mut held = scan();
         let mut forged = page(&held, &[], vec![], true);
         forged.inventory_sha256 = [15; 32];
-        assert_eq!(held.advance(forged), Some(true));
+        assert_eq!(held.advance(&forged), Some(()));
         assert!(held.finish().is_none());
     }
 }

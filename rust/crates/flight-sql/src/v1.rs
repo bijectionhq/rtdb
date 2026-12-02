@@ -144,6 +144,9 @@ impl Service {
         {
             return self.family_readback_action(call, action);
         }
+        if action.r#type == custody::RELEASE {
+            return rtdb_types::boxed(|| self.custody_release_action(call, &action.body)).await;
+        }
         // Each arm boxes its own future, so a call allocates its arm's state rather than the
         // largest arm's.
         let outcome = match action.r#type.as_str() {
@@ -339,7 +342,6 @@ impl Service {
             exact_read::CLOSE => decode::<proto::CloseExactReadRequest>(action.body)
                 .and_then(|request| self.close_exact_read(&call, &request.scope)),
             scoped_hold::ACTION => rtdb_types::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
-            custody::RELEASE => rtdb_types::boxed(|| self.custody_release_action(&call, &action.body)).await,
             original_family_landing::ACTION => rtdb_types::boxed(|| self.original_family_landing(&call, &action.body)).await,
             original_family_landing::private_replay::ACTION => rtdb_types::boxed(|| self.original_private_replay(&call, &action.body)).await,
             name if store::ACTIONS.contains(&name) => rtdb_types::boxed(|| self.store_action(&call, name, action.body)).await,

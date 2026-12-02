@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use super::{CustodyCarrierAuthority, DerivativeKeyDisposition, DerivativeRetirementMode, OriginalCarrierObservations};
+use super::{CustodyCarrierAuthority, DerivativeKeyDisposition, OriginalCarrierObservations};
 
 pub(super) mod page;
 use page::{confirms_retirement_page, page_end};
@@ -442,17 +442,7 @@ impl RouteRetirement {
             self.inventory.update(publication);
             self.disposition.update(next);
             self.disposition.update(publication);
-            self.disposition.update(key.excluded_at_ns.to_be_bytes());
-            self.disposition.update(key.destroyed_at_ns.to_be_bytes());
-            self.disposition.update(key.exclusion_sha256);
-            self.disposition.update(key.destruction_sha256);
-            match key.mode {
-                DerivativeRetirementMode::Rebuilt { survivor_sha256 } => {
-                    self.disposition.update([0]);
-                    self.disposition.update(survivor_sha256);
-                }
-                DerivativeRetirementMode::RetiredPending => self.disposition.update([1]),
-            }
+            key.commit_terminal(&mut self.disposition);
             self.request.after_reader_key = Some(next);
         }
         self.seal = Some(seal);
@@ -476,7 +466,7 @@ impl RouteRetirement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::serving::custody_release::DerivativeGeneration;
+    use crate::serving::custody_release::{DerivativeGeneration, DerivativeRetirementMode};
 
     fn scan() -> RouteRetirement {
         let route = ClosureRoute {

@@ -15,6 +15,13 @@ pub(crate) fn confirms_retirement_page(same_request: bool, positive_inventory: b
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (exhausted && seen == sealed && inventory_matches),
+))]
+pub(crate) fn completes_retirement_census(exhausted: bool, seen: u64, sealed: u64, inventory_matches: bool) -> bool {
+    exhausted && seen == sealed && inventory_matches
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_some() <==> (size <= PAGE_KEYS && prior as int + size as int <= total as int
         && (if exhausted { prior as int + size as int == total as int }
             else { size > 0 && (prior as int + size as int) < total as int })),

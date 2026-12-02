@@ -471,7 +471,14 @@ The provider signs `null` while evidence is pending, or returns `request`, `gene
 Use the same sealed count and digest on every page, with at most 64 terminals in strictly increasing publication fingerprint order after `after_publication`.
 Compute the inventory digest as SHA-256 over `rtdb/v1/fact-derivative-inventory` followed by a zero byte, then each publication fingerprint and reader-key fingerprint as raw 32-byte values in that same order.
 The empty inventory has a seal over the domain alone.
-RTDB checks the exact request, unchanged seal, terminal timing and scope, and complete sequence before returning the existing Flight retirement receipt.
+RTDB checks the exact request, unchanged seal, terminal timing and scope, and complete sequence.
+The Flight `fact_close_derivatives_retired` operation returns zero or more `{"state":"page","keys":[...]}` results, each with at most 64 terminals in publication order.
+The stream ends with `{"state":"pending"}` or `{"state":"retired","receipt":{...}}`.
+The terminal receipt contains `close`, `policy_sha256`, `generation_count`, `inventory_sha256` and `disposition_sha256`.
+Compute the disposition digest as SHA-256 over `rtdb/v1/fact-derivative-disposition` followed by a zero byte, then one record per publication in order.
+Each record uses the raw publication and reader-key fingerprints, the exclusion and destruction times as big-endian unsigned 64-bit nanoseconds, and the raw exclusion and destruction commitments.
+Append a single byte `0` and the raw survivor fingerprint for a rebuilt generation, or a single byte `1` for a retired pending generation.
+The client consumes a retirement receipt after independently checking the streamed terminals and both digests, then observing clean end of stream.
 
 Each live, retired or predecessor epoch derivative page also carries `presenter_written` inside its page request.
 A predecessor page uses the same written Basis as the predecessor inventory request, whose retired cuts and physical route roster are joined separately.
