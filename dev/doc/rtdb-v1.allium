@@ -256,6 +256,7 @@ surface StatelessDatabase {
         -- A prospective primary compares each family's set with the epoch selected from its Root slot at the ordered predecessor.
         -- An excluded selection records ClosedByOwnErasure under the exact append key with zero Store effects.
         -- The primary atomically advances each selected slot, records its closure and queues its declared routes with the same Store stamp.
+        -- The receiver also publishes the epoch's declared effective hold window with the exact source relation and close position.
         -- An exact logical fact close orders an empty permanent marker, its canonical declaration policy and its declared route steps at the same Original position.
         -- The policy carries the audit companion in the same canonical bytes as the hold window, label and covering members.
         -- Each retry with a different request key preserves the first close's marker and policy.

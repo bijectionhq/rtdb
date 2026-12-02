@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, fmt};
 
-use rtdb_index::branches::{BranchEffect, BranchView, store::{StoreStamp, StoreWrite, closure_fence::{CLOSED, EPOCH, FACT_CLOSED, FACT_CLOSE_POLICY, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table}};
+use rtdb_index::branches::{BranchEffect, BranchView, store::{StoreStamp, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_POLICY, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table}};
 use rtdb_types::{Anomaly, EntityId, Result, rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimVerifier}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -30,6 +30,7 @@ pub struct StoreAddressClose {
     pub source: ClosureRoute,
     pub routes: Vec<ClosureRoute>,
     pub excluded_epochs: Vec<u64>,
+    pub hold_window_micros: i64,
 }
 
 /// A lexically canonical Bijection identity. The authenticated Kernel binds
@@ -187,6 +188,9 @@ fn check_batch<'a>(closes: impl Iterator<Item = Close<'a>>) -> Result<()> {
     for close in closes {
         let (source, routes, new_subject) = match close {
             Close::Address(close) => {
+                if close.hold_window_micros <= 0 {
+                    return Err(invalid_batch());
+                }
                 exclusions = exclusions.saturating_add(close.excluded_epochs.len());
                 if exclusions > MAX_EPOCH_EXCLUSIONS
                     || close.excluded_epochs.windows(2).any(|pair| pair[0] >= pair[1])
@@ -239,7 +243,11 @@ impl StoreAddressClose {
         let epoch_bytes = epoch.to_be_bytes();
         let position = stamp.encode();
         let closed = self.source.address_key(CLOSED, &self.family_token, &epoch_bytes);
-        let mut writes = vec![(self.epoch_key(), Some(next.to_be_bytes().into())), (closed, Some(position.into()))];
+        let window = self.source.address_key(EPOCH_CLOSE_WINDOW, &self.family_token, &epoch_bytes);
+        let value = [position.as_slice(), &ordinal.to_be_bytes(), &self.source.relation, &self.hold_window_micros.to_be_bytes()].concat();
+        let mut writes = vec![
+            (self.epoch_key(), Some(next.to_be_bytes().into())), (closed, Some(position.into())), (window, Some(value)),
+        ];
         let input = [self.source.queue_source().as_slice(), &self.family_token, &epoch_bytes].concat();
         writes.extend(queue_writes(&self.routes, stamp, ordinal, &input));
         Ok(writes)

@@ -1951,7 +1951,7 @@ mod tests {
         let turn = writer.enter_local_store_read(At::Exactly(first), &cancellation).await.unwrap().unwrap();
         let (page, delivery) = assigned.read_store(read, At::Exactly(first), Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(page.entries[0].value.as_deref(), Some(&[1][..]));
-        let close = StoreAddressClose { family_token: [6; 32], source: route, routes: vec![route], excluded_epochs: vec![] };
+        let close = StoreAddressClose { family_token: [6; 32], source: route, routes: vec![route], excluded_epochs: vec![], hold_window_micros: 120_000_000 };
         let blocked_route = ClosureRoute { partition: [1; 16], ..route };
         let fact = StoreFactClose { logical_fact_id: LogicalFactId::try_from(format!("a1_{}", "A".repeat(64))).unwrap(),
             source: blocked_route, routes: vec![blocked_route],

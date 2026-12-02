@@ -150,7 +150,7 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     let claim = [4; 16];
     let live = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, writer, claim));
     let source = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
-    let close = StoreAddressClose { family_token: [8; 32], source, routes: vec![source], excluded_epochs: vec![0] };
+    let close = StoreAddressClose { family_token: [8; 32], source, routes: vec![source], excluded_epochs: vec![0], hold_window_micros: 120_000_000 };
     let primary = StoreAppend {
         writes: vec![StoreWrite { key: b"forward".to_vec(), value: Some(vec![1]), key_stamp: None, value_stamp: None }],
         bounds: vec![StoreBound { key: b"cap".to_vec(), delta: 1, min: 0, max: 0 }],
@@ -170,12 +170,17 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     store_prefix.extend_from_slice(b"\0\x01");
     let mut epoch_key = [store_prefix.as_slice(), b"owned.address-epoch.v1\0\x01"].concat();
     epoch_key.extend_from_slice(&close.family_token);
+    let window_key = source.address_key(
+        rtdb_index::branches::store::closure_fence::EPOCH_CLOSE_WINDOW, &close.family_token, &0u64.to_be_bytes(),
+    );
+    let hold_window = close.hold_window_micros;
     assert_eq!(commit(&mut state, 2, &denied).outcome, Outcome::StoreDenied);
     let scanner = TransactPipeline::new(state.clone(), 3, 1).unwrap();
     assert!(scanner.next_closure_scan_route(None).unwrap().is_none());
     let prior = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(20)).unwrap();
     assert!(prior.store_value(&epoch_key).unwrap().is_none());
     assert!(prior.store_value(b"forward").unwrap().is_none());
+    assert!(prior.store_value(&window_key).unwrap().is_none());
 
     let receipt_key = [store_prefix.as_slice(), b"owned.receipt\0\x01call\0\x01"].concat();
     let journal_prefix = [store_prefix.as_slice(), b"owned.journal\0\x01"].concat();
@@ -209,6 +214,13 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     let after = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(30)).unwrap();
     assert_eq!(after.store_value(&epoch_key).unwrap(), Some(1u64.to_be_bytes().as_slice()));
     assert_eq!(after.store_value(b"forward").unwrap(), Some(&[1][..]));
+    let window = [&StoreStamp { micros: 30, version: 3 }.encode()[..], &(1u64 << 63).to_be_bytes(),
+        &source.relation, &hold_window.to_be_bytes()].concat();
+    assert_eq!(after.store_value(&window_key).unwrap(), Some(window.as_slice()));
+    let mut changed = accepted.clone();
+    let [Op::StoreAddressCloses { closes, .. }] = changed.ops.as_mut_slice() else { unreachable!() };
+    closes[0].hold_window_micros += 1;
+    assert_eq!(refused(&state, &changed, 4, 40), conflicting_key().code);
 
     let point = |key: Vec<u8>| rtdb_index::branches::store::StoreRead {
         range: KeyRange { start: key.clone(), end: Some([key, vec![0]].concat()) },
@@ -249,7 +261,7 @@ fn excluded_predecessor_epoch_retains_an_exact_no_effect_decision() {
     let claim = [4; 16];
     let live = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim));
     let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
-    let excluded = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route], excluded_epochs: vec![0, 7] };
+    let excluded = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route], excluded_epochs: vec![0, 7], hold_window_micros: 120_000_000 };
     let other = StoreAddressClose { family_token: [9; 32], excluded_epochs: vec![7], ..excluded.clone() };
     let fact = StoreFactClose {
         logical_fact_id: LogicalFactId::try_from(format!("a1_{}", "A".repeat(64))).unwrap(),
@@ -335,7 +347,7 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     let second_policy = br#"{"hold_window_micros":200,"canonical_label":"private","covering_member_tags":["a","b"],"audit":{"id":"repeat","destruction_label":null}}"#;
     let row = StoreFactClose { logical_fact_id: LogicalFactId::try_from(text.clone()).unwrap(), source: route,
         routes: vec![route], policy: FactClosePolicy::decode(first_policy).unwrap() };
-    let epoch = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route], excluded_epochs: vec![] };
+    let epoch = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route], excluded_epochs: vec![], hold_window_micros: 120_000_000 };
     let empty = StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None };
     let close = |key, append, closes| admit(request(key, vec![Op::StoreCloses { append, closes }]));
     let other_source = ClosureRoute { partition: [9; 16], ..route };
@@ -465,7 +477,7 @@ fn closure_scan_recovers_the_first_exact_page_and_keeps_serving_fenced() {
         command
     };
     let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
-    let close = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route], excluded_epochs: vec![] };
+    let close = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route], excluded_epochs: vec![], hold_window_micros: 120_000_000 };
     let contribution = |ordinal: u64| {
         let mut key = route.namespace_at_relation(CONTRIBUTION);
         key.extend_from_slice(&[route.partition.as_slice(), &route.world, &route.relation, &close.family_token, &0u64.to_be_bytes()].concat());
@@ -537,7 +549,7 @@ fn closure_scan_retires_only_certified_original_markers_at_the_current_cut() {
         command
     };
     let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
-    let close = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route], excluded_epochs: vec![] };
+    let close = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route], excluded_epochs: vec![], hold_window_micros: 120_000_000 };
     let mut put = StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None };
     let write = |mut prefix: Vec<u8>, ordinal: u64, value| {
         let key_stamp = Some(u32::try_from(prefix.len()).unwrap());

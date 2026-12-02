@@ -227,10 +227,11 @@ The address-close capability carries a strictly ascending set of excluded depend
 When a prospective primary selects an excluded epoch from that family's Root slot at its ordered predecessor, the append records `ClosedByOwnErasure` and publishes zero Store effects.
 The Flight reply carries the original request key and incarnation, and an exact retry recovers that refusal even after a later append advances the slot.
 An epoch closure advances the Root slot and writes its marker and route steps at the primary stamp.
+The same append writes the epoch's declared hold window with the source relation and ordered batch position in `owned.address-close-window.v1`.
 A permanent fact close writes its immutable empty marker, its exact-source hold policy and the route steps at the same position.
 The policy carries the hold window, canonical label and covering member tags from the admitted Kernel declaration, with the audit companion when supplied.
 In compact JSON the final `audit` member contains `id` and `destruction_label` in that order.
-The exact close carries the bytes into the ordered policy row, and mixed commands with a permanent fact close use the v3 canonical request domain.
+The exact close carries the bytes into the ordered policy row, and mixed commands with a permanent fact close use the v4 canonical request domain.
 A later occurrence keeps the first marker and policy available for Original custody recovery.
 Replay redecides the closure against the recorded predecessor and compares the receipt and effects before publication.
 

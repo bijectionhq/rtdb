@@ -231,6 +231,8 @@ message AddressClose {
   // The batch can carry at most 262144 epochs across its family closes.
   // An excluded predecessor epoch refuses the entire primary append.
   repeated uint64 excluded_epochs = 6;
+  // The declared effective hold window, required on an address epoch close.
+  optional int64 epoch_hold_window_micros = 7;
 }
 
 message ClosureRoute {

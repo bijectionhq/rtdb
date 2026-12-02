@@ -833,8 +833,8 @@ fn decode_address_close(close: proto::AddressClose) -> Result<StoreClose, Status
         if !close.family_token.is_empty() {
             return Err(error::incorrect("A close names either an address family or a logical fact ID"));
         }
-        if !close.excluded_epochs.is_empty() {
-            return Err(error::incorrect("Only an address family close carries excluded epochs"));
+        if !close.excluded_epochs.is_empty() || close.epoch_hold_window_micros.is_some() {
+            return Err(error::incorrect("Only an address family close carries epoch exclusions and a separate hold window"));
         }
         let logical_fact_id = LogicalFactId::try_from(close.logical_fact_id).map_err(error::anomaly)?;
         let policy = FactClosePolicy::decode(&close.fact_close_policy).map_err(error::anomaly)?;
@@ -844,7 +844,11 @@ fn decode_address_close(close: proto::AddressClose) -> Result<StoreClose, Status
             return Err(error::incorrect("Only a logical fact close carries a hold policy"));
         }
         let family_token = close.family_token.try_into().map_err(|_| error::incorrect("An address family token has 32 bytes"))?;
-        Ok(StoreClose::Address(StoreAddressClose { family_token, source, routes, excluded_epochs: close.excluded_epochs }))
+        let hold_window_micros = close.epoch_hold_window_micros.filter(|window| *window > 0)
+            .ok_or_else(|| error::incorrect("An address epoch close needs its declared hold window"))?;
+        Ok(StoreClose::Address(StoreAddressClose {
+            family_token, source, routes, excluded_epochs: close.excluded_epochs, hold_window_micros,
+        }))
     }
 }
 
@@ -1157,8 +1161,9 @@ mod close_decode_tests {
 
     fn wire(family_token: Vec<u8>, logical_fact_id: &str, policy: &[u8]) -> proto::AddressClose {
         let route = proto::ClosureRoute { partition: vec![1; 16], world: vec![0; 16], relation: vec![2; 16] };
+        let epoch_hold_window_micros = (!family_token.is_empty()).then_some(120_000_000);
         proto::AddressClose { family_token, source: Some(route.clone()), routes: vec![route],
-            logical_fact_id: logical_fact_id.into(), fact_close_policy: policy.into(), excluded_epochs: vec![] }
+            logical_fact_id: logical_fact_id.into(), fact_close_policy: policy.into(), excluded_epochs: vec![], epoch_hold_window_micros }
     }
 
     #[test]
@@ -1195,7 +1200,10 @@ mod close_decode_tests {
         let [StoreClose::Address(first), StoreClose::Address(second)] = parsed.address_closes.as_slice() else {
             panic!("expected two epoch closes");
         };
+        assert_eq!(first.hold_window_micros, 120_000_000);
         assert_eq!(first.excluded_epochs, [0, 7, u64::MAX]);
+        assert!(parse(vec![proto::AddressClose { epoch_hold_window_micros: None, ..family(1, vec![]) }]).is_err());
+        assert!(parse(vec![proto::AddressClose { epoch_hold_window_micros: Some(0), ..family(1, vec![]) }]).is_err());
         assert_eq!(second.excluded_epochs, [7]);
         assert!(parse(vec![family(1, vec![7, 0])]).is_err());
         assert!(parse(vec![family(1, vec![7, 7])]).is_err());
