@@ -9,7 +9,7 @@ use rtdb_reclaim::{
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 
-use super::{CasOutcome, Ledger, LedgerSnapshot};
+use super::{CasOutcome, ErasureKeyBirth, Ledger, LedgerSnapshot};
 use crate::{
     Error, ObjectKey,
     reclaim::{
@@ -56,6 +56,15 @@ impl SessionRenewal {
 
     pub fn revision(self) -> u64 {
         self.revision
+    }
+}
+
+impl ErasureKeyBirth {
+    fn apply(self, state: State, epoch: Epoch) -> Result<State> {
+        let installed = state.require_installed(epoch).map_err(refused)?;
+        state
+            .allocate_key(installed, self.producer, state.database(), self.generation)
+            .map_err(refused)
     }
 }
 
@@ -159,12 +168,26 @@ impl ReclamationLedger {
 
     /// Creates the ledger at the first installed epoch of a new incarnation.
     pub async fn initialize(&self, epoch: Epoch, erasure: Bytes) -> Result<InstalledEpoch> {
+        self.initialize_with_erasure(epoch, None, erasure).await
+    }
+
+    /// The caller encodes the generation from `birth` in the initial erasure image.
+    pub(in crate::reclaim) async fn initialize_with_erasure(
+        &self,
+        epoch: Epoch,
+        birth: Option<ErasureKeyBirth>,
+        erasure: Bytes,
+    ) -> Result<InstalledEpoch> {
         let storage = self.storage.read().await?;
         if storage.bytes().is_some() {
             return Err(already_initialized());
         }
         let state = State::new(self.database);
         let installed = install_state(&state, epoch)?;
+        let installed = match birth {
+            Some(birth) => birth.apply(installed, epoch)?,
+            None => installed,
+        };
         let snapshot = ReclamationSnapshot {
             storage,
             state,
@@ -239,6 +262,24 @@ impl ReclamationSnapshot {
 
     pub fn revision(&self) -> u64 {
         self.storage.revision()
+    }
+
+    /// Prepares the subrecord from this snapshot before submitting the CAS.
+    /// A birth and its prepared image must name the same generation.
+    /// The preparation only computes bytes. Provider effects follow confirmed publication.
+    pub(in crate::reclaim) async fn commit_erasure(
+        mut self,
+        epoch: Epoch,
+        birth: Option<ErasureKeyBirth>,
+        prepare: impl FnOnce(&State, &Bytes) -> Result<Bytes>,
+    ) -> Result<CasOutcome> {
+        self.state.require_installed(epoch).map_err(refused)?;
+        let state = match birth {
+            Some(birth) => birth.apply(self.state.clone(), epoch)?,
+            None => self.state.clone(),
+        };
+        self.erasure = prepare(&self.state, &self.erasure)?;
+        self.cas(state, "erasure", &[]).await
     }
 
     pub fn pending_grants(&self) -> impl Iterator<Item = CommittedGrant> + '_ {
@@ -607,7 +648,7 @@ mod tests {
         Cuts, EdgeSet, Position, RootError, SourcePosition, SourceWatermarks, Src, create,
         release_allocation,
     };
-    use rtdb_types::kernel::ObjectName;
+    use rtdb_types::kernel::{KeyName, ObjectName};
 
     use rtdb_reclaim::Settled;
 
@@ -1279,6 +1320,95 @@ mod tests {
             Err(Error::MissingObject(_))
         ));
         assert_eq!(granted.get(&kept.key().unwrap()).await.unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn ledger_commits_erasure_and_key_birth_without_replacing_existing_grants() {
+        let database = Incarnation([4; 32]);
+        let producer = Incarnation([5; 32]);
+        let ledger = Arc::new(ReclamationLedger::new(
+            Ledger::memory(),
+            database,
+            Arc::new(Cipher::new(&[2; 32]).unwrap()),
+        ));
+        let birth = |generation| ErasureKeyBirth {
+            producer,
+            generation,
+        };
+        let initialize = Bytes::from_static(b"generation 1");
+        let rotate = Bytes::from_static(b"generation 2");
+        ledger
+            .initialize_with_erasure(1, Some(birth(1)), initialize.clone())
+            .await
+            .unwrap();
+        let initial = ledger.read().await.unwrap();
+        assert_eq!(initial.revision(), 1);
+        assert_eq!(initial.erasure(), &initialize);
+        assert!(
+            initial
+                .state()
+                .to_image()
+                .allocations
+                .contains_key(&Name::Key(KeyName {
+                    domain: database,
+                    generation: 1
+                }))
+        );
+
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let writer = AllocationWriter::new(Arc::clone(&ledger), store);
+        let retired = writer
+            .put_at(0, &EmptyEdges, &[], Bytes::from_static(b"retired"))
+            .await
+            .unwrap();
+        writer.release(&retired).await.unwrap();
+        let name = ObjectCoordinate::Default(retired.name).name();
+        let GrantOutcome::Committed { grants, .. } = ledger
+            .read()
+            .await
+            .unwrap()
+            .grant(1, &EmptyEdges, &[name])
+            .await
+            .unwrap()
+        else {
+            panic!("the released object must receive its grant");
+        };
+
+        let stale = ledger.read().await.unwrap();
+        let installed = ledger.install(2).await.unwrap();
+        assert_eq!(
+            stale
+                .commit_erasure(1, Some(birth(2)), |_, _| Ok(rotate.clone()))
+                .await
+                .unwrap(),
+            CasOutcome::Conflict
+        );
+
+        let current = ledger.read().await.unwrap();
+        assert_eq!(current.revision(), installed.revision());
+        assert_eq!(current.erasure(), &initialize);
+        let next = current.revision() + 1;
+        assert_eq!(
+            current
+                .commit_erasure(2, Some(birth(2)), |_, erasure| {
+                    assert_eq!(erasure, &initialize);
+                    Ok(rotate.clone())
+                })
+                .await
+                .unwrap(),
+            CasOutcome::Committed { revision: next }
+        );
+        let reopened = ledger.read().await.unwrap();
+        assert_eq!(reopened.revision(), next);
+        assert_eq!(reopened.erasure(), &rotate);
+        assert_eq!(reopened.pending_grants().collect::<Vec<_>>(), grants);
+        let allocations = reopened.state().to_image().allocations;
+        for generation in [1, 2] {
+            assert!(allocations.contains_key(&Name::Key(KeyName {
+                domain: database,
+                generation
+            })));
+        }
     }
 
     #[tokio::test]

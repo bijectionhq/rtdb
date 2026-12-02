@@ -696,6 +696,11 @@ contract LedgerBackedObjectCollection {
         -- The session records a new renewal coordinate in the ledger while a view or admitted operation holds its coverage.
         -- Each renewal identifies its complete process incarnation.
 
+    @invariant ErasureAndKeyReachability
+        -- The erasure update and any key birth commit at the same authenticated ledger revision.
+        -- The erasure update records the generation named by its key birth.
+        -- The erasure update retains the existing allocation and grant records.
+
     @invariant GrantFromAppliedHead
         -- Each ledger-backed cycle holds the writer publication lock through capture of the applied head, the ledger read and the grant comparison.
         -- The ledger epoch matches the installed writer epoch.

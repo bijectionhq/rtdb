@@ -19,6 +19,11 @@ use super::trace::{CasObservation, observe_cas};
 mod authenticated;
 #[cfg(feature = "remote")]
 mod remote;
+pub(in crate::reclaim) struct ErasureKeyBirth {
+    pub producer: rtdb_reclaim::Incarnation,
+    pub generation: u64,
+}
+
 pub use authenticated::{
     CommittedGrant, GrantOutcome, InstalledEpoch, ReclamationLedger, ReclamationSnapshot,
     RecoveryCheckpoint, SessionRenewal,
