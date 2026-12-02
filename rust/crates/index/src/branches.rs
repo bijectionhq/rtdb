@@ -335,6 +335,8 @@ impl BranchIndex {
 
     pub fn head(&self) -> BranchCut { self.head }
 
+    pub fn last_erased(&self) -> Option<Basis> { self.erased }
+
     pub fn last_store_reading(&self) -> Option<Timestamp> {
         self.store_readings.iter().next_back().map(|(_, &reading)| reading)
     }

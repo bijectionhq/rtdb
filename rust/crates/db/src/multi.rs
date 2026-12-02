@@ -114,6 +114,23 @@ impl AppliedWatch {
     }
 }
 
+#[derive(Clone)]
+pub struct GenerationChecker {
+    database: Uuid,
+    kms: Arc<dyn Kms>,
+}
+
+impl GenerationChecker {
+    pub async fn check(&self, generation: u64) -> Result<()> {
+        self.kms
+            .check_readable(Generation {
+                database: self.database,
+                number: generation,
+            })
+            .await
+    }
+}
+
 pub struct MultiOptions {
     pub database: Uuid,
     /// The journal stream holding the database: the one its binding in the
@@ -1093,13 +1110,14 @@ impl MultiDatabase {
     }
 
     pub async fn check_generation(&self, generation: u64) -> Result<()> {
-        self.stream
-            .kms
-            .check_readable(Generation {
-                database: self.options.database,
-                number: generation,
-            })
-            .await
+        self.generation_checker().check(generation).await
+    }
+
+    pub fn generation_checker(&self) -> GenerationChecker {
+        GenerationChecker {
+            database: self.options.database,
+            kms: Arc::clone(&self.stream.kms),
+        }
     }
 
     pub fn generation(&self) -> Option<u64> {
