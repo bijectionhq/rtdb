@@ -373,7 +373,8 @@ Repeat pre-staging with a fresh export to advance the watermark for the same ope
 After the destination reserves capacity, run `multi-backup reserve-delta` with the same source, destination and operation arguments.
 It checks the observed tail while the source serves and queues the exact watermark before pausing serving-grant renewal.
 The recovery worker can adopt that request after the operator exits, including when the pause has already committed.
-It waits out the outstanding grants and fences the old writer epoch so the final check counts every admitted append.
+It waits out the outstanding grants and settles the accepted tail so the final check counts every admitted append.
+For managed streams the worker uses a new recovery ballot while activation keeps source admission paused.
 A signed activation record retains the first available quorum clock deadline for the paused attempt.
 A replacement can confirm that deadline has passed through a fresh quorum clock sample.
 When the quorum cannot attest the deadline, the worker can count the full grant window from its own observation of the pause.
@@ -566,11 +567,13 @@ For a hosted predecessor, the activation record locates the source stream throug
 
 For transfers to independent custody with a charged standby, activation closes new grants and permanently closes the predecessor stream.
 The source quorum certifies the final readable cut and rejects every later append.
+The close settles an unresolved accepted tail before certifying the final cut.
 The journal adapter verifies that the certified authority chain ends at that cut with a permanent close.
 A conditional close also verifies the retained floor against the exact floor requested by the caller.
 Final staging can use that cut while outstanding serving grants drain.
 
-An epoch-fenced lossless cut waits for grant drain before fencing the writer with `seal(e)` at a newer epoch.
+An epoch-fenced lossless cut waits for grant drain before settling the accepted tail under a new recovery ballot.
+Legacy streams use `seal(e)` at a newer writer epoch.
 Both paths verify and record the exact cut.
 An exact retry adopts a recorded cut and a mismatch fails with `rtdb/activation-conflict`.
 

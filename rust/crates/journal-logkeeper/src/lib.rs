@@ -220,6 +220,10 @@ impl StreamJournal {
         self.writer.confirm_writer_head(stream, epoch).await
     }
 
+    pub async fn settle(&self, stream: StreamId) -> Result<Lsn> {
+        self.writer.settle(stream).await
+    }
+
     /// The published head, retained floor and checkpoint from one quorum view.
     pub async fn retained_prefix(&self, stream: StreamId) -> Result<RetainedPrefix> {
         self.writer.observed_head(stream).await.map(Into::into)

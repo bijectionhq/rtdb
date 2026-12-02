@@ -142,8 +142,7 @@ impl ActivationAuthority {
         Ok(state.retirement.map(|retirement| retirement.epoch))
     }
 
-    /// Seals the scheduled incarnation under its commissioned application prefix
-    /// and records the authenticated end on the activation control stream.
+    /// Records the settled retirement cut, then permanently closes it once a commissioned disposal plan is authorized.
     pub async fn seal_bound_retirement(
         &self,
         name: &str,
@@ -160,11 +159,14 @@ impl ActivationAuthority {
             return Err(conflict());
         }
         if let Some(cut) = retirement.cut {
+            if matches!(retirement.plan, Some(HostedDisposalPlan::Commissioned { .. })) {
+                self.close_retiring_application(journal, cut).await?;
+            }
             return Ok(cut);
         }
 
         let cut = self
-            .seal_application_prefix(journal, floor.stream, Some(floor))
+            .settle_retiring_application(journal, floor)
             .await?;
         let state = self
             .change(name, |state| {
@@ -322,6 +324,16 @@ mod tests {
 
     #[tokio::test]
     async fn retirement_seals_the_commissioned_prefix_once() {
+        assert_commissioned_retirement(false).await;
+    }
+
+    #[tokio::test]
+    async fn managed_retirement_closes_the_authorized_cut_before_provider_disposal() {
+        assert_commissioned_retirement(true).await;
+    }
+
+    async fn assert_commissioned_retirement(managed: bool) {
+        use rtdb_stream_journal::{GrantChange, GrantOutcome};
         const NAME: &str = "example";
         const PRINCIPAL: &str = "urn:logkeeper:client:disposal-application";
         let control = testing::Control::start().await;
@@ -369,6 +381,11 @@ mod tests {
         let other_cluster = Cluster::in_memory(Options::new([PRINCIPAL])).await.unwrap();
         let alternate = StreamJournal::for_cluster(&other_cluster, PRINCIPAL).unwrap();
         assert!(operator.seal_bound_retirement(NAME, deployment, epoch, &alternate).await.is_err());
+        if managed {
+            let cut = journal.stabilize_writer_grant(stream).await.unwrap();
+            let renew = GrantChange::Renew { expires: 1 };
+            assert!(matches!(journal.change_writer_grant(&cut, 1, renew).await, Ok(GrantOutcome::Applied(_))));
+        }
         let through = Lsn(2);
         journal.append(stream, Epoch(1), through, vec![Bytes::from_static(b"admitted before close")]).await.unwrap();
 
@@ -376,10 +393,12 @@ mod tests {
         assert_eq!(sealed.through, through);
         let certificate = journal.cut(stream, through).await.unwrap();
         assert_eq!(sealed, SignedApplicationCut::verify(&certificate, application).unwrap());
-        assert!(matches!(
-            journal.append(stream, Epoch(1), Lsn(3), vec![Bytes::from_static(b"late")]).await,
-            Err(JournalError::Fenced { .. })
-        ));
+        if !managed {
+            assert!(matches!(
+                journal.append(stream, Epoch(1), Lsn(3), vec![Bytes::from_static(b"late")]).await,
+                Err(JournalError::Fenced { .. })
+            ));
+        }
 
         let mut reopened = control.authority_as(testing::PEER, identity).await;
         Arc::get_mut(&mut reopened).unwrap().serving_cell = Some(cell);
@@ -393,5 +412,22 @@ mod tests {
         assert_eq!(state.floor.unwrap().source, floor);
         assert_eq!(journal.cut(stream, through).await.unwrap().verified_epoch(journal.anchor()).unwrap(),
                    certificate.verified_epoch(journal.anchor()).unwrap());
+
+        reopened.change(NAME, |state| {
+            let mut next = state.unwrap().clone();
+            let retirement = next.retirement.as_mut().unwrap();
+            retirement.plan = Some(HostedDisposalPlan::Commissioned { stream, terminal: through, generation: 1 });
+            Ok(Some(next))
+        }).await.unwrap();
+        for keeper in cluster.keepers() {
+            cluster.prepare_recovery_ballot(PRINCIPAL, keeper, stream, Epoch(100), 17).await.unwrap();
+        }
+        let retiring = StreamJournal::for_cluster(&cluster, PRINCIPAL).unwrap();
+        assert!(matches!(retiring.retained_prefix(stream).await, Err(JournalError::Unavailable)));
+        assert_eq!(reopened.seal_bound_retirement(NAME, deployment, epoch, &retiring).await.unwrap(), sealed);
+        assert!(journal.verified_writer_grant(stream).await.unwrap().is_none_or(|grant| grant.holder.is_none()));
+        assert!(journal.append(stream, Epoch(1), Lsn(3), vec![Bytes::from_static(b"closed")]).await.is_err());
+        retiring.delete(stream).await.unwrap();
+        assert_eq!(reopened.seal_bound_retirement(NAME, deployment, epoch, &journal).await.unwrap(), sealed);
     }
 }
