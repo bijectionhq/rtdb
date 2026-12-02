@@ -143,7 +143,7 @@ impl MultiFollower {
                     index.cut(At::AtLeast(basis))?;
                 }
                 let page = index.view(rtdb_types::rtdb_v1::MAIN_BRANCH, at, Layer::Merged, now)?.store_page(&read)?;
-                database.check_follower_store_basis(&self.owner, page.cut.basis).await?;
+                database.check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
                 database.check_generation(generation).await?;
                 let delivery = FollowerStoreDelivery { basis: page.cut.basis, generation, owner: Arc::downgrade(&self.owner) };
                 Ok((page, delivery))
@@ -151,7 +151,9 @@ impl MultiFollower {
         }).await
     }
 
-    pub async fn check_store_delivery(&self, delivery: &FollowerStoreDelivery, cancellation: &CancellationToken) -> Result<()> {
+    pub async fn check_store_delivery(
+        &self, delivery: &FollowerStoreDelivery, ranges: &[KeyRange], cancellation: &CancellationToken,
+    ) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
                 if !delivery.owner.ptr_eq(&Arc::downgrade(&self.owner)) {
@@ -165,7 +167,7 @@ impl MultiFollower {
                 {
                     return Err(interrupted());
                 }
-                database.check_follower_store_basis(&self.owner, delivery.basis).await?;
+                database.check_follower_store_basis(&self.owner, delivery.basis, ranges).await?;
                 database.check_generation(generation).await
             }).await.ok_or_else(interrupted)?
         }).await
@@ -178,7 +180,7 @@ impl MultiFollower {
         }
         let (result, generation) = self.serving.watch_store_with_generation(watch, cancellation).await?;
         let delivery = FollowerStoreDelivery { basis: watch.after, generation, owner: Arc::downgrade(&self.owner) };
-        self.check_store_delivery(&delivery, cancellation).await?;
+        self.check_store_delivery(&delivery, &watch.ranges, cancellation).await?;
         Ok((result, delivery))
     }
 
@@ -189,7 +191,7 @@ impl MultiFollower {
         }
         let (page, generation) = self.serving.changed_store_keys_with_generation(changes, cancellation).await?;
         let delivery = FollowerStoreDelivery { basis: changes.after, generation, owner: Arc::downgrade(&self.owner) };
-        self.check_store_delivery(&delivery, cancellation).await?;
+        self.check_store_delivery(&delivery, changes.ranges(), cancellation).await?;
         Ok((page, delivery))
     }
 
@@ -367,6 +369,7 @@ impl MultiServing {
                     return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
                 }
                 history.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, history.now)?;
+                history.index.require_store_closure_ready(changes.ranges())?;
                 let floor = Basis::new(self.incarnation, history.after_floor);
                 let head = Basis::new(self.incarnation, history.through);
                 let start = history.groups.partition_point(|group| group.cut.basis <= changes.after);
@@ -391,8 +394,9 @@ impl MultiServing {
                         }
                         let floor = Basis::new(self.incarnation, history.after_floor);
                         let through = Basis::new(self.incarnation, history.through);
-                        let result = watch.inspect(history.store_touches, floor, through)?;
                         history.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, history.now)?;
+                        history.index.require_store_closure_ready(&watch.ranges)?;
+                        let result = watch.inspect(history.store_touches, floor, through)?;
                         if result.touched.is_some() || Instant::now() >= watch.deadline {
                             return Ok((result, history.generation));
                         }
@@ -1222,10 +1226,10 @@ impl ServingDriver for MultiServing {
         }).await
     }
 
-    async fn check_local_store_basis(&self, basis: Basis, cancellation: &CancellationToken, turn: Option<&StoreReadTurn>) -> Result<()> {
+    async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken, turn: Option<&StoreReadTurn>) -> Result<()> {
         self.serve_after_recovery(Some(cancellation), async {
             cancellation.run_until_cancelled(async {
-                self.writes.check_local_store_basis(basis, turn).await
+                self.writes.check_local_store_basis(basis, ranges, turn).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1798,6 +1802,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn store_close_fences_retained_deliveries_before_follower_applies_it() {
+        use rtdb_index::branches::store::{Projection, StoreWriterFence};
+        use rtdb_tx::transact::{ClosureRoute, Guard, StoreAddressClose, StoreAppend, StoreWrite};
+
+        let journal = MemoryJournal::default();
+        let id = Uuid::from_u128(1);
+        let store = Arc::new(MemoryStore::default());
+        let kms = Arc::new(LocalKms::new(|| 10));
+        let memory = MemoryBudget::new(64 << 20);
+        let open = |node, identity| MultiDatabase::new(
+            MultiOptions { database: id, stream: reference_genesis(id).stream_id(), node, lease_micros: 100, drift_micros: 1 },
+            Arc::new(journal.handle(identity)), store.clone(), kms.clone(), Arc::new(|| Timestamp(10)),
+        ).unwrap().with_stream_genesis(reference_genesis(id)).unwrap();
+        let writer_node = IpAddr::from([127, 0, 0, 1]);
+        let mut database = open(writer_node, Identity::from_static("urn:rtdb:test:1"));
+        database.create().await.unwrap();
+        database.tick(&BTreeSet::from([writer_node])).await.unwrap();
+        let writer = MultiServing::new(database, Arc::clone(&memory));
+        let follower = Arc::new(MultiServing::new(open(
+            IpAddr::from([127, 0, 0, 2]), Identity::from_static("urn:rtdb:test:2"),
+        ), Arc::clone(&memory)));
+        let cancellation = CancellationToken::new();
+        let incarnation = writer.incarnation();
+        let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
+        let claim = [3; 16];
+        let generation = writer.transact(Transact::claim_store_writer(incarnation, fence, claim), &cancellation)
+            .await.unwrap().basis.position();
+        let request = |key, op| Transact {
+            key: vec![key; 16], require: vec![], window: Window::default(),
+            guards: vec![Guard::StoreWriterGeneration { incarnation, fence, generation, claim }],
+            ops: vec![op], otherwise: vec![], requires: vec![], custody_request_digest: None, request_memory: None,
+        };
+        let route = ClosureRoute { partition: [4; 16], world: [0; 16], relation: [5; 16] };
+        let key = [&[0, 16][..], &route.partition, &[17, 1]].concat();
+        let point = |key: &[u8]| KeyRange { start: key.to_vec(), end: Some([key, &[0]].concat()) };
+        let range = point(&key);
+        let disjoint = point(&[&[0, 16][..], &[9; 16], &[17, 1]].concat());
+        let read = StoreRead { range: range.clone(), after: None, limit: 1, projection: Projection::Values, filter: None, reverse: false };
+        let empty = StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None };
+        let append = StoreAppend { writes: vec![StoreWrite { key, value: Some(vec![1]), key_stamp: None, value_stamp: None }], ..empty.clone() };
+        let first = writer.transact(request(4, Op::Store(append)), &cancellation).await.unwrap().basis;
+        let assigned = follower.assign_follower().await.unwrap();
+        let turn = writer.enter_local_store_read(At::Exactly(first), &cancellation).await.unwrap().unwrap();
+        let (page, delivery) = assigned.read_store(read, At::Exactly(first), Timestamp(10), &cancellation).await.unwrap();
+        assert_eq!(page.entries[0].value.as_deref(), Some(&[1][..]));
+        let close = StoreAddressClose { family_token: [6; 32], source: route, routes: vec![route] };
+        let closed = writer.transact(request(5, Op::StoreAddressCloses { append: empty, closes: vec![close] }), &cancellation)
+            .await.unwrap().basis;
+
+        let stale = follower.database.lock().await.follower_view(&assigned.owner).unwrap().0.head().basis;
+        assert_eq!(stale, first);
+        let err = assigned.check_store_delivery(&delivery, std::slice::from_ref(&range), &cancellation).await.unwrap_err();
+        assert_eq!(err.code, "rtdb.store/derivative-building");
+        assigned.check_store_delivery(&delivery, std::slice::from_ref(&disjoint), &cancellation).await.unwrap();
+        let err = writer.check_local_store_basis(first, std::slice::from_ref(&range), &cancellation, Some(&turn)).await.unwrap_err();
+        assert_eq!(err.code, "rtdb.store/derivative-building");
+        let watch = StoreWatch { ranges: vec![range.clone()], after: first, deadline: Instant::now() };
+        assert_eq!(writer.watch_store(&watch, &cancellation).await.unwrap_err().code, "rtdb.store/derivative-building");
+        let changes = StoreChanges::new(vec![range], first, closed, None, 1).unwrap();
+        assert_eq!(writer.changed_store_keys(&changes, &cancellation).await.err().unwrap().code, "rtdb.store/derivative-building");
+    }
+
+    #[tokio::test]
     async fn store_watch_and_read_delivery_are_fenced_by_multi_purge() {
         use rtdb_index::branches::store::{Projection, StoreWriterFence};
         use rtdb_tx::transact::{Guard, StoreAppend, StoreWrite};
@@ -1853,12 +1920,12 @@ mod tests {
         };
         let original = writer.read_store(read(), At::Exactly(first), Timestamp(100), &cancellation).await.unwrap();
         assert_eq!(original.entries[0].value.as_deref(), Some(b"original".as_slice()));
-        assert_eq!(writer.check_local_store_basis(original.cut.basis, &cancellation, None).await.unwrap_err().code,
+        assert_eq!(writer.check_local_store_basis(original.cut.basis, &[], &cancellation, None).await.unwrap_err().code,
             "rtdb.store/stale-read-turn");
         assert!(follower.enter_local_store_read(At::Exactly(first), &cancellation).await.is_err());
         let (original, delivery) = assigned.read_store(read(), At::Exactly(first), Timestamp(100), &cancellation).await.unwrap();
         assert_eq!(original.entries[0].value.as_deref(), Some(b"original".as_slice()));
-        assigned.check_store_delivery(&delivery, &cancellation).await.unwrap();
+        assigned.check_store_delivery(&delivery, &[], &cancellation).await.unwrap();
         let watch = StoreWatch { ranges: vec![read().range], after: first, deadline: Instant::now() };
         let (changes, watch_delivery) = assigned.watch_store(&watch, &cancellation).await.unwrap();
         assert_eq!(changes.touched, Some(floor));
@@ -1874,8 +1941,8 @@ mod tests {
         assert!(writer.supports_store_purge_floor().await);
         let active = writer.enter_local_store_read(At::Exactly(first), &cancellation).await.unwrap().unwrap();
         assert_eq!(active.basis(), first);
-        writer.check_local_store_basis(first, &cancellation, Some(&active)).await.unwrap();
-        assert_eq!(writer.check_local_store_basis(floor, &cancellation, Some(&active)).await.unwrap_err().code,
+        writer.check_local_store_basis(first, &[], &cancellation, Some(&active)).await.unwrap();
+        assert_eq!(writer.check_local_store_basis(floor, &[], &cancellation, Some(&active)).await.unwrap_err().code,
             "rtdb.store/stale-read-turn");
         let retained = writer.publish_store_purge_floor(floor, floor.position(), 0, guards(), first_writer, reserve(), &cancellation)
             .await.unwrap_err();
@@ -1889,11 +1956,11 @@ mod tests {
             Ok(_) => panic!("the purged basis cannot start another writer read"),
         }
         let old_writer_turn = writer.enter_local_store_read(At::Exactly(floor), &cancellation).await.unwrap().unwrap();
-        writer.check_local_store_basis(floor, &cancellation, Some(&old_writer_turn)).await.unwrap();
+        writer.check_local_store_basis(floor, &[], &cancellation, Some(&old_writer_turn)).await.unwrap();
 
-        let expired = assigned.check_store_delivery(&delivery, &cancellation).await.unwrap_err();
+        let expired = assigned.check_store_delivery(&delivery, &[], &cancellation).await.unwrap_err();
         assert_eq!(expired.code, "rtdb/cursor-expired");
-        let expired = assigned.check_store_delivery(&watch_delivery, &cancellation).await.unwrap_err();
+        let expired = assigned.check_store_delivery(&watch_delivery, &[], &cancellation).await.unwrap_err();
         assert_eq!(expired.code, "rtdb/cursor-expired");
         let expired = writer.watch_store(&watch, &cancellation).await.unwrap_err();
         assert_eq!(expired.code, "rtdb/cursor-expired");
@@ -1902,11 +1969,11 @@ mod tests {
         let second_claim = writer.transact(Transact::claim_store_writer(incarnation, fence, second_attempt), &cancellation)
             .await.unwrap().basis;
         let current_writer = StoreWriterClaim { fence, generation: second_claim.position(), claim: second_attempt };
-        assert_eq!(writer.check_local_store_basis(floor, &cancellation, Some(&old_writer_turn)).await.unwrap_err().code,
+        assert_eq!(writer.check_local_store_basis(floor, &[], &cancellation, Some(&old_writer_turn)).await.unwrap_err().code,
             "rtdb.store/stale-read-turn");
         let current_turn = writer.enter_local_store_read(At::Exactly(floor), &cancellation).await.unwrap().unwrap();
         assert!(!old_writer_turn.same_writer(&current_turn));
-        writer.check_local_store_basis(floor, &cancellation, Some(&current_turn)).await.unwrap();
+        writer.check_local_store_basis(floor, &[], &cancellation, Some(&current_turn)).await.unwrap();
         drop(old_writer_turn);
         drop(current_turn);
         for stale in [first_writer, StoreWriterClaim { claim: first_attempt, ..current_writer }] {

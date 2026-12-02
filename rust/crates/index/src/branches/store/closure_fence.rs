@@ -1,0 +1,191 @@
+use ::store::order::prefix_successor;
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, rtdb_v1::{At, Basis, Layer, MAIN_BRANCH}};
+
+use super::{BranchEffect, BranchIndex, BranchView, KeyRange, Projection, StoreRead, StoreStamp, store_table};
+
+pub const EPOCH: &[u8] = b"owned.address-epoch.v1";
+pub const CLOSED: &[u8] = b"owned.address-closure.v1";
+pub const FACT_CLOSED: &[u8] = b"owned.fact-closure.v1";
+pub const FACT_CLOSE_POLICY: &[u8] = b"owned.fact-closure-policy.v1";
+pub const QUEUE: &[u8] = b"owned.closure-step.v1";
+pub const CONTRIBUTION: &[u8] = b"owned.closure-contribution.v1";
+pub const FACT_CONTRIBUTION: &[u8] = b"owned.fact-closure-contribution.v1";
+pub const MARKER_PUBLICATION: &[u8] = b"owned.closure-marker-publication.v1";
+pub const SCAN_PROGRESS: &[u8] = b"\x00\x04hostowned.closure-scan-progress.v1\x00\x01";
+pub const SCANNED: &[u8] = b"\x00\x04hostowned.closure-scan-page.v1\x00\x01";
+const RECEIPT: &[u8] = b"owned.receipt";
+const JOURNAL: &[u8] = b"owned.journal";
+const RELATION: &[u8] = b"owned.relation";
+const PATH: &[u8] = b"owned.path";
+const PARTITIONS: &[u8] = &[0, 16];
+const PARTITIONS_END: &[u8] = &[0, 17];
+const STORE: u8 = 32;
+const PENDING: &[u8] = b"\x00\x04hostowned.closure-pending.v1\x00\x01";
+const PRIVATE_ROWS: &[&[u8]] = &[PENDING, SCAN_PROGRESS, SCANNED];
+const ORDERS: &[&[u8]] = &[EPOCH, CLOSED, FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE, MARKER_PUBLICATION];
+const INVENTORY: &[&[u8]] = &[CONTRIBUTION, FACT_CONTRIBUTION];
+
+/// A durable input to closure progress. It contains no claim of completion.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PendingClosure {
+    pub partition: [u8; 16],
+    pub required: Basis,
+    pub stamp: StoreStamp,
+    pub ordinal: u64,
+}
+
+impl PendingClosure {
+    pub fn bytes(self) -> (Vec<u8>, Vec<u8>) {
+        let key = [PENDING, &self.partition].concat();
+        let value = [self.required.incarnation().as_slice(), &self.stamp.encode(), &self.ordinal.to_be_bytes()].concat();
+        (key, value)
+    }
+}
+
+fn control_prefix<'k>(key: &'k [u8], namespaces: &[&[u8]]) -> Option<&'k [u8]> {
+    if !key.starts_with(PARTITIONS) || key.get(18) != Some(&STORE) {
+        return None;
+    }
+    let tail = &key[19..];
+    let world_end = ::store::derive::segment_end(tail, 0)?;
+    let namespace = &tail[world_end..];
+    for &name in namespaces {
+        if namespace.strip_prefix(name).is_some_and(|rest| rest.starts_with(&[0, 1])) {
+            return key.get(..19 + world_end + name.len() + 2);
+        }
+    }
+    None
+}
+
+pub fn owns_address_key(key: &[u8]) -> bool {
+    PRIVATE_ROWS.iter().any(|prefix| key.starts_with(prefix)) || control_prefix(key, ORDERS).is_some()
+}
+
+pub fn is_contribution_key(key: &[u8]) -> bool {
+    control_prefix(key, INVENTORY).is_some()
+}
+
+fn is_closure_state(key: &[u8]) -> bool {
+    owns_address_key(key) || is_contribution_key(key)
+}
+
+fn intersects_closure_state(prefix: &[u8]) -> bool {
+    if PRIVATE_ROWS.iter().any(|row| row.starts_with(prefix) || prefix.starts_with(row)) { return true; }
+    if prefix.len() < 19 {
+        return PARTITIONS.starts_with(prefix) || prefix.starts_with(PARTITIONS);
+    }
+    if !prefix.starts_with(PARTITIONS) || prefix.get(18) != Some(&STORE) { return false; }
+    let tail = &prefix[19..];
+    let Some(world_end) = ::store::derive::segment_end(tail, 0) else { return true; };
+    let tail = &tail[world_end..];
+    ORDERS.iter().chain(INVENTORY).any(|name| {
+        if let Some(suffix) = tail.strip_prefix(*name) {
+            suffix.starts_with(&[0, 1]) || [0, 1].starts_with(suffix)
+        } else {
+            name.starts_with(tail)
+        }
+    })
+}
+
+pub(super) fn derives_closure_state(derive: &::store::derive::Derive) -> bool {
+    use ::store::derive::{BaseLayout, DeriveMode};
+
+    intersects_closure_state(&derive.manifest_prefix)
+        || derive.levels.iter().any(|level| intersects_closure_state(&level.prefix))
+        || match &derive.mode {
+            DeriveMode::Replace { entries, .. } => entries.iter().any(|entry| intersects_closure_state(&entry.identity)),
+            DeriveMode::Backfill { writes } => writes.iter().any(|(key, _)| is_closure_state(key)),
+            DeriveMode::Purge { bases } | DeriveMode::Close { bases } => bases.iter().any(|base| {
+                intersects_closure_state(&base.records) || match &base.layout {
+                    BaseLayout::Edged { floor } => is_closure_state(floor),
+                    BaseLayout::Latest { prefix } => intersects_closure_state(prefix),
+                }
+            }),
+        }
+}
+
+fn control_read(range: &KeyRange) -> bool {
+    control_prefix(&range.start, &[EPOCH, CLOSED, FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE, CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, RECEIPT, JOURNAL, RELATION, PATH]).is_some_and(|prefix| {
+        prefix_successor(prefix).is_some_and(|upper| range.end.as_ref().is_some_and(|end| *end <= upper))
+    })
+}
+
+fn pending_partitions(range: &KeyRange) -> Option<KeyRange> {
+    if !needs_closure_check(range) {
+        return None;
+    }
+    let start = range.start.strip_prefix(PARTITIONS).unwrap_or_default();
+    let lower = [PENDING, &start[..start.len().min(16)]].concat();
+    let upper = match range.end.as_deref().and_then(|end| end.strip_prefix(PARTITIONS)) {
+        Some(end) if end.len() <= 16 => [PENDING, end].concat(),
+        Some(end) => [PENDING, &end[..16], &[0]].concat(),
+        None => prefix_successor(PENDING).expect("The pending namespace has an upper bound"),
+    };
+    Some(KeyRange { start: lower, end: Some(upper) })
+}
+
+fn building() -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.store/derivative-building", "The derivative is building")
+}
+
+pub fn needs_closure_check(range: &KeyRange) -> bool {
+    !control_read(range) && range.start.as_slice() < PARTITIONS_END
+        && range.end.as_deref().is_none_or(|end| end > PARTITIONS)
+}
+
+/// A follower can observe a close in the journal before applying that record.
+pub fn check_unapplied_closures(effects: &[BranchEffect], ranges: &[KeyRange]) -> Result<()> {
+    let table = store_table();
+    let mut keys = effects.iter().filter_map(|effect| match effect {
+        BranchEffect::Write { branch, table: written, event } if branch == MAIN_BRANCH && *written == table => {
+            let EntityId::Binary(key) = &event.id else { return None; };
+            key.starts_with(PENDING).then_some(key.as_slice())
+        }
+        _ => None,
+    }).peekable();
+    if keys.peek().is_none() { return Ok(()); }
+    let pending: Vec<_> = ranges.iter().filter_map(pending_partitions).collect();
+    if keys.any(|key| pending.iter().any(|range| range.contains(key))) { return Err(building()); }
+    Ok(())
+}
+
+impl BranchIndex {
+    pub fn require_store_closure_ready(&self, ranges: &[KeyRange]) -> Result<()> {
+        for range in ranges { range.check()?; }
+        let mut pending = ranges.iter().filter_map(pending_partitions).peekable();
+        if pending.peek().is_none() { return Ok(()); }
+        // A retained byte cut can predate the current Original's closure.
+        let head = self.head();
+        let view = self.view(MAIN_BRANCH, At::Exactly(head.basis), Layer::Merged, head.system_time)?;
+        for range in pending {
+            let read = StoreRead { range, after: None, limit: 1, projection: Projection::Keys, filter: None, reverse: false };
+            if !view.store_page_unchecked(&read).map_err(|_| building())?.entries.is_empty() {
+                return Err(building());
+            }
+        }
+        Ok(())
+    }
+}
+
+impl BranchView<'_> {
+    pub fn require_closure_ready_for_key(&self, key: &[u8]) -> Result<()> {
+        self.require_closure_ready(&KeyRange { start: key.to_vec(), end: Some([key, &[0]].concat()) })
+    }
+
+    pub fn require_store_claims_ready(&self, derives: &[::store::derive::Derive]) -> Result<()> {
+        use ::store::derive::{DeriveMode, EntryKind};
+
+        for derive in derives {
+            if let DeriveMode::Replace { entries, .. } = &derive.mode {
+                for entry in entries.iter().filter(|entry| entry.kind == EntryKind::Claim) {
+                    self.require_closure_ready_for_key(&entry.identity)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn require_closure_ready(&self, range: &KeyRange) -> Result<()> {
+        self.index.require_store_closure_ready(std::slice::from_ref(range))
+    }
+}

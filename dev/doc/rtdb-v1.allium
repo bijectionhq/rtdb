@@ -249,6 +249,24 @@ surface StatelessDatabase {
         -- A removed or unknown Basis refuses the append before it publishes any effects.
         -- The Basis is part of the request's idempotency identity.
 
+    @guarantee StoreAddressClose
+        -- Pending provider activation.
+        -- An address close requires an authenticated installation-wide session and the exact live ordered writer generation.
+        -- The primary reads each named Root epoch slot at ordering and atomically advances the slot, records its closure and queues its declared routes with the same Store stamp.
+        -- An exact logical fact close orders an empty permanent marker, its canonical declaration policy and its declared route steps at the same Original position.
+        -- Each retry with a different request key preserves the first close's marker and policy.
+        -- A selected denial or other refusal orders no address close writes.
+        -- The canonical request binds the full address batch to its idempotency identity.
+        -- Recovery redecides a tagged request at its ordered predecessor and checks the exact stored receipt and effects.
+        -- Ordinary writes and untagged records cannot supply receiver-owned address state.
+        -- Each affected partition gets durable pending coverage in the same primary decision.
+        -- While coverage is pending, Store Read, Rank, Watch and ChangedKeys at that partition refuse rtdb.store/derivative-building even for retained byte cuts.
+        -- A follower checks its authenticated journal suffix for pending coverage before delivering a reply from an older applied prefix.
+        -- Exact closure controls, Root receipts, place journals, and catalog declarations remain readable for custody and recovery.
+        -- Native ordered guards, bounds and unique claims refuse pending partitions before trusting their derivative state.
+        -- Pending records carry the original incarnation and ordered close position.
+        -- The writer capability is absent until the complete provider path is ready.
+
     @guarantee StoreOrderedDerivationWork
         -- Each ordered Store append shares one declining derivation work reservation across declared primary and denial derives, primary resolution, claim judgement and denial resolution.
         -- The resolver charges held manifest and claim reads, visited tombstones, overlay visits and emitted writes and manifests before retaining pages or emitting output.

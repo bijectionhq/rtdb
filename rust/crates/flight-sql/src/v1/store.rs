@@ -24,12 +24,12 @@ use bytes::Bytes;
 use prost::Message;
 use rtdb_index::branches::store::{
     KeyRange, MAX_PAGE_ENTRIES, Projection, StoreBound, StorePage, StoreRead, StoreWrite, ValueFilter, check_bounds,
-    check_derives, check_placeholders,
+    check_derives, check_placeholders, closure_fence::needs_closure_check,
 };
 use rtdb_node::{DatabaseAccess, SessionIdentity, serving::{ServingDriver, StoreChanges, StoreWatch}};
 use rtdb_tx::transact::{
-    Guard, Op, Outcome, STORE_BOUND, STORE_CLAIM, STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
-    StoreAppend, StoreDenial, StoreDenialCheck, Transact, Window,
+    ClosureRoute, FactClosePolicy, Guard, LogicalFactId, Op, Outcome, STORE_BOUND, STORE_CLAIM, STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
+    StoreAddressClose, StoreAppend, StoreClose, StoreDenial, StoreDenialCheck, StoreFactClose, Transact, Window,
 };
 use rtdb_auth::StoreScope;
 use rtdb_types::{Anomaly, AnomalyCategory, Timestamp, dst_trace, rtdb_v1::{At, Basis}};
@@ -53,6 +53,10 @@ pub(crate) const READ: &str = "rtdb.store.v1.Read";
 pub(crate) const APPEND: &str = "rtdb.store.v1.Append";
 #[cfg(feature = "multi")]
 pub(crate) const TIMED_APPEND_CAPABILITY: &str = "x-rtdb-store-timed-append";
+const ADDRESS_CLOSE_CAPABILITY: &str = "x-rtdb-store-address-close";
+const ADDRESS_CLOSE_PROVIDER_READY: bool = false;
+const FACT_CLOSE_CAPABILITY: &str = "x-rtdb-store-fact-close";
+const FACT_CLOSE_PROVIDER_READY: bool = false;
 pub(crate) const STORE_EXCHANGE_HEADER: &str = "x-rtdb-store-exchange";
 pub(crate) const TIMED_APPEND_VERSION: &str = "timed-append-v1";
 pub(crate) const WATCH: &str = "rtdb.store.v1.Watch";
@@ -91,6 +95,7 @@ struct StoreBatch {
 pub(crate) struct StoreReplyGuard {
     pub(crate) database: std::sync::Arc<rtdb_node::Database>,
     pub(crate) basis: Basis,
+    ranges: Vec<KeyRange>,
     pub(crate) delivery: Option<rtdb_node::FollowerStoreDelivery>,
     pub(crate) hold: Option<rtdb_node::serving::StoreReadTurn>,
 }
@@ -127,12 +132,17 @@ struct StoreRanges<'a> {
     incarnation: [u8; 16],
     now: rtdb_types::Timestamp,
     cancellation: &'a tokio_util::sync::CancellationToken,
-    oldest: std::sync::Mutex<Option<Basis>>,
+    observation: std::sync::Mutex<RankObservation>,
     retained_basis: Option<Basis>,
     #[cfg(feature = "multi")]
     delivery: std::sync::Mutex<Option<rtdb_node::FollowerStoreDelivery>>,
     #[cfg(feature = "multi")]
     hold: std::sync::Mutex<Option<rtdb_node::serving::StoreReadTurn>>,
+}
+
+struct RankObservation {
+    oldest: Option<Basis>,
+    ranges: Vec<KeyRange>,
 }
 
 impl ::store::source::RangeSource for StoreRanges<'_> {
@@ -150,7 +160,7 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
                 range.check().map_err(error::anomaly)?;
             }
             reads_within(self.scope, &read_ranges)?;
-            let mut reads = read_ranges.into_iter().map(|range| {
+            let mut reads = read_ranges.iter().cloned().map(|range| {
                 let after = read.after.clone().filter(|after| range.contains(after));
                 StoreRead { range, after, limit, projection: Projection::Values, filter: None, reverse: read.reverse }
             });
@@ -159,11 +169,11 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
                 None,
             ).await?;
             {
-                let mut oldest = self.oldest.lock().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
+                let mut observation = self.observation.lock().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
                 #[cfg(feature = "multi")]
                 {
                     let mut held = self.hold.lock().map_err(|_| Status::internal("Rank retention state is unavailable"))?;
-                    if oldest.is_some() && (held.is_some() != batch.hold.is_some()
+                    if observation.oldest.is_some() && (held.is_some() != batch.hold.is_some()
                         || held.as_ref().zip(batch.hold.as_ref()).is_some_and(|(prior, turn)| !prior.same_writer(turn)))
                     {
                         return Err(Status::unavailable("The Store writer changed during rank").into());
@@ -174,7 +184,10 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
                         *held = Some(turn);
                     }
                 }
-                *oldest = Some(oldest.map_or(batch.basis, |prior| prior.min(batch.basis)));
+                observation.oldest = Some(observation.oldest.map_or(batch.basis, |prior| prior.min(batch.basis)));
+                for range in read_ranges.into_iter().filter(needs_closure_check) {
+                    if !observation.ranges.contains(&range) { observation.ranges.push(range); }
+                }
             }
             #[cfg(feature = "multi")]
             if let Some(delivery) = batch.delivery {
@@ -356,12 +369,12 @@ impl Service {
 
     #[cfg(feature = "multi")]
     async fn check_follower_store_reply(
-        &self, delivery: Option<&rtdb_node::FollowerStoreDelivery>,
+        &self, delivery: Option<&rtdb_node::FollowerStoreDelivery>, ranges: &[KeyRange],
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<(), Status> {
         if let Some(delivery) = delivery {
             let follower = self.follower().ok_or_else(|| Status::unavailable("The assigned Store follower is unavailable"))?;
-            follower.reader.check_store_delivery(delivery, cancellation).await.map_err(error::follower)?;
+            follower.reader.check_store_delivery(delivery, ranges, cancellation).await.map_err(error::follower)?;
         }
         Ok(())
     }
@@ -369,8 +382,8 @@ impl Service {
     #[cfg(feature = "multi")]
     pub(crate) async fn check_store_reply_guard(&self, call: &Call, guard: &StoreReplyGuard) -> Result<(), Status> {
         let driver = guard.database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
-        self.check_follower_store_reply(guard.delivery.as_ref(), &call.cancellation).await?;
-        self.check_local_store_reply(driver, guard.basis, &call.cancellation, guard.hold.as_ref()).await?;
+        self.check_follower_store_reply(guard.delivery.as_ref(), &guard.ranges, &call.cancellation).await?;
+        self.check_local_store_reply(driver, guard.basis, &guard.ranges, &call.cancellation, guard.hold.as_ref()).await?;
         self.check_attachment(call, &guard.database)
     }
 
@@ -404,7 +417,7 @@ impl Service {
     }
 
     async fn check_local_store_reply(
-        &self, driver: &dyn rtdb_node::serving::ServingDriver, basis: Basis,
+        &self, driver: &dyn rtdb_node::serving::ServingDriver, basis: Basis, ranges: &[KeyRange],
         cancellation: &tokio_util::sync::CancellationToken,
         #[cfg(feature = "multi")] turn: Option<&rtdb_node::serving::StoreReadTurn>,
     ) -> Result<(), Status> {
@@ -413,7 +426,7 @@ impl Service {
             return Ok(());
         }
         driver.check_local_store_basis(
-            basis, cancellation,
+            basis, ranges, cancellation,
             #[cfg(feature = "multi")]
             turn,
         ).await.map_err(error::anomaly)
@@ -461,7 +474,7 @@ impl Service {
             .map(ValueFilter::decode)
             .transpose()
             .map_err(|refused| error::incorrect(&refused.to_string()))?;
-        let mut reads = read_ranges.into_iter().map(|range| {
+        let mut reads = read_ranges.iter().cloned().map(|range| {
             let after = request.after.clone().filter(|after| range.contains(after));
             StoreRead { range, after, limit, projection, filter: filter.clone(), reverse: request.reverse }
         });
@@ -487,13 +500,13 @@ impl Service {
         }.encode_to_vec();
         #[cfg(feature = "multi")]
         {
-            let guard = StoreReplyGuard { database, basis: batch.basis, delivery: batch.delivery, hold: batch.hold };
+            let guard = StoreReplyGuard { database, basis: batch.basis, ranges: read_ranges, delivery: batch.delivery, hold: batch.hold };
             self.check_store_reply_guard(call, &guard).await?;
             call.retain_store_reply(guard)?;
         }
         #[cfg(not(feature = "multi"))]
         self.check_local_store_reply(
-            driver, batch.basis, &call.cancellation,
+            driver, batch.basis, &read_ranges, &call.cancellation,
         ).await?;
         #[cfg(not(feature = "multi"))]
         self.check_attachment(call, &database)?;
@@ -520,7 +533,16 @@ impl Service {
         let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Write, Some(&input.request.incarnation)).await?;
         let admits_retained_basis = call.session.caller.verified_credential
             && scope.is_none() && !call.session.fresh_replica && !self.follower_only();
-        let (transaction, validation) = input.transaction(incarnation, scope, admits_retained_basis, call.request_reservation())?;
+        let admits_address_close = admits_retained_basis && !call.minted && !database.read_only()
+            && !self.0.config.playground && call.session.caller.principal.workload_grant().is_none();
+        if !FACT_CLOSE_PROVIDER_READY && input.address_closes.iter().any(|close| matches!(close, StoreClose::Fact(_))) {
+            return Err(error::unsupported(FACT_CLOSE_CAPABILITY));
+        }
+        if !ADDRESS_CLOSE_PROVIDER_READY && input.address_closes.iter().any(|close| matches!(close, StoreClose::Address(_))) {
+            return Err(error::unsupported(ADDRESS_CLOSE_CAPABILITY));
+        }
+        let (transaction, validation) = input.transaction(incarnation, scope, admits_retained_basis,
+            admits_address_close, call.request_reservation())?;
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
         let trace_key = dst_trace::enabled().then(|| dst_trace::digest(&transaction.key));
         if let Some(key_sha256) = &trace_key {
@@ -569,6 +591,7 @@ struct StoreAppendInput {
     bounds: Vec<StoreBound>,
     alternative: Option<StoreDenial>,
     window: Window,
+    address_closes: Vec<StoreClose>,
 }
 
 impl StoreAppendInput {
@@ -623,7 +646,12 @@ impl StoreAppendInput {
         if window.not_before.zip(window.before).is_some_and(|(start, end)| start >= end) {
             return Err(error::incorrect("The append's window is empty"));
         }
-        Ok(Self { request, writes, bounds, alternative, window })
+        let address_closes = std::mem::take(&mut request.address_closes).into_iter()
+            .map(decode_address_close).collect::<Result<Vec<_>, _>>()?;
+        if !address_closes.is_empty() {
+            StoreClose::check_batch(&address_closes).map_err(error::anomaly)?;
+        }
+        Ok(Self { request, writes, bounds, alternative, window, address_closes })
     }
 
     fn transaction(
@@ -631,10 +659,17 @@ impl StoreAppendInput {
         incarnation: [u8; 16],
         scope: Option<&StoreScope>,
         admits_retained_basis: bool,
+        admits_address_close: bool,
         request_memory: std::sync::Arc<rtdb_columnar::MemoryReservation>,
     ) -> Result<(Transact, bool), Status> {
-        let Self { request, writes, bounds, alternative, window } = self;
-        let validation = append_decode::is_validation_append(writes.is_empty(), bounds.is_empty(), request.derives.is_empty());
+        let Self { request, writes, bounds, alternative, window, address_closes } = self;
+        if !address_closes.is_empty() && (scope.is_some() || !admits_address_close
+            || request.writer_fence.as_ref().is_none_or(|fence| fence.generation == 0))
+        {
+            return Err(Status::permission_denied("An address close requires the current unscoped Store writer generation"));
+        }
+        let validation = append_decode::is_validation_append(writes.is_empty() && address_closes.is_empty(),
+            bounds.is_empty(), request.derives.is_empty());
         let read_guards = ranges(request.reads)?;
         let reads_in_scope = scope.is_none_or(|scope| read_guards.iter().all(|range| scope.admits_read(&range.start, range.end.as_deref())));
         let writes_in_scope = scope.is_none_or(|scope| {
@@ -693,18 +728,57 @@ impl StoreAppendInput {
                 Guard::StoreWriterGeneration { incarnation, fence, generation, claim }
             });
         }
+        let append = StoreAppend { writes, bounds, derives: request.derives, window, alternative };
+        let op = if address_closes.is_empty() {
+            Op::Store(append)
+        } else if address_closes.iter().any(|close| matches!(close, StoreClose::Fact(_))) {
+            Op::StoreCloses { append, closes: address_closes }
+        } else {
+            let closes = address_closes.into_iter().map(|close| match close {
+                StoreClose::Address(close) => close,
+                StoreClose::Fact(_) => unreachable!("The fact-close batch was selected above"),
+            }).collect();
+            Op::StoreAddressCloses { append, closes }
+        };
         let transaction = Transact {
             key: request.key,
             require: Vec::new(),
             window: Window::default(),
             guards,
-            ops: vec![Op::Store(StoreAppend { writes, bounds, derives: request.derives, window, alternative })],
+            ops: vec![op],
             otherwise: Vec::new(),
             requires: Vec::new(),
             custody_request_digest: None,
             request_memory: Some(request_memory),
         };
         Ok((transaction, validation))
+    }
+}
+
+fn decode_address_close(close: proto::AddressClose) -> Result<StoreClose, Status> {
+    fn route(route: proto::ClosureRoute) -> Result<ClosureRoute, Status> {
+        Ok(ClosureRoute {
+            partition: route.partition.try_into().map_err(|_| error::incorrect("A closure partition has 16 bytes"))?,
+            world: route.world.try_into().map_err(|_| error::incorrect("A closure world has 16 bytes"))?,
+            relation: route.relation.try_into().map_err(|_| error::incorrect("A closure relation has 16 bytes"))?,
+        })
+    }
+
+    let source = route(close.source.ok_or_else(|| error::incorrect("An address close needs its source"))?)?;
+    let routes = close.routes.into_iter().map(route).collect::<Result<_, _>>()?;
+    if !close.logical_fact_id.is_empty() {
+        if !close.family_token.is_empty() {
+            return Err(error::incorrect("A close names either an address family or a logical fact ID"));
+        }
+        let logical_fact_id = LogicalFactId::try_from(close.logical_fact_id).map_err(error::anomaly)?;
+        let policy = FactClosePolicy::decode(&close.fact_close_policy).map_err(error::anomaly)?;
+        Ok(StoreClose::Fact(StoreFactClose { logical_fact_id, source, routes, policy }))
+    } else {
+        if !close.fact_close_policy.is_empty() {
+            return Err(error::incorrect("Only a logical fact close carries a hold policy"));
+        }
+        let family_token = close.family_token.try_into().map_err(|_| error::incorrect("An address family token has 32 bytes"))?;
+        Ok(StoreClose::Address(StoreAddressClose { family_token, source, routes }))
     }
 }
 
@@ -834,7 +908,7 @@ impl Service {
         let cutoff = hold.as_ref().and_then(|turn| turn.delivery_deadline());
         #[cfg(feature = "multi")]
         let deadline = if let Some(cutoff) = cutoff {
-            self.check_local_store_reply(driver, original, &call.cancellation, hold.as_ref()).await?;
+            self.check_local_store_reply(driver, original, &watched, &call.cancellation, hold.as_ref()).await?;
             if !cutoff.is_live() {
                 return Err(error::not_found("rtdb/cursor-expired", "The exact Store watch has no current retention receipt"));
             }
@@ -865,13 +939,13 @@ impl Service {
         }.encode_to_vec();
         #[cfg(feature = "multi")]
         {
-            let guard = StoreReplyGuard { database, basis: original, delivery, hold };
+            let guard = StoreReplyGuard { database, basis: original, ranges: watch.ranges, delivery, hold };
             self.check_store_reply_guard(call, &guard).await?;
             call.retain_store_reply(guard)?;
         }
         #[cfg(not(feature = "multi"))]
         self.check_local_store_reply(
-            driver, original, &call.cancellation,
+            driver, original, &watch.ranges, &call.cancellation,
         ).await?;
         #[cfg(not(feature = "multi"))]
         self.check_attachment(call, &database)?;
@@ -917,13 +991,13 @@ impl Service {
         }.encode_to_vec();
         #[cfg(feature = "multi")]
         {
-            let guard = StoreReplyGuard { database, basis: after, delivery, hold };
+            let guard = StoreReplyGuard { database, basis: after, ranges: changes.ranges().to_vec(), delivery, hold };
             self.check_store_reply_guard(call, &guard).await?;
             call.retain_store_reply(guard)?;
         }
         #[cfg(not(feature = "multi"))]
         {
-            self.check_local_store_reply(driver, after, &call.cancellation).await?;
+            self.check_local_store_reply(driver, after, changes.ranges(), &call.cancellation).await?;
             self.check_attachment(call, &database)?;
         }
         Ok(reply)
@@ -957,7 +1031,7 @@ impl Service {
         };
         let source = StoreRanges {
             service: self, driver, scope, incarnation, now: self.0.node.now(), cancellation: &call.cancellation,
-            oldest: std::sync::Mutex::new(retained_basis),
+            observation: std::sync::Mutex::new(RankObservation { oldest: retained_basis, ranges: Vec::new() }),
             retained_basis,
             #[cfg(feature = "multi")]
             delivery: std::sync::Mutex::new(None),
@@ -976,21 +1050,51 @@ impl Service {
         let delivery = source.delivery.into_inner().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
         #[cfg(feature = "multi")]
         let hold = source.hold.into_inner().map_err(|_| Status::internal("Rank retention state is unavailable"))?;
-        if let Some(oldest) = source.oldest.into_inner().map_err(|_| Status::internal("Rank delivery state is unavailable"))? {
+        let observation = source.observation.into_inner().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
+        if let Some(oldest) = observation.oldest {
             #[cfg(feature = "multi")]
             {
-                let guard = StoreReplyGuard { database, basis: oldest, delivery, hold };
+                let guard = StoreReplyGuard { database, basis: oldest, ranges: observation.ranges, delivery, hold };
                 self.check_store_reply_guard(call, &guard).await?;
                 call.retain_store_reply(guard)?;
                 return Ok(reply);
             }
             #[cfg(not(feature = "multi"))]
             self.check_local_store_reply(
-                driver, oldest, &call.cancellation,
+                driver, oldest, &observation.ranges, &call.cancellation,
             ).await?;
         }
         self.check_attachment(call, &database)?;
         Ok(reply)
+    }
+}
+
+#[cfg(test)]
+mod close_decode_tests {
+    use super::*;
+
+    fn wire(family_token: Vec<u8>, logical_fact_id: &str, policy: &[u8]) -> proto::AddressClose {
+        let route = proto::ClosureRoute { partition: vec![1; 16], world: vec![0; 16], relation: vec![2; 16] };
+        proto::AddressClose { family_token, source: Some(route.clone()), routes: vec![route],
+            logical_fact_id: logical_fact_id.into(), fact_close_policy: policy.into() }
+    }
+
+    #[test]
+    fn address_close_wire_requires_one_exact_address_kind() {
+        let valid = format!("a1_{}-_", "A".repeat(62));
+        let policy = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["a","b"]}"#;
+        assert!(matches!(decode_address_close(wire(vec![], &valid, policy)).unwrap(), StoreClose::Fact(_)));
+        assert!(matches!(decode_address_close(wire(vec![3; 32], "", &[])).unwrap(), StoreClose::Address(_)));
+        assert!(decode_address_close(wire(vec![3; 32], &valid, policy)).is_err());
+        assert!(decode_address_close(wire(vec![], "", &[])).is_err());
+        assert!(decode_address_close(wire(vec![], &valid, &[])).is_err());
+        assert!(decode_address_close(wire(vec![3; 32], "", policy)).is_err());
+        assert!(decode_address_close(wire(vec![], &format!("{valid}="), policy)).is_err());
+        assert!(decode_address_close(wire(vec![], &format!("a1_{}+/", "A".repeat(62)), policy)).is_err());
+        assert!(decode_address_close(wire(vec![], &format!("a1_{}é", "A".repeat(62)), policy)).is_err());
+        assert!(decode_address_close(wire(vec![], &valid, &[b" ", policy.as_slice()].concat())).is_err());
+        let unordered = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["b","a"]}"#;
+        assert!(decode_address_close(wire(vec![], &valid, unordered)).is_err());
     }
 }
 

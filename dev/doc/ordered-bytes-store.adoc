@@ -184,6 +184,22 @@ Outside the window the append answers `outside`.
 Inside it a write-free append validates and a successful write commits with the stamp `{ micros: sample, version: position }`.
 No pending timed v1 transaction blocks a store append, and no shared-main time floor raises one: each append settles at its own position.
 
+=== Blind address closure
+
+The staged writer protocol includes the ordered closure batch in the canonical request and only publishes its controls on primary acceptance.
+An epoch closure advances the Root slot and writes its marker and route steps at the primary stamp.
+A permanent fact close writes its immutable empty marker, its exact-source hold policy and the route steps at the same position.
+The policy carries the hold window, canonical label and covering member tags from the admitted Kernel declaration.
+A later occurrence keeps the first marker and policy available for Original custody recovery.
+Replay redecides the closure against the recorded predecessor and compares the receipt and effects before publication.
+
+The pending partition fence applies to Store pages, Watch, ChangedKeys, and native ordered bounds and claim reads.
+Delivery checks the requested ranges against the current ordered fence, including any authenticated follower suffix beyond the locally applied cut.
+Exact closure controls remain readable for recovery.
+The private scanner can tombstone a certified current marker and retain its exact inventory cursor.
+Retained marker bytes remain subject to the pending fence.
+Both writer capabilities are withheld pending protected derivative generations, verified readiness, and fixed-deadline key retirement.
+
 === Multi history reclamation
 
 The Multi writer can order an exclusive history floor at a settled, guarded cut.

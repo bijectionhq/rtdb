@@ -517,10 +517,9 @@ pub trait ServingDriver: Send + Sync {
         Ok(pages)
     }
 
-    /// Revalidate a materialized Store reply before release. Routes without
-    /// an ordered Store floor have no further floor check.
+    /// Revalidate a materialized Store reply before release.
     async fn check_local_store_basis(
-        &self, _basis: Basis, _cancellation: &CancellationToken,
+        &self, _basis: Basis, _ranges: &[KeyRange], _cancellation: &CancellationToken,
         #[cfg(feature = "multi")] _turn: Option<&StoreReadTurn>,
     ) -> Result<()> {
         Ok(())

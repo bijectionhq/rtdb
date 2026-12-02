@@ -404,7 +404,7 @@ async fn run(recorder: &mut Recorder) {
     assert_eq!(turn.basis(), old);
     let observed = store_pages(&mut local, At::Exactly(old), schedule.historical_layout).await;
     assert_eq!(oracle::check_pages(&observed, &historical_pages), Ok(()), "historical pages: {observed:?}");
-    local.check_local_store_basis(old, Some(&turn)).await.unwrap();
+    local.check_local_store_basis(old, &[], Some(&turn)).await.unwrap();
     drop(turn);
     local.finish_held_store_watch(StoreVersionHoldKey { basis: old, id: read_id }, READER, receiver).await.unwrap();
     drop(local);

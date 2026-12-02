@@ -5,6 +5,7 @@ use std::{
 
 use rtdb_format::journal::{Checkpoint, Hold, ObjectId, ObjectKind, Record, StoreHoldChange};
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
+use rtdb_index::branches::store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}};
 use rtdb_index::branches::store::watch::{StoreEffectScope, StoreWatchIndex, store_key};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
 use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page, ReplayBookmark, RetainedPrefix, history::HistorySuffixVerifier};
@@ -944,13 +945,15 @@ impl Committed {
         (&self.effects.groups, &self.effects.store_touches)
     }
 
-    /// Validate a locally materialized Store read against the current ordered
-    /// floor while leaving the assigned follower's applied cut untouched.
-    pub(crate) async fn require_retained_store_delivery(&self, stream: &Stream, basis: Basis) -> Result<()> {
-        let floor = self.store_purge_floor.max(self.transactions.index().store_history_floor());
+    /// Validate a materialized Store reply against the current journal, without applying its suffix.
+    pub(crate) async fn require_retained_store_delivery(&self, stream: &Stream, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
+        let index = self.transactions.index();
+        let floor = self.store_purge_floor.max(index.store_history_floor());
         if basis.position() < floor {
             return Err(store_delivery_expired());
         }
+        index.require_store_closure_ready(ranges)?;
+        let check_closures = ranges.iter().any(needs_closure_check);
         let end = stream.head().await?;
         if end < self.head {
             return Err(journal_head_regressed(end, self.head));
@@ -974,6 +977,11 @@ impl Committed {
                 // This scan admits no transaction effects. Timed transaction
                 // sidecars are verified by replay when it applies the prefix.
                 match stream.decode_unproven(lsn, &bytes).await?.record {
+                    Record::Tx { payload, .. } if check_closures => {
+                        if let TransactionRecord::Tx(tx) = TransactionRecord::decode(&payload)? {
+                            check_unapplied_closures(tx.effects(), ranges)?;
+                        }
+                    }
                     Record::StorePurgeFloor { keep_from, .. } | Record::StorePurgeReclaim { keep_from, .. }
                         if basis.position() < keep_from => return Err(store_delivery_expired()),
                     Record::Checkpoint(cut) if cut.restore => return Err(journal_record_regressed(self.head)),

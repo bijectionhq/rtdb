@@ -172,8 +172,8 @@ impl Service {
             return Err(error::incorrect("The timed Store pair needs matching writer fences and different keys"));
         }
         let shape = companion_shape(preview.clone());
-        let (preview, validation) = StoreAppendInput::parse(preview)?.transaction(incarnation, None, true, Arc::clone(&memory))?;
-        let (effect, effect_validation) = StoreAppendInput::parse(effect)?.transaction(incarnation, None, true, memory)?;
+        let (preview, validation) = StoreAppendInput::parse(preview)?.transaction(incarnation, None, true, false, Arc::clone(&memory))?;
+        let (effect, effect_validation) = StoreAppendInput::parse(effect)?.transaction(incarnation, None, true, false, memory)?;
         if validation || effect_validation {
             return Err(error::incorrect("The timed Store pair requires two appends with effects"));
         }
@@ -217,7 +217,7 @@ impl Service {
                         return Err(protocol_error(error::incorrect("The Kernel confirmation changed its prepared append shape")));
                     }
                     let (confirmed, _) = StoreAppendInput::parse(confirmed).map_err(protocol_error)?
-                        .transaction(incarnation, None, true, memory).map_err(protocol_error)?;
+                        .transaction(incarnation, None, true, false, memory).map_err(protocol_error)?;
                     input.end().await.map_err(protocol_error)?;
                     call.session.caller.principal.revalidate(service.0.node.now()).await?;
                     service.check_attachment(&call, &database).map_err(protocol_error)?;

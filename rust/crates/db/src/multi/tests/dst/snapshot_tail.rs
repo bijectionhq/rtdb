@@ -564,7 +564,7 @@ async fn run(trace: &mut Trace) -> TailFault {
         &held_model,
     );
     successor
-        .check_local_store_basis(held_basis, Some(&turn))
+        .check_local_store_basis(held_basis, &[], Some(&turn))
         .await
         .unwrap();
     drop(turn);

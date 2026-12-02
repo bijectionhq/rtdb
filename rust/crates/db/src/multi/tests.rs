@@ -685,7 +685,7 @@ async fn store_reply_waits_for_a_durable_append_to_apply() {
     let committed = journal.handle(NODE_2_IDENTITY).head(stream).await.unwrap();
     assert_eq!(committed, next(before).unwrap());
     assert_eq!(database.lock().await.state().head, before);
-    let mut confirmation = Box::pin(writes.check_local_store_basis(basis, Some(&turn)));
+    let mut confirmation = Box::pin(writes.check_local_store_basis(basis, &[], Some(&turn)));
     tokio::select! {
         biased;
         result = &mut confirmation => panic!("read was certified before applying: {result:?}"),
@@ -735,7 +735,7 @@ async fn store_version_holds_and_purge_share_the_writer_queue() {
     assert_ne!(first.key.id, second.key.id);
     let turn = database.lock().await.enter_held_store_watch(current, reader, second.key, [9; 16], watch_receiver(8)).await.unwrap();
     cluster.at(35);
-    assert_eq!(database.lock().await.check_local_store_basis(current, Some(&turn)).await.unwrap_err().code,
+    assert_eq!(database.lock().await.check_local_store_basis(current, &[], Some(&turn)).await.unwrap_err().code,
         "rtdb/cursor-expired");
     assert_eq!(writes.store_version_hold(reader, StoreVersionHoldRequest::Reopen(second.key)).await.unwrap_err().code,
         "rtdb.store/hold-unavailable");
@@ -793,7 +793,7 @@ async fn store_version_hold_survives_checkpoint_and_replacement_writer() {
         "rtdb.store/purge-retention");
     assert_eq!(successor.enter_held_store_watch(current, reader, hold.key, [9; 16], watch_receiver(8)).await.err().unwrap().code,
         "rtdb/cursor-expired");
-    assert_eq!(successor.check_local_store_basis(old, Some(&stale)).await.unwrap_err().code,
+    assert_eq!(successor.check_local_store_basis(old, &[], Some(&stale)).await.unwrap_err().code,
         "rtdb.store/stale-read-turn");
     drop(stale);
     successor.finish_held_store_watch(StoreVersionHoldKey { basis: old, id: stale_id }, reader, receiver).await.unwrap();
@@ -830,12 +830,12 @@ async fn store_version_hold_survives_checkpoint_and_replacement_writer() {
         assert_eq!(page.entries[0].value.as_deref(), Some(b"retained".as_slice()));
         assert_eq!(page.entries[0].written, old);
         assert!(page.resume.is_none());
-        successor.check_local_store_basis(basis, Some(read_turn)).await.unwrap();
+        successor.check_local_store_basis(basis, &[], Some(read_turn)).await.unwrap();
     }
     let release = StoreVersionHoldRequest::Release(hold.key);
     assert_eq!(successor.store_version_hold(reader, release).await.unwrap(), StoreVersionHoldReply::Released(hold.key));
-    successor.check_local_store_basis(old, Some(&turn)).await.unwrap();
-    successor.check_local_store_basis(current, Some(&window)).await.unwrap();
+    successor.check_local_store_basis(old, &[], Some(&turn)).await.unwrap();
+    successor.check_local_store_basis(current, &[], Some(&window)).await.unwrap();
     drop(window);
     drop(turn);
     assert_eq!(successor.enter_held_store_turn(exact, reader, hold.key, id, receiver).await.err().unwrap().code,
@@ -877,7 +877,7 @@ async fn store_watch_receipt_fences_journal_trim_through_release_and_drain() {
     let ahead = Basis::new(current.incarnation(), control.position() + 1);
     assert_eq!(writer.enter_local_store_watch(ahead).await.err().unwrap().code, "rtdb/change-basis-ahead");
     let ordinary = writer.enter_local_store_watch(control).await.unwrap();
-    writer.check_local_store_basis(control, Some(&ordinary)).await.unwrap();
+    writer.check_local_store_basis(control, &[], Some(&ordinary)).await.unwrap();
     drop(ordinary);
     assert_eq!(writer.enter_held_store_watch(control, [2; 32], held.key, [9; 16], watch_receiver(8)).await.err().unwrap().code,
         "rtdb/cursor-expired");
@@ -885,7 +885,7 @@ async fn store_watch_receipt_fences_journal_trim_through_release_and_drain() {
     writer.store_version_hold(reader, StoreVersionHoldRequest::Release(held.key)).await.unwrap();
     assert_eq!(writer.enter_held_store_watch(control, reader, held.key, [9; 16], watch_receiver(8)).await.err().unwrap().code,
         "rtdb/cursor-expired");
-    writer.check_local_store_basis(control, Some(&turn)).await.unwrap();
+    writer.check_local_store_basis(control, &[], Some(&turn)).await.unwrap();
     assert!(writer.checkpoint_retained_suffix(1).await.unwrap().is_none());
     drop(turn);
     writer.finish_held_store_watch(StoreVersionHoldKey { basis: old, id: [9; 16] }, reader, watch_receiver(8)).await.unwrap();
@@ -975,7 +975,7 @@ async fn store_watch_receipt_survives_trim_of_controls_after_its_cut() {
     let history = writer.fresh_history().await.unwrap();
     assert_eq!(history.after_floor, current.position());
     assert_eq!(history.store_touches.first_touch(&watched, 0).unwrap(), None);
-    writer.check_local_store_basis(current, Some(&active)).await.unwrap();
+    writer.check_local_store_basis(current, &[], Some(&active)).await.unwrap();
     drop(active);
     writer.finish_held_store_watch(StoreVersionHoldKey { basis: current, id: [9; 16] }, reader, watch_receiver(8)).await.unwrap();
     assert_eq!(writer.enter_local_store_watch(old).await.err().unwrap().code, "rtdb/cursor-expired");
@@ -2538,7 +2538,7 @@ async fn cancelled_store_head_verification_keeps_the_applied_writer() {
     assert_eq!(writer.role(), Role::Writer(Epoch(1)));
     assert_eq!(writer.state().head, head);
     let turn = writer.enter_local_store_read(At::Exactly(basis)).await.unwrap();
-    writer.check_local_store_basis(basis, Some(&turn)).await.unwrap();
+    writer.check_local_store_basis(basis, &[], Some(&turn)).await.unwrap();
 }
 
 #[tokio::test]
@@ -3665,7 +3665,7 @@ async fn signed_store_version_hold_replays_pages_and_drains_after_keeper_restart
     assert_eq!(writer.store_version_hold(reader, reopen).await.unwrap_err().code, "rtdb/no-writer");
     assert_eq!(successor.store_version_hold([2; 32], reopen).await.unwrap_err().code, "rtdb.store/hold-unavailable");
     assert_eq!(successor.store_version_hold(reader, reopen).await.unwrap(), StoreVersionHoldReply::Held(hold));
-    assert_eq!(successor.check_local_store_basis(old, Some(&stale)).await.unwrap_err().code,
+    assert_eq!(successor.check_local_store_basis(old, &[], Some(&stale)).await.unwrap_err().code,
         "rtdb.store/stale-read-turn");
     drop(stale);
     assert_eq!(successor.publish_store_purge_floor(current, current.position(), 0, &[], None).await.unwrap_err().code,
@@ -3704,13 +3704,13 @@ async fn signed_store_version_hold_replays_pages_and_drains_after_keeper_restart
         assert_eq!(page.entries[0].value.as_deref(), Some(b"retained".as_slice()));
         assert_eq!(page.entries[0].written, old);
         assert!(page.resume.is_none());
-        successor.check_local_store_basis(basis, Some(read_turn)).await.unwrap();
+        successor.check_local_store_basis(basis, &[], Some(read_turn)).await.unwrap();
     }
 
     let release = StoreVersionHoldRequest::Release(hold.key);
     assert_eq!(successor.store_version_hold(reader, release).await.unwrap(), StoreVersionHoldReply::Released(hold.key));
-    successor.check_local_store_basis(old, Some(&turn)).await.unwrap();
-    successor.check_local_store_basis(current, Some(&window)).await.unwrap();
+    successor.check_local_store_basis(old, &[], Some(&turn)).await.unwrap();
+    successor.check_local_store_basis(current, &[], Some(&window)).await.unwrap();
     drop(window);
     drop(turn);
     successor.finish_held_store_watch(StoreVersionHoldKey { basis: old, id }, reader, receiver).await.unwrap();

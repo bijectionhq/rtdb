@@ -36,7 +36,7 @@ impl StoreChanges {
         let mut disjoint: Vec<KeyRange> = Vec::new();
         for range in ranges {
             if let Some(previous) = disjoint.last_mut()
-                && previous.end.as_ref().is_none_or(|end| end.as_slice() >= range.start.as_slice())
+                && previous.end.as_ref().is_none_or(|end| end.as_slice() > range.start.as_slice())
             {
                 if previous.end.as_ref().is_some_and(|end| range.end.as_ref().is_none_or(|next| next > end)) {
                     previous.end = range.end;
@@ -52,6 +52,8 @@ impl StoreChanges {
         let past = self.ranges.partition_point(|range| range.start.as_slice() <= key);
         past > 0 && self.ranges[past - 1].contains(key)
     }
+
+    pub fn ranges(&self) -> &[KeyRange] { &self.ranges }
 
     pub(crate) fn page<'a, K: Iterator<Item = &'a [u8]>>(
         &self, floor: Basis, head: Basis, groups: impl IntoIterator<Item = (Basis, usize, K)>,

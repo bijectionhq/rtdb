@@ -118,6 +118,34 @@ impl TransactPipeline {
 
     pub fn in_flight(&self) -> usize { self.in_flight.len() }
 
+    /// Stage one private bounded closure inventory page and its exact marker
+    /// tombstones at the acknowledged predecessor. The record's acknowledgement
+    /// advances scan progress while the serving fence remains in place.
+    pub fn decide_closure_scan(&mut self, route: ClosureRoute, writer: StoreWriterClaim, now: Timestamp)
+        -> Result<Option<Decision>>
+    {
+        if !self.in_flight.is_empty() || !self.timed.is_empty() || self.durable.pending.is_some() {
+            return Ok(None);
+        }
+        address_close::scan::require_writer(&self.speculative, writer)?;
+        let Some(scan) = address_close::scan::PreparedScan::take(&self.speculative, route)? else { return Ok(None); };
+        let position = self.next_position;
+        let (tx, after) = scan.stage(&self.speculative, writer, position, now)?;
+        let key = TxKey { namespace: tx.receipt_namespace, key: tx.receipt.key.clone() };
+        if self.durable.receipts.get(&key.namespace).is_some_and(|receipts| receipts.contains_key(&key.key)) {
+            return Err(invalid_record());
+        }
+        let record = TransactionRecord::Tx(tx.clone()).encode()?;
+        let next = position.checked_add(1).ok_or_else(exhausted)?;
+        let receipt = StoredReceipt { receipt: tx.receipt, fingerprint: tx.fingerprint, receipt_namespace: tx.receipt_namespace,
+            installed: None, workload: None, workload_digest: None, timed_store: None };
+        self.speculative = after.clone();
+        self.next_position = next;
+        self.deciding.insert(key.clone(), position);
+        self.in_flight.push_back(InFlight { position, key, entry: Entry::Untimed { after, receipt } });
+        Ok(Some(Decision::Append { position, record }))
+    }
+
     /// Original positions of timed writes still waiting for their terminal record.
     pub fn awaiting_terminal(&self) -> impl Iterator<Item = u64> + '_ { self.timed.keys().copied() }
 

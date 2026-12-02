@@ -2,7 +2,7 @@ use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, tim
 
 use rtdb_crypt::{Generation, Kms, tokens::TokenAuthority};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, ObjectKind, Pin, Record};
-use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex, store::StoreWriterHandoff};
+use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex, store::{KeyRange, StoreWriterHandoff}};
 use rtdb_lineage::{ApplicationStream, HandoffFence, SignedApplicationCut};
 use rtdb_storage::ranked_admission::RankedAdmissionWriter;
 use rtdb_storage::{IoClass, IoRegion};
@@ -950,12 +950,12 @@ impl MultiDatabase {
         Ok((state.transactions.index().clone(), state.generation))
     }
 
-    pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis) -> Result<()> {
-        self.follower_state(owner)?.require_retained_store_delivery(&self.stream, basis).await
+    pub async fn check_follower_store_basis(&self, owner: &Arc<()>, basis: Basis, ranges: &[KeyRange]) -> Result<()> {
+        self.follower_state(owner)?.require_retained_store_delivery(&self.stream, basis, ranges).await
     }
 
     /// The final byte reply must still admit its oldest consulted basis.
-    pub async fn check_local_store_basis(&mut self, basis: Basis, turn: Option<&StoreReadTurn>) -> Result<()> {
+    pub async fn check_local_store_basis(&mut self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
         self.refresh().await?;
         self.require_active()?;
         if basis.incarnation() != self.incarnation() {
@@ -964,7 +964,7 @@ impl MultiDatabase {
         let turn = turn.ok_or_else(store_hold::stale_read_turn)?;
         self.require_local_store_turn(basis, turn).await?;
         let state = self.state();
-        state.require_retained_store_delivery(&self.stream, turn.retained_from()).await?;
+        state.require_retained_store_delivery(&self.stream, turn.retained_from(), ranges).await?;
         self.check_generation(state.generation).await?;
         turn.require_unexpired(self.upper())
     }

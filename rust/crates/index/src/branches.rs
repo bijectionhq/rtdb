@@ -925,11 +925,20 @@ impl BranchIndex {
     ) -> Result<()> {
         use rtdb_format::data::StoredOperation;
 
+        let require_classic_id = |id: &EntityId| -> Result<()> {
+            if *table == store::store_table()
+                && matches!(id, EntityId::Binary(key) if store::closure_fence::owns_address_key(key) || store::closure_fence::is_contribution_key(key))
+            {
+                return Err(Anomaly::incorrect("rtdb.store/address-close-overlap", "A Classic write cannot change native closure state"));
+            }
+            Ok(())
+        };
         let cut = self.head;
         let written = classic_transaction.map_or(WrittenVersion::Unpositioned, WrittenVersion::Classic);
         match operation {
             StoredOperation::Put(cells) => {
                 let id = cells.get("_id").ok_or_else(classic_identity)?.entity_id().map_err(|_| classic_identity())?;
+                require_classic_id(&id)?;
                 let address = (table.clone(), id.clone());
                 if self.classic_iids.get(&address).is_some_and(|known| *known != iid) {
                     return Err(classic_identity());
@@ -949,6 +958,7 @@ impl BranchIndex {
                 let ids = self.branches[MAIN_BRANCH].tables.get(table).into_iter()
                     .flat_map(|rows| rows.events.keys()).filter(|id| self.physical_iid(table, id) == iid)
                     .cloned().collect::<Vec<_>>();
+                ids.iter().try_for_each(require_classic_id)?;
                 for id in ids {
                     let effect = if erase {
                         BranchEffect::Erase { branch: Some(MAIN_BRANCH.into()), table: table.clone(), id }

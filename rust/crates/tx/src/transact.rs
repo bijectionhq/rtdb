@@ -15,7 +15,7 @@ use rtdb_index::branches::store::{
     DeriveWorkBudget, MAX_ORDERED_DERIVE_WORK, STORE_DERIVATION_WORK_BOUND as INDEX_DERIVATION_WORK_BOUND,
     StoreStamp, StoreWriterClaim, StoreWriterFence, StoreWriterHandoff, VALUE_COLUMN, check_bounds,
     check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value,
-    resolve_derives, stamp_writes, store_table,
+    closure_fence::{is_contribution_key, owns_address_key}, resolve_derives, resolve_derives_capturing, stamp_writes, store_table,
 };
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Interval, LogicalType, ReplicaPosition, Result, SourcePosition, StructFields, TableRef,
@@ -26,6 +26,7 @@ pub use rtdb_types::rtdb_v1::{ValidTime, ValidTimeBound};
 use serde::{Deserialize, Serialize, Serializer};
 use sha2::{Digest, Sha256};
 
+mod address_close;
 pub mod checkpoint_pages;
 mod checkpoint_input;
 mod custody_prepare;
@@ -42,6 +43,7 @@ mod store_writer;
 pub mod workload;
 use workload::Family as WorkloadFamily;
 
+pub use address_close::{ClosureRoute, FactClosePolicy, LogicalFactId, StoreAddressClose, StoreClose, StoreFactClose};
 pub use custody_prepare::prepare_custody;
 pub use custody_release::{CUSTODY_RELEASE_NAMESPACE, CustodyWriterFence, TrustedCustodyAdmission, TrustedCustodyCommand, TrustedCustodyRelease};
 pub use pipeline::{Decision, Terminal, TransactPipeline, TxKey};
@@ -73,11 +75,22 @@ pub struct Transact {
     pub request_memory: Option<Arc<rtdb_columnar::MemoryReservation>>,
 }
 
+const ADDRESS_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.address-close.v1\0";
+const FACT_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.fact-close.v1\0";
+
 impl Transact {
-    /// The store append this request is, when its one operation is [`Op::Store`].
+    /// The ordinary append payload of a single Store operation.
     pub fn store_append(&self) -> Option<&StoreAppend> {
         match self.ops.as_slice() {
-            [Op::Store(append)] => Some(append),
+            [Op::Store(append) | Op::StoreAddressCloses { append, .. } | Op::StoreCloses { append, .. }] => Some(append),
+            _ => None,
+        }
+    }
+
+    fn store_close_batch(&self) -> Option<address_close::CloseBatch<'_>> {
+        match self.ops.as_slice() {
+            [Op::StoreAddressCloses { closes, .. }] => Some(address_close::CloseBatch::Address(closes)),
+            [Op::StoreCloses { closes, .. }] => Some(address_close::CloseBatch::WithFacts(closes)),
             _ => None,
         }
     }
@@ -102,14 +115,20 @@ impl Transact {
     }
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
-        encoding::encode(self).map(CanonicalRequest)
-            .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))
+        let payload = encoding::encode(self)
+            .map_err(|error| Anomaly::incorrect("rtdb/transaction-encoding", error.to_string()))?;
+        Ok(CanonicalRequest(match self.store_close_batch() {
+            Some(address_close::CloseBatch::Address(_)) => [ADDRESS_CLOSE_CANONICAL, payload.as_slice()].concat(),
+            Some(address_close::CloseBatch::WithFacts(_)) => [FACT_CLOSE_CANONICAL, payload.as_slice()].concat(),
+            None => payload,
+        }))
     }
 
     /// Decode a request captured by an input log. The caller still resolves it
     /// at the writer's ordered prefix with the route's verified authority.
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
-        let request: Self = encoding::decode(bytes).map_err(|error| {
+        let payload = strip_close_domain(bytes);
+        let request: Self = encoding::decode(payload).map_err(|error| {
             Anomaly::incorrect("rtdb/transaction-encoding", error.to_string())
         })?;
         validate_key(&request.key)?;
@@ -200,12 +219,23 @@ impl Transact {
     }
 }
 
+fn strip_close_domain(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(ADDRESS_CLOSE_CANONICAL).or_else(|| bytes.strip_prefix(FACT_CLOSE_CANONICAL)).unwrap_or(bytes)
+}
+
 /// A [`Transact`]'s canonical encoding, as its logs record it, digests cover it
 /// and peers forward it. [`Transact::decode_canonical_request`] decodes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanonicalRequest(Vec<u8>);
 
 impl CanonicalRequest {
+    fn is_store_close(&self) -> bool {
+        self.0.starts_with(ADDRESS_CLOSE_CANONICAL) || self.0.starts_with(FACT_CLOSE_CANONICAL)
+    }
+
+    fn payload(&self) -> &[u8] {
+        strip_close_domain(self.as_bytes())
+    }
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
 
     pub fn decode(&self) -> Result<Transact> { Transact::decode_canonical_request(&self.0) }
@@ -333,17 +363,22 @@ pub enum Op {
     /// `rtdb.store.v1.Append`'s writes and window: the request's only operation,
     /// resolved by [`TransactState::resolve_store`], never executed as an operation.
     Store(StoreAppend),
-    // The variants that skip deserializing stay last: a derived decoder numbers
-    // only the variants it accepts, so one placed earlier would shift the binary
-    // index of every accepted variant after it.
-    #[serde(skip_deserializing)]
+    // Keep the native-only tags occupied so later canonical operations can
+    // be decoded without renumbering earlier request fingerprints.
+    #[serde(deserialize_with = "reject_native_operation")]
     CustodyRelease(CustodyRelease),
-    #[serde(skip_deserializing)]
+    #[serde(deserialize_with = "reject_native_operation")]
     AdmitCustodyResponse(CustodyResponseAdmission),
-    #[serde(skip_deserializing)]
+    #[serde(deserialize_with = "reject_native_operation")]
     NativeCustodyTransfer { custody: NativeCheckpointCustody, destination: Option<Basis> },
-    #[serde(skip_deserializing)]
+    #[serde(deserialize_with = "reject_native_operation")]
     NativeDependentCustody(NativeDependentCustodyOrder),
+    StoreAddressCloses { append: StoreAppend, closes: Vec<StoreAddressClose> },
+    StoreCloses { append: StoreAppend, closes: Vec<StoreClose> },
+}
+
+fn reject_native_operation<'de, D: serde::Deserializer<'de>, T>(_: D) -> std::result::Result<T, D::Error> {
+    Err(serde::de::Error::custom("A native custody operation cannot be decoded from a request"))
 }
 
 /// A store append (`dev/doc/ordered-bytes-store.adoc`): its writes, with stamp
@@ -634,7 +669,7 @@ impl TimedStoreEvidence {
         let (Some(start), Some(end)) = (append.window.not_before, append.window.before) else {
             return Err(timed_store_shape());
         };
-        if append.writes.is_empty() || start >= self.before || self.before > end
+        if append.writes.is_empty() || request.store_close_batch().is_some() || start >= self.before || self.before > end
             || request.window != Window::default() || !request.otherwise.is_empty()
             || !request.require.is_empty() || !request.requires.is_empty() || request.custody_request_digest.is_some()
         {
@@ -814,6 +849,9 @@ impl ResolvedTransact {
     }
 
     fn validate_admission(&self) -> Result<()> {
+        if self.request.as_ref().is_some_and(address_close::scan::is_scan) {
+            return address_close::scan::validate_journal_admission(self);
+        }
         // The leading fields of `Transact`, in its declaration order.
         #[derive(Deserialize)]
         struct AdmissionFields {
@@ -866,7 +904,7 @@ impl ResolvedTransact {
         }
         // A record without funding replays from its stored effects and digest.
         if let Some(request) = &self.request {
-            let fields: AdmissionFields = encoding::decode_prefix(request.as_bytes()).map_err(|_| invalid_record())?;
+            let fields: AdmissionFields = encoding::decode_prefix(request.payload()).map_err(|_| invalid_record())?;
             let window_matches = if self.workload.is_some() {
                 self.receipt_namespace.is_some()
                     && fields.window.before.is_none_or(|before| self.before.is_some_and(|cutoff| cutoff <= before))
@@ -1550,7 +1588,7 @@ impl TransactState {
                 return Ok((Resolution::Answer(replay(&stored.receipt)), None));
             }
         }
-        if request.ops.iter().chain(&request.otherwise).any(|op| matches!(op, Op::Store(_))) {
+        if request.ops.iter().chain(&request.otherwise).any(|op| matches!(op, Op::Store(_) | Op::StoreAddressCloses { .. } | Op::StoreCloses { .. })) {
             let append = request.store_append().ok_or_else(store_append_shape)?;
             if authority.is_some() || workload.is_some() || funded_request || hold.is_some() || receipt_namespace.is_some() {
                 return Err(store_append_shape());
@@ -1692,6 +1730,11 @@ impl TransactState {
             Err(error) if error.is_caller_error() => (Outcome::Refused { error }, Vec::new(), advanced),
             Err(error) => return Err(error),
         };
+        if address_close::has_owned_effects(&effects) || address_close::has_contribution_effects(&effects)
+            || address_close::changes_owned_store_table(view.index, &effects)
+        {
+            return Err(Anomaly::incorrect("rtdb.store/closure-contribution", "An ordinary transaction cannot change native closure state"));
+        }
         let receipt = Receipt {
             key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
             erasure: effects.iter().any(|effect| matches!(effect, BranchEffect::Erase { .. })).then_some(Erasure::Pending),
@@ -1746,11 +1789,30 @@ impl TransactState {
             return Err(store_append_shape());
         }
         view.index.require_store_writer(writer)?;
+        let close_batch = request.store_close_batch();
+        if let Some(closes) = close_batch {
+            if !writer.is_some_and(|(_, _, generation, _)| generation > 0) || timed_store.is_some() {
+                return Err(store_append_shape());
+            }
+            closes.check()?;
+        }
+        if append.writes.iter().chain(append.alternative.iter().flat_map(|denial| &denial.writes))
+            .any(|write| is_contribution_key(&write.key)) && !writer.is_some_and(|(_, _, generation, _)| generation > 0)
+        {
+            return Err(store_append_shape());
+        }
         let Window { not_before, before } = append.window;
         if not_before.zip(before).is_some_and(|(start, end)| start >= end) {
             return Err(Anomaly::incorrect("rtdb.store/empty-window", "The store append's window is empty"));
         }
+        if append.writes.iter().chain(append.alternative.iter().flat_map(|denial| &denial.writes))
+            .any(|write| owns_address_key(&write.key))
+            || append.bounds.iter().any(|bound| owns_address_key(&bound.key) || is_contribution_key(&bound.key))
+        {
+            return Err(Anomaly::incorrect("rtdb.store/address-close-overlap", "An ordinary write overlaps receiver-owned address state"));
+        }
         check_placeholders(&append.writes)?;
+        address_close::check_contribution_writes(&append.writes)?;
         check_bounds(&append.bounds)?;
         let decoded_derives = check_derives(&append.derives, &append.writes)?;
         let empty_claims = BTreeSet::new();
@@ -1764,10 +1826,11 @@ impl TransactState {
                 return Err(store_append_shape());
             }
             check_placeholders(&denial.writes)?;
+            address_close::check_contribution_writes(&denial.writes)?;
             check_denial_derives(&decoded_derives, selected_claims, &denial.derives, &denial.writes)
         }).transpose()?;
         let head = view.index.head();
-        let mutates = !append.writes.is_empty() || !append.bounds.is_empty() || !decoded_derives.is_empty();
+        let mutates = !append.writes.is_empty() || !append.bounds.is_empty() || !decoded_derives.is_empty() || close_batch.is_some();
         let receipt = |basis: Basis, system_time: Timestamp, outcome: Outcome| Receipt {
             key: request.key.clone(), basis, system_time, outcome, replayed: false, erasure: None, decision_clock: None, store_reading: Some(now),
         };
@@ -1830,6 +1893,7 @@ impl TransactState {
         if failed.is_empty() && !append.bounds.is_empty() {
             let store_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
             for (idx, bound) in append.bounds.iter().enumerate() {
+                store_view.require_closure_ready_for_key(&bound.key)?;
                 let current = match bound_updates.get(&bound.key) {
                     Some(&value) => value,
                     None => decode_bound_value(store_view.store_value(&bound.key)?)?,
@@ -1861,6 +1925,11 @@ impl TransactState {
         });
         let has_derives = !decoded_derives.is_empty()
             || denial_derives.as_deref().is_some_and(|derives| !derives.is_empty());
+        let mut marker_publications = if timed_store.is_none() {
+            address_close::marker::MarkerPublications::prepare(&append.writes, &decoded_derives)
+        } else {
+            address_close::marker::MarkerPublications::default()
+        };
         let mut derive_work = if has_derives
             && (selected_denial || (mutates && failed.is_empty() && failed_bound.is_none()))
         {
@@ -1874,7 +1943,9 @@ impl TransactState {
         let mut derived = if mutates && failed.is_empty() && failed_bound.is_none() {
             if let Some(work) = derive_work.as_mut() {
                 let prior_view = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
-                let derived = resolve_derives(&prior_view, &decoded_derives, stamp, work)?;
+                prior_view.require_store_claims_ready(&decoded_derives)?;
+                let derived = resolve_derives_capturing(&prior_view, &decoded_derives, stamp, work,
+                    |derive, previous, ordinal, emitted| marker_publications.capture(derive, previous, ordinal, emitted, stamp))?;
                 let has_selected_claims = matches!(
                     append.alternative.as_ref().map(|denial| &denial.check),
                     Some(StoreDenialCheck::Claims(_)),
@@ -1949,14 +2020,36 @@ impl TransactState {
             store_apply::StoreApplyDecision::ApplyPrimary { .. }
             | store_apply::StoreApplyDecision::ApplyDenialAlternative { .. } => {
                 let mut ops: Vec<Op> = Vec::new();
-                let bound_writes = bound_updates.into_iter().map(|(key, next)| (key, Some(next.to_be_bytes().to_vec())));
                 let is_denial = matches!(apply_decision, store_apply::StoreApplyDecision::ApplyDenialAlternative { .. });
                 let writes = if is_denial {
                     &append.alternative.as_ref().expect("A selected denial has writes").writes
                 } else {
                     &append.writes
                 };
-                for (key, value) in derived.into_iter().chain(stamp_writes(writes, stamp)?).chain(bound_writes) {
+                let stamped = stamp_writes(writes, stamp)?;
+                if derived.iter().any(|(key, _)| is_contribution_key(key))
+                    || bound_updates.keys().any(|key| is_contribution_key(key))
+                    || writes.iter().zip(&stamped).any(|(write, (key, _))| {
+                        is_contribution_key(&write.key) != is_contribution_key(key)
+                    })
+                {
+                    return Err(Anomaly::incorrect("rtdb.store/closure-contribution", "An ordinary effect cannot replace closure inventory"));
+                }
+                let ordinary_writes = || derived.iter().chain(&stamped).map(|(key, _)| key.as_slice())
+                    .chain(bound_updates.keys().map(Vec::as_slice));
+                if ordinary_writes().any(owns_address_key) {
+                    return Err(Anomaly::incorrect("rtdb.store/address-close-overlap", "An ordinary write overlaps receiver-owned address state"));
+                }
+                let address_writes = if !is_denial && let Some(closes) = close_batch {
+                    let prior = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
+                    address_close::stage(&prior, closes, stamp, ordinary_writes())?
+                } else {
+                    Vec::new()
+                };
+                let marker_writes = if is_denial { Vec::new() }
+                    else { marker_publications.writes(&derived, &stamped, &bound_updates, stamp)? };
+                let bound_writes = bound_updates.into_iter().map(|(key, next)| (key, Some(next.to_be_bytes().to_vec())));
+                for (key, value) in derived.into_iter().chain(stamped).chain(bound_writes).chain(address_writes).chain(marker_writes) {
                     let id = EntityId::Binary(key);
                     // Consecutive puts and deletes keep their order, so a later write of a key wins.
                     match (value, ops.last_mut()) {
@@ -2155,6 +2248,58 @@ impl TransactState {
         self.apply_capturing(position, record, Vec::clone)
     }
 
+    fn check_address_close_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
+        if tx.request.as_ref().is_some_and(address_close::scan::is_scan) {
+            return address_close::scan::verify_replay(&self.index, position, tx);
+        }
+        let canonical = tx.request.as_ref();
+        let request = if canonical.is_some_and(CanonicalRequest::is_store_close) {
+            canonical.ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?
+        } else {
+            if tx.receipt_namespace == Some(address_close::scan::receipt_namespace()) {
+                return Err(invalid_record());
+            }
+            let Some(request) = address_close::check_contribution_record(&self.index, tx)? else {
+                return if address_close::has_owned_effects(&tx.effects)
+                    || address_close::changes_owned_store_table(&self.index, &tx.effects)
+                {
+                    Err(invalid_record())
+                } else {
+                    Ok(())
+                };
+            };
+            request
+        };
+        let canonical = canonical.ok_or_else(invalid_record)?;
+        if tx.before.is_some() || tx.timed_store.is_some() || tx.receipt_namespace.is_some()
+            || tx.workload.is_some() || tx.workload_digest.is_some() || tx.receipt.erasure.is_some()
+            || tx.receipt.decision_clock.is_some()
+        {
+            return Err(invalid_record());
+        }
+        let append = request.store_append().ok_or_else(invalid_record)?;
+        let fingerprint = request.logical_sha256().map_err(|_| invalid_record())?;
+        if fingerprint != tx.fingerprint {
+            return Err(invalid_record());
+        }
+        let view = View {
+            index: &self.index,
+            durable_index: &self.index,
+            receipts: &self.receipts,
+            appointment_addresses: &self.appointment_addresses,
+            pending: self.pending.is_some(),
+        };
+        let (decision, _) = Self::resolve_store(view, &request, append, position, tx.admitted_at,
+            &address_close::NoStoreClaims, fingerprint, canonical.clone(), None, MAX_ORDERED_DERIVE_WORK)
+            .map_err(|_| invalid_record())?;
+        let Resolution::Append(expected) = decision else { return Err(invalid_record()); };
+        let TransactionRecord::Tx(expected) = expected.record() else { return Err(invalid_record()); };
+        if expected.receipt != tx.receipt || expected.effects != tx.effects {
+            return Err(invalid_record());
+        }
+        Ok(())
+    }
+
     fn apply_capturing<Observed>(
         &mut self, position: u64, record: TransactionRecord,
         capture: impl FnOnce(&Vec<BranchEffect>) -> Observed,
@@ -2203,6 +2348,7 @@ impl TransactState {
                 {
                     return Err(invalid_record());
                 }
+                self.check_address_close_record(position, &tx)?;
                 if tx.before.is_some() {
                     self.pending = Some(Pending { position, tx });
                     Ok(None)
@@ -2435,8 +2581,11 @@ impl Guard {
                 })
             }
             Self::CountAtMost { branch, range, .. } => view(branch)?.count_at_most(range, time),
-            Self::Unwritten { range, since } => Ok(index.view(MAIN_BRANCH, At::Latest, Layer::Merged, time)?
-                .store_written_since(range, *since)?.is_none()),
+            Self::Unwritten { range, since } => {
+                let store = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, time)?;
+                store.require_closure_ready(range)?;
+                Ok(store.store_written_since(range, *since)?.is_none())
+            },
             Self::RetainedStoreBasis { .. } | Self::StoreWriter { .. } | Self::SetStoreWriter { .. } | Self::HandoffStoreWriter { .. }
             | Self::ClaimStoreWriter { .. } | Self::StoreWriterGeneration { .. } => Err(store_append_shape()),
         }

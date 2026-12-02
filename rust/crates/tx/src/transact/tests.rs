@@ -70,6 +70,474 @@ fn refused(state: &TransactState, request: &Transact, at: u64, now: i64) -> Stri
 }
 
 #[test]
+fn address_close_is_an_exact_replayable_primary_effect() {
+    let mut state = TransactState::new(INCARNATION);
+    let writer = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let live = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, writer, claim));
+    let source = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
+    let close = StoreAddressClose { family_token: [8; 32], source, routes: vec![source] };
+    let primary = StoreAppend {
+        writes: vec![StoreWrite { key: b"forward".to_vec(), value: Some(vec![1]), key_stamp: None, value_stamp: None }],
+        bounds: vec![StoreBound { key: b"cap".to_vec(), delta: 1, min: 0, max: 0 }],
+        derives: vec![], window: Window::default(),
+        alternative: Some(StoreDenial {
+            check: StoreDenialCheck::Bound(0),
+            writes: vec![StoreWrite { key: b"denied".to_vec(), value: Some(vec![1]), key_stamp: None, value_stamp: None }],
+            derives: vec![],
+        }),
+    };
+    let mut denied = request(9, vec![Op::StoreAddressCloses { append: primary.clone(), closes: vec![close.clone()] }]);
+    denied.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence: writer, generation: live.basis.position(), claim });
+    let mut store_prefix = vec![0, 16];
+    store_prefix.extend_from_slice(&source.partition);
+    store_prefix.push(32);
+    store_prefix.extend([0, 0xff].repeat(16));
+    store_prefix.extend_from_slice(b"\0\x01");
+    let mut epoch_key = [store_prefix.as_slice(), b"owned.address-epoch.v1\0\x01"].concat();
+    epoch_key.extend_from_slice(&close.family_token);
+    assert_eq!(commit(&mut state, 2, &denied).outcome, Outcome::StoreDenied);
+    let prior = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(20)).unwrap();
+    assert!(prior.store_value(&epoch_key).unwrap().is_none());
+    assert!(prior.store_value(b"forward").unwrap().is_none());
+
+    let receipt_key = [store_prefix.as_slice(), b"owned.receipt\0\x01call\0\x01"].concat();
+    let journal_prefix = [store_prefix.as_slice(), b"owned.journal\0\x01"].concat();
+    let journal_key = [journal_prefix.as_slice(), &StoreStamp { micros: 30, version: 3 }.encode()].concat();
+    let mut append = StoreAppend { bounds: vec![], alternative: None, ..primary };
+    append.writes.extend([receipt_key.clone(), journal_key].into_iter().map(|key| StoreWrite {
+        key, value: Some(vec![1]), key_stamp: None, value_stamp: None,
+    }));
+    let mut accepted = request(10, vec![Op::StoreAddressCloses { append, closes: vec![close] }]);
+    accepted.guards = denied.guards;
+    let bytes = accepted.canonical_request().unwrap();
+    assert!(bytes.as_bytes().starts_with(ADDRESS_CLOSE_CANONICAL));
+    assert_eq!(bytes.decode().unwrap().canonical_request().unwrap(), bytes);
+    let prepared = plan(&state, &accepted, 3, 30, DEFAULT);
+    let TransactionRecord::Tx(original) = prepared.record() else { panic!("expected a resolved append"); };
+    let mut missing = original.clone();
+    missing.effects.retain(|effect| !address_close::has_owned_effects(std::slice::from_ref(effect)));
+    let mut stripped = original.clone();
+    stripped.request = None;
+    let mut plain = accepted.clone();
+    plain.ops = vec![Op::Store(accepted.store_append().unwrap().clone())];
+    let mut disguised = missing.clone();
+    disguised.request = Some(plain.canonical_request().unwrap());
+    for changed in [missing, stripped, disguised] {
+        assert_eq!(state.apply(3, TransactionRecord::Tx(changed)).unwrap_err().code, invalid_record().code);
+        assert_eq!(state.index().head().basis.position(), 2);
+    }
+    let committed = apply(&mut state, 3, prepared.record()).unwrap();
+    let after = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(30)).unwrap();
+    assert_eq!(after.store_value(&epoch_key).unwrap(), Some(1u64.to_be_bytes().as_slice()));
+    assert_eq!(after.store_value(b"forward").unwrap(), Some(&[1][..]));
+
+    let point = |key: Vec<u8>| rtdb_index::branches::store::StoreRead {
+        range: KeyRange { start: key.clone(), end: Some([key, vec![0]].concat()) },
+        after: None, reverse: false, limit: 1,
+        projection: rtdb_index::branches::store::Projection::Values, filter: None,
+    };
+    let protected = point([&[0, 16][..], &source.partition, &[17]].concat());
+    let other = point([&[0, 16][..], &[9; 16], &[17]].concat());
+    let old = state.index().view(MAIN_BRANCH, At::Exactly(basis(2)), Layer::Merged, Timestamp(30)).unwrap();
+    assert_eq!(old.store_page(&protected).unwrap_err().code, "rtdb.store/derivative-building");
+    assert!(old.store_page(&other).unwrap().entries.is_empty());
+    assert_eq!(after.store_page(&point(epoch_key)).unwrap().entries[0].written, committed.basis);
+    assert_eq!(after.store_page(&point(receipt_key)).unwrap().entries[0].written, committed.basis);
+    let mut journal_end = journal_prefix.clone();
+    *journal_end.last_mut().unwrap() = 2;
+    let journal = rtdb_index::branches::store::StoreRead {
+        range: KeyRange { start: journal_prefix, end: Some(journal_end) }, reverse: true, ..other
+    };
+    assert_eq!(after.store_page(&journal).unwrap().entries[0].written, committed.basis);
+
+    let checkpoint = state.encode_binary_checkpoint().unwrap();
+    let restored = TransactState::decode_binary_checkpoint(&checkpoint, state.index().head()).unwrap();
+    let restored = restored.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(30)).unwrap();
+    assert_eq!(restored.store_page(&protected).unwrap_err().code, "rtdb.store/derivative-building");
+
+    let Resolution::Answer(replayed) = state.resolve(&accepted, 4, Timestamp(40), DEFAULT, &claims()).unwrap() else { panic!("expected replay"); };
+    assert_eq!(replayed.basis, committed.basis);
+
+    let [Op::StoreAddressCloses { closes, .. }] = accepted.ops.as_mut_slice() else { panic!("expected address close"); };
+    closes[0].family_token = [9; 32];
+    assert_eq!(refused(&state, &accepted, 4, 40), "rtdb/idempotency-key");
+}
+
+#[test]
+fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
+    use ::store::derive::{Derive, DeriveMode};
+    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE}};
+
+    let mut state = TransactState::new(INCARNATION);
+    let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let generation = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim)).basis.position();
+    let admit = |mut command: Transact| {
+        command.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation, claim });
+        command
+    };
+    let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
+    let text = format!("a1_{}", "A".repeat(64));
+    let first_policy = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["a","b"]}"#;
+    let second_policy = br#"{"hold_window_micros":200,"canonical_label":"private","covering_member_tags":["a","b"]}"#;
+    let row = StoreFactClose { logical_fact_id: LogicalFactId::try_from(text.clone()).unwrap(), source: route,
+        routes: vec![route], policy: FactClosePolicy::decode(first_policy).unwrap() };
+    let epoch = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route] };
+    let empty = StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None };
+    let close = |key, append, closes| admit(request(key, vec![Op::StoreCloses { append, closes }]));
+    let other_source = ClosureRoute { partition: [9; 16], ..route };
+    let duplicate = StoreFactClose { source: other_source, routes: vec![other_source], ..row.clone() };
+    let duplicate = close(4, empty.clone(), vec![StoreClose::Fact(row.clone()), StoreClose::Fact(duplicate)]);
+    assert_eq!(refused(&state, &duplicate, 2, 20), "rtdb.store/address-close-shape");
+    let denied = StoreAppend {
+        bounds: vec![StoreBound { key: b"cap".to_vec(), delta: 1, min: 0, max: 0 }],
+        alternative: Some(StoreDenial { check: StoreDenialCheck::Bound(0),
+            writes: vec![StoreWrite { key: b"denied".to_vec(), value: Some(vec![1]), key_stamp: None, value_stamp: None }],
+            derives: vec![] }), ..empty.clone()
+    };
+    assert_eq!(commit(&mut state, 2, &close(5, denied, vec![StoreClose::Fact(row.clone())])).outcome, Outcome::StoreDenied);
+
+    let mut marker_prefix = route.place_prefix(32);
+    marker_prefix.extend_from_slice(FACT_CLOSED);
+    marker_prefix.extend_from_slice(&[0, 1]);
+    marker_prefix.extend_from_slice(text.as_bytes());
+    marker_prefix.extend_from_slice(&[0, 1]);
+    let marker_read = StoreRead { range: KeyRange { start: marker_prefix.clone(), end: ::store::order::prefix_successor(&marker_prefix) },
+        after: None, limit: 3, projection: Projection::Values, filter: None, reverse: false };
+    let policy_prefix = [route.namespace_at_relation(FACT_CLOSE_POLICY).as_slice(), text.as_bytes(), &[0, 1]].concat();
+    let policy_read = StoreRead { range: KeyRange { start: policy_prefix.clone(), end: ::store::order::prefix_successor(&policy_prefix) },
+        ..marker_read.clone() };
+    let head = |state: &TransactState| state.index().head().system_time;
+    let prior = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, head(&state)).unwrap();
+    assert!(prior.store_page(&marker_read).unwrap().entries.is_empty());
+    assert!(prior.store_page(&policy_read).unwrap().entries.is_empty());
+
+    let first = close(6, empty.clone(), vec![StoreClose::Address(epoch), StoreClose::Fact(row.clone())]);
+    let canonical = first.canonical_request().unwrap();
+    assert!(canonical.as_bytes().starts_with(FACT_CLOSE_CANONICAL));
+    assert_eq!(canonical.decode().unwrap().canonical_request().unwrap(), canonical);
+    let prepared = plan(&state, &first, 3, 30, DEFAULT);
+    let TransactionRecord::Tx(original) = prepared.record() else { panic!("expected a resolved close"); };
+    let mut missing = original.clone();
+    missing.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+        if matches!(&event.id, EntityId::Binary(key) if key.starts_with(&marker_prefix))));
+    assert!(state.apply(3, TransactionRecord::Tx(missing)).is_err());
+    let mut missing_policy = original;
+    missing_policy.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+        if matches!(&event.id, EntityId::Binary(key) if key.starts_with(&policy_prefix))));
+    assert!(state.apply(3, TransactionRecord::Tx(missing_policy)).is_err());
+    apply(&mut state, 3, prepared.record()).unwrap();
+
+    let second = close(7, empty.clone(), vec![StoreClose::Fact(StoreFactClose {
+        policy: FactClosePolicy::decode(second_policy).unwrap(), ..row
+    })]);
+    let prepared = plan(&state, &second, 4, 30, DEFAULT);
+    apply(&mut state, 4, prepared.record()).unwrap();
+    let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, head(&state)).unwrap();
+    let markers = view.store_page(&marker_read).unwrap().entries;
+    let base = 1u64 << 63;
+    let first_stamp = StoreStamp { micros: 30, version: 3 }.encode();
+    let second_stamp = StoreStamp { micros: 30, version: 4 }.encode();
+    assert_eq!(markers.iter().map(|entry| (entry.key.clone(), entry.written, entry.value.as_deref())).collect::<Vec<_>>(), vec![
+        ([marker_prefix.as_slice(), &first_stamp, &(base + 1).to_be_bytes()].concat(), basis(3), Some(&[][..])),
+        ([marker_prefix.as_slice(), &second_stamp, &base.to_be_bytes()].concat(), basis(4), Some(&[][..])),
+    ]);
+    let policies = view.store_page(&policy_read).unwrap().entries;
+    assert_eq!(policies.iter().map(|entry| (entry.key.clone(), entry.written, entry.value.as_deref())).collect::<Vec<_>>(), vec![
+        ([policy_prefix.as_slice(), &first_stamp, &(base + 1).to_be_bytes()].concat(), basis(3), Some(first_policy.as_slice())),
+        ([policy_prefix.as_slice(), &second_stamp, &base.to_be_bytes()].concat(), basis(4), Some(second_policy.as_slice())),
+    ]);
+    let queue = route.namespace_at_relation(QUEUE);
+    let input = |stamp: [u8; 16], ordinal: u64| view.store_value(&[queue.as_slice(), &stamp, &ordinal.to_be_bytes()].concat()).unwrap().unwrap().to_vec();
+    assert_eq!(input(first_stamp, base).len(), 88);
+    let expected = [route.partition.as_slice(), &route.world, &route.relation, text.as_bytes()].concat();
+    assert_eq!(expected.len(), 115);
+    assert_eq!(input(first_stamp, base + 1), expected);
+    assert_eq!(input(second_stamp, base), expected);
+
+    let key = markers[0].key.clone();
+    let overwrite = admit(store_append(8, 4, vec![], vec![StoreWrite { key: key.clone(), value: None, key_stamp: None, value_stamp: None }], Window::default()));
+    assert_eq!(refused(&state, &overwrite, 5, 50), "rtdb.store/address-close-overlap");
+    let counter = admit(store_append_with_bounds(8, 4, vec![], vec![], vec![StoreBound { key: key.clone(), delta: 1, min: 0, max: 10 }], Window::default()));
+    assert_eq!(refused(&state, &counter, 5, 50), "rtdb.store/address-close-overlap");
+    let disguised = Derive { manifest_prefix: route.place_prefix(16), levels: vec![],
+        mode: DeriveMode::Backfill { writes: vec![(key, vec![1])] } };
+    let derive = admit(request(8, vec![Op::Store(StoreAppend { derives: vec![disguised.encode()], ..empty })]));
+    assert_eq!(refused(&state, &derive, 5, 50), "rtdb.store/invalid-derive");
+    assert!(state.index().require_classic_write(&store_table()).is_err());
+
+    let mut scanner = TransactPipeline::new(state, 5, 1).unwrap();
+    let writer = StoreWriterClaim { fence, generation, claim };
+    let Some(Decision::Append { position: 5, .. }) = scanner.decide_closure_scan(route, writer, Timestamp(50)).unwrap()
+        else { panic!("expected the preceding epoch work"); };
+    scanner.acknowledge(5).unwrap();
+    assert!(scanner.decide_closure_scan(route, writer, Timestamp(60)).unwrap().is_none());
+}
+
+#[test]
+fn closure_scan_recovers_the_first_exact_page_and_keeps_serving_fenced() {
+    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::CONTRIBUTION};
+
+    let mut state = TransactState::new(INCARNATION);
+    let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let generation = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim)).basis.position();
+    let writer = StoreWriterClaim { fence, generation, claim };
+    let admit = |mut command: Transact| {
+        command.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation, claim });
+        command
+    };
+    let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
+    let close = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route] };
+    let contribution = |ordinal: u64| {
+        let mut key = route.namespace_at_relation(CONTRIBUTION);
+        key.extend_from_slice(&[route.partition.as_slice(), &route.world, &route.relation, &close.family_token, &0u64.to_be_bytes()].concat());
+        let key_stamp = Some(u32::try_from(key.len()).unwrap());
+        key.extend_from_slice(&[0; 16]);
+        key.extend_from_slice(&ordinal.to_be_bytes());
+        StoreWrite { key, key_stamp, value_stamp: None, value: Some(vec![2, ordinal as u8]) }
+    };
+    let close_request = |key| admit(request(key, vec![Op::StoreAddressCloses {
+        append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
+        closes: vec![close.clone()],
+    }]));
+    let original = admit(store_append(5, 1, vec![], (0..33).map(contribution).collect(), Window::default()));
+    let prepared = plan(&state, &original, 2, 20, DEFAULT);
+    let TransactionRecord::Tx(original_tx) = prepared.record() else { panic!("expected a Store write"); };
+    let mut missing_contributor = original_tx.clone();
+    missing_contributor.effects.pop();
+    assert!(state.apply(2, TransactionRecord::Tx(missing_contributor)).is_err());
+    commit(&mut state, 2, &original);
+    commit(&mut state, 3, &close_request(6));
+    let later = admit(store_append(7, 3, vec![], vec![contribution(33)], Window::default()));
+    commit(&mut state, 4, &later);
+    commit(&mut state, 5, &close_request(8));
+
+    let mut pipeline = TransactPipeline::new(state.clone(), 6, 1).unwrap();
+    for (position, scanned_count) in [(6, 32), (7, 1), (8, 0)] {
+        let Some(Decision::Append { position: ordered, record }) = pipeline.decide_closure_scan(route, writer, Timestamp(60)).unwrap()
+            else { panic!("expected a private closure scan page"); };
+        assert_eq!(ordered, position);
+        assert!(pipeline.decide_closure_scan(route, writer, Timestamp(60)).unwrap().is_none());
+        let TransactionRecord::Tx(tx) = TransactionRecord::decode(&record).unwrap() else { panic!("expected closure scan record"); };
+        assert_eq!(address_close::scan::scanned_count(&tx), scanned_count);
+        let mut missing = tx.clone();
+        missing.effects.pop();
+        let mut stripped = tx.clone();
+        stripped.request = None;
+        assert!(state.apply(position, TransactionRecord::Tx(missing)).is_err());
+        assert!(state.apply(position, TransactionRecord::Tx(stripped)).is_err());
+        assert_eq!(state.index().head().basis, basis(position - 1));
+        assert_eq!(state.apply(position, TransactionRecord::Tx(tx)).unwrap().unwrap().basis, basis(position));
+        assert_eq!(pipeline.acknowledge(position).unwrap()[0].basis, basis(position));
+
+        let checkpoint = state.encode_binary_checkpoint().unwrap();
+        assert_eq!(checkpoint, pipeline.durable().encode_binary_checkpoint().unwrap());
+        state = TransactState::decode_binary_checkpoint(&checkpoint, state.index().head()).unwrap();
+        pipeline = TransactPipeline::new(state.clone(), position + 1, 1).unwrap();
+    }
+    assert!(pipeline.decide_closure_scan(route, writer, Timestamp(60)).unwrap().is_none());
+    let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, state.index().head().system_time).unwrap();
+    let start = [&[0, 16][..], &route.partition, &[17]].concat();
+    let end = Some([start.as_slice(), &[0]].concat());
+    let read = StoreRead { range: KeyRange { start, end }, after: None, reverse: false, limit: 1,
+        projection: Projection::Values, filter: None };
+    assert_eq!(view.store_page(&read).unwrap_err().code, "rtdb.store/derivative-building");
+}
+
+#[test]
+fn closure_scan_retires_only_certified_original_markers_at_the_current_cut() {
+    use ::store::derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
+    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{CONTRIBUTION, MARKER_PUBLICATION}};
+
+    let mut state = TransactState::new(INCARNATION);
+    let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let generation = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim)).basis.position();
+    let writer = StoreWriterClaim { fence, generation, claim };
+    let admit = |mut command: Transact| {
+        command.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation, claim });
+        command
+    };
+    let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
+    let close = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route] };
+    let mut put = StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None };
+    let write = |mut prefix: Vec<u8>, ordinal: u64, value| {
+        let key_stamp = Some(u32::try_from(prefix.len()).unwrap());
+        prefix.extend_from_slice(&[0; 16]);
+        prefix.extend_from_slice(&ordinal.to_be_bytes());
+        StoreWrite { key: prefix, key_stamp, value_stamp: None, value: Some(value) }
+    };
+    let mut actual_keys = Vec::new();
+    for (ordinal, kind) in [EntryKind::Marker, EntryKind::Single { stamped: false }].into_iter().enumerate() {
+        let carrier = [2, ordinal as u8 + 1];
+        let row = [route.place_prefix(16).as_slice(), &route.relation, &[0, 1], &carrier, &[0, 1]].concat();
+        let event = [row.as_slice(), &[2]].concat();
+        let manifest = [row.as_slice(), &[4]].concat();
+        let path = [route.place_prefix(17).as_slice(), &[9; 16], &[0, 1], &[3, 0, 1], &carrier, &[0, 1]].concat();
+        let input = [route.partition.as_slice(), &route.world, &route.relation, &close.family_token, &0u64.to_be_bytes()].concat();
+        let pointer = [route.namespace_at_relation(CONTRIBUTION).as_slice(), &input].concat();
+        put.writes.push(write(event, ordinal as u64, vec![91]));
+        put.writes.push(write(pointer, ordinal as u64, carrier.to_vec()));
+        put.derives.push(Derive {
+            manifest_prefix: manifest.clone(), levels: vec![DeriveLevel { prefix: manifest, through: None }],
+            mode: DeriveMode::Replace { interval: DeriveInterval::fixed(20, i64::MAX), entries: vec![
+                DeriveEntry { kind, identity: path.clone(), key_stamp: None, key_instants: vec![], value_instants: vec![],
+                    enter_value: vec![1], leave_value: vec![] },
+            ] },
+        }.encode());
+        actual_keys.push(if kind == EntryKind::Marker {
+            derive::stamped_key(&path, &StoreStamp { micros: 20, version: 2 }.encode(), derive::DERIVE_ORDINAL_BASE)
+        } else { path });
+    }
+
+    let publish = admit(request(7, vec![Op::Store(put)]));
+    let prepared = plan(&state, &publish, 2, 20, DEFAULT);
+    let TransactionRecord::Tx(tx) = prepared.record() else { panic!("expected publication"); };
+    let certificate_prefix = route.namespace_at_relation(MARKER_PUBLICATION);
+    let is_certificate = |effect: &BranchEffect| matches!(effect, BranchEffect::Write { event, .. }
+        if matches!(&event.id, EntityId::Binary(key) if key.starts_with(&certificate_prefix)));
+    assert_eq!(tx.effects.iter().filter(|effect| is_certificate(effect)).count(), 1);
+    let mut missing = tx.clone();
+    missing.effects.retain(|effect| !is_certificate(effect));
+    assert!(state.apply(2, TransactionRecord::Tx(missing)).is_err());
+    apply(&mut state, 2, prepared.record()).unwrap();
+
+    let close = admit(request(8, vec![Op::StoreAddressCloses {
+        append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
+        closes: vec![close],
+    }]));
+    commit(&mut state, 3, &close);
+    let mut rewritten = state.clone();
+    let replacement = admit(store_append(9, 3, vec![], vec![StoreWrite {
+        key: actual_keys[0].clone(), value: Some(vec![1]), key_stamp: None, value_stamp: None,
+    }], Window::default()));
+    commit(&mut rewritten, 4, &replacement);
+    let mut replacement_pipeline = TransactPipeline::new(rewritten, 5, 1).unwrap();
+    let Some(Decision::Append { record, .. }) = replacement_pipeline.decide_closure_scan(route, writer, Timestamp(50)).unwrap()
+        else { panic!("expected scan after replacement"); };
+    let TransactionRecord::Tx(replaced) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
+    assert!(replaced.effects.iter().all(|effect| !matches!(effect, BranchEffect::Write { event, .. } if event.image.is_none())));
+
+    let mut pipeline = TransactPipeline::new(state.clone(), 4, 1).unwrap();
+    let Some(Decision::Append { position: 4, record }) = pipeline.decide_closure_scan(route, writer, Timestamp(40)).unwrap()
+        else { panic!("expected one closure scan"); };
+    let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
+    let deleted: Vec<_> = scanned.effects.iter().filter_map(|effect| match effect {
+        BranchEffect::Write { event, .. } if event.image.is_none() => Some(event.id.clone()),
+        _ => None,
+    }).collect();
+    assert_eq!(deleted, vec![EntityId::Binary(actual_keys[0].clone())]);
+    let mut skipped_retirement = scanned.clone();
+    skipped_retirement.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. } if event.image.is_none()));
+    assert!(state.apply(4, TransactionRecord::Tx(skipped_retirement)).is_err());
+    state.apply(4, TransactionRecord::Tx(scanned)).unwrap();
+    pipeline.acknowledge(4).unwrap();
+    assert_eq!(state.encode_binary_checkpoint().unwrap(), pipeline.durable().encode_binary_checkpoint().unwrap());
+    let at = state.index().head().system_time;
+    let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, at).unwrap();
+    assert!(view.store_value(&actual_keys[0]).unwrap().is_none());
+    assert_eq!(view.store_value(&actual_keys[1]).unwrap(), Some(&[1][..]));
+    let read = StoreRead { range: KeyRange { start: actual_keys[0].clone(), end: Some([actual_keys[0].as_slice(), &[0]].concat()) },
+        after: None, reverse: false, limit: 1, projection: Projection::Values, filter: None };
+    assert_eq!(view.store_page(&read).unwrap_err().code, "rtdb.store/derivative-building");
+    let retained = state.index().view(MAIN_BRANCH, At::Exactly(basis(2)), Layer::Merged, at).unwrap();
+    assert_eq!(retained.store_value(&actual_keys[0]).unwrap(), Some(&[1][..]));
+    assert_eq!(retained.store_page(&read).unwrap_err().code, "rtdb.store/derivative-building");
+}
+
+#[test]
+fn fact_scan_stops_at_uncertified_contributions_and_keeps_the_serving_fence() {
+    use ::store::derive::{self, Derive, DeriveEntry, DeriveInterval, DeriveLevel, DeriveMode, EntryKind};
+    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION}};
+
+    let mut state = TransactState::new(INCARNATION);
+    let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let generation = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim)).basis.position();
+    let writer = StoreWriterClaim { fence, generation, claim };
+    let admit = |mut command: Transact| {
+        command.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation, claim });
+        command
+    };
+    let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [7; 16] };
+    let text = format!("a1_{}", "A".repeat(64));
+    let carrier = [&[1][..], text.as_bytes()].concat();
+    let row = [route.place_prefix(16).as_slice(), &route.relation, &[0, 1], &carrier, &[0, 1]].concat();
+    let event = [row.as_slice(), &[2]].concat();
+    let manifest = [row.as_slice(), &[4]].concat();
+    let path = [route.place_prefix(17).as_slice(), &[9; 16], &[0, 1], &[3, 0, 1], &carrier, &[0, 1]].concat();
+    let source = [route.partition.as_slice(), &route.world, &route.relation].concat();
+    let fact_pointer = [route.namespace_at_relation(FACT_CONTRIBUTION).as_slice(), &source, text.as_bytes()].concat();
+    let epoch_pointer = [route.namespace_at_relation(CONTRIBUTION).as_slice(), &source, &[8; 32], &0u64.to_be_bytes()].concat();
+    let stamped = |mut key: Vec<u8>, value: Vec<u8>| {
+        let key_stamp = Some(u32::try_from(key.len()).unwrap());
+        key.extend_from_slice(&[0; 24]);
+        StoreWrite { key, key_stamp, value_stamp: None, value: Some(value) }
+    };
+    let put = |key, derives| admit(request(key, vec![Op::Store(StoreAppend {
+        // The worker has no dependency on decoding the application event value.
+        writes: vec![stamped(event.clone(), vec![91]), stamped(fact_pointer.clone(), carrier.clone()),
+            stamped(epoch_pointer.clone(), carrier.clone())],
+        bounds: vec![], derives, window: Window::default(), alternative: None,
+    })]));
+    let marker = Derive {
+        manifest_prefix: manifest.clone(), levels: vec![DeriveLevel { prefix: manifest, through: None }],
+        mode: DeriveMode::Replace { interval: DeriveInterval::fixed(20, i64::MAX), entries: vec![
+            DeriveEntry { kind: EntryKind::Marker, identity: path.clone(), key_stamp: None,
+                key_instants: vec![], value_instants: vec![], enter_value: vec![1], leave_value: vec![] },
+        ] },
+    };
+    let original = put(5, vec![marker.encode()]);
+    let mut foreign = original.clone();
+    let [Op::Store(foreign_append)] = foreign.ops.as_mut_slice() else { panic!("expected a Store publication"); };
+    foreign_append.writes[1].key[route.namespace_at_relation(FACT_CONTRIBUTION).len()] ^= 1;
+    assert_eq!(refused(&state, &foreign, 2, 20), "rtdb.store/closure-contribution");
+    let mut other_carrier = original.clone();
+    let [Op::Store(other_append)] = other_carrier.ops.as_mut_slice() else { panic!("expected a Store publication"); };
+    other_append.writes[1] = stamped(fact_pointer.clone(), vec![1, b'X']);
+    assert_eq!(refused(&state, &other_carrier, 2, 20), "rtdb.store/closure-contribution");
+    commit(&mut state, 2, &original);
+
+    let close = admit(request(6, vec![Op::StoreCloses {
+        append: StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None },
+        closes: vec![StoreClose::Fact(StoreFactClose { logical_fact_id: LogicalFactId::try_from(text).unwrap(), source: route,
+            routes: vec![route], policy: FactClosePolicy::decode(br#"{"hold_window_micros":100,"canonical_label":"public","covering_member_tags":[]}"#).unwrap() })],
+    }]));
+    let mut incomplete = state.clone();
+    commit(&mut incomplete, 3, &put(7, vec![]));
+    commit(&mut incomplete, 4, &close);
+    let incomplete_head = incomplete.index().head();
+    let mut pending = TransactPipeline::new(incomplete, 5, 1).unwrap();
+    assert!(pending.decide_closure_scan(route, writer, Timestamp(50)).unwrap().is_none());
+    assert_eq!(pending.durable().index().head(), incomplete_head);
+    assert_eq!(pending.next_position(), 5);
+
+    commit(&mut state, 3, &close);
+    let mut pipeline = TransactPipeline::new(state.clone(), 4, 1).unwrap();
+    let Some(Decision::Append { position: 4, record }) = pipeline.decide_closure_scan(route, writer, Timestamp(40)).unwrap()
+        else { panic!("expected a complete original marker page"); };
+    let actual = derive::stamped_key(&path, &StoreStamp { micros: 20, version: 2 }.encode(), derive::DERIVE_ORDINAL_BASE);
+    let TransactionRecord::Tx(scanned) = TransactionRecord::decode(&record).unwrap() else { panic!("expected scan transaction"); };
+    assert_eq!(address_close::scan::scanned_count(&scanned), 1);
+    assert!(scanned.effects.iter().any(|effect| matches!(effect, BranchEffect::Write { event, .. }
+        if event.image.is_none() && event.id == EntityId::Binary(actual.clone()))));
+    state.apply(4, TransactionRecord::Tx(scanned)).unwrap();
+    pipeline.acknowledge(4).unwrap();
+    assert_eq!(state.encode_binary_checkpoint().unwrap(), pipeline.durable().encode_binary_checkpoint().unwrap());
+    let read = StoreRead { range: KeyRange { start: actual.clone(), end: Some([actual.as_slice(), &[0]].concat()) },
+        after: None, reverse: false, limit: 1, projection: Projection::Values, filter: None };
+    let at = state.index().head().system_time;
+    let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, at).unwrap();
+    assert!(view.store_value(&actual).unwrap().is_none());
+    assert_eq!(view.store_page(&read).unwrap_err().code, "rtdb.store/derivative-building");
+    let retained = state.index().view(MAIN_BRANCH, At::Exactly(basis(2)), Layer::Merged, at).unwrap();
+    assert_eq!(retained.store_value(&actual).unwrap(), Some(&[1][..]));
+    assert_eq!(retained.store_page(&read).unwrap_err().code, "rtdb.store/derivative-building");
+}
+
+#[test]
 fn logical_writer_handoff_orders_vacancy_and_an_exact_successor() {
     let mut state = TransactState::new(INCARNATION);
     let first = StoreWriterHandoff { operation: [1; 16], predecessor: None, successor: Some([3; 16]) };

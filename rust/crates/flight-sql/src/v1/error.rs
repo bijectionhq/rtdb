@@ -150,6 +150,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         | "rtdb.store/hold-deadline" | "rtdb.store/hold-quota" | "rtdb.store/hold-unavailable"
         | "rtdb.store/hold-unsupported"
         | "rtdb.store/derivation-work-bound"
+        | "rtdb.store/derivative-building"
         | "rtdb.store/stale-writer"
         | "rtdb/no-writer" | "rtdb.store/writer-prefix-unsettled" | "rtdb/erasure-pending" | "rtdb/transaction-pending"
         | "rtdb.store/timed-append-ordered" | "rtdb.store/timed-append-protocol" | "rtdb.store/timed-append-disconnected"

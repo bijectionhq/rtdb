@@ -16,6 +16,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Result, TableR
 
 use super::{BranchCut, BranchEffect, BranchEvent, BranchIndex, BranchView, WrittenVersion};
 
+pub mod closure_fence;
 mod effect_key;
 mod page;
 mod range;
@@ -261,6 +262,9 @@ pub fn check_derives(derives: &[Vec<u8>], writes: &[StoreWrite]) -> Result<Vec<d
     for raw in derives {
         let derive = derive::Derive::decode(raw).map_err(|error| invalid_derive(error.message))?;
         derive::check(&derive).map_err(|error| invalid_derive(error.message))?;
+        if closure_fence::derives_closure_state(&derive) {
+            return Err(invalid_derive("A derive cannot target native closure state"));
+        }
         decoded.push(derive);
     }
     derive::check_plain_overlap(&decoded, writes.iter().map(|write| write.key.as_slice()))
@@ -379,6 +383,16 @@ pub fn resolve_derives(
     stamp: StoreStamp,
     work: &mut DeriveWorkBudget,
 ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
+    resolve_derives_capturing(view, derives, stamp, work, |_, _, _, _| {})
+}
+
+pub fn resolve_derives_capturing(
+    view: &BranchView<'_>,
+    derives: &[derive::Derive],
+    stamp: StoreStamp,
+    work: &mut DeriveWorkBudget,
+    mut capture: impl FnMut(&derive::Derive, &derive::Manifest, u64, &derive::Applied),
+) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
     if derives.is_empty() {
         return Ok(Vec::new());
     }
@@ -439,6 +453,7 @@ pub fn resolve_derives(
                     derive::DeriveMode::Purge { .. } | derive::DeriveMode::Close { .. } => unreachable!("matched above"),
                 };
                 ordinal = applied.next_ordinal;
+                capture(derive, &previous, ordinal, &applied);
                 retain_emitted(&mut out, overlay.as_mut(), applied.writes, work)?;
                 let manifest_key = derive::stamped_key(&derive.manifest_prefix, &stamp_bytes, ordinal);
                 ordinal = ordinal.wrapping_add(1);
@@ -766,7 +781,11 @@ impl BranchView<'_> {
     /// One page of live entries in `read.range` at this view's cut, ascending
     /// or (`read.reverse`) descending by key.
     pub fn store_page(&self, read: &StoreRead) -> Result<StorePage> {
-        read.range.check()?;
+        self.require_closure_ready(&read.range)?;
+        self.store_page_unchecked(read)
+    }
+
+    fn store_page_unchecked(&self, read: &StoreRead) -> Result<StorePage> {
         let table = store_table();
         let limit = read.limit.clamp(1, MAX_PAGE_ENTRIES);
         let at = self.cut.system_time;

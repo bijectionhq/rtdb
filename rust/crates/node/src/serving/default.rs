@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::tokens::VerifiedClaims;
 use rtdb_index::{Snapshot, branches::{BranchIndex, BranchView, RankedIndexKind, store::{StorePage, StoreRead, sizes::StorageSizes}}};
+use rtdb_index::branches::store::{KeyRange, closure_fence::needs_closure_check};
 use rtdb_index::branches::store::watch::{StoreEffectScope, store_key};
 use rtdb_replication::{NATIVE_READ_FEATURES, NativeServingHandle, NativeServingScope, NativeServingView};
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand};
@@ -175,6 +176,16 @@ impl ServingDriver for DefaultServing {
         let at = if at == At::Linearizable { At::Latest } else { at };
         let view = snapshot.index.view(rtdb_types::rtdb_v1::MAIN_BRANCH, at, Layer::Merged, now)?;
         reads.map(|read| view.store_page(&read)).collect()
+    }
+
+    async fn check_local_store_basis(
+        &self, _basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken,
+        #[cfg(feature = "multi")] _turn: Option<&super::StoreReadTurn>,
+    ) -> Result<()> {
+        if ranges.iter().any(needs_closure_check) {
+            self.store_snapshot(At::Latest, cancellation).await?.index.require_store_closure_ready(ranges)?;
+        }
+        Ok(())
     }
 
     async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {
@@ -373,8 +384,9 @@ impl ServingDriver for DefaultServing {
             let floor = Basis::new(view.floor.incarnation(), super::store_watch_window::retained_floor(
                 view.floor.position(), view.index.store_history_floor(),
             ));
-            let result = watch.inspect(&view.store_touches, floor, head)?;
             view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, self.clock.now())?;
+            view.index.require_store_closure_ready(&watch.ranges)?;
+            let result = watch.inspect(&view.store_touches, floor, head)?;
             if result.touched.is_some() || tokio::time::Instant::now() >= watch.deadline {
                 return Ok(result);
             }
@@ -382,7 +394,7 @@ impl ServingDriver for DefaultServing {
             drop(view);
             match tokio::time::timeout_at(watch.deadline, self.handle.after(head, cancellation)).await {
                 Ok(result) => result?,
-                Err(_) => return Ok(result),
+                Err(_) => continue,
             }
         }
     }
@@ -390,6 +402,7 @@ impl ServingDriver for DefaultServing {
     async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
         let view = self.store_snapshot(At::Latest, cancellation).await?;
         view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, self.clock.now())?;
+        view.index.require_store_closure_ready(changes.ranges())?;
         let head = view.index.head().basis;
         let floor = view.floor.max(Basis::new(head.incarnation(), view.index.store_history_floor()));
         let start = view.changes.partition_point(|(cut, _)| cut.basis <= changes.after);

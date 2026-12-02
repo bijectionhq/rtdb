@@ -188,6 +188,26 @@ message AppendRequest {
   optional uint64 required_basis = 11;
   // The writer identity and epoch assigned for this incarnation.
   optional WriterFence writer_fence = 12;
+  // The receiver orders these only on primary acceptance, under the exact
+  // live writer generation, under the separately negotiated capability for each kind.
+  repeated AddressClose address_closes = 13;
+}
+
+message AddressClose {
+  // Exactly one of family_token or logical_fact_id must be present.
+  bytes family_token = 1;
+  ClosureRoute source = 2;
+  repeated ClosureRoute routes = 3;
+  // Permanent logical row close. Requires x-rtdb-store-fact-close.
+  string logical_fact_id = 4;
+  // Canonical policy payload required for a permanent row close.
+  bytes fact_close_policy = 5;
+}
+
+message ClosureRoute {
+  bytes partition = 1;
+  bytes world = 2;
+  bytes relation = 3;
 }
 
 message WriterFence {

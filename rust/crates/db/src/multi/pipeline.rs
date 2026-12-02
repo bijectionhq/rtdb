@@ -377,9 +377,9 @@ impl WritePipeline {
         Ok((index, generation, checkpoint))
     }
 
-    pub async fn check_local_store_basis(&self, basis: Basis, turn: Option<&StoreReadTurn>) -> Result<()> {
+    pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
         let _settlement = self.append_settlement.lock().await;
-        self.database.lock().await.check_local_store_basis(basis, turn).await
+        self.database.lock().await.check_local_store_basis(basis, ranges, turn).await
     }
 
     pub async fn shutdown(&self) -> Result<()> {

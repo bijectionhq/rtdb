@@ -333,7 +333,7 @@ async fn run_plan(plan: Plan) {
                 let turn = local.enter_held_store_turn(point, READER, hold.key, id, receiver).await.unwrap();
                 expect("held_turn_basis", turn.basis() == held.cut.basis);
                 check_cut(&mut local, &held_model, held).await;
-                local.check_local_store_basis(held.cut.basis, Some(&turn)).await.unwrap();
+                local.check_local_store_basis(held.cut.basis, &[], Some(&turn)).await.unwrap();
                 drop(turn);
                 local.finish_held_store_watch(StoreVersionHoldKey { basis: held.cut.basis, id }, READER, receiver).await.unwrap();
                 for (cut, state) in &cuts {
