@@ -73,6 +73,10 @@ impl KafkaReplayAnchor {
         TermFence::from_boundary(self.term, self.sequence).map_err(|_| invalid_anchor())
     }
 
+    pub(super) fn incarnation(self) -> Incarnation {
+        self.incarnation
+    }
+
     pub(super) fn encode(self) -> [u8; REPLAY_ANCHOR_LEN] {
         let mut bytes = [0; REPLAY_ANCHOR_LEN];
         let next = match self.sequence {
@@ -507,6 +511,126 @@ mod tests {
         let (writer, effects) = writer.confirm_claim(&applied, own);
         assert_eq!(effects, [Effect::LedgerInstall { epoch: Epoch(1) }]);
         assert_eq!(writer.installed_writer(fold.anchor()), None);
+    }
+
+    #[tokio::test]
+    async fn admission_ledger_cas_serves_only_while_the_installed_claim_is_current() {
+        use super::super::writer_session::{EpochInstall, KafkaWriter, install_ledger_epoch};
+        use rtdb_storage::{
+            reclaim::ledger::{Ledger, ReclamationLedger},
+            sealing::cipher::Cipher,
+        };
+        use rtdb_tenure::{
+            port::{Epoch, Guard, Plan},
+            session::Effect,
+        };
+        use std::sync::Arc;
+
+        let requested = Epoch(2);
+        let pending_install = || {
+            let fold = start();
+            let writer = KafkaWriter::<()>::follower(fold.anchor(), None);
+            let (writer, effects) = writer.plan(Plan::Claim {
+                guard: Guard::None,
+                expect: None,
+            });
+            assert_eq!(
+                effects,
+                [Effect::Claim {
+                    epoch: requested,
+                    guard: Guard::None
+                }]
+            );
+            let cursor = fold.history().cursor();
+            let nonce = [2; 16];
+            let payload = ChainedReplicaFrame {
+                header: Header {
+                    prev: cursor.chain(),
+                    replay_from: cursor.replay_from().map(Pos),
+                },
+                term: Term(2),
+                sequence: TermSequence(0),
+                body: ChainedBody::Claim(nonce),
+            }
+            .encode()
+            .unwrap();
+            let claim = stored(1, payload);
+            let durable = DurableWrite {
+                raw: Pos(2),
+                stamp: WriteStamp::Claim {
+                    term: Term(2),
+                    nonce,
+                },
+                stored: claim.digest,
+            };
+            let (fold, applied) = fold.apply(&claim, project).ok().unwrap();
+            let (writer, effects) = writer.confirm_claim(&applied.unwrap(), durable);
+            assert_eq!(effects, [Effect::LedgerInstall { epoch: requested }]);
+            (writer, fold.anchor())
+        };
+
+        let (writer, anchor) = pending_install();
+        let open_ledger = |incarnation| {
+            ReclamationLedger::new(
+                Ledger::memory(),
+                incarnation,
+                Arc::new(Cipher::new(&[2; 32]).unwrap()),
+            )
+        };
+        let mut other_incarnation = anchor.incarnation();
+        other_incarnation.0[0] ^= 0x80;
+        let foreign = open_ledger(other_incarnation);
+        foreign.initialize(1, Bytes::new()).await.unwrap();
+        assert!(matches!(
+            install_ledger_epoch(&foreign, anchor.incarnation(), requested).await,
+            EpochInstall::Refused { current: None, .. },
+        ));
+        assert_eq!(foreign.read().await.unwrap().state().epoch(), Some(1));
+
+        let ledger = open_ledger(anchor.incarnation());
+        ledger.initialize(1, Bytes::new()).await.unwrap();
+        let outcome = install_ledger_epoch(&ledger, anchor.incarnation(), requested).await;
+        assert_eq!(writer.installed_writer(anchor), None);
+        let (writer, effects, authority) = writer.finish_ledger_install(outcome, anchor);
+        assert_eq!(authority.unwrap().epoch(), requested.0);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::Serve { cover: Pos(2), .. }]
+        ));
+        assert_eq!(writer.installed_writer(anchor), Some(requested));
+
+        for displaced in [
+            KafkaReplayAnchor {
+                term: Term(3),
+                ..anchor
+            },
+            KafkaReplayAnchor {
+                sequence: TermPosition::Voided,
+                ..anchor
+            },
+        ] {
+            let (writer, _) = pending_install();
+            let outcome = install_ledger_epoch(&ledger, anchor.incarnation(), requested).await;
+            let (writer, effects, authority) = writer.finish_ledger_install(outcome, displaced);
+            assert!(authority.is_none());
+            assert_eq!(effects, [Effect::Demote]);
+            assert_eq!(writer.installed_writer(displaced), None);
+        }
+
+        ledger.install(3).await.unwrap();
+        let (writer, _) = pending_install();
+        let outcome = install_ledger_epoch(&ledger, anchor.incarnation(), requested).await;
+        assert!(matches!(
+            &outcome,
+            EpochInstall::Refused {
+                current: Some(Epoch(3)),
+                ..
+            }
+        ));
+        let (writer, effects, authority) = writer.finish_ledger_install(outcome, anchor);
+        assert!(authority.is_none());
+        assert_eq!(effects, [Effect::Demote]);
+        assert_eq!(writer.installed_writer(anchor), None);
     }
 
     #[test]

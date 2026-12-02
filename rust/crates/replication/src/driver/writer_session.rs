@@ -1,10 +1,14 @@
 use rtdb_fold::{cursor::Cursor, kafka::TermPosition};
 use rtdb_tenure::{
     port::{Epoch, Plan, Pos, Time},
-    session::{self, Effect, Event, Session},
+    session::{self, Effect, Event, Phase, Session},
 };
 
-use rtdb_types::{Anomaly, Result, Term, kernel::Header};
+use rtdb_storage::reclaim::ledger::{InstalledEpoch, ReclamationLedger};
+use rtdb_types::{
+    Anomaly, Result, Term,
+    kernel::{Header, Incarnation},
+};
 
 use crate::PartitionLogs;
 
@@ -56,9 +60,102 @@ impl<A> KafkaWriter<A> {
         (writer, effects)
     }
 
+    pub(super) fn finish_ledger_install(
+        self,
+        installed: EpochInstall,
+        anchor: KafkaReplayAnchor,
+    ) -> (Self, Vec<Effect<A>>, Option<InstalledEpoch>) {
+        let requested = match &installed {
+            EpochInstall::Committed { requested, .. } | EpochInstall::Refused { requested, .. } => {
+                *requested
+            }
+        };
+        if !matches!(self.0.phase(), Phase::Install { epoch, .. } if epoch == requested) {
+            return (self, Vec::new(), None);
+        }
+        if epoch(anchor) != requested || !matches!(anchor.sequence, TermPosition::Expecting(_)) {
+            let (writer, effects) = self.dispatch(Event::LedgerInstallFailed {
+                epoch: requested,
+                current: Some(epoch(anchor)),
+            });
+            return (writer, effects, None);
+        }
+        match installed {
+            EpochInstall::Committed { authority, .. }
+                if authority.database() == anchor.incarnation()
+                    && authority.epoch() == requested.0 =>
+            {
+                let (writer, effects) = self.dispatch(Event::LedgerInstalled { epoch: requested });
+                (writer, effects, Some(authority))
+            }
+            EpochInstall::Refused { current, .. } => {
+                let (writer, effects) = self.dispatch(Event::LedgerInstallFailed {
+                    epoch: requested,
+                    current,
+                });
+                (writer, effects, None)
+            }
+            EpochInstall::Committed { .. } => {
+                let (writer, effects) = self.dispatch(Event::LedgerInstallFailed {
+                    epoch: requested,
+                    current: None,
+                });
+                (writer, effects, None)
+            }
+        }
+    }
+
     fn dispatch(self, event: Event<A>) -> (Self, Vec<Effect<A>>) {
         let (session, effects) = session::step(self.0, event);
         (Self(session), effects)
+    }
+}
+
+pub(super) enum EpochInstall {
+    Committed {
+        requested: Epoch,
+        authority: InstalledEpoch,
+    },
+    Refused {
+        requested: Epoch,
+        current: Option<Epoch>,
+    },
+}
+
+pub(super) async fn install_ledger_epoch(
+    ledger: &ReclamationLedger,
+    incarnation: Incarnation,
+    requested: Epoch,
+) -> EpochInstall {
+    if ledger.database() != incarnation {
+        return EpochInstall::Refused {
+            requested,
+            current: None,
+        };
+    }
+    if let Ok(authority) = ledger.install(requested.0).await {
+        return EpochInstall::Committed {
+            requested,
+            authority,
+        };
+    }
+    let current = ledger
+        .read()
+        .await
+        .ok()
+        .and_then(|snapshot| snapshot.state().epoch())
+        .map(Epoch);
+    if current == Some(requested)
+        && let Ok(authority) = ledger.install(requested.0).await
+    {
+        return EpochInstall::Committed {
+            requested,
+            authority,
+        };
+    }
+    EpochInstall::Refused {
+        requested,
+        current: current.filter(|epoch| *epoch > requested),
     }
 }
 
