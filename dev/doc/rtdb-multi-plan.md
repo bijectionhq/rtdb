@@ -1713,6 +1713,15 @@ Deployment-scoped S3 credentials address the same cell-relative publication keys
 
 ### Replica payload reclamation
 
+Upgrade all serving and recovery workers in the supported failover set before using bounded writes.
+On Multi deployments advertising `transact.bounded-retry`, call `rtdb.v1.BoundedTransact` with the ordinary row-write payload.
+Use an idempotency key consisting of an eight-byte signed big-endian UTC microsecond deadline and 16 to 56 nonce bytes.
+Choose a deadline at most thirty minutes ahead of admission and resend the same request and key when the result is ambiguous.
+`rtdb.v1.BoundedTxStatus` accepts the same payload as `rtdb.v1.TxStatus` and reads the bounded receipt namespace.
+A writer refuses the request once its conservative clock bound reaches the deadline.
+When the writer cannot establish which side of the deadline it is on, or only its proposed transaction time reaches the deadline, it returns `rtdb/retry-clock-uncertain`.
+A checkpoint at or beyond the deadline can omit the receipt while preserving the original row effects.
+
 Enable `--replica-payload-reclamation` on the cell's writers after upgrading every serving and recovery reader to the same release.
 A new versioned S3 payload carries its exact provider version and an envelope format that requires the replay admission protocol.
 The holder certifies bounded ranges and installs exact candidates with the directory admission frontier.

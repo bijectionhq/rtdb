@@ -497,6 +497,10 @@ pub trait ServingDriver: Send + Sync {
 
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt>;
 
+    async fn bounded_tx_status(&self, _key: &[u8], _cancellation: &CancellationToken) -> Result<Receipt> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb/bounded-retry", "This route does not serve bounded retries"))
+    }
+
     /// One page of the ordered-bytes store at `at` (`rtdb.store.v1.Read`).
     async fn read_store(
         &self, _read: StoreRead, _at: At, _now: Timestamp, _cancellation: &CancellationToken,

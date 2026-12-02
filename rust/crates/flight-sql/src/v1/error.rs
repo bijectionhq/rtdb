@@ -158,6 +158,7 @@ pub(super) fn detail(native: Anomaly) -> Error {
         | "rtdb/timed-store-unavailable" | "rtdb/timed-store-authorization"
         | "rtdb/default-serving-classic-history" | "rtdb/idempotency-key"
         | "rtdb/window-expired" | "rtdb/timed-transaction-refused"
+        | "rtdb/retry-expired" | "rtdb/retry-clock-uncertain"
         | "rtdb/funded-appointment" | "rtdb/funding-kernel-unavailable"
         | "rtdb/already-present" | "rtdb/count-constraint" | "rtdb/grouped-count-constraint"
         | REQUIREMENT_FAILED => {

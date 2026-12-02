@@ -1929,6 +1929,27 @@ async fn run_exact_read_warm_replica_cell(directory: Arc<dyn Directory>, directo
     let first_basis = first.basis.clone().unwrap();
     let first_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&first_basis.value).unwrap().position();
 
+    let mut bounded = item_transaction(1, "bounded");
+    let Some(v1::op::Op::Put(put)) = &mut bounded.ops[0].op else { panic!("expected a row write"); };
+    put.table = "bounded_writes".into();
+    let deadline = first.system_time_micros + 60_000_000;
+    bounded.key.splice(..0, deadline.to_be_bytes());
+    let status = v1::TxStatusRequest { key: bounded.key.clone() };
+    let initial = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.BoundedTransact", bounded.clone()).await.unwrap();
+    let replayed = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.BoundedTransact", bounded.clone()).await.unwrap();
+    let recovered = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.BoundedTxStatus", status.clone()).await.unwrap();
+    assert!(!initial.replayed);
+    assert!(replayed.replayed);
+    assert_eq!(initial.basis, replayed.basis);
+    assert_eq!(replayed, recovered);
+    assert!(request_receipt(&mut writer, &writer_bearer, "rtdb.v1.TxStatus", status).await.is_err());
+    bounded.key[..8].copy_from_slice(&(first.system_time_micros - 60_000_000).to_be_bytes());
+    let error = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.BoundedTransact", bounded).await.unwrap_err();
+    assert_eq!(error.code(), tonic::Code::Aborted);
+    assert_eq!(error.message(), "The bounded retry deadline has passed");
+    let details = error.metadata().get_bin("rtdb-error-bin").unwrap().to_bytes().unwrap();
+    assert_eq!(v1::Error::decode(details).unwrap().code, "rtdb/retry-expired");
+
     let backup_control = directory.member(&route.backup).await.unwrap().unwrap().control_address.unwrap();
     tokio::time::timeout(Duration::from_secs(15), async {
         loop {

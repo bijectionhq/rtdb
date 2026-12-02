@@ -163,6 +163,12 @@ impl TransactPipeline {
         self.durable.tx_status(key)
     }
 
+    pub fn tx_status_in_mode(&self, key: &[u8], mode: super::ReceiptMode, now: Timestamp) -> Result<Receipt> {
+        mode.require_open(key, now.max(self.durable.index().head().system_time))?;
+        if self.is_deciding(key, mode.namespace()) { return Err(pending_error()); }
+        self.durable.tx_status_in_mode(key, mode, now)
+    }
+
     /// `TxStatus` within an admitted scope's receipt namespace.
     pub fn tx_status_scoped(&self, key: &[u8], authority: ScopedTransact<'_>) -> Result<Receipt> {
         let identity = TxKey { namespace: Some(authority.receipt_namespace), key: key.to_vec() };
@@ -312,6 +318,9 @@ impl TransactPipeline {
         let namespace = workload.map(|admission| admission.namespace).or(authority.map(|authority| authority.receipt_namespace))
             .or(funding.and_then(|(input, _)| input.managed_appointment_namespace()));
         let identity = TxKey { namespace: request.receipt_namespace(namespace), key: request.key.clone() };
+        if request.bounded_retry() {
+            ReceiptMode::Bounded.require_open(&request.key, now.max(self.durable.index().head().system_time))?;
+        }
         if self.deciding.contains_key(&identity) { return Err(pending_error()); }
         if funding.is_some_and(|(input, _)| input.is_appointment()) && !self.in_flight.is_empty() {
             return Err(pending_error());
@@ -565,7 +574,7 @@ mod tests {
     use super::*;
 
     const INCARNATION: [u8; 16] = [9; 16];
-    const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES];
+    const FEATURES: &[&str] = &[LINEARIZABLE, TIMED_TRANSACT, TRANSACT_REQUIRES, BOUNDED_RETRY];
 
     fn claims() -> ClaimSealer { ClaimSealer::new(INCARNATION, [4; 32]) }
     fn table() -> TableRef { TableRef::new("public", "items") }
@@ -636,6 +645,69 @@ mod tests {
         append(&mut pipeline, &put(1, 7, true), 10);
         let (_, record) = append(&mut pipeline, &put(2, 7, true), 11);
         assert!(matches!(outcome(&record), Outcome::Refused { ref error } if error.code == "rtdb/already-present"));
+    }
+
+    #[test]
+    fn bounded_retry_expires_and_is_omitted_from_the_checkpoint() {
+        let mut pipeline = pipeline();
+        let mut request = put(1, 7, false);
+        request.key = [100i64.to_be_bytes().as_slice(), &[1; 16]].concat();
+        request.require.push(BOUNDED_RETRY.into());
+        let written = append(&mut pipeline, &request, 10);
+        let mode = ReceiptMode::Bounded;
+        let error = pipeline.decide(&request, Timestamp(100), FEATURES, &claims()).err().unwrap();
+        assert_eq!(error.code, "rtdb/retry-expired");
+        assert_eq!(pipeline.tx_status_in_mode(&request.key, mode, Timestamp(11)).unwrap_err().code,
+            "rtdb/transaction-pending");
+        let receipt = pipeline.acknowledge(written.0).unwrap().pop().unwrap();
+        let original = Receipt { replayed: true, ..receipt };
+        assert_eq!(pipeline.tx_status_in_mode(&request.key, mode, Timestamp(12)).unwrap(), original);
+        assert_eq!(pipeline.tx_status(&request.key).unwrap_err().code, "rtdb/unknown-transaction");
+        let Decision::Answer(replayed) = pipeline.decide(&request, Timestamp(13), FEATURES, &claims()).unwrap()
+        else { panic!("expected the original receipt"); };
+        assert_eq!(replayed, original);
+
+        assert_eq!(pipeline.tx_status_in_mode(&request.key, mode, Timestamp(100)).unwrap_err().code, "rtdb/retry-expired");
+        let advanced = append(&mut pipeline, &put(2, 8, false), 101);
+        pipeline.acknowledge(advanced.0).unwrap();
+        assert_matches_follower(&pipeline, &[written, advanced.clone()]);
+        let checkpoint = pipeline.durable().encode_authenticated_portable_checkpoint().unwrap();
+        let recovered = TransactState::decode_binary_checkpoint(&checkpoint, pipeline.durable().index().head()).unwrap();
+        assert!(recovered.checkpoint_receipt(mode.namespace(), &request.key).unwrap().is_none());
+        let error = recovered.resolve(&request, advanced.0 + 1, Timestamp(14), FEATURES, &claims()).err().unwrap();
+        assert_eq!(error.code, "rtdb/retry-expired");
+    }
+
+    #[test]
+    fn bounded_retry_replays_after_the_observed_clock_moves_back() {
+        let mut writer = pipeline();
+        let mut request = put(1, 7, false);
+        let deadline = 30 * 60 * 1_000_000 + 10i64;
+        request.key = [deadline.to_be_bytes().as_slice(), &[1; 16]].concat();
+        request.require.push(BOUNDED_RETRY.into());
+        let stored = append(&mut writer, &request, 10);
+        let receipt = writer.acknowledge(stored.0).unwrap().pop().unwrap();
+
+        let Decision::Answer(replayed) = writer.decide(&request, Timestamp(9), FEATURES, &claims()).unwrap()
+        else { panic!("expected the durable receipt"); };
+        assert_eq!(replayed, Receipt { replayed: true, ..receipt });
+    }
+
+    #[test]
+    fn bounded_retry_remains_open_when_only_speculative_time_reaches_the_deadline() {
+        let mut writer = pipeline();
+        let durable = append(&mut writer, &put(1, 7, false), 10);
+        writer.acknowledge(durable.0).unwrap();
+        let speculative = append(&mut writer, &put(2, 8, false), 9);
+        let mut request = put(3, 9, false);
+        request.key = [12i64.to_be_bytes().as_slice(), &[1; 16]].concat();
+        request.require.push(BOUNDED_RETRY.into());
+
+        let error = writer.decide(&request, Timestamp(9), FEATURES, &claims()).err().unwrap();
+        assert_eq!(error.code, "rtdb/retry-clock-uncertain");
+        let mut successor = TransactPipeline::new(writer.into_durable(), speculative.0, 4).unwrap();
+        assert!(matches!(successor.decide(&request, Timestamp(9), FEATURES, &claims()).unwrap(),
+            Decision::Append { position, .. } if position == speculative.0));
     }
 
     #[test]

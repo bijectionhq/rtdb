@@ -380,6 +380,9 @@ surface StatelessDatabase {
     @guarantee TransactionReceipt
         -- A route that advertises writes returns its selected outcome with the applied basis and system time.
         -- A matching committed request returns the stored receipt for its key.
+        -- An ordinary Multi row write can require a bounded retry whose key fixes the deadline.
+        -- Bounded status and retries use their own receipt namespace and refuse at the deadline.
+        -- A checkpoint whose logical clock reaches that deadline may drop the expired receipt.
         -- The idempotency key within its receipt namespace identifies the request.
         -- The writer records its admission time, the complete canonical request and the selected outcome with resolved effects.
         -- Followers apply the recorded effects. Checkpoints preserve the namespaced key, request digest and outcome for retries.
