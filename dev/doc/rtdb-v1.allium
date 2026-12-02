@@ -120,6 +120,10 @@ surface StatelessDatabase {
         -- Any authorized route to the same database incarnation can redeem a continuation while its cut and key generation are readable.
         -- A continuation binds its query, execution clock and next offset to the captured basis.
         -- Successive pages preserve the original token generation and share its retirement deadline.
+        -- Hosted Multi issues portable continuations after activation enables the capability for the installed binding.
+        -- A portable continuation has a thirty-minute deadline fixed on the first page.
+        -- A lossless successor with custody of the original page key can redeem the continuation at its preserved logical position.
+        -- A successor retains the original query, execution clock, offset, tenant scope and expiry when it issues the next page.
 
     @guarantee RankedReads
         -- Text search returns matching rows ordered by descending relevance score.

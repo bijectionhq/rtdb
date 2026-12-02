@@ -3,12 +3,12 @@ use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, tim
 use rtdb_crypt::{Generation, Kms, tokens::TokenAuthority};
 use rtdb_format::journal::{Checkpoint, Manifest, ObjectId, ObjectKind, Pin, Record};
 use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex, store::{KeyRange, StoreWriterHandoff}};
-use rtdb_lineage::{ApplicationStream, HandoffFence, SignedApplicationCut};
+use rtdb_lineage::{ApplicationStream, HandoffFence, HistoryId, SignedApplicationCut};
 use rtdb_storage::ranked_admission::RankedAdmissionWriter;
 use rtdb_storage::{IoClass, IoRegion};
 use rtdb_stream_journal::{Epoch, Genesis, Journal, JournalError, Lsn, RetainedPrefix, StreamId};
 use rtdb_store::{
-    ObjectKey, ObjectStore, Reachability, StoredTokenKeys, VerifiedManifest, WriterObjects, read_manifest,
+    ObjectKey, ObjectStore, Reachability, StoredPageKeys, StoredTokenKeys, VerifiedManifest, WriterObjects, read_manifest,
 };
 use rtdb_tx::transact::{
     Erasure, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
@@ -369,6 +369,13 @@ impl MultiDatabase {
     }
 
     pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
+
+    pub fn with_portable_pages(mut self, history: HistoryId, lifetime: Duration) -> Result<Self> {
+        let history = history.uuid();
+        let keys = Arc::new(StoredPageKeys::new(self.store.clone(), self.options.database, history));
+        self.tokens = self.tokens.with_portable_pages(history, lifetime, self.clock.clone(), keys)?;
+        Ok(self)
+    }
 
     pub fn with_row_custody(mut self) -> Result<Self> {
         if !self.stream.kms.supports_durable_generation_retirement() {

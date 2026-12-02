@@ -28,6 +28,8 @@ struct HoldPlan {
     checkpoint: String,
     versions: Vec<PhysicalObjectVersion>,
     lineage: HeldLineage,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    page_history: Option<rtdb_lineage::HistoryId>,
 }
 
 #[derive(serde::Deserialize)]
@@ -107,7 +109,7 @@ impl Acquirer {
             Some(Acquisition::Closed(_)) => return Err(invalid_plan()),
             None => None,
         };
-        if saved.as_ref().is_some_and(|plan| plan.key_hold != key_hold) {
+        if saved.as_ref().is_some_and(|plan| plan.key_hold != key_hold || plan.page_history != receipt.page_history) {
             return Err(invalid_plan());
         }
         let selected = if let Some(plan) = &saved {
@@ -116,9 +118,10 @@ impl Acquirer {
             Arc::clone(&store)
         };
         let operation = key_hold.operation;
+        let captured = super::page_custody_capture(authority, receipt, inventory).await?;
         let (observed_lineage, observed, observed_key) = phase(operation, "inspect_destination_for_holds", async {
             let lineage = staged.held_lineage(self.0.incarnation, &order, selected.as_ref(), None).await?;
-            let (observed, key) = self.0.inspect(staged, &order, selected, None, PreparedAttachmentReadback::Observe).await?;
+            let (observed, key) = self.0.inspect(staged, &order, selected, None, PreparedAttachmentReadback::Observe, captured.as_ref()).await?;
             Ok((lineage, observed, key))
         }).await?;
         if observed_key != key_hold {
@@ -133,6 +136,7 @@ impl Acquirer {
             checkpoint: observed.checkpoint.to_string(),
             versions: observed.versions,
             lineage: observed_lineage,
+            page_history: receipt.page_history,
         };
         let targets = plan.targets(inventory)?;
         let prepared = if order.prefix.is_some() {
@@ -184,7 +188,7 @@ impl Acquirer {
             let checked_lineage = staged.held_lineage(self.0.incarnation, &order, pinned.as_ref(), Some(inventory)).await?;
             let observed_attachments = prepared.as_ref().map(PreparedInputPlan::attachments_by_id).transpose()?;
             let readback = observed_attachments.as_ref().map_or(PreparedAttachmentReadback::Observe, PreparedAttachmentReadback::Confirm);
-            let (checked, checked_key) = self.0.inspect(staged, &order, pinned, Some(inventory), readback).await?;
+            let (checked, checked_key) = self.0.inspect(staged, &order, pinned, Some(inventory), readback, captured.as_ref()).await?;
             if checked_key != plan.key_hold || checked.journal_head.0 != plan.journal_head
                 || checked.hold != Some(plan.hold)
                 || checked.checkpoint.to_string() != plan.checkpoint || checked.versions != plan.versions
@@ -216,7 +220,9 @@ impl HoldPlan {
         let mut targets = self.versions.iter().map(|version| {
             let relative = version.key.strip_prefix("multi/").ok_or_else(invalid_plan)?;
             let key = decode_provider_key(relative)?;
-            if key.as_str() != token && key.as_str() != self.checkpoint {
+            if key.as_str() != token && key.as_str() != self.checkpoint
+                && !self.page_history.is_some_and(|history| rtdb_store::StoredPageKeys::owns_path(generation.database, history.uuid(), &key))
+            {
                 let file: ObjectId = key.as_str().parse()?;
                 if file.database != generation.database || file.kind != ObjectKind::File {
                     return Err(invalid_plan());
@@ -337,7 +343,7 @@ mod tests {
         };
         let mut plan = HoldPlan {
             key_hold, intent: intent.clone(), journal_head: 10, hold: sample_hold,
-            checkpoint: "checkpoint".into(), versions: vec![], lineage: held.clone(),
+            checkpoint: "checkpoint".into(), versions: vec![], lineage: held.clone(), page_history: None,
         };
         let readback = Readback {
             incarnation: candidate, archive_sha256: digest_hex(&manifest), journal_head: plan.journal_head,
