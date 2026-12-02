@@ -715,14 +715,19 @@ pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOp
     };
     let placement = async {
         if options.rebalance_moves == 0 && !options.protected_placement { return; }
+        let mut placement_cursor = crate::protected_placement::PlacementCursor::default();
+        let mut watch_legacy = options.protected_placement;
         let mut last_revision = if options.protected_placement {
-            directory.capacity_state().await.ok().map(|state| state.revision)
+            directory.capacity_state().await.ok().map(|state| {
+                watch_legacy = !state.is_sharded();
+                state.revision
+            })
         } else {
             None
         };
         let mut last_reconcile = tokio::time::Instant::now();
         loop {
-            let sleep_for = if options.protected_placement {
+            let sleep_for = if watch_legacy {
                 options.interval.min(CAPACITY_WATCH_INTERVAL)
             } else {
                 options.interval
@@ -739,7 +744,7 @@ pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOp
             if options.protected_placement {
                 let due = woken_by_membership
                     || last_reconcile.elapsed() >= options.interval
-                    || match directory.capacity_state().await {
+                    || watch_legacy && match directory.capacity_state().await {
                         Ok(state) => {
                             last_revision != Some(state.revision)
                                 || state.pending.is_some()
@@ -749,8 +754,9 @@ pub async fn run_controller(directory: Arc<dyn Directory>, options: ControllerOp
                     };
                 if !due { continue; }
                 last_reconcile = tokio::time::Instant::now();
-                log_controller_error("protected_placement", crate::protected_placement::reconcile(directory.as_ref(), &options).await);
-                if let Ok(state) = directory.capacity_state().await {
+                log_controller_error("protected_placement", crate::protected_placement::reconcile(directory.as_ref(), &options, &mut placement_cursor).await);
+                if watch_legacy && let Ok(state) = directory.capacity_state().await {
+                    watch_legacy = !state.is_sharded();
                     last_revision = Some(state.revision);
                 }
             } else if options.load_limits.enabled() {

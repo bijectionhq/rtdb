@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use rtdb_directory::{
     CapacityChange, DeploymentRecord, Directory, MemberId, MemberRecord, MemberState, PlacementCapacityState,
-    PlacementPair, PlacementResources, now_ms,
+    PlacementPair, PlacementResources, RouteOutcome, now_ms,
 };
 use rtdb_types::Result;
 use uuid::Uuid;
@@ -16,7 +16,13 @@ const MAX_STEPS_PER_PASS: usize = MAX_PER_PASS * 4;
 const MEASUREMENT_TIMEOUT: Duration = Duration::from_millis(300);
 const MIN_SCALE_OUT_IMPROVEMENT: f64 = 0.10;
 
-pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOptions) -> Result<()> {
+#[derive(Default)]
+pub(crate) struct PlacementCursor {
+    pending: Option<String>,
+    proposed: Option<String>,
+}
+
+pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOptions, cursor: &mut PlacementCursor) -> Result<()> {
     let max_moves = options.rebalance_moves.clamp(1, MAX_PER_PASS);
     let mut completed_moves = 0usize;
     for pass in 0..MAX_STEPS_PER_PASS {
@@ -30,26 +36,47 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
             tracing::debug!(%member, refusal = %error.code, "Could not reclaim unused worker capacity");
         }
         let now = now_ms();
-        if let Some(pending) = &state.pending {
-            let record = directory.deployment(&pending.deployment).await?;
-            let valid = record.as_ref().is_some_and(|record| record.slot_generation == pending.next.incarnation
-                && members.get(&pending.next.primary).is_some_and(|worker| record.may_place_on(worker, now)));
-            if !valid {
-                directory.change_capacity(CapacityChange::Discard { revision: state.revision }).await?;
+        let pending = if completed_moves >= max_moves {
+            None
+        } else if !state.is_sharded() {
+            state.transitions().next()
+        } else {
+            state.transitions().find(|pending| cursor.pending.as_ref().is_none_or(|after| pending.deployment > *after))
+                .or_else(|| state.transitions().next())
+        };
+        if let Some(pending) = pending {
+            let result = async {
+                let record = directory.deployment(&pending.deployment).await?;
+                let target = record.filter(|record| record.slot_generation == pending.next.incarnation
+                    && members.get(&pending.next.primary).is_some_and(|worker| record.may_place_on(worker, now)));
+                let outcome = match target {
+                    Some(record) => {
+                        let epoch = admin::move_protected(directory, &record, &pending.next.primary, pending.operation, &options.control).await?;
+                        RouteOutcome::Confirm { epoch }
+                    }
+                    None => RouteOutcome::Discard,
+                };
+                directory.change_capacity(state.settle(pending, outcome)).await.map(|changed| {
+                    changed && matches!(outcome, RouteOutcome::Confirm { .. })
+                })
+            }.await;
+            if !state.is_sharded() {
+                completed_moves += usize::from(result?);
                 continue;
             }
-            let epoch = admin::move_protected(directory, record.as_ref().expect("checked above"),
-                &pending.next.primary, pending.operation, &options.control).await?;
-            directory.change_capacity(CapacityChange::Confirm { revision: state.revision, epoch }).await?;
-            completed_moves += 1;
-            continue;
+            cursor.pending = Some(pending.deployment.clone());
+            match result {
+                Ok(completed) => { completed_moves += usize::from(completed); continue; }
+                Err(error) => tracing::debug!(deployment = %pending.deployment, refusal = %error.code, "Protected route transition deferred"),
+            }
         }
 
         let deployments: BTreeMap<_, _> = directory.deployments().await?.into_iter().map(|record| (record.id.clone(), record)).collect();
         if let Some(id) = state.routes.iter().find_map(|(id, pair)| {
-            deployments.get(id).is_none_or(|record| record.slot_generation != pair.incarnation || record.writer_pool().is_none()).then_some(id)
+            (state.pending_for(id).is_none() && deployments.get(id)
+                .is_none_or(|record| record.slot_generation != pair.incarnation || record.writer_pool().is_none())).then_some(id)
         }) {
-            directory.change_capacity(CapacityChange::Forget { revision: state.revision, deployment: id.clone() }).await?;
+            directory.change_capacity(CapacityChange::Forget { revision: state.route_revision(id), deployment: id.clone() }).await?;
             continue;
         }
 
@@ -74,7 +101,10 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
         if missing_zone { return Ok(()); }
 
         let mut proposed = None;
-        for record in deployments.values().filter(|record| record.writer_pool().is_some() && record.active_move(now).is_none()) {
+        let after = state.is_sharded().then_some(cursor.proposed.as_deref()).flatten();
+        for record in rotated_deployments(&deployments, after).filter(|record| record.writer_pool().is_some()
+            && record.active_move(now).is_none() && state.pending_for(&record.id).is_none())
+        {
             let pair = state.routes.get(&record.id);
             let worker_eligible = |id: &MemberId| eligible(&state, &members, record, id, now);
             let needs_assignment = pair.is_none_or(|pair| !worker_eligible(&pair.primary) || !worker_eligible(&pair.backup));
@@ -108,7 +138,9 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
                 })
             })
         {
-            for record in deployments.values().filter(|record| record.holder.is_some() && record.active_move(now).is_none()) {
+            for record in rotated_deployments(&deployments, after).filter(|record| record.holder.is_some()
+                && record.active_move(now).is_none() && state.pending_for(&record.id).is_none())
+            {
                 let Some(old) = state.routes.get(&record.id) else { continue; };
                 if let Some(pair) = choose(&state, &members, record, old.demand, now, true) {
                     let observed = sample_demand(record, record.holder.as_ref(), &members, options).await;
@@ -123,11 +155,20 @@ pub(crate) async fn reconcile(directory: &dyn Directory, options: &ControllerOpt
             }
         }
         let Some((record, pair)) = proposed else { return Ok(()); };
-        directory.change_capacity(CapacityChange::Propose {
-            revision: state.revision, deployment: record.id.clone(), pair, operation: Uuid::new_v4(),
-        }).await?;
+        let result = directory.change_capacity(CapacityChange::Propose {
+            revision: state.route_revision(&record.id), deployment: record.id.clone(), pair, operation: Uuid::new_v4(),
+        }).await;
+        if state.is_sharded() { cursor.proposed = Some(record.id.clone()); }
+        result?;
     }
     Ok(())
+}
+
+fn rotated_deployments<'a>(
+    deployments: &'a BTreeMap<String, DeploymentRecord>, after: Option<&'a str>,
+) -> impl Iterator<Item = &'a DeploymentRecord> {
+    deployments.values().filter(move |record| after.is_none_or(|after| record.id.as_str() > after))
+        .chain(deployments.values().filter(move |record| after.is_some_and(|after| record.id.as_str() <= after)))
 }
 
 fn eligible(state: &PlacementCapacityState, members: &BTreeMap<MemberId, MemberRecord>,

@@ -23,6 +23,15 @@ impl PlacementResources {
         })
     }
 
+    #[cfg(feature = "dynamodb")]
+    fn subtract(self, demand: Self) -> Option<Self> {
+        Some(Self {
+            memory_bytes: self.memory_bytes.checked_sub(demand.memory_bytes)?,
+            cpu_millis_per_second: self.cpu_millis_per_second.checked_sub(demand.cpu_millis_per_second)?,
+            replay_bytes: self.replay_bytes.checked_sub(demand.replay_bytes)?,
+        })
+    }
+
     pub fn fits(self, capacity: Self) -> bool {
         self.memory_bytes <= capacity.memory_bytes && self.cpu_millis_per_second <= capacity.cpu_millis_per_second
             && self.replay_bytes <= capacity.replay_bytes
@@ -93,42 +102,137 @@ impl<'a> RouteDemand<'a> {
             [Some((worker, demand)), Some((other_worker, other_demand))]
         }
     }
+
+    fn charge(self, previous: Option<Self>, workers: &mut BTreeMap<&'a MemberId, WorkerDemand>) -> Option<()> {
+        let Some(previous) = previous else {
+            workers.entry(&self.pair.primary).or_default().add_normal(self.pair.demand)?;
+            workers.entry(&self.pair.backup).or_default().add_failover(self.primary_zone, self.pair.demand)?;
+            return Some(());
+        };
+        let normal = previous.assignments(self, None);
+        let zone = |worker| if worker == &self.pair.primary { self.primary_zone } else { previous.primary_zone };
+        for (worker, demand) in normal.into_iter().flatten() {
+            workers.entry(worker).or_default().add_normal(demand)?;
+        }
+        let lost_zones = std::iter::once(previous.primary_zone)
+            .chain((self.primary_zone != previous.primary_zone).then_some(self.primary_zone));
+        for lost in lost_zones {
+            for (worker, demand) in previous.assignments(self, Some(lost)).into_iter().flatten() {
+                let surviving = normal.into_iter().flatten().find(|&(current, _)| current == worker && zone(current) != lost)
+                    .map_or_else(PlacementResources::default, |(_, normal)| normal);
+                workers.entry(worker).or_default().add_failover(lost, demand.above(surviving))?;
+            }
+        }
+        Some(())
+    }
 }
 
-#[derive(Default)]
-struct WorkerDemand<'a> {
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub(crate) struct WorkerDemand {
     normal: PlacementResources,
-    zone: Option<&'a str>,
-    failover: BTreeMap<&'a str, PlacementResources>,
+    failover: BTreeMap<String, PlacementResources>,
 }
 
-impl<'a> WorkerDemand<'a> {
-    fn add_normal(&mut self, zone: &'a str, demand: PlacementResources) -> Option<()> {
-        self.zone = Some(zone);
+impl WorkerDemand {
+    fn add_normal(&mut self, demand: PlacementResources) -> Option<()> {
         self.normal = self.normal.add(demand)?;
         Some(())
     }
 
-    fn add_failover(&mut self, lost: &'a str, demand: PlacementResources) -> Option<()> {
-        let current = self.failover.entry(lost).or_default();
-        *current = current.add(demand)?;
+    fn add_failover(&mut self, lost: &str, demand: PlacementResources) -> Option<()> {
+        if demand != PlacementResources::default() {
+            match self.failover.get_mut(lost) {
+                Some(current) => *current = current.add(demand)?,
+                None => { self.failover.insert(lost.to_owned(), demand); }
+            }
+        }
         Some(())
     }
 
-    fn peak_demand(&self) -> Option<PlacementResources> {
-        self.failover.iter().try_fold(self.normal, |largest, (&lost, &demand)| {
-            let surviving = if self.zone == Some(lost) { PlacementResources::default() } else { self.normal };
+    pub(crate) fn peak_demand(&self, zone: &str) -> Option<PlacementResources> {
+        self.failover.iter().try_fold(self.normal, |largest, (lost, &demand)| {
+            let surviving = if zone == lost { PlacementResources::default() } else { self.normal };
             Some(largest.max(surviving.add(demand)?))
         })
     }
+
+    #[cfg(feature = "dynamodb")]
+    pub(crate) fn replace(&self, previous: &Self, next: &Self) -> Option<Self> {
+        let mut load = self.clone();
+        load.normal = load.normal.subtract(previous.normal)?.add(next.normal)?;
+        for (lost, &demand) in &previous.failover {
+            let current = load.failover.get_mut(lost)?;
+            *current = current.subtract(demand)?;
+            if *current == PlacementResources::default() {
+                load.failover.remove(lost);
+            }
+        }
+        for (lost, &demand) in &next.failover {
+            load.add_failover(lost, demand)?;
+        }
+        Some(load)
+    }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[cfg(feature = "dynamodb")]
+fn route_charges<'a>(
+    stable: Option<&'a PlacementPair>, pending: Option<&'a PlacementPair>, members: &'a BTreeMap<MemberId, MemberRecord>,
+) -> Option<BTreeMap<&'a MemberId, WorkerDemand>> {
+    let mut charges = BTreeMap::new();
+    if let Some(next) = pending.or(stable) {
+        let previous = match (stable, pending) {
+            (Some(stable), Some(_)) => Some(RouteDemand::for_pair(stable, members)?),
+            _ => None,
+        };
+        RouteDemand::for_pair(next, members)?.charge(previous, &mut charges)?;
+    }
+    Some(charges)
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlacementTransition {
     pub deployment: String,
     pub operation: Uuid,
     pub next: PlacementPair,
+}
+
+#[cfg(feature = "dynamodb")]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PlacementRoute {
+    pub(crate) revision: u64,
+    pub(crate) stable: Option<PlacementPair>,
+    pub(crate) pending: Option<PlacementTransition>,
+}
+
+#[cfg(feature = "dynamodb")]
+impl PlacementRoute {
+    pub(crate) fn members(&self) -> impl Iterator<Item = &MemberId> {
+        self.stable.iter().chain(self.pending.iter().map(|pending| &pending.next))
+            .flat_map(|pair| [&pair.primary, &pair.backup])
+    }
+
+    pub(crate) fn charges<'a>(&'a self, members: &'a BTreeMap<MemberId, MemberRecord>) -> Result<BTreeMap<&'a MemberId, WorkerDemand>> {
+        route_charges(self.stable.as_ref(), self.pending.as_ref().map(|pending| &pending.next), members)
+            .ok_or_else(contended)
+    }
+
+    pub(crate) fn capacity_view(
+        &self, deployment: &str, default_demand: Option<PlacementResources>, workers: BTreeMap<MemberId, PlacementResources>,
+        draining: BTreeSet<MemberId>,
+    ) -> PlacementCapacityState {
+        PlacementCapacityState {
+            revision: self.revision,
+            default_demand,
+            workers,
+            routes: self.stable.iter().map(|pair| (deployment.to_owned(), pair.clone())).collect(),
+            draining,
+            pending: self.pending.clone(),
+            sharded: None,
+            migration_demand: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
@@ -140,6 +244,17 @@ pub struct PlacementCapacityState {
     pub routes: BTreeMap<String, PlacementPair>,
     pub draining: BTreeSet<MemberId>,
     pub pending: Option<PlacementTransition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) sharded: Option<BTreeMap<String, RouteProgress>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) migration_demand: Option<PlacementResources>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RouteProgress {
+    pub(crate) revision: u64,
+    pub(crate) pending: Option<PlacementTransition>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -152,7 +267,32 @@ pub enum CapacityChange {
     Propose { revision: u64, deployment: String, pair: PlacementPair, operation: Uuid },
     Confirm { revision: u64, epoch: u64 },
     Discard { revision: u64 },
+    SettleRoute { deployment: String, revision: u64, operation: Uuid, outcome: RouteOutcome },
     Forget { revision: u64, deployment: String },
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum RouteOutcome {
+    Confirm { epoch: u64 },
+    Discard,
+}
+
+impl CapacityChange {
+    pub(crate) fn for_route(self, pending: Option<&PlacementTransition>) -> Result<Self> {
+        match self {
+            Self::SettleRoute { deployment, operation, revision, outcome } => {
+                if !pending.is_some_and(|pending| pending.deployment == deployment && pending.operation == operation) {
+                    return Err(contended());
+                }
+                Ok(match outcome {
+                    RouteOutcome::Confirm { epoch } => Self::Confirm { revision, epoch },
+                    RouteOutcome::Discard => Self::Discard { revision },
+                })
+            }
+            change => Ok(change),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -178,7 +318,35 @@ impl PlacementCapacityState {
     pub(crate) fn is_unused(&self) -> bool { self.default_demand.is_none() && self.workers.is_empty() }
 
     pub fn uses(&self, member: &MemberId) -> bool {
-        self.routes.values().any(|pair| pair.uses(member)) || self.pending.as_ref().is_some_and(|move_| move_.next.uses(member))
+        self.routes.values().any(|pair| pair.uses(member)) || self.transitions().any(|pending| pending.next.uses(member))
+    }
+
+    pub fn route_revision(&self, deployment: &str) -> u64 {
+        self.sharded.as_ref().map_or(self.revision, |routes| routes.get(deployment).map_or(0, |route| route.revision))
+    }
+
+    pub fn is_sharded(&self) -> bool { self.sharded.is_some() }
+
+    pub fn transitions(&self) -> impl Iterator<Item = &PlacementTransition> {
+        self.pending.iter().chain(self.sharded.iter().flat_map(|routes| routes.values().filter_map(|route| route.pending.as_ref())))
+    }
+
+    pub fn pending_for(&self, deployment: &str) -> Option<&PlacementTransition> {
+        self.sharded.as_ref().and_then(|routes| routes.get(deployment)).and_then(|route| route.pending.as_ref())
+            .or_else(|| self.pending.as_ref().filter(|pending| pending.deployment == deployment))
+    }
+
+    pub fn settle(&self, pending: &PlacementTransition, outcome: RouteOutcome) -> CapacityChange {
+        if self.sharded.is_some() {
+            return CapacityChange::SettleRoute {
+                revision: self.route_revision(&pending.deployment), deployment: pending.deployment.clone(),
+                operation: pending.operation, outcome,
+            };
+        }
+        match outcome {
+            RouteOutcome::Confirm { epoch } => CapacityChange::Confirm { revision: self.revision, epoch },
+            RouteOutcome::Discard => CapacityChange::Discard { revision: self.revision },
+        }
     }
 
     pub(crate) fn warm_targets(&self, deployment: &str) -> BTreeSet<MemberId> {
@@ -244,35 +412,23 @@ impl PlacementCapacityState {
     pub fn projected_pressure(
         &self, members: &BTreeMap<MemberId, MemberRecord>, deployment: &str, proposed: &PlacementPair, retain_old: bool,
     ) -> Option<f64> {
-        let mut workers = BTreeMap::<&MemberId, WorkerDemand<'_>>::new();
+        let mut workers = BTreeMap::<&MemberId, WorkerDemand>::new();
         for (id, pair) in self.routes.iter().map(|(id, pair)| (id.as_str(), pair))
             .filter(|(id, _)| *id != deployment).chain(std::iter::once((deployment, proposed)))
         {
-            let next = RouteDemand::for_pair(pair, members)?;
-            let previous = (retain_old && id == deployment).then(|| self.routes.get(id)).flatten();
-            let Some(previous) = previous else {
-                workers.entry(&pair.primary).or_default().add_normal(next.primary_zone, pair.demand)?;
-                workers.entry(&pair.backup).or_default().add_failover(next.primary_zone, pair.demand)?;
-                continue;
+            let (next, previous) = if id == deployment {
+                (pair, self.routes.get(id).filter(|_| retain_old))
+            } else if let Some(pending) = self.pending_for(id) {
+                (&pending.next, Some(pair))
+            } else {
+                (pair, None)
             };
-            let previous = RouteDemand::for_pair(previous, members)?;
-            let normal = previous.assignments(next, None);
-            let zone = |worker| if worker == &pair.primary { next.primary_zone } else { previous.primary_zone };
-            for (worker, demand) in normal.into_iter().flatten() {
-                workers.entry(worker).or_default().add_normal(zone(worker), demand)?;
-            }
-            for lost in std::iter::once(previous.primary_zone).chain((next.primary_zone != previous.primary_zone).then_some(next.primary_zone)) {
-                for (worker, demand) in previous.assignments(next, Some(lost)).into_iter().flatten() {
-                    let surviving = normal.into_iter().flatten().find(|&(current, _)| current == worker && zone(current) != lost)
-                        .map_or_else(PlacementResources::default, |(_, normal)| normal);
-                    let added = demand.above(surviving);
-                    workers.entry(worker).or_default().add_failover(lost, added)?;
-                }
-            }
+            let previous = match previous { Some(previous) => Some(RouteDemand::for_pair(previous, members)?), None => None };
+            RouteDemand::for_pair(next, members)?.charge(previous, &mut workers)?;
         }
         workers.into_iter().try_fold(0_f64, |maximum, (worker, used)| {
             let capacity = *self.workers.get(worker)?;
-            let demand = used.peak_demand()?;
+            let demand = used.peak_demand(&members.get(worker)?.availability_zone)?;
             demand.fits(capacity).then(|| maximum.max(demand.pressure(capacity)))
         })
     }
@@ -282,7 +438,7 @@ impl PlacementCapacityState {
         members: &BTreeMap<MemberId, MemberRecord>, now: i64,
     ) -> Result<bool> {
         let next_revision = self.revision.checked_add(1).ok_or_else(contended)?;
-        match change {
+        match change.for_route(self.pending.as_ref())? {
             CapacityChange::Initialize { demand } => {
                 if self.default_demand == Some(demand) { return Ok(false); }
                 if self.default_demand.is_some() || !demand.is_positive() || records.values().any(|record| {
@@ -380,6 +536,7 @@ impl PlacementCapacityState {
                 }
                 self.pending = None;
             }
+            CapacityChange::SettleRoute { .. } => unreachable!("translated for this route"),
             CapacityChange::Forget { revision, deployment } => {
                 if revision != self.revision || self.pending.is_some() { return Err(contended()); }
                 if self.routes.get(&deployment).is_some_and(|pair| records.get(&deployment)
@@ -399,7 +556,7 @@ pub(crate) fn contended() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb.directory/placement-revision", "The protected placement changed")
 }
 
-fn invalid(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.directory/placement-capacity", message) }
+pub(crate) fn invalid(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.directory/placement-capacity", message) }
 
 #[cfg(test)]
 mod tests {
