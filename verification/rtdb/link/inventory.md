@@ -1,0 +1,45 @@
+# RTDB kernel link inventory
+
+The emitter translates the first-order Verus subset in `translate.py`.
+A mechanical equivalence uses the generated definition and the named Lean reference on opposite sides of an equality or iff.
+An executable Rust function is connected to that definition by its checked Verus contract.
+The emitter, its mappings and the adequacy of the projections are trusted parts of the bridge.
+
+Feasibility is assessed at the boundary's proposed spec signature.
+`Ready` means the signature can fit after the listed mappings, `Project` needs a separately checked finite representation or a result contract, and `Differential` needs an executable comparison.
+Only the entries in `specs.json` are linked today.
+Area owners can register additional links as the source definitions and projections land.
+
+| Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
+| --- | --- | --- | --- |
+| `fold` | `Recovery.Cursor.decide/stepCut`, `Install.admit`, `Select.{rank,bases,baseFor}`, `Readiness.readiness`, `Read.Ack.mayAcknowledge`, cover edges, intake, changes and `sigma_cat` | Ready for decision, readiness, ack and intake using a cursor shape and the decision/readiness/refusal enums. Project mutable step to its cut, digest and verdict, and admit to summary clauses. Split rank into membership and order. | Project retained maps and catalog digests as sorted bindings. Use differential for fold, install, changes materialization and digest encoding. |
+| `replica_admission` | `Log.Kafka.staleTerm`, `classifySequence`, `TermFence.admit`, barrier read-back | Ready for `fences_superseded` over Int. Project sequences, term position, verdict and admission as a first-order branch result. Today's multi-clause executable contract needs a separate spec surface. | Check bounded signed conversion and overflow against production. Barrier durability and invocation order are broker obligations. |
+| `certified_checkpoint` | `Recovery.Image` and `Install` membership, positions and digests | Project the decoded certificate to digest and position fields with matching versions. | Opaque hash and cryptographic verification. Root and closure restore by differential. |
+| `framing_decoders` | `Core.History` frame, header, entry and stored digest | Ready for projected tag and header checks using byte sequences and enums. | Project slice lengths and numeric ranges. Frame codec, native decoding and authenticated envelopes by differential. |
+| `readback_identity` | `Read.Ack` coordinate and chain equality | Ready for booleans and records carrying a position, digest, and ownership flag. | Digest bytes and writer identity are supplied by the shell. |
+| `retained_change_history` | `Read.Changes` cut and cursor expiry | Ready for cut ordering and refusal enum. Project page bounds and whole batches. | Range iteration and projection of the retained source by differential. |
+| `codec` | `Recovery.Image` checkpoint and restore | Differential for full round trip and canonical serialized bytes. | Reuse frame and digest projections. Codec, compression and storage parsers have native contracts. |
+| `system_time` | `Core.History.Time.assign` | Ready over Int for recorded time and request enum. | Check signed wire bounds explicitly, including the reserved ceiling. |
+| `temporal` | `Core.Temporal` window, basis admission, step and answer | Ready for windows and admission with basis, selectors and outcome carrier. Project step to the affected entity and answer to point selection. | Resolver indexes and row construction by differential. |
+| `idempotency_window` | `Core.Resolve` retry decisions and redacted receipt outcomes | Ready over position, time, body digest and receipt/outcome enum. | Project lookup of the scoped retry key from a finite map. |
+| `sql_resolution_candidate` | `Core.Resolve` resolution basis and eligible guards | Ready for comparisons over the candidate's applied and observed cuts. | SQL plan execution and proof of predicate evaluation are outside the first-order emitter. |
+| `apply_before_observe` | `Core.Fold` and `Read.Ack` application before publication | Ready for an explicit applied/observed pair and transition guards. | Host-level ordering needs the I/O trace check. |
+| `label_projection` | `Read.Visibility.project` | Ready over finite label sets, projected rows and outcomes. | Project labels from canonical sets and finite maps before comparison. |
+| `compaction_step` | `Repr.Merge` visibility and merge step | Project one winner or emission decision to ordered cursor heads and precedence. Full heap mutation is differential. | Heap contract needs stable ordering, multiset preservation and correct peek/pop. |
+| `compaction_heap` | `Repr.Heap` comparator and choice | Ready for projected sort keys and lexicographic decisions. | Heap representation and mutable borrow behavior are native. |
+| `catalog_publish` | `Repr.Catalog.publish` | Project a checked publication to one revision and the touched table's inventory. | `imbl::OrdMap` and `BTreeMap` need lookup, insert, deletion, ordered iteration and unchanged-other-key contracts. Full apply by differential until those projections exist. |
+| `page_summary` | `Repr.Summary.summarize` | Ready for bounds and join over position, time and IID range. | Arrow readers supply validated ranges. |
+| `iid_partition` | `Repr.Layout` IID partition and sibling ordering | Ready for byte-list projections and scalar comparisons. | Link signed Arrow word comparisons via the IID byte-rank proof. Check fixed width. |
+| `trie_leaf_merge` | `Repr.Layout` leaf emission | Project the selected child and row rank. | Arrow rows and the mutable leaf cursor by differential. |
+| `trie_leaf_load` | `Repr.Layout` row and path validity | Ready for index bounds and range membership. | Project Arrow lengths, slices and run-end tables. |
+| `reclaim_kernel` | `Reclaim` reach, owner/edge steps, grant, settle, trim and interval queries | Ready for finite pass and settlement checks, edge/name variants and interval overlap. Project reach to a bounded executable enumeration. | Transitive closure and mutable ledger maps need checked ordered projections or differential. CAS is a shell premise. |
+| `erase_kernel` | `Erase` taint, arm, admit, clip, fork, plan, withhold and receipt decisions | Ready for cut/interval decisions and sum-type projections. Project planner effects to a finite ledger delta and receipt coordinates. | Map/graph composition by differential. Use only explicit clock samples at the timed boundary. |
+| `key_state` | `Erase.Keys` generation ownership and legal transitions | Ready with state, generation and key-reference variants. | KeyService cryptographic trust belongs to the platform. |
+| `envelope` | `Erase.Keys` and `Erase.Receipts` authenticated binding | Ready for first-order AAD field projections and version guards. | Serialization and randomized authenticated encryption by differential and native crypto contracts. |
+| `writer_session` | `Writer.Session` admission, session step and next epoch | Ready for next epoch and guards. Project session state and result as tagged values. | Preserve range checks and full ballot identity. Journal behavior is a port premise. |
+| `takeover_policy` | `Writer.Policy.plan` | Ready for an explicit policy state, reading and plan enum. | Keep monotonic clock samples and waits in the policy layer. |
+| `activation` | `Multi.Activation` change step and may-publish, `Serve.Lease` lease/drain guards | Ready for status/delta enum and pure inequalities over sampled clocks. | Multi directory/CAS, clock conversion and I/O evidence remain substrate premises. |
+
+For projected maps, prove the relevant lookup and update commutation before linking any decision that reads them.
+For each differential-only surface, compare the owner's Lean `Exec` twin against Rust using regenerated seeded fixtures.
+Passing a projected link establishes the stated equivalence for that projection.

@@ -1,0 +1,22 @@
+[
+  {
+    "name": "reversed_helper_comparison",
+    "file": "verification/rtdb/link/selftest/spec.rs",
+    "find": "a < b",
+    "replace": "a > b",
+    "theorem": "link_at_or_before"
+  },
+  {
+    "name": "off_by_one_in_result_contract",
+    "file": "verification/rtdb/link/selftest/spec.rs",
+    "find": "out == (used < limit)",
+    "replace": "out == (used <= limit)",
+    "theorem": "link_has_room"
+  },
+  {
+    "name": "altered_lean_reference",
+    "find": "Prop := used < limit",
+    "replace": "Prop := used ≤ limit",
+    "theorem": "link_has_room"
+  }
+]
