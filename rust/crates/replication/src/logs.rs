@@ -206,6 +206,24 @@ impl PartitionLogs {
     pub fn source_position(&self, metadata: LogMetadata) -> Result<SourcePosition> { SourcePosition::from_epoch_offset(self.source_epoch, metadata.offset.0) }
     pub fn latest_source_position(&self) -> Result<SourcePosition> { SourcePosition::from_epoch_offset(self.source_epoch, latest(self.source.as_ref())?.0) }
     pub fn latest_replica_position(&self) -> Result<ReplicaPosition> { ReplicaPosition::from_epoch_offset(self.replica_epoch, latest(self.replica.as_ref())?.0) }
+    pub(crate) async fn replica_barrier(&self, seen: Term) -> Result<ReplicaMetadata> {
+        let shared = self.replica.shared().ok_or_else(|| {
+            Anomaly::unsupported(
+                "rtdb.storage/barrier-unsupported",
+                "The replica log provider does not expose a barrier port",
+            )
+        })?;
+        let barrier = rtdb_format::envelope::barrier::Barrier::new(seen, *uuid::Uuid::new_v4().as_bytes())?;
+        let observed = shared.read_back_barrier(barrier).await?;
+        if observed.offset.0 < 0 {
+            return Err(Anomaly::fault("rtdb/journal-regressed", "The replica barrier has no position"));
+        }
+        Ok(ReplicaMetadata {
+            position: ReplicaPosition::from_epoch_offset(self.replica_epoch, observed.offset.0)?,
+            timestamp: observed.timestamp,
+        })
+    }
+
     /// An empty epoch has no replica position that startup must wait to read.
     pub fn startup_replica_target(&self) -> Result<Option<ReplicaPosition>> {
         let offset = latest(self.replica.as_ref())?.0;

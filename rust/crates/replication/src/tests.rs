@@ -2312,6 +2312,16 @@ async fn fold_takeover_resumes_after_the_last_durably_resolved_source_record() {
 }
 
 #[tokio::test]
+async fn fold_barrier_requires_a_readback_capability() {
+    let fixture = fixture(ReplicationConfig::default(), 1 << 20).await;
+    fixture.replica.enqueue(Bytes::new(), Timestamp(1)).await.unwrap()
+        .durable().await.unwrap();
+    assert_eq!(fixture.logs.latest_replica_position().unwrap(), ReplicaPosition(0));
+    let refused = fixture.logs.replica_barrier(Term(0)).await.unwrap_err();
+    assert_eq!(refused.code, "rtdb.storage/barrier-unsupported");
+}
+
+#[tokio::test]
 async fn fold_legacy_redelivery_refuses_without_applying_an_effect_twice() {
     let mut fixture = fixture(
         ReplicationConfig {
