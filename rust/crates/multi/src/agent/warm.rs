@@ -26,6 +26,7 @@ struct WarmReplica {
     demand: PlacementResources,
     through: Option<u64>,
     expires: Instant,
+    commissioning: bool,
     _reservation: CapacityGrant,
 }
 
@@ -52,6 +53,10 @@ impl WarmReplicas {
 
     pub(super) fn matches(&self, name: &str, predicate: impl FnOnce(&ApplicationResidence) -> bool) -> bool {
         self.replicas.lock().get(name).is_some_and(|replica| predicate(&replica.residence))
+    }
+
+    fn protected(&self, name: &str) -> bool {
+        self.replicas.lock().get(name).is_some_and(WarmReplica::protected)
     }
 
     pub(super) fn status(&self, name: &str, flight_endpoint: Option<String>) -> Option<crate::control::WarmReplicaStatus> {
@@ -103,11 +108,13 @@ impl WarmReplicas {
 impl WarmReplica {
     fn funded(&self) -> bool { self.residence.driver.application_funding().is_some() }
 
+    fn protected(&self) -> bool { self.commissioning || self.funded() }
+
     fn ready(&self) -> bool {
         self.through.is_some() && if self.funded() {
             !self.residence.driver.application_funding_closed()
         } else {
-            self.expires > Instant::now()
+            self.commissioning || self.expires > Instant::now()
         }
     }
 }
@@ -130,7 +137,7 @@ impl NodeAgent {
         let replica = {
             let mut replicas = warm.replicas.lock();
             let replica = replicas.get(&record.name)?;
-            if replica.funded() || Some(replica.demand) != demand || !replica.ready() { return None; }
+            if replica.protected() || Some(replica.demand) != demand || !replica.ready() { return None; }
             replicas.remove(&record.name)?
         };
         if self.application.confirm_warm(record, &replica.residence).await.is_err() {
@@ -154,7 +161,7 @@ impl NodeAgent {
             Ok(mut residence) => {
                 residence.registration = Some(registration);
                 let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 0));
-                Ok(WarmReplica { installation, residence, storage, demand, through: None, expires: Instant::now() + KEEP_FOR, _reservation: reservation })
+                Ok(WarmReplica { installation, residence, storage, demand, through: None, expires: Instant::now() + KEEP_FOR, commissioning: false, _reservation: reservation })
             }
             Err(error) => {
                 registration.release().await?;
@@ -168,7 +175,7 @@ impl NodeAgent {
         let turn = self.turn(&record.name);
         let Some(_turn) = turn.try_lock() else { return Ok(()); };
         if self.holdings.lock().contains_key(&record.name) { return warm.close(&record.name).await; }
-        if warm.matches(&record.name, |residence| residence.driver.application_funding().is_some()) { return Ok(()); }
+        if warm.protected(&record.name) { return Ok(()); }
         if self.options.application_grants
             && let Ok(installation) = record.id.parse()
             && let Some(candidate) = warm.funding_residence(&record.name, installation, record.epoch)
@@ -239,11 +246,11 @@ impl NodeAgent {
                 self.close_unfunded_warm_residences().await;
                 continue;
             }
-            let expired: Vec<_> = warm.replicas.lock().iter().filter(|(_, replica)| !replica.funded() && replica.expires <= now)
+            let expired: Vec<_> = warm.replicas.lock().iter().filter(|(_, replica)| !replica.protected() && replica.expires <= now)
                 .map(|(name, _)| name.clone()).take(8).collect();
             for name in expired {
                 let turn = self.turn(&name);
-                if let Some(_turn) = turn.try_lock() { let _ = warm.close(&name).await; }
+                if let Some(_turn) = turn.try_lock() && !warm.protected(&name) { let _ = warm.close(&name).await; }
             }
             if self.execution_memory_pressured() { continue; }
             match self.directory.warm_placements(&member, after.as_deref()).await {
@@ -289,6 +296,9 @@ impl NodeAgent {
             .map(|replica| (replica.installation, replica.residence.placement.epoch(), replica.residence.funding_residence()));
         if let Some((installation, epoch, Some(residence))) = unarmed {
             let record = self.record(name).await?;
+            let commissioning = record.id == installation.to_string() && record.epoch == epoch
+                && self.protects_commissioning_standby(&record, &residence).await?;
+            if let Some(replica) = warm.replicas.lock().get_mut(name) { replica.commissioning = commissioning; }
             if record.id != installation.to_string() || record.epoch != epoch { return Err(not_held()); }
             if !self.reconcile_funding(&record, residence).await? { return Ok(()); }
         }
@@ -315,12 +325,12 @@ impl NodeAgent {
 
     pub(super) async fn relieve_warm_memory(&self, protected: Option<&str>, target_bytes: usize) {
         let Some(warm) = &self.warm else { return; };
-        let names: Vec<_> = warm.replicas.lock().iter().filter(|(name, replica)| Some(name.as_str()) != protected && !replica.funded())
+        let names: Vec<_> = warm.replicas.lock().iter().filter(|(name, replica)| Some(name.as_str()) != protected && !replica.protected())
             .take(super::PRESSURE_PARKS_PER_PASS).map(|(name, _)| name.clone()).collect();
         for name in names {
             if self.node.memory().used_bytes() <= target_bytes { break; }
             let turn = self.turn(&name);
-            if let Some(_turn) = turn.try_lock() { let _ = warm.close(&name).await; }
+            if let Some(_turn) = turn.try_lock() && !warm.protected(&name) { let _ = warm.close(&name).await; }
         }
     }
 
@@ -334,12 +344,12 @@ impl NodeAgent {
 
     async fn close_selected_warm_residences(&self, include_funded: bool) {
         let Some(warm) = &self.warm else { return; };
-        let names: Vec<_> = warm.replicas.lock().iter().filter(|(_, replica)| include_funded || !replica.funded())
+        let names: Vec<_> = warm.replicas.lock().iter().filter(|(_, replica)| include_funded || !replica.protected())
             .map(|(name, _)| name.clone()).collect();
         for name in names {
             let turn = self.turn(&name);
             let _turn = turn.lock().await;
-            if !include_funded && warm.matches(&name, |residence| residence.driver.application_funding().is_some()) { continue; }
+            if !include_funded && warm.protected(&name) { continue; }
             if let Err(error) = warm.close(&name).await {
                 tracing::debug!(target: "rtdb_multi::failover", %name, %error, "Could not release a warm replica");
             }

@@ -1,5 +1,5 @@
 use rtdb_directory::{CommittedPlacement, DeploymentRecord};
-use rtdb_server::multi::activation::{FundedCandidate, FundedPlacement};
+use rtdb_server::multi::activation::{FundedCandidate, FundedPlacement, FundingPlan};
 use rtdb_types::Result;
 use uuid::Uuid;
 
@@ -20,15 +20,14 @@ impl NodeAgent {
         let placement = self.directory.committed_placement(&record.id, record.slot_generation).await?.ok_or_else(not_held)?;
         let me = self.member();
         if record.holder.as_ref() != Some(&placement.pair.primary) { return Err(not_held()); }
-        let residence = if me == placement.pair.primary {
-            self.holdings.lock().get(name)
-                .filter(|holding| holding.id == record.id && holding.epoch == directory_epoch && holding.application.placement_capacity.is_some())
-                .and_then(|holding| holding.application.funding_residence())
-        } else if me == placement.pair.backup {
-            self.warm.as_ref().and_then(|warm| warm.funding_residence(name, installation, directory_epoch))
-        } else {
-            None
-        }.ok_or_else(not_held)?;
+        if me != placement.pair.primary && me != placement.pair.backup { return Err(not_held()); }
+        let holding = self.holdings.lock().get(name)
+            .filter(|holding| holding.id == record.id && holding.epoch == directory_epoch && holding.application.placement_capacity.is_some())
+            .and_then(|holding| holding.application.funding_residence());
+        let residence = holding.or_else(|| {
+            if me != placement.pair.backup { return None; }
+            self.warm.as_ref()?.funding_residence(name, installation, directory_epoch)
+        }).ok_or_else(not_held)?;
         if residence.serving_epoch != record.regional_placement.map_or(0, |placed| placed.epoch.get())
             || record.serving_residences.as_ref().is_none_or(|entries| !entries.iter().any(|entry| entry.instance == residence.instance))
         {
@@ -62,13 +61,14 @@ impl NodeAgent {
         let turn = self.turn(name);
         let _turn = turn.lock().await;
         let (_, placement, residence) = self.funded_residence(name, requested.installation, requested.directory_epoch.get()).await?;
-        if placement.revision != requested.route_revision.get() || placement.pair.incarnation != requested.slot_generation.get()
+        if placement.funding.is_none() || placement.pair.incarnation != requested.slot_generation.get()
+            || placement.pair.primary.as_str() != requested.primary.member.to_string()
             || placement.pair.backup.as_str() != requested.standby.member.to_string()
             || placement.pair.demand.memory_bytes != requested.memory_bytes.get()
             || placement.pair.demand.cpu_millis_per_second != requested.cpu_millis_per_second.get()
             || placement.pair.demand.replay_bytes != requested.replay_bytes.get()
             || residence.serving_epoch != requested.serving_epoch
-            || self.funding_candidate(&residence).await? != requested.primary
+            || ![requested.primary, requested.standby].contains(&self.funding_candidate(&residence).await?)
         {
             return Err(not_held());
         }
@@ -84,6 +84,18 @@ impl NodeAgent {
             return Err(not_held());
         }
         Ok(Response::Done)
+    }
+
+    pub(super) async fn protects_commissioning_standby(&self, record: &DeploymentRecord, residence: &FundingResidence) -> Result<bool> {
+        let Some(route) = self.directory.committed_placement(&record.id, record.slot_generation).await? else { return Ok(false); };
+        let Some((commitment, bytes)) = route.funding.zip(route.funding_intent) else { return Ok(false); };
+        let plan: FundingPlan = serde_json::from_slice(&bytes).map_err(|_| not_held())?;
+        if plan.placement.directory_epoch.get() != record.epoch || route.pair.backup != self.member()
+            || plan.placement.standby != self.funding_candidate(residence).await?
+        {
+            return Ok(false);
+        }
+        self.application.confirms_funding_intent(&record.name, residence, plan, commitment).await
     }
 
     pub(super) async fn reconcile_funding(&self, record: &DeploymentRecord, residence: FundingResidence) -> Result<bool> {

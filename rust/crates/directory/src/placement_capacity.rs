@@ -197,6 +197,32 @@ pub struct PlacementTransition {
     pub next: PlacementPair,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(crate) enum FundingPin {
+    Planned { commitment: [u8; 32], intent: Vec<u8> },
+    Legacy([u8; 32]),
+}
+
+impl FundingPin {
+    fn new(commitment: [u8; 32], intent: Option<Vec<u8>>) -> Result<Self> {
+        if commitment == [0; 32] { return Err(contended()); }
+        match intent {
+            Some(intent) if !intent.is_empty() && intent.len() <= 4096 => Ok(Self::Planned { commitment, intent }),
+            Some(_) => Err(contended()),
+            None => Ok(Self::Legacy(commitment)),
+        }
+    }
+
+    pub(crate) fn commitment(&self) -> [u8; 32] {
+        match self { Self::Planned { commitment, .. } | Self::Legacy(commitment) => *commitment }
+    }
+
+    pub(crate) fn intent(&self) -> Option<&[u8]> {
+        match self { Self::Planned { intent, .. } => Some(intent), Self::Legacy(_) => None }
+    }
+}
+
 #[cfg(feature = "dynamodb")]
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -205,7 +231,7 @@ pub(crate) struct PlacementRoute {
     pub(crate) stable: Option<PlacementPair>,
     pub(crate) pending: Option<PlacementTransition>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) funding: Option<[u8; 32]>,
+    pub(crate) funding: Option<FundingPin>,
 }
 
 #[cfg(feature = "dynamodb")]
@@ -233,7 +259,7 @@ impl PlacementRoute {
             pending: self.pending.clone(),
             sharded: None,
             migration_demand: None,
-            funding: self.funding.map(|commitment| (deployment.to_owned(), commitment)).into_iter().collect(),
+            funding: self.funding.clone().map(|funding| (deployment.to_owned(), funding)).into_iter().collect(),
         }
     }
 }
@@ -252,7 +278,7 @@ pub struct PlacementCapacityState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) migration_demand: Option<PlacementResources>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) funding: BTreeMap<String, [u8; 32]>,
+    pub(crate) funding: BTreeMap<String, FundingPin>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -273,7 +299,11 @@ pub enum CapacityChange {
     Confirm { revision: u64, epoch: u64 },
     Discard { revision: u64 },
     SettleRoute { deployment: String, revision: u64, operation: Uuid, outcome: RouteOutcome },
-    Pin { revision: u64, deployment: String, epoch: u64, commitment: [u8; 32] },
+    Pin {
+        revision: u64, deployment: String, epoch: u64, commitment: [u8; 32],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        intent: Option<Vec<u8>>,
+    },
     Forget { revision: u64, deployment: String },
 }
 
@@ -314,14 +344,17 @@ pub struct CommittedPlacement {
     pub revision: u64,
     pub pair: PlacementPair,
     pub funding: Option<[u8; 32]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub funding_intent: Option<Vec<u8>>,
 }
 
 impl PlacementCapacityState {
     pub(crate) fn committed_placement(&self, deployment: &str, incarnation: u64) -> Option<CommittedPlacement> {
         if self.pending_for(deployment).is_some() { return None; }
         let pair = self.routes.get(deployment).filter(|pair| pair.incarnation == incarnation)?;
+        let funding = self.funding.get(deployment);
         Some(CommittedPlacement { revision: self.route_revision(deployment), pair: pair.clone(),
-            funding: self.funding.get(deployment).copied() })
+            funding: funding.map(FundingPin::commitment), funding_intent: funding.and_then(FundingPin::intent).map(<[u8]>::to_vec) })
     }
 }
 
@@ -562,12 +595,11 @@ impl PlacementCapacityState {
                 self.pending = None;
             }
             CapacityChange::SettleRoute { .. } => unreachable!("translated for this route"),
-            CapacityChange::Pin { revision, deployment, epoch, commitment } => {
-                if revision != self.revision || commitment == [0; 32] || self.pending_for(&deployment).is_some() {
-                    return Err(contended());
-                }
+            CapacityChange::Pin { revision, deployment, epoch, commitment, intent } => {
+                if revision != self.revision || self.pending_for(&deployment).is_some() { return Err(contended()); }
+                let requested = FundingPin::new(commitment, intent)?;
                 if let Some(existing) = self.funding.get(&deployment) {
-                    return if *existing == commitment { Ok(false) } else { Err(contended()) };
+                    return if *existing == requested { Ok(false) } else { Err(contended()) };
                 }
                 let pair = self.routes.get(&deployment).ok_or_else(contended)?;
                 let record = records.get(&deployment).filter(|record| record.slot_generation == pair.incarnation
@@ -579,7 +611,7 @@ impl PlacementCapacityState {
                 {
                     return Err(contended());
                 }
-                self.funding.insert(deployment, commitment);
+                self.funding.insert(deployment, requested);
                 return Ok(true);
             }
             CapacityChange::Forget { revision, deployment } => {
@@ -767,11 +799,18 @@ mod tests {
         assert!(directory.warm_placements(&c, None).await.unwrap().placements.is_empty());
         assert_eq!(directory.warm_placements(&b, None).await.unwrap().placements.len(), 1);
 
-        let pin = |epoch, commitment| CapacityChange::Pin { revision: settled.revision, deployment: held.id.clone(), epoch, commitment };
+        let pin = |epoch, commitment| CapacityChange::Pin {
+            revision: settled.revision, deployment: held.id.clone(), epoch, commitment, intent: Some(vec![1, 2, 3]),
+        };
         assert!(directory.change_capacity(pin(ready.epoch - 1, [1; 32])).await.is_err());
         assert!(directory.change_capacity(pin(ready.epoch, [1; 32])).await.unwrap());
         assert!(!directory.change_capacity(pin(ready.epoch, [1; 32])).await.unwrap());
         assert!(directory.change_capacity(pin(ready.epoch, [2; 32])).await.is_err());
+        assert_eq!(directory.committed_placement(&held.id, held.slot_generation).await.unwrap().unwrap().funding_intent, Some(vec![1, 2, 3]));
+        let different_intent = CapacityChange::Pin { revision: settled.revision, deployment: held.id.clone(), epoch: ready.epoch,
+            commitment: [1; 32], intent: Some(vec![4]),
+        };
+        assert!(directory.change_capacity(different_intent).await.is_err());
         assert!(directory.change_capacity(propose(settled.revision, pair(&c, &a, 50), Uuid::new_v4())).await.is_err());
 
         let forget_a = CapacityChange::ForgetWorker { member: a.clone() };

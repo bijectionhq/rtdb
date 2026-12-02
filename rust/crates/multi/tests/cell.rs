@@ -1814,8 +1814,13 @@ async fn guarded_cell_zone_loss(dynamic: bool) {
 }
 
 #[cfg(unix)]
+#[derive(Clone, Copy)]
+enum FundingFault { LiveWriter, InterruptedCommissioner }
+
+#[cfg(unix)]
 async fn run_exact_read_warm_replica_cell(
-    directory: Arc<dyn Directory>, directory_arg: String, stop: CancellationToken, directory_outage: Option<CancellationToken>,
+    directory: Arc<dyn Directory>, directory_arg: String, stop: CancellationToken,
+    funding_fault: Option<(CancellationToken, FundingFault)>,
 ) {
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt;
@@ -1846,7 +1851,7 @@ async fn run_exact_read_warm_replica_cell(
         directory: directory_arg,
         objects: root.path().join("objects"),
         vault,
-        control_binding: profile,
+        control_binding: profile.clone(),
         cell_secret,
         authority: activation_authority.to_string(),
         cell: Uuid::new_v4().to_string(),
@@ -1879,7 +1884,7 @@ async fn run_exact_read_warm_replica_cell(
         command.arg("--cache").arg(root.path().join(format!("cache-{index}")))
             .args(["--control", &addresses[index], "--zone", zones[index]])
             .arg("--placement-capacity").arg(&budgets).args(["--warm-replica-bytes", "134217728"]);
-        if directory_outage.is_some() { command.arg("--application-grants"); }
+        if funding_fault.is_some() { command.arg("--application-grants"); }
         command.spawn().unwrap()
     }).collect();
     let members = tokio::time::timeout(Duration::from_secs(20), async {
@@ -1926,7 +1931,7 @@ async fn run_exact_read_warm_replica_cell(
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let flight_address = listener.local_addr().unwrap();
-    let flight_directory: Arc<dyn Directory> = if directory_outage.is_some() {
+    let flight_directory: Arc<dyn Directory> = if funding_fault.is_some() {
         rtdb_directory::RemoteDirectory::connect(&environment.directory).await.unwrap()
     } else {
         directory.clone()
@@ -1974,7 +1979,7 @@ async fn run_exact_read_warm_replica_cell(
         }
     }).await.expect("warm backup replica did not become ready");
 
-    if let Some(directory_outage) = directory_outage {
+    if let Some((directory_outage, fault)) = funding_fault {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let pgwire_address = listener.local_addr().unwrap();
         let pgwire_task = tokio::spawn(gateway::serve(listener, flight_directory, gateway_options, stop.clone()));
@@ -1985,6 +1990,52 @@ async fn run_exact_read_warm_replica_cell(
         let mut binding: serde_json::Value = serde_json::from_slice(&std::fs::read(&application_binding).unwrap()).unwrap();
         binding["tls_dir"] = json!(application.credentials_dir(ADMINISTRATOR));
         std::fs::write(&administrator, binding.to_string()).unwrap();
+        let primary = directory.member(&route.primary).await.unwrap().unwrap();
+        let backup = directory.member(&route.backup).await.unwrap().unwrap();
+        let primary_index = addresses.iter().position(|address| Some(address) == primary.control_address.as_ref()).unwrap();
+        let pid = nodes[primary_index].id().unwrap().to_string();
+        let observer = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
+        let prepared = if matches!(fault, FundingFault::InterruptedCommissioner) {
+            use std::num::NonZeroU64;
+            use rtdb_directory::CapacityChange;
+            use rtdb_server::multi::activation::{FundedPlacement, FundingPlan};
+
+            let record = directory.deployment_by_name(name).await.unwrap().unwrap();
+            let committed = directory.committed_placement(&record.id, record.slot_generation).await.unwrap().unwrap();
+            let operator = ActivationAuthority::hosted_cell_operator(&profile, activation_authority, digest,
+                environment.cell.parse().unwrap()).unwrap();
+            let selected = operator.serving_application(name, observer.anchor()).await.unwrap().unwrap();
+            let request = Request::ApplicationFundingCandidate { name: name.into(), installation, directory_epoch: record.epoch };
+            let Response::ApplicationFundingCandidate { candidate: first } = control::call(
+                primary.control_address.as_deref().unwrap(), &request, Duration::from_secs(2), &control_key,
+            ).await.unwrap() else { panic!("expected the registered primary"); };
+            let Response::ApplicationFundingCandidate { candidate: second } = control::call(
+                backup.control_address.as_deref().unwrap(), &request, Duration::from_secs(2), &control_key,
+            ).await.unwrap() else { panic!("expected the registered standby"); };
+            let placement = FundedPlacement {
+                installation, slot_generation: NonZeroU64::new(record.slot_generation).unwrap(),
+                route_revision: NonZeroU64::new(committed.revision).unwrap(), directory_epoch: NonZeroU64::new(record.epoch).unwrap(),
+                serving_epoch: selected.serving_epoch, primary: first, standby: second,
+                memory_bytes: NonZeroU64::new(route.demand.memory_bytes).unwrap(),
+                cpu_millis_per_second: NonZeroU64::new(route.demand.cpu_millis_per_second).unwrap(),
+                replay_bytes: NonZeroU64::new(route.demand.replay_bytes).unwrap(),
+            };
+            let administrator = StreamJournal::for_cluster(&application, ADMINISTRATOR).unwrap().funding_authority();
+            let commitment = placement.commitment(activation_authority, name, selected.binding, selected.stream).unwrap();
+            assert!(directory.change_capacity(CapacityChange::Pin {
+                revision: committed.revision, deployment: record.id, epoch: record.epoch, commitment,
+                intent: Some(serde_json::to_vec(&FundingPlan { placement, administrator }).unwrap()),
+            }).await.unwrap());
+            assert_eq!(operator.planned_funding(name, selected.binding).await.unwrap(), None);
+            let initial = observer.verified_writer_grant(selected.stream).await.unwrap().unwrap();
+            assert_eq!(initial.holder, Some(first.proposer));
+            assert!(initial.roster.is_none());
+            assert!(Command::new("kill").args(["-STOP", &pid]).status().await.unwrap().success());
+            tokio::time::sleep(Duration::from_secs(31)).await;
+            Some(placement)
+        } else {
+            None
+        };
         let mut commission = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"));
         commission.arg("commission-application-funding").arg("--name").arg(name)
             .arg("--directory").arg(&environment.directory).arg("--cell-secret").arg(&environment.cell_secret)
@@ -1993,19 +2044,41 @@ async fn run_exact_read_warm_replica_cell(
         let commission = commission.output().await.unwrap();
         assert!(commission.status.success(), "{}", String::from_utf8_lossy(&commission.stderr));
         let funding: rtdb_server::multi::activation::FundedPlacement = serde_json::from_slice(&commission.stdout).unwrap();
-        let observer = StreamJournal::for_cluster(&application, PRINCIPAL).unwrap();
         let basis = rtdb_types::rtdb_v1::Basis::from_bytes(&first_basis.value).unwrap();
         let stream = rtdb_stream_journal::StreamId(u128::from_be_bytes(basis.incarnation()));
         let before = observer.verified_writer_grant(stream).await.unwrap().unwrap();
+        if let Some(prepared) = prepared {
+            assert_eq!(funding, prepared);
+            assert_eq!(before.holder, Some(funding.standby.proposer));
+            let (mut established, bearer) = flight_session_for(flight_address, name, installation).await;
+            let (sql, connection) = funded_cell_sql(pgwire_address, name, Some(installation)).await;
+            directory_outage.cancel();
+            let keepers = activation.keepers();
+            activation.lose(&keepers[1..]).await.unwrap();
+            let replayed = request_receipt(&mut established, &bearer, "rtdb.v1.Transact", first_request).await.unwrap();
+            assert_eq!(replayed.basis.as_ref().unwrap().value, first_basis.value);
+            funded_cell_insert(flight_address, name, installation, 2, "commissioned-by-standby").await;
+            funded_cell_rows(&sql, &["first", "commissioned-by-standby"]).await;
+            assert!(Command::new("kill").args(["-CONT", &pid]).status().await.unwrap().success());
+            drop((sql, original_sql));
+            connection.await.unwrap().unwrap();
+            original_connection.await.unwrap().unwrap();
+            for node in &mut nodes { node.kill().await.unwrap(); }
+            installer.kill().await.unwrap();
+            stop.cancel();
+            controller.kill().await.unwrap();
+            pgwire_task.await.unwrap().unwrap();
+            flight_task.await.unwrap().unwrap();
+            activation.shutdown().await.unwrap();
+            application.shutdown().await.unwrap();
+            return;
+        }
         assert_eq!(before.holder, Some(funding.primary.proposer));
-        let primary = directory.member(&route.primary).await.unwrap().unwrap();
-        let backup = directory.member(&route.backup).await.unwrap().unwrap();
         let (mut established, bearer) = flight_session_for(flight_address, name, installation).await;
         let replayed = request_receipt(&mut established, &bearer, "rtdb.v1.Transact", first_request).await.unwrap();
         assert_eq!(replayed.basis.as_ref().unwrap().value, first_basis.value);
         let (sql, sql_connection) = funded_cell_sql(pgwire_address, name, Some(installation)).await;
         funded_cell_rows(&sql, &["first"]).await;
-        let primary_index = addresses.iter().position(|address| Some(address) == primary.control_address.as_ref()).unwrap();
         let park = control::call(primary.control_address.as_deref().unwrap(), &Request::Park { name: name.into() },
             Duration::from_secs(2), &control_key).await;
         assert!(matches!(park, Ok(Response::Refused { code, .. }) if code == "rtdb.multi/stale-handoff"));
@@ -2021,7 +2094,6 @@ async fn run_exact_read_warm_replica_cell(
         connection.await.unwrap().unwrap();
         let application_voters = application.keepers();
         application.lose(&application_voters[..1]).await.unwrap();
-        let pid = nodes[primary_index].id().unwrap().to_string();
         assert!(Command::new("kill").args(["-STOP", &pid]).status().await.unwrap().success());
 
         let name = name.to_owned();
@@ -2285,6 +2357,17 @@ async fn dynamodb_backed_cell_serves_warm_replica_exact_reads_and_recovers_write
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn funded_cell_writes_on_either_member_without_placement_or_activation() {
+    funded_cell_with_fault(FundingFault::LiveWriter).await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn funded_commissioning_resumes_on_the_enrolled_standby_after_primary_loss() {
+    funded_cell_with_fault(FundingFault::InterruptedCommissioner).await;
+}
+
+#[cfg(unix)]
+async fn funded_cell_with_fault(fault: FundingFault) {
     let stop = CancellationToken::new();
     let _stop = stop.clone().drop_guard();
     let directory_outage = stop.child_token();
@@ -2292,7 +2375,7 @@ async fn funded_cell_writes_on_either_member_without_placement_or_activation() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let service = tokio::spawn(rtdb_directory::serve(listener, directory.clone(), directory_outage.clone()));
-    run_exact_read_warm_replica_cell(directory, address.to_string(), stop, Some(directory_outage)).await;
+    run_exact_read_warm_replica_cell(directory, address.to_string(), stop, Some((directory_outage, fault))).await;
     service.await.unwrap().unwrap();
 }
 

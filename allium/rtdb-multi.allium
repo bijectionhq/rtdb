@@ -137,8 +137,11 @@ contract HostedMulti {
         -- An armed worker retains its residence through directory loss and advances its writer state from the application quorum.
         -- An armed residence obtains its ordinary SQL clock from the time corroborated by the application keepers.
         -- A funded placement binds the exact capacity reservation and both residences to the application roster's signed commitment.
-        -- Activation records the proposed placement and administrator before the installer orders the application roster.
+        -- The directory pins the exact commissioning intent in the same decision that reserves its route.
+        -- Activation records the pinned placement and administrator before either candidate orders the application roster.
         -- A retry observes the same proposal until it is certified.
+        -- A funded application stream has a certified keeper ensemble across three failure domains.
+        -- A pinned standby retains its allocated residence through commissioning and can order the recorded roster after the incumbent grant expires.
         -- The funding administrator is separate from the application principal of either enrolled residence.
         -- An incumbent can order the initial roster or repeat it.
         -- Only its funding administrator can replace the roster after the incumbent's grant has expired.
