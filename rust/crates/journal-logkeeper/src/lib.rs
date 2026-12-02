@@ -8,7 +8,7 @@ pub use journal_contract::{
 use signed_logkeeper::stream::{
     transport::{self, TcpTransport},
     wire::KeeperId,
-    writer::{GrantCut, ObservedHead, Writer},
+    writer::{GrantCut, HistoricalPublishedCut as WitnessedCut, ObservedHead, Writer},
 };
 
 pub use journal_history::{GrantChange, ReleasedGrant, WriterGrant};
@@ -59,6 +59,16 @@ pub struct HistoricalPublishedCut {
     pub proof: AuthenticatedCut,
     pub prefix: RetainedPrefix,
     pub highest_observed_promise: Option<Epoch>,
+}
+
+impl From<WitnessedCut> for HistoricalPublishedCut {
+    fn from(cut: WitnessedCut) -> Self {
+        Self {
+            proof: AuthenticatedCut(cut.proof),
+            prefix: cut.prefix.into(),
+            highest_observed_promise: cut.highest_observed_promise,
+        }
+    }
 }
 
 pub struct OrderedWriterCut(GrantCut);
@@ -227,12 +237,12 @@ impl StreamJournal {
 
     /// Inspect an exact published cut even if current keeper promises disagree.
     pub async fn historical_published_cut(&self, stream: StreamId) -> Result<HistoricalPublishedCut> {
-        let cut = self.writer.historical_published_cut(stream).await?;
-        Ok(HistoricalPublishedCut {
-            proof: AuthenticatedCut(cut.proof),
-            prefix: cut.prefix.into(),
-            highest_observed_promise: cut.highest_observed_promise,
-        })
+        self.writer.historical_published_cut(stream).await.map(Into::into)
+    }
+
+    /// Certify the read-only published prefix below an unresolved accepted tail.
+    pub async fn historical_read_cut(&self, stream: StreamId) -> Result<HistoricalPublishedCut> {
+        self.writer.historical_read_cut(stream).await.map(Into::into)
     }
 
     /// Verify a retained record against the supplied historical cut.

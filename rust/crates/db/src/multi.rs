@@ -593,7 +593,7 @@ impl MultiDatabase {
         if let Some(regressed) = &self.regressed { return Err(regressed.clone()); }
         let Some(history) = &self.stream.history else { return Err(unavailable); };
         if self.stream.ordered_writer_grants {
-            let cut = history.historical_published_cut(self.stream.id).await.map_err(journal_error)?;
+            let cut = history.historical_read_cut(self.stream.id).await.map_err(journal_error)?;
             if !self.accepts_published_read(cut.prefix) { return Err(unavailable); }
             self.replay_ordered_cut(&cut).await
         } else {
