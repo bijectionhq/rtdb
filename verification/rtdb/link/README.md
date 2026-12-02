@@ -1,6 +1,6 @@
 # Verus-to-Lean links
 
-The translator and bridge were ported from Logkeeper `6d8dbb8d946f8dbc32164f78ee9c2e743c5e74ce`.
+The RTDB entry point uses the vendored Logkeeper generator with the RTDB registry, representation mappings, theorem audit and mutation controls.
 From the repository root, run `python3 verification/rtdb/link/run.py --selftest` for the translation, equivalence, axiom and mutation checks.
 Run without flags to check the registered production areas, or pass `--area <name>` for one.
 Use `--emit` to print the generated Lean module.
@@ -19,4 +19,4 @@ All generation and mutations happen in a temporary Lake package.
 
 The portable Logkeeper runner in `vendor/` is pinned to pushed main `907a3caabf048bf6fe5ebd351efa277d2b75c3fe`.
 Run `python3 verification/rtdb/link/vendor/run.py --selftest` for its standalone fixture.
-The RTDB area registry uses the established entry point above while fixed-width array links move to the portable runner's vector carrier.
+The shared generator represents fixed-width arrays as Lean vectors.

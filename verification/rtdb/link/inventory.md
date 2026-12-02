@@ -1,6 +1,6 @@
 # RTDB kernel link inventory
 
-The emitter translates the first-order Verus subset in `translate.py`.
+The emitter translates the first-order Verus subset in `vendor/translate.py`.
 A mechanical equivalence uses the generated definition and the named Lean reference on opposite sides of an equality or iff.
 An executable Rust function is connected to that definition by its checked Verus contract.
 The emitter, its mappings and the adequacy of the projections are trusted parts of the bridge.
