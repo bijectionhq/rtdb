@@ -44,13 +44,13 @@ theorem link_assign (bounded : Bool) (allowance : Nat) (hasPrevious : Bool)
   · subst kind
     cases bounded <;> cases hasPrevious <;>
       simp [assign, request, RTDB.Core.History.Time.assign, stepPast, step_as_branch, finished, tMin, tMax]
-    all_goals split <;> rename_i h <;> simp [h]
+    all_goals split <;> rename_i h <;> (try simp [h])
   · by_cases hint : kind = 1
     · subst kind
       cases bounded <;> cases hasPrevious <;>
         simp [assign, request, RTDB.Core.History.Time.assign, bound, stepPast, step_as_branch,
           min_as_branch, finished, tMin, tMax]
-      all_goals split <;> simp
+      all_goals split <;> (try simp)
     · cases bounded <;> cases hasPrevious <;>
         by_cases advances : previous < supplied <;>
         by_cases under : supplied ≤ 9223372036854775807 <;>
