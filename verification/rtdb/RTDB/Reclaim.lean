@@ -2,6 +2,7 @@ import RTDB.Reclaim.Name
 import RTDB.Reclaim.Graph
 import RTDB.Reclaim.Collection
 import RTDB.Reclaim.State
+import RTDB.Reclaim.Disposal
 import RTDB.Reclaim.Step
 import RTDB.Reclaim.Safety
 import RTDB.Reclaim.Log
