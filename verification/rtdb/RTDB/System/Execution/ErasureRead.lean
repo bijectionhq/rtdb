@@ -99,6 +99,29 @@ private theorem physical_basis_has_recorded_times {Value : Type}
     exact ⟨rfl, rfl⟩
   · contradiction
 
+theorem recorded_time_stable_at_old_cut {Value : Type} {earlier later : Log.View (Compose.Database.Slot Value)}
+    (grows : earlier.Grows later) {cut : Pos} (recorded : cut ≤ earlier.head) :
+    recordedTimeThrough later cut = recordedTimeThrough earlier cut := by
+  obtain ⟨suffix, history⟩ := grows.1
+  unfold recordedTimeThrough
+  rw [← history, List.take_append_of_le_length recorded]
+
+theorem physical_read_basis_stable_at_old_pair {Value : Type}
+    {earlier later : Log.View (Compose.Database.Slot Value)} (grows : earlier.Grows later)
+    {cut seen : Pos} {cap : Time} {basis : Temporal.Basis}
+    (captured : physicalReadBasis earlier cut seen cap = some basis) :
+    physicalReadBasis later cut seen cap = some basis := by
+  dsimp only [physicalReadBasis] at captured ⊢
+  split at captured
+  next admitted =>
+    obtain ⟨ordered, within, timeOrder, capBound⟩ := admitted
+    have cutStable := recorded_time_stable_at_old_cut grows (Nat.le_trans ordered within)
+    have seenStable := recorded_time_stable_at_old_cut grows within
+    have notRolledBack : seen ≤ later.head := Nat.le_trans within grows.1.length_le
+    rw [cutStable, seenStable, ite_eq_left ⟨ordered, notRolledBack, timeOrder, capBound⟩]
+    exact captured
+  next => contradiction
+
 structure RecordedErasure {Value : Type} (view : Log.View (Compose.Database.Slot Value))
     (table : TableRef) (event : Temporal.Event Iid Value) where
   position : Pos
@@ -128,6 +151,27 @@ theorem RecordedErasure.time_matches_cut {Value : Type}
   obtain ⟨_, located, stored⟩ := placement.located
   rw [placement.time]
   exact batch_time_matches_physical_cut view cut valid placement.positive located stored
+
+/-- For a bound before the erasure slot, the lowered time predicate selects exactly the batches before that bound. -/
+theorem RecordedErasure.bounded_prefix {Value : Type}
+    {view : Log.View (Compose.Database.Slot Value)} {table : TableRef} {event : Temporal.Event Iid Value}
+    (placement : RecordedErasure view table event) (strict : placement.bound < placement.position)
+    (valid : WF (view.history.filterMap (fun slot => slot.map (·.stored.entry))))
+    {position : Pos} {frame : Framed Value} {batch : Batch Value}
+    (positive : 0 < position) (located : view.history[position - 1]? = some (some frame))
+    (stored : frame.stored.entry = .batch batch) :
+    event.op.erasesAt batch.t_c = true ↔ position < placement.bound := by
+  rw [placement.lowered, ite_eq_right (Nat.ne_of_lt strict)]
+  simp only [Temporal.Operation.erasesAt, decide_eq_true_eq]
+  have exactCut : batch.t_c ≤ recordedTimeThrough view (placement.bound - 1) ↔ position ≤ placement.bound - 1 :=
+    batch_time_matches_physical_cut view (placement.bound - 1) valid positive located stored
+  constructor
+  · intro erased
+    have included : position ≤ placement.bound - 1 := exactCut.mp (Int.le_of_lt_add_one erased)
+    have boundPositive := Nat.lt_of_lt_of_le positive (Nat.le_trans included (Nat.sub_le ..))
+    exact Nat.lt_of_le_pred boundPositive included
+  · intro beforeBound
+    exact Int.lt_add_one_of_le (exactCut.mpr (Nat.le_pred_of_lt beforeBound))
 
 /-- At a cut containing the erasure, two histories with that marker have the same answer if they agree after clipping. -/
 theorem fresh_erasure_independent_at_physical_cut {Value : Type} {table : TableRef}
@@ -176,9 +220,11 @@ theorem a_barrier_preserves_the_read_cut_and_erase_bound :
     let batch : Batch Unit := ⟨7, [.assert digest, .erase scope 2], none, none⟩
     let later : Framed Unit := ⟨3, ⟨digest, none⟩, ⟨.batch batch, digest⟩⟩
     let view : Log.View (Compose.Database.Slot Unit) := ⟨[some first, none, some later], 0, by decide⟩
+    let extended : Log.View (Compose.Database.Slot Unit) := ⟨view.history ++ [none], 0, by decide⟩
     let eraser : Temporal.Event Iid Unit := ⟨iid, ⟨7, 1⟩, .eraseBefore 7⟩
-    physicalReadBasis view 2 3 7 = some ⟨6, 7, 7⟩ ∧ Nonempty (RecordedErasure view table eraser) := by
-  refine ⟨rfl, ⟨{
+    physicalReadBasis view 2 3 7 = some ⟨6, 7, 7⟩ ∧
+      physicalReadBasis extended 2 3 7 = some ⟨6, 7, 7⟩ ∧ Nonempty (RecordedErasure view table eraser) := by
+  refine ⟨rfl, rfl, ⟨{
     position := 3
     positive := by decide
     batch := _
