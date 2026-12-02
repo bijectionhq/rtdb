@@ -109,7 +109,23 @@ def test_count(output):
     return sum(map(int, re.findall(r"^test result: ok\. (\d+) passed;", output, re.M)))
 
 
-def gate_result(command, returncode, output):
+def gate_result(command, returncode, output, *, tlc=False, violation=None):
+    if tlc:
+        if violation:
+            kind, _, name = violation.partition(":")
+            if kind == "temporal":
+                expected = f"Temporal property {name} was violated"
+            elif kind == "action":
+                expected = f"Action property {name} is violated"
+            else:
+                expected = f"Invariant {violation} is violated"
+            if returncode and expected in output:
+                return 0, f"observed {expected}"
+            return 1, f"expected {expected}"
+        if returncode or "No error has been found." not in output or not re.search(
+            r"[1-9][0-9,]* distinct states found, 0 states left on queue", output,
+        ):
+            return 1, "TLC did not complete exploration"
     if returncode == 0 and command[:2] == ["cargo", "test"] and test_count(output) == 0:
         return 1, "cargo test reported no passing tests"
     return returncode, ""
@@ -220,7 +236,7 @@ class Gate:
         if errors:
             raise ValueError("; ".join(errors))
 
-    def run(self, command, cwd=ROOT, *, heavy=False):
+    def run(self, command, cwd=ROOT, *, heavy=False, tlc=False, violation=None):
         command = list(map(str, command))
         if command[0] == "cargo":
             validate_cargo(command)
@@ -237,7 +253,7 @@ class Gate:
             log.seek(0)
             output = log.read()
         print(output, end="", flush=True)
-        code, reason = gate_result(command, result.returncode, output)
+        code, reason = gate_result(command, result.returncode, output, tlc=tlc, violation=violation)
         self.lines.append(f"- `{display}` ({cwd.relative_to(ROOT)}): exit {code}"
                           + (f" ({reason}; process exit {result.returncode})" if reason else ""))
         if command[:2] == ["cargo", "test"]:
@@ -299,9 +315,18 @@ def run_gate(args):
             names.add("cargo")
         if args.lean or args.oracle:
             names.add("lean")
-        if args.tlc:
+        if args.tlc or args.tlc_control:
             names.add("tlc")
         gate.probe(names)
+        toolchain = f"+{gate.env['RTDB_LEAN_TOOLCHAIN']}"
+        for area in args.oracle:
+            gate.run([gate.env["RTDB_LAKE"], toolchain, "exe", "rtdb-oracle", "--emit", area], HERE, heavy=True)
+        if args.oracle:
+            git("ls-files", "--error-unmatch", "--", *args.fixture)
+            untracked = git("ls-files", "--others", "--exclude-standard", "--", *args.fixture)
+            if untracked:
+                raise ValueError(f"oracle emitted untracked fixtures: {untracked}")
+            gate.run(["git", "diff", "--exit-code", "HEAD", "--", *args.fixture])
         for command in commands:
             if Path(command[0]).name in {"cargo", "rustc", "lake", "java", "verus", "gradle", "gradlew"} and command[0] != "cargo":
                 raise ValueError("use cargo, --lean, --oracle, --tlc or --area for build and proof commands")
@@ -326,26 +351,19 @@ def run_gate(args):
         if rust or args.area:
             area_args = ["--affected", args.range or "worktree"] if rust else []
             gate.run(python_script("run_area.py", *area_args, *args.area))
-        toolchain = f"+{gate.env['RTDB_LEAN_TOOLCHAIN']}"
         if args.lean:
             gate.run([gate.env["RTDB_LAKE"], toolchain, "build", *args.lean], HERE, heavy=True)
             modules = [target for target in args.lean if (HERE / (target.replace(".", "/") + ".lean")).is_file()]
             requirements = [arg for module in modules for arg in ("--module", module)]
             gate.run(python_script("audit_axioms.py", *requirements), HERE)
-        for area in args.oracle:
-            gate.run([gate.env["RTDB_LAKE"], toolchain, "exe", "rtdb-oracle", "--emit", area], HERE, heavy=True)
-        if args.oracle:
-            for fixture in args.fixture:
-                if fixture in git("ls-files", "--others", "--exclude-standard", "--", fixture).splitlines():
-                    raise ValueError(f"oracle emitted untracked fixture {fixture}")
-            gate.run(["git", "diff", "--exit-code", "HEAD", "--", *args.fixture])
-        for spec, config in args.tlc:
+        tlc_runs = [(spec, config, None) for spec, config in args.tlc] + args.tlc_control
+        for spec, config, violation in tlc_runs:
             with tempfile.TemporaryDirectory(prefix="rtdb-tlc-") as states:
                 gate.run([
                     gate.env["RTDB_JAVA"], "-cp", gate.env["RTDB_TLC"], "tlc2.TLC",
                     "-workers", "2", "-metadir", states, "-config", config, spec,
-                ], heavy=True)
-        if not (commands or rust or args.lean or args.oracle or args.tlc or args.area
+                ], heavy=True, tlc=True, violation=violation)
+        if not (commands or rust or args.lean or args.oracle or tlc_runs or args.area
                 or (args.workstream, args.step) == ("W0", "0.1")):
             raise ValueError("gate has no checks")
     except ERRORS as caught:
@@ -367,6 +385,14 @@ class GateTests(unittest.TestCase):
         self.assertEqual(gate_result(command, 0, "test result: ok. 0 passed;")[0], 1)
         self.assertEqual(gate_result(command, 0, "test result: ok. 1 passed;\ntest result: ok. 0 passed;")[0], 0)
         self.assertEqual(gate_result(command, 0, "test result: ok. 0 passed; 1 ignored;")[0], 1)
+
+    def test_tlc_requires_exploration_or_the_named_control(self):
+        self.assertEqual(gate_result([], 0, "No error has been found.", tlc=True)[0], 1)
+        baseline = "No error has been found.\n12 distinct states found, 0 states left on queue"
+        self.assertEqual(gate_result([], 0, baseline, tlc=True)[0], 0)
+        control = "Invariant Safe is violated"
+        self.assertEqual(gate_result([], 12, control, tlc=True, violation="Safe")[0], 0)
+        self.assertEqual(gate_result([], 12, control, tlc=True, violation="Safety")[0], 1)
 
     def test_features_are_explicit_and_multi_gates_enable_their_code(self):
         command = ["cargo", "test", "--locked", "-p", "rtdb-reclaim"]
@@ -395,6 +421,9 @@ def main():
     parser.add_argument("--fixture", action="append", default=[], metavar="PATH")
     parser.add_argument("--area", action="append", default=[], metavar="AREA")
     parser.add_argument("--tlc", nargs=2, action="append", default=[], metavar=("SPEC", "CONFIG"))
+    parser.add_argument("--tlc-control", nargs=3, action="append", default=[],
+                        metavar=("SPEC", "CONFIG", "LAW"),
+                        help="require the named TLC invariant, temporal or action violation")
     args = parser.parse_args()
     if args.probe:
         versions, errors = probe(tool_environment(), {"lean", "verus", "tlc", "cargo"})
