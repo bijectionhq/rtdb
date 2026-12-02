@@ -1,6 +1,8 @@
 import RTDB.Link.Generated
 import RTDB.Core.Temporal.Fold
 import RTDB.Repr.Temporal.Recency
+import RTDB.Repr.Temporal.Coverage
+import RTDB.Repr.Temporal.PointCell
 
 namespace RTDB.Link.temporal
 
@@ -80,5 +82,39 @@ theorem link_window (cut lo hi : Int) (addressable : cut < tMax) :
         nonempty, future, tight, Int.min_eq_right bounded, Int.min_eq_left (Int.le_of_lt tight)]
     · simp [window, systemWindowCap, capSystem, point, RTDB.Core.Span.nonempty,
         nonempty, future, tight, Int.min_eq_right bounded, Int.min_eq_right (Int.not_lt.mp tight)]
+
+open RTDB.Repr.Temporal (clipUncovered joinConnected)
+
+theorem link_point_cell_clip (point cellLo cellHi spanLo spanHi : Int) :
+    point_cell_clip point cellLo cellHi spanLo spanHi =
+      let clipped := clipUncovered point ⟨cellLo, cellHi⟩ ⟨spanLo, spanHi⟩
+      (clipped.lo, clipped.hi) := by
+  by_cases left : spanHi ≤ point
+  · by_cases larger : spanHi < cellLo
+    · simp only [point_cell_clip, clipUncovered, ite_eq_left left, ite_eq_left larger,
+        Int.max_eq_right (Int.le_of_lt larger)]
+    · simp only [point_cell_clip, clipUncovered, ite_eq_left left, ite_eq_right larger,
+        Int.max_eq_left (Int.not_lt.mp larger)]
+  · by_cases smaller : cellHi < spanLo
+    · simp only [point_cell_clip, clipUncovered, ite_eq_right left, ite_eq_left smaller,
+        Int.min_eq_right (Int.le_of_lt smaller)]
+    · simp only [point_cell_clip, clipUncovered, ite_eq_right left, ite_eq_right smaller,
+        Int.min_eq_left (Int.not_lt.mp smaller)]
+
+theorem link_join_coverage (leftLo leftHi rightLo rightHi : Int) :
+    join_coverage leftLo leftHi rightLo rightHi =
+      let joined := joinConnected ⟨leftLo, leftHi⟩ ⟨rightLo, rightHi⟩
+      (joined.lo, joined.hi) := by
+  have start : (if leftLo < rightLo then leftLo else rightLo) = min leftLo rightLo := by
+    by_cases lower : leftLo < rightLo
+    · rw [ite_eq_left lower, Int.min_eq_left (Int.le_of_lt lower)]
+    · rw [ite_eq_right lower, Int.min_eq_right (Int.not_lt.mp lower)]
+  have finish : (if rightHi < leftHi then leftHi else rightHi) = max leftHi rightHi := by
+    by_cases upper : rightHi < leftHi
+    · rw [ite_eq_left upper, Int.max_eq_left (Int.le_of_lt upper)]
+    · rw [ite_eq_right upper, Int.max_eq_right (Int.not_lt.mp upper)]
+  change ((if leftLo < rightLo then leftLo else rightLo),
+    if rightHi < leftHi then leftHi else rightHi) = (min leftLo rightLo, max leftHi rightHi)
+  rw [start, finish]
 
 end RTDB.Link.temporal

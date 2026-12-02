@@ -1,4 +1,4 @@
-use crate::{basis, events, ordering};
+use crate::{basis, events, ordering, representation};
 use vstd::prelude::*;
 
 verus! {
@@ -67,6 +67,39 @@ pub fn window_cap_projects_to_the_link(cut: i64, cutoff: i64, lo: i64, hi: i64)
 {
     let observed = basis::cap_system(cut, cutoff, lo, hi);
     assert(observed.1 as int == window(cut as int, lo as int, hi as int));
+}
+
+pub open spec fn point_cell_clip(
+    point: int, cell_lo: int, cell_hi: int, span_lo: int, span_hi: int,
+) -> (int, int) {
+    if span_hi <= point {
+        (if span_hi < cell_lo { cell_lo } else { span_hi }, cell_hi)
+    } else {
+        (cell_lo, if cell_hi < span_lo { cell_hi } else { span_lo })
+    }
+}
+
+pub open spec fn join_coverage(left_lo: int, left_hi: int, right_lo: int, right_hi: int) -> (int, int) {
+    (if left_lo < right_lo { left_lo } else { right_lo },
+     if left_hi > right_hi { left_hi } else { right_hi })
+}
+
+pub fn point_cell_clip_projects_to_the_link(
+    point: i64, cell_lo: i64, cell_hi: i64, span_lo: i64, span_hi: i64,
+)
+    requires cell_lo <= point < cell_hi, span_lo < span_hi, !(span_lo <= point < span_hi),
+{
+    let (lo, hi) = representation::retain_uncovered((cell_lo, cell_hi), (span_lo, span_hi), point);
+    assert((lo as int, hi as int) == point_cell_clip(point as int, cell_lo as int, cell_hi as int,
+        span_lo as int, span_hi as int));
+}
+
+pub fn joined_coverage_projects_to_the_link(left_lo: i64, left_hi: i64, right_lo: i64, right_hi: i64)
+    requires left_lo <= left_hi, right_lo <= right_hi, left_lo <= right_hi, right_lo <= left_hi,
+{
+    let (lo, hi) = representation::join_connected((left_lo, left_hi), (right_lo, right_hi));
+    assert((lo as int, hi as int) == join_coverage(left_lo as int, left_hi as int,
+        right_lo as int, right_hi as int));
 }
 
 }

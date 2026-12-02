@@ -2,6 +2,8 @@ use std::ops::ControlFlow;
 
 use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Interval, Result, TemporalBounds, Timestamp};
 
+use super::steps::retain_uncovered;
+
 use crate::{CalculatorState, basis::Basis, validate_basis_cap};
 
 /// A resolver for a single valid and system chronon that retains only the nearest valid-time breakpoints.
@@ -83,11 +85,13 @@ impl PointCell {
             return Ok(ControlFlow::Break(fragment));
         }
         if !valid.is_empty() {
-            if valid.upper() <= point {
-                self.left = self.left.max(valid.upper());
-            } else {
-                self.right = self.right.min(valid.lower());
-            }
+            let (left, right) = retain_uncovered(
+                (self.left.0, self.right.0),
+                (valid.lower().0, valid.upper().0),
+                point.0,
+            );
+            self.left = Timestamp(left);
+            self.right = Timestamp(right);
         }
         Ok(ControlFlow::Continue(()))
     }

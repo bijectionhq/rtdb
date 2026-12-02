@@ -66,4 +66,41 @@ theorem coverage_projects_the_point_answer {event : Event Key Value} {value : Va
       span.mem point ∧ event.time ≤ system ∧ covered (later.filterMap (·.op.valid)) point = false := by
   rw [rowsFor_covers operation proper, uncovered_at_system later point system addressable throughSystem]
 
+def joinConnected(left right : Span) : Span :=
+  ⟨min left.lo right.lo, max left.hi right.hi⟩
+
+theorem join_connected_covers_union {left right : Span} {point : Int}
+    (leftTouches : left.lo ≤ right.hi) (rightTouches : right.lo ≤ left.hi) :
+    (joinConnected left right).mem point ↔ left.mem point ∨ right.mem point := by
+  change (min left.lo right.lo ≤ point ∧ point < max left.hi right.hi) ↔
+    (left.lo ≤ point ∧ point < left.hi) ∨ (right.lo ≤ point ∧ point < right.hi)
+  have lowerBound : min left.lo right.lo ≤ point ↔ left.lo ≤ point ∨ right.lo ≤ point := by
+    by_cases ordered : left.lo ≤ right.lo
+    · rw [Int.min_eq_left ordered]
+      exact ⟨Or.inl, fun member => member.elim id (Int.le_trans ordered)⟩
+    · have flipped := Int.le_of_lt (Int.not_le.mp ordered)
+      rw [Int.min_eq_right flipped]
+      exact ⟨Or.inr, fun member => member.elim (Int.le_trans flipped) id⟩
+  have upperBound : point < max left.hi right.hi ↔ point < left.hi ∨ point < right.hi := by
+    by_cases ordered : left.hi ≤ right.hi
+    · rw [Int.max_eq_right ordered]
+      exact ⟨Or.inr, fun member => member.elim (fun h => Int.lt_of_lt_of_le h ordered) id⟩
+    · have flipped := Int.le_of_lt (Int.not_le.mp ordered)
+      rw [Int.max_eq_left flipped]
+      exact ⟨Or.inl, fun member => member.elim id (fun h => Int.lt_of_lt_of_le h flipped)⟩
+  rw [lowerBound, upperBound]
+  constructor
+  · rintro ⟨lower | lower, upper | upper⟩
+    · exact Or.inl ⟨lower, upper⟩
+    · by_cases inLeft : point < left.hi
+      · exact Or.inl ⟨lower, inLeft⟩
+      · exact Or.inr ⟨Int.le_trans rightTouches (Int.not_lt.mp inLeft), upper⟩
+    · by_cases inRight : point < right.hi
+      · exact Or.inr ⟨lower, inRight⟩
+      · exact Or.inl ⟨Int.le_trans leftTouches (Int.not_lt.mp inRight), upper⟩
+    · exact Or.inr ⟨lower, upper⟩
+  · rintro (⟨lower, upper⟩ | ⟨lower, upper⟩)
+    · exact ⟨Or.inl lower, Or.inl upper⟩
+    · exact ⟨Or.inr lower, Or.inr upper⟩
+
 end RTDB.Repr.Temporal

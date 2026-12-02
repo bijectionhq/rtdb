@@ -13,7 +13,9 @@
     "--verify-module",
     "laws",
     "--verify-module",
-    "link_projection"
+    "link_projection",
+    "--verify-module",
+    "representation"
   ],
   "required_functions": {
     "proof::events::admit": "rust/crates/temporal/src/event_step.rs",
@@ -139,6 +141,43 @@
         {
           "file": "rust/crates/temporal/src/basis_step.rs",
           "function": "cap_system",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_the_left_breakpoint": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/repr/steps.rs",
+          "find": "(cell.0.max(span.1), cell.1)",
+          "replace": "cell"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/repr/steps.rs",
+          "function": "retain_uncovered",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/temporal/src/repr/steps.rs",
+          "function": "retain_uncovered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leave_touching_spans_separate": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/repr/steps.rs",
+          "find": "    left_end < right_start",
+          "replace": "    left_end <= right_start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/repr/steps.rs",
+          "function": "separated",
           "category": "postcondition not satisfied"
         }
       ]

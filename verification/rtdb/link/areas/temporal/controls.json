@@ -46,5 +46,19 @@
     "file": "verification/verus/temporal/link_projection.rs",
     "find": "(best, best >= valid_from)",
     "replace": "(best, best > valid_from)"
+  },
+  {
+    "name": "keep_overwritten_point_cell",
+    "theorem": "link_point_cell_clip",
+    "file": "verification/verus/temporal/link_projection.rs",
+    "find": "if span_hi < cell_lo { cell_lo } else { span_hi }",
+    "replace": "cell_lo"
+  },
+  {
+    "name": "lose_lower_coverage_extent",
+    "theorem": "link_join_coverage",
+    "file": "verification/verus/temporal/link_projection.rs",
+    "find": "if left_lo < right_lo { left_lo } else { right_lo }",
+    "replace": "left_lo"
   }
 ]

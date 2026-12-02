@@ -13,6 +13,9 @@ mod basis;
 #[path = "../../../rust/crates/temporal/src/ceiling_step.rs"]
 mod ceiling;
 
+#[path = "../../../rust/crates/temporal/src/repr/steps.rs"]
+mod representation;
+
 mod laws;
 mod link_projection;
 

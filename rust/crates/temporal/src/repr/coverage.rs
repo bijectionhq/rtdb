@@ -5,6 +5,8 @@ use rtdb_types::{
     TemporalBounds,
 };
 
+use super::steps::{join_connected, separated};
+
 use crate::{CalculatorState, basis::Basis, ceiling_size};
 
 /// At a fixed system-time cut, each eligible overwrite hides its entire valid-time interval.
@@ -84,15 +86,15 @@ impl Coverage {
             return Ok(());
         }
         let spans = self.spans();
-        let from = spans.partition_point(|span| span.upper() < valid.lower());
-        let to = from + spans[from..].partition_point(|span| span.lower() <= valid.upper());
+        let from = spans.partition_point(|span| separated(span.upper().0, valid.lower().0));
+        let to = from
+            + spans[from..].partition_point(|span| !separated(valid.upper().0, span.lower().0));
         let merged = if from == to {
             valid
         } else {
-            Interval::new(
-                valid.lower().min(spans[from].lower()),
-                valid.upper().max(spans[to - 1].upper()),
-            )?
+            let extent = (spans[from].lower().0, spans[to - 1].upper().0);
+            let (lower, upper) = join_connected((valid.lower().0, valid.upper().0), extent);
+            Interval::from_micros(lower, upper)?
         };
         self.admit(self.spans().len() - (to - from) + 1)?;
         let result = (|| {

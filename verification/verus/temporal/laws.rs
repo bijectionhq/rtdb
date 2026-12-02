@@ -32,4 +32,28 @@ pub fn a_slow_clock_still_reaches_the_cut() {
     assert(time == 20);
 }
 
+spec fn maximum(left: i64, right: i64) -> i64 {
+    if left < right { right } else { left }
+}
+
+pub fn three_cell_recency_agrees_with_the_direct_maximum(
+    start: i64, first: i64, second: i64, end: i64,
+    left: i64, middle: i64, right: i64,
+)
+    requires start <= first <= second <= end,
+{
+    let (right_best, right_stop) = events::recency_step(i64::MIN, second, end, right);
+    let best = if right_stop {
+        right_best
+    } else {
+        let (middle_best, middle_stop) = events::recency_step(right_best, first, second, middle);
+        if middle_stop { middle_best }
+        else { events::recency_step(middle_best, start, first, left).0 }
+    };
+    let ghost left_coordinate = events::last_possible_coordinate(first, left);
+    let ghost middle_coordinate = events::last_possible_coordinate(second, middle);
+    let ghost right_coordinate = events::last_possible_coordinate(end, right);
+    assert(best == maximum(maximum(left_coordinate, middle_coordinate), right_coordinate));
+}
+
 }

@@ -139,7 +139,9 @@
       "window": "RTDB.Core.Temporal.systemWindowCap",
       "admission": "RTDB.Core.Temporal.admit",
       "query_clock": "RTDB.Core.Temporal.query_clock",
-      "recency_bound_step": "RTDB.Repr.Temporal.extendBound"
+      "recency_bound_step": "RTDB.Repr.Temporal.extendBound",
+      "point_cell_clip": "RTDB.Repr.Temporal.clipUncovered",
+      "join_coverage": "RTDB.Repr.Temporal.joinConnected"
     }
   },
   "system_time": {
