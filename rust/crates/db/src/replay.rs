@@ -789,7 +789,10 @@ impl Committed {
     }
 
     pub(crate) fn apply_writer_grant(&mut self, grant: WriterGrant) {
-        if let Some(expires) = grant.expires {
+        if grant.holder.is_none() {
+            self.lease = None;
+            self.released = (grant.generation.0 != 0).then_some(grant.generation);
+        } else if let Some(expires) = grant.expires {
             self.lease = Some((grant.generation, expires));
             self.released = grant.release.map(|_| grant.generation);
         } else if grant.release.is_some() {
