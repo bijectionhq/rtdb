@@ -5811,7 +5811,7 @@ async fn an_expired_funded_writer_keeps_its_identity_for_an_enrolled_takeover() 
 
 #[tokio::test]
 async fn a_funded_standby_writes_while_both_control_planes_are_unavailable() {
-    use rtdb_stream_journal::WriterRoster;
+    use rtdb_stream_journal::{WriterRoster, funding_identity};
 
     struct Activation(Arc<std::sync::atomic::AtomicBool>);
     impl crate::ServingAuthority for Activation {
@@ -5841,7 +5841,8 @@ async fn a_funded_standby_writes_while_both_control_planes_are_unavailable() {
     let receipt = primary.transact(&payload).await.unwrap();
     let funding = [7; 32];
     let roster = WriterRoster::new(
-        primary.ordered_writer_actor().unwrap(), standby.ordered_writer_actor().unwrap(), funding, [8; 32],
+        primary.ordered_writer_actor().unwrap(), standby.ordered_writer_actor().unwrap(), funding,
+        funding_identity(&Identity::from_static(SIGNED_PRINCIPALS[2])),
     ).unwrap();
     primary.order_writer_roster(11, roster).await.unwrap();
     let mut primary = primary.with_funded_application_writer(funding).await.unwrap();
@@ -5871,6 +5872,70 @@ async fn a_funded_standby_writes_while_both_control_planes_are_unavailable() {
     let closer = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[2]).unwrap();
     closer.close_for(stream, None, [9; 32]).await.unwrap();
     assert!(standby.transact(&put(4, 4, "after permanent close")).await.is_err());
+}
+
+#[tokio::test]
+async fn a_removed_funded_candidate_cannot_stabilize_an_unpublished_tail_during_an_outage() {
+    assert_funded_candidate_leaves_unpublished_tail(false).await;
+}
+
+#[tokio::test]
+async fn a_funded_candidate_cannot_stabilize_an_unpublished_tail_while_the_incumbent_holds_its_lease() {
+    assert_funded_candidate_leaves_unpublished_tail(true).await;
+}
+
+async fn assert_funded_candidate_leaves_unpublished_tail(keep_candidate: bool) {
+    use rtdb_stream_journal::WriterRoster;
+
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut primary = cluster.signed_node(&keepers, stream, 1).with_ordered_writer_grants();
+    let candidate = cluster.signed_node(&keepers, stream, 2).with_ordered_writer_grants();
+    let replacement = cluster.signed_node(&keepers, stream, 3).with_ordered_writer_grants();
+    primary.create().await.unwrap();
+    assert_eq!(primary.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    primary.transact(&put(1, 1, "published")).await.unwrap();
+    let incumbent = primary.ordered_writer_actor().unwrap();
+    let funding = [7; 32];
+    let roster = WriterRoster::new(incumbent, candidate.ordered_writer_actor().unwrap(), funding, [8; 32]).unwrap();
+    primary.order_writer_roster(11, roster).await.unwrap();
+    let mut candidate = candidate.with_funded_application_writer(funding).await.unwrap();
+    if !keep_candidate {
+        let next = WriterRoster::new(incumbent, replacement.ordered_writer_actor().unwrap(), [9; 32], [8; 32]).unwrap();
+        primary.order_writer_roster(12, next).await.unwrap();
+    }
+
+    let through = primary.state().head;
+    let governing = keepers.keepers();
+    for keeper in &governing {
+        keepers.hold_publication(SIGNED_PRINCIPALS[0], *keeper, stream, through);
+    }
+    let pending = tokio::spawn(async move { primary.transact(&put(2, 2, "accepted")).await });
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let mut matching = 0;
+            for keeper in &governing {
+                if keepers.keeper_frontiers(*keeper, stream).await.is_ok_and(|(tail, head)| tail > through && head == through) {
+                    matching += 1;
+                }
+            }
+            if matching >= 2 { break; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+
+    if !keep_candidate {
+        cluster.at(2 * LEASE);
+    }
+    let observer = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[2]).unwrap();
+    assert!(matches!(observer.historical_published_cut(stream).await, Err(JournalError::Unavailable)));
+    let before = observer.historical_read_cut(stream).await.unwrap();
+    let directory_offline = crate::placement::Assigned { preferred: None, known: false };
+    assert_eq!(candidate.tick(&directory_offline).await.unwrap(), Role::Follower);
+    let after = observer.historical_read_cut(stream).await.unwrap();
+    assert_eq!(before.highest_observed_promise, after.highest_observed_promise);
+    assert_eq!(after.prefix.head, through);
+    pending.abort();
 }
 
 #[tokio::test]
