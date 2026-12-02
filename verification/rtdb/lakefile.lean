@@ -55,3 +55,7 @@ lean_lib RTDB.Erase
 lean_exe «rtdb-oracle» where
   srcDir := "oracle"
   root := `Main
+
+lean_lib RTDB.Repr where
+
+  globs := #[.one `RTDB.Repr.All]
