@@ -1,0 +1,55 @@
+import RTDB.Erase.Forks
+import RTDB.Erase.Ledger
+import RTDB.Erase.Physical
+import RTDB.Erase.Timed
+import RTDB.Erase.Views
+
+namespace RTDB.Erase.Exec
+
+private def choice (seed salt limit : Nat) : Nat :=
+  ((seed + salt * 65537) * 1103515245 + 12345) / 65536 % limit
+
+private def bit (b : Bool) : Nat := if b then 1 else 0
+
+private def clipTag : Ledger.ClipAction → Nat
+  | .keep => 0
+  | .retargetFork => 1
+  | .endOwner => 2
+
+def trace (seed : Nat) : List Nat := Id.run do
+  let sample := choice seed 1 1_000_000
+  let latency := match choice seed 2 4 with
+    | 0 => 0
+    | 1 => 87_882_000_000
+    | 2 => 87_882_000_001
+    | _ => 120_000_000_000
+  let retrySample := sample + latency / 1000 + 1
+  let eraseAt := choice seed 3 16 + 1
+  let cut := choice seed 4 22
+  let applied := choice seed 5 22
+  let forkCut := choice seed 6 22
+  let touches := choice seed 7 2 == 1
+  let inherited := choice seed 8 2 == 1
+  let due := choice seed 9 2 == 1
+  let rotated := choice seed 10 2 == 1
+  let isFork := choice seed 11 2 == 1
+  let terminalMatches := choice seed 12 2 == 1
+  let first := Timed.Deadline.proposed 0 ↑(sample + 120_000_000)
+  let timely := decide (latency ≤ 87_882_000_000)
+  let finalDeadline := if timely then first.confirm 0 true
+    else (first.rearm ↑(retrySample + 120_000_000)).confirm 1 true
+  let rotationCut := eraseAt + 3
+  let disposition := Ledger.clip_action (due && rotated) (decide (cut < rotationCut)) isFork
+  let finalPosition := if terminalMatches then rotationCut + 1 else rotationCut + 2
+  return [sample, latency, retrySample, eraseAt, cut, applied, forkCut, bit touches,
+    bit inherited, bit due, bit rotated, bit isFork, finalPosition, finalDeadline.due.toNat,
+    bit (Views.withheld cut applied eraseAt touches due inherited),
+    Forks.inherited_bound eraseAt forkCut, clipTag disposition,
+    bit (Ledger.disposal_receipt rotationCut (rotationCut + 1) finalPosition 17 17),
+    bit (Physical.backup_erased (!isFork) cut eraseAt due rotated)]
+
+def emit : String :=
+  String.intercalate "\n" ((List.range 4096).map fun seed =>
+    String.intercalate "\t" ((trace seed).map toString)) ++ "\n"
+
+end RTDB.Erase.Exec

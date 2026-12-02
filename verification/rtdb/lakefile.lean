@@ -34,3 +34,5 @@ lean_lib RTDB.Recovery where
 
 lean_exe «rtdb-tracecheck» where
   root := `RTDB.Recovery.TraceMain
+
+lean_lib RTDB.Erase

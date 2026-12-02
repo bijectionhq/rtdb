@@ -1,0 +1,27 @@
+import RTDB.Erase.Physical
+import RTDB.Erase.Timed
+import RTDB.Erase.Views
+
+namespace RTDB.Erase.Controls
+
+theorem arm_untimed :
+    ∃ (p : Timed.ClockBound) (x : Timed.ArmAttempt) (requestedAt now : Int),
+      0 < p.budget ∧ x.anchored p ∧ x.deadline + p.skew ≤ now ∧
+      Timed.leaseValid p requestedAt now ∧ requestedAt < x.committedAt ∧ x.committedAt ≤ now :=
+  Timed.slow_arm_can_leave_stale_lease
+
+def gate_ignores_unapplied (cut eraseAt : Nat) (touches due inherited : Bool) : Bool :=
+  touches && due && (inherited || decide (cut < eraseAt))
+
+theorem gate_ignores_unapplied_violates_ER7 :
+    gate_ignores_unapplied 9 9 true true false = false ∧
+      Views.withheld 9 8 9 true true false = true := ⟨rfl, rfl⟩
+
+def backup_ignores_erase_bound (inDomain : Bool) (cut eraseAt : Nat) (clipped : Bool) : Bool :=
+  inDomain && decide (cut < eraseAt) && clipped
+
+theorem backup_ignores_erase_bound_violates_G8_5 :
+    backup_ignores_erase_bound true 7 9 false = false ∧
+      Physical.backup_erased true 7 9 true false = true := ⟨rfl, rfl⟩
+
+end RTDB.Erase.Controls

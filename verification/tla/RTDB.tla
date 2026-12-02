@@ -9,6 +9,8 @@ LogVars == <<history, applied, acknowledged>>
 FragmentVars == <<reclaim, compaction, erasure, takeover>>
 Vars == <<LogVars, FragmentVars>>
 
+Erase == INSTANCE RTDBErase WITH state <- erasure, Mutation <- "none"
+
 LogHead == Len(history)
 AppliedPrefix == SubSeq(history, 1, applied)
 
