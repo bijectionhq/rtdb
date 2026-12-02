@@ -258,6 +258,8 @@ Goal: eligible compaction preserves every in-scope read at a fixed basis through
 **Kernel target:** CL-1–CL-11 describe the merge, its logical denotation, and conservative metadata used for pruning.
 CL-12–CL-17 govern atomic catalog publication for one job with explicitly named inputs.
 CL-18–CL-20 bind object lifetimes, checkpoint recovery and logical table retirement to that same catalog.
+The [catalog retirement law](rtdb/RTDB/Repr/Catalog.lean) preserves the exact applied publication’s original cut when retirement closes its file lifetimes.
+A new publication against the retired table is refused.
 CL-21 states compaction progress under fair scheduling.
 Placement, scheduling and encoded output can vary while answers at admissible cuts agree.
 The catalogue's previous COMPACT-1 obligation maps to these laws and to the composed compaction fragment.
