@@ -27,7 +27,7 @@ A write-free validation carries both the requested time and the confirmed cut's 
 Read, changes, hold, and handoff each send one request and half-close their input.
 A streamed read uses one cut for all chunks, and its final successful chunk marks complete coverage.
 A changes page advances to its covered position even when selection returns no visible groups.
-Holds protect feed cursors until history reaches their declared expiry.
+Feed holds pin the required journal suffix against trimming until history reaches their declared expiry.
 Ranked reads use a read of ranked index rows.
 Budget reads belong to RTDB's budget surface.
 
