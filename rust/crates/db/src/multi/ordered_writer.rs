@@ -322,7 +322,7 @@ impl MultiDatabase {
         Ok(())
     }
 
-    async fn replay_ordered_cut(&mut self, cut: &HistoricalPublishedCut) -> Result<()> {
+    pub(super) async fn replay_ordered_cut(&mut self, cut: &HistoricalPublishedCut) -> Result<()> {
         if self
             .committed
             .as_ref()
@@ -337,13 +337,16 @@ impl MultiDatabase {
         let previous = self
             .committed
             .take()
-            .filter(|state| !protected || !state.projected);
+            .filter(|state| state.journal_floor == cut.prefix.floor && (!protected || !state.projected));
         let replayed = IoRegion::in_class(
             IoClass::Replay,
             Committed::read_historical(&self.stream, self.store.as_ref(), cut, previous),
         )
         .await
-        .map_err(|error| self.keep_replayed(error))?;
+        .map_err(|error| match error {
+            super::ReplayError::Failed { error, .. } if protected => error,
+            error => self.keep_replayed(error),
+        })?;
         self.require_published_replay(cut.prefix, &replayed).await?;
         self.install_committed(replayed);
         Ok(())

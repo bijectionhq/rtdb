@@ -776,7 +776,7 @@ impl MultiServing {
                 } else {
                     if source.at == At::Linearizable { self.confirm_linearizable().await?; }
                     let mut database = self.recovered_database().await?;
-                    let (index, generation) = database.fresh_view().await?;
+                    let (index, generation) = database.view_for(source.at).await?;
                     let checkpoint = if sql { database.sql_checkpoint(&self.memory)? } else { None };
                     (index, generation, checkpoint)
                 };

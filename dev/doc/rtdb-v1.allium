@@ -109,6 +109,7 @@ surface StatelessDatabase {
         -- The temporal read driver supplies a system-time boundary as the basis position.
         -- Exactly selects its named cut.
         -- AtLeast returns a cut at or beyond its requested basis.
+        -- A Multi replica can satisfy Exactly and AtLeast from a quorum-confirmed published prefix while the journal resolves an unpublished tail.
         -- AsOf applies a system-time ceiling to the selected cut.
         -- Where advertised, Linearizable establishes a fresh barrier within the call.
 
