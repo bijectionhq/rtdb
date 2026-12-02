@@ -149,18 +149,53 @@ def fence_errors(sources):
     return violations
 
 
-def audit_declarations(modules):
+def run_lean(*args, extra_path=None, capture_output=False):
+    lake = os.environ.get("RTDB_LAKE") or str(Path.home() / ".elan/bin/lake")
+    command = [lake, "env"]
+    if extra_path is not None:
+        command.extend([
+            "/bin/sh", "-c", 'export LEAN_PATH="$1${LEAN_PATH:+:$LEAN_PATH}"; shift; exec lean "$@"',
+            "lean-with-fixture", str(extra_path),
+        ])
+    else:
+        command.append("lean")
+    return subprocess.run(
+        [*command, *map(str, args)], cwd=PACKAGE,
+        check=False, capture_output=capture_output, text=True,
+    )
+
+
+def audit_declarations(modules, *, extra_path=None, capture_output=False):
     if not modules:
         raise ValueError("no built RTDB modules to audit; run lake build first")
     with tempfile.TemporaryDirectory(prefix="rtdb-axioms-") as temp:
         program = Path(temp) / "Audit.lean"
         header = "import Lean\n" + "".join(f"import {module}\n" for module in modules)
         program.write_text(header + AUDIT, encoding="utf-8")
-        lake = os.environ.get("RTDB_LAKE") or str(Path.home() / ".elan/bin/lake")
-        return subprocess.run([lake, "env", "lean", str(program)], cwd=PACKAGE, check=False).returncode
+        return run_lean(program, extra_path=extra_path, capture_output=capture_output)
 
 
 class FenceTests(unittest.TestCase):
+    def test_planted_sorry_fails_the_axiom_audit(self):
+        with tempfile.TemporaryDirectory(prefix="rtdb-planted-sorry-") as temp:
+            path = Path(temp) / "RTDB" / "PlantedSorry.lean"
+            path.parent.mkdir()
+            path.write_text("theorem plantedSorry : False := by sorry\n", encoding="utf-8")
+            fixture = run_lean(
+                f"--root={temp}", "-DwarningAsError=false", "-o", path.with_suffix(".olean"), path,
+                capture_output=True,
+            )
+            self.assertEqual(fixture.returncode, 0, fixture.stdout + fixture.stderr)
+            result = audit_declarations(["RTDB.PlantedSorry"], extra_path=temp, capture_output=True)
+            diagnostic = result.stdout + result.stderr
+            self.assertNotEqual(result.returncode, 0, diagnostic)
+            self.assertIn("RTDB.PlantedSorry: plantedSorry depends on forbidden axioms", diagnostic)
+            self.assertIn("sorryAx", diagnostic)
+
+    def test_fold_rejects_micros(self):
+        sources = {"RTDB.Core.Fold": "def sample (reading : Micros) := reading"}
+        self.assertEqual(fence_errors(sources), ["RTDB.Core.Fold: forbidden clock type Micros"])
+
     def test_clock_types_ignore_docs_but_check_quoted_code_identifiers(self):
         sources = {
             "RTDB.Core.Time": '/- Micros /- Instant -/ -/def t := "Rate"\n#check «RealTime»',
@@ -229,7 +264,7 @@ def main():
     if skipped := sorted(set(sources) - set(modules)):
         print(f"Source fences only for unbuilt modules: {', '.join(skipped)}", flush=True)
     try:
-        return audit_declarations(modules)
+        return audit_declarations(modules).returncode
     except (OSError, ValueError) as err:
         parser.error(str(err))
 
