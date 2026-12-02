@@ -5,7 +5,7 @@ use rtdb_storage::{
     log::{LogMetadata, LogOffset, LogReplayTail, stored_frame_digest},
     object_store::ReadReservation,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
 use crate::KafkaLog;
 
@@ -18,13 +18,8 @@ impl KafkaLog {
             .append_inspecting(Bytes::copy_from_slice(&encoded), stored_frame_digest)
             .await?;
         let receipt = receipt.durable().await?;
-        let after = receipt
-            .offset
-            .0
-            .checked_sub(1)
-            .filter(|after| *after >= -1)
-            .ok_or_else(|| failed("Kafka assigned an invalid barrier offset"))?;
-        let mut tail = self.open_tail(LogOffset(after))?;
+        let at = record_position(receipt.offset)?;
+        let mut tail = self.open_tail(LogOffset(receipt.offset.0 - 1))?;
         let head = tail
             .poll_head(self.options.request_timeout)
             .await?
@@ -44,7 +39,7 @@ impl KafkaLog {
         let observed = Barrier::decode(&restored.record.payload)?
             .ok_or_else(|| failed("Kafka returned a different record at the barrier offset"))?;
         let appended = BarrierReadback {
-            at: record_position(receipt.offset)?,
+            at,
             barrier: BarrierIdentity {
                 term: barrier.term(),
                 stored_frame,
@@ -68,9 +63,9 @@ impl KafkaLog {
 }
 
 fn record_position(offset: LogOffset) -> Result<u64> {
-    u64::try_from(offset.0)
-        .map(|offset| offset + 1)
-        .map_err(|_| failed("Kafka assigned an invalid barrier offset"))
+    Pos::from_zero_based_offset(offset.0)
+        .map(|position| position.0)
+        .ok_or_else(|| failed("Kafka assigned an invalid barrier offset"))
 }
 
 fn failed(message: &'static str) -> Anomaly {

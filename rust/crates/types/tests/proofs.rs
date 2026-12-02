@@ -44,3 +44,16 @@ fn negative_message_ids_and_start_sentinels_resume_from_the_start() {
     assert_eq!(source.after_offset(epoch), -1);
     assert_eq!(replica.after_offset(epoch), -1);
 }
+
+#[kani::proof]
+fn contiguous_journal_offsets_convert_to_nonzero_history_positions() {
+    use rtdb_types::kernel::Pos;
+
+    let offset: i64 = kani::any();
+    let position = Pos::from_zero_based_offset(offset);
+    assert_eq!(position.is_some(), offset >= 0);
+    if let Some(position) = position {
+        assert!(position.0 > 0);
+        assert_eq!(position.0 - 1, offset as u64);
+    }
+}

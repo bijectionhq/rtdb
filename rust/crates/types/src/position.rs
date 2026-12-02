@@ -173,6 +173,13 @@ macro_rules! message_position {
 
 message_position!(SourcePosition, ReplicaPosition);
 
+impl crate::kernel::Pos {
+    /// Converts the offset of a record in a contiguous zero-based journal to its history position.
+    pub fn from_zero_based_offset(offset: i64) -> Option<Self> {
+        u64::try_from(offset).ok().map(|offset| Self(offset + 1))
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TransactionKey { pub tx_id: TxId, pub system_time: Timestamp }
 
