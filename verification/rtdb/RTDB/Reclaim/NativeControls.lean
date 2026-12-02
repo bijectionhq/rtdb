@@ -124,6 +124,30 @@ private def liftedIds (row : String) : String :=
   (liftedIds (confirm 3 object)).replace (half '0' ++ half 'b') (half 'b' ++ half '0')]
   "provider effect precedes its exact grant observation"
 
+private def slot (sequence : Nat) (kind : String) (session : String := repeated 'e')
+    (coordinate : Nat := 0) : String :=
+  event sequence kind [("session", toJson session), ("slot_sequence", toJson coordinate)]
+
+private def slotAdmitted := [cas 1 0 2 0 "install", slot 2 "reclamation_local_admit"]
+
+#guard (checkRows (slotAdmitted ++ [slot 3 "reclamation_local_admit" (repeated 'f'),
+  slot 4 "reclamation_io_begin", slot 5 "reclamation_local_close" (repeated 'f'),
+  slot 6 "reclamation_local_drop" (repeated 'f'), slot 7 "reclamation_local_close",
+  slot 8 "reclamation_io_drain", slot 9 "reclamation_local_drop"])).isOk
+
+#guard rejects (slotAdmitted ++ [slot 3 "reclamation_io_begin", slot 4 "reclamation_local_close",
+  slot 5 "reclamation_local_drop"]) "invalid local slot transition at observation 5"
+
+#guard rejects (slotAdmitted ++ [slot 3 "reclamation_local_close", slot 4 "reclamation_io_begin"])
+  "invalid local slot transition at observation 4"
+
+#guard rejects (slotAdmitted ++ [slot 3 "reclamation_io_begin",
+  slot 4 "reclamation_local_admit" (repeated 'f'), slot 5 "reclamation_io_drain" (repeated 'f')])
+  "invalid local slot transition at observation 5"
+
+#guard rejects (slotAdmitted ++ [slot 3 "reclamation_local_close", slot 4 "reclamation_local_drop",
+  slot 5 "reclamation_local_admit"]) "invalid local slot transition at observation 5"
+
 #guard !(checkRows [cas 1 0 2 0 "install", "RTDB_DST malformed"]).isOk
 
 #guard rejects [cas 1 0 2 0 "install", event 2 "reclamation_settled" []]

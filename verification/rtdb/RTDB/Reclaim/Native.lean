@@ -52,13 +52,39 @@ structure Deletion where
   sequence : Nat
   identity : Identity
 
+inductive LocalEdit where
+  | admit
+  | beginIO
+  | close
+  | drain
+  | drop
+
+structure LocalIdentity where
+  session : Incarnation
+  sequence : Nat
+  deriving DecidableEq
+
+structure LocalObservation where
+  sequence : Nat
+  slot : LocalIdentity
+  edit : LocalEdit
+
+def LocalEdit.event (slot : Nat) : LocalEdit → Exec.Observations.Event
+  | .admit => .admitLocal slot
+  | .beginIO => .beginIO slot
+  | .close => .closeLocal slot
+  | .drain => .drainIO slot
+  | .drop => .dropLocal slot
+
 inductive Observation where
   | committed (database : String) (value : CAS)
   | readback (database : String) (value : Readback)
   | deletion (database : String) (value : Deletion)
+  | localSlot (database : String) (value : LocalObservation)
 
 def Observation.database : Observation → String
-  | .committed database _ | .readback database _ | .deletion database _ => database
+  | .committed database _ | .readback database _ | .deletion database _
+    | .localSlot database _ => database
 
 def guard (condition : Bool) (refusal : String) : Except String Unit :=
   if condition then pure () else throw refusal
@@ -101,6 +127,16 @@ def Ledger.commit (ledger : Ledger) (cas : CAS) : Except String Ledger := do
     return { next with sourceFloors := through :: other }
   | _ => return next
 
+def verifyLocal (rows : List LocalObservation) : Except String Unit := do
+  let slots := (rows.map (·.slot)).eraseDups
+  let mut state : Exec.Observations.State := {}
+  for row in rows do
+    let some id := slots.findIdx? (fun slot => decide (slot = row.slot))
+      | throw "local slot identity was not indexed"
+    let some next := Exec.Observations.step state (row.edit.event id)
+      | throw s!"invalid local slot transition at observation {row.sequence}"
+    state := next
+
 def verifyLedger (rows : List Observation) : Except String Unit := do
   let writes := rows.filterMap fun row => match row with
     | .committed _ cas => some cas
@@ -130,6 +166,9 @@ def verifyLedger (rows : List Observation) : Except String Unit := do
       guard (deletions.any fun deletion =>
         decide (deletion.identity = identity ∧ deletion.sequence < cas.sequence))
         "settlement precedes its exact provider confirmation"
+  verifyLocal (rows.filterMap fun row => match row with
+    | .localSlot _ event => some event
+    | _ => none)
 
 def verify (rows : List Observation) : Except String Nat := do
   guard (!rows.isEmpty) "no reclamation observations"
@@ -226,6 +265,14 @@ private def decodeCAS (sequence : Nat) (database : String) (row : Json) : Except
     | _, _ => throw "invalid reclamation CAS edit"
   return ⟨sequence, expected, replacement, epoch, head, edit⟩
 
+private def decodeLocal (sequence : Nat) (edit : LocalEdit) (row : Json) :
+    Except String LocalObservation := do
+  let session ← row.getObjValAs? String "session"
+  let session ← decodeIncarnation session
+  let slot ← row.getObjValAs? Nat "slot_sequence"
+  guard (decide (slot < 2 ^ 64)) "local slot sequence is out of range"
+  return ⟨sequence, ⟨session, slot⟩, edit⟩
+
 private def decode (sequence : Nat) (kind : String) (row : Json) : Except String (Option Observation) := do
   if kind == "reclamation_cas" then
     let outcome ← row.getObjValAs? String "outcome"
@@ -245,6 +292,11 @@ private def decode (sequence : Nat) (kind : String) (row : Json) : Except String
     guard (["deleted", "absent"].contains outcome) "provider effect has no confirmation"
     let actual ← decodeIdentity database (← row.getObjVal? "grant")
     return some (.deletion database ⟨sequence, actual⟩)
+  | "reclamation_local_admit" => return some (.localSlot database (← decodeLocal sequence .admit row))
+  | "reclamation_io_begin" => return some (.localSlot database (← decodeLocal sequence .beginIO row))
+  | "reclamation_local_close" => return some (.localSlot database (← decodeLocal sequence .close row))
+  | "reclamation_io_drain" => return some (.localSlot database (← decodeLocal sequence .drain row))
+  | "reclamation_local_drop" => return some (.localSlot database (← decodeLocal sequence .drop row))
   | _ => throw "unknown reclamation observation"
 
 def check (input : String) : Except String Nat := do
