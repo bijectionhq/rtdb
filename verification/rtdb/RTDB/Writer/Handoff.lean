@@ -151,4 +151,102 @@ theorem moved_head_refuses {bound : Core.Incarnation} (epoch owner covered : Nat
     reply ⟨bound, none⟩ ⟨owner, epoch, covered⟩ ⟨epoch, ⟨bound, covered + 1⟩, true⟩ =
       .error (.fenced epoch) := by simp [reply]
 
+/-- The adapter binds each new submit handle to the currently published tenure. -/
+inductive SubmitHistory (incarnation : Core.Incarnation) : Core.Epoch → List (Opening incarnation) → Prop where
+  | initial : SubmitHistory incarnation epoch []
+  | opened (before : SubmitHistory incarnation epoch earlier) :
+      SubmitHistory incarnation epoch (⟨owner, epoch⟩ :: earlier)
+  | published (before : SubmitHistory incarnation previous earlier) (newer : previous < epoch) :
+      SubmitHistory incarnation epoch earlier
+
+theorem SubmitHistory.opened_epoch_le {incarnation : Core.Incarnation} {epoch : Core.Epoch}
+    {earlier : List (Opening incarnation)} (history : SubmitHistory incarnation epoch earlier)
+    {opened : Opening incarnation} (member : opened ∈ earlier) : opened.epoch ≤ epoch := by
+  induction history with
+  | initial => simp at member
+  | opened _ earlierBound =>
+    rcases List.mem_cons.mp member with rfl | old
+    · exact Nat.le_refl _
+    · exact earlierBound old
+  | published _ newer earlierBound => exact Nat.le_trans (earlierBound member) (Nat.le_of_lt newer)
+
+/-- Reply production advances the binding for future opens at the same event. -/
+def emit (request : Request) (claim : Writer.Claim) (observation : Observation)
+    (published : Core.Epoch) : Except Refusal Reply :=
+  if published < claim.epoch then reply request claim observation
+  else .error (.fenced observation.epoch)
+
+private theorem emit_evidence {request : Request} {claim : Writer.Claim} {observation : Observation}
+    {published : Core.Epoch} {result : Reply} (emitted : emit request claim observation published = .ok result) :
+    published < claim.epoch ∧ reply request claim observation = .ok result := by
+  unfold emit at emitted
+  split at emitted
+  · exact ⟨by assumption, emitted⟩
+  · cases emitted
+
+theorem emit_advances_submit_binding {request : Request} {claim : Writer.Claim} {observation : Observation}
+    {published : Core.Epoch} {earlier : List (Opening request.incarnation)} {result : Reply}
+    (history : SubmitHistory request.incarnation published earlier)
+    (emitted : emit request claim observation published = .ok result) :
+    SubmitHistory request.incarnation result.epoch earlier := by
+  obtain ⟨newer, answered⟩ := emit_evidence emitted
+  have confirmed := (reply_evidence answered).1
+  exact .published history (confirmed ▸ newer)
+
+theorem emit_opens_at_reply_epoch {request : Request} {claim : Writer.Claim} {observation : Observation}
+    {published : Core.Epoch} {earlier : List (Opening request.incarnation)} {result : Reply}
+    (history : SubmitHistory request.incarnation published earlier)
+    (emitted : emit request claim observation published = .ok result) (owner : Nat) :
+    SubmitHistory request.incarnation result.epoch (⟨owner, result.epoch⟩ :: earlier) :=
+  .opened (emit_advances_submit_binding history emitted)
+
+theorem emit_fences_pre_reply_sessions (log : FencedLog) {request : Request} {claim : Writer.Claim}
+    {observation : Observation} {published : Core.Epoch} {earlier : List (Opening request.incarnation)}
+    {result : Reply} (history : SubmitHistory request.incarnation published earlier) (sealed : log.claimed claim)
+    (emitted : emit request claim observation published = .ok result)
+    {opened : Opening request.incarnation} (member : opened ∈ earlier) {call first pos : Nat}
+    (applied : log.appended (opened.bind call first) pos) : pos ≤ result.cut.through := by
+  obtain ⟨newer, answered⟩ := emit_evidence emitted
+  exact handoff_fences log sealed answered (Nat.lt_of_le_of_lt (history.opened_epoch_le member) newer) applied
+
+theorem emit_fresh {request : Request} {claim : Writer.Claim} {observation : Observation}
+    {published seen : Core.Epoch} {result : Reply} {bound : Core.Incarnation}
+    (begun : start request bound seen = .ok claim.epoch)
+    (emitted : emit request claim observation published = .ok result) :
+    ∀ tenure ≤ seen, tenure < result.epoch :=
+  handoff_fresh begun (emit_evidence emitted).2
+
+theorem emit_exact {request : Request} {claim : Writer.Claim} {observation : Observation}
+    {published : Core.Epoch} {result : Reply} (emitted : emit request claim observation published = .ok result) :
+    result.cut.through = observation.head.through ∧ result.cut.through = claim.cover :=
+  handoff_exact (emit_evidence emitted).2
+
+theorem emit_incarnation {request : Request} {claim : Writer.Claim} {observation : Observation}
+    {published : Core.Epoch} {result : Reply} (emitted : emit request claim observation published = .ok result) :
+    result.cut.incarnation = request.incarnation :=
+  handoff_incarnation (emit_evidence emitted).2
+
+theorem emit_progress {request : Request} {claim : Writer.Claim} {observation : Observation}
+    {published : Core.Epoch} (sameIncarnation : request.incarnation = observation.head.incarnation) :
+    emit request claim observation published = .ok ⟨claim.epoch, observation.head⟩ ∨
+      emit request claim observation published = .error (.fenced observation.epoch) := by
+  unfold emit
+  split
+  · exact handoff_progress sameIncarnation
+  · exact Or.inr rfl
+
+theorem emit_retry_succeeds {incarnation : Core.Incarnation} {published current next : Core.Epoch} {owner : Nat}
+    (frontier : published ≤ current) (fresh : Session.nextEpoch current = some next) (head : Core.Pos) :
+    let request : Request := ⟨incarnation, some current⟩
+    let cut : Core.Cut := ⟨incarnation, head⟩
+    start request incarnation current = .ok next ∧
+      emit request ⟨owner, next, head⟩ ⟨next, cut, true⟩ published = .ok ⟨next, cut⟩ := by
+  have newer := Nat.lt_of_le_of_lt frontier (Session.claim_fresh fresh)
+  obtain ⟨begun, answered⟩ := handoff_retry_succeeds (bound := incarnation) (owner := owner) fresh head
+  exact ⟨begun, by simpa [emit, newer] using answered⟩
+
+theorem emit_refuses_early_publication (request : Request) (claim : Writer.Claim) (observation : Observation) :
+    emit request claim observation claim.epoch = .error (.fenced observation.epoch) := by
+  simp [emit]
+
 end RTDB.Writer.Handoff
