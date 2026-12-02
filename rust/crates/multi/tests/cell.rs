@@ -5268,3 +5268,473 @@ async fn proof9_dynamodb_multi_replica_warm_placement_and_failover() {
     let directory = Arc::new(directory.follow_admission_slots().await.unwrap());
     run_proof9_multi_replica_cell(directory, format!("dynamodb:{prefix}"), "PROOF9_DYNAMODB_MULTI_REPLICA_JSON", stop).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn proof10_multi_tenant_rolling_drain_and_warm_memory_pressure() {
+    use arrow_flight::{FlightData, Ticket, decode::FlightRecordBatchStream, sql::Any};
+    use futures::TryStreamExt as _;
+    use prost::Name as _;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::time::Instant;
+
+    const TENANTS: usize = 4;
+    const SEED_ROWS: i64 = 50;
+
+    fn tenant_batch(ids: std::ops::RangeInclusive<i64>, prefix: &str) -> v1::TransactRequest {
+        let rows = ids.map(|id| v1::Row {
+            cells: [
+                ("_id".into(), scalar(Arc::new(Int64Array::from(vec![id])))),
+                ("label".into(), scalar(Arc::new(StringArray::from(vec![format!("{prefix}-{id}")])))),
+            ].into(),
+            ..Default::default()
+        }).collect();
+        v1::TransactRequest {
+            key: Uuid::new_v4().as_bytes().to_vec(),
+            ops: vec![v1::Op {
+                op: Some(v1::op::Op::Put(v1::Put {
+                    branch: "main".into(), table: "items".into(), rows, ..Default::default()
+                })),
+            }],
+            ..Default::default()
+        }
+    }
+
+    async fn open_session(
+        address: SocketAddr, name: &str, installation: Uuid, exact_failover: bool,
+    ) -> Result<(FlightServiceClient<tonic::transport::Channel>, tonic::metadata::MetadataValue<tonic::metadata::Ascii>, Option<String>), tonic::Status> {
+        let channel = tonic::transport::Channel::from_shared(format!("http://{address}")).unwrap().connect().await.unwrap();
+        let mut client = FlightServiceClient::new(channel);
+        let mut handshake = tonic::Request::new(futures::stream::iter([HandshakeRequest::default()]));
+        let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:cell-test");
+        handshake.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
+        handshake.metadata_mut().insert("x-xtdb-database", format!("{name}@{}", installation.simple()).parse().unwrap());
+        if exact_failover {
+            handshake.metadata_mut().insert("x-rtdb-exact-read", "1".parse().unwrap());
+            handshake.metadata_mut().insert("x-rtdb-exact-read-failover", "1".parse().unwrap());
+        }
+        handshake.set_timeout(Duration::from_secs(10));
+        let accepted = client.handshake(handshake).await?;
+        let source = accepted.metadata().get("x-rtdb-exact-read-source").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let bearer = accepted.metadata().get("authorization").unwrap().clone();
+        let mut greeting = accepted.into_inner();
+        while greeting.message().await?.is_some() {}
+        Ok((client, bearer, source))
+    }
+
+    async fn check_tenant_items(
+        client: &mut FlightServiceClient<tonic::transport::Channel>,
+        bearer: &tonic::metadata::MetadataValue<tonic::metadata::Ascii>,
+        selection: v1::at::Selection,
+        expected_prefix: &str,
+    ) -> Result<(i64, i64, Option<String>), tonic::Status> {
+        let request = v1::QueryRequest {
+            source: Some(v1::Source {
+                branch: "main".into(),
+                at: Some(v1::At { selection: Some(selection) }),
+                layer: v1::Layer::Merged as i32,
+            }),
+            sql: format!("SELECT COUNT(*) AS total, COUNT(CASE WHEN label LIKE '{expected_prefix}%' THEN 1 END) AS matching FROM items"),
+            ..Default::default()
+        };
+        let ticket = Any { type_url: v1::QueryRequest::type_url(), value: request.encode_to_vec().into() };
+        let mut call = tonic::Request::new(Ticket { ticket: ticket.encode_to_vec().into() });
+        call.metadata_mut().insert("authorization", bearer.clone());
+        call.set_timeout(Duration::from_secs(10));
+        let response = client.do_get(call).await?;
+        let source = response.metadata().get("x-rtdb-exact-read-source").and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let mut stream = response.into_inner();
+        let mut frames = Vec::new();
+        while let Some(frame) = stream.message().await? {
+            if !(frame.data_header.is_empty() && frame.data_body.is_empty() && !frame.app_metadata.is_empty()) {
+                frames.push(Ok::<FlightData, arrow_flight::error::FlightError>(frame));
+            }
+        }
+        let batches: Vec<_> = FlightRecordBatchStream::new_from_flight_data(futures::stream::iter(frames)).try_collect().await.unwrap();
+        let total = batches[0].column(0).as_any().downcast_ref::<Int64Array>().unwrap().value(0);
+        let matching = batches[0].column(1).as_any().downcast_ref::<Int64Array>().unwrap().value(0);
+        Ok((total, matching, source))
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let stop = CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    let directory = MemoryDirectory::new();
+    let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let directory_address = directory_listener.local_addr().unwrap();
+    let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
+
+    let mut application = Cluster::start(Options::new([PRINCIPAL]).seed(101).timed()).await.unwrap();
+    let mut activation = Cluster::start(Options::new([PRINCIPAL]).seed(102)).await.unwrap();
+    let application_binding = root.path().join("application.json");
+    binding(&application, &application_binding, genesis(&application, 1010)).await;
+    let control_binding = root.path().join("control.json");
+    let namespace = StreamJournal::for_cluster(&activation, PRINCIPAL).unwrap().namespace_genesis().await.unwrap();
+    binding(&activation, &control_binding, namespace).await;
+    let profile = root.path().join("control-profile.json");
+    std::fs::write(&profile, json!({ "shards": [control_binding] }).to_string()).unwrap();
+    let (activation_authority, digest) = ActivationAuthority::profile_identity(&profile).unwrap();
+    let control_connection: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let vault = root.path().join("vault");
+    rtdb_crypt::FileKms::create_directory(&vault).unwrap();
+    let cell_secret = root.path().join("cell-secret");
+    std::fs::write(&cell_secret, [51u8; 32]).unwrap();
+    let capabilities = Arc::new(CellSecret::from_file(&cell_secret).unwrap());
+    let control_key = ControlKey(capabilities.clone());
+    let environment = Environment {
+        directory: directory_address.to_string(),
+        objects: root.path().join("objects"),
+        vault,
+        control_binding: profile,
+        cell_secret,
+        authority: activation_authority.to_string(),
+        cell: Uuid::new_v4().to_string(),
+    };
+
+    let app_config = format!("journal: {:?}\nauthn: !SingleRootUser\n  password: cell-test\n", application_binding);
+    let node_config = root.path().join("node.yaml");
+    std::fs::write(&node_config, format!("{app_config}server:\n  port: 0\n")).unwrap();
+    let zones = ["p10-a", "p10-b", "p10-c", "p10-d"];
+    let budgets = root.path().join("worker-budget.json");
+    let demand = root.path().join("default-demand.json");
+    for (path, data) in [
+        (&budgets, json!({ "memory_bytes": 512 << 20, "cpu_millis_per_second": 4000, "replay_bytes": 128 << 20 })),
+        (&demand, json!({ "memory_bytes": 128 << 20, "cpu_millis_per_second": 1000, "replay_bytes": 32 << 20 })),
+    ] {
+        std::fs::write(path, data.to_string()).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let mut controller = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"));
+    controller.kill_on_drop(true).stdout(Stdio::null()).arg("controller")
+        .arg("--directory").arg(&environment.directory).arg("--cell-secret").arg(&environment.cell_secret)
+        .arg("--protected-placement").arg(&demand);
+    let mut controller = controller.spawn().unwrap();
+
+    let spawn_worker = |tag: &str, zone: &str| {
+        let sock = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = sock.local_addr().unwrap().to_string();
+        drop(sock);
+        let mut command = environment.process("node", &node_config);
+        command.arg("--cache").arg(root.path().join(format!("cache-{tag}")))
+            .args(["--control", &addr, "--zone", zone])
+            .arg("--placement-capacity").arg(&budgets)
+            // Tight warm-replica budget (256 MiB = at most 2 warm replicas per worker at 128 MiB demand).
+            .args(["--memory-limit", &(2u64 << 30).to_string(), "--warm-replica-bytes", &(256 << 20).to_string(), "--min-residency", "2"]);
+        (addr, command.spawn().unwrap())
+    };
+
+    let mut worker_slots: Vec<(String, tokio::process::Child)> = zones.iter().enumerate()
+        .map(|(i, zone)| spawn_worker(&format!("init-{i}"), zone))
+        .collect();
+
+    let wait_eligible_members = |expected: usize| {
+        let directory = directory.clone();
+        async move {
+            tokio::time::timeout(Duration::from_secs(20), async {
+                loop {
+                    let members: BTreeMap<_, _> = directory.members().await.unwrap().into_iter()
+                        .filter(|member| member.may_receive_placements(rtdb_directory::now_ms()))
+                        .map(|member| (member.control_address.unwrap(), member.id)).collect();
+                    if members.len() == expected { break members; }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+            }).await.unwrap()
+        }
+    };
+    let members = wait_eligible_members(4).await;
+    let mut control_for: BTreeMap<_, _> = members.iter().map(|(addr, id)| (id.clone(), addr.clone())).collect();
+
+    let keystore = root.path().join("tls.p12");
+    let certificate = tls_identity(&keystore);
+    let gateway_config = root.path().join("gateway.yaml");
+    std::fs::write(&gateway_config, format!(
+        "{app_config}server:\n  port: 0\n  ssl:\n    keyStore: {:?}\n    keyStorePassword: {KEYSTORE_PASSWORD}\n", keystore,
+    )).unwrap();
+    let install_address = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let token = "aa".repeat(32);
+    let token_file = root.path().join("install-token");
+    std::fs::write(&token_file, &token).unwrap();
+    let mut installer = environment.process("gateway", &gateway_config)
+        .args(["--listen", "127.0.0.1:0", "--install-listen", &install_address.to_string()])
+        .arg("--install-token-file").arg(&token_file)
+        .args(["--install-org", "acme", "--install-capacity", "16"])
+        .spawn().unwrap();
+
+    let metrics = Arc::new(flight_gateway::FlightGatewayMetrics::default());
+    let mut gw_options = gateway::GatewayOptions::new(capabilities);
+    gw_options.flight_metrics = Some(Arc::clone(&metrics));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let flight_address = listener.local_addr().unwrap();
+    let flight_task = tokio::spawn(flight_gateway::serve(listener, directory.clone(), gw_options, stop.clone()));
+
+    let mut tenants = Vec::with_capacity(TENANTS);
+    for idx in 0..TENANTS {
+        let name = format!("tenant-{idx}");
+        let installation = Uuid::new_v4();
+        let admitted = installer_request(install_address, certificate.clone(), json!({
+            "operation": "admit_install", "token": token, "name": name, "authority": installation,
+            "incarnation": 1, "org": "acme", "activation_authority": environment.authority,
+            "control_connection_sha256": control_connection, "cell": environment.cell, "attempt": 1,
+        })).await;
+        assert_eq!(admitted["outcome"], "admitted", "{admitted}");
+        let route = tokio::time::timeout(Duration::from_secs(20), async {
+            loop {
+                if let Some(pair) = directory.capacity_state().await.unwrap().routes.get(&installation.to_string()).cloned() {
+                    break pair;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.expect("controller did not assign tenant placement");
+        assert_ne!(route.primary, route.backup);
+
+        let (mut writer, writer_bearer, _) = open_session(flight_address, &name, installation, false).await.unwrap();
+        let prefix = format!("t{idx}-");
+        let seed = request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", tenant_batch(1..=SEED_ROWS, &format!("t{idx}-seed")))
+            .await.unwrap().basis.unwrap();
+        let seed_pos = rtdb_types::rtdb_v1::Basis::from_bytes(&seed.value).unwrap().position();
+        tokio::time::timeout(Duration::from_secs(20), async {
+            let ctrl = &control_for[&route.backup];
+            loop {
+                if let Ok(Response::WarmReplicaStatus { replica: Some(status) }) =
+                    control::call(ctrl, &Request::WarmReplicaStatus { name: name.clone() }, Duration::from_secs(2), &control_key).await
+                    && status.through >= seed_pos && status.flight_endpoint.is_some()
+                    && directory.deployment_by_name(&name).await.unwrap().and_then(|d| d.serving_residences).is_some_and(|r| r.len() >= 2)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.expect("tenant warm backup did not enroll");
+        tenants.push((name, installation, prefix, seed, writer, writer_bearer));
+    }
+
+    // Open 2 failover exact-read sessions per tenant (8 total across 4 tenants) + continuous writer per tenant.
+    let done = Arc::new(AtomicBool::new(false));
+    let reader_ok = Arc::new(AtomicU64::new(0));
+    let reader_err = Arc::new(AtomicU64::new(0));
+    let cross_tenant_leaks = Arc::new(AtomicU64::new(0));
+    let mut writer_tasks = Vec::with_capacity(TENANTS);
+    let mut reader_tasks = Vec::with_capacity(TENANTS * 2);
+    let mut tenant_meta = Vec::with_capacity(TENANTS);
+
+    for (idx, (name, installation, prefix, seed, mut writer, mut writer_bearer)) in tenants.into_iter().enumerate() {
+        tenant_meta.push((name.clone(), installation, prefix.clone()));
+        let (basis_tx, basis_rx) = tokio::sync::watch::channel(seed);
+        let w_rx = basis_rx.clone();
+        let w_done = done.clone();
+        let w_name = name.clone();
+        let w_prefix = format!("t{idx}-live");
+        writer_tasks.push(tokio::spawn(async move {
+            let mut committed: i64 = 0;
+            let mut next_id: i64 = SEED_ROWS + 1;
+            let mut reconnects: u64 = 0;
+            while !w_done.load(Ordering::Relaxed) {
+                let req = tenant_batch(next_id..=next_id, &w_prefix);
+                let mut sent = false;
+                while !sent && !w_done.load(Ordering::Relaxed) {
+                    match request_receipt(&mut writer, &writer_bearer, "rtdb.v1.Transact", req.clone()).await {
+                        Ok(receipt) => {
+                            committed += 1;
+                            next_id += 1;
+                            let _ = basis_tx.send(receipt.basis.unwrap());
+                            sent = true;
+                        }
+                        Err(_) => {
+                            reconnects += 1;
+                            tokio::time::sleep(Duration::from_millis(40)).await;
+                            if let Ok((w, wb, _)) = open_session(flight_address, &w_name, installation, false).await {
+                                writer = w;
+                                writer_bearer = wb;
+                            }
+                        }
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(35)).await;
+            }
+            (committed, reconnects, w_rx.borrow().clone())
+        }));
+
+        for _ in 0..2 {
+            let (mut client, bearer, source) = open_session(flight_address, &name, installation, true).await.unwrap();
+            assert_eq!(source.as_deref(), Some("replica"));
+            let r_done = done.clone();
+            let r_rx = basis_rx.clone();
+            let ok = reader_ok.clone();
+            let err = reader_err.clone();
+            let leaks = cross_tenant_leaks.clone();
+            let r_prefix = prefix.clone();
+            reader_tasks.push(tokio::spawn(async move {
+                while !r_done.load(Ordering::Relaxed) {
+                    let basis = r_rx.borrow().clone();
+                    match check_tenant_items(&mut client, &bearer, v1::at::Selection::AtLeast(basis), &r_prefix).await {
+                        Ok((total, matching, _)) if total >= SEED_ROWS => {
+                            if total != matching {
+                                leaks.fetch_add(1, Ordering::Relaxed);
+                            }
+                            ok.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Ok(other) => {
+                            eprintln!("PROOF10_READER_UNEXPECTED_OK: {other:?}");
+                            err.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Err(status) => {
+                            eprintln!("PROOF10_READER_ERR: {status:?}");
+                            err.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(15)).await;
+                }
+                (client, bearer)
+            }));
+        }
+    }
+
+    // Rolling upgrade across 2 sequential worker drains + fresh zone replacements while all 4 tenants write & read.
+    let mut drained_zones = Vec::new();
+    let mut wave_ms = Vec::new();
+    let mut drained_slots = BTreeSet::new();
+    for wave in 0..2 {
+        let wave_started = Instant::now();
+        let state = directory.capacity_state().await.unwrap();
+        let mut primary_counts: BTreeMap<rtdb_directory::MemberId, usize> = BTreeMap::new();
+        for (_, id, _) in &tenant_meta {
+            if let Some(pair) = state.routes.get(&id.to_string()) {
+                *primary_counts.entry(pair.primary.clone()).or_default() += 1;
+            }
+        }
+        let current_members: BTreeMap<_, _> = directory.members().await.unwrap().into_iter()
+            .filter(|m| m.may_receive_placements(rtdb_directory::now_ms()))
+            .map(|m| (m.control_address.unwrap(), m.id)).collect();
+        let target_slot = (0..4)
+            .filter(|slot| !drained_slots.contains(slot))
+            .max_by_key(|slot| {
+                current_members.get(&worker_slots[*slot].0)
+                    .and_then(|id| primary_counts.get(id)).copied().unwrap_or(0)
+            }).unwrap();
+        drained_slots.insert(target_slot);
+        let target_member = current_members[&worker_slots[target_slot].0].clone();
+        drained_zones.push(zones[target_slot]);
+
+        let status = Command::new(env!("CARGO_BIN_EXE_rtdb-multi"))
+            .args(["drain", "--directory", &environment.directory, "--member", target_member.as_str()])
+            .status().await.unwrap();
+        assert!(status.success(), "wave {wave} drain command failed");
+
+        tokio::time::timeout(Duration::from_secs(25), async {
+            loop {
+                let cap = directory.capacity_state().await.unwrap();
+                let mut evacuated = true;
+                for (name, id, _) in &tenant_meta {
+                    let holder_still_on = directory.deployment_by_name(name).await.unwrap()
+                        .and_then(|d| d.holder).is_some_and(|h| h == target_member);
+                    let route_still_on = cap.routes.get(&id.to_string())
+                        .is_some_and(|p| p.primary == target_member || p.backup == target_member);
+                    if holder_still_on || route_still_on {
+                        evacuated = false;
+                        break;
+                    }
+                }
+                if evacuated { break; }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }).await.expect("drained worker did not evacuate all 4 tenants");
+
+        let _ = worker_slots[target_slot].1.kill().await;
+        worker_slots[target_slot] = spawn_worker(&format!("wave{wave}-{target_slot}"), zones[target_slot]);
+        let refreshed = wait_eligible_members(4).await;
+        control_for = refreshed.iter().map(|(addr, id)| (id.clone(), addr.clone())).collect();
+        wave_ms.push((wave_started.elapsed().as_secs_f64() * 1000.0 * 100.0).round() / 100.0);
+        // Let warm backups catch up and allow failover sessions to rebalance onto replicas before next wave.
+        tokio::time::sleep(Duration::from_millis(900)).await;
+    }
+
+    // Wait for all 4 tenants to converge to enrolled warm backups, then let rebalance probe fire.
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let cap = directory.capacity_state().await.unwrap();
+            let mut ready = 0usize;
+            for (name, id, _) in &tenant_meta {
+                if let Some(pair) = cap.routes.get(&id.to_string())
+                    && let Some(ctrl) = control_for.get(&pair.backup)
+                    && let Ok(Response::WarmReplicaStatus { replica: Some(status) }) =
+                        control::call(ctrl, &Request::WarmReplicaStatus { name: name.clone() }, Duration::from_secs(2), &control_key).await
+                    && status.flight_endpoint.is_some()
+                    && directory.deployment_by_name(name).await.unwrap().and_then(|d| d.serving_residences).is_some_and(|r| r.len() >= 2)
+                {
+                    ready += 1;
+                }
+            }
+            if ready == TENANTS { break; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("all 4 tenants did not converge to enrolled warm backups");
+    tokio::time::sleep(Duration::from_millis(700)).await;
+
+    done.store(true, Ordering::Relaxed);
+    let mut tenant_results = Vec::with_capacity(TENANTS);
+    for (idx, task) in writer_tasks.into_iter().enumerate() {
+        let (committed, reconnects, latest_basis) = task.await.unwrap();
+        assert!(committed > 0, "tenant {idx} committed no writes during rolling drain");
+        let (name, installation, prefix) = &tenant_meta[idx];
+        let (mut verifier, bearer, _) = open_session(flight_address, name, *installation, true).await.unwrap();
+        let (total, matching, source) = check_tenant_items(
+            &mut verifier, &bearer, v1::at::Selection::AtLeast(latest_basis), prefix,
+        ).await.unwrap();
+        assert_eq!(total, SEED_ROWS + committed, "tenant {name} lost or duplicated rows");
+        assert_eq!(matching, total, "tenant {name} observed cross-tenant row contamination");
+        assert_eq!(source.as_deref(), Some("replica"));
+        tenant_results.push(json!({
+            "tenant": name,
+            "verified_rows": total,
+            "live_writes": committed,
+            "writer_reconnects": reconnects,
+        }));
+    }
+    for task in reader_tasks {
+        let _ = task.await.unwrap();
+    }
+
+    assert_eq!(reader_err.load(Ordering::Relaxed), 0, "multi-tenant failover readers hit errors during rolling drain");
+    assert_eq!(cross_tenant_leaks.load(Ordering::Relaxed), 0, "cross-tenant data leak detected");
+    assert!(reader_ok.load(Ordering::Relaxed) > 0);
+
+    let stats = metrics.snapshot();
+    assert!(stats.validation_cache_hits > 0, "expected FlightGatewayMetrics validation_cache_hits > 0, got {stats:?}");
+    assert!(stats.exact_replica_routes >= (TENANTS * 2) as u64, "expected exact_replica_routes >= 8, got {stats:?}");
+    assert!(stats.exact_failovers > 0, "expected exact_failovers > 0 across 2 rolling drains, got {stats:?}");
+
+    println!("PROOF10_MULTI_TENANT_JSON={}", serde_json::to_string_pretty(&json!({
+        "config": { "workers": 4, "tenants": TENANTS, "warm_replica_mib_per_worker": 256, "demand_mib": 128, "failover_readers": TENANTS * 2 },
+        "rolling_drain_waves": {
+            "drained_zones": drained_zones,
+            "wave_durations_ms": wave_ms,
+        },
+        "failover_readers": {
+            "ok": reader_ok.load(Ordering::Relaxed),
+            "errors": reader_err.load(Ordering::Relaxed),
+            "cross_tenant_leaks": cross_tenant_leaks.load(Ordering::Relaxed),
+        },
+        "flight_gateway_metrics": {
+            "validation_cache_hits": stats.validation_cache_hits,
+            "validation_cache_misses": stats.validation_cache_misses,
+            "validation_cache_invalidations": stats.validation_cache_invalidations,
+            "exact_replica_routes": stats.exact_replica_routes,
+            "exact_holder_routes": stats.exact_holder_routes,
+            "exact_failovers": stats.exact_failovers,
+            "exact_replica_rebalances": stats.exact_replica_rebalances,
+        },
+        "tenants": tenant_results,
+    })).unwrap());
+
+    for (_, mut node) in worker_slots {
+        let _ = node.kill().await;
+    }
+    installer.kill().await.unwrap();
+    stop.cancel();
+    controller.kill().await.unwrap();
+    flight_task.await.unwrap().unwrap();
+    directory_task.await.unwrap().unwrap();
+    activation.shutdown().await.unwrap();
+    application.shutdown().await.unwrap();
+}
