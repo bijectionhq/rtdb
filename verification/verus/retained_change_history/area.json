@@ -17,6 +17,24 @@
   ],
   "min_verified_functions": 16,
   "controls": {
+    "wait_after_its_deadline": {
+      "defect": "A feed with no touch keeps waiting after its deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/changes.rs",
+          "find": "    !touches && !complete && time_remaining\n}",
+          "replace": "    !touches && !complete\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/changes.rs",
+          "function": "pending",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 17
+    },
     "advertise_the_skipped_prefix": {
       "mutate": [
         {

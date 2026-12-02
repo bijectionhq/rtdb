@@ -1,6 +1,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(not(verus_keep_ghost))]
+use std::num::NonZeroUsize;
+
+#[cfg(not(verus_keep_ghost))]
+pub mod feed;
+
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 pub struct Basis {
@@ -54,9 +60,26 @@ pub fn changes<'a, G>(
     after: u64,
     through: u64,
     seen: u64,
-    mut admit: impl FnMut(Basis, &G) -> GroupAdmission,
+    admit: impl FnMut(Basis, &G) -> GroupAdmission,
 ) -> Result<Page<'a, G>, Refusal> {
-    let Window { basis, entries } = admitted_entries(history, after, through, seen)?;
+    let window = admitted_entries(history, after, through, seen)?;
+    let basis = window.basis;
+    let (_, batches) = project_batches(window, after, None, admit)?;
+    Ok(Page {
+        after,
+        basis,
+        batches,
+    })
+}
+
+#[cfg(not(verus_keep_ghost))]
+fn project_batches<'a, G>(
+    window: Window<'a, G>,
+    after: u64,
+    limit: Option<NonZeroUsize>,
+    mut admit: impl FnMut(Basis, &G) -> GroupAdmission,
+) -> Result<(u64, Vec<Batch<'a, G>>), Refusal> {
+    let Window { basis, entries } = window;
     let mut batches = Vec::new();
     for (offset, batch) in entries.iter().enumerate() {
         let Some(batch) = batch else { continue };
@@ -69,14 +92,12 @@ pub fn changes<'a, G>(
         }
         if !groups.is_empty() {
             batches.push(Batch { at, groups });
+            if limit.map(NonZeroUsize::get) == Some(batches.len()) {
+                return Ok((at, batches));
+            }
         }
     }
-
-    Ok(Page {
-        after,
-        basis,
-        batches,
-    })
+    Ok((basis.cut, batches))
 }
 
 #[cfg(not(verus_keep_ghost))]
@@ -193,6 +214,13 @@ pub(crate) fn group_visible(
         return Err(Refusal::ErasedUnderView);
     }
     Ok(erasure <= at)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!touches && !complete && time_remaining),
+))]
+pub(crate) fn pending(touches: bool, complete: bool, time_remaining: bool) -> bool {
+    !touches && !complete && time_remaining
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

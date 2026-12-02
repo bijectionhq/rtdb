@@ -1,5 +1,18 @@
 [
   {
+    "name": "wait_ignores_deadline",
+    "file": "rust/crates/fold/src/changes.rs",
+    "find": "ensures out == (!touches && !complete && time_remaining)",
+    "replace": "ensures out == (!touches && !complete)",
+    "theorem": "link_pending"
+  },
+  {
+    "name": "lean_wait_condition_reversed",
+    "find": "shouldWait touches complete timeRemaining = true",
+    "replace": "shouldWait touches complete timeRemaining = false",
+    "theorem": "link_pending"
+  },
+  {
     "name": "rust_changes_erasure_refused_mismatch",
     "file": "verification/verus/retained_change_history/kernel_laws.rs",
     "find": "cut < position && position <= seen",

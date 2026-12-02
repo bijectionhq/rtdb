@@ -78,4 +78,76 @@ theorem pre_erase_groups_elided (basis : Basis) (atPosition erasure : Nat)
 def erasureRefuses (cut seen : Nat) (erasure : Option Nat) (visible withheld : Bool) : Prop :=
   groupVisible ⟨cut, seen⟩ cut ⟨visible, withheld, erasure⟩ = .error .erasedUnderView
 
+structure KeyRange where
+  start : List UInt8
+  stop : Option (List UInt8)
+  deriving DecidableEq, Repr
+
+def before (left right : List UInt8) : Bool := compare left right == .lt
+
+def contains (range : KeyRange) (key : List UInt8) : Bool :=
+  !before key range.start && range.stop.all (before key)
+
+def intersects (left right : KeyRange) : Bool :=
+  left.stop.all (before right.start) && right.stop.all (before left.start)
+
+inductive Touch
+  | key (key : List UInt8)
+  | erase (scope : KeyRange)
+  deriving DecidableEq, Repr
+
+def meets (range : KeyRange) : Touch → Bool
+  | .key key => contains range key
+  | .erase scope => intersects range scope
+
+def touchAdmission (touch : Touch) (admission : GroupAdmission) : GroupAdmission :=
+  match touch with
+  | .key _ => admission
+  | .erase _ => { admission with latestErasure := none }
+
+theorem selected_erase_retains_scope (range scope : KeyRange)
+    (overlap : intersects range scope = true) :
+    meets range (.erase scope) = true := overlap
+
+theorem erase_scope_uses_visibility_and_withholding (basis : Basis) (atPosition : Nat)
+    (scope : KeyRange) (admission : GroupAdmission) :
+    groupVisible basis atPosition (touchAdmission (.erase scope) admission) =
+      if !admission.visible then .ok false else if admission.withheld then .error .withheld else .ok true := by
+  rfl
+
+def firstTouch : List (Nat × List G) → Option (Nat × List G)
+  | [] => none
+  | (_, []) :: rest => firstTouch rest
+  | (atPosition, group :: groups) :: _ => some (atPosition, group :: groups)
+
+theorem first_touch_exact (batches : List (Nat × List G)) (found : Nat × List G)
+    (observed : firstTouch batches = some found) :
+    ∃ earlier later, batches = earlier ++ found :: later ∧
+      (∀ group ∈ earlier, group.2 = []) ∧ found.2 ≠ [] := by
+  induction batches with
+  | nil => contradiction
+  | cons batch rest ih =>
+    obtain ⟨position, groups⟩ := batch
+    cases groups with
+    | nil =>
+      have tail : firstTouch rest = some found := by simpa [firstTouch] using observed
+      obtain ⟨earlier, later, order, empty, nonempty⟩ := ih tail
+      refine ⟨(position, []) :: earlier, later, by simpa using congrArg (List.cons (position, [])) order, ?_, nonempty⟩
+      intro group member
+      rcases List.mem_cons.1 member with same | prior
+      · simp [same]
+      · exact empty group prior
+    | cons group groups =>
+      simp [firstTouch] at observed
+      subst found
+      exact ⟨[], rest, rfl, by simp, by simp⟩
+
+def shouldWait (touches complete timeRemaining : Bool) : Bool :=
+  !touches && !complete && timeRemaining
+
+theorem waiting_requires_an_open_untouched_interval (touches complete timeRemaining : Bool) :
+    shouldWait touches complete timeRemaining = true ↔
+      touches = false ∧ complete = false ∧ timeRemaining = true := by
+  cases touches <;> cases complete <;> cases timeRemaining <;> decide
+
 end RTDB.Read.Changes
