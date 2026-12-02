@@ -74,3 +74,27 @@ Specific rulings, numbered as in the checklist's inconsistency list:
 25. r-w9-retire-docs runs `cargo check --locked -p <crate>` for every crate whose Rust it deletes.
 
 The completion checklist lives in the coordinator's wave directory. A lane reporting DONE ticks nothing by itself: the coordinator ticks items only against evidence on `origin/main`.
+
+## Joint decisions with Bijection (2026-12-02, Bijection `verification/kernel/README.md` B.8 at Bijection `main` `614d257d302`, applied as recommended)
+
+Bijection's kernel design moves its persistence from `rtdb.store.v1` to a new adapter protocol. These Bijection joint items are accepted on the RTDB side, each with its owning lane. File ownership still decides who implements each item.
+
+| J | RTDB commitment | Lane |
+| --- | --- | --- |
+| J1, J34 | RTDB owns the proto `rtdb.adapter.v1` (`rust/proto/rtdb.adapter.v1.proto`) with verbs `submit`, `read`, `changes`, `hold`, `handoff`. It is served by a new crate, `rust/crates/adapter/**`, which carries opaque `BYTEA` over Arrow Flight with guards inside the commit and adds no round trip over `store.v1`. Server wiring into `server` is requested from W8. E26's destination is this crate. | new lane `r-w11-adapter` |
+| J2 | `TimeReq::Explicit r` is honoured in both modes (TS3) | r-w4-temporal |
+| J3 | Receipt lookup happens before time assignment | r-w4-temporal |
+| J36 | `NotAfterPredecessor` carries the predecessor's time | r-w4-temporal |
+| J4 | Refusal codes are typed payload data | r-w11-adapter (wire), with each kernel's `Refusal` owner |
+| J5, J8 | `fold::changes` gains key-range selection, keys-only first touch, long-poll, and the `Erase` scopes in its pages | r-w2-fold |
+| J7, J40 | Per-guard basis and the `guard_exact` theorem over `RTDB.Core.Resolve`: the Lean side is r-w1-core's, the `tx` resolver r-w4-temporal's | r-w1-core, r-w4-temporal |
+| J41, J42 | Bounded `add` on an RTDB-owned typed `i64` counter column, `Assert` with fallback ops, and a write-free batch (`Validated` at a position), in the `Op` set, the resolver and `Core.Resolve` | r-w4-temporal (tx), r-w1-core (Lean) |
+| J9, J13 | `Hold.until` is history time (feed-cursor holds); `Floor` is per table; no engine-appended `ERASE` | r-w3-reclaim |
+| J12, J14, J16, J39 | `fork_domain` and X37 inherited erase as a contract field; `KeyService` generations visible; `δ_e` status readable; the bound `δ_e ≤ t(commit) + D + μ` | r-w7-erase |
+| J11 | Sharing forks within a tenant are supported in default mode | r-w2-replication (default-mode shell), with r-w7-erase (`fork_domain`) |
+| J37 | One adapter session's submissions apply in submission order | r-w11-adapter |
+| J23, J24 | `RTDB.System` exports `Multi.guarantees` and `Default.guarantees` and a trace hook | r-w10-system |
+| J35 | A-LA1: Multi position `p` of `d` equals Logkeeper record `p` of `stream(d)`, as a theorem | r-w10-agreement |
+| J27, J32 | W9 "Move to Bijection" rows become "retire; Bijection restates them in `Laws/*`"; G21/G22 point at Bijection `Scope.g21`, `Scope.g22` | r-w9-retire-docs |
+| J33 | RTDB keeps the `rtdb.store.v1` server until Bijection W7 S10 lands at a pushed Bijection SHA. E26 deletion waits for it, and the U23 moratorium still forbids new `store.v1` features. | r-w9-retire-docs, W8 |
+| J38 | A-grant: `ERASE`, `Floor`, `DropTable` and disposal grants on a Bijection database (and its `fork_domain`) are issuable only to the adapter principal | W8 (capability issuance), routed through `~/code/AGENTS-COORDINATION.md` |
