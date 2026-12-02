@@ -220,7 +220,9 @@ impl TransactPipeline {
         claims: &dyn ClaimVerifier, cutoff: TimedJournalCutoff, derive_work_capacity: u64,
     ) -> Result<(Decision, Decision)> {
         self.require_store_pair_prefix()?;
-        if companion.key == effect.key || companion.store_append().is_none_or(|append| append.writes.is_empty()) {
+        if companion.key == effect.key || companion.readmission_epoch_seeds().is_some()
+            || companion.store_append().is_none_or(|append| append.writes.is_empty())
+        {
             return Err(timed_store_shape());
         }
         if self.durable.receipts.get(&None).is_some_and(|receipts| {

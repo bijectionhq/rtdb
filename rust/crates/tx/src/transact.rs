@@ -42,6 +42,8 @@ mod funding;
 mod operations;
 mod pipeline;
 mod publication;
+mod readmission_epochs;
+pub use readmission_epochs::{ReadmissionEpochPart, ReadmissionEpochSeed, ReadmissionEpochSeeds};
 mod receipts;
 pub use receipts::InstalledReceipt;
 use receipts::{Receipts, StoredReceipt, conflicting_key, replay, unknown_receipt, validate_key};
@@ -87,12 +89,14 @@ pub struct Transact {
 
 const ADDRESS_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.address-close.v2\0";
 const FACT_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.fact-close.v3\0";
+const EPOCH_SEEDS_CANONICAL: &[u8] = b"\xffrtdb.store.readmission-epoch-seeds.v1\0";
 
 impl Transact {
     /// The ordinary append payload of a single Store operation.
     pub fn store_append(&self) -> Option<&StoreAppend> {
         match self.ops.as_slice() {
-            [Op::Store(append) | Op::StoreAddressCloses { append, .. } | Op::StoreCloses { append, .. }] => Some(append),
+            [Op::Store(append) | Op::StoreAddressCloses { append, .. } | Op::StoreCloses { append, .. }
+                | Op::StoreReadmissionEpochs { append, .. }] => Some(append),
             _ => None,
         }
     }
@@ -101,6 +105,13 @@ impl Transact {
         match self.ops.as_slice() {
             [Op::StoreAddressCloses { closes, .. }] => Some(address_close::CloseBatch::Address(closes)),
             [Op::StoreCloses { closes, .. }] => Some(address_close::CloseBatch::WithFacts(closes)),
+            _ => None,
+        }
+    }
+
+    fn readmission_epoch_seeds(&self) -> Option<&ReadmissionEpochSeeds> {
+        match self.ops.as_slice() {
+            [Op::StoreReadmissionEpochs { seeds, .. }] => Some(seeds),
             _ => None,
         }
     }
@@ -130,6 +141,7 @@ impl Transact {
         Ok(CanonicalRequest(match self.store_close_batch() {
             Some(address_close::CloseBatch::Address(_)) => [ADDRESS_CLOSE_CANONICAL, payload.as_slice()].concat(),
             Some(address_close::CloseBatch::WithFacts(_)) => [FACT_CLOSE_CANONICAL, payload.as_slice()].concat(),
+            None if self.readmission_epoch_seeds().is_some() => [EPOCH_SEEDS_CANONICAL, payload.as_slice()].concat(),
             None => payload,
         }))
     }
@@ -137,7 +149,7 @@ impl Transact {
     /// Decode a request captured by an input log. The caller still resolves it
     /// at the writer's ordered prefix with the route's verified authority.
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
-        let payload = strip_close_domain(bytes);
+        let payload = strip_owned_store_domain(bytes);
         let request: Self = encoding::decode(payload).map_err(|error| {
             Anomaly::incorrect("rtdb/transaction-encoding", error.to_string())
         })?;
@@ -229,8 +241,10 @@ impl Transact {
     }
 }
 
-fn strip_close_domain(bytes: &[u8]) -> &[u8] {
-    bytes.strip_prefix(ADDRESS_CLOSE_CANONICAL).or_else(|| bytes.strip_prefix(FACT_CLOSE_CANONICAL)).unwrap_or(bytes)
+fn strip_owned_store_domain(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(EPOCH_SEEDS_CANONICAL)
+        .or_else(|| bytes.strip_prefix(ADDRESS_CLOSE_CANONICAL))
+        .or_else(|| bytes.strip_prefix(FACT_CLOSE_CANONICAL)).unwrap_or(bytes)
 }
 
 /// A [`Transact`]'s canonical encoding, as its logs record it, digests cover it
@@ -243,8 +257,12 @@ impl CanonicalRequest {
         self.0.starts_with(ADDRESS_CLOSE_CANONICAL) || self.0.starts_with(FACT_CLOSE_CANONICAL)
     }
 
+    fn is_epoch_seed(&self) -> bool {
+        self.0.starts_with(EPOCH_SEEDS_CANONICAL)
+    }
+
     fn payload(&self) -> &[u8] {
-        strip_close_domain(self.as_bytes())
+        strip_owned_store_domain(self.as_bytes())
     }
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
 
@@ -385,6 +403,7 @@ pub enum Op {
     NativeDependentCustody(NativeDependentCustodyOrder),
     StoreAddressCloses { append: StoreAppend, closes: Vec<StoreAddressClose> },
     StoreCloses { append: StoreAppend, closes: Vec<StoreClose> },
+    StoreReadmissionEpochs { append: StoreAppend, seeds: ReadmissionEpochSeeds },
 }
 
 fn reject_native_operation<'de, D: serde::Deserializer<'de>, T>(_: D) -> std::result::Result<T, D::Error> {
@@ -670,7 +689,8 @@ impl TimedStoreEvidence {
         let (Some(start), Some(end)) = (append.window.not_before, append.window.before) else {
             return Err(timed_store_shape());
         };
-        if append.writes.is_empty() || request.store_close_batch().is_some() || start >= self.before || self.before > end
+        if append.writes.is_empty() || request.store_close_batch().is_some() || request.readmission_epoch_seeds().is_some()
+            || start >= self.before || self.before > end
             || request.window != Window::default() || !request.otherwise.is_empty()
             || !request.require.is_empty() || !request.requires.is_empty() || request.custody_request_digest.is_some()
         {
@@ -1031,7 +1051,8 @@ impl TransactState {
                 return Ok((Resolution::Answer(replay(&stored.receipt)), None));
             }
         }
-        if request.ops.iter().chain(&request.otherwise).any(|op| matches!(op, Op::Store(_) | Op::StoreAddressCloses { .. } | Op::StoreCloses { .. })) {
+        if request.ops.iter().chain(&request.otherwise).any(|op| matches!(op, Op::Store(_) | Op::StoreAddressCloses { .. } | Op::StoreCloses { .. }
+            | Op::StoreReadmissionEpochs { .. })) {
             let append = request.store_append().ok_or_else(store_append_shape)?;
             if authority.is_some() || workload.is_some() || funded_request || hold.is_some() || receipt_namespace.is_some() {
                 return Err(store_append_shape());
@@ -1239,6 +1260,13 @@ impl TransactState {
             }
             closes.check()?;
         }
+        let epoch_seeds = request.readmission_epoch_seeds();
+        if let Some(seeds) = epoch_seeds {
+            if writer.is_some() || timed_store.is_some() {
+                return Err(store_append_shape());
+            }
+            seeds.check_append(append, read_guards)?;
+        }
         if append.writes.iter().chain(append.alternative.iter().flat_map(|denial| &denial.writes))
             .any(|write| is_contribution_key(&write.key)) && !writer.is_some_and(|(_, _, generation, _)| generation > 0)
         {
@@ -1274,7 +1302,8 @@ impl TransactState {
             check_denial_derives(&decoded_derives, selected_claims, &denial.derives, &denial.writes)
         }).transpose()?;
         let head = view.index.head();
-        let mutates = !append.writes.is_empty() || !append.bounds.is_empty() || !decoded_derives.is_empty() || close_batch.is_some();
+        let mutates = !append.writes.is_empty() || !append.bounds.is_empty() || !decoded_derives.is_empty()
+            || close_batch.is_some() || epoch_seeds.is_some();
         let receipt = |basis: Basis, system_time: Timestamp, outcome: Outcome| Receipt {
             key: request.key.clone(), basis, system_time, outcome, replayed: false, erasure: None, decision_clock: None, store_reading: Some(now),
         };
@@ -1533,10 +1562,16 @@ impl TransactState {
                 } else {
                     Vec::new()
                 };
+                let seed_writes = if let Some(seeds) = epoch_seeds {
+                    let prior = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
+                    seeds.stage(&prior, &stamped)?
+                } else {
+                    Vec::new()
+                };
                 let marker_writes = if is_denial { Vec::new() }
                     else { marker_publications.writes(&derived, &stamped, &bound_updates, stamp)? };
                 let bound_writes = bound_updates.into_iter().map(|(key, next)| (key, Some(next.to_be_bytes().to_vec())));
-                for (key, value) in derived.into_iter().chain(stamped).chain(bound_writes).chain(address_writes).chain(marker_writes) {
+                for (key, value) in derived.into_iter().chain(stamped).chain(bound_writes).chain(address_writes).chain(seed_writes).chain(marker_writes) {
                     let id = EntityId::Binary(key);
                     // Consecutive puts and deletes keep their order, so a later write of a key wins.
                     match (value, ops.last_mut()) {
@@ -1729,7 +1764,7 @@ impl TransactState {
         self.apply_capturing(position, record, Vec::clone)
     }
 
-    fn check_address_close_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
+    fn check_owned_store_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
         let canonical = tx.request.as_ref();
         let is_store_close = canonical.is_some_and(CanonicalRequest::is_store_close);
         if matches!(&tx.receipt.outcome, Outcome::Refused { error } if error.code == STORE_CLOSED_BY_OWN_ERASURE)
@@ -1740,7 +1775,7 @@ impl TransactState {
         if tx.request.as_ref().is_some_and(address_close::scan::is_scan) {
             return address_close::scan::verify_replay(&self.index, position, tx);
         }
-        let request = if is_store_close {
+        let request = if is_store_close || canonical.is_some_and(CanonicalRequest::is_epoch_seed) {
             canonical.ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?
         } else {
             if tx.receipt_namespace == Some(address_close::scan::receipt_namespace()) {
@@ -1835,7 +1870,7 @@ impl TransactState {
                 {
                     return Err(invalid_record());
                 }
-                self.check_address_close_record(position, &tx)?;
+                self.check_owned_store_record(position, &tx)?;
                 if tx.before.is_some() {
                     self.pending = Some(Pending { position, tx });
                     Ok(None)

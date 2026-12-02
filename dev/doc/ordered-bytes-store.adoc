@@ -211,6 +211,15 @@ Outside the window the append answers `outside`.
 Inside it a write-free append validates and a successful write commits with the stamp `{ micros: sample, version: position }`.
 No pending timed v1 transaction blocks a store append, and no shared-main time floor raises one: each append settles at its own position.
 
+=== Readmission epoch seeds
+
+A verified installation-wide Store session can receive `x-rtdb-store-readmission-epoch-seeds: 1`.
+The Store accepts a seed batch under the exact reserved restore attempt while both the physical writer claim and the logical restore writer record are absent.
+Each part names a Root partition and guards its readmission marker and inherited mask range.
+At the ordering point, the receiver verifies that each seed follows the last archived mask for its address family and that its local slot and seed receipt are absent.
+The Root markers, active epochs and relation-bound seed receipts publish in one primary append.
+The canonical request binds the entire seed batch to the exact retry, and recovery redecides it against the predecessor before applying the recorded effects.
+
 === Blind address closure
 
 The staged writer protocol includes the ordered closure batch in the canonical request and only publishes its controls on primary acceptance.

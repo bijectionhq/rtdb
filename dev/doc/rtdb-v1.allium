@@ -273,6 +273,13 @@ surface StatelessDatabase {
         -- Pending records carry the original incarnation and ordered close position.
         -- The writer capability is absent until the complete provider path is ready.
 
+    @guarantee StoreReadmissionEpochSeeds
+        -- A verified installation-wide Store session initializes positive address epochs before the successor Store claims its writer.
+        -- The append guards the exact reserved restore attempt, writer absence, each Root marker and its inherited archive mask range.
+        -- Each seeded family follows the exact Original and last closed epoch selected from its guarded mask prefix at the ordered predecessor.
+        -- One append publishes the Root readmission markers, active epochs and relation-bound seed receipts at its deciding position.
+        -- A lost reply can recover the same receipt under the exact typed request, and replay checks that request's effects and receipt before publication.
+
     @guarantee OriginalFactDerivativeRetirementReadback
         -- The Original custody owner can request the disposition at an exact retained Store cut.
         -- The receiver authenticates the earliest fact marker, its exact source queue entry and the policy with an audit companion.

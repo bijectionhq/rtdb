@@ -29,7 +29,7 @@ use rtdb_index::branches::store::{
 use rtdb_node::{DatabaseAccess, SessionIdentity, serving::{ServingDriver, StoreChanges, StoreWatch}};
 use rtdb_tx::transact::{
     ClosureRoute, FactClosePolicy, Guard, LogicalFactId, Op, Outcome, STORE_BOUND, STORE_CLAIM, STORE_CLOSED_BY_OWN_ERASURE,
-    STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
+    ReadmissionEpochPart, ReadmissionEpochSeed, ReadmissionEpochSeeds, STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
     StoreAddressClose, StoreAppend, StoreClose, StoreDenial, StoreDenialCheck, StoreFactClose, Transact, Window,
 };
 use rtdb_auth::StoreScope;
@@ -58,6 +58,7 @@ const ADDRESS_CLOSE_CAPABILITY: &str = "x-rtdb-store-address-close";
 const ADDRESS_CLOSE_PROVIDER_READY: bool = false;
 const FACT_CLOSE_CAPABILITY: &str = "x-rtdb-store-fact-close";
 const FACT_CLOSE_PROVIDER_READY: bool = false;
+pub(crate) const READMISSION_EPOCH_SEEDS_CAPABILITY: &str = "x-rtdb-store-readmission-epoch-seeds";
 pub(crate) const STORE_EXCHANGE_HEADER: &str = "x-rtdb-store-exchange";
 pub(crate) const TIMED_APPEND_VERSION: &str = "timed-append-v1";
 pub(crate) const WATCH: &str = "rtdb.store.v1.Watch";
@@ -529,13 +530,29 @@ impl Service {
         Ok((turn, hold_version::encode_key(key)))
     }
 
+    pub(crate) async fn supports_readmission_epoch_seeds(&self, call: &Call) -> bool {
+        if !call.minted || !self.admits_native_store_write(call) || call.session.store_release.is_none() {
+            return false;
+        }
+        self.store_database(call, DatabaseAccess::Write, None).await.is_ok_and(|(database, _, scope)| {
+            scope.is_none() && !database.read_only() && self.check_attachment(call, &database).is_ok()
+        })
+    }
+
+    fn admits_native_store_write(&self, call: &Call) -> bool {
+        let caller = &call.session.caller;
+        caller.verified_credential && caller.principal.label_scope().is_none()
+            && caller.principal.workload_grant().is_none() && !call.session.fresh_replica
+            && !self.follower_only() && !self.0.config.playground
+    }
+
     async fn store_append(&self, call: &Call, request: proto::AppendRequest) -> Result<Vec<u8>, Status> {
         let input = StoreAppendInput::parse(request)?;
         let (database, incarnation, scope) = self.store_database(call, DatabaseAccess::Write, Some(&input.request.incarnation)).await?;
         let admits_retained_basis = call.session.caller.verified_credential
             && scope.is_none() && !call.session.fresh_replica && !self.follower_only();
-        let admits_address_close = admits_retained_basis && !call.minted && !database.read_only()
-            && !self.0.config.playground && call.session.caller.principal.workload_grant().is_none();
+        let admits_native_write = scope.is_none() && !call.minted && !database.read_only()
+            && self.admits_native_store_write(call);
         if !FACT_CLOSE_PROVIDER_READY && input.address_closes.iter().any(|close| matches!(close, StoreClose::Fact(_))) {
             return Err(error::unsupported(FACT_CLOSE_CAPABILITY));
         }
@@ -543,7 +560,7 @@ impl Service {
             return Err(error::unsupported(ADDRESS_CLOSE_CAPABILITY));
         }
         let (transaction, validation) = input.transaction(incarnation, scope, admits_retained_basis,
-            admits_address_close, call.request_reservation())?;
+            admits_native_write, call.request_reservation())?;
         let driver = database.serving_driver().ok_or_else(|| error::unsupported("rtdb.store.v1"))?;
         let trace_key = dst_trace::enabled().then(|| dst_trace::digest(&transaction.key));
         if let Some(key_sha256) = &trace_key {
@@ -593,13 +610,11 @@ struct StoreAppendInput {
     alternative: Option<StoreDenial>,
     window: Window,
     address_closes: Vec<StoreClose>,
+    epoch_seeds: Option<ReadmissionEpochSeeds>,
 }
 
 impl StoreAppendInput {
     fn parse(mut request: proto::AppendRequest) -> Result<Self, Status> {
-        if request.readmission_epoch_seeds.is_some() {
-            return Err(error::unsupported("x-rtdb-store-readmission-epoch-seeds"));
-        }
         check_key(&request.key)?;
         if request.incarnation.is_empty() {
             return Err(error::incorrect("An append states its incarnation"));
@@ -656,7 +671,12 @@ impl StoreAppendInput {
         if !address_closes.is_empty() {
             StoreClose::check_batch(&address_closes).map_err(error::anomaly)?;
         }
-        Ok(Self { request, writes, bounds, alternative, window, address_closes })
+        let epoch_seeds = request.readmission_epoch_seeds.take()
+            .map(|wire| decode_epoch_seeds(&request.incarnation, wire)).transpose()?;
+        if epoch_seeds.is_some() && (!address_closes.is_empty() || request.writer_fence.is_some()) {
+            return Err(error::incorrect("Epoch seeds require a readmission append before the Store writer is claimed"));
+        }
+        Ok(Self { request, writes, bounds, alternative, window, address_closes, epoch_seeds })
     }
 
     fn transaction(
@@ -664,17 +684,24 @@ impl StoreAppendInput {
         incarnation: [u8; 16],
         scope: Option<&StoreScope>,
         admits_retained_basis: bool,
-        admits_address_close: bool,
+        admits_native_write: bool,
         request_memory: std::sync::Arc<rtdb_columnar::MemoryReservation>,
     ) -> Result<(Transact, bool), Status> {
-        let Self { request, writes, bounds, alternative, window, address_closes } = self;
-        if !address_closes.is_empty() && (scope.is_some() || !admits_address_close
+        let Self { request, writes, bounds, alternative, window, address_closes, epoch_seeds } = self;
+        if epoch_seeds.as_ref().is_some_and(|seeds| {
+            scope.is_some() || !admits_native_write || seeds.incarnation != incarnation
+        }) {
+            return Err(Status::permission_denied("Epoch seeds require the verified pre-writer restore route"));
+        }
+        if !address_closes.is_empty() && (scope.is_some() || !admits_native_write
             || request.writer_fence.as_ref().is_none_or(|fence| fence.generation == 0))
         {
             return Err(Status::permission_denied("An address close requires the current unscoped Store writer generation"));
         }
-        let validation = append_decode::is_validation_append(writes.is_empty() && address_closes.is_empty(),
-            bounds.is_empty(), request.derives.is_empty());
+        let validation = append_decode::is_validation_append(
+            writes.is_empty() && address_closes.is_empty() && epoch_seeds.is_none(),
+            bounds.is_empty(), request.derives.is_empty(),
+        );
         let read_guards = ranges(request.reads)?;
         let reads_in_scope = scope.is_none_or(|scope| read_guards.iter().all(|range| scope.admits_read(&range.start, range.end.as_deref())));
         let writes_in_scope = scope.is_none_or(|scope| {
@@ -734,7 +761,9 @@ impl StoreAppendInput {
             });
         }
         let append = StoreAppend { writes, bounds, derives: request.derives, window, alternative };
-        let op = if address_closes.is_empty() {
+        let op = if let Some(seeds) = epoch_seeds {
+            Op::StoreReadmissionEpochs { append, seeds }
+        } else if address_closes.is_empty() {
             Op::Store(append)
         } else if address_closes.iter().any(|close| matches!(close, StoreClose::Fact(_))) {
             Op::StoreCloses { append, closes: address_closes }
@@ -758,6 +787,35 @@ impl StoreAppendInput {
         };
         Ok((transaction, validation))
     }
+}
+
+fn decode_epoch_seeds(stated: &[u8], wire: proto::ReadmissionEpochSeeds) -> Result<ReadmissionEpochSeeds, Status> {
+    fn fixed<const N: usize>(value: Vec<u8>) -> Result<[u8; N], Status> {
+        value.try_into().map_err(|_| error::incorrect("An epoch seed field has an invalid byte length"))
+    }
+
+    let seeds = ReadmissionEpochSeeds {
+        incarnation: incarnation(stated)?,
+        request_sha256: fixed(wire.restore_request_sha256)?,
+        archive_manifest_sha256: fixed(wire.archive_manifest_sha256)?,
+        parts: wire.parts.into_iter().map(|part| {
+            Ok(ReadmissionEpochPart {
+                partition: fixed(part.partition)?,
+                manifest_sha256: fixed(part.manifest_sha256)?,
+                source_cut: fixed(part.source_cut)?,
+                epochs: part.epochs.into_iter().map(|seed| {
+                    Ok(ReadmissionEpochSeed {
+                        relation: fixed(seed.relation)?,
+                        family_token: fixed(seed.family_token)?,
+                        original_store: fixed(seed.original_store)?,
+                        next_epoch: seed.next_epoch,
+                    })
+                }).collect::<Result<_, Status>>()?,
+            })
+        }).collect::<Result<_, Status>>()?,
+    };
+    seeds.check().map_err(error::anomaly)?;
+    Ok(seeds)
 }
 
 fn decode_address_close(close: proto::AddressClose) -> Result<StoreClose, Status> {
@@ -1086,15 +1144,15 @@ mod close_decode_tests {
     use super::*;
 
     #[test]
-    fn an_unavailable_epoch_seed_batch_is_never_an_ordinary_append() {
+    fn a_malformed_epoch_seed_batch_is_never_an_ordinary_append() {
         let request = proto::AppendRequest {
             key: vec![1; 16],
             incarnation: vec![2; 16],
             readmission_epoch_seeds: Some(proto::ReadmissionEpochSeeds::default()),
             ..Default::default()
         };
-        let Err(refusal) = StoreAppendInput::parse(request) else { panic!("the receiver has no seed admission") };
-        assert_eq!(refusal.code(), error::unsupported("x-rtdb-store-readmission-epoch-seeds").code());
+        let Err(refusal) = StoreAppendInput::parse(request) else { panic!("a malformed seed batch must refuse") };
+        assert_eq!(refusal.code(), tonic::Code::InvalidArgument);
     }
 
     fn wire(family_token: Vec<u8>, logical_fact_id: &str, policy: &[u8]) -> proto::AddressClose {

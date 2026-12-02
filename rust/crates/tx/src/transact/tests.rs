@@ -70,6 +70,80 @@ fn refused(state: &TransactState, request: &Transact, at: u64, now: i64) -> Stri
 }
 
 #[test]
+fn readmission_seed_is_atomic_with_its_marker_and_exact_on_replay() {
+    use rtdb_index::branches::store::closure_fence::{EPOCH, EPOCH_SEED};
+
+    let mut state = TransactState::new(INCARNATION);
+    let root = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [6; 16] };
+    let original = [9; 16];
+    let family = [7; 32];
+    let source_cut = StoreStamp { micros: -7, version: 42 }.encode();
+    let seeds = ReadmissionEpochSeeds {
+        incarnation: INCARNATION, request_sha256: [2; 32], archive_manifest_sha256: [3; 32],
+        parts: vec![ReadmissionEpochPart {
+            partition: root.partition, manifest_sha256: [4; 32], source_cut,
+            epochs: vec![ReadmissionEpochSeed { relation: root.relation, family_token: family,
+                original_store: original, next_epoch: 2 }],
+        }],
+    };
+    let point = |start: Vec<u8>| KeyRange { end: Some([start.as_slice(), &[0]].concat()), start };
+    let prefix = |start: Vec<u8>| KeyRange { end: ::store::order::prefix_successor(&start), start };
+    let put = |key: Vec<u8>, value: Vec<u8>| StoreWrite { key, value: Some(value), key_stamp: None, value_stamp: None };
+    let attempt = b"\x00\x04hostphysical-restore/attempt".to_vec();
+    let mut writer = root.place_prefix(16);
+    writer.extend_from_slice(b"\x34\xa7\x66\x59\x98\x5d\x0b\xd7\x31\x1d\xe4\x08\xa9\xa4\x77\x33\0\x01\x01restore\0\x01\x02");
+    let masks = root.namespace(b"owned.readmission-epoch-mask");
+    let mask = root.address_key(b"owned.readmission-epoch-mask", &family, &[&1u64.to_be_bytes()[..], &original].concat());
+    let marker = root.namespace(b"owned.readmission");
+    let active = root.address_key(EPOCH, &family, &[]);
+    let seed_receipt = root.address_key(EPOCH_SEED, &family, &[]);
+    let marker_value = [&[4; 32][..], &root.partition, &source_cut, &[0; 16]].concat();
+    let append = StoreAppend {
+        writes: vec![StoreWrite { value_stamp: Some(64), ..put(marker.clone(), marker_value.clone()) }],
+        bounds: vec![], derives: vec![], window: Window::default(), alternative: None,
+    };
+    let mut admit = request(3, vec![Op::StoreReadmissionEpochs { append: append.clone(), seeds: seeds.clone() }]);
+    admit.guards = [point(attempt.clone()), prefix(writer), point(marker.clone()), prefix(masks)].into_iter()
+        .map(|range| Guard::Unwritten { range, since: basis(1) }).collect();
+    let reservation = [&INCARNATION[..], &seeds.request_sha256, &seeds.archive_manifest_sha256].concat();
+    commit(&mut state, 1, &store_append(1, 0, vec![], vec![put(attempt, reservation)], Window::default()));
+    assert_eq!(refused(&state, &admit, 2, 20), "rtdb.store/readmission-epoch-seeds");
+    commit(&mut state, 2, &store_append(2, 1, vec![], vec![put(mask, vec![1])], Window::default()));
+    let stale = plan(&state, &admit, 3, 30, DEFAULT);
+    let TransactionRecord::Tx(stale) = stale.record() else { panic!("expected a Store receipt"); };
+    assert_eq!(stale.receipt.outcome, Outcome::Otherwise { failed: vec![3] });
+    assert!(stale.effects.is_empty());
+    for guard in &mut admit.guards {
+        let Guard::Unwritten { since, .. } = guard else { unreachable!() };
+        *since = basis(2);
+    }
+    let prepared = plan(&state, &admit, 3, 30, DEFAULT);
+    let TransactionRecord::Tx(record) = prepared.record() else { panic!("expected a Store receipt"); };
+    let mut untyped = record.clone();
+    untyped.request = None;
+    assert!(state.apply(3, TransactionRecord::Tx(untyped)).is_err());
+    let mut incomplete = record.clone();
+    incomplete.effects.retain(|effect| !address_close::has_owned_effects(std::slice::from_ref(effect)));
+    assert!(state.apply(3, TransactionRecord::Tx(incomplete)).is_err());
+    let committed = apply(&mut state, 3, prepared.record()).unwrap();
+    assert_eq!(committed.outcome, Outcome::Then);
+    let view = state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(30)).unwrap();
+    let marker_at_commit = [&marker_value[..64], &StoreStamp { micros: 30, version: 3 }.encode()].concat();
+    assert_eq!(view.store_value(&marker).unwrap(), Some(marker_at_commit.as_slice()));
+    assert_eq!(view.store_value(&active).unwrap(), Some(&2u64.to_be_bytes()[..]));
+    let exact = [&root.relation[..], &2u64.to_be_bytes()].concat();
+    assert_eq!(view.store_value(&seed_receipt).unwrap(), Some(exact.as_slice()));
+    let Resolution::Answer(retry) = state.resolve(&admit, 4, Timestamp(40), DEFAULT, &claims()).unwrap() else {
+        panic!("an exact retry must return the original append");
+    };
+    assert!(retry.replayed);
+    assert_eq!(retry.basis, committed.basis);
+    let [Op::StoreReadmissionEpochs { seeds, .. }] = admit.ops.as_mut_slice() else { unreachable!() };
+    seeds.parts[0].epochs[0].next_epoch += 1;
+    assert_eq!(refused(&state, &admit, 4, 40), conflicting_key().code);
+}
+
+#[test]
 fn address_close_is_an_exact_replayable_primary_effect() {
     let mut state = TransactState::new(INCARNATION);
     let writer = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };

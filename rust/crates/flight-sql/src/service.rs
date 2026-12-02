@@ -755,6 +755,7 @@ impl FlightService for Service {
             && call.session.caller.principal.workload_grant().is_none_or(|grant| grant.is_store_grant() || grant.is_placement_fence())
             && !call.session.fresh_replica && !self.follower_only();
         let fenced_purge = retained_basis_append && self.supports_store_purge_floor(&call).await;
+        let readmission_epochs = retained_basis_append && self.supports_readmission_epoch_seeds(&call).await;
         #[cfg(feature = "multi")]
         let timed_append = call.session.timed_store_incarnation();
         #[cfg(feature = "multi")]
@@ -778,6 +779,10 @@ impl FlightService for Service {
             reply.metadata_mut().insert("x-rtdb-claim-alternative", tonic::metadata::MetadataValue::from_static("1"));
             reply.metadata_mut().insert("x-rtdb-store-bound-group", tonic::metadata::MetadataValue::from_static("1"));
             reply.metadata_mut().insert(crate::v1::store::CLOSE_RECEIPT_HEADER, tonic::metadata::MetadataValue::from_static("1"));
+        }
+        if readmission_epochs {
+            reply.metadata_mut().insert(crate::v1::store::READMISSION_EPOCH_SEEDS_CAPABILITY,
+                tonic::metadata::MetadataValue::from_static("1"));
         }
         if fenced_purge {
             reply.metadata_mut().insert(crate::v1::store::PURGE_WRITER_HEADER, tonic::metadata::MetadataValue::from_static("2"));

@@ -304,13 +304,13 @@ impl ClosureRoute {
         key
     }
 
-    fn namespace(self, name: &[u8]) -> Vec<u8> {
+    pub(super) fn namespace(self, name: &[u8]) -> Vec<u8> {
         let mut key = self.place_prefix(STORE_FAMILY);
         segment(&mut key, name);
         key
     }
 
-    fn address_key(self, name: &[u8], family_token: &[u8; 32], suffix: &[u8]) -> Vec<u8> {
+    pub(super) fn address_key(self, name: &[u8], family_token: &[u8; 32], suffix: &[u8]) -> Vec<u8> {
         let mut key = self.namespace(name);
         key.extend_from_slice(family_token);
         key.extend_from_slice(suffix);
@@ -325,7 +325,7 @@ impl ClosureRoute {
 }
 
 // Matches Bijection's Store segments. The stamp and ordinal are raw suffixes.
-fn segment(key: &mut Vec<u8>, bytes: &[u8]) {
+pub(super) fn segment(key: &mut Vec<u8>, bytes: &[u8]) {
     for &byte in bytes {
         key.push(byte);
         if byte == 0 {
