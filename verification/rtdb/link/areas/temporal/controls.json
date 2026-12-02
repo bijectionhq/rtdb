@@ -25,5 +25,26 @@
     "theorem": "link_answer",
     "find": "answer events basis meets queryWindow = .error .erasedUnderView := by",
     "replace": "answer events basis meets queryWindow = .error .unsorted := by"
+  },
+  {
+    "name": "apply_past_the_exclusive_cap",
+    "theorem": "link_admission",
+    "file": "verification/verus/temporal/link_projection.rs",
+    "find": "(!erase && time >= cap)",
+    "replace": "(!erase && time > cap)"
+  },
+  {
+    "name": "ignore_the_read_cut_in_the_query_clock",
+    "theorem": "link_query_clock",
+    "file": "verification/verus/temporal/link_projection.rs",
+    "find": "if cut <= candidate { candidate } else { cut }",
+    "replace": "candidate"
+  },
+  {
+    "name": "skip_the_stop_at_equal_valid_bound",
+    "theorem": "link_recency_bound_step",
+    "file": "verification/verus/temporal/link_projection.rs",
+    "find": "(best, best >= valid_from)",
+    "replace": "(best, best > valid_from)"
   }
 ]

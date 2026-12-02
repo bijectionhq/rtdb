@@ -136,7 +136,10 @@
     "verification/verus/temporal/link_projection.rs": {
       "admit": "RTDB.Core.Temporal.admissionRefuses",
       "step": "RTDB.Core.Coord.Lt",
-      "window": "RTDB.Core.Temporal.systemWindowCap"
+      "window": "RTDB.Core.Temporal.systemWindowCap",
+      "admission": "RTDB.Core.Temporal.admit",
+      "query_clock": "RTDB.Core.Temporal.query_clock",
+      "recency_bound_step": "RTDB.Repr.Temporal.extendBound"
     }
   },
   "system_time": {
@@ -146,7 +149,8 @@
   },
   "idempotency_window": {
     "verification/verus/idempotency_window/link_projection.rs": {
-      "redacted_retry": "RTDB.Core.Resolve.Receipt.admit"
+      "redacted_retry": "RTDB.Core.Resolve.Receipt.admit",
+      "advance_retry_clock": "RTDB.Core.History.Time.retryClock"
     }
   },
   "sql_resolution_candidate": {

@@ -5,5 +5,12 @@
     "file": "verification/verus/idempotency_window/link_projection.rs",
     "find": "None => true,",
     "replace": "None => false,"
+  },
+  {
+    "name": "resample_below_the_retained_retry_clock",
+    "theorem": "link_advance_retry_clock",
+    "file": "verification/verus/idempotency_window/link_projection.rs",
+    "find": "if previous < appended { appended } else { previous }",
+    "replace": "appended"
   }
 ]

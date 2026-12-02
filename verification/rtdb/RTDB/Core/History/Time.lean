@@ -268,4 +268,12 @@ theorem equal_times_same_position (batchTime : Nat → Int)
   · rintro rfl
     rfl
 
+def retryClock (previous observed : Int) : Int := max previous observed
+
+theorem retry_clock_covers_predecessor : previous ≤ retryClock previous observed := Int.le_max_left ..
+
+theorem observing_expiry_is_irreversible (expired : cutoff ≤ previous) :
+    cutoff ≤ retryClock previous observed :=
+  Int.le_trans expired retry_clock_covers_predecessor
+
 end RTDB.Core.History.Time
