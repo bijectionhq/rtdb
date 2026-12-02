@@ -5010,6 +5010,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-fold"
+version = "0.1.0"
+dependencies = [
+ "rtdb-reclaim",
+ "rtdb-types",
+ "serde_json",
+]
+
+[[package]]
 name = "rtdb-format"
 version = "0.1.0"
 dependencies = [
@@ -5160,6 +5169,21 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+ "zeroize",
+]
+
+[[package]]
+name = "rtdb-keystore-file"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "ring",
+ "rtdb-crypt",
+ "rtdb-types",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uuid",
  "zeroize",
 ]
 
@@ -5486,6 +5510,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-reclaim"
+version = "0.1.0"
+dependencies = [
+ "rtdb-types",
+ "serde_json",
+]
+
+[[package]]
 name = "rtdb-replication"
 version = "0.1.0"
 dependencies = [
@@ -5767,6 +5799,14 @@ version = "0.1.0"
 dependencies = [
  "rtdb-types",
  "serde",
+]
+
+[[package]]
+name = "rtdb-tenure"
+version = "0.1.0"
+dependencies = [
+ "rtdb-fold",
+ "rtdb-types",
 ]
 
 [[package]]

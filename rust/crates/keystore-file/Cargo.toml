@@ -1,0 +1,21 @@
+[package]
+name = "rtdb-keystore-file"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+rtdb-crypt.workspace = true
+rtdb-types.workspace = true
+ring = "0.17"
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+uuid.workspace = true
+zeroize = "1"
+
+[lints]
+workspace = true
