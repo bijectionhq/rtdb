@@ -49,4 +49,41 @@ private def publishWhileOpen (base : Nat) : Bool := decide (base = 4)
 theorem publish_without_end :
     Multi.Activation.mayPublish .open 4 = false ∧ publishWhileOpen 4 = true := by decide
 
+private def opening : Claim := ⟨7, 2, 0⟩
+private def reseal : Claim := ⟨7, 2, 1⟩
+private def original : AppendAttempt := ⟨1, 7, 2, 1⟩
+private def retry : AppendAttempt := ⟨2, 7, 2, 1⟩
+
+private def retryingLog : FencedLog where
+  claimed claim := claim = opening ∨ claim = reseal
+  opened claim := claim = opening
+  effective owner epoch index := owner = 7 ∧ epoch = 2 ∧ index = 1
+  acknowledged _ _ _ := False
+  fenced attempt := attempt = retry
+  appended attempt index := attempt = original ∧ index = 1
+  headLin invoked head := invoked ≤ head
+  opening_is_claim _ opened := Or.inl opened
+  effective_has_opening := by rintro owner epoch index ⟨rfl, rfl, _⟩; exact ⟨0, rfl⟩
+  cover_bounds_earlier := by
+    intro claim sealed owner epoch index older
+    refine ⟨False.elim, ?_⟩
+    rintro ⟨_, rfl, _⟩
+    rcases sealed with rfl | rfl <;> simp [opening, reseal] at older
+  after_cover := by rintro claim rfl index ⟨_, _, rfl⟩; decide
+  appended_effective := by rintro attempt index ⟨rfl, rfl⟩; decide
+  definite_fence := by
+    rintro attempt rfl index ⟨wrong, _⟩
+    have same := congrArg AppendAttempt.call wrong
+    simp [retry, original] at same
+  epochs_unique := by rintro a b epoch i j ⟨rfl, _, _⟩ ⟨rfl, _, _⟩; rfl
+  head_covers_acks := by intro invoked head observed owner epoch index acked; exact False.elim acked
+
+theorem reseal_can_cover_existing_own_record :
+    retryingLog.claimed reseal ∧ retryingLog.effective reseal.owner reseal.epoch reseal.cover :=
+  ⟨Or.inr rfl, rfl, rfl, rfl⟩
+
+theorem fenced_retry_preserves_original_commit :
+    retryingLog.fenced retry ∧ retryingLog.appended original 1 ∧ ¬ retryingLog.appended retry 1 :=
+  ⟨rfl, ⟨rfl, rfl⟩, retryingLog.definite_fence rfl 1⟩
+
 end RTDB.Writer.Controls
