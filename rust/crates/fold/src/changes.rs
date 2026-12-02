@@ -56,21 +56,9 @@ pub fn changes<'a, G>(
     seen: u64,
     mut admit: impl FnMut(Basis, &G) -> GroupAdmission,
 ) -> Result<Page<'a, G>, Refusal> {
-    let entries = u64::try_from(history.entries.len()).map_err(|_| Refusal::IncompleteHistory)?;
-    let basis = admit_window(
-        history.trimmed_through,
-        history.history_floor,
-        entries,
-        after,
-        through,
-        seen,
-    )?;
-    let start =
-        usize::try_from(after - history.trimmed_through).map_err(|_| Refusal::IncompleteHistory)?;
-    let end = usize::try_from(through - history.trimmed_through)
-        .map_err(|_| Refusal::IncompleteHistory)?;
+    let Window { basis, entries } = admitted_entries(history, after, through, seen)?;
     let mut batches = Vec::new();
-    for (offset, batch) in history.entries[start..end].iter().enumerate() {
+    for (offset, batch) in entries.iter().enumerate() {
         let Some(batch) = batch else { continue };
         let at = after + offset as u64 + 1;
         let mut groups = Vec::new();
@@ -88,6 +76,38 @@ pub fn changes<'a, G>(
         after,
         basis,
         batches,
+    })
+}
+
+#[cfg(not(verus_keep_ghost))]
+struct Window<'a, G> {
+    basis: Basis,
+    entries: &'a [Option<Vec<G>>],
+}
+
+#[cfg(not(verus_keep_ghost))]
+fn admitted_entries<G>(
+    history: Retained<'_, G>,
+    after: u64,
+    through: u64,
+    seen: u64,
+) -> Result<Window<'_, G>, Refusal> {
+    let entries = u64::try_from(history.entries.len()).map_err(|_| Refusal::IncompleteHistory)?;
+    let basis = admit_window(
+        history.trimmed_through,
+        history.history_floor,
+        entries,
+        after,
+        through,
+        seen,
+    )?;
+    let start =
+        usize::try_from(after - history.trimmed_through).map_err(|_| Refusal::IncompleteHistory)?;
+    let end = usize::try_from(through - history.trimmed_through)
+        .map_err(|_| Refusal::IncompleteHistory)?;
+    Ok(Window {
+        basis,
+        entries: &history.entries[start..end],
     })
 }
 
