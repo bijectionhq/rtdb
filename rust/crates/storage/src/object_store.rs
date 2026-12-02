@@ -1,5 +1,11 @@
 use crate::reclaim::allocate::ReservedAllocation;
-use crate::reclaim::{Settled, deletion::{ConfirmedDeletion, GrantedDeletion}};
+use crate::reclaim::{
+    Settled,
+    deletion::{ConfirmedDeletion, GrantedDeletion},
+    kernel::Incarnation,
+    ledger::{Ledger, ReclamationLedger},
+};
+use crate::sealing::cipher::Cipher;
 use crate::{AppleSync, Error, IoRegion, Result};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -9,7 +15,7 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct ObjectKey(String);
@@ -319,6 +325,19 @@ pub trait ObjectStore: Send + Sync {
         self.local_maintenance_store().map_or(AppleSync::Full, LocalStore::apple_sync)
     }
     fn local_maintenance_store(&self) -> Option<&LocalStore> { None }
+    /// Constructs a handle for this store's physical reclamation ledger.
+    /// The caller supplies the authoritative database incarnation and stable ledger cipher.
+    /// Reads authenticate existing revisions. Initialization binds an empty ledger to that pair.
+    fn open_reclamation_ledger(
+        &self,
+        _database: Incarnation,
+        _cipher: Arc<Cipher>,
+    ) -> rtdb_types::Result<ReclamationLedger> {
+        Err(rtdb_types::Anomaly::unsupported(
+            "rtdb.storage/reclaim-ledger",
+            "The storage residence does not provide a reclamation ledger",
+        ))
+    }
     /// Exposes checkpoint staging when writes can use the local store's own admission.
     fn checkpoint_publication_store(&self) -> Option<&LocalStore> { None }
     fn local_erasure_custody(&self) -> Option<&Arc<crate::sealing::LocalErasureCustody>> { None }
@@ -676,6 +695,7 @@ pub fn unsupported_search_staging() -> rtdb_types::Anomaly {
 #[derive(Default)]
 pub struct MemoryStore {
     objects: RwLock<BTreeMap<ObjectKey, Bytes>>,
+    reclamation: OnceLock<Ledger>,
 }
 
 fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Range<usize>> {
@@ -689,6 +709,15 @@ fn checked_range(key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Rang
 
 #[async_trait]
 impl ObjectStore for MemoryStore {
+    fn open_reclamation_ledger(
+        &self,
+        database: Incarnation,
+        cipher: Arc<Cipher>,
+    ) -> rtdb_types::Result<ReclamationLedger> {
+        let ledger = self.reclamation.get_or_init(Ledger::memory).clone();
+        Ok(ReclamationLedger::new(ledger, database, cipher))
+    }
+
     // The map hands readers owned bytes before the atomic removal.
     async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> Result<bool> {
         self.delete(key).await?;
@@ -1427,6 +1456,13 @@ impl ObjectStore for LocalStore {
     fn permits_shared_read_cache(&self) -> bool { true }
     fn apple_sync(&self) -> AppleSync { self.apple_sync }
     fn local_maintenance_store(&self) -> Option<&LocalStore> { Some(self) }
+    fn open_reclamation_ledger(
+        &self,
+        database: Incarnation,
+        cipher: Arc<Cipher>,
+    ) -> rtdb_types::Result<ReclamationLedger> {
+        Ok(ReclamationLedger::new(Ledger::local(self), database, cipher))
+    }
     fn checkpoint_publication_store(&self) -> Option<&LocalStore> { Some(self) }
     fn syncs_checkpoints(&self) -> bool { true }
 

@@ -1415,6 +1415,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ledger_reopens_the_same_residence_through_an_object_store() {
+        let database = Incarnation([4; 32]);
+        let cipher = Arc::new(Cipher::new(&[2; 32]).unwrap());
+        let directory = tempfile::tempdir().unwrap();
+        let memory: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let local: Arc<dyn ObjectStore> = Arc::new(LocalStore::open(directory.path()).unwrap());
+        let local_reopened: Arc<dyn ObjectStore> =
+            Arc::new(LocalStore::open(directory.path()).unwrap());
+        for (original, reopened) in [(Arc::clone(&memory), memory), (local, local_reopened)] {
+            let first = original
+                .open_reclamation_ledger(database, Arc::clone(&cipher))
+                .unwrap();
+            let second = reopened
+                .open_reclamation_ledger(database, Arc::clone(&cipher))
+                .unwrap();
+            let installed = first.initialize(7, Bytes::new()).await.unwrap();
+            let observed = second.read().await.unwrap();
+            assert_eq!(observed.revision(), installed.revision());
+            assert_eq!(observed.state().epoch(), Some(7));
+            assert!(second.initialize(8, Bytes::new()).await.is_err());
+            let wrong_database = reopened
+                .open_reclamation_ledger(Incarnation([5; 32]), Arc::clone(&cipher))
+                .unwrap();
+            assert!(wrong_database.read().await.is_err());
+        }
+    }
+
+    #[tokio::test]
     async fn ledger_reopens_with_the_same_grant_after_fencing_the_old_writer() {
         let database = Incarnation([0xff; 32]);
         let producer = Incarnation([0xfe; 32]);

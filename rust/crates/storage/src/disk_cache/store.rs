@@ -80,6 +80,14 @@ impl CachedStore {
 #[async_trait]
 #[async_trait]
 impl ObjectStore for CachedStore {
+    fn open_reclamation_ledger(
+        &self,
+        database: crate::reclaim::kernel::Incarnation,
+        cipher: Arc<crate::sealing::cipher::Cipher>,
+    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
+        self.remote.open_reclamation_ledger(database, cipher)
+    }
+
     fn protects_replay(&self) -> bool { self.remote.protects_replay() }
 
     async fn protect_replay_object(&self, key: &ObjectKey) -> Result<()> {

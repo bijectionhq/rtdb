@@ -319,6 +319,16 @@ impl RemoteStore {
 
 #[async_trait]
 impl ObjectStore for RemoteStore {
+    fn open_reclamation_ledger(
+        &self,
+        database: crate::reclaim::kernel::Incarnation,
+        cipher: Arc<crate::sealing::cipher::Cipher>,
+    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
+        use crate::reclaim::ledger::ReclamationLedger;
+
+        Ok(ReclamationLedger::new(self.reclamation_ledger()?, database, cipher))
+    }
+
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(S3ObjectNamespace, String)> {
         Some((self.s3_namespace()?.clone(), self.objects.path(key).ok()?.to_string()))
     }

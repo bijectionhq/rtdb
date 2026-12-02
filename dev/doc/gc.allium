@@ -706,6 +706,11 @@ contract LedgerBackedObjectCollection {
         -- The edge supplier verifies the descriptor against the applied catalog before exposing its edges.
         -- A descriptor with conflicting digests for one address leaves its coverage unknown.
 
+    @invariant LedgerResidence
+        -- Each database residence has one authenticated reclamation ledger.
+        -- Repeated openings through a storage wrapper read the same physical ledger.
+        -- A ledger opened for a different incarnation cannot authenticate that residence's revisions.
+
     @invariant GrantFromAppliedHead
         -- Each ledger-backed cycle holds the writer publication lock through capture of the applied head, the ledger read and the grant comparison.
         -- The ledger epoch matches the installed writer epoch.

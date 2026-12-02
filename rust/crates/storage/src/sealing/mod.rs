@@ -530,6 +530,14 @@ fn frame_window(key: &ObjectKey, plaintext: Bytes, range: &Range<u64>) -> crate:
 
 #[async_trait]
 impl ObjectStore for EncryptingStore {
+    fn open_reclamation_ledger(
+        &self,
+        database: crate::reclaim::kernel::Incarnation,
+        cipher: Arc<crate::sealing::cipher::Cipher>,
+    ) -> rtdb_types::Result<crate::reclaim::ledger::ReclamationLedger> {
+        self.inner.open_reclamation_ledger(database, cipher)
+    }
+
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
         self.inner.s3_publication_address(key)
     }
