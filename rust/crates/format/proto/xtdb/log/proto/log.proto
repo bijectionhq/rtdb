@@ -89,6 +89,67 @@ message TriesAdded {
     int64 source_msg_id = 4;
 }
 
+message Publication {
+    message Table {
+        string schema = 1;
+        string name = 2;
+    }
+
+    message ObjectName {
+        bytes incarnation = 1;
+        uint64 sequence = 2;
+    }
+
+    message PositionRange {
+        uint64 first = 1;
+        uint64 last = 2;
+    }
+
+    message Tail {
+        uint64 lower = 1;
+        uint64 upper = 2;
+    }
+
+    message PhysicalObject {
+        ObjectName name = 1;
+        bytes sha256 = 2;
+        uint64 length = 3;
+        PublishedObjectVersion version = 4;
+    }
+
+    message DerivedFile {
+        PhysicalObject object = 1;
+        ArtefactRecord metadata = 2;
+    }
+
+    message Summary {
+        TrieMetadata metadata = 1;
+        bytes first_iid = 2;
+        bytes last_iid = 3;
+        int64 recency_upper = 4;
+        bool may_hold_erase = 5;
+        PositionRange positions = 6;
+    }
+
+    message File {
+        PhysicalObject data = 1;
+        PhysicalObject metadata = 2;
+        bytes pair_sha256 = 3;
+        string trie_key = 4;
+        Summary summary = 5;
+        RunIndex run_index = 6;
+        repeated DerivedFile artefacts = 7;
+    }
+
+    Table table = 1;
+    uint64 base = 2;
+    repeated ObjectName inputs = 3;
+    Tail tail = 4;
+    repeated File outputs = 5;
+    uint64 drop_markers_below = 6;
+    uint64 absorbs_erase = 7;
+}
+
 message TemporalMetadata {
     int64 min_valid_from = 1 [default = 9223372036854775807];
     int64 max_valid_from = 2 [default = -9223372036854775808];

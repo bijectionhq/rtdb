@@ -21,6 +21,7 @@ pub mod page_directory;
 pub mod run_index;
 mod statistics;
 mod publication_identity;
+mod publication;
 mod certified_checkpoint;
 pub mod temporal_text;
 pub mod term_directory;
