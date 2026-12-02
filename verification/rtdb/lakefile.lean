@@ -14,4 +14,5 @@ lean_lib RTDB.Core where
     .one `RTDB.Core.Control,
     .one `RTDB.Core.Resolve,
     .one `RTDB.Core.Values,
+    .one `RTDB.Core.Controls,
   ]
