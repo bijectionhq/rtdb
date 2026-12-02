@@ -427,7 +427,11 @@ impl LogReplayTail for ReadOnlyTail {
         let (record, digest) = self
             .deliver_head(head, reservation, super::stored_frame_digest)
             .await?;
-        Ok(StoredLogRecord { record, digest })
+        Ok(StoredLogRecord {
+            record,
+            digest,
+            authenticated: None,
+        })
     }
 }
 

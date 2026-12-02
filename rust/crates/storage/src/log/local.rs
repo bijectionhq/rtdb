@@ -1029,7 +1029,11 @@ impl LogReplayTail for LocalTail {
         let (record, digest) = self
             .deliver_head(head, reservation, super::stored_frame_digest)
             .await?;
-        Ok(super::StoredLogRecord { record, digest })
+        Ok(super::StoredLogRecord {
+            record,
+            digest,
+            authenticated: None,
+        })
     }
 }
 

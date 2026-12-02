@@ -223,6 +223,10 @@ impl LogReplayTail for KafkaTail {
         let (record, digest) = self
             .deliver_head(head, Some(reservation), stored_frame_digest)
             .await?;
-        Ok(StoredLogRecord { record, digest })
+        Ok(StoredLogRecord {
+            record,
+            digest,
+            authenticated: None,
+        })
     }
 }

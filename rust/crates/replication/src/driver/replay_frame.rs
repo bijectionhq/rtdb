@@ -6,6 +6,7 @@ use rtdb_fold::{
 use rtdb_format::envelope::{
     barrier::Barrier,
     chained::{ChainedBody, ChainedReplicaFrame},
+    seal_header::SealCoordinate,
 };
 use rtdb_storage::log::{LogMetadata, StoredLogRecord};
 use rtdb_types::{
@@ -52,6 +53,14 @@ impl KafkaReplayFrame {
             Some(barrier) => KafkaFrame::Barrier(barrier),
             None => KafkaFrame::Entry(ChainedReplicaFrame::decode(record.record.payload.clone())?),
         };
+        if let Some(authenticated) = record.authenticated
+            && !frame.matches_selector(authenticated.header.coordinate)
+        {
+            return Err(Anomaly::fault(
+                "rtdb/journal-regressed",
+                "Replica record disagrees with its authenticated selector",
+            ));
+        }
         Ok(Self {
             at,
             metadata,
@@ -164,6 +173,24 @@ impl KafkaReplayFrame {
     }
 }
 
+impl KafkaFrame {
+    fn matches_selector(&self, selector: SealCoordinate) -> bool {
+        match (self, selector) {
+            (Self::Entry(frame), SealCoordinate::Replica { term, sequence }) => {
+                u64::try_from(frame.term.0) == Ok(term)
+                    && u64::try_from(frame.sequence.0) == Ok(sequence)
+            }
+            (Self::Barrier(barrier), SealCoordinate::Barrier { term, nonce }) => {
+                i64::try_from(term)
+                    .ok()
+                    .and_then(|term| Barrier::new(Term(term), nonce).ok())
+                    == Some(*barrier)
+            }
+            _ => false,
+        }
+    }
+}
+
 fn project_entry<V>(
     frame: ChainedReplicaFrame,
     project: impl FnOnce(ChainedReplicaFrame) -> Result<Entry<V>>,
@@ -206,8 +233,8 @@ mod tests {
         digest::stored_frame_digest,
         history::{Folded, Machine, step},
     };
-    use rtdb_format::envelope::ReplicaBody;
-    use rtdb_storage::log::{LogOffset, LogRecord};
+    use rtdb_format::envelope::{ReplicaBody, seal_header::SealHeader};
+    use rtdb_storage::log::{AuthenticatedFrame, LogOffset, LogRecord};
     use rtdb_types::{
         Term, TermSequence, Timestamp,
         kernel::{Batch, Header, Incarnation},
@@ -225,6 +252,7 @@ mod tests {
                 envelope,
             ),
             digest: [0x12; 32],
+            authenticated: None,
         }
     }
 
@@ -410,5 +438,60 @@ mod tests {
         assert!(matches!(delivery, Delivery::Inert { at: Pos(1), .. }));
         assert_eq!(fence.highest_term(), Term(0));
         assert_eq!(next_fence.highest_term(), Term(4));
+    }
+
+    #[test]
+    fn admission_requires_kafka_payload_to_match_its_generation_selector() {
+        let cursor = Cursor::new(Incarnation([1; 32]));
+        let mut delivery = entry_record(1, header(&cursor), 4, 0);
+        let authenticated = |coordinate| {
+            Some(AuthenticatedFrame {
+                header: SealHeader {
+                    stream: [2; 32],
+                    coordinate,
+                },
+                generation: 1,
+            })
+        };
+        delivery.authenticated = authenticated(SealCoordinate::Replica {
+            term: 4,
+            sequence: 0,
+        });
+        assert!(KafkaReplayFrame::decode(&delivery).is_ok());
+        for coordinate in [
+            SealCoordinate::Replica {
+                term: 4,
+                sequence: 1,
+            },
+            SealCoordinate::Replica {
+                term: 5,
+                sequence: 0,
+            },
+            SealCoordinate::Barrier {
+                term: 4,
+                nonce: [0x56; 16],
+            },
+            SealCoordinate::Source { admission: [0; 16] },
+        ] {
+            delivery.authenticated = authenticated(coordinate);
+            assert_eq!(
+                KafkaReplayFrame::decode(&delivery).err().unwrap().code,
+                "rtdb/journal-regressed",
+            );
+        }
+
+        let nonce = [4; 16];
+        let barrier = Barrier::new(Term(4), nonce).unwrap().encode();
+        let mut delivery = record(1, Bytes::copy_from_slice(&barrier));
+        delivery.authenticated = authenticated(SealCoordinate::Barrier { term: 4, nonce });
+        assert!(KafkaReplayFrame::decode(&delivery).is_ok());
+        delivery.authenticated = authenticated(SealCoordinate::Barrier {
+            term: 4,
+            nonce: [5; 16],
+        });
+        assert_eq!(
+            KafkaReplayFrame::decode(&delivery).err().unwrap().code,
+            "rtdb/journal-regressed",
+        );
     }
 }

@@ -287,6 +287,7 @@ mod tests {
         StoredLogRecord {
             record: LogRecord::new(metadata, payload),
             digest,
+            authenticated: None,
         }
     }
 

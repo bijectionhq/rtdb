@@ -330,7 +330,11 @@ impl LogReplayTail for MemoryTail {
     ) -> Result<super::StoredLogRecord> {
         let record = self.read_head(head, reservation).await?;
         let digest = super::stored_frame_digest(&record.payload);
-        Ok(super::StoredLogRecord { record, digest })
+        Ok(super::StoredLogRecord {
+            record,
+            digest,
+            authenticated: None,
+        })
     }
 
     fn read_local_attachment(&mut self, head: ReplayHead) -> Result<Option<LogRecord>> {

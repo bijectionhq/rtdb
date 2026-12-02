@@ -1,6 +1,7 @@
 use bytes::Bytes;
 use rtdb_crypt::{Context, Generation, Kms, open, seal_record, stored_frame_digest};
 use rtdb_format::envelope::seal_header::{SealCoordinate, SealHeader};
+use rtdb_storage::log::{AuthenticatedFrame, LogMetadata, LogRecord, StoredLogRecord};
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -66,6 +67,20 @@ impl OpenedKafkaFrame<'_> {
         self.kms.check_readable(self.generation).await?;
         Ok(Bytes::from_owner(self.payload))
     }
+
+    pub(crate) async fn admit_record(self, metadata: LogMetadata) -> Result<StoredLogRecord> {
+        let authenticated = Some(AuthenticatedFrame {
+            header: self.header,
+            generation: self.generation.number,
+        });
+        let digest = self.stored_digest;
+        let payload = self.admit().await?;
+        Ok(StoredLogRecord {
+            record: LogRecord::new(metadata, payload),
+            digest,
+            authenticated,
+        })
+    }
 }
 
 struct ClearPayload {
@@ -119,6 +134,8 @@ fn too_large() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_crypt::LocalKms;
+    use rtdb_storage::log::LogOffset;
+    use rtdb_types::Timestamp;
 
     use super::*;
 
@@ -145,7 +162,21 @@ mod tests {
             .unwrap();
         assert_eq!(opened.header, claim);
         assert_eq!(opened.stored_digest, sealed.digest());
-        assert_eq!(opened.admit().await.unwrap().as_ref(), b"claim");
+        let metadata = LogMetadata {
+            offset: LogOffset(4),
+            timestamp: Timestamp(19),
+        };
+        let delivery = opened.admit_record(metadata).await.unwrap();
+        assert_eq!(delivery.record.metadata, metadata);
+        assert_eq!(delivery.record.payload.as_ref(), b"claim");
+        assert_eq!(delivery.digest, sealed.digest());
+        assert_eq!(
+            delivery.authenticated,
+            Some(AuthenticatedFrame {
+                header: claim,
+                generation: generation.number,
+            }),
+        );
 
         let (_, ciphertext) = SealHeader::decode(claim.stream, sealed.bytes()).unwrap();
         for changed in [

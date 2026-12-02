@@ -110,6 +110,14 @@ pub struct LogRecord {
 pub struct StoredLogRecord {
     pub record: LogRecord,
     pub digest: [u8; 32],
+    pub authenticated: Option<AuthenticatedFrame>,
+}
+
+/// The selector and key generation authenticated by a generation-sealed log record.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AuthenticatedFrame {
+    pub header: rtdb_format::envelope::seal_header::SealHeader,
+    pub generation: u64,
 }
 
 /// The position and frame digest returned by one durable append.
