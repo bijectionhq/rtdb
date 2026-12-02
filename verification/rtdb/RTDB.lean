@@ -12,6 +12,7 @@ import RTDB.System.Discharge.Trace
 import RTDB.Writer.Safety
 import RTDB.Writer.Policy
 import RTDB.Writer.Controls
+import RTDB.Writer.Handoff
 import RTDB.Writer.Outcome
 import RTDB.Writer.Kafka
 import RTDB.Multi.Activation
