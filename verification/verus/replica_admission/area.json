@@ -17,7 +17,21 @@
     "--verify-module",
     "kernel_laws"
   ],
-  "min_verified_functions": 37,
+  "required_functions": {
+    "proof::kernel::TermFence::admit": "rust/crates/fold/src/kafka.rs",
+    "proof::kernel::classify_sequence": "rust/crates/fold/src/kafka.rs",
+    "proof::kernel::confirm_barrier": "rust/crates/fold/src/kafka.rs",
+    "proof::kernel_laws::any_barrier_is_inert": "verification/verus/replica_admission/kernel_laws.rs",
+    "proof::kernel_laws::claim_advances_the_fence": "verification/verus/replica_admission/kernel_laws.rs",
+    "proof::kernel_laws::readback_confirms_only_the_assigned_barrier": "verification/verus/replica_admission/kernel_laws.rs",
+    "proof::laws::a_displaced_term_is_always_fenced": "verification/verus/replica_admission/laws.rs",
+    "proof::laws::a_duplicate_cannot_apply": "verification/verus/replica_admission/laws.rs",
+    "proof::laws::a_missing_predecessor_voids_the_term": "verification/verus/replica_admission/laws.rs",
+    "proof::laws::a_superseded_record_is_fenced": "verification/verus/replica_admission/laws.rs",
+    "proof::laws::admission_preserves_the_high_water_mark": "verification/verus/replica_admission/laws.rs",
+    "proof::laws::fenced_driver_never_starts_a_claim": "verification/verus/replica_admission/laws.rs",
+    "proof::laws::fenced_promotion_after_empty_read": "verification/verus/replica_admission/laws.rs"
+  },
   "controls": {
     "ignore_sequence_gap": {
       "defect": "A record past a missing predecessor is discarded without voiding the term.",
@@ -34,8 +48,7 @@
           "function": "classify_sequence",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 36
+      ]
     },
     "forget_term_fence_with_weakened_contract": {
       "defect": "Both the function and its contract permit records from a displaced leader.",
@@ -67,8 +80,7 @@
           "function": "admit",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 35
+      ]
     },
     "apply_from_superseded_term": {
       "defect": "The admission fold applies a lower-term record.",
@@ -90,8 +102,7 @@
           "function": "a_superseded_record_is_fenced",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 36
+      ]
     },
     "promote_before_empty_read": {
       "defect": "A nonempty poll authorizes promotion.",
@@ -113,8 +124,7 @@
           "function": "fenced_promotion_after_empty_read",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 36
+      ]
     },
     "promote_without_grant": {
       "defect": "A worker can promote without a positive grant observation.",
@@ -136,8 +146,7 @@
           "function": "fenced_promotion_after_empty_read",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 36
+      ]
     },
     "promote_after_unrecognized_prefix": {
       "defect": "A worker can promote after an unrecognized replica frame.",
@@ -159,8 +168,7 @@
           "function": "fenced_promotion_after_empty_read",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 36
+      ]
     },
     "promote_with_unapplied_prefix": {
       "defect": "A worker can promote while a record it has read is still unapplied.",
@@ -182,8 +190,7 @@
           "function": "fenced_promotion_after_empty_read",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 36
+      ]
     },
     "start_fenced_term_at_one": {
       "defect": "The first fenced append skips sequence zero.",
@@ -205,8 +212,7 @@
           "function": "fenced_promotion_after_empty_read",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 36
+      ]
     },
     "reuse_highest_term": {
       "defect": "Promotion reuses the current term.",
@@ -228,8 +234,7 @@
           "function": "fenced_promotion_after_empty_read",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 36
+      ]
     },
     "permit_claim_on_fenced_log": {
       "defect": "The legacy claim path admits a fenced journal.",
@@ -251,8 +256,7 @@
           "function": "fenced_driver_never_starts_a_claim",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 36
+      ]
     },
     "barrier_opens_a_term": {
       "defect": "A follower read barrier opens a writer term.",
@@ -269,8 +273,7 @@
           "function": "admit",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 36
+      ]
     }
   }
 }

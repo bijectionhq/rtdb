@@ -7,7 +7,11 @@
     "--verify-module",
     "laws"
   ],
-  "min_verified_functions": 3,
+  "required_functions": {
+    "proof::laws::checkpoint_classifier_reserves_the_next_frame": "verification/verus/maintenance_class/laws.rs",
+    "proof::laws::classifier_refines_checkpoint_class": "verification/verus/maintenance_class/laws.rs",
+    "proof::production::is_maintenance": "rust/crates/replication/src/maintenance_class.rs"
+  },
   "controls": {
     "omit_boundary": {
       "defect": "BlockBoundary is routed to the ordinary lane.",
@@ -34,8 +38,7 @@
           "function": "checkpoint_classifier_reserves_the_next_frame",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 1
+      ]
     },
     "omit_upload": {
       "defect": "BlockUploaded is routed to the ordinary lane.",
@@ -62,8 +65,7 @@
           "function": "checkpoint_classifier_reserves_the_next_frame",
           "category": "assertion failed"
         }
-      ],
-      "min_verified_functions": 1
+      ]
     }
   }
 }

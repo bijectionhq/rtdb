@@ -15,7 +15,20 @@
     "--verify-module",
     "kernel_laws"
   ],
-  "min_verified_functions": 16,
+  "required_functions": {
+    "proof::admitted_watch_cannot_miss_a_touch_in_the_skipped_prefix": "verification/verus/retained_change_history/proof.rs",
+    "proof::changes::admit_window": "rust/crates/fold/src/changes.rs",
+    "proof::changes::group_visible": "rust/crates/fold/src/changes.rs",
+    "proof::changes::pending": "rust/crates/fold/src/changes.rs",
+    "proof::declares_coverage_only_for_the_intersection": "verification/verus/retained_change_history/proof.rs",
+    "proof::indexed_boundary_is_inclusive": "verification/verus/retained_change_history/proof.rs",
+    "proof::kernel_laws::admission_needs_every_position_through_the_observed_head": "verification/verus/retained_change_history/kernel_laws.rs",
+    "proof::kernel_laws::erasure_refusal_projects": "verification/verus/retained_change_history/kernel_laws.rs",
+    "proof::kernel_laws::group_before_an_applied_erasure_is_elided": "verification/verus/retained_change_history/kernel_laws.rs",
+    "proof::kernel_laws::group_inside_the_latest_erasure_is_refused": "verification/verus/retained_change_history/kernel_laws.rs",
+    "proof::replay_cannot_recover_expired_history": "verification/verus/retained_change_history/proof.rs",
+    "proof::retained_but_skipped_cursor_requires_replay": "verification/verus/retained_change_history/proof.rs"
+  },
   "controls": {
     "wait_after_its_deadline": {
       "defect": "A feed with no touch keeps waiting after its deadline.",
@@ -32,8 +45,7 @@
           "function": "pending",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 17
+      ]
     },
     "advertise_the_skipped_prefix": {
       "mutate": [
@@ -49,8 +61,7 @@
           "function": "after_floor",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "replay_past_the_durable_floor": {
       "mutate": [
@@ -66,8 +77,7 @@
           "function": "needs_replay",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "skip_replay_at_retained_floor": {
       "mutate": [
@@ -83,8 +93,7 @@
           "function": "needs_replay",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "replay_the_already_indexed_boundary": {
       "mutate": [
@@ -100,8 +109,7 @@
           "function": "needs_replay",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "changes_ignores_erasure": {
       "defect": "An erased group can be delivered through an older read basis.",
@@ -118,8 +126,7 @@
           "function": "group_visible",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     }
   }
 }

@@ -3,7 +3,24 @@
   "flags": [
     "--no-external-by-default"
   ],
-  "min_verified_functions": 16,
+  "required_functions": {
+    "proof::ack::may_acknowledge": "rust/crates/fold/src/ack.rs",
+    "proof::admission_bounds::announced_in_evidence": "rust/crates/fold/src/admission_bounds.rs",
+    "proof::admission_bounds::suffix_verdict": "rust/crates/fold/src/admission_bounds.rs",
+    "proof::cover::first_suffix_position": "rust/crates/fold/src/cover.rs",
+    "proof::cursor_decision::classify": "rust/crates/fold/src/cursor_decision.rs",
+    "proof::cursor_decision::classify_claim": "rust/crates/fold/src/cursor_decision.rs",
+    "proof::intake::advances_coordinate": "rust/crates/fold/src/intake.rs",
+    "proof::intake::next_ordinal": "rust/crates/fold/src/intake.rs",
+    "proof::laws::acknowledged_head_cannot_prove_regression": "verification/verus/fold/laws.rs",
+    "proof::laws::sealed_but_unapplied_is_never_writable": "verification/verus/fold/laws.rs",
+    "proof::laws::unapplied_record_cannot_be_acknowledged": "verification/verus/fold/laws.rs",
+    "proof::projections::claim_code_commutes": "verification/verus/fold/projections.rs",
+    "proof::projections::decision_code_commutes": "verification/verus/fold/projections.rs",
+    "proof::projections::readiness_code_commutes": "verification/verus/fold/projections.rs",
+    "proof::ready::readiness": "rust/crates/fold/src/ready.rs",
+    "proof::select::eligible_position": "rust/crates/fold/src/select.rs"
+  },
   "controls": {
     "claim_opens_from_stale_tip": {
       "defect": "A Kafka claim based on a superseded tip can open a term.",
@@ -20,8 +37,7 @@
           "function": "classify_claim",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "writable_below_sealed": {
       "defect": "A writer reports writable below the cut named by its own seal.",
@@ -38,8 +54,7 @@
           "function": "readiness",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "regressed_on_acknowledged_view": {
       "defect": "A head without linearizable evidence can trigger regression.",
@@ -56,8 +71,7 @@
           "function": "readiness",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "ack_before_apply": {
       "defect": "A durable matching record can be acknowledged before it is applied.",
@@ -74,8 +88,7 @@
           "function": "may_acknowledge",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "skip_unchecked_overlap": {
       "defect": "A rewritten retained position is accepted as a duplicate.",
@@ -92,8 +105,7 @@
           "function": "classify",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "skip_gap": {
       "defect": "A gap ahead of the installed cut is skipped.",
@@ -110,8 +122,7 @@
           "function": "classify",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "ignore_predecessor": {
       "defect": "An immediate successor bypasses its predecessor and replay bookmark.",
@@ -128,8 +139,7 @@
           "function": "classify",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "suffix_off_by_one": {
       "defect": "The replay interval starts at the covered position again.",
@@ -146,8 +156,7 @@
           "function": "suffix_verdict",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "stale_source_resolves_again": {
       "defect": "A duplicate source coordinate is accepted for a second logical application.",
@@ -164,8 +173,7 @@
           "function": "advances_coordinate",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     },
     "bases_cover_below_floor": {
       "defect": "An announcement whose suffix has already been trimmed is eligible.",
@@ -182,8 +190,7 @@
           "function": "eligible_position",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 15
+      ]
     }
   }
 }

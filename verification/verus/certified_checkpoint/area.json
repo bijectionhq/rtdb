@@ -9,7 +9,12 @@
     "--verify-module",
     "laws"
   ],
-  "min_verified_functions": 4,
+  "required_functions": {
+    "proof::certified_checkpoint::matches_catalog": "rust/crates/format/src/certified_checkpoint.rs",
+    "proof::certified_checkpoint::matches_table": "rust/crates/format/src/certified_checkpoint.rs",
+    "proof::laws::certified_catalog_binds_selected_table": "verification/verus/certified_checkpoint/laws.rs",
+    "proof::publication_identity::same_publication_digest": "rust/crates/format/src/publication_identity.rs"
+  },
   "controls": {
     "admit_missing_manifest": {
       "defect": "A certified catalog can omit the manifest that binds its table blocks.",
@@ -26,8 +31,7 @@
           "function": "matches_catalog",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     },
     "substitute_root_digest": {
       "defect": "A catalog from another certified root is accepted because the stored digest is compared with itself.",
@@ -44,8 +48,7 @@
           "function": "matches_catalog",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     },
     "substitute_table_digest": {
       "defect": "A different table body can be accepted as an entry of the chosen manifest.",
@@ -62,8 +65,7 @@
           "function": "matches_table",
           "category": "postcondition not satisfied"
         }
-      ],
-      "min_verified_functions": 3
+      ]
     }
   }
 }
