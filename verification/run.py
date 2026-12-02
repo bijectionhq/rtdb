@@ -107,6 +107,20 @@ def verus_errors(output, directory):
     )
 
 
+def verus_paths(manifest):
+    pending = list(manifest.parent.glob("*.rs"))
+    paths = set()
+    while pending:
+        source = pending.pop()
+        relative = source.relative_to(ROOT)
+        if relative in paths:
+            continue
+        paths.add(relative)
+        for included in re.findall(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]', source.read_text()):
+            pending.append((source.parent / included).resolve())
+    return paths
+
+
 def verify_verus(args, scratch, areas=None, required_functions=None):
     for manifest in sorted((ROOT / "verification/verus").glob("*/area.json")):
         area = manifest.parent.relative_to(ROOT)
@@ -114,10 +128,7 @@ def verify_verus(args, scratch, areas=None, required_functions=None):
             continue
         config = json.loads(manifest.read_text())
         harness = area / "proof.rs"
-        paths = {path.relative_to(ROOT) for path in manifest.parent.glob("*.rs")}
-        for path in list(paths):
-            for included in re.findall(r'#\[path\s*=\s*"([^"]+)"\]', (ROOT / path).read_text()):
-                paths.add((ROOT / path.parent / included).resolve().relative_to(ROOT))
+        paths = verus_paths(manifest)
         if config.get("foreign_contracts"):
             registry = ROOT / "verification/verus/foreign_contracts/leaves.json"
             leaves = json.loads(registry.read_text())
@@ -140,10 +151,11 @@ def verify_verus(args, scratch, areas=None, required_functions=None):
                 if Path(file) not in paths or not re.search(rf"\bfn\s+{re.escape(function)}\b", (directory / file).read_text()):
                     raise ValueError(f"{case}: {name} has no captured owner at {file}")
             timing = ["--time"] if required else []
-            output = run_case(
-                [args.verus, "--output-json", "--multiple-errors", "5", *timing, *config["flags"], str(harness)],
-                directory, args.evidence, case,
-            )
+            command = [args.verus, "--output-json", "--multiple-errors", "5", *timing, *config["flags"], str(harness)]
+            if wrap := getattr(args, "verus_command", None):
+                args.verus_wait()
+                command = wrap(command)
+            output = run_case(command, directory, args.evidence, case, getattr(args, "verus_env", None))
             report = json.loads(output.stdout)
             if required:
                 checked = {
