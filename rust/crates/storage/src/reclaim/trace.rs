@@ -1,0 +1,138 @@
+use rtdb_reclaim::{Epoch, Grant, Incarnation, Name, Position, Settled, Src};
+use rtdb_types::{Result, dst_trace};
+use serde_json::{Value, json};
+
+pub(super) struct CasObservation {
+    pub database: Incarnation,
+    pub epoch: Option<Epoch>,
+    pub head: Position,
+    pub change: &'static str,
+    pub grants: Vec<Grant>,
+}
+
+pub(super) fn observe_cas(
+    context: Option<&CasObservation>,
+    expected: u64,
+    replacement: u64,
+    result: &Result<bool>,
+) {
+    dst_trace::record("reclamation_cas", || {
+        cas_fields(context, expected, replacement, result)
+    });
+}
+
+fn cas_fields(
+    context: Option<&CasObservation>,
+    expected: u64,
+    replacement: u64,
+    result: &Result<bool>,
+) -> Value {
+    let mut event = json!({
+        "expected_revision": expected,
+        "replacement_revision": replacement,
+        "outcome": match result {
+            Ok(true) => "committed",
+            Ok(false) => "conflict",
+            Err(_) => "unknown",
+        },
+    });
+    if let Some(context) = context {
+        event["database"] = json!(incarnation(context.database));
+        event["epoch"] = json!(context.epoch);
+        event["head"] = json!(context.head);
+        event["change"] = json!(context.change);
+        event["grants"] = json!(
+            context
+                .grants
+                .iter()
+                .map(grant_identity)
+                .collect::<Vec<_>>()
+        );
+    }
+    event
+}
+
+pub(super) fn observe_grant(grant: &Grant, revision: u64) {
+    dst_trace::record(
+        "reclamation_grant_readback",
+        || json!({"database": incarnation(grant.database()), "revision": revision, "grant": grant_identity(grant)}),
+    );
+}
+
+pub(super) fn observe_delete(grant: &Grant, outcome: Settled) {
+    dst_trace::record("reclamation_delete_confirmed", || {
+        json!({
+            "database": incarnation(grant.database()),
+            "grant": grant_identity(grant),
+            "outcome": match outcome {
+                Settled::Deleted => "deleted",
+                Settled::ConclusivelyAbsent => "absent",
+            },
+        })
+    });
+}
+
+fn incarnation(id: Incarnation) -> String {
+    format!("{:032x}", id.0)
+}
+
+fn grant_identity(grant: &Grant) -> Value {
+    json!({
+        "name": name(grant.name()),
+        "digest": grant.digest().as_ref().map(|digest| dst_trace::hex(digest)),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ledger_trace_distinguishes_confirmed_conflicted_and_uncertain_cas() {
+        let context = CasObservation {
+            database: Incarnation(u128::MAX),
+            epoch: Some(u64::MAX),
+            head: 12,
+            change: "advance_head",
+            grants: Vec::new(),
+        };
+        let unknown = Err(rtdb_types::Anomaly::fault(
+            "test",
+            "provider reply unavailable",
+        ));
+        for (result, outcome) in [
+            (Ok(true), "committed"),
+            (Ok(false), "conflict"),
+            (unknown, "unknown"),
+        ] {
+            let event = cas_fields(Some(&context), 20, 21, &result);
+            assert_eq!(event["database"], "ffffffffffffffffffffffffffffffff");
+            assert_eq!(event["head"], 12);
+            assert_eq!(event["epoch"], u64::MAX);
+            assert_eq!(event["expected_revision"], 20);
+            assert_eq!(event["replacement_revision"], 21);
+            assert_eq!(event["outcome"], outcome);
+        }
+    }
+}
+
+fn name(name: Name) -> Value {
+    match name {
+        Name::Obj(producer, sequence) => {
+            json!({"object": {"producer": incarnation(producer), "sequence": sequence}})
+        }
+        Name::Key(domain, generation) => {
+            json!({"key": {"domain": incarnation(domain), "generation": generation}})
+        }
+        Name::Pos(position) => json!({"replica": position}),
+        Name::Cut(cut) => json!({"cut": cut}),
+        Name::Src(source, position) => {
+            let (time, ordinal) = position.parts();
+            let source = match source {
+                Src::Source => "source".to_owned(),
+                Src::External(id) => format!("{id:032x}"),
+            };
+            json!({"source": {"id": source, "time": time, "ordinal": ordinal}})
+        }
+    }
+}

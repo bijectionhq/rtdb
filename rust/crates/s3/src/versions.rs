@@ -129,7 +129,7 @@ impl ClassicVersionRetirement for VersionedInventory {
 
     async fn erase_granted(
         &self,
-        deletion: GrantedDeletion,
+        deletion: &GrantedDeletion,
         namespace: &S3ObjectNamespace,
         path: &Path,
     ) -> rtdb_storage::Result<Settled> {

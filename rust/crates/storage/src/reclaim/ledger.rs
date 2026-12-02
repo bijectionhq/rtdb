@@ -14,6 +14,8 @@ use rtdb_types::{Anomaly, Result};
 
 use crate::{AppleSync, Error, IoRegion, LocalStore, object_store::sync_publication_parents};
 
+use super::trace::{CasObservation, observe_cas};
+
 mod authenticated;
 #[cfg(feature = "remote")]
 mod remote;
@@ -81,10 +83,18 @@ impl LedgerSnapshot {
     /// Commits the replacement at this snapshot's revision.
     /// A storage error can leave the result unknown, so a retry starts with a fresh read.
     pub async fn cas(self, bytes: Bytes) -> Result<CasOutcome> {
+        self.cas_observed(bytes, None).await
+    }
+
+    async fn cas_observed(
+        self,
+        bytes: Bytes,
+        context: Option<CasObservation>,
+    ) -> Result<CasOutcome> {
         let expected = self.revision();
         let revision = self.next_revision()?;
         let entry = Entry { revision, bytes };
-        let committed = self.backend.cas(expected, entry).await?;
+        let committed = self.backend.cas(expected, entry, context).await?;
         Ok(if committed {
             CasOutcome::Committed { revision }
         } else {
@@ -137,7 +147,12 @@ fn ledger_error(message: &str) -> Anomaly {
 #[async_trait]
 trait Backend: Send + Sync {
     async fn read(&self) -> Result<Option<Entry>>;
-    async fn cas(&self, expected: u64, replacement: Entry) -> Result<bool>;
+    async fn cas(
+        &self,
+        expected: u64,
+        replacement: Entry,
+        context: Option<CasObservation>,
+    ) -> Result<bool>;
 }
 
 #[derive(Default)]
@@ -149,13 +164,21 @@ impl Backend for MemoryLedger {
         Ok(self.0.lock().clone())
     }
 
-    async fn cas(&self, expected: u64, replacement: Entry) -> Result<bool> {
+    async fn cas(
+        &self,
+        expected: u64,
+        replacement: Entry,
+        context: Option<CasObservation>,
+    ) -> Result<bool> {
         let mut entry = self.0.lock();
-        if revision(entry.as_ref()) != expected {
-            return Ok(false);
+        let accepted = revision(entry.as_ref()) == expected;
+        let next = replacement.revision;
+        if accepted {
+            *entry = Some(replacement);
         }
-        *entry = Some(replacement);
-        Ok(true)
+        let result = Ok(accepted);
+        observe_cas(context.as_ref(), expected, next, &result);
+        result
     }
 }
 
@@ -244,10 +267,20 @@ impl Backend for LocalLedger {
             .await?
     }
 
-    async fn cas(&self, expected: u64, replacement: Entry) -> Result<bool> {
+    async fn cas(
+        &self,
+        expected: u64,
+        replacement: Entry,
+        context: Option<CasObservation>,
+    ) -> Result<bool> {
         let ledger = self.clone();
         self.io
-            .run_blocking(move || Ok(ledger.replace(expected, replacement)))
+            .run_blocking(move || {
+                let next = replacement.revision;
+                let result = ledger.replace(expected, replacement);
+                observe_cas(context.as_ref(), expected, next, &result);
+                Ok(result)
+            })
             .await?
     }
 }

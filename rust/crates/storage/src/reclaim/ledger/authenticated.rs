@@ -11,7 +11,11 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use super::{CasOutcome, Ledger, LedgerSnapshot};
 use crate::{
     Error, ObjectKey,
-    reclaim::{image, names::ObjectCoordinate},
+    reclaim::{
+        image,
+        names::ObjectCoordinate,
+        trace::{CasObservation, observe_grant},
+    },
     sealing::cipher::Cipher,
 };
 
@@ -133,7 +137,7 @@ impl ReclamationLedger {
             erasure,
             cipher: Arc::clone(&self.cipher),
         };
-        match snapshot.cas(installed).await? {
+        match snapshot.cas(installed, "install", &[]).await? {
             CasOutcome::Committed { revision } => Ok(InstalledEpoch {
                 database: self.database,
                 epoch,
@@ -150,7 +154,7 @@ impl ReclamationLedger {
                 snapshot.revision()
             } else {
                 let state = install_state(&snapshot.state, epoch)?;
-                match snapshot.cas(state).await? {
+                match snapshot.cas(state, "install", &[]).await? {
                     CasOutcome::Committed { revision } => revision,
                     CasOutcome::Conflict => continue,
                 }
@@ -198,11 +202,20 @@ impl ReclamationSnapshot {
     }
 
     pub fn pending_grants(&self) -> impl Iterator<Item = CommittedGrant> + '_ {
-        self.state.pending_grants().map(CommittedGrant)
+        self.state
+            .pending_grants()
+            .map(|grant| self.read_back_grant(grant))
     }
 
     pub fn retry_grant(&self, name: Name) -> Option<CommittedGrant> {
-        self.state.retry_grant(name).map(CommittedGrant)
+        self.state
+            .retry_grant(name)
+            .map(|grant| self.read_back_grant(grant))
+    }
+
+    fn read_back_grant(&self, grant: Grant) -> CommittedGrant {
+        observe_grant(&grant, self.revision());
+        CommittedGrant(grant)
     }
 
     pub(in crate::reclaim) async fn register_allocation(
@@ -221,7 +234,7 @@ impl ReclamationSnapshot {
             children,
         )
         .map_err(refused)?;
-        self.cas(state).await
+        self.cas(state, "allocate", &[]).await
     }
 
     pub(in crate::reclaim) async fn release_allocation(
@@ -236,7 +249,7 @@ impl ReclamationSnapshot {
             return Ok(true);
         }
         Ok(matches!(
-            self.cas(state).await?,
+            self.cas(state, "release_allocation", &[]).await?,
             CasOutcome::Committed { .. }
         ))
     }
@@ -251,7 +264,7 @@ impl ReclamationSnapshot {
     ) -> Result<CasOutcome> {
         let installed = self.state.require_installed(epoch).map_err(refused)?;
         let state = rtdb_reclaim::advance_head(installed, edges, head).map_err(refused)?;
-        self.cas(state).await
+        self.cas(state, "advance_head", &[]).await
     }
 
     /// Admits the replacement before dropping any older recovery roots in the same revision.
@@ -305,7 +318,7 @@ impl ReclamationSnapshot {
         for (_, _, id) in superseded {
             state = rtdb_reclaim::release(&state, id, Reason::Released).map_err(refused)?;
         }
-        self.cas(state).await
+        self.cas(state, "retain_checkpoint", &[]).await
     }
 
     /// Commits grants against the supplied applied head.
@@ -321,7 +334,7 @@ impl ReclamationSnapshot {
         if grants.is_empty() {
             return Ok(GrantOutcome::NoEligibleObjects);
         }
-        match self.cas(state).await? {
+        match self.cas(state, "grant", &grants).await? {
             CasOutcome::Committed { revision } => Ok(GrantOutcome::Committed {
                 revision,
                 grants: grants.into_iter().map(CommittedGrant).collect(),
@@ -332,16 +345,24 @@ impl ReclamationSnapshot {
 
     pub async fn settle(self, grant: &CommittedGrant, outcome: Settled) -> Result<CasOutcome> {
         let state = rtdb_reclaim::settle(&self.state, grant.grant(), outcome).map_err(refused)?;
-        self.cas(state).await
+        self.cas(state, "settle", std::slice::from_ref(grant.grant()))
+            .await
     }
 
-    async fn cas(self, state: State) -> Result<CasOutcome> {
+    async fn cas(self, state: State, change: &'static str, grants: &[Grant]) -> Result<CasOutcome> {
         let database = self.state.database();
         let revision = self.storage.next_revision()?;
         let binding = associated(database, revision);
         let plaintext = encode(&state, &self.erasure)?;
         let sealed = self.cipher.seal(&binding, &plaintext)?;
-        self.storage.cas(sealed).await
+        let observation = rtdb_types::dst_trace::enabled().then(|| CasObservation {
+            database,
+            epoch: state.epoch(),
+            head: state.head(),
+            change,
+            grants: grants.to_vec(),
+        });
+        self.storage.cas_observed(sealed, observation).await
     }
 }
 
@@ -613,7 +634,10 @@ mod tests {
         let released =
             release_allocation(snapshot.state(), writer.producer(), retired.name()).unwrap();
         assert!(matches!(
-            snapshot.cas(released).await.unwrap(),
+            snapshot
+                .cas(released, "release_allocation", &[])
+                .await
+                .unwrap(),
             CasOutcome::Committed { .. }
         ));
         let GrantOutcome::Committed { grants, .. } = ledger
@@ -732,7 +756,10 @@ mod tests {
         .unwrap();
         let released = release_allocation(&allocated, producer, object).unwrap();
         assert_eq!(
-            snapshot.cas(released).await.unwrap(),
+            snapshot
+                .cas(released, "release_allocation", &[])
+                .await
+                .unwrap(),
             CasOutcome::Committed { revision: 2 },
         );
         let GrantOutcome::Committed {
@@ -752,7 +779,10 @@ mod tests {
         let successor = open();
         assert_eq!(successor.install(2).await.unwrap().revision(), 4);
         let old_state = stale.state().clone();
-        assert_eq!(stale.cas(old_state).await.unwrap(), CasOutcome::Conflict);
+        assert_eq!(
+            stale.cas(old_state, "stale_fixture", &[]).await.unwrap(),
+            CasOutcome::Conflict
+        );
         let recovered = successor.read().await.unwrap();
         assert!(recovered.state().require_installed(1).is_err());
         assert_eq!(recovered.pending_grants().collect::<Vec<_>>(), grants);

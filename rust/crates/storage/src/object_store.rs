@@ -762,11 +762,12 @@ impl ObjectStore for MemoryStore {
 
     async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<Settled> {
         let key = deletion.key();
-        Ok(if self.objects.write().remove(key).is_some() {
+        let outcome = if self.objects.write().remove(key).is_some() {
             Settled::Deleted
         } else {
             Settled::ConclusivelyAbsent
-        })
+        };
+        Ok(deletion.confirm(outcome))
     }
 }
 
@@ -1277,6 +1278,26 @@ impl LocalStore {
             .await
     }
 
+    async fn remove_in_region(
+        &self,
+        key: ObjectKey,
+        deletion: Option<GrantedDeletion>,
+    ) -> Result<Settled> {
+        check_key(&key)?;
+        let path = self.path(&key);
+        let root = self.root.clone();
+        let mapped = Arc::clone(&self.mapped);
+        let apple_sync = self.apple_sync;
+        let segments = Arc::clone(&self.segments);
+        self.io
+            .run(move || {
+                remove_object(&segments, &root, &key, &path, &mapped, apple_sync)?;
+                let outcome = Settled::Deleted;
+                Ok(deletion.map_or(outcome, |deletion| deletion.confirm(outcome)))
+            })
+            .await
+    }
+
     async fn publish_file(&self, key: &ObjectKey, input: AdmittedFile) -> Result<()> {
         let (root, path, key) = (Arc::clone(&self.root), self.path(key), key.clone());
         let catalog = self.catalog.clone();
@@ -1623,19 +1644,12 @@ impl ObjectStore for LocalStore {
     }
 
     async fn delete(&self, key: &ObjectKey) -> Result<()> {
-        check_key(key)?;
-        let path = self.path(key);
-        let root = self.root.clone();
-        let mapped = Arc::clone(&self.mapped);
-        let apple_sync = self.apple_sync;
-        let segments = Arc::clone(&self.segments);
-        let key = key.clone();
-        self.io.run(move || remove_object(&segments, &root, &key, &path, &mapped, apple_sync)).await
+        self.remove_in_region(key.clone(), None).await.map(drop)
     }
 
     async fn delete_granted(&self, deletion: GrantedDeletion) -> Result<Settled> {
-        self.delete(deletion.key()).await?;
-        Ok(Settled::Deleted)
+        let key = deletion.key().clone();
+        self.remove_in_region(key, Some(deletion)).await
     }
 
     async fn forget(&self, key: &ObjectKey) -> Result<()> {

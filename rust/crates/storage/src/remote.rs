@@ -137,7 +137,7 @@ pub trait ClassicVersionRetirement: Send + Sync {
     /// Settles data versions of the permanently closed fresh allocation.
     async fn erase_granted(
         &self,
-        _deletion: GrantedDeletion,
+        _deletion: &GrantedDeletion,
         _namespace: &S3ObjectNamespace,
         _path: &Path,
     ) -> Result<Settled> {
@@ -646,7 +646,10 @@ impl ObjectStore for RemoteStore {
             .ok_or_else(|| Error::Closed("The remote store has no version namespace".into()))?;
         let path = self.objects.path(deletion.key())?;
         self.io
-            .run_async(async move { inventory.erase_granted(deletion, &namespace, &path).await })
+            .run_async(async move {
+                let outcome = inventory.erase_granted(&deletion, &namespace, &path).await?;
+                Ok(deletion.confirm(outcome))
+            })
             .await
     }
 }

@@ -86,10 +86,20 @@ impl Backend for RemoteLedger {
             .await?
     }
 
-    async fn cas(&self, expected: u64, replacement: Entry) -> Result<bool> {
+    async fn cas(
+        &self,
+        expected: u64,
+        replacement: Entry,
+        context: Option<CasObservation>,
+    ) -> Result<bool> {
         let ledger = self.clone();
         self.io
-            .run_async(async move { Ok(ledger.replace(expected, replacement).await) })
+            .run_async(async move {
+                let next = replacement.revision;
+                let result = ledger.replace(expected, replacement).await;
+                observe_cas(context.as_ref(), expected, next, &result);
+                Ok(result)
+            })
             .await?
     }
 }
