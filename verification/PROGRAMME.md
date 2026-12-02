@@ -79,7 +79,10 @@ Goal: no entitled reader on any node, and no admitted in-flight request, ever lo
 Readers, caches and compaction jobs hold session roots, and ending a root also ends the dependent process-local state.
 The history floor bounds logical admission and the journal trim floor follows recovery coverage.
 RL-1–RL-17 and the reclaim model carry GC-1, GC-2 and LIVE-2.
-The checks cover reader I/O, collector turnover, authority changes and the composed root transitions.
+The [reader profile](tla/RTDBReclaim-reader.cfg) checks that a root stays live through the last in-flight operation.
+The [turnover profile](tla/RTDBReclaim-turnover.cfg) checks eventual grant settlement across a writer change.
+The [authority profile](tla/RTDBReclaim-authority.cfg) fences grants by both the writer epoch and the ledger revision, including a [same-epoch stale-revision control](tla/RTDBReclaim-stale-snapshot.cfg).
+The [composition profile](tla/RTDBReclaim-composition.cfg) checks live-reader, recovery and fork coverage under a common ledger.
 
 **Earlier evidence:** Provider leases (hosted journal, sealed delivery) used bounded deadlines on monotonic clocks, checked when each provider request was admitted.
 Superseded tries and search runs were retained through the legacy garbage window.

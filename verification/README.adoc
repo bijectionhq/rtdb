@@ -21,6 +21,10 @@ The workflow advances the recovery floor and reaches an erasure receipt after th
 The link:rtdb/evidence/W1-1.8-composed.md[composed gate evidence] also records rejection of an append before installation under the named writer-safety control.
 Individual model retirements cite the replacement invariants and controls that cover their obligations.
 
+The reclamation fragment checks link:tla/RTDBReclaim-turnover.cfg[collector turnover], link:tla/RTDBReclaim-reader.cfg[open reader I/O], link:tla/RTDBReclaim-authority.cfg[grant authority] and link:tla/RTDBReclaim-composition.cfg[shared storage and recovery roots].
+Those profiles check `NoGrantInReach`, `LiveObjectsPresent`, `RecoveryKept`, `EpochFencesGrants`, `AppendAfterInstall` and eventual grant settlement.
+The link:rtdb/evidence/W3-S14-snapshot.md[reclamation gate evidence] records the four baselines and the controls for stale ledger revisions, early release, premature trim and the other weakened transitions.
+
 The studies below record the verification of earlier mechanisms.
 The link:future/README.md[future studies] are outside the kernel release gate.
 

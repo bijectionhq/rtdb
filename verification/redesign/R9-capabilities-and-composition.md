@@ -31,6 +31,10 @@ Every recent real defect was compositional: cross-node reader stranding with eve
 
 ## Composed storage and recovery
 
+The kernel [reclamation composition profile](../tla/RTDBReclaim-composition.cfg) checks live reader and fork reachability, the recovery trim floor and eventual grant settlement over one ledger.
+The [reclamation gate](../rtdb/evidence/W3-S14-snapshot.md) records its baseline and weakened transitions.
+The earlier study below also covers whole-residence disposal and its receipt.
+
 [ResidenceComposition](../tla/ResidenceComposition.tla) uses one state for the serving catalog, installed checkpoint, admitted query, provider read, recovery cursor, shared fork and directory phase.
 A provider read retains its own dependency after the query closes.
 An installed successor updates the trim bound, while an admitted recovery keeps the older suffix and publications readable.
