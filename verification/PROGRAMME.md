@@ -6,6 +6,11 @@ Nine workstreams remain before RTDB can claim its requirements end to end; each 
 Source of truth: `dev/doc/rtdb-formal-verification-design.adoc`, `dev/doc/structural-redesign.adoc` and `verification/results/2026-11-21.adoc` on RTDB main.
 This programme supersedes the earlier Claude Docs copy after the second structural review.
 
+The [kernel design](kernel/README.md) and [applied decisions](kernel/DECISIONS.md) govern the current rollout.
+The [kernel guarantees](../dev/doc/rtdb-kernel-guarantees.adoc) state the observable contracts for that rollout.
+The workstreams below retain the original programme numbering and evidence.
+Kernel wave ownership, proof ports and gate requirements use the numbering in the unified design.
+
 ## Ground rules
 
 Every agent works in RTDB (`github.com/bijectionhq/rtdb`), not Bijection, and follows the repo's own `AGENTS.md` and `dev/CODING.adoc`.
@@ -175,18 +180,26 @@ Compiler, release and installed journal correspondence remain open.
 
 Goal: every point and range read in production agrees with the bitemporal reference, including precedence, clipping, interval endpoints, DELETE and ERASE.
 
+**Kernel target:** Within a database, recorded batch system times strictly increase with journal position.
+An event's precedence is its batch system time followed by its operation ordinal.
+A read selects a positional cut `c` and a separate system-time cap bounded by the last batch time at or below `c`.
+TH1 and TR5 give the sub-cut rule, including the effect of ERASE at every cap.
+TR18 and TF3 require canonical valid-time fragments for each origin, preserving the visible region and coalescing adjacent fragments with the same system interval.
+The [temporal traceability table](kernel/3-temporal.md#35-traceability-old--new) maps the previous TIME properties and obligations to the kernel laws.
+
 **Already in place:** Lean proves the oracle, erase projection, captured history and projected ceiling. Both Rust resolvers and the visibility rectangles agree with the reference on 4,096 generated observations. Verus checks the temporal, interval and ceiling decisions and the fragment refinement.
 
 **Start from:** `rust/crates/temporal`; `lean/{History,Trace}.lean`; Verus areas `ceiling`, `temporal_admission`, `interval_intersection`.
 
-**Open obligations:**
+**Kernel obligations:**
 
-1. For TIME-1, select by original position and system-time cap, break ties by original position and ordinal, and preserve same-time steps at their positional cuts.
+1. Establish TH1 and TR5 for the installed production history.
 2. Write end-to-end contracts for the resource and visitor shells around the verified decisions.
-3. Prove the observable decomposition of range answers into the verified point decisions.
+3. Prove canonical range decomposition and its refinement to the verified point decisions.
 4. For TIME-2 and SNAP-1, prove preservation of the original winner or explicit erasure across suffix extension, compaction, recovery and nested forks.
-5. Exercise the 10/20/15/40 correction, tied times across a cut and expiry during idleness.
-6. Compare paired histories with independent clock samples and the same funded observation schedule. Controls use order as the clock, floor the clock only on writes, charge hidden work to public turns, reopen on cap plus await, collapse tied positions and substitute an older winner after erasure.
+5. Exercise the correction trace, same-batch operation ties and a post-cut ERASE at an earlier system-time cap.
+
+**Earlier evidence:** The following records the pre-kernel resolver, placed history and funded paths.
 
 The [exact-cut model](tla/ExactTemporalCut.tla) and [Lean selection laws](lean/ExactTemporalCut.lean) exercise the position and cap distinction.
 The model includes no-lead, position-tie, erased-winner and cap-plus-await controls, with reachability cases for late correction, ties and erasure.
@@ -208,7 +221,7 @@ The guarded append owns the authenticated original quorum and physical cutoff.
 The payer and the app own service admission, exact recovery disclosure and the scheduled answer-or-cover boundary.
 Provider-wide replay correspondence, the remaining owned history addresses and public version and continuation projections, and full cross-service timing correspondence remain open.
 
-**Done when:** the production path from stored events to returned rows refines the Lean reference, and the half-open, future-ERASE and tie mutations fail in the composed check.
+**Done when:** the production path from stored events to returned rows refines the Lean reference, and the half-open, future-ERASE and same-batch order mutations fail in the composed check.
 
 ## W5 · Compaction refinement
 

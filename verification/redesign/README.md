@@ -2,7 +2,8 @@
 
 The structural redesign separates transaction identity, serving authority, residence holds, key custody and the SQL scoring contract.
 The first review established R1–R9.
-The second review revises the custody and erasure contracts and adds the placed serving and search work.
+The second review revised the custody and erasure contracts and added the placed serving and search work.
+The [kernel design](../kernel/README.md) and its [applied decisions](../kernel/DECISIONS.md) govern the current rollout.
 
 ## Status
 
@@ -22,7 +23,7 @@ Dependency order: R4 and R6 can proceed in parallel; R5 needs R4; R7 needs R5 an
 
 ## Contract choices
 
-- A client system time may not lead the source log's append time.
+- A client-supplied system time must advance the previous batch's time, be addressable and respect the configured lead bound.
 - A basis is a logical coordinate; an admitted handle is never resumed, and clients re-admit at the same basis.
 - A view admitted before an erasure keeps its answers until the erasure deadline (at most 120 s after the erase commits), then fails with `rtdb/erased-under-view`; SNAP-1 and DUR-1 are amended accordingly.
 - Privacy erasure reaches forks sharing the custody domain.
@@ -31,13 +32,13 @@ Dependency order: R4 and R6 can proceed in parallel; R5 needs R4; R7 needs R5 an
 - Physical erasure (OPT-2) is in scope with a declared bound; non-interference (OPT-3) only for rows and search scores of fresh views.
 - XTDB wire, configuration and storage compatibility is not a constraint; hard cutovers are allowed.
 
-## Coordinates (shared by every note)
+## Kernel temporal coordinates
 
-- **History** uses transaction system time, bounded by the log clock. No physical decision reads it.
-- **Reclamation** uses a monotone catalog generation recorded by the residence ledger.
-- **Liveness of holders** uses node-local monotonic durations only, to expire holds that stop renewing.
-- **Receipt expiry** uses the recorded log time.
-- **Erasure deadlines** use the custody grant clock and start at commit.
+- **Journal position** orders batches and control records within an incarnation.
+- **System time** strictly increases on batches and is recorded once.
+- **Event order** is the pair of batch system time and operation ordinal.
+- **Read basis** selects a positional prefix, with a separate system-time cap.
+- **Receipt expiry** uses the recorded history time.
 
 ## Second review
 

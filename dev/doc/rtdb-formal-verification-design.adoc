@@ -102,13 +102,18 @@ Apply the latest applicable ERASE for the entity in the captured history, respec
 Then select the last surviving event for that entity that covers the valid point and is visible at the requested system coordinate.
 A winning PUT supplies the row and a winning DELETE supplies absence.
 A prior ERASE can leave a subsequent PUT visible only under the normal time and ordering rules.
-The source-to-model map must state whether committed ordering and system timestamps alone determine precedence or need an additional transaction or operation coordinate.
+The kernel's precedence coordinate is the pair of the recorded batch system time and the operation ordinal.
+Batch system time strictly increases in journal order, and the ordinal orders operations within a batch.
+The selected prefix is bounded by the last batch time at or below its cut.
+The system-time cap bounds the ordinary events in the prefix, and erasures in the prefix apply at every cap.
 
 For a range, the returned fragments represent exactly the same answers at every included point.
 They carry the identity and system origin needed by exposed projections and later visibility operations.
 For each answerable point, a row origin contributes at most one visible answer for its entity.
-When fragment decomposition is an implementation detail, compare the induced point observations.
-When a supported projection exposes system endpoints, valid endpoints, row identity, cardinality, or order, compare those observations as required by that projection.
+The kernel compares canonical rows as well as induced point observations.
+For each row origin, the canonical fragments are pairwise disjoint and cover its visible region.
+Two fragments of one origin with equal system intervals are coalesced when their valid intervals are adjacent.
+Compare exposed system endpoints, valid endpoints, row identity, cardinality and order under the supported projection.
 Half-open bounds, equal endpoints, unbounded queries, and representable extrema are part of the domain.
 Treat sentinel encodings as explicit conventions in the refinement map.
 

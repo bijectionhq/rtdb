@@ -2,7 +2,46 @@
 
 Hosted and server Multi share the `MultiDatabase` and `MultiServing` engine.
 They use the signed writer-driven Logkeeper for application history.
-This document describes the journal contract and hosted configuration.
+This document records the writer-driven journal adoption and hosted configuration.
+The kernel rollout changes the writer and activation contracts as specified below.
+
+## Kernel rollout
+
+The [unified design](../../verification/kernel/README.md) and [applied decisions](../../verification/kernel/DECISIONS.md) define the target.
+The numbered sections below record the earlier writer-driven adoption.
+
+**Writer takeover.** Logkeeper's committed epoch is the fence for application writes.
+A preferred candidate seeds its next attempt from the observed epoch and claims with `seal(stream, epoch, Quiet{q_W})` when the holder has gone quiet.
+The keeper enforces the guard using elapsed local time.
+A release to the candidate or to any holder, or an observed Custody tenure, permits an unguarded claim.
+A planned handoff records `Release{to?, retire}` and the candidate verifies the expected release at the sealed head.
+On a fence, the holder withdraws and the next attempt uses the returned epoch and tenure.
+There is no competing-seal delay.
+A successful claimant catches up through the sealed head and installs its epoch in the reclamation ledger before appending, admitting durable roots or serving as writer.
+It acknowledges only after reading back its effect in the admitted epoch.
+
+**Placement and clock observations.** The directory and gateway select and route to the preferred holder.
+They influence when a candidate attempts a claim.
+A live holder can reconfigure the keeper ensemble without changing its epoch.
+A Custody tenure can repair the ensemble and the preferred writer can claim it immediately.
+Stream genesis and startup enforce `quiet_ms ≥ 4 × q_W`.
+Keeper clock stamps support system-time accuracy checks, while epoch admission and replay use the committed journal evidence.
+Under the G14.2 progress assumptions, a lost holder is replaced within the rate-adjusted quiet bound plus event delivery, seal and catch-up.
+
+**Activation.** A conditional control append uses the sealed control head.
+A lossless successor publishes only after verifying the predecessor's terminal `End` and the exact installed cut.
+For declared loss, publication verifies the source cut and waits for the bounded serving lease to drain after committed closure is observed.
+The predecessor thereafter admits no by-name reads and sends no acknowledgements.
+Each process renews one serving lease lazily by reading the current ledger and activation binding.
+The lease bounds stale admission and acknowledgement for declared loss, and stale disclosure for erasure.
+It does not confer a writer epoch.
+
+**Journal records.** The release record carries a target and retirement intent.
+Logkeeper's conditional `End` makes retirement terminal.
+Each RTDB envelope carries its checked `replay_from` pointer to the most recent earlier `Announce`.
+Holds are RTDB history records.
+Bijection-authored timed originals enter as ordinary RTDB batches.
+See the [kernel guarantees](rtdb-kernel-guarantees.adoc) for recovery, lineage, noninterference and disposal.
 
 ## 0. Decisions in force
 

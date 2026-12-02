@@ -119,6 +119,19 @@ This is a lifecycle in itself 😃
 
 (see `xtdb.indexer.LogProcessor`, `xtdb.api.log.Watchers`)
 
+=== Native RTDB kernel rollout
+
+RTDB's target uses the journal epoch as the application write fence in both modes.
+Default mode claims a sequenced term on the replica log.
+Multi claims a Logkeeper writer epoch, typically with a keeper-local quiet guard.
+The candidate applies through the claimed head and installs the epoch in the reclamation ledger before appending or serving as writer.
+An acknowledgement follows read-back of its admitted batch.
+A directory assignment or a keeper clock observation can affect when work is attempted.
+A bounded serving lease controls stale admission and acknowledgement at declared-loss publication, and stale disclosure at an erasure deadline.
+See link:rtdb-kernel-guarantees.adoc[RTDB kernel guarantees] for the progress bounds and activation contract.
+
+=== JVM log processor
+
 Leadership is settled in the replica log, which is already a durable total order that every node reads — so there is no coordinator, no vote, and nothing outside the log to keep in step with it.
 
 A node claims by appending a no-op stamped one *term* above the highest it has read.

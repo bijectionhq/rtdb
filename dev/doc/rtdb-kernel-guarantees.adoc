@@ -1,0 +1,94 @@
+= RTDB kernel guarantees
+
+These are the target contracts for the kernel rollout.
+The verification programme tracks which production paths have evidence for each contract.
+See link:../../verification/kernel/README.md[unified design], link:../../verification/kernel/DECISIONS.md[applied decisions] and link:../../verification/PROGRAMME.md[verification programme].
+
+== Intake and changes
+
+G3.5 Default-mode intake::
+Each source-acknowledged submission is resolved exactly once, in source order.
+The source await coordinate maps to the replica position that resolved it.
+Recovery resumes each feed from the intake watermark in the installed fold.
+A source acknowledgement confirms intake, while a transaction acknowledgement confirms the resolved batch and its outcome.
+
+G5.8 Change pages::
+For a database and a range `(after, through]`, Changes returns exactly the committed batches in that range in history order, with each projected batch kept whole.
+It refuses with `cursor-expired` if `after` lies below the greater of the journal trim floor and the logical history floor.
+A page is a read at cut `through` admitted with `seen` set to the applied head.
+It uses the same label projection and erasure rules as Query.
+An erasure at or below `through` hides the erased events at every page position.
+An erasure in `(through, seen]` causes a touching page to refuse with `rtdb/erased-under-view`.
+A consumer can request an explicit hold to keep a starting cut available beyond its session.
+
+== Recovery and availability
+
+G8.5 In-domain backups::
+An in-domain backup at cut `c` restores offline into a fresh incarnation at exactly the state folded through `c`.
+If an ERASE committed after `c` has reached its physical-erasure deadline, restoration refuses with `rtdb/backup-erased{e}`, where `e` is the erasing position.
+An independent export is re-encrypted under its own keys and has its own erasure authority.
+
+G9 Declared loss::
+A surviving server cursor, checkpoint announcement or client token above the surviving head is evidence of regression.
+After catch-up, a token above that head refuses with `rtdb/journal-regressed`.
+An overlapping frame that disagrees with a retained chain digest also reveals regression.
+Detection depends on surviving evidence outside the supported fault model.
+After detected loss, writes stop until an authorized, client-visible declaration creates a fresh successor at a cut `s` verified against the predecessor.
+In Multi the evidence is a survivor certificate or verified backup checked against the journal anchor.
+In default mode the evidence is a verified checkpoint or backup.
+The declaration names `s`, outcomes above it are unknown, and affected read and await tokens refuse with `rtdb/history-truncated`.
+
+G14.2 Writer replacement::
+Progress assumes eventual bounded message delays, a responsive log, readable storage and keys, and an eligible live candidate.
+In Multi, the continuously preferred and active candidate takes over after the keeper quiet bound `q_W`, adjusted for clock rate, plus event delivery, seal and catch-up.
+Under the same progress assumptions, default mode eventually replaces a lost writer using sequenced replica terms.
+Its replacement time is measured in deployment qualification.
+
+== Erasure and disposal
+
+G11.2 Earlier and lagging views::
+Let `e` be the erasing position and `δₑ` its recorded deadline.
+A view admitted before `e` committed keeps its original answers until `δₑ`, subject to its other admission conditions.
+At and after `δₑ`, a touching read at a cut below `e` refuses with `rtdb/erased-under-view`.
+A new admission at cut `c` with `c < e ≤ seen` refuses touching reads immediately.
+At and after the deadline, a server that has yet to apply `e` or has a pending inherited erasure also refuses touching reads.
+Fresh reads at or beyond the applied erasure omit the erased events at every system-time cap.
+
+G12 Physical erasure and disposal::
+By `δₑ + P`, where `P` is the declared physical-erasure bound, the complete engine inventory can no longer yield erased material.
+This covers sealed source and replica frames, checkpoint and object versions, in-domain backups, replicas, receipts, sharing forks and process-local caches.
+Plaintext returned to a client and independently keyed exports fall outside that inventory.
+The deadline uses a writer observation after committed read-back and can advance if the ledger CAS finishes too late to leave the required serving-lease margin.
+The engine rotates and destroys key generations using its ledger-derived inventory, and each plaintext cache follows the life of its root.
+The platform supplies the keys.
+Default-mode physical erasure requires sealed log frames.
+Disposal applies the corresponding bound to the whole incarnation, accounting for generations retained by sharing forks.
+The engine records an erasure receipt in a system batch.
+For disposal it records a plan receipt before the terminal `End` in Multi or `Detach` in default mode, derives the receipt from that plan and terminal evidence, and obtains completion status from `KeyService`.
+
+== Incarnations and scope
+
+G15 Database noninterference::
+For fixed identities, grants, bases and statement context, a database's answers, history, outcomes and recovery are invariant under another database's activity or faults, subject to declared shared budgets.
+Erasure inherited by a same-tenant sharing fork is the cross-database exception.
+The child's own writer commits the inherited erasure in the child's history.
+
+G16 Name binding and lineage::
+At each control position a name resolves to at most one active incarnation.
+A conditional control append changes the binding, and a retired or superseded incarnation cannot commit or reuse its identity.
+Multi orders name changes in its activation stream.
+Default mode orders `Attach` and `Detach` operations in its primary database's history.
+A Multi successor or fork starts at exactly the state folded through one verified source cut and records that lineage before serving.
+Once a declared-loss successor is published, the predecessor stops issuing acknowledgements and admitting by-name reads.
+Publication waits for the predecessor's serving lease to have drained.
+
+G18 Verifiable Multi history::
+Given the configured journal trust anchor and proof, any third party can verify the stored frame digest at an incarnation and position, consistency of two prefixes and lineage to a successor cut.
+This evidence survives trims, holder and keeper changes, recovery and quorum loss.
+The proof identifies the encoded transaction while the body is retained and its key is live.
+The retained proof after erasure authenticates the sealed frame digest.
+
+G19.4 Label-scoped noninterference::
+Queries and Changes evaluate the label projection associated with the authenticated capability before they select results.
+For fixed authorized inputs, data outside that projection cannot change rows, search scores, errors or change pages.
+Sharing forks stay within one tenant, and an ERASE capability covers every member of the sharing key domain.

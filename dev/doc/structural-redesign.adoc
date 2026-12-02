@@ -2,21 +2,20 @@
 
 Six guarantees could not be closed in the inherited architecture.
 Three independent designs converged on the replacement below.
-This document is the target contract for the redesign increments.
+This document records the redesign increments.
 The second review's Multi serving and custody boundaries extend that design.
+The link:rtdb-kernel-guarantees.adoc[RTDB kernel guarantees] define the target for the minimal-kernel rollout.
 
 == Owner decisions
 
-* The resolver assigns system time from the authenticated source-log append observation and the preceding history coordinate. Owned publications use distinct history coordinates.
-* A client-supplied system time must be strictly later than the preceding system time, otherwise the transaction aborts; as in XTDB, it may lead the source-log append observation, and later automatic assignments are smoothed past it.
+* The resolver assigns one strictly increasing system time to each batch in a database history.
+  An explicit time must follow the preceding batch and respect the configured lead bound and the addressable time range.
+  A refused explicit time records an aborted batch at the automatically assigned time when that time is addressable.
 * An await token establishes a causal lower bound.
   A system-time cap filters the chosen prefix, and a fresh admission can include later corrections below that cap.
   An issued exact snapshot token identifies the same applied cut on every successful re-admission under current authorization, retention and custody.
-  A placed SQL token seals the original owner, partition position, physical generation, historical cap and clock interpretation.
-  A reopened node can serve the identical installed cut or reconstruct it from the sealed checkpoint and its protected replica suffix.
-  A genesis cut requires the retained replica range from the initial position.
-  Reconstruction retains journal custody through answer release and requires the exact target tail and data head.
-  An advanced head with the same historical timestamp never substitutes for the captured position.
+  A token names a logical database incarnation and cut.
+  Re-admission applies the original statement context and checks the current history floor and erasure state.
 * A view admitted before an erasure keeps its answers until the erasure deadline; afterwards a read that needs destroyed key material fails with `rtdb/erased-under-view`.
   SNAP-1 and DUR-1 are amended accordingly.
 * An erasure reaches forks that retain shared custody of that history.
@@ -26,27 +25,17 @@ The second review's Multi serving and custody boundaries extend that design.
 
 == Coordinates
 
-A decision's identity and serialization order use its authenticated history, partition and position.
-Operation ordinals preserve the original order within each decision.
-Temporal SQL system time is nondecreasing and may tie.
-An automatic assignment uses the maximum of the previous system time and the original append observation, or the append observation at genesis.
-A corrected external hint retains its provenance and is admitted as system time under the same rule, stepped past the preceding system time when it does not advance it.
-Resolve SQL precedence inside a selected positional cut, filtering by system and valid time, and resolve equal system times by position and ordinal.
-Equal-time overwritten events remain identifiable at their positional cuts.
-A superseded equal-time event has no positive-length SQL system-time interval.
-The installed clock authority independently samples a durable monotone frontier, including while application histories are idle.
-A successor preserves its clock domain's frontier and fences the old authority.
-Live judgments require freshly certified evidence in the correct domain.
-The receiver binds its decision observation to the original predecessor, attempt, temporal terms, effects and outcome at the ordering step.
-Replay preserves that evidence.
-SQL CURRENT_TIMESTAMP uses the recorded query or decision clock.
-Physical acceptance requires certified bounds and timely original evidence from the journal's promised event.
-A copied record and a subsequent clock reading carry no original vote.
-Catalog admission uses a monotone floor recorded by the residence ledger.
-Physical reclamation requires a grant from the storage owner.
-Expiry closes issuance. Retained operations keep their dependencies until drain or an enforced bound through their last possible access.
-Receipt deadlines use the installed decision clock.
-Erasure starts at publication of the erasing generation and uses the custody authority's bounded grant clock.
+A batch's identity and serialization order use its database incarnation and journal position.
+Its recorded system time strictly increases in batch order (TS1, TS6).
+Automatic assignment uses the observed time at genesis and the maximum of the observation and the preceding system time plus one microsecond thereafter (TS2).
+An external hint is bounded by the observation and configured lead, then stepped past the preceding system time (TS4, TS7).
+Assignment returns an addressable time and replay uses the recorded batch time unchanged (TS5, TS9).
+If default assignment itself exhausts the addressable range, intake refuses (TS5).
+For any cut `c`, `t_c` is the recorded time of the last batch at or below `c`.
+An event belongs to that prefix exactly when its system time is at most `t_c` (TH1).
+Event precedence is the pair of its batch's system time and its operation ordinal.
+Only operations in the same batch share a system time.
+A later ordinal in the same batch wins where it covers the same valid point, and the superseded operation contributes no visible interval there (TR12).
 
 == Reclamation and recovery guarantees
 
