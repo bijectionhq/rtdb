@@ -2115,6 +2115,8 @@ surface ConnectionLifecycle {
 ---- RTDB adapter v1 (target design)
 
 -- One adapter submit session resolves batches in submission order.
+-- An admitted submit exchange fixes its writer incarnation and epoch for its lifetime.
+-- A handoff reply at a cut fences every already opened submit exchange from applying a batch above that cut.
 -- Each batch carries its guards and requested history time into the same ordered resolution as its effects.
 -- The session reaches an applied or definite refused outcome for the current batch before dispatching its successor.
 -- An ambiguous outcome, writer fence, journal regression or declared history loss ends the session after the typed refusal.

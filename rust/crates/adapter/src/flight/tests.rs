@@ -1,6 +1,6 @@
 use std::sync::{
     Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
 use futures::{poll, stream};
@@ -64,6 +64,7 @@ struct TestBackend {
     change_ready: Option<Arc<AtomicBool>>,
     recorded_hold: proto::Cut,
     handed_off: proto::Handoff,
+    writer_epoch: Arc<AtomicU64>,
 }
 
 impl TestBackend {
@@ -80,6 +81,7 @@ impl TestBackend {
                 epoch: 8,
                 last_writer: None,
             },
+            writer_epoch: Arc::new(AtomicU64::new(7)),
         }
     }
 
@@ -95,7 +97,25 @@ impl TestBackend {
 
 #[async_trait::async_trait]
 impl Backend for TestBackend {
-    async fn submit(&self, request: proto::SubmitRequest, _: Rows) -> Outcome<SubmitSuccess> {
+    fn bind_writer(&self) -> Outcome<WriterBinding> {
+        Ok(WriterBinding {
+            incarnation: Incarnation(INCARNATION),
+            epoch: Epoch(self.writer_epoch.load(Ordering::Acquire)),
+        })
+    }
+
+    async fn submit(
+        &self,
+        writer: WriterBinding,
+        request: proto::SubmitRequest,
+        _: Rows,
+    ) -> Outcome<SubmitSuccess> {
+        let epoch = self.writer_epoch.load(Ordering::Acquire);
+        if writer.epoch != Epoch(epoch) {
+            return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
+                epoch: Some(epoch),
+            }));
+        }
         let time = request.requested_micros.unwrap();
         self.started.lock().unwrap().push(request);
         if time == 51 {
@@ -191,6 +211,8 @@ impl Backend for TestBackend {
 
     async fn handoff(&self, request: proto::HandoffRequest) -> Outcome<proto::Handoff> {
         assert_eq!(request.from_epoch, Some(7));
+        self.writer_epoch
+            .store(self.handed_off.epoch, Ordering::Release);
         Ok(self.handed_off.clone())
     }
 }
@@ -276,6 +298,96 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         assert!(output.next().await.is_none());
         assert_eq!(backend.started_times(), vec![51]);
     }
+}
+
+#[tokio::test]
+async fn adapter_writer_binding_does_not_follow_a_handoff() {
+    let mut backend = TestBackend::new();
+    backend.handed_off.cut = Some(cut(54));
+    let open = |times: [i64; 2]| {
+        exchange(
+            backend.clone(),
+            schema("rtdb.adapter.v1.submit"),
+            stream::iter(times.map(|time| frame(submit(time), Rows::empty()))),
+        )
+        .unwrap()
+    };
+    let mut idle = open([55, 56]);
+    let mut active = open([52, 53]);
+    check_schema(&active.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::SubmitReply = decode_control(active.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(
+        reply.outcome,
+        Some(proto::submit_reply::Outcome::Validated(_))
+    ));
+
+    let handoff = proto::HandoffRequest {
+        incarnation: Bytes::from_static(&INCARNATION),
+        from_epoch: Some(7),
+    };
+    let mut output = exchange(
+        backend.clone(),
+        schema("rtdb.adapter.v1.handoff"),
+        stream::iter([frame(handoff, Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::HandoffReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(
+        reply.outcome,
+        Some(proto::handoff_reply::Outcome::HandedOff(handoff))
+            if handoff.epoch == 8 && handoff.cut == Some(cut(54))
+    ));
+
+    check_schema(&idle.next().await.unwrap().unwrap()).unwrap();
+    for stream in [&mut active, &mut idle] {
+        let reply: proto::SubmitReply =
+            decode_control(stream.next().await.unwrap().unwrap()).unwrap();
+        assert_eq!(
+            reply.outcome,
+            Some(proto::submit_reply::Outcome::Refusal(refusal(
+                proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: Some(8) })
+            )))
+        );
+        assert!(stream.next().await.is_none());
+    }
+    assert_eq!(backend.started_times(), vec![52]);
+
+    let mut successor = open([57, 58]);
+    check_schema(&successor.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::SubmitReply =
+        decode_control(successor.next().await.unwrap().unwrap()).unwrap();
+    assert!(matches!(
+        reply.outcome,
+        Some(proto::submit_reply::Outcome::Validated(_))
+    ));
+    assert_eq!(backend.started_times(), vec![52, 57]);
+}
+
+#[tokio::test]
+async fn adapter_writer_binding_rejects_a_submit_for_another_incarnation() {
+    let backend = TestBackend::new();
+    let mut request = submit(52);
+    request.incarnation = Bytes::from_static(&[19; 32]);
+    let mut output = exchange(
+        backend.clone(),
+        schema("rtdb.adapter.v1.submit"),
+        stream::iter([
+            frame(request, Rows::empty()),
+            frame(submit(53), Rows::empty()),
+        ]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(
+        reply.outcome,
+        Some(proto::submit_reply::Outcome::Refusal(refusal(
+            proto::refusal::Reason::IncarnationMismatch(proto::Empty {})
+        )))
+    );
+    assert!(output.next().await.is_none());
+    assert!(backend.started_times().is_empty());
 }
 
 #[tokio::test]

@@ -35,6 +35,9 @@ Budget reads belong to RTDB's budget surface.
 
 The Flight router matches `Verb::from_descriptor`, binds the authenticated database and principal, then calls `exchange` with that binding, the schema frame, and the remaining input.
 The `Backend` performs authorization and executes the request through the ordered resolver, exact read path, authorized fold snapshot, durable retention, or fenced handoff port.
+For Submit, `exchange` calls `Backend::bind_writer` once at admission and passes that `WriterBinding` to every ordered submission.
+The backend must check this incarnation and epoch at ordered append and return a typed fence after a handoff supersedes the binding.
+The handoff backend orders publication of the new writer binding with its reply at the committed cut.
 It returns domain refusals as `proto::refusal::Reason`.
 Submit supplies the complete batch, including conditions and fallbacks, to the resolver in a single call.
 `select_changes` calls the fold's range-selected or first-touch primitive with the snapshot's applied head.

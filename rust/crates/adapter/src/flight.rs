@@ -18,6 +18,7 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt, stream::BoxStream};
 use prost::Message;
 use rtdb_fold::changes::feed::Poll;
+use rtdb_types::kernel::{Epoch, Incarnation};
 use std::time::Duration;
 use tonic::Status;
 
@@ -115,6 +116,12 @@ pub enum SubmitSuccess {
     Validated(proto::Validated),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WriterBinding {
+    pub incarnation: Incarnation,
+    pub epoch: Epoch,
+}
+
 /// Kernel execution on one authenticated database route.
 ///
 /// Submit evaluates the exact time, retry key, guards, branch and mutations
@@ -126,7 +133,16 @@ pub enum SubmitSuccess {
 /// Handoff runs through the epoch-fenced writer port.
 #[async_trait::async_trait]
 pub trait Backend: Send + Sync + 'static {
-    async fn submit(&self, request: proto::SubmitRequest, rows: Rows) -> Outcome<SubmitSuccess>;
+    /// Capture the writer for the authenticated submit exchange at admission.
+    fn bind_writer(&self) -> Outcome<WriterBinding>;
+
+    /// Confirm this binding at the ordered append. A superseded writer returns Fenced.
+    async fn submit(
+        &self,
+        writer: WriterBinding,
+        request: proto::SubmitRequest,
+        rows: Rows,
+    ) -> Outcome<SubmitSuccess>;
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream>;
     /// Poll one authorized snapshot with the selected-feed kernel.
     async fn changes(
@@ -154,18 +170,25 @@ pub fn exchange(
         .and_then(Verb::from_descriptor)
         .ok_or_else(|| Status::unimplemented("unknown adapter command"))?;
     check_schema(&first)?;
+    let writer = (verb == Verb::Submit).then(|| backend.bind_writer());
     Ok(try_stream! {
         let options = IpcWriteOptions::default();
         let mut requests = Box::pin(requests);
-        if verb == Verb::Submit {
+        if let Some(writer) = writer {
             yield SchemaAsIpc::new(&SCHEMA, &options).into();
             while let Some(frame) = requests.next().await {
                 let (request, rows) = decode_frame::<proto::SubmitRequest>(frame?)?;
                 validate::submit(&request, &rows)?;
-                use proto::submit_reply::Outcome;
+                use proto::{refusal::Reason, submit_reply::Outcome};
                 let incarnation = request.incarnation.clone();
                 let requested = request.requested_micros;
-                let outcome = match backend.submit(request, rows).await {
+                let resolved = match &writer {
+                    Ok(writer) if incarnation.as_ref() == writer.incarnation.0.as_slice() =>
+                        backend.submit(*writer, request, rows).await,
+                    Ok(_) => Err(Reason::IncarnationMismatch(proto::Empty {})),
+                    Err(reason) => Err(reason.clone()),
+                };
+                let outcome = match resolved {
                     Ok(SubmitSuccess::Applied(applied)) => {
                         validate::applied(&applied, &incarnation, requested)?;
                         Outcome::Applied(applied)
@@ -177,12 +200,12 @@ pub fn exchange(
                     }
                     Err(reason) => Outcome::Refusal(refusal(reason)),
                 };
-                use proto::refusal::Reason;
-                let end_session = matches!(&outcome, Outcome::Refusal(proto::Refusal {
+                let end_session = writer.is_err() || matches!(&outcome, Outcome::Refusal(proto::Refusal {
                     reason: Some(Reason::Unavailable(_)
                         | Reason::Fenced(_)
                         | Reason::JournalRegressed(_)
-                        | Reason::HistoryTruncated(_)), ..
+                        | Reason::HistoryTruncated(_)
+                        | Reason::IncarnationMismatch(_)), ..
                 }));
                 yield encode_frame(proto::SubmitReply { outcome: Some(outcome) }, Rows::empty(), &options)?;
                 if end_session {
