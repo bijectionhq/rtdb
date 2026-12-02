@@ -2,9 +2,10 @@ use std::{collections::BTreeMap, sync::{Arc, OnceLock}};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_crypt::{Generation, Kms, tokens::{ImportedPageKeys, PageKeyId, WrappedPageKey}};
+use rtdb_crypt::{Generation, Kms, tokens::{ImportedPageKeys, PageKey, PageKeyId, WrappedPageKey}};
 use rtdb_storage::{Error, ObjectKey, ObjectStore, ObjectVersionHold};
-use rtdb_types::{Anomaly, PhysicalObjectVersion, Result};
+use rtdb_types::{Anomaly, PhysicalObjectVersion, Result, Timestamp};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 const MAX_INDEX_BYTES: usize = 1 << 20;
@@ -108,6 +109,18 @@ impl StoredPageKeys {
         Ok(keys)
     }
 
+    pub async fn readable(&self, kms: &dyn Kms, now: Timestamp) -> Result<Vec<PageKey>> {
+        let mut keys = Vec::new();
+        for wrapped in self.inherited().await? {
+            match wrapped.open(kms, wrapped.id(), now).await {
+                Ok(key) => keys.push(key),
+                Err(error) if matches!(error.code.as_str(), "rtdb/cursor-expired" | "rtdb/erased-under-view") => (),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(keys)
+    }
+
     pub async fn verify_installation(
         &self, kms: &dyn Kms, through: u64, holds: Option<&dyn ObjectVersionHold>, captured: Option<&[WrappedPageKey]>,
     ) -> Result<Option<Vec<PhysicalObjectVersion>>> {
@@ -140,6 +153,19 @@ impl StoredPageKeys {
             versions.push(version);
         }
         Ok(Some(versions))
+    }
+
+    pub fn custody_commitment(&self, versions: &[PhysicalObjectVersion]) -> Result<[u8; 32]> {
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb.recovery/page-custody/v1\0");
+        digest.update(self.incarnation.as_bytes());
+        digest.update(self.history.as_bytes());
+        for version in versions {
+            let encoded = serde_json::to_vec(version).map_err(|_| invalid())?;
+            digest.update((encoded.len() as u64).to_be_bytes());
+            digest.update(encoded);
+        }
+        Ok(digest.finalize().into())
     }
 }
 

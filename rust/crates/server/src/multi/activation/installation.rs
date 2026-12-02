@@ -454,10 +454,14 @@ impl ActivationAuthority {
         &self, name: &str, incarnation: Uuid, cell: Uuid, application: &JournalTrustAnchor,
     ) -> Result<ServingApplication> {
         self.require_independent_application(name, application)?;
-        let (head, state) = self.read(name).await?;
-        let state = state.ok_or_else(unavailable)?;
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(unavailable)?;
         if state.binding.incarnation == incarnation {
-            return state.commissioned_hosted_application(incarnation, cell, application);
+            let selected = state.commissioned_hosted_application(incarnation, cell, application)?;
+            if selected.portable_pages {
+                self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+            }
+            return Ok(selected);
         }
         self.archived_hosted_application(name, incarnation, cell, application, head).await
     }

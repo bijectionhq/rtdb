@@ -317,6 +317,7 @@ impl Verifier {
             return Err(invalid_readback());
         }
         keys.require_recovery_key(hold).await?;
+        if receipt.page_history.is_some() != checked.installation.page_custody().is_some() { return Err(invalid_readback()); }
         if let Some(history) = receipt.page_history {
             use rtdb_store::StoredPageKeys;
             let pages = StoredPageKeys::new(store, self.incarnation, history.uuid());
@@ -324,6 +325,7 @@ impl Verifier {
                 keys.as_ref(), checked.installation.source_basis().position(), holds, captured.map(|capture| capture.keys.as_slice()),
             )
                 .await?.ok_or_else(invalid_readback)?;
+            if Some(pages.custody_commitment(&versions)?) != checked.installation.page_custody() { return Err(invalid_readback()); }
             checked.versions.extend(versions);
         }
         Ok((checked, hold))

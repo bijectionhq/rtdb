@@ -116,7 +116,10 @@ contract HostedMulti {
         -- The logical history identity is the first incarnation since the last unknown-tail recovery, as established by certified activation publications.
         -- Lossless recovery preserves the logical read positions covered by the certified source cut.
         -- A prepared lossless reservation includes the covered cursor keys in the exact destination restore package.
+        -- An ordinary portable archive includes the covered cursor keys under its authenticated archive custody.
+        -- Staging persists the exact encrypted transfer set before publishing any destination cursor keys.
         -- The destination reports the protected cursor index and wrapped key versions in its custody attestation.
+        -- The authenticated restore checkpoint commits the exact destination versions reported by the attester.
         -- An attester compares a prepared cursor key set to the exact package chosen by signed activation.
         -- Destination cursor custody uses a key generation independent of restored data rotation.
         -- Subsequent moves carry a cursor key only while a continuation under that key may still be redeemed.

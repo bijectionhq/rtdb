@@ -348,7 +348,7 @@ impl Stage {
                     keys.require_recovery_key(hold).await?;
                     Candidate::pending(authority, &self.destination.name, self.operation, source).await?;
                     let page_history = self.verify_staged_page_keys(
-                        store.clone(), keys.as_ref(), candidate.incarnation, installed.source_basis().position(), page_history,
+                        store.clone(), keys.as_ref(), candidate.incarnation, &installed, page_history,
                     ).await?;
                     let uploads = (!uploads.is_closed().await?).then_some(uploads);
                     return Ok((candidate, installed, hold, order.source, uploads, page_history));
@@ -368,7 +368,7 @@ impl Stage {
             if let Some(prefix) = &order.prefix {
                 prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
             }
-            let SelectedBackup { backup, proof, source, prepared: selection, page_keys } = selected;
+            let SelectedBackup { mut backup, proof, source, prepared: selection, page_keys } = selected;
             let manifest = backup.manifest_sha256();
             let signed_source = backup.signed_source_cut();
             if backup.source_basis().incarnation() != *self.operation.predecessor.incarnation.as_bytes() {
@@ -391,7 +391,7 @@ impl Stage {
             }
             let (lineage_version, _) = order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
             let stage_pages = || self.stage_page_keys(
-                store.clone(), keys.as_ref(), candidate.incarnation, backup.source_basis().position(), page_history, page_keys.as_ref(), can_write,
+                store.clone(), keys.as_ref(), candidate.incarnation, &backup, page_history, page_keys.as_ref(), &uploads, can_write,
             );
             let prepared_pages = if let Some(selection) = selection {
                 let staged_pages = stage_pages().await?;
@@ -440,6 +440,7 @@ impl Stage {
                 Ok(database)
             }).await?;
             let staged_pages = if order.prefix.is_some() { prepared_pages } else { stage_pages().await? };
+            if let Some(commitment) = staged_pages { backup.bind_page_custody(commitment); }
             let installed = phase(self.operation.operation_id, "install_destination", async {
                 let held = database.installed_backup().await?.is_some() && database.installed_hold().await?.is_some();
                 if !held {
@@ -460,7 +461,7 @@ impl Stage {
                 return Err(stage_source());
             }
             keys.require_recovery_key(hold).await?;
-            Ok::<_, Anomaly>((candidate, installed, hold, source, Some(uploads), staged_pages))
+            Ok::<_, Anomaly>((candidate, installed, hold, source, Some(uploads), page_history))
         }.await;
         writer_io.close_and_wait().await;
         io.close_and_wait().await;
@@ -527,6 +528,15 @@ impl Stage {
         }
         if pinned.is_some() { return Err(stage_source()); }
         let keys = Arc::new(FileKms::open(&self.source_key_vault, || SystemClock.now().0)?);
+        let supplied = self.archive.as_deref().map(read_archive).transpose()?;
+        let portable = match &supplied {
+            Some(bytes) => Some(phase(self.operation.operation_id, "verify_portable_backup",
+                PortableBackup::verify_history_for(bytes, incarnation, application, keys.clone())).await?),
+            None => None,
+        };
+        let exact_archive = candidate.loss_policy == LossPolicy::Lossless && portable.as_ref().is_some_and(|archive| {
+            verify_selected_cut(archive, application, candidate, boundary).is_ok()
+        });
         let scope = ActivationScope::for_cell(authority.identity(), name, Some(source.cell))?;
         if candidate.loss_policy == LossPolicy::AcceptUnknownTail {
             phase(self.operation.operation_id, "drain_source_grants", authority.wait_recovery_grants_drained(name, self.operation)).await?;
@@ -534,6 +544,9 @@ impl Stage {
         let io = IoRegion::new();
         let mut evidence = SalvageEvidence::default();
         let selected: Result<(Bytes, InstallationSource, Option<(PreparedSelection, PreparedRecoveryBackup)>)> = async {
+            if exact_archive {
+                return Ok((Bytes::from(supplied.ok_or_else(stage_source)?), InstallationSource::Backup, None));
+            }
             let journal = root_stream::connect_journal(&source.journal)?;
             let root = rtdb_storage::ObjectKey::new("multi")?;
             let store = source.objects.open(&root, &BTreeMap::new(), Arc::clone(&io)).await?;
@@ -551,11 +564,7 @@ impl Stage {
                     return Ok((Bytes::from(package.into_bytes()), InstallationSource::Backup, Some((selection, backup))));
                 }
             }
-            let supplied = self.archive.as_deref().map(read_archive).transpose()?;
-            let portable = match &supplied {
-                Some(bytes) => vec![phase(self.operation.operation_id, "verify_portable_backup", PortableBackup::verify_history(bytes, &source)).await?],
-                None => Vec::new(),
-            };
+            let portable = portable.into_iter().collect();
             let prepared = (candidate.loss_policy == LossPolicy::Lossless).then_some(prepared);
             let (chosen, keeper) = RecoveryBackup::select_with_prepared_files(
                 &source, boundary.minimum, portable, &mut evidence, prepared,
