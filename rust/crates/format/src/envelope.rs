@@ -51,9 +51,8 @@ impl SourceMessage {
     /// Validates outer protobuf framing; nested message validation belongs to `decode`.
     pub fn is_transaction_encoded(bytes: &[u8]) -> Result<bool> {
         let (&header, payload) = bytes.split_first().ok_or_else(|| invalid("Empty source message"))?;
-        match header {
-            PROTOBUF_LOG_HEADER | RTDB_EXTENSION_LOG_HEADER => (),
-            _ => return Err(invalid(format!("Unknown source message header: {header}"))),
+        if !decoder::is_source_header(header) {
+            return Err(decoder_leaves::unknown_header(header, "source"));
         }
         let mut transaction = false;
         let mut cursor = 0;
@@ -89,15 +88,12 @@ impl SourceMessage {
     /// Decodes the stored message before applying the source log reader's processing rules.
     /// An extension record has the protobuf body of a plain one behind a header XTDB rejects.
     pub fn decode_wire(bytes: &[u8]) -> Result<Option<Self>> {
-        match bytes.split_first() {
-            Some((&RTDB_EXTENSION_LOG_HEADER, body)) => Ok(decoder_leaves::decode_source(body)?.map(Self::Protobuf)),
-            _ => decoder::decode_source_wire(bytes),
-        }
+        decoder::decode_source_wire(bytes)
     }
 
     pub fn decode_wire_bytes(bytes: Bytes) -> Result<Option<Self>> {
         match bytes.first().copied() {
-            Some(PROTOBUF_LOG_HEADER | RTDB_EXTENSION_LOG_HEADER) => {
+            Some(header) if decoder::is_source_header(header) => {
                 let message = crate::log::proto::SourceLogMessage::decode(bytes.slice(1..)).map_err(|error| invalid(error.to_string()))?;
                 Ok(message.message.map(Self::Protobuf))
             }

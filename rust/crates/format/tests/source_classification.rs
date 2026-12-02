@@ -38,12 +38,35 @@ fn malformed_outer_envelopes_cannot_select_a_log_clock() {
 
 #[test]
 fn generated_source_decoding_rejects_an_incomplete_field_after_a_known_body() {
-    let original = SourceMessage::Protobuf(SourceBody::FlushBlock(proto::FlushBlock { expected_block_idx: Some(0) }));
-    let mut stored = original.encode().unwrap();
-    stored.extend([0xa0, 0x06, 1]);
-    assert_eq!(SourceMessage::decode_wire(&stored).unwrap(), Some(original));
-    stored.extend([0xa2, 0x06, 2, 1]);
-    assert!(SourceMessage::decode_wire(&stored).is_err());
+    use rtdb_format::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER};
+
+    for (original, header) in [
+        (
+            SourceMessage::Protobuf(SourceBody::FlushBlock(proto::FlushBlock {
+                expected_block_idx: Some(0),
+            })),
+            PROTOBUF_LOG_HEADER,
+        ),
+        (
+            SourceMessage::Protobuf(SourceBody::ServingTransact(vec![9; 8].into())),
+            RTDB_EXTENSION_LOG_HEADER,
+        ),
+    ] {
+        let mut stored = original.encode().unwrap();
+        assert_eq!(stored[0], header);
+        stored.extend([0xa0, 0x06, 1]);
+        assert_eq!(
+            SourceMessage::decode_wire(&stored).unwrap(),
+            Some(original.clone())
+        );
+        assert_eq!(
+            SourceMessage::decode_wire_bytes(stored.clone().into()).unwrap(),
+            Some(original)
+        );
+        stored.extend([0xa2, 0x06, 2, 1]);
+        assert!(SourceMessage::decode_wire(&stored).is_err());
+        assert!(SourceMessage::decode_wire_bytes(stored.into()).is_err());
+    }
 }
 
 #[test]

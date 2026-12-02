@@ -55,28 +55,33 @@ pub struct ReplicaFrame {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (header == PROTOBUF_LOG_HEADER || header == RTDB_EXTENSION_LOG_HEADER),
+))]
+pub(super) fn is_source_header(header: u8) -> bool {
+    matches!(header, PROTOBUF_LOG_HEADER | RTDB_EXTENSION_LOG_HEADER)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match out {
         Ok(Some(SourceMessage::Protobuf(body))) =>
-            bytes@.len() > 0 && bytes@[0] == PROTOBUF_LOG_HEADER
+            bytes@.len() > 0 && (bytes@[0] == PROTOBUF_LOG_HEADER || bytes@[0] == RTDB_EXTENSION_LOG_HEADER)
                 && source_from_bytes(bytes@.skip(1)) == Some(Some(body)),
-        Ok(None) => bytes@.len() > 0 && bytes@[0] == PROTOBUF_LOG_HEADER
+        Ok(None) => bytes@.len() > 0 && (bytes@[0] == PROTOBUF_LOG_HEADER || bytes@[0] == RTDB_EXTENSION_LOG_HEADER)
             && source_from_bytes(bytes@.skip(1)) == Some(None),
-        Err(_) => bytes@.len() == 0 || bytes@[0] != PROTOBUF_LOG_HEADER
+        Err(_) => bytes@.len() == 0 || (bytes@[0] != PROTOBUF_LOG_HEADER && bytes@[0] != RTDB_EXTENSION_LOG_HEADER)
             || source_from_bytes(bytes@.skip(1)).is_none(),
     },
 ))]
 pub(super) fn decode_source_wire(bytes: &[u8]) -> Result<Option<SourceMessage>> {
     let (header, payload) = split_header(bytes).ok_or_else(|| invalid("Empty source message"))?;
-    match header {
-        PROTOBUF_LOG_HEADER => {
-            let message = match decode_source(payload)? {
-                Some(body) => Some(SourceMessage::Protobuf(body)),
-                None => None,
-            };
-            Ok(message)
-        }
-        _ => Err(unknown_header(header, "source")),
+    if !is_source_header(header) {
+        return Err(unknown_header(header, "source"));
     }
+    let message = match decode_source(payload)? {
+        Some(body) => Some(SourceMessage::Protobuf(body)),
+        None => None,
+    };
+    Ok(message)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
