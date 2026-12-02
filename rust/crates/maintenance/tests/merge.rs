@@ -681,10 +681,14 @@ async fn reinsertion_keeps_erase_effective_at_earlier_system_times_after_compact
     let erase = row(200, Interval::ALL, StoredOperation::Erase);
     let older = row(100, Interval::ALL, put(10));
     let read = |rows: &[StoredEvent], system, valid| {
-        let mut resolver = HistoryResolver::new(TemporalBounds {
-            valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
-            system_time: Interval::from_micros(system, system + 1).unwrap(),
-        }, false);
+        let mut resolver = HistoryResolver::new_in(
+            TemporalBounds {
+                valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
+                system_time: Interval::from_micros(system, system + 1).unwrap(),
+            },
+            false,
+            Arc::clone(&memory),
+        );
         rows.iter().flat_map(|row| resolver.resolve(&row.header(), &row.operation).unwrap())
             .map(|row| match row.source {
                 StoredOperation::Put(document) => document.get("value").unwrap().clone(),
