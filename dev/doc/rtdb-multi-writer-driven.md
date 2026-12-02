@@ -1095,6 +1095,11 @@ Recovery requires at least one source that satisfies its checks.
    The available certified heads and restorable backups determine the exposed tail.
 6. With a reachable source quorum (`Lossless`), the installer instead seals the predecessor (section 4.2) and takes a cut at the sealed head.
 
+For a funded lossless move between custody cells, freezing the source commits the selected recovery operation and destination before the source journal can close permanently.
+A restarted operator or reaper resumes that operation at the selected destination, including when the close has committed and publication is still pending.
+Upgrade activation readers, verifiers and writers before issuing a funded freeze with this format.
+An older reader refuses the signed destination pin, including when it verifies a historical control record after publication.
+
 **Detection.** The journal can never regress. RTDB keeps one fail-closed invariant check: a `head()` below the applied head, or a different record at an applied position, raises `rtdb/journal-regressed` (fault) and withdraws the writer. It replaces the three recovery fault codes and their counters.
 
 | G | Mapping |
