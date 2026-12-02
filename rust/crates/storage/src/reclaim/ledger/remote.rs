@@ -30,9 +30,9 @@ impl Ledger {
 }
 
 impl RemoteLedger {
-    async fn read_entry(&self) -> Result<(Option<Entry>, PutMode)> {
+    async fn read_entry(&self) -> Result<Option<ObservedEntry>> {
         let response = match self.client.get(&self.path).await {
-            Err(ProviderError::NotFound { .. }) => return Ok((None, PutMode::Create)),
+            Err(ProviderError::NotFound { .. }) => return Ok(None),
             result => result.map_err(|error| self.error(error))?,
         };
         let version = UpdateVersion {
@@ -47,18 +47,25 @@ impl RemoteLedger {
             ));
         }
         let bytes = response.bytes().await.map_err(|error| self.error(error))?;
-        Ok((Some(Entry::decode(bytes)?), PutMode::Update(version)))
+        Ok(Some(ObservedEntry {
+            entry: Entry::decode(bytes)?,
+            version: BackingVersion::Remote(version),
+        }))
     }
 
     fn error(&self, error: ProviderError) -> Error {
         crate::remote::provider_error(&self.key, error)
     }
 
-    async fn replace(&self, expected: u64, replacement: Entry) -> Result<bool> {
-        let (entry, mode) = self.read_entry().await?;
-        if revision(entry.as_ref()) != expected {
-            return Ok(false);
-        }
+    async fn replace(&self, expected: Option<ObservedEntry>, replacement: Entry) -> Result<bool> {
+        let mode = match expected {
+            None => PutMode::Create,
+            Some(ObservedEntry {
+                version: BackingVersion::Remote(version),
+                ..
+            }) => PutMode::Update(version),
+            Some(_) => return Err(ledger_error("The remote CAS lost its provider version")),
+        };
         let options = PutOptions {
             mode,
             ..Default::default()
@@ -79,16 +86,16 @@ impl RemoteLedger {
 
 #[async_trait]
 impl Backend for RemoteLedger {
-    async fn read(&self) -> Result<Option<Entry>> {
+    async fn read(&self) -> Result<Option<ObservedEntry>> {
         let ledger = self.clone();
         self.io
-            .run_async(async move { Ok(ledger.read_entry().await.map(|(entry, _)| entry)) })
+            .run_async(async move { Ok(ledger.read_entry().await) })
             .await?
     }
 
     async fn cas(
         &self,
-        expected: u64,
+        expected: Option<ObservedEntry>,
         replacement: Entry,
         context: Option<CasObservation>,
     ) -> Result<bool> {
@@ -96,8 +103,9 @@ impl Backend for RemoteLedger {
         self.io
             .run_async(async move {
                 let next = replacement.revision;
+                let expected_revision = revision(expected.as_ref());
                 let result = ledger.replace(expected, replacement).await;
-                observe_cas(context.as_ref(), expected, next, &result);
+                observe_cas(context.as_ref(), expected_revision, next, &result);
                 Ok(result)
             })
             .await?
@@ -110,6 +118,44 @@ mod tests {
 
     use super::*;
     use crate::remote::RemoteStore;
+
+    #[tokio::test]
+    async fn remote_ledger_compares_the_provider_version_captured_with_the_bytes() {
+        let client: Arc<dyn ProviderStore> = Arc::new(InMemory::new());
+        let root = ObjectKey::new("part").unwrap();
+        let ledger = RemoteStore::new(client.clone(), Some(root))
+            .reclamation_ledger()
+            .unwrap();
+        assert_eq!(
+            ledger
+                .read()
+                .await
+                .unwrap()
+                .cas(Bytes::from_static(b"first"))
+                .await
+                .unwrap(),
+            CasOutcome::Committed { revision: 1 }
+        );
+        let snapshot = ledger.read().await.unwrap();
+        let path = Path::from(format!("part/.tmp/{LEDGER_KEY}"));
+        let body = client.get(&path).await.unwrap().bytes().await.unwrap();
+        client.put(&path, body.into()).await.unwrap();
+
+        assert_eq!(
+            snapshot
+                .cas(Bytes::from_static(b"wrong writer"))
+                .await
+                .unwrap(),
+            CasOutcome::Conflict
+        );
+        let fresh = ledger.read().await.unwrap();
+        assert_eq!(fresh.revision(), 1);
+        assert_eq!(fresh.bytes(), Some(&Bytes::from_static(b"first")));
+        assert_eq!(
+            fresh.cas(Bytes::from_static(b"second")).await.unwrap(),
+            CasOutcome::Committed { revision: 2 }
+        );
+    }
 
     #[tokio::test]
     async fn remote_ledger_rejects_stale_snapshots_across_opens() {

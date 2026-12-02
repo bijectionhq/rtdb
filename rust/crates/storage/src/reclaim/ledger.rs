@@ -35,7 +35,7 @@ pub struct Ledger(Arc<dyn Backend>);
 /// A read of the ledger. The snapshot can only replace the ledger it came from.
 pub struct LedgerSnapshot {
     backend: Arc<dyn Backend>,
-    entry: Option<Entry>,
+    observed: Option<ObservedEntry>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,21 +57,21 @@ impl Ledger {
     }
 
     pub async fn read(&self) -> Result<LedgerSnapshot> {
-        let entry = self.0.read().await?;
+        let observed = self.0.read().await?;
         Ok(LedgerSnapshot {
             backend: Arc::clone(&self.0),
-            entry,
+            observed,
         })
     }
 }
 
 impl LedgerSnapshot {
     pub fn bytes(&self) -> Option<&Bytes> {
-        self.entry.as_ref().map(|entry| &entry.bytes)
+        self.observed.as_ref().map(|seen| &seen.entry.bytes)
     }
 
     pub fn revision(&self) -> u64 {
-        revision(self.entry.as_ref())
+        revision(self.observed.as_ref())
     }
 
     fn next_revision(&self) -> Result<u64> {
@@ -91,10 +91,9 @@ impl LedgerSnapshot {
         bytes: Bytes,
         context: Option<CasObservation>,
     ) -> Result<CasOutcome> {
-        let expected = self.revision();
         let revision = self.next_revision()?;
         let entry = Entry { revision, bytes };
-        let committed = self.backend.cas(expected, entry, context).await?;
+        let committed = self.backend.cas(self.observed, entry, context).await?;
         Ok(if committed {
             CasOutcome::Committed { revision }
         } else {
@@ -103,7 +102,37 @@ impl LedgerSnapshot {
     }
 }
 
-#[derive(Clone)]
+struct ObservedEntry {
+    entry: Entry,
+    version: BackingVersion,
+}
+
+enum BackingVersion {
+    Locked,
+    #[cfg(feature = "remote")]
+    Remote(object_store::UpdateVersion),
+}
+
+impl ObservedEntry {
+    fn locked(entry: Entry) -> Self {
+        Self {
+            entry,
+            version: BackingVersion::Locked,
+        }
+    }
+
+    fn into_locked(self) -> Result<Entry> {
+        match self.version {
+            BackingVersion::Locked => Ok(self.entry),
+            #[cfg(feature = "remote")]
+            BackingVersion::Remote(_) => {
+                Err(ledger_error("The locked CAS received a provider version"))
+            }
+        }
+    }
+}
+
+#[derive(Clone, Eq, PartialEq)]
 struct Entry {
     revision: u64,
     bytes: Bytes,
@@ -136,8 +165,8 @@ impl Entry {
     }
 }
 
-fn revision(entry: Option<&Entry>) -> u64 {
-    entry.map_or(0, |entry| entry.revision)
+fn revision(observed: Option<&ObservedEntry>) -> u64 {
+    observed.map_or(0, |observed| observed.entry.revision)
 }
 
 fn ledger_error(message: &str) -> Anomaly {
@@ -146,10 +175,10 @@ fn ledger_error(message: &str) -> Anomaly {
 
 #[async_trait]
 trait Backend: Send + Sync {
-    async fn read(&self) -> Result<Option<Entry>>;
+    async fn read(&self) -> Result<Option<ObservedEntry>>;
     async fn cas(
         &self,
-        expected: u64,
+        expected: Option<ObservedEntry>,
         replacement: Entry,
         context: Option<CasObservation>,
     ) -> Result<bool>;
@@ -160,24 +189,25 @@ struct MemoryLedger(Mutex<Option<Entry>>);
 
 #[async_trait]
 impl Backend for MemoryLedger {
-    async fn read(&self) -> Result<Option<Entry>> {
-        Ok(self.0.lock().clone())
+    async fn read(&self) -> Result<Option<ObservedEntry>> {
+        Ok(self.0.lock().clone().map(ObservedEntry::locked))
     }
 
     async fn cas(
         &self,
-        expected: u64,
+        expected: Option<ObservedEntry>,
         replacement: Entry,
         context: Option<CasObservation>,
     ) -> Result<bool> {
         let mut entry = self.0.lock();
-        let accepted = revision(entry.as_ref()) == expected;
+        let expected_revision = revision(expected.as_ref());
+        let accepted = *entry == expected.map(ObservedEntry::into_locked).transpose()?;
         let next = replacement.revision;
         if accepted {
             *entry = Some(replacement);
         }
         let result = Ok(accepted);
-        observe_cas(context.as_ref(), expected, next, &result);
+        observe_cas(context.as_ref(), expected_revision, next, &result);
         result
     }
 }
@@ -236,9 +266,9 @@ impl LocalLedger {
         )?)
     }
 
-    fn replace(&self, expected: u64, replacement: Entry) -> Result<bool> {
+    fn replace(&self, expected: Option<Entry>, replacement: Entry) -> Result<bool> {
         let _gate = self.lock()?;
-        if revision(self.read_entry()?.as_ref()) != expected {
+        if self.read_entry()? != expected {
             return Ok(false);
         }
         let directory = self.directory();
@@ -260,16 +290,20 @@ impl LocalLedger {
 
 #[async_trait]
 impl Backend for LocalLedger {
-    async fn read(&self) -> Result<Option<Entry>> {
+    async fn read(&self) -> Result<Option<ObservedEntry>> {
         let ledger = self.clone();
         self.io
-            .run_blocking(move || Ok(ledger.read_current()))
+            .run_blocking(move || {
+                Ok(ledger
+                    .read_current()
+                    .map(|entry| entry.map(ObservedEntry::locked)))
+            })
             .await?
     }
 
     async fn cas(
         &self,
-        expected: u64,
+        expected: Option<ObservedEntry>,
         replacement: Entry,
         context: Option<CasObservation>,
     ) -> Result<bool> {
@@ -277,8 +311,12 @@ impl Backend for LocalLedger {
         self.io
             .run_blocking(move || {
                 let next = replacement.revision;
-                let result = ledger.replace(expected, replacement);
-                observe_cas(context.as_ref(), expected, next, &result);
+                let expected_revision = revision(expected.as_ref());
+                let result = expected
+                    .map(ObservedEntry::into_locked)
+                    .transpose()
+                    .and_then(|expected| ledger.replace(expected, replacement));
+                observe_cas(context.as_ref(), expected_revision, next, &result);
                 Ok(result)
             })
             .await?

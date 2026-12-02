@@ -680,6 +680,11 @@ contract LedgerBackedObjectCollection {
         -- The metadata allocation records the exact data allocation and its digest as a child.
         -- An abandoned pair retains its producer's hold until the owner drains its admitted writes and ends the producer.
 
+    @invariant ExactLedgerComparison
+        -- Each remote ledger replacement uses the conditional update identity returned with the authenticated revision.
+        -- The provider prevents that comparison from replacing changed ledger bytes.
+        -- Each locked ledger replacement compares the same authenticated entry under the residence lock.
+
     @invariant GrantFromAppliedHead
         -- Each ledger-backed cycle holds the writer publication lock through capture of the applied head, the ledger read and the grant comparison.
         -- The ledger epoch matches the installed writer epoch.
