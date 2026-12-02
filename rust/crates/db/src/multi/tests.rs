@@ -204,6 +204,27 @@ async fn an_assignment_change_releases_the_writer_and_the_new_holder_seals_witho
 }
 
 #[tokio::test]
+async fn an_unknown_assignment_keeps_the_current_writer_without_promoting_a_follower() {
+    let journal = MemoryJournal::default();
+    let cluster = Cluster::new();
+    let mut writer = cluster.node(1, Arc::new(journal.handle(NODE_1_IDENTITY)));
+    let mut follower = cluster.node(2, Arc::new(journal.handle(NODE_2_IDENTITY)));
+    writer.create().await.unwrap();
+    let role = writer.tick(&live(1)).await.unwrap();
+    assert!(matches!(role, Role::Writer(_)));
+    let unknown = crate::Assigned { preferred: None, known: false };
+
+    cluster.at(75);
+    assert_eq!(writer.tick(&unknown).await.unwrap(), role);
+    cluster.at(115);
+    writer.transact(&put(1, 1, "after the original lease")).await.unwrap();
+
+    cluster.at(200);
+    assert_eq!(follower.tick(&unknown).await.unwrap(), Role::Follower);
+    assert!(matches!(follower.tick(&live(2)).await.unwrap(), Role::Writer(_)));
+}
+
+#[tokio::test]
 async fn assigned_follower_observes_settled_writer_progress_without_admitting_writes() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();
