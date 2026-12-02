@@ -53,7 +53,15 @@
     "proof::link_projection::joined_coverage_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::laws::one_split_projects_the_ordered_overlaps": "verification/verus/temporal/laws.rs",
     "proof::laws::one_split_projects_an_empty_cell_at_every_position": "verification/verus/temporal/laws.rs",
-    "proof::link_projection::normalized_overwrite_projects_to_the_link": "verification/verus/temporal/link_projection.rs"
+    "proof::link_projection::normalized_overwrite_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
+    "proof::laws::applying_a_write_sets_the_ceiling_at_every_covered_point": "verification/verus/temporal/laws.rs",
+    "proof::laws::clipping_never_skips_a_queried_point": "verification/verus/temporal/laws.rs",
+    "proof::laws::an_erase_in_the_admitted_history_applies_beyond_the_query_time": "verification/verus/temporal/laws.rs",
+    "proof::laws::an_ordinary_future_event_is_excluded": "verification/verus/temporal/laws.rs",
+    "proof::laws::no_older_event_survives_a_preceding_erase": "verification/verus/temporal/laws.rs",
+    "proof::laws::an_early_recency_stop_bounds_all_preceding_valid_intervals": "verification/verus/temporal/laws.rs",
+    "proof::laws::recency_cannot_prune_a_live_point": "verification/verus/temporal/laws.rs",
+    "proof::laws::exact_cut_excludes_a_later_position_and_applies_erasure": "verification/verus/temporal/laws.rs"
   },
   "controls": {
     "ignore_later_erase": {
@@ -211,6 +219,194 @@
           "file": "rust/crates/temporal/src/ceiling_step.rs",
           "function": "overwrite_normalized",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "split-uses-unbounded-ceiling": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "find": "let ceiling = ceilings[index - 1];",
+          "replace": "let ceiling = Timestamp(i64::MAX);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "function": "split_at",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "discard-stale-suffix": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "find": "values[cursor] = values[cursor + gap];",
+          "replace": "values[cursor] = values[cursor + gap - 1];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "function": "discard_span",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "skip-write-with-weakened-contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "find": "    if lower.0 == upper.0 {\n        return;\n    }\n    overwrite(bounds, ceilings, lower, upper, system_from);\n",
+          "replace": "    if lower.0 <= upper.0 {\n        return;\n    }\n    overwrite(bounds, ceilings, lower, upper, system_from);\n"
+        },
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "find": "        valid_ceiling(final(bounds)@, final(ceilings)@), normal(final(bounds)@, final(ceilings)@),\n        forall|point: i64, j: int| lower.0 <= point < upper.0 && #[trigger] covers(final(bounds)@, j, point)\n            ==> final(ceilings)@[j] == system_from,\n",
+          "replace": "        valid_ceiling(final(bounds)@, final(ceilings)@), normal(final(bounds)@, final(ceilings)@),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "applying_a_write_sets_the_ceiling_at_every_covered_point",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/temporal/link_projection.rs",
+          "function": "normalized_overwrite_projects_to_the_link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "include-upper-cell": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "find": "let upper_cut = boundary_index(bounds, upper, false);",
+          "replace": "let upper_cut = boundary_index(bounds, upper, true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "function": "cell_window",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "function": "cell_window",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "clip-widens-cell": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "find": "let lower = if cell_lower.0 > query_lower.0 {\n        cell_lower\n    } else {\n        query_lower\n    };",
+          "replace": "let lower = query_lower;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "function": "clip_cell",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "function": "clip_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_upper_endpoint": {
+      "defect": "An ordinary event recorded at the system interval's exclusive upper edge is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "find": "        Some(upper) => system_from < upper,\n        None",
+          "replace": "        Some(upper) => system_from <= upper,\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "applies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_as_ordinary_event": {
+      "defect": "The implementation and its local contract both suppress erase outside the query's system range.",
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "find": "out == (!already_erased && (erase || (match system_upper {",
+          "replace": "out == (!already_erased && ((match system_upper {"
+        },
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "find": "    !already_erased && (erase || match system_upper {",
+          "replace": "    !already_erased && (match system_upper {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/temporal/laws.rs",
+          "function": "an_erase_in_the_admitted_history_applies_beyond_the_query_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stop_recency_below_an_earlier_valid_end": {
+      "defect": "A recency fold stops below the end of some preceding valid-time interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "find": "(best, best >= valid_from)",
+          "replace": "(best, best <= valid_from)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "recency_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "include_a_later_original_position": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "find": "        Some(event) => Some(event <= through),",
+          "replace": "        Some(event) => Some(event <= through || event > through),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "position_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exclude_erasure_from_position_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "find": "    if erase { return Some(true); }",
+          "replace": "    if erase { return Some(false); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "position_visible",
+          "category": "postcondition not satisfied"
         }
       ]
     }

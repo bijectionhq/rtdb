@@ -1,3 +1,5 @@
+use crate::ceiling::{cell_window, covers, meets, normal, overwrite_normalized, valid_ceiling};
+use crate::events::{applies, position_visible, recency_step};
 use crate::{Timestamp, basis, ceiling, events, ordering};
 use vstd::prelude::*;
 
@@ -116,4 +118,120 @@ pub fn one_split_projects_an_empty_cell_at_every_position(
     assert(system@[first as int] == Timestamp(if point < split { left } else { right }));
 }
 
+}
+
+// LAW RTDB-TIME-08.
+#[verus_spec(
+    requires valid_ceiling(old(bounds)@, old(ceilings)@), normal(old(bounds)@, old(ceilings)@),
+        lower.0 <= upper.0,
+    ensures forall|point: i64, cell: int|
+        lower.0 <= point < upper.0 && #[trigger] covers(final(bounds)@, cell, point)
+        ==> final(ceilings)@[cell] == system_from,
+)]
+fn applying_a_write_sets_the_ceiling_at_every_covered_point(
+    bounds: &mut Vec<Timestamp>,
+    ceilings: &mut Vec<Timestamp>,
+    lower: Timestamp,
+    upper: Timestamp,
+    system_from: Timestamp,
+) {
+    overwrite_normalized(bounds, ceilings, lower, upper, system_from);
+}
+
+// LAW RTDB-TIME-09.
+#[verus_spec(out =>
+    requires valid_ceiling(bounds@, ceilings@), lower.0 < upper.0,
+    ensures forall|point: i64, cell: int|
+        lower.0 <= point < upper.0 && #[trigger] covers(bounds@, cell, point)
+        ==> out.0 <= cell <= out.1,
+)]
+fn clipping_never_skips_a_queried_point(
+    bounds: &[Timestamp],
+    ceilings: &[Timestamp],
+    lower: Timestamp,
+    upper: Timestamp,
+) -> (usize, usize) {
+    let out = cell_window(bounds, ceilings, lower, upper);
+    proof! {
+        assert forall|point: i64, cell: int|
+            lower.0 <= point < upper.0 && #[trigger] covers(bounds@, cell, point)
+            implies out.0 <= cell <= out.1 by {
+            assert(meets(bounds@, cell, lower, upper));
+        }
+    }
+    out
+}
+
+// LAW RTDB-TIME-01.
+#[verus_spec(out =>
+    ensures out,
+)]
+fn an_erase_in_the_admitted_history_applies_beyond_the_query_time(
+    erase_time: i64,
+    query_upper: i64,
+) -> bool {
+    applies(false, true, erase_time, Some(query_upper))
+}
+
+// LAW RTDB-TIME-02.
+#[verus_spec(out =>
+    requires query_upper <= system_from,
+    ensures !out,
+)]
+fn an_ordinary_future_event_is_excluded(system_from: i64, query_upper: i64) -> bool {
+    applies(false, false, system_from, Some(query_upper))
+}
+
+// LAW RTDB-TIME-03.
+#[verus_spec(out =>
+    ensures !out,
+)]
+fn no_older_event_survives_a_preceding_erase(erase: bool, time: i64, upper: Option<i64>) -> bool {
+    applies(true, erase, time, upper)
+}
+
+// LAW RTDB-TIME-04.
+#[verus_spec(out =>
+    requires earlier_end <= start,
+    ensures out.1 ==> earlier_end <= out.0,
+)]
+fn an_early_recency_stop_bounds_all_preceding_valid_intervals(
+    previous: i64,
+    start: i64,
+    end: i64,
+    system_end: i64,
+    earlier_end: i64,
+) -> (i64, bool) {
+    recency_step(previous, start, end, system_end)
+}
+
+// LAW RTDB-TIME-05.
+#[verus_spec(out =>
+    requires valid_point < end, system_point < system_end,
+    ensures valid_point < out.0 || system_point < out.0,
+)]
+fn recency_cannot_prune_a_live_point(
+    previous: i64,
+    start: i64,
+    end: i64,
+    system_end: i64,
+    valid_point: i64,
+    system_point: i64,
+) -> (i64, bool) {
+    recency_step(previous, start, end, system_end)
+}
+
+#[verus_spec(out =>
+    requires selected < later,
+    ensures out == (Some(true), Some(false), Some(true)),
+)]
+fn exact_cut_excludes_a_later_position_and_applies_erasure(
+    selected: i64,
+    later: i64,
+) -> (Option<bool>, Option<bool>, Option<bool>) {
+    (
+        position_visible(Some(selected), selected, false),
+        position_visible(Some(later), selected, false),
+        position_visible(Some(later), selected, true),
+    )
 }
