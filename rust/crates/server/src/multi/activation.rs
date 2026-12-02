@@ -121,6 +121,7 @@ pub struct ServingApplication {
     pub starting: Option<HostedWakeOrder>,
     pub funding_authority: Option<[u8; 32]>,
     pub funded_placement: Option<FundedPlacement>,
+    pub portable_pages: bool,
     durability: Option<HostedDurability>,
 }
 
@@ -195,6 +196,7 @@ struct State {
     funding_authority: Option<[u8; 32]>,
     funded_placement: Option<FundedPlacement>,
     funding_order: u64,
+    portable_pages_since: Option<NonZeroU64>,
     placement: Option<placement::Placement>,
     prepared_wake: Option<HostedWakeOrder>,
     source_grant_drain: Option<placement::SourceGrantDrain>,
@@ -229,6 +231,8 @@ struct StateRecord {
     funded_placement: Option<FundedPlacement>,
     #[serde(default, skip_serializing_if = "is_zero")]
     funding_order: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    portable_pages_since: Option<NonZeroU64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     placement: Option<placement::Placement>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -287,6 +291,9 @@ impl TryFrom<StateRecord> for State {
         {
             return Err("application funding requires a hosted installation and a funding authority");
         }
+        if record.portable_pages_since.is_some_and(|revision| record.hosted.is_none() || revision.get() > record.binding.revision) {
+            return Err("portable pagination requires a hosted binding at a certified revision");
+        }
         let retirement = match (record.retirement_epoch, record.retirement_cut, record.retirement_plan) {
             (Some(epoch), cut, plan) => Some(retirement::Retirement { epoch, cut, plan }),
             (None, None, None) => None,
@@ -299,6 +306,7 @@ impl TryFrom<StateRecord> for State {
             funding_authority: record.funding_authority,
             funded_placement: record.funded_placement,
             funding_order: record.funding_order,
+            portable_pages_since: record.portable_pages_since,
             placement: record.placement,
             prepared_wake: record.prepared_wake,
             source_grant_drain: record.source_grant_drain,
@@ -330,6 +338,7 @@ impl From<State> for StateRecord {
             funding_authority: state.funding_authority,
             funded_placement: state.funded_placement,
             funding_order: state.funding_order,
+            portable_pages_since: state.portable_pages_since,
             placement: state.placement,
             prepared_wake: state.prepared_wake,
             source_grant_drain: state.source_grant_drain,
@@ -365,6 +374,7 @@ impl State {
             funding_authority: None,
             funded_placement: None,
             funding_order: 0,
+            portable_pages_since: None,
             placement: None,
             prepared_wake: None,
             source_grant_drain: None,
@@ -431,6 +441,7 @@ impl State {
             starting: None,
             funding_authority: self.funding_authority,
             funded_placement: self.funded_placement,
+            portable_pages: self.portable_pages_since.is_some(),
         }))
     }
 
@@ -694,7 +705,9 @@ impl ActivationAuthority {
             }
             selected
         });
-        if selected.is_some_and(|application| application.handoff_fence.is_some() || application.funding_authority.is_some()) {
+        if selected.is_some_and(|application| {
+            application.handoff_fence.is_some() || application.funding_authority.is_some() || application.portable_pages
+        }) {
             self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
         }
         Ok(selected)

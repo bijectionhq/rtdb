@@ -7,7 +7,7 @@ mod maintenance;
 mod placement;
 mod standby;
 
-use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, num::NonZeroU64, sync::Arc};
+use std::{collections::BTreeMap, net::{IpAddr, Ipv4Addr}, num::NonZeroU64, sync::Arc, time::Duration};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::FileKms;
@@ -29,6 +29,7 @@ use uuid::Uuid;
 
 use crate::deployment::CellStorage;
 use rtdb_server::multi::activation::{commission_storage_namespace, read_storage_namespace};
+
 
 /// The application journal, storage allocation and key provider of a cell.
 pub(crate) struct CellApplication {
@@ -319,6 +320,10 @@ impl CellApplication {
             let mut database = self.database(
                 name, selected.binding, selected.serving_epoch, stream, scope, self.serving_objects(name, io.clone()).await?,
             )?.with_prepared_checkpoints(Some(self.prepared_checkpoints.clone()));
+            if selected.portable_pages {
+                let history = self.authority.history_id(name, selected.binding).await?;
+                database = database.with_portable_pages(history, rtdb_crypt::tokens::PORTABLE_PAGE_LIFETIME)?;
+            }
             if managed {
                 let residence = self.journal.new_proposer().map_err(journal_unavailable)?;
                 database = database.with_history_journal(Arc::new(residence)).with_ordered_writer_grants();

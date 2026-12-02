@@ -123,11 +123,44 @@ async fn retired(reader: &mut index::Reader<'_, State>, incarnation: Uuid) -> Re
 enum PredecessorBasis { Floor, Exact }
 
 impl ActivationAuthority {
-    /// Resolves the history containing the requested current binding from certified publications.
+    pub async fn enable_portable_pages(&self, name: &str, binding: Binding) -> Result<()> {
+        self.access.require_operator()?;
+        self.change(name, |state| {
+            let state = state.ok_or_else(super::unavailable)?;
+            state.require(binding)?;
+            if state.portable_pages_since.is_some() { return Ok(None); }
+            if state.custody_cell() != self.serving_cell || state.hosted.is_none()
+                || state.grants_closed || state.recovery.is_some() || state.retirement.is_some()
+                || state.placement_is_unassigned() || state.prepared_wake.is_some()
+            {
+                return Err(super::conflict());
+            }
+            let mut next = state.clone();
+            next.portable_pages_since = std::num::NonZeroU64::new(binding.revision);
+            Ok(Some(next))
+        }).await.map(drop)
+    }
+
+    pub(in crate::multi) async fn portable_page_history(&self, name: &str, binding: Binding) -> Result<Option<HistoryId>> {
+        let (head, record) = self.read_record(name).await?;
+        let (state, bytes) = record.ok_or_else(super::unavailable)?;
+        self.control_proof(name, self.control_stream(name)?, head, &bytes).await?;
+        if state.portable_pages_since.is_none_or(|revision| revision.get() > binding.revision) {
+            return Ok(None);
+        }
+        self.history_id(name, binding).await.map(Some)
+    }
+
+    /// Resolves the history containing a binding from certified publications.
     pub async fn history_id(&self, name: &str, binding: Binding) -> Result<HistoryId> {
         let stream = self.control_stream(name)?;
         let (mut at, record) = self.read_record(name).await?;
         let (mut state, mut bytes) = record.ok_or_else(unavailable)?;
+        if binding.revision < state.binding.revision {
+            self.control_proof(name, stream, at, &bytes).await?;
+            (at, state, bytes) = self.first_record_at_revision(name, stream, at, binding.revision)
+                .await?.ok_or_else(corrupt)?;
+        }
         state.require(binding)?;
         loop {
             self.control_proof(name, stream, at, &bytes).await?;

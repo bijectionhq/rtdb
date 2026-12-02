@@ -114,6 +114,13 @@ contract HostedMulti {
         -- A hosted incarnation is the stream ID derived from its recorded genesis.
         -- The deployment identity survives a change of incarnation.
         -- The logical history identity is the first incarnation since the last unknown-tail recovery, as established by certified activation publications.
+        -- Lossless recovery preserves the logical read positions covered by the certified source cut.
+        -- A prepared lossless reservation includes the covered cursor keys in the exact destination restore package.
+        -- The destination reports the protected cursor index and wrapped key versions in its custody attestation.
+        -- An attester compares a prepared cursor key set to the exact package chosen by signed activation.
+        -- Destination cursor custody uses a key generation independent of restored data rotation.
+        -- Subsequent moves carry a cursor key only while a continuation under that key may still be redeemed.
+        -- An unknown-tail recovery starts a new cursor namespace.
         -- Activation records the exact initial genesis, journal trust anchor digest, object namespace and generation vault namespace before the installer creates its stream.
         -- A retry adopts the genesis selected for the exact installation and durability media.
         -- Hosted recovery attests the destination journal anchor and both storage namespaces before publication.

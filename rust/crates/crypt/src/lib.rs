@@ -22,6 +22,11 @@ pub use custody::CustodyVault;
 
 pub type DataKey = Zeroizing<[u8; 32]>;
 
+pub struct UnwrappedKey {
+    pub data_key: DataKey,
+    pub unreadable_by: Option<i64>,
+}
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Generation {
@@ -58,6 +63,11 @@ pub trait Kms: Send + Sync {
         wrapped: &[u8],
         context: &[u8],
     ) -> Result<DataKey>;
+    async fn unwrap_with_retirement(
+        &self, _generation: Generation, _wrapped: &[u8], _context: &[u8],
+    ) -> Result<UnwrappedKey> {
+        Err(Anomaly::unsupported("rtdb.crypt/key-retirement-observation", "This key provider cannot attest key readability and its retirement deadline together"))
+    }
     /// Stops new wraps and authorizes unwrap until the exclusive UTC microsecond deadline.
     async fn retire(&self, generation: Generation, unreadable_by: i64) -> Result<()>;
     async fn check_readable(&self, generation: Generation) -> Result<()>;

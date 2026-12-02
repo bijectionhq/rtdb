@@ -193,7 +193,7 @@ impl Verifier {
     }
 
     pub(super) async fn run(self) -> Result<Value> {
-        serde_json::to_value(self.verify(ReadSource::SavedVersions).await?.report)
+        serde_json::to_value(self.verify(ReadSource::SavedVersions, None).await?.report)
             .map_err(|error| Anomaly::fault("rtdb/backup-object-readback", error.to_string()))
     }
 
@@ -219,7 +219,7 @@ impl Verifier {
         Ok(StagedBackup { archive_sha256, receipt })
     }
 
-    async fn verify(self, source: ReadSource) -> Result<VerifiedReadback> {
+    async fn verify(self, source: ReadSource, authority: Option<&activation::ActivationAuthority>) -> Result<VerifiedReadback> {
         let staged = self.staged_backup()?;
         let requested = self.readback.as_ref().map(|readback| readback.read(32 << 20)).transpose()?;
         if requested.as_ref().is_some_and(|readback| {
@@ -265,12 +265,16 @@ impl Verifier {
                 acquire::require_attestation_plan(store.as_ref(), &staged.receipt, readback).await?;
             }
             let held_lineage = staged.held_lineage(self.incarnation, &order, store.as_ref(), Some(&inventory)).await?;
+            let captured = match authority {
+                Some(authority) => page_custody_capture(authority, &staged.receipt, &inventory).await?,
+                None => None,
+            };
             let attachments = match source {
                 #[cfg(unix)]
                 ReadSource::ServingNames => PreparedAttachmentReadback::ServingNames,
                 ReadSource::SavedVersions => PreparedAttachmentReadback::Observe,
             };
-            let (checked, key_hold) = self.inspect(&staged, &order, store, Some(&inventory), attachments).await?;
+            let (checked, key_hold) = self.inspect(&staged, &order, store, Some(&inventory), attachments, captured.as_ref()).await?;
             Ok::<_, Anomaly>((checked, key_hold, held_lineage, durability))
         }.await;
         io.close_and_wait().await;
@@ -296,11 +300,11 @@ impl Verifier {
 
     async fn inspect(
         &self, staged: &StagedBackup, order: &staged::StagingOrder, store: Arc<dyn ObjectStore>, holds: Option<&dyn ObjectVersionHold>,
-        attachments: PreparedAttachmentReadback<'_>,
+        attachments: PreparedAttachmentReadback<'_>, captured: Option<&staged::ReservedPageKeys>,
     ) -> Result<(BackupObjectReadback, RecoveryKeyHold)> {
         let keys = Arc::new(FileKms::open(&self.destination.key_vault, || SystemClock.now().0)?);
-        let (mut database, _) = self.destination.open(self.incarnation, self.scope, store, keys.clone())?;
-        let checked = match (order.prefix.is_some(), holds) {
+        let (mut database, _) = self.destination.open(self.incarnation, self.scope, store.clone(), keys.clone())?;
+        let mut checked = match (order.prefix.is_some(), holds) {
             (true, holds) => database.inspect_prepared_backup_custody(Some(staged.archive_sha256), holds, attachments).await?
                 .ok_or_else(invalid_readback)?,
             (false, Some(holds)) => database.check_installed_backup_object_holds(staged.archive_sha256, holds).await?,
@@ -313,6 +317,15 @@ impl Verifier {
             return Err(invalid_readback());
         }
         keys.require_recovery_key(hold).await?;
+        if let Some(history) = receipt.page_history {
+            use rtdb_store::StoredPageKeys;
+            let pages = StoredPageKeys::new(store, self.incarnation, history.uuid());
+            let versions = pages.verify_installation(
+                keys.as_ref(), checked.installation.source_basis().position(), holds, captured.map(|capture| capture.keys.as_slice()),
+            )
+                .await?.ok_or_else(invalid_readback)?;
+            checked.versions.extend(versions);
+        }
         Ok((checked, hold))
     }
 }
@@ -358,7 +371,7 @@ impl Attester {
     pub(super) async fn attest(self, authority: &activation::ActivationAuthority) -> Result<crate::multi::activation::operator::attestation::Attestation> {
         use crate::multi::activation::operator::attestation::{Attestation, signing_key};
 
-        let checked = self.verifier.verify(ReadSource::ServingNames).await?;
+        let checked = self.verifier.verify(ReadSource::ServingNames, Some(authority)).await?;
         let key_hold = checked.report.key_hold.ok_or_else(invalid_readback)?;
         let hold = checked.report.hold.filter(|hold| hold.id == key_hold.operation)
             .ok_or_else(crate::multi::activation::operator::missing_hold)?;
@@ -370,6 +383,23 @@ impl Attester {
     }
 }
 
+async fn page_custody_capture(
+    authority: &activation::ActivationAuthority, receipt: &staged::StageReceipt, inventory: &rtdb_s3::VersionedInventory,
+) -> Result<Option<staged::ReservedPageKeys>> {
+    use activation::recovery::Operation;
+
+    let intent = &receipt.intent;
+    let operation = Operation { predecessor: intent.expected, operation_id: intent.operation_id };
+    let (expected, reserved) = authority.portable_recovery_custody(&intent.database, operation).await?;
+    if expected != receipt.page_history { return Err(invalid_readback()); }
+    if let Some(reserved) = reserved {
+        let uploads = inventory.staging_uploads(intent.authority_id, intent.candidate()?)?;
+        let captured = staged::ReservedPageKeys::read(&uploads, &reserved.archive, reserved.archive_bytes).await?;
+        if Some(captured.history) != expected || captured.through != receipt.source_position { return Err(invalid_readback()); }
+        return Ok(Some(captured));
+    }
+    Ok(None)
+}
 fn invalid_readback() -> Anomaly {
     Anomaly::incorrect("rtdb/backup-object-readback", "The object readback must match the verified staged backup")
 }

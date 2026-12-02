@@ -4,7 +4,7 @@ use bytes::Bytes;
 use rtdb_stream_journal::{Lsn, StreamJournal};
 use rtdb_db::{PreparedAttachmentReadback, PreparedBackupFiles, PreparedCheckpointCache, PreparedRecoveryBackup, PreparedReplaySource, SalvageEvidence};
 use rtdb_crypt::{Generation, RecoveryKeyHold};
-use rtdb_lineage::SignedApplicationCut;
+use rtdb_lineage::{HistoryId, SignedApplicationCut};
 use rtdb_storage::{ObjectKey, ObjectObservation};
 use rtdb_types::{PhysicalObjectVersion, S3ObjectNamespace};
 use tokio::sync::{Semaphore, SemaphorePermit};
@@ -18,9 +18,11 @@ use crate::multi::activation::{
 use super::*;
 use super::held_objects::prepared_inputs::PreparedInputPlan;
 use super::lineage::{HeldLineage, LineageObject, PreparedLineage};
+pub(super) use pages::{ReservedPageKeys, page_key_abandonment};
 
 mod prestage;
 mod reserve;
+mod pages;
 
 #[derive(Clone, Debug)]
 pub(super) struct Stage {
@@ -62,6 +64,7 @@ struct SelectedBackup {
     proof: Bytes,
     prepared: Option<PreparedSelection>,
     source: InstallationSource,
+    page_keys: Option<ReservedPageKeys>,
 }
 
 struct PreparedSelection {
@@ -104,7 +107,7 @@ struct Candidate {
 pub(super) struct StageReceipt {
     source_incarnation: Uuid,
     source_lsn: u64,
-    source_position: u64,
+    pub(super) source_position: u64,
     destination_incarnation: Uuid,
     destination_cell: Uuid,
     destination_position: u64,
@@ -113,6 +116,8 @@ pub(super) struct StageReceipt {
     pub(super) key_hold: RecoveryKeyHold,
     pub(super) object_namespace: S3ObjectNamespace,
     pub(super) source: InstallationSource,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) page_history: Option<HistoryId>,
 }
 
 struct StagedInstallation {
@@ -298,6 +303,11 @@ impl Stage {
             if !candidate.grants_closed || candidate.loss_policy == LossPolicy::Lossless && candidate.sealed_source.is_none() {
                 return Err(stage_source());
             }
+            let page_history = if candidate.loss_policy == LossPolicy::Lossless {
+                authority.portable_page_history(&self.destination.name, self.operation.predecessor).await?
+            } else {
+                None
+            };
             let uploads = inventory.staging_uploads(authority.identity(), candidate.incarnation)?;
             if let Some(order) = read_saved_order(store.as_ref(), authority.identity(), candidate.incarnation).await?
                 && let Some(prefix) = &order.prefix
@@ -337,8 +347,11 @@ impl Stage {
                     prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
                     keys.require_recovery_key(hold).await?;
                     Candidate::pending(authority, &self.destination.name, self.operation, source).await?;
+                    let page_history = self.verify_staged_page_keys(
+                        store.clone(), keys.as_ref(), candidate.incarnation, installed.source_basis().position(), page_history,
+                    ).await?;
                     let uploads = (!uploads.is_closed().await?).then_some(uploads);
-                    return Ok((candidate, installed, hold, order.source, uploads));
+                    return Ok((candidate, installed, hold, order.source, uploads, page_history));
                 }
             }
             let prepared = PreparedBackupFiles {
@@ -355,7 +368,7 @@ impl Stage {
             if let Some(prefix) = &order.prefix {
                 prefix.require_version(candidate.incarnation, store.as_ref(), None).await?;
             }
-            let SelectedBackup { backup, proof, source, prepared: selection } = selected;
+            let SelectedBackup { backup, proof, source, prepared: selection, page_keys } = selected;
             let manifest = backup.manifest_sha256();
             let signed_source = backup.signed_source_cut();
             if backup.source_basis().incarnation() != *self.operation.predecessor.incarnation.as_bytes() {
@@ -377,7 +390,11 @@ impl Stage {
                 store.put(&order.lineage.key(candidate.incarnation, manifest)?, proof).await?;
             }
             let (lineage_version, _) = order.lineage.read(candidate.incarnation, manifest, store.as_ref(), None).await?;
-            if let Some(selection) = selection {
+            let stage_pages = || self.stage_page_keys(
+                store.clone(), keys.as_ref(), candidate.incarnation, backup.source_basis().position(), page_history, page_keys.as_ref(), can_write,
+            );
+            let prepared_pages = if let Some(selection) = selection {
+                let staged_pages = stage_pages().await?;
                 let (image, files) = backup.prepared_object_versions(&prepared).await?;
                 let plan = PreparedInputPlan {
                     key_hold: hold, source_archive: archive_version, replay_base: selection.replay_base,
@@ -406,9 +423,12 @@ impl Stage {
                 Candidate::pending(authority, &self.destination.name, self.operation, signed_source).await?;
                 tracing::info!(target: "rtdb::recovery", operation_id = %self.operation.operation_id,
                     "Retained destination restore point");
-            }
+                staged_pages
+            } else {
+                None
+            };
             let mut database = phase(self.operation.operation_id, "bootstrap_destination", async {
-                let (database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store, keys.clone())?;
+                let (database, journal) = self.destination.open(candidate.incarnation, candidate.scope, store.clone(), keys.clone())?;
                 let database = database.with_stream_genesis(destination.stream.genesis)?
                     .with_prepared_checkpoints(checkpoints.clone()).with_staged_prepared_restore();
                 match journal.head(database.journal_stream()).await {
@@ -419,6 +439,7 @@ impl Stage {
                 }
                 Ok(database)
             }).await?;
+            let staged_pages = if order.prefix.is_some() { prepared_pages } else { stage_pages().await? };
             let installed = phase(self.operation.operation_id, "install_destination", async {
                 let held = database.installed_backup().await?.is_some() && database.installed_hold().await?.is_some();
                 if !held {
@@ -439,11 +460,11 @@ impl Stage {
                 return Err(stage_source());
             }
             keys.require_recovery_key(hold).await?;
-            Ok::<_, Anomaly>((candidate, installed, hold, source, Some(uploads)))
+            Ok::<_, Anomaly>((candidate, installed, hold, source, Some(uploads), staged_pages))
         }.await;
         writer_io.close_and_wait().await;
         io.close_and_wait().await;
-        let (candidate, installed, hold, source, uploads) = installed?;
+        let (candidate, installed, hold, source, uploads, page_history) = installed?;
         let receipt = StageReceipt {
             source_incarnation: installed.source_incarnation(),
             source_lsn: installed.source_lsn().0,
@@ -456,6 +477,7 @@ impl Stage {
             key_hold: hold,
             object_namespace: inventory.namespace().clone(),
             source,
+            page_history,
         };
         Ok(StagedInstallation { receipt, source: installed.signed_source_cut(), uploads, journal })
     }
@@ -484,10 +506,14 @@ impl Stage {
         if let Some(prepared_move) = &candidate.prepared_move {
             let Some(SourceAdmission::Reserved(reserved)) = &prepared_move.admission else { return Err(stage_source()); };
             candidate.check_cut(reserved.cut)?;
-            if reserved.archive_bytes > PortableBackup::MAX_BYTES { return Err(stage_source()); }
+            if reserved.archive_bytes > PortableBackup::MAX_BYTES + ReservedPageKeys::MAX_FRAME { return Err(stage_source()); }
             let selected = phase(self.operation.operation_id, "open_reserved_tail", async {
                 let package = uploads.read_reserved_archive(&reserved.archive, reserved.archive_bytes).await?;
-                verify.open_prepared(&package, None).await
+                let (package, page_keys) = ReservedPageKeys::split(&package)?;
+                if package.len() > PortableBackup::MAX_BYTES { return Err(stage_source()); }
+                let mut selected = verify.open_prepared(package, None).await?;
+                selected.page_keys = page_keys;
+                Ok::<_, Anomaly>(selected)
             }).await?;
             tracing::info!(target: "rtdb::recovery", operation_id = %self.operation.operation_id,
                 "Opened reserved destination restore point");
@@ -695,7 +721,7 @@ impl SourceVerification<'_> {
         let proof = Bytes::copy_from_slice(backup.lineage_proof_bytes(bytes)?);
         tracing::info!(target: "rtdb::recovery", operation_id = %self.candidate.intent.operation_id,
             lineage_bytes = proof.len(), "Verified prepared recovery lineage");
-        Ok(SelectedBackup { backup, proof, prepared: Some(selection), source: InstallationSource::Backup })
+        Ok(SelectedBackup { backup, proof, prepared: Some(selection), source: InstallationSource::Backup, page_keys: None })
     }
 
     async fn full(
@@ -710,7 +736,7 @@ impl SourceVerification<'_> {
         verify_selected_cut(&chosen, self.application, self.candidate, self.boundary)?;
         let backup = chosen.into_backup();
         let proof = Bytes::copy_from_slice(backup.lineage_proof_bytes(bytes)?);
-        Ok(SelectedBackup { backup, proof, prepared: None, source })
+        Ok(SelectedBackup { backup, proof, prepared: None, source, page_keys: None })
     }
 }
 

@@ -15,6 +15,10 @@ use zeroize::Zeroizing;
 
 use crate::{DataKey, Generation, Kms, aead};
 
+mod page_keys;
+use page_keys::{PageIssuer, PortablePages};
+pub use page_keys::{ImportedPageKeys, PORTABLE_PAGE_LIFETIME, PageCursor, PageKey, PageKeyId, WrappedPageKey};
+
 const FORMAT: &[u8] = b"RTDBT\x01";
 const WRAPPING_CONTEXT: &[u8] = b"rtdb.v1/token-key/1";
 const DERIVATION_CONTEXT: &[u8] = b"rtdb.v1/aes-siv-512/1";
@@ -105,11 +109,13 @@ pub struct TokenAuthority {
     incarnation: Uuid,
     kms: Arc<dyn Kms>,
     keys: Arc<dyn TokenKeys>,
+    pages: Option<PortablePages>,
 }
 
 pub struct TokenIssuer {
     authority: TokenAuthority,
     key: TokenKey,
+    page: Option<PageIssuer>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -268,6 +274,7 @@ impl TokenAuthority {
             incarnation,
             kms,
             keys,
+            pages: None,
         }
     }
 
@@ -514,7 +521,8 @@ impl TokenAuthority {
         if key.generation.database != self.incarnation {
             return Err(invalid_metadata());
         }
-        Ok(TokenIssuer { authority: self.clone(), key })
+        let page = self.page_issuer(key.generation)?;
+        Ok(TokenIssuer { authority: self.clone(), key, page })
     }
 
     pub async fn resume_page(&self, token: &[u8]) -> Result<(PageToken, TokenIssuer)> {
@@ -522,6 +530,7 @@ impl TokenAuthority {
     }
 
     pub async fn resume_page_in(&self, token: &[u8], scope: Option<&LabelScope>) -> Result<(PageToken, TokenIssuer)> {
+        if PageKeyId::is_portable_token(token) { return self.resume_portable_page(token, scope).await; }
         let (bytes, key) = self.open(Purpose::Page, token).await?;
         let invalid = || Purpose::Page.invalid();
         let (basis, bytes) = bytes
@@ -540,7 +549,7 @@ impl TokenAuthority {
             offset: u64::from_be_bytes(*offset),
             request: request.try_into().map_err(|_| invalid())?,
         };
-        Ok((page, TokenIssuer { authority: self.clone(), key }))
+        Ok((page, TokenIssuer { authority: self.clone(), key, page: None }))
     }
 
     async fn seal(&self, key: &TokenKey, purpose: Purpose, plaintext: &[u8]) -> Result<Vec<u8>> {
@@ -707,6 +716,7 @@ impl TokenIssuer {
         if page.basis.incarnation() != scope.map_or(incarnation, |scope| scope.main_read_incarnation(incarnation)) {
             return Err(Purpose::Page.invalid());
         }
+        if let Some(issuer) = &self.page { return self.authority.seal_portable_page(*page, issuer, scope).await; }
         let mut bytes = page.basis.to_bytes().to_vec();
         bytes.extend_from_slice(&page.clock.0.to_be_bytes());
         bytes.extend_from_slice(&page.offset.to_be_bytes());
@@ -715,6 +725,9 @@ impl TokenIssuer {
     }
 
     pub async fn check_readable(&self) -> Result<()> {
+        if let Some(issuer) = self.page.as_ref().filter(|issuer| issuer.resumed) {
+            self.authority.check_portable_page(issuer).await?;
+        }
         self.authority.kms.check_readable(self.key.generation).await
     }
 }
