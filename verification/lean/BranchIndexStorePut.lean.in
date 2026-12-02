@@ -1,0 +1,160 @@
+import Lean
+
+set_option autoImplicit false
+
+namespace BranchIndexStorePut
+
+abbrev Bytes := List Nat
+
+structure Cut where
+  incarnation : Bytes
+  position : Nat
+  time : Int
+  deriving DecidableEq
+
+structure Table where
+  schema : String
+  relation : String
+  deriving DecidableEq
+
+structure Address where
+  branch : String
+  table : Table
+  key : Bytes
+  deriving DecidableEq
+
+structure Event where
+  cut : Cut
+  key : Bytes
+  value : Bytes
+  lower : Int
+  upper : Int
+  deriving DecidableEq
+
+structure Effect where
+  branch : String
+  table : Table
+  event : Event
+
+structure Stored where
+  generation : Nat
+  event : Event
+  deriving DecidableEq
+
+structure Index where
+  head : Cut
+  known : String → Bool
+  generation : Table → Nat
+  rows : Address → List Stored
+
+-- insert source projections
+
+def address (effect : Effect) : Address := ⟨effect.branch, effect.table, effect.event.key⟩
+
+def applyEffect (index : Index) (effect : Effect) : Option Index :=
+  let slot := destination effect
+  let stored : Stored := ⟨selectedGeneration index effect, effect.event⟩
+  if equalCut index.head effect.event.cut && index.known slot.branch then
+    some { index with rows := fun key =>
+      if key = slot then addEvent (index.rows slot) stored else index.rows key }
+  else none
+
+def applyEffects : Index → List Effect → Option Index
+  | index, [] => some index
+  | index, effect :: rest => (applyEffect index effect).bind fun next => applyEffects next rest
+
+def applyRecord (index : Index) (ordered : Nat) (receipt : Cut) (effects : List Effect) : Option Index :=
+  if admitPosition index.head ordered receipt then
+    applyEffects { index with head := receipt } effects
+  else none
+
+def winner (index : Index) (key : Address) : Option Stored :=
+  (index.rows key).reverse.find? fun row =>
+    decide (row.generation = index.generation key.table ∧
+      row.event.cut.incarnation = index.head.incarnation ∧ row.event.cut.position ≤ index.head.position ∧
+      row.event.lower ≤ index.head.time ∧ index.head.time < row.event.upper)
+
+def rootEffect (cut : Cut) (key value : Bytes) (lower upper : Int) : Effect :=
+  ⟨rootBranch, storeTable, ⟨cut, key, value, lower, upper⟩⟩
+
+-- begin universal theorems
+
+theorem ordinary_write_appends_exactly_its_generation_and_event (index : Index) (effect : Effect)
+    (same : effect.event.cut = index.head) (known : index.known effect.branch = true) :
+    (applyEffect index effect).map (fun next => next.rows (address effect)) =
+      some (index.rows (address effect) ++ [⟨index.generation effect.table, effect.event⟩]) := by
+  simp [applyEffect, destination, address, selectedGeneration, equalCut, addEvent, same, known]
+
+theorem ordinary_write_leaves_other_address_histories (index : Index) (effect : Effect)
+    (same : effect.event.cut = index.head) (known : index.known effect.branch = true)
+    (other : Address) (distinct : other ≠ address effect) :
+    (applyEffect index effect).map (fun next => next.rows other) = some (index.rows other) := by
+  have different : other ≠ destination effect := distinct
+  simp [applyEffect, equalCut, same, show (destination effect).branch = effect.branch from rfl, known, different]
+
+theorem wrong_event_cut_prevents_the_transition (index : Index) (effect : Effect)
+    (different : effect.event.cut ≠ index.head) : applyEffect index effect = none := by
+  simp [applyEffect, equalCut, different]
+
+theorem wrong_ordered_position_refuses_the_record (index : Index) (ordered : Nat)
+    (receipt : Cut) (effects : List Effect) (different : receipt.position ≠ ordered) :
+    applyRecord index ordered receipt effects = none := by
+  simp [applyRecord, admitPosition, different]
+
+theorem exact_local_winner_after_ordinary_write (index : Index) (effect : Effect)
+    (same : effect.event.cut = index.head) (known : index.known effect.branch = true)
+    (valid : effect.event.lower ≤ index.head.time ∧ index.head.time < effect.event.upper) :
+    (applyEffect index effect).bind (fun next => winner next (address effect)) =
+      some ⟨index.generation effect.table, effect.event⟩ := by
+  simp [applyEffect, destination, equalCut, addEvent, selectedGeneration, address, winner,
+    same, known, valid.1, valid.2]
+
+theorem ordinary_record_replays_its_original_position_and_event (index : Index) (ordered : Nat)
+    (receipt : Cut) (effect : Effect) (received : receipt.position = ordered)
+    (later : index.head.position < ordered) (incarnation : receipt.incarnation = index.head.incarnation)
+    (clock : index.head.time ≤ receipt.time) (atReceipt : effect.event.cut = receipt)
+    (known : index.known effect.branch = true)
+    (valid : effect.event.lower ≤ receipt.time ∧ receipt.time < effect.event.upper) :
+    (applyRecord index ordered receipt [effect]).bind (fun next => winner next (address effect)) =
+      some ⟨index.generation effect.table, effect.event⟩ := by
+  have admitted : admitPosition index.head ordered receipt = true := by
+    simp [admitPosition, received, later, incarnation, clock]
+  have write := exact_local_winner_after_ordinary_write { index with head := receipt }
+    effect atReceipt known valid
+  simpa [applyRecord, admitted, applyEffects] using write
+
+theorem replay_prefix_keeps_an_unwritten_address (index next : Index) (effects : List Effect)
+    (applied : applyEffects index effects = some next) (other : Address)
+    (outside : ∀ effect ∈ effects, other ≠ address effect) : next.rows other = index.rows other := by
+  induction effects generalizing index with
+  | nil =>
+    have same : index = next := Option.some.inj applied
+    simp [same]
+  | cons effect rest ih =>
+    have different : other ≠ destination effect := outside effect List.mem_cons_self
+    have tail : ∀ e ∈ rest, other ≠ address e := fun e he => outside e (List.mem_cons_of_mem _ he)
+    by_cases valid : equalCut index.head effect.event.cut && index.known (destination effect).branch
+    · simp [applyEffects, applyEffect, valid] at applied
+      have result := ih _ applied tail
+      simpa [different] using result
+    · simp [applyEffects, applyEffect, valid] at applied
+
+theorem two_same_key_effects_keep_their_order_and_the_second_wins (index : Index)
+    (first second : Effect) (addressed : address first = address second)
+    (firstCut : first.event.cut = index.head) (secondCut : second.event.cut = index.head)
+    (known : index.known second.branch = true)
+    (valid : second.event.lower ≤ index.head.time ∧ index.head.time < second.event.upper) :
+    (applyEffects index [first, second]).map (fun next => next.rows (address second)) =
+        some (index.rows (address second) ++ [⟨index.generation first.table, first.event⟩,
+          ⟨index.generation second.table, second.event⟩]) ∧
+      (applyEffects index [first, second]).bind (fun next => winner next (address second)) =
+        some ⟨index.generation second.table, second.event⟩ := by
+  have same : destination first = destination second := addressed
+  simp [applyEffects, applyEffect, equalCut, firstCut, secondCut, known,
+    show (destination second).branch = second.branch from rfl,
+    show address second = destination second from rfl, same, addEvent, winner, selectedGeneration,
+    show (destination second).table = second.table from rfl, valid.1, valid.2]
+
+-- insert witness assertions
+
+end BranchIndexStorePut
