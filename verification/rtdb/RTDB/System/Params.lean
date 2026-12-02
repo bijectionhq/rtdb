@@ -115,5 +115,37 @@ theorem serving_duration_before_deadline (params : Params) {elapsed localElapsed
   params.stale_duration_before_deadline elapsed
     (Nat.lt_of_le_of_lt clock.1 (Nat.mul_lt_mul_of_pos_right fresh (by decide)))
 
+/-- An activity gap plus rounded delivery strictly below twice the Writer window remains below Custody quiet. -/
+theorem custody_quiet_covers_activity_gap (params : Params) (gapMs : Nat)
+    (fastEnough : gapMs + ceilMillis params.messageDelay < 2 * params.writerQuietMs) :
+    (gapMs + ceilMillis params.messageDelay) * (partsPerMillion + params.rateErrorPpm) +
+      (partsPerMillion - 1) < params.custodyQuietMs * partsPerMillion := by
+  let elapsed := gapMs + ceilMillis params.messageDelay
+  have rate := params.rate_lt_one
+  have scale : partsPerMillion + params.rateErrorPpm ≤ 2 * partsPerMillion := by omega
+  calc
+    elapsed * (partsPerMillion + params.rateErrorPpm) + (partsPerMillion - 1) ≤
+        elapsed * (2 * partsPerMillion) + (partsPerMillion - 1) :=
+      Nat.add_le_add_right (Nat.mul_le_mul_left elapsed scale) _
+    _ < (elapsed + 1) * (2 * partsPerMillion) := by
+      rw [Nat.add_mul elapsed 1, Nat.one_mul]
+      exact Nat.add_lt_add_left (by decide : partsPerMillion - 1 < 2 * partsPerMillion) _
+    _ ≤ (2 * params.writerQuietMs) * (2 * partsPerMillion) :=
+      Nat.mul_le_mul_right _ (Nat.succ_le_of_lt fastEnough)
+    _ = (4 * params.writerQuietMs) * partsPerMillion := by
+      change (2 * params.writerQuietMs) * (2 * partsPerMillion) = (2 * 2 * params.writerQuietMs) * partsPerMillion
+      ac_rfl
+    _ ≤ params.custodyQuietMs * partsPerMillion := Nat.mul_le_mul_right _ params.custody_quiet_margin
+
+
+theorem threefold_quiet_can_miss_the_rounded_drift_budget :
+    let writerQuiet := ceilMillis ⟨1001⟩
+    let elapsed := 2 + ceilMillis ⟨1⟩
+    let drift := 999999
+    drift < partsPerMillion ∧ elapsed < 2 * writerQuiet ∧
+      (elapsed * (partsPerMillion + drift) + (partsPerMillion - 1) < 4 * writerQuiet * partsPerMillion) ∧
+      ¬ (elapsed * (partsPerMillion + drift) + (partsPerMillion - 1) < 3 * writerQuiet * partsPerMillion) := by
+  decide
+
 end Params
 end RTDB.System
