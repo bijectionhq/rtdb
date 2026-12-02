@@ -275,7 +275,7 @@ verification/multi/lean/CheckpointTrim.lean	-	lean	port	codex/funded-recovery-ho
 verification/multi/lean/FencedTermAdmission.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Log.Kafka (W1)	design	active
 verification/multi/lean/GatewayReplay.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
 verification/multi/lean/HeldWorldsOrder.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/IdempotencyWindow.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Core.Resolve (W1)	design	active
+verification/multi/lean/IdempotencyWindow.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	design	retired
 verification/multi/lean/InstalledJournalGuards.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
 verification/multi/lean/OrderedCapacity.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
 verification/multi/lean/OrderedJournal.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
