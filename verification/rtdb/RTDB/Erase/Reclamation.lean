@@ -5,6 +5,56 @@ namespace RTDB.Erase.Reclamation
 
 open RTDB.Reclaim
 
+theorem step_keeps_birth {before after : State} (step : Step before after) :
+    Subset before.born after.born := by
+  classical
+  obtain ⟨epoch, op, success⟩ := step
+  have drafted := (apply_sound success).2.2
+  intro name previous
+  cases op <;> simp only [draft] at drafted
+  all_goals repeat (first | contradiction | split at drafted)
+  all_goals cases drafted <;> (first | exact previous | exact Or.inl previous)
+
+structure SealedObject (Unit Ciphertext : Type) where
+  name : Unit
+  generation : RTDB.Core.KeyName
+  stored : Ciphertext
+
+inductive SealedInventory {Unit Plaintext Ciphertext : Type}
+    (encodeEnvelope : RTDB.Core.KeyName → Unit → Plaintext → Ciphertext) :
+    State → List (SealedObject Unit Ciphertext) → Prop where
+  | empty (ledger : State) : SealedInventory encodeEnvelope ledger []
+  | ledger {before after units} :
+      SealedInventory encodeEnvelope before units → Step before after → SealedInventory encodeEnvelope after units
+  | write {ledger units key} (name : Unit) (plaintext : Plaintext) :
+      SealedInventory encodeEnvelope ledger units → ledger.born (.key key) → ¬ ledger.closed (.key key) →
+      SealedInventory encodeEnvelope ledger (⟨name, key, encodeEnvelope key name plaintext⟩ :: units)
+
+theorem sealed_everywhere {Unit Plaintext Ciphertext : Type}
+    {encodeEnvelope : RTDB.Core.KeyName → Unit → Plaintext → Ciphertext} {ledger units}
+    (built : SealedInventory encodeEnvelope ledger units) :
+    ∀ unit ∈ units, ledger.born (.key unit.generation) ∧
+      ∃ plaintext, unit.stored = encodeEnvelope unit.generation unit.name plaintext := by
+  induction built with
+  | empty => simp
+  | ledger _ step ih =>
+      intro unit member
+      obtain ⟨born, sealed⟩ := ih unit member
+      exact ⟨step_keeps_birth step _ born, sealed⟩
+  | write name plaintext _ born _ ih =>
+      intro unit member
+      rcases List.mem_cons.mp member with rfl | earlier
+      · exact ⟨born, ⟨plaintext, rfl⟩⟩
+      · exact ih unit earlier
+
+theorem unallocated_sealing_breaks_inventory {Unit Plaintext Ciphertext : Type}
+    (encodeEnvelope : RTDB.Core.KeyName → Unit → Plaintext → Ciphertext)
+    (ledger : State) (unit : SealedObject Unit Ciphertext)
+    (unallocated : ¬ ledger.born (.key unit.generation)) :
+    ¬ SealedInventory encodeEnvelope ledger [unit] := by
+  intro built
+  exact unallocated (sealed_everywhere built unit (by simp)).1
+
 theorem key_condemned_unreachable {initial ledger : State} {key : RTDB.Core.KeyName}
     (built : Build initial ledger) (condemned : ledger.closed (.key key)) :
     ¬ ledger.reach (.key key) := by
