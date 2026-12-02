@@ -1,0 +1,88 @@
+import Lean
+
+set_option autoImplicit false
+
+namespace OrdinaryStoreSelection
+
+abbrev Bytes := List Nat
+abbrev Relation := String × String
+
+structure Cut where
+  incarnation : Bytes
+  position : Nat
+  systemTime : Int
+  deriving DecidableEq
+
+structure Write where
+  key : Bytes
+  value : Option Bytes
+  deriving DecidableEq
+
+structure Effect where
+  branch : String
+  relation : Relation
+  cut : Cut
+  key : Bytes
+  image : Option Bytes
+  deriving DecidableEq
+
+abbrev Row := Bytes × Bytes
+
+inductive Operation where
+  | put (rows : List Row)
+  | delete (keys : List Bytes)
+
+-- insert source projections
+
+def accept (operations : List Operation) (write : Write) : List Operation :=
+  let key := binaryId write.key
+  match selectValue write.value, operations with
+  | some value, .put rows :: rest => .put (addPut rows (key, value)) :: rest
+  | some value, _ => .put [(key, value)] :: operations
+  | none, .delete keys :: rest => .delete (addDelete keys key) :: rest
+  | none, _ => .delete [key] :: operations
+
+def execute (cut : Cut) (operations : List Operation) : List Effect :=
+  operations.reverse.flatMap fun operation =>
+    match operation with
+    | .put rows => rows.map fun (key, value) => ⟨rootBranch, putRelation, cut, key, some value⟩
+    | .delete keys => keys.map fun key => ⟨rootBranch, deleteRelation, cut, key, none⟩
+
+def selected (cut : Cut) (writes : List Write) : List Effect :=
+  execute cut ((unstampedOrder writes).foldl accept [])
+
+def expected (cut : Cut) (write : Write) : Effect :=
+  ⟨rootBranch, storeRelation, cut, write.key, write.value⟩
+
+-- begin universal theorems
+
+theorem adding_one_write_extends_the_executed_sequence (cut : Cut) (operations : List Operation)
+    (write : Write) : execute cut (accept operations write) = execute cut operations ++ [expected cut write] := by
+  rcases write with ⟨key, value⟩
+  cases value <;> cases operations with
+  | nil => simp [execute, accept, expected, binaryId, selectValue, putRelation, deleteRelation]
+  | cons op rest =>
+    cases op <;> simp [execute, accept, expected, binaryId, selectValue, putRelation, deleteRelation,
+      addPut, addDelete, List.flatMap_append, List.append_assoc]
+
+theorem batching_keeps_the_prefix_and_every_new_write_in_order (cut : Cut)
+    (operations : List Operation) (writes : List Write) :
+    execute cut (writes.foldl accept operations) = execute cut operations ++ writes.map (expected cut) := by
+  induction writes generalizing operations with
+  | nil => simp
+  | cons write rest ih =>
+    rw [List.foldl_cons, ih, adding_one_write_extends_the_executed_sequence]
+    simp [List.append_assoc]
+
+theorem the_selected_vector_preserves_every_original_occurrence (cut : Cut) (writes : List Write) :
+    selected cut writes = writes.map (expected cut) := by
+  rw [selected, unstampedOrder, batching_keeps_the_prefix_and_every_new_write_in_order]
+  simp [execute]
+
+theorem the_selected_vector_has_exactly_the_original_count (cut : Cut) (writes : List Write) :
+    (selected cut writes).length = writes.length := by
+  simp [the_selected_vector_preserves_every_original_occurrence]
+
+-- insert witness assertions
+
+end OrdinaryStoreSelection
