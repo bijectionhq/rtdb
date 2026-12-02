@@ -975,6 +975,100 @@ mod tests {
     use crate::{S3Config, S3Credentials};
 
     #[tokio::test]
+    async fn reclamation_removes_only_the_explicit_data_versions_of_the_granted_path() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let mut config = S3Config::new("cell");
+        config.endpoint = Some(endpoint);
+        config.region = Some("us-east-1".into());
+        config.credentials = Some(S3Credentials {
+            access_key: "test".into(),
+            secret_key: "test-secret".into(),
+        });
+        let inventory = config
+            .versioned_inventory(&ObjectKey::new("root").unwrap(), &BTreeMap::new())
+            .await
+            .unwrap();
+        let key = ObjectKey::new("fresh/allocated/7").unwrap();
+        let path = format!("root/{key}");
+        let server = tokio::spawn(async move {
+            let neighbor = format!(
+                "<Version><Key>{path}-neighbor</Key><VersionId>keep</VersionId></Version>"
+            );
+            let marker = format!(
+                "<DeleteMarker><Key>{path}</Key><VersionId>hide</VersionId><IsLatest>true</IsLatest></DeleteMarker>"
+            );
+            let list = |versions: &str| format!(
+                "<ListVersionsResult><IsTruncated>false</IsTruncated>{versions}{neighbor}{marker}</ListVersionsResult>"
+            );
+            let present = list(&format!(
+                "<Version><Key>{path}</Key><VersionId>current+/=</VersionId></Version><Version><Key>{path}</Key><VersionId>prior</VersionId></Version>"
+            ));
+            let absent = list("");
+            let versioning = "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>";
+            for (method, parameter, value, body) in [
+                ("GET", "versioning", "", versioning),
+                ("GET", "prefix", path.as_str(), present.as_str()),
+                ("DELETE", "versionId", "current+/=", ""),
+                ("DELETE", "versionId", "prior", ""),
+                ("GET", "prefix", path.as_str(), present.as_str()),
+                ("GET", "versioning", "", versioning),
+                ("GET", "prefix", path.as_str(), present.as_str()),
+                ("DELETE", "versionId", "current+/=", ""),
+                ("DELETE", "versionId", "prior", ""),
+                ("GET", "prefix", path.as_str(), absent.as_str()),
+                ("GET", "versioning", "", versioning),
+                ("GET", "prefix", path.as_str(), absent.as_str()),
+            ] {
+                let (stream, _) = listener.accept().await.unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).await.unwrap();
+                let mut request = line.split_whitespace();
+                assert_eq!(request.next(), Some(method));
+                let url = url::Url::parse(&format!("http://localhost{}", request.next().unwrap()))
+                    .unwrap();
+                let query: BTreeMap<_, _> = url.query_pairs().collect();
+                assert_eq!(query.get(parameter).map(|value| value.as_ref()), Some(value));
+                if method == "DELETE" {
+                    assert_eq!(
+                        url.path_segments().unwrap().collect::<Vec<_>>().join("/"),
+                        format!("cell/{path}"),
+                    );
+                }
+                while line != "\r\n" {
+                    line.clear();
+                    assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
+                }
+                let status = if method == "DELETE" { "204 No Content" } else { "200 OK" };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                reader.get_mut().write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            let pending = inventory.erase_allocation_versions(&key).await.unwrap_err();
+            assert_eq!(pending.message.as_deref(), Some("The allocated path still has a data version"));
+            assert!(matches!(
+                inventory.erase_allocation_versions(&key).await.unwrap(),
+                Settled::Deleted
+            ));
+            assert!(matches!(
+                inventory.erase_allocation_versions(&key).await.unwrap(),
+                Settled::ConclusivelyAbsent
+            ));
+            server.await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
     async fn an_exact_version_retires_only_when_the_fresh_inventory_confirms_absence() {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         use tokio::net::TcpListener;
