@@ -762,8 +762,8 @@ impl MultiServing {
         self
     }
 
-    async fn fresh_view_coalesced(&self, sql: bool) -> Result<Arc<FreshViewReply>> {
-        Box::pin(self.fresh_views.run(sql, |want_checkpoint| {
+    async fn fresh_view_coalesced(&self, sql: bool, at: At) -> Result<Arc<FreshViewReply>> {
+        let fresh = Box::pin(self.fresh_views.run(sql, |want_checkpoint| {
             Box::pin(async move {
                 let mut database = self.recovered_database().await?;
                 let (index, generation) = database.fresh_view().await?;
@@ -774,7 +774,16 @@ impl MultiServing {
                 };
                 Ok(Arc::new(FreshViewReply { index, generation, checkpoint }))
             })
-        })).await
+        })).await;
+        match (at, fresh) {
+            (At::Exactly(basis) | At::AtLeast(basis), Err(error)) if error.code == "rtdb/journal-unavailable" => {
+                let mut database = self.recovered_database().await?;
+                let (index, generation) = database.published_basis_view(basis, error).await?;
+                let checkpoint = if sql { database.sql_checkpoint(&self.memory)?.map(Arc::new) } else { None };
+                Ok(Arc::new(FreshViewReply { index, generation, checkpoint }))
+            }
+            (_, result) => result,
+        }
     }
 
     async fn open_query_view(
@@ -816,7 +825,7 @@ impl MultiServing {
                     Arc::new(FreshViewReply { index, generation, checkpoint: checkpoint.map(Arc::new) })
                 } else {
                     if source.at == At::Linearizable { self.confirm_linearizable().await?; }
-                    self.fresh_view_coalesced(sql).await?
+                    self.fresh_view_coalesced(sql, source.at).await?
                 };
                 let index = &reply.index;
                 let generation = reply.generation;
