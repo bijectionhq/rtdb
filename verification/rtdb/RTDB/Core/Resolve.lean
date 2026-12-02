@@ -172,6 +172,161 @@ theorem guard_exact (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor :
       (List.snd_lt_of_mem_zipIdx located)
 
 
+structure BoundedAdd where
+  delta : Int64
+  min : Int64
+  max : Int64
+  deriving DecidableEq, Repr
+
+def BoundedAdd.apply (spec : BoundedAdd) (current : Int64) : Option Int64 :=
+  let sum := current.toInt + spec.delta.toInt
+  if spec.min.toInt ≤ sum ∧ sum ≤ spec.max.toInt then some (Int64.ofInt sum) else none
+
+theorem bounded_add_exact (spec : BoundedAdd) (current result : Int64) :
+    spec.apply current = some result ↔
+      spec.min.toInt ≤ current.toInt + spec.delta.toInt ∧
+      current.toInt + spec.delta.toInt ≤ spec.max.toInt ∧
+      result.toInt = current.toInt + spec.delta.toInt := by
+  let sum := current.toInt + spec.delta.toInt
+  change (if spec.min.toInt ≤ sum ∧ sum ≤ spec.max.toInt then some (Int64.ofInt sum) else none) = some result ↔ _
+  change _ ↔ spec.min.toInt ≤ sum ∧ sum ≤ spec.max.toInt ∧ result.toInt = sum
+  by_cases allowed : spec.min.toInt ≤ sum ∧ sum ≤ spec.max.toInt
+  · have represented : (Int64.ofInt sum).toInt = sum :=
+      Int64.toInt_ofInt_of_le (Int.le_trans spec.min.le_toInt allowed.1)
+        (Int.lt_of_le_of_lt allowed.2 spec.max.toInt_lt)
+    simpa [allowed.1, allowed.2, ← Int64.toInt_inj, represented] using
+      (eq_comm : sum = result.toInt ↔ result.toInt = sum)
+  · simp [allowed]
+    exact fun lower upper _ => allowed ⟨lower, upper⟩
+
+structure CounterCell where
+  table : TableRef
+  iid : Iid
+  valid : Span
+  deriving DecidableEq, Repr
+
+inductive AlternativeCondition where
+  | assertion (predicate : Digest)
+  | boundedAdd (cell : CounterCell) (spec : BoundedAdd)
+  deriving Repr
+
+inductive ProposedOp (V : Type) where
+  | write (op : Op V)
+  | boundedAdd (cell : CounterCell) (spec : BoundedAdd)
+  | assertElse (condition : AlternativeCondition) (primary fallback : ProposedOp V)
+  | sequence (first next : ProposedOp V)
+  | reject
+  | empty
+  deriving Repr
+
+inductive ProgramRefusal where
+  | counterOutOfBounds (cell : CounterCell)
+  | counterUnavailable (cell : CounterCell)
+  | assertionFailed
+  | assertionUnavailable (predicate : Digest)
+  | assertionBasisRetired (since floor : Pos)
+  deriving DecidableEq, Repr
+
+structure ProgramPort (S V : Type) where
+  holds : S → Digest → Except ProgramRefusal Bool
+  counter : S → CounterCell → Except ProgramRefusal (Option Int64)
+  counterValue : S → CounterCell → Int64 → V
+  apply : S → Op V → S
+
+private def boundedWrite (port : ProgramPort S V) (s : S) (cell : CounterCell) (spec : BoundedAdd) :
+    Except ProgramRefusal (Option (Op V)) := do
+  let current ← port.counter s cell
+  return (spec.apply (current.getD 0)).map fun next =>
+    .put cell.table cell.iid cell.valid (port.counterValue s cell next)
+
+def runProgram (port : ProgramPort S V) (s : S) : ProposedOp V → Except ProgramRefusal (List (Op V))
+  | .write op => .ok [op]
+  | .boundedAdd cell spec => do
+    match ← boundedWrite port s cell spec with
+    | none => .error (.counterOutOfBounds cell)
+    | some op => .ok [op]
+  | .assertElse (.assertion predicate) primary fallback => do
+    if ← port.holds s predicate then runProgram port s primary else runProgram port s fallback
+  | .assertElse (.boundedAdd cell spec) primary fallback => do
+    match ← boundedWrite port s cell spec with
+    | none => runProgram port s fallback
+    | some op =>
+      let ops ← runProgram port (port.apply s op) primary
+      return op :: ops
+  | .sequence first next => do
+    let before ← runProgram port s first
+    let after ← runProgram port (before.foldl port.apply s) next
+    return before ++ after
+  | .reject => .error .assertionFailed
+  | .empty => .ok []
+
+theorem assertion_selects_fallback_at_predecessor (port : ProgramPort S V) (s : S) (predicate : Digest)
+    (primary fallback : ProposedOp V) (refused : port.holds s predicate = .ok false) :
+    runProgram port s (.assertElse (.assertion predicate) primary fallback) = runProgram port s fallback := by
+  rw [runProgram, refused]
+  rfl
+
+theorem assertion_refusal_never_runs_fallback (port : ProgramPort S V) (s : S) (predicate : Digest)
+    (primary fallback : ProposedOp V) (refused : port.holds s predicate = .error cause) :
+    runProgram port s (.assertElse (.assertion predicate) primary fallback) = .error cause := by
+  rw [runProgram, refused]
+  rfl
+
+inductive Submission (V : Type) where
+  | guardedWrite (guards : List Guard) (program : ProposedOp V)
+  | guardsOnly (guards : List Guard)
+
+def Submission.guards : Submission V → List Guard
+  | .guardedWrite guards _ | .guardsOnly guards => guards
+
+inductive SubmissionRefusal where
+  | guard (reason : Guard.Refusal)
+  | program (reason : ProgramRefusal)
+  deriving DecidableEq, Repr
+
+structure Validation where
+  atPos : Pos
+  time : Time
+  key : Option RetryKey
+  deriving DecidableEq, Repr
+
+def Validation.toBatch (validation : Validation) : Batch V :=
+  ⟨validation.time, [], validation.key, none⟩
+
+inductive PreparedSubmission (V : Type) where
+  | writes (atPos : Pos) (batch : Batch V)
+  | validated (record : Validation)
+
+def PreparedSubmission.toBatch : PreparedSubmission V → Batch V
+  | .writes _ batch => batch
+  | .validated record => record.toBatch
+
+def prepareSubmission (port : ProgramPort S V) (m : Machine S (Batch V))
+    (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time)
+    (key : Option RetryKey) (submission : Submission V) : Except SubmissionRefusal (PreparedSubmission V) := do
+  (Guard.admit keyOf h floor submission.guards).mapError .guard
+  let atPos := h.length + 1
+  match submission with
+  | .guardsOnly _ => return .validated ⟨atPos, t, key⟩
+  | .guardedWrite _ program =>
+    let ops ← (runProgram port (fold m (h.filterMap id)) program).mapError .program
+    return .writes atPos ⟨t, ops, key, none⟩
+
+theorem guards_only_validated_exactly_when_admitted (port : ProgramPort S V) (m : Machine S (Batch V))
+    (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (t : Time) (key : Option RetryKey)
+    (guards : List Guard) :
+    prepareSubmission port m keyOf h floor t key (.guardsOnly guards) = .ok (.validated ⟨h.length + 1, t, key⟩) ↔
+      Guard.admit keyOf h floor guards = .ok () := by
+  cases admitted : Guard.admit keyOf h floor guards with
+  | error cause => simp [prepareSubmission, Submission.guards, admitted, Except.mapError, Functor.map, Except.map]
+  | ok done =>
+    cases done
+    simp [prepareSubmission, Submission.guards, admitted, Except.mapError, Functor.map, Except.map]
+
+theorem validation_records_time_without_writes (record : Validation) :
+    let batch : Batch V := record.toBatch
+    batch.ops = [] ∧ batch.t_c = record.time := ⟨rfl, rfl⟩
+
 structure ReadBack where
   pos : Pos
   digest : Digest

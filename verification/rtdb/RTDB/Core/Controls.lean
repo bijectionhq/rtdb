@@ -66,6 +66,54 @@ theorem guards_use_their_own_bases_and_count_erase_touches :
         .error (.basisAfterPredecessor 0 4 3) := by
   exact ⟨rfl, rfl, rfl, rfl⟩
 
+private def counterStep (current : Int64) : Op Int64 → Int64
+  | .put _ _ _ value => value
+  | _ => current
+
+private def counterPort : Resolve.ProgramPort Int64 Int64 :=
+  ⟨fun _ _ => .ok false, fun current _ => .ok (some current), fun _ _ next => next, counterStep⟩
+
+private def counterCell : Resolve.CounterCell := ⟨guardedTable, Vector.replicate 16 7, ⟨0, 1⟩⟩
+
+private def counterWrite (value : Int64) : Op Int64 :=
+  .put counterCell.table counterCell.iid counterCell.valid value
+
+theorem bounded_add_uses_the_overlay_and_refuses_overflow :
+    let add : Resolve.ProposedOp Int64 := .boundedAdd counterCell ⟨1, 0, 2⟩
+    let overflow : Resolve.BoundedAdd := ⟨1, Int64.minValue, Int64.maxValue⟩
+    Resolve.runProgram counterPort 0 (.sequence add add) = .ok [counterWrite 1, counterWrite 2] ∧
+      overflow.apply Int64.maxValue = none := by
+  exact ⟨rfl, rfl⟩
+
+theorem failing_assertion_selects_only_the_fallback :
+    let primary : Resolve.ProposedOp Int64 := .write (counterWrite 9)
+    let fallback : Resolve.ProposedOp Int64 := .boundedAdd counterCell ⟨1, 0, 3⟩
+    Resolve.runProgram counterPort 1 (.assertElse (.assertion stagedDigest) primary fallback) =
+      .ok [counterWrite 2] := rfl
+
+theorem unavailable_assertion_refuses_the_whole_program :
+    let port := { counterPort with holds := fun _ predicate => .error (.assertionUnavailable predicate) }
+    let fallback : Resolve.ProposedOp Int64 := .write (counterWrite 2)
+    Resolve.runProgram port 1 (.assertElse (.assertion stagedDigest) .empty fallback) =
+      .error (.assertionUnavailable stagedDigest) := rfl
+
+theorem bounded_condition_applies_its_delta_only_on_the_primary_branch :
+    let condition : Resolve.AlternativeCondition := .boundedAdd counterCell ⟨1, 0, 2⟩
+    let primary : Resolve.ProposedOp Int64 := .boundedAdd counterCell ⟨1, 0, 3⟩
+    let fallback : Resolve.ProposedOp Int64 := .write (counterWrite 9)
+    let program := Resolve.ProposedOp.assertElse condition primary fallback
+    Resolve.runProgram counterPort 1 program = .ok [counterWrite 2, counterWrite 3] ∧
+      Resolve.runProgram counterPort 2 program = .ok [counterWrite 9] := by
+  exact ⟨rfl, rfl⟩
+
+theorem validation_only_records_an_empty_batch_at_the_next_position :
+    let machine : Machine Int64 (Batch Int64) := ⟨0, fun current batch => batch.ops.foldl counterStep current⟩
+    let candidate := Resolve.prepareSubmission counterPort machine guardKey [none] 0 42 none
+      (.guardsOnly [pointGuard 7 1])
+    candidate = .ok (.validated ⟨2, 42, none⟩) ∧
+      candidate.map Resolve.PreparedSubmission.toBatch = .ok ⟨42, [], none, none⟩ := by
+  exact ⟨rfl, rfl⟩
+
 theorem signed_iid_comparison_inverts_the_unsigned_boundary :
     Values.arrowWordBefore 0#64 0x8000000000000000#64 ∧
       (0#64).slt 0x8000000000000000#64 = false := by
