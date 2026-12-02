@@ -6,12 +6,15 @@ VARIABLE compaction
 
 Source == 0
 Outputs == 1..3
+Buckets == 0..3
 Names == {Source} \cup Outputs
 Idle == 0
+Group(name) == {name} \X Buckets
 
 Init ==
     compaction = [
         live |-> {Source},
+        members |-> {},
         data |-> {Source},
         metadata |-> {Source},
         allocated |-> {},
@@ -47,7 +50,9 @@ PutMetadata(name) ==
     /\ compaction.producer = name
     /\ name \in compaction.data
     /\ name \notin compaction.metadata
-    /\ compaction' = [compaction EXCEPT !.metadata = @ \cup {name}]
+    /\ compaction' = [compaction EXCEPT
+           !.metadata = @ \cup {name},
+           !.members = IF Mutation = "expose_early_group_member" THEN @ \cup {<<name, 0>>} ELSE @]
 
 EndProducer(name) ==
     /\ compaction.producer = name
@@ -88,6 +93,12 @@ Apply(name) ==
               !.ended = @ \cup {name}]
        ELSE compaction' = [compaction EXCEPT
               !.live = {name},
+              !.members = IF Mutation = "publish_incomplete_group"
+                          THEN Group(name) \ {<<name, 3>>}
+                          ELSE IF Mutation = "publish_mixed_group"
+                               THEN (Group(name) \ {<<name, 3>>})
+                                    \cup {<<IF name = 1 THEN 2 ELSE 1, 3>>}
+                               ELSE Group(name),
               !.pending = Idle,
               !.producer = Idle,
               !.published = name,
@@ -135,6 +146,7 @@ Spec == Init /\ [][Next]_compaction /\ WF_compaction(Progress)
 
 TypeOK ==
     /\ compaction.live \in SUBSET Names
+    /\ compaction.members \in SUBSET (Outputs \X Buckets)
     /\ compaction.data \in SUBSET Names
     /\ compaction.metadata \in SUBSET Names
     /\ compaction.allocated \in SUBSET Outputs
@@ -165,9 +177,14 @@ Keys(name) ==
     ELSE IF name = Source THEN
         IF compaction.erased THEN {"retained"} ELSE {"retained", "erased"}
     ELSE IF name \in compaction.unmasked THEN {"retained", "erased"} ELSE {"retained"}
+CopiesFor(bucket) ==
+    (IF Source \in compaction.live THEN 1 ELSE 0) +
+    Cardinality({member \in compaction.members: member[2] = bucket})
 ExactCoverage ==
-    UNION {Keys(name): name \in compaction.live} =
+    /\ UNION {Keys(name): name \in compaction.live} =
         (IF compaction.erased THEN {"retained"} ELSE {"retained", "erased"})
+    /\ \A bucket \in Buckets: CopiesFor(bucket) = 1
+    /\ compaction.members = (IF compaction.published = Idle THEN {} ELSE Group(compaction.published))
 HeldInputReadable ==
     compaction.reader => Source \in ((compaction.data \cap compaction.metadata) \ compaction.granted)
 
