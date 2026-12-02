@@ -177,6 +177,11 @@
           "file": "rust/crates/tx/src/idempotency_window.rs",
           "function": "classify_retry_body",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/idempotency_window.rs",
+          "function": "classify_retry_body",
+          "category": "postcondition not satisfied"
         }
       ]
     }
