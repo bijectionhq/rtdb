@@ -1004,6 +1004,7 @@ config {
 -- After an elected term observes the retained prefix through its claim, it announces each still-missing confirmation in block order.
 -- Each announcement describes the L0 tries recorded for that block in its table blocks.
 -- The node waits for each admitted read-back before appending the next announcement.
+-- A term taking over an open checkpoint becomes ready only after it applies the read-back of its durable upload for that checkpoint.
 -- The term confirms the missing uploads before producing a later pending block or resuming ordinary source and external-source processing.
 -- Followers still holding a matching boundary adopt and drain on the admitted upload.
 -- The restored checkpoint is already installed on the restarted node.

@@ -457,13 +457,24 @@ struct Resolution {
     interactive: Option<Arc<OnceLock<PreparedInteractivePublication>>>,
 }
 enum Production {
-    Writing(std::time::Instant, BoxFuture<'static, Result<CheckpointOutput>>),
-    Appending(std::time::Instant, BoxFuture<'static, Result<ReplicaMetadata>>, Option<ServingCheckpointSeal>),
-    AwaitingReadback(ReplicaMetadata, ServingCheckpointSeal),
+    Writing(
+        std::time::Instant,
+        BoxFuture<'static, Result<CheckpointOutput>>,
+    ),
+    Appending(
+        std::time::Instant,
+        BoxFuture<'static, Result<ReplicaMetadata>>,
+        Option<ServingCheckpointSeal>,
+    ),
+    AwaitingReadback(ReplicaMetadata, Option<ServingCheckpointSeal>),
 }
 enum ProductionResult {
     Written(std::time::Instant, Result<CheckpointOutput>),
-    Appended(std::time::Instant, Result<ReplicaMetadata>, Option<ServingCheckpointSeal>),
+    Appended(
+        std::time::Instant,
+        Result<ReplicaMetadata>,
+        Option<ServingCheckpointSeal>,
+    ),
 }
 struct CheckpointOutput {
     block: crate::ProducedBlock,
@@ -1331,10 +1342,8 @@ impl ReplicationDriver {
             }
             ProductionResult::Appended(started, result, seal) => {
                 let receipt = result?;
-                leader.production = seal.map(|seal| Production::AwaitingReadback(receipt, seal));
-                leader.confirmed = true;
+                leader.production = Some(Production::AwaitingReadback(receipt, seal));
                 self.time_block_upload(started);
-                self.publish_status(self.role());
             }
         }
         Ok(())

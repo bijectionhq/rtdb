@@ -4878,21 +4878,29 @@ async fn promotion_opens_every_replacement_term_with_one_claim() {
     let (fixture, recording) = maintenance_log_fixture().await;
     let mut terms = Vec::new();
     for _ in 0..6 {
-        let (handle, driver) = reopen_memory_checkpoint_with_config(&fixture, leading_config()).await;
+        let config = ReplicationConfig {
+            idle_heartbeat: false,
+            ..leading_config()
+        };
+        let (handle, driver) = reopen_memory_checkpoint_with_config(&fixture, config).await;
         let mut status = handle.watch_status();
         let running = tokio::spawn(driver.run());
         let term = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                if let Role::Leading(term) = status.borrow_and_update().role { break term; }
+                if let Role::Leading(term) = status.borrow_and_update().role {
+                    break term;
+                }
                 status.changed().await.unwrap();
             }
-        }).await.unwrap();
-        let written = fixture.replica.latest().unwrap();
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while fixture.replica.latest().unwrap() <= written { tokio::time::sleep(Duration::from_millis(1)).await; }
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         handle.shutdown();
-        tokio::time::timeout(Duration::from_secs(5), running).await.unwrap().unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), running)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
         assert!(handle.progress().fault().is_none());
         terms.push(term);
     }

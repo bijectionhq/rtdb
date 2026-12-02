@@ -124,12 +124,12 @@ impl ReplicationDriver {
                         pending.buffered_len(),
                     );
                 }
-                let collection = if let Some(production) = self
+                let confirmation = if let Some(production) = self
                     .leader
                     .as_mut()
                     .and_then(|leader| leader.production.take())
                 {
-                    let collection = match production {
+                    match production {
                         Production::Writing(_, future) => {
                             future.await?;
                             self.record_block_upload();
@@ -138,17 +138,24 @@ impl ReplicationDriver {
                         Production::Appending(started, future, seal) => {
                             let receipt = future.await?;
                             self.time_block_upload(started);
-                            seal.map(|seal| (receipt, seal))
+                            Some((receipt, seal))
                         }
                         Production::AwaitingReadback(receipt, seal) => Some((receipt, seal)),
-                    };
-                    if let Some(leader) = &mut self.leader {
-                        leader.confirmed = true;
                     }
-                    collection
                 } else {
                     None
                 };
+                if self.leader.as_ref().is_some_and(|leader| {
+                    !leader.confirmed
+                        && (leader.term != record.envelope.term
+                            || confirmation.as_ref().is_none_or(|(receipt, _)| {
+                                receipt.position != record.metadata.position
+                            }))
+                }) {
+                    return Err(invalid(
+                        "Inherited checkpoint read-back does not match the writer's durable upload",
+                    ));
+                }
                 let ReplicaBody::BlockUploaded(message) = &record.envelope.message else {
                     return Err(invalid("Matching upload changed type"));
                 };
@@ -207,6 +214,7 @@ impl ReplicationDriver {
                 held.append(&mut work);
                 work = held;
                 if let Some(leader) = &mut self.leader {
+                    leader.confirmed = true;
                     if !deferred || !leader.cycle.accepting() {
                         leader.cycle = BlockCycle::Filling {
                             rows: self.partition.value().live().block_row_count(),
@@ -237,7 +245,7 @@ impl ReplicationDriver {
                     && let Role::Leading(term) = self.role()
                     && term == record.envelope.term
                     && let Ok(epoch) = u64::try_from(term.0)
-                    && let Some((receipt, seal)) = collection
+                    && let Some((receipt, Some(seal))) = confirmation
                     && receipt == record.metadata
                 {
                     let result = async {
