@@ -37,15 +37,20 @@ impl KafkaReplayAnchor {
     }
 
     pub(super) fn reopen(self, cursor: &Cursor) -> Result<TermFence> {
-        if self.incarnation != cursor.incarnation()
-            || self.raw.0 != cursor.cut()
-            || self.effective > self.raw
+        if self.incarnation != cursor.incarnation() || self.raw.0 != cursor.cut() {
+            return Err(invalid_anchor());
+        }
+        self.fence()
+    }
+
+    fn fence(self) -> Result<TermFence> {
+        if self.effective > self.raw
             || (self.raw.0 == 0 && self.term != Term(0))
             || (self.effective.0 > 0 && self.term == Term(0))
         {
             return Err(invalid_anchor());
         }
-        TermFence::from_boundary(self.term, self.sequence)
+        TermFence::from_boundary(self.term, self.sequence).map_err(|_| invalid_anchor())
     }
 
     pub(super) fn encode(self) -> [u8; REPLAY_ANCHOR_LEN] {
@@ -74,7 +79,7 @@ impl KafkaReplayAnchor {
             1.. => TermPosition::Expecting(TermSequence(next)),
             _ => return Err(invalid_anchor()),
         };
-        Ok(Self {
+        let anchor = Self {
             incarnation: Incarnation(bytes[1..33].try_into().expect("incarnation width")),
             raw: Pos(u64::from_be_bytes(
                 bytes[33..41].try_into().expect("raw position width"),
@@ -86,7 +91,9 @@ impl KafkaReplayAnchor {
                 bytes[49..57].try_into().expect("term width"),
             )),
             sequence,
-        })
+        };
+        anchor.fence()?;
+        Ok(anchor)
     }
 }
 
@@ -569,6 +576,24 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(refused.code, "rtdb.replication/invalid-kafka-checkpoint");
+    }
+
+    #[test]
+    fn recovery_kafka_anchor_refuses_a_negative_term_or_impossible_effective_cut() {
+        let saved = start().anchor();
+        for invalid in [
+            KafkaReplayAnchor {
+                term: Term(-1),
+                ..saved
+            },
+            KafkaReplayAnchor {
+                effective: Pos(2),
+                ..saved
+            },
+        ] {
+            let refused = KafkaReplayAnchor::decode(&invalid.encode()).unwrap_err();
+            assert_eq!(refused.code, "rtdb.replication/invalid-kafka-checkpoint");
+        }
     }
 
     #[test]
