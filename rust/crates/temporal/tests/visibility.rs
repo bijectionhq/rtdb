@@ -34,65 +34,300 @@ fn bounds(random: &mut Seeded) -> TemporalBounds {
 
 #[test]
 fn the_production_resolver_agrees_with_the_reference_trace() {
-    let number = |text: &str| text.parse::<i64>().unwrap();
-    let iid = |text: &str| Iid([u8::try_from(number(text)).unwrap(); 16]);
-    let span = |from, to| Interval::from_micros(number(from), number(to)).unwrap();
-    let mut events: Vec<(EventHeader, Option<i64>)> = Vec::new();
-    let mut name = "";
-    let mut observations = 0;
-    let memory = MemoryBudget::new(1 << 20);
     let input = std::env::var_os("RTDB_TEMPORAL_TRACE")
         .map(|path| std::fs::read_to_string(path).unwrap())
         .unwrap_or_else(|| include_str!("../../../../verification/traces/temporal.tsv").to_string());
-    for line in input.lines() {
+    assert!(input.starts_with("temporal-v2\n"));
+    replay_kernel_fixture(&input);
+}
+
+fn replay_kernel_fixture(input: &str) {
+    use rtdb_temporal::{basis::Basis, repr::PointCell};
+    use std::{cmp::Reverse, collections::BTreeSet, ops::ControlFlow};
+
+    let number = |value: &str| value.parse::<i64>().unwrap();
+    let time = |value: &str| Timestamp(number(value));
+    let iid = |value: &str| Iid([u8::try_from(number(value)).unwrap(); 16]);
+    let span = |from: &str, to: &str| Interval::new(time(from), time(to)).unwrap();
+
+    let mut name = "";
+    let mut events = Vec::new();
+    let mut batch = Timestamp::MIN;
+    let mut read = None;
+    let mut expected = Vec::new();
+    let mut refused = false;
+    let mut traces = 0;
+    let mut point_traces = 0;
+    let mut range_traces = 0;
+    let memory = MemoryBudget::new(1 << 20);
+
+    for line in input.lines().skip(1) {
         let fields: Vec<_> = line.split('\t').collect();
-        let event = |system, key, valid_time, op| EventHeader { position: None,
-            commit_position: 0,
-            system_from: Timestamp(number(system)), iid: iid(key), valid_time, op,
+        let event = |ordinal, key, valid_time, op| EventHeader {
+            position: None,
+            commit_position: u32::try_from(number(ordinal)).unwrap(),
+            iid: iid(key),
+            system_from: batch,
+            valid_time,
+            op,
         };
         match fields.as_slice() {
-            ["case", label] => { events.clear(); name = label; }
-            ["put", system, key, lower, upper, value] => {
-                events.push((event(system, key, span(lower, upper), EventOp::Put), Some(number(value))));
+            ["case", label] => {
+                events.clear();
+                expected.clear();
+                refused = false;
+                name = label;
             }
-            ["delete", system, key, lower, upper] => {
-                events.push((event(system, key, span(lower, upper), EventOp::Delete), None));
+            ["batch", system_time] => batch = time(system_time),
+            ["put", ordinal, key, lo, hi, value] => {
+                events.push((
+                    event(ordinal, key, span(lo, hi), EventOp::Put),
+                    Some(number(value)),
+                ));
             }
-            ["erase", system, key] => {
-                events.push((event(system, key, Interval::ALL, EventOp::Erase), None));
+            ["delete", ordinal, key, lo, hi] => {
+                events.push((event(ordinal, key, span(lo, hi), EventOp::Delete), None));
             }
-            ["expect", horizon, system, key, valid, expected] => {
-                let (horizon, system, valid) = (number(horizon), number(system), number(valid));
+            ["erase", ordinal, key] => {
+                events.push((event(ordinal, key, Interval::ALL, EventOp::Erase), None));
+            }
+            [
+                kind @ ("range" | "point"),
+                cut,
+                seen,
+                cap,
+                key,
+                vlo,
+                vhi,
+                slo,
+                shi,
+                clamp,
+            ] => {
+                let basis = Basis::new(time(cut), time(seen), time(cap)).unwrap();
                 let bounds = TemporalBounds {
-                    valid_time: Interval::from_micros(valid, valid + 1).unwrap(),
-                    system_time: Interval::from_micros(system, system + 1).unwrap(),
+                    valid_time: span(vlo, vhi),
+                    system_time: span(slo, shi),
                 };
-                let mut input: Vec<_> = events.iter().rev()
-                    .filter(|(event, _)| event.system_from.0 <= horizon && event.iid == iid(key))
-                    .collect();
-                input.sort_by_key(|(event, _)| std::cmp::Reverse(event.system_from));
-                let sources = || input.iter().map(|(event, value)| (event, *value));
-                let expected: Vec<_> = (*expected != "none").then(|| number(expected)).into_iter().collect();
-                let actual: Vec<_> = resolve_ordered(sources(), bounds, false).unwrap().into_iter()
-                    .map(|row| row.source.expect("the resolver emitted a put")).collect();
-                assert_eq!(actual, expected, "ordinary ceiling, {name}: {line}");
-                let mut admitted = HistoryResolver::new_in(bounds, false, Arc::clone(&memory));
+                assert!(
+                    read.replace((basis, bounds, iid(key), *clamp == "1"))
+                        .is_none()
+                );
+                point_traces += usize::from(*kind == "point");
+                range_traces += usize::from(*kind == "range");
+            }
+            [
+                "expect-row",
+                key,
+                commit,
+                ordinal,
+                value,
+                vlo,
+                vhi,
+                slo,
+                shi,
+            ] => {
+                expected.push((
+                    iid(key),
+                    time(commit),
+                    u32::try_from(number(ordinal)).unwrap(),
+                    number(value),
+                    span(vlo, vhi),
+                    span(slo, shi),
+                ));
+            }
+            ["expect-refuse"] => refused = true,
+            ["time", ..] => assert!(read.is_none()),
+            ["end"] => {
+                let (basis, bounds, target, clamp) = read.take().unwrap();
+                let mut resolver =
+                    HistoryResolver::new_with_basis(bounds, clamp, Arc::clone(&memory), basis)
+                        .unwrap();
+                events.sort_by_key(|(event, _)| {
+                    (
+                        event.iid,
+                        Reverse(event.system_from),
+                        Reverse(event.commit_position),
+                    )
+                });
                 let mut actual = Vec::new();
-                for (event, value) in sources() {
-                    let rows = admitted.resolve_in(event, value, &memory).unwrap();
-                    actual.extend(rows.as_slice().iter().map(|row| row.source.expect("the resolver emitted a put")));
+                let result = events
+                    .iter()
+                    .filter(|(event, _)| event.iid == target)
+                    .try_for_each(|(event, payload)| {
+                        resolver.resolve_fragments(event, |valid, system| {
+                            actual.push((
+                                event.iid,
+                                event.system_from,
+                                event.commit_position,
+                                payload.unwrap(),
+                                valid,
+                                system,
+                            ));
+                            Ok(())
+                        })
+                    });
+                if refused {
+                    assert_eq!(result.unwrap_err().code, "rtdb/erased-under-view", "{name}");
+                    assert!(actual.is_empty(), "{name}");
+                } else {
+                    result.unwrap();
+                    assert_eq!(actual, expected, "{name}");
+                    let in_cut = || events.iter().filter(|(event, _)| {
+                        event.iid == target && basis.cut().is_some_and(|cut| event.system_from <= cut)
+                    });
+                    if let Some(mut point) = PointCell::new_with_basis(bounds, clamp, basis).unwrap() {
+                        let actual = events.iter().filter(|(event, _)| event.iid == target).find_map(|(event, payload)| {
+                            match point.resolve(*event).unwrap() {
+                                ControlFlow::Continue(()) => None,
+                                ControlFlow::Break(None) => Some(None),
+                                ControlFlow::Break(Some(fragment)) => Some(Some((
+                                    event.iid, event.system_from, event.commit_position, payload.unwrap(),
+                                    fragment.valid_time, fragment.system_time,
+                                ))),
+                            }
+                        }).flatten();
+                        assert_eq!(actual.as_slice(), expected.as_slice(), "point cell, {name}");
+                    }
+                    let identity = |event: &EventHeader| (event.iid, event.system_from, event.commit_position);
+                    let rectangles = visibility(in_cut().map(|(event, _)| (event, identity(event)))).unwrap();
+                    let matching: BTreeSet<_> = rectangles.into_iter().filter(|(_, row)| row.meets(bounds))
+                        .map(|(source, _)| source).collect();
+                    let membership: BTreeSet<_> = expected.iter().map(|row| (row.0, row.1, row.2)).collect();
+                    assert_eq!(matching, membership, "rectangles, {name}");
                 }
-                assert_eq!(actual, expected, "admitted ceiling, {name}: {line}");
-                let actual: Vec<_> = visibility(sources()).unwrap().into_iter()
-                    .filter(|(_, rectangle)| rectangle.meets(bounds))
-                    .map(|(value, _)| value.expect("the resolver emitted a put")).collect();
-                assert_eq!(actual, expected, "unbounded rectangles, {name}: {line}");
-                observations += 1;
+                traces += 1;
             }
             _ => panic!("{name}: malformed trace row {line}"),
         }
     }
-    assert!(observations > 0);
+    assert!(read.is_none());
+    assert_eq!(traces, point_traces + range_traces);
+    assert!(point_traces >= 4_096 && range_traces >= 1_024);
+}
+
+#[test]
+fn exact_point_cell_refuses_erasure_between_cut_and_admission_head() {
+    use rtdb_temporal::{basis::Basis, repr::PointCell};
+    use std::ops::ControlFlow;
+
+    let bounds = TemporalBounds {
+        valid_time: Interval::at(Timestamp(42)).unwrap(),
+        system_time: Interval::at(Timestamp(10)).unwrap(),
+    };
+    let erase = EventHeader {
+        position: None,
+        commit_position: 0,
+        iid: Iid([1; 16]),
+        system_from: Timestamp(12),
+        valid_time: Interval::ALL,
+        op: EventOp::Erase,
+    };
+    let basis = Basis::new(Timestamp(10), Timestamp(12), bounds.system_time.upper()).unwrap();
+    let mut admitted = PointCell::new_with_basis(bounds, false, basis)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        admitted.resolve(erase).unwrap_err().code,
+        "rtdb/erased-under-view"
+    );
+
+    let held = Basis::new(Timestamp(10), Timestamp(10), bounds.system_time.upper()).unwrap();
+    let mut held = PointCell::new_with_basis(bounds, false, held)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        held.resolve(erase).unwrap(),
+        ControlFlow::Continue(())
+    ));
+    let original = EventHeader {
+        system_from: Timestamp(10),
+        op: EventOp::Put,
+        ..erase
+    };
+    assert!(matches!(
+        held.resolve(original).unwrap(),
+        ControlFlow::Break(Some(_))
+    ));
+}
+
+#[test]
+fn recency_at_cut_keeps_history_visible_to_a_read_with_a_later_clock() {
+    use rtdb_temporal::{
+        Resolver,
+        basis::{Basis, Selector, query_clock, window},
+        resolve_ordered_at_basis,
+    };
+
+    let old = EventHeader {
+        position: None,
+        commit_position: 0,
+        iid: Iid([1; 16]),
+        system_from: Timestamp(10),
+        valid_time: Interval::ALL,
+        op: EventOp::Put,
+    };
+    let new = EventHeader {
+        system_from: Timestamp(20),
+        ..old
+    };
+    let memory = MemoryBudget::new(1 << 20);
+    let mut compaction = Resolver::new(None, Arc::clone(&memory));
+    compaction.visit(&new, |_| Ok(())).unwrap();
+    let recency = compaction
+        .visit(&old, |polygon| Ok(polygon.recency()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(recency, new.system_from);
+
+    let cut = old.system_from;
+    let now = Timestamp(25);
+    let clock = query_clock(now, None, cut);
+    let bounds = window(cut, clock, Selector::At(now), Selector::Default).unwrap();
+    assert_eq!(bounds.system_time, Interval::at(cut).unwrap());
+    assert_eq!(bounds.valid_time, Interval::at(now).unwrap());
+    assert!(bounds.valid_time.lower().min(bounds.system_time.lower()) < recency);
+
+    let basis = Basis::new(cut, new.system_from, bounds.system_time.upper()).unwrap();
+    let rows =
+        resolve_ordered_at_basis([(&new, "new"), (&old, "old")], bounds, true, memory, basis)
+            .unwrap();
+    let [row] = rows.as_slice() else {
+        panic!("expected one winner at the earlier cut");
+    };
+    assert_eq!(row.source, "old");
+    assert_eq!(row.valid_time, bounds.valid_time);
+}
+
+#[test]
+fn an_erase_of_a_later_iid_refuses_the_whole_basis_read() {
+    use rtdb_temporal::{basis::Basis, resolve_ordered_at_basis};
+
+    let memory = MemoryBudget::new(1 << 20);
+    let bounds = TemporalBounds {
+        valid_time: Interval::ALL,
+        system_time: Interval::from_micros(10, 11).unwrap(),
+    };
+    let first = EventHeader {
+        iid: Iid([1; 16]),
+        system_from: Timestamp(10),
+        position: None,
+        commit_position: 0,
+        valid_time: Interval::ALL,
+        op: EventOp::Put,
+    };
+    let erase = EventHeader {
+        iid: Iid([2; 16]),
+        system_from: Timestamp(15),
+        op: EventOp::Erase,
+        ..first
+    };
+    let basis = Basis::new(Timestamp(10), Timestamp(15), Timestamp(11)).unwrap();
+    let error = resolve_ordered_at_basis([(&first, 1), (&erase, 2)], bounds, false, Arc::clone(&memory), basis)
+        .err().unwrap();
+    assert_eq!(error.code, "rtdb/erased-under-view");
+    assert_eq!(memory.used_bytes(), 0);
+    let rows = resolve_ordered_at_basis([(&first, 1)], bounds, false, memory, basis).unwrap();
+    assert_eq!(rows.as_slice()[0].source, 1);
 }
 
 #[test]
@@ -301,4 +536,60 @@ fn rectangles_never_overlap_within_an_entity() {
             }
         }
     }
+}
+
+#[test]
+fn a_new_admission_refuses_a_later_erase_before_emitting_the_prior_value() {
+    use rtdb_temporal::basis::Basis;
+
+    let cut = Timestamp(20);
+    let bounds = TemporalBounds {
+        valid_time: Interval::ALL,
+        system_time: Interval::from_micros(10, 11).unwrap(),
+    };
+    let basis = Basis::new(cut, Timestamp(30), bounds.system_time.upper()).unwrap();
+    let mut resolver =
+        HistoryResolver::new_with_basis(bounds, false, MemoryBudget::new(4096), basis).unwrap();
+    let erase = EventHeader {
+        position: None,
+        commit_position: 0,
+        iid: Iid([1; 16]),
+        system_from: Timestamp(21),
+        valid_time: Interval::ALL,
+        op: EventOp::Erase,
+    };
+
+    let refusal = resolver
+        .resolve_fragments(&erase, |_, _| panic!("the erasure cannot emit a row"))
+        .unwrap_err();
+    assert_eq!(refusal.code, "rtdb/erased-under-view");
+}
+
+#[test]
+fn temporal_basis_rejects_repeated_same_time_ordinals() {
+    use rtdb_temporal::basis::Basis;
+
+    let cut = Timestamp(20);
+    let bounds = TemporalBounds {
+        valid_time: Interval::ALL,
+        system_time: Interval::from_micros(0, 21).unwrap(),
+    };
+    let basis = Basis::new(cut, cut, bounds.system_time.upper()).unwrap();
+    let mut resolver =
+        HistoryResolver::new_with_basis(bounds, false, MemoryBudget::new(4096), basis).unwrap();
+    let put = EventHeader {
+        position: None,
+        commit_position: 1,
+        iid: Iid([2; 16]),
+        system_from: cut,
+        valid_time: Interval::ALL,
+        op: EventOp::Put,
+    };
+    resolver.resolve_fragments(&put, |_, _| Ok(())).unwrap();
+    let error = resolver
+        .resolve_fragments(&put, |_, _| {
+            panic!("the repeated coordinate cannot emit a row")
+        })
+        .unwrap_err();
+    assert_eq!(error.code, "xtdb/unsorted-events");
 }

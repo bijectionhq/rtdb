@@ -1,0 +1,189 @@
+use rtdb_types::{Anomaly, Interval, Result, TemporalBounds, Timestamp};
+
+use crate::{basis_step, event_step};
+
+pub use event_step::Admission;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Basis {
+    horizon: Horizon,
+    cap: Timestamp,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Horizon {
+    Genesis { seen: Option<Timestamp> },
+    Applied { cut: Timestamp, seen: Timestamp },
+}
+
+impl Basis {
+    pub fn new(cut: Timestamp, seen: Timestamp, cap: Timestamp) -> Result<Self> {
+        if cut > seen || seen == Timestamp::MAX || cap > cut.next()? {
+            return Err(Anomaly::incorrect(
+                "rtdb/invalid-temporal-basis",
+                "The temporal basis requires an addressable cut and admission head, with the cap at or below the cut successor",
+            ));
+        }
+        Ok(Self {
+            horizon: Horizon::Applied { cut, seen },
+            cap,
+        })
+    }
+
+    /// Selects the empty prefix and retains any applied batch visible at admission.
+    pub fn at_genesis(seen: Option<Timestamp>) -> Result<Self> {
+        if seen == Some(Timestamp::MAX) {
+            return Err(Anomaly::incorrect(
+                "rtdb/invalid-temporal-basis",
+                "The admission head must be an addressable batch time",
+            ));
+        }
+        Ok(Self {
+            horizon: Horizon::Genesis { seen },
+            cap: Timestamp::MIN,
+        })
+    }
+
+    pub fn cut(self) -> Option<Timestamp> {
+        match self.horizon {
+            Horizon::Genesis { .. } => None,
+            Horizon::Applied { cut, .. } => Some(cut),
+        }
+    }
+
+    pub fn seen(self) -> Option<Timestamp> {
+        match self.horizon {
+            Horizon::Genesis { seen } => seen,
+            Horizon::Applied { seen, .. } => Some(seen),
+        }
+    }
+
+    pub fn cap(self) -> Timestamp {
+        self.cap
+    }
+
+    /// Classifies an event for an IID in the read domain.
+    pub fn admit(self, time: Timestamp, erase: bool, already_erased: bool) -> Admission {
+        match self.horizon {
+            Horizon::Genesis { seen } => {
+                event_step::admit_genesis(time.0, erase, seen.map(|head| head.0))
+            }
+            Horizon::Applied { cut, seen } => {
+                event_step::admit(time.0, erase, cut.0, seen.0, self.cap.0, already_erased)
+            }
+        }
+    }
+}
+
+/// A temporal selector whose expressions have been evaluated and floored to whole chronons.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Selector {
+    Default,
+    All,
+    At(Timestamp),
+    FromTo { from: Timestamp, to: Timestamp },
+    Between { from: Timestamp, to: Timestamp },
+}
+
+impl Selector {
+    pub fn interval(self, default: Timestamp) -> Result<Interval> {
+        match self {
+            Self::Default => Interval::at(default),
+            Self::All => Ok(Interval::ALL),
+            Self::At(at) => Interval::at(at),
+            Self::FromTo { from, to } => Interval::new(from, to.max(from)),
+            Self::Between { from, to } if to < from => Interval::new(from, from),
+            Self::Between { from, to } => Interval::between(from, to),
+        }
+    }
+}
+
+pub fn query_clock(observed: Timestamp, explicit: Option<Timestamp>, cut: Timestamp) -> Timestamp {
+    Timestamp(basis_step::query_clock(
+        observed.0,
+        explicit.map(|time| time.0),
+        cut.0,
+    ))
+}
+
+/// Resolves read selectors at a captured cut. Its system upper endpoint is the exclusive cap.
+pub fn window(
+    cut: Timestamp,
+    clock: Timestamp,
+    system: Selector,
+    valid: Selector,
+) -> Result<TemporalBounds> {
+    let valid_time = valid.interval(clock)?;
+    let system = system.interval(cut)?;
+    let cutoff = cut.next()?;
+    let (lo, hi) = basis_step::cap_system(cut.0, cutoff.0, system.lower().0, system.upper().0);
+    let system_time = Interval::from_micros(lo, hi)?;
+    Ok(TemporalBounds {
+        valid_time,
+        system_time,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_future_system_window_uses_the_captured_cut() {
+        let cut = Timestamp(20);
+        let bounds = window(
+            cut,
+            Timestamp(25),
+            Selector::FromTo {
+                from: Timestamp(30),
+                to: Timestamp(40),
+            },
+            Selector::Default,
+        )
+        .unwrap();
+        assert_eq!(bounds.system_time, Interval::at(cut).unwrap());
+        assert_eq!(bounds.valid_time, Interval::at(Timestamp(25)).unwrap());
+    }
+
+    #[test]
+    fn a_basis_refuses_later_erases_only_through_its_admission_head() {
+        let basis = Basis::new(Timestamp(20), Timestamp(30), Timestamp(15)).unwrap();
+        assert_eq!(basis.admit(Timestamp(15), false, false), Admission::Skip);
+        assert_eq!(basis.admit(Timestamp(15), true, false), Admission::Apply);
+        assert_eq!(basis.admit(Timestamp(20), true, false), Admission::Apply);
+        assert_eq!(basis.admit(Timestamp(21), true, true), Admission::Refuse);
+        assert_eq!(basis.admit(Timestamp(30), false, false), Admission::Skip);
+        assert_eq!(basis.admit(Timestamp(31), true, false), Admission::Skip);
+    }
+
+    #[test]
+    fn genesis_is_distinct_from_the_first_addressable_batch_time() {
+        let first = Timestamp::MIN;
+        let unseen = Basis::at_genesis(None).unwrap();
+        let prior = Basis::at_genesis(Some(first)).unwrap();
+        let applied = Basis::new(first, first, first.next().unwrap()).unwrap();
+        assert_eq!(prior.cut(), None);
+        assert_eq!(applied.cut(), Some(first));
+        assert_eq!(unseen.admit(first, true, false), Admission::Skip);
+        assert_eq!(prior.admit(first, true, false), Admission::Refuse);
+        assert_eq!(prior.admit(first, false, false), Admission::Skip);
+        assert_eq!(applied.admit(first, false, false), Admission::Apply);
+        assert_eq!(applied.admit(first, true, false), Admission::Apply);
+    }
+
+    #[test]
+    fn a_reversed_system_range_stays_empty_and_open_is_no_point() {
+        let bounds = window(
+            Timestamp(20),
+            Timestamp(20),
+            Selector::Between {
+                from: Timestamp(30),
+                to: Timestamp(10),
+            },
+            Selector::All,
+        )
+        .unwrap();
+        assert!(bounds.system_time.is_empty());
+        assert!(Selector::At(Timestamp::MAX).interval(Timestamp(0)).is_err());
+    }
+}

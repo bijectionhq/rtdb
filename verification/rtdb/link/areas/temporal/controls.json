@@ -1,0 +1,23 @@
+[
+  {
+    "name": "erase_beyond_admission_head",
+    "theorem": "link_admit",
+    "file": "verification/verus/temporal/link_projection.rs",
+    "find": "&& time <= seen",
+    "replace": "&& time > seen"
+  },
+  {
+    "name": "same_coordinate_steps",
+    "theorem": "link_step",
+    "file": "verification/verus/temporal/link_projection.rs",
+    "find": "ordinal < previous_ordinal)",
+    "replace": "ordinal <= previous_ordinal)"
+  },
+  {
+    "name": "bypass_future_clamp",
+    "theorem": "link_window",
+    "file": "verification/verus/temporal/link_projection.rs",
+    "find": "if lo < hi && cut < lo { cut + 1 }",
+    "replace": "if lo < hi && cut < lo { hi }"
+  }
+]

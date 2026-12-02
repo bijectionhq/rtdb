@@ -3,8 +3,15 @@ use std::sync::Arc;
 use rtdb_types::{Anomaly, EventHeader, EventOp, Iid, Interval, MemoryBudget, MemoryReservation, Result, TemporalBounds, Timestamp};
 use serde::{Deserialize, Serialize};
 
-mod event_step;
+use basis::{Admission, Basis};
+use repr::Coverage;
+
+pub mod basis;
+mod basis_step;
 mod ceiling_step;
+mod event_step;
+mod order_step;
+pub mod repr;
 
 pub fn event_applies_at_cut(header: &EventHeader, through: rtdb_types::TxId) -> Result<bool> {
     event_step::position_visible(header.position.map(|position| position.transaction.0), through.0, header.op == EventOp::Erase)
@@ -85,6 +92,20 @@ impl<'a> PolygonView<'a> {
     }
 
     pub fn recency(&self) -> Timestamp { range_recency(self.ranges()) }
+
+    fn to_polygon(&self) -> Polygon {
+        let mut valid_times = Vec::with_capacity(self.valid_times.len());
+        let mut system_time_ceilings = Vec::with_capacity(self.system_time_ceilings.len());
+        valid_times.push(self.interval.lower());
+        for (_, valid_to, system_to) in self.ranges() {
+            valid_times.push(valid_to);
+            system_time_ceilings.push(system_to);
+        }
+        Polygon {
+            valid_times,
+            system_time_ceilings,
+        }
+    }
 }
 
 const INITIAL_VALID_TIMES: &[Timestamp] = &[Timestamp::MIN, Timestamp::MAX];
@@ -108,19 +129,19 @@ impl Ceiling {
     pub fn system_time_ceilings(&self) -> &[Timestamp] { &self.system_time_ceilings }
 
     pub fn polygon(&self, interval: Interval) -> Polygon {
-        let view = PolygonView::new(&self.valid_times, &self.system_time_ceilings, interval);
-        let mut valid_times = Vec::with_capacity(view.valid_times.len());
-        let mut system_time_ceilings = Vec::with_capacity(view.system_time_ceilings.len());
-        valid_times.push(interval.lower());
-        for (_, valid_to, system_to) in view.ranges() {
-            valid_times.push(valid_to);
-            system_time_ceilings.push(system_to);
-        }
-        Polygon { valid_times, system_time_ceilings }
+        PolygonView::new(&self.valid_times, &self.system_time_ceilings, interval).to_polygon()
     }
 
     pub fn apply_event(&mut self, system_from: Timestamp, interval: Interval) {
         ceiling_step::overwrite(&mut self.valid_times, &mut self.system_time_ceilings, interval.lower(), interval.upper(), system_from);
+        if !interval.is_empty() {
+            ceiling_step::normalize_overwrite(
+                &mut self.valid_times,
+                &mut self.system_time_ceilings,
+                interval.lower(),
+                interval.upper(),
+            );
+        }
     }
 }
 
@@ -128,6 +149,7 @@ impl Ceiling {
 struct EntityState<C> {
     iid: Iid,
     last_system_from: Timestamp,
+    last_ordinal: u64,
     erased: bool,
     ceiling: Option<C>,
 }
@@ -141,59 +163,114 @@ struct EventStep {
 struct CalculatorState<C> {
     bounds: Option<TemporalBounds>,
     entity: Option<EntityState<C>>,
+    basis: Option<Basis>,
 }
 
 impl<C> CalculatorState<C> {
-    fn new(bounds: Option<TemporalBounds>) -> Self { Self { bounds, entity: None } }
+    fn new(bounds: Option<TemporalBounds>) -> Self {
+        Self {
+            bounds,
+            entity: None,
+            basis: None,
+        }
+    }
+
+    fn with_basis(mut self, basis: Basis) -> Self {
+        self.basis = Some(basis);
+        self
+    }
 
     fn classify(&self, header: &EventHeader) -> Result<EventStep> {
         let mut same_entity = false;
         let mut erased = false;
         if let Some(entity) = &self.entity {
             same_entity = header.iid == entity.iid;
-            if header.iid < entity.iid || (same_entity && header.system_from > entity.last_system_from) {
+            let ordered = if self.basis.is_some() {
+                order_step::precedes(
+                    header.system_from.0, event_ordinal(header), entity.last_system_from.0, entity.last_ordinal,
+                )
+            } else {
+                header.system_from <= entity.last_system_from
+            };
+            if header.iid < entity.iid || (same_entity && !ordered) {
                 return Err(Anomaly::incorrect("xtdb/unsorted-events", "Temporal resolution requires IID ascending and system-time descending")
                     .with_context("iid", header.iid.to_string().into()));
             }
             erased = same_entity && entity.erased;
         }
-        let applies = event_step::applies(
-            erased, header.op == EventOp::Erase, header.system_from.0,
-            self.bounds.map(|bounds| bounds.system_time.upper().0),
-        );
+        let is_erase = header.op == EventOp::Erase;
+        let applies = if let Some(basis) = self.basis {
+            match basis.admit(header.system_from, is_erase, erased) {
+                Admission::Skip => false,
+                Admission::Apply => true,
+                Admission::Refuse => return Err(erased_under_view()),
+            }
+        } else {
+            event_step::applies(
+                erased,
+                is_erase,
+                header.system_from.0,
+                self.bounds.map(|bounds| bounds.system_time.upper().0),
+            )
+        };
         Ok(EventStep { same_entity, applies })
     }
 
     fn advance(&mut self, header: &EventHeader, step: EventStep) -> &mut EntityState<C> {
         if !step.same_entity { self.entity = None; }
         let entity = self.entity.get_or_insert_with(|| EntityState {
-            iid: header.iid, last_system_from: header.system_from, erased: false, ceiling: None,
+            iid: header.iid, last_system_from: header.system_from,
+            last_ordinal: event_ordinal(header), erased: false, ceiling: None,
         });
         entity.last_system_from = header.system_from;
+        entity.last_ordinal = event_ordinal(header);
         entity.erased |= step.applies && header.op == EventOp::Erase;
         entity
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct PolygonCalculator { state: CalculatorState<Ceiling> }
+fn event_ordinal(header: &EventHeader) -> u64 {
+    header.position.map_or_else(
+        || u64::from(header.commit_position),
+        |position| position.ordinal,
+    )
+}
+
+fn validate_basis_cap(bounds: TemporalBounds, basis: Basis) -> Result<()> {
+    if bounds.system_time.upper() != basis.cap() {
+        return Err(Anomaly::incorrect(
+            "rtdb/invalid-temporal-basis",
+            "The system window must share the basis cap",
+        ));
+    }
+    Ok(())
+}
+
+fn erased_under_view() -> Anomaly {
+    Anomaly::incorrect(
+        "rtdb/erased-under-view",
+        "An erasure after the cut touches this read",
+    )
+}
+
+pub struct PolygonCalculator {
+    resolver: Resolver,
+}
 
 impl PolygonCalculator {
-    pub fn new(bounds: Option<TemporalBounds>) -> Self { Self { state: CalculatorState::new(bounds) } }
-    pub fn reset(&mut self) { self.state.entity = None; }
+    pub fn new(bounds: Option<TemporalBounds>) -> Self {
+        Self {
+            resolver: Resolver::new(bounds, MemoryBudget::new(usize::MAX)),
+        }
+    }
 
-    /// Consumes IID-ascending, system-time-descending events from one applied snapshot.
-    /// Erases are considered even beyond the query's system-time upper bound.
-    /// Equal-time events retain the caller's transaction operation ordering.
+    pub fn reset(&mut self) {
+        self.resolver.reset();
+    }
+
     pub fn calculate(&mut self, header: &EventHeader) -> Result<Option<Polygon>> {
-        let step = self.state.classify(header)?;
-        let applies = step.applies;
-        let entity = self.state.advance(header, step);
-        if !applies { return Ok(None); }
-        let ceiling = entity.ceiling.get_or_insert_with(Ceiling::default);
-        let polygon = ceiling.polygon(header.valid_time);
-        ceiling.apply_event(header.system_from, header.valid_time);
-        Ok(Some(polygon))
+        self.resolver
+            .visit(header, |polygon| Ok(polygon.to_polygon()))
     }
 }
 
@@ -243,7 +320,7 @@ fn ceiling_size() -> Anomaly {
 }
 
 /// Resolves events in order and retains the current ceiling's storage on the supplied budget.
-pub struct AdmittedPolygonCalculator {
+pub struct Resolver {
     state: CalculatorState<AdmittedCeiling>,
     /// The current entity's first applied event while it has no ceiling of its own.
     pending: Option<(Timestamp, Interval)>,
@@ -251,16 +328,21 @@ pub struct AdmittedPolygonCalculator {
     memory: Arc<MemoryBudget>,
 }
 
-impl AdmittedPolygonCalculator {
+impl Resolver {
     pub fn new(bounds: Option<TemporalBounds>, memory: Arc<MemoryBudget>) -> Self {
         Self { state: CalculatorState::new(bounds), pending: None, spare: None, memory }
+    }
+
+    fn with_basis(mut self, basis: Basis) -> Self {
+        self.state = self.state.with_basis(basis);
+        self
     }
 
     /// Clears the event position and releases the retained ceiling.
     pub fn reset(&mut self) { self.state.entity = None; self.pending = None; self.spare = None; }
 
     /// Visits the pre-event ranges of each eligible event, including an event with an empty valid-time interval.
-    /// Uses the event order defined by [`PolygonCalculator::calculate`].
+    /// Consumes IIDs in ascending order and events in descending temporal order.
     /// Out-of-order input returns `xtdb/unsorted-events` before advancing the ordering position.
     /// A put or delete at or above the system-time upper bound returns `None`, as does any event for the same IID after an erase.
     /// These skipped events still advance the stream's ordering position.
@@ -353,98 +435,11 @@ impl<R> ResolvedRows<R> {
     }
 }
 
+pub type AdmittedPolygonCalculator = Resolver;
+
 enum HistoryCalculator {
-    Legacy(PolygonCalculator),
-    Admitted(AdmittedPolygonCalculator),
-    PointSystem(PointSystemCoverage),
-}
-
-/// At a fixed system-time cut, each eligible overwrite hides its entire valid-time interval.
-struct PointSystemCoverage {
-    state: CalculatorState<()>,
-    first: Option<Interval>,
-    spans: Vec<Interval>,
-    capacity: usize,
-    _reservation: Option<Arc<MemoryReservation>>,
-    memory: Arc<MemoryBudget>,
-}
-
-impl PointSystemCoverage {
-    fn new(bounds: TemporalBounds, memory: Arc<MemoryBudget>) -> Self {
-        Self {
-            state: CalculatorState::new(Some(bounds)), first: None, spans: Vec::new(), capacity: 0,
-            _reservation: None, memory,
-        }
-    }
-
-    fn spans(&self) -> &[Interval] {
-        if self.first.is_some() { self.first.as_slice() } else { &self.spans }
-    }
-
-    fn admit(&mut self, required: usize) -> Result<()> {
-        if required <= self.capacity.max(1) { return Ok(()); }
-        let capacity = self.capacity.checked_mul(2).ok_or_else(ceiling_size)?.max(required);
-        let bytes = capacity.checked_mul(std::mem::size_of::<Interval>())
-            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(ceiling_size)?;
-        let reservation = self.memory.reserve(bytes)?;
-        let mut spans = Vec::new();
-        spans.try_reserve_exact(capacity).map_err(|error| {
-            Anomaly::incorrect("rtdb/allocation-failed", error.to_string())
-                .with_kind(rtdb_types::AnomalyKind::ResourceExhausted)
-        })?;
-        spans.extend_from_slice(&self.spans);
-        self.spans = spans;
-        self.capacity = capacity;
-        self._reservation = Some(reservation);
-        Ok(())
-    }
-
-    fn visit(&mut self, header: &EventHeader, mut emit: impl FnMut(Interval) -> Result<()>) -> Result<()> {
-        let step = self.state.classify(header)?;
-        if !step.same_entity {
-            self.first = None;
-            self.spans.clear();
-        }
-        let valid = header.valid_time;
-        if !step.applies || header.op == EventOp::Erase || valid.is_empty() {
-            self.state.advance(header, step);
-            return Ok(());
-        }
-        let spans = self.spans();
-        let from = spans.partition_point(|span| span.upper() < valid.lower());
-        let to = from + spans[from..].partition_point(|span| span.lower() <= valid.upper());
-        let merged = if from == to {
-            valid
-        } else {
-            Interval::new(valid.lower().min(spans[from].lower()), valid.upper().max(spans[to - 1].upper()))?
-        };
-        self.admit(self.spans().len() - (to - from) + 1)?;
-        let result = (|| {
-            let mut lower = valid.lower();
-            for span in &self.spans()[from..to] {
-                if lower < span.lower() { emit(Interval::new(lower, span.lower())?)?; }
-                lower = lower.max(span.upper());
-            }
-            if lower < valid.upper() { emit(Interval::new(lower, valid.upper())?)?; }
-            Ok(())
-        })();
-        if let Some(first) = self.first.take() {
-            if from == to {
-                self.spans.extend(if from == 0 { [merged, first] } else { [first, merged] });
-            } else {
-                self.first = Some(merged);
-            }
-        } else if self.spans.is_empty() {
-            self.first = Some(merged);
-        } else if from == to {
-            self.spans.insert(from, merged);
-        } else {
-            self.spans[from] = merged;
-            drop(self.spans.drain(from + 1..to));
-        }
-        self.state.advance(header, step);
-        result
-    }
+    General(Resolver),
+    PointSystem(Coverage),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -462,18 +457,52 @@ pub struct HistoryResolver {
 
 impl HistoryResolver {
     pub fn new(bounds: TemporalBounds, clamp_valid_time: bool) -> Self {
-        Self { calculator: HistoryCalculator::Legacy(PolygonCalculator::new(Some(bounds))), bounds, clamp_valid_time }
+        let calculator =
+            HistoryCalculator::General(Resolver::new(Some(bounds), MemoryBudget::new(usize::MAX)));
+        Self {
+            calculator,
+            bounds,
+            clamp_valid_time,
+        }
     }
 
     /// Charges the retained resolution state to `memory`.
     /// [`Self::resolve_in`] accepts the budget for its separate output allocation.
-    pub fn new_in(bounds: TemporalBounds, clamp_valid_time: bool, memory: Arc<MemoryBudget>) -> Self {
+    pub fn new_in(
+        bounds: TemporalBounds,
+        clamp_valid_time: bool,
+        memory: Arc<MemoryBudget>,
+    ) -> Self {
         let calculator = if bounds.system_time.is_point() {
-            HistoryCalculator::PointSystem(PointSystemCoverage::new(bounds, memory))
+            HistoryCalculator::PointSystem(Coverage::new(bounds, memory))
         } else {
-            HistoryCalculator::Admitted(AdmittedPolygonCalculator::new(Some(bounds), memory))
+            HistoryCalculator::General(Resolver::new(Some(bounds), memory))
         };
         Self { calculator, bounds, clamp_valid_time }
+    }
+
+    /// Streams events at the supplied cut and admission head.
+    /// Supply complete erase evidence and order events by ascending IID, then descending
+    /// `(system time, ordinal)` within each IID.
+    /// Precheck the entire read domain for erasure or defer publication until all events succeed.
+    /// [`resolve_ordered_at_basis`] collects the whole domain before returning rows.
+    pub fn new_with_basis(
+        bounds: TemporalBounds,
+        clamp_valid_time: bool,
+        memory: Arc<MemoryBudget>,
+        basis: Basis,
+    ) -> Result<Self> {
+        validate_basis_cap(bounds, basis)?;
+        let calculator = if bounds.system_time.is_point() {
+            HistoryCalculator::PointSystem(Coverage::new(bounds, memory).with_basis(basis))
+        } else {
+            HistoryCalculator::General(Resolver::new(Some(bounds), memory).with_basis(basis))
+        };
+        Ok(Self {
+            calculator,
+            bounds,
+            clamp_valid_time,
+        })
     }
 
     pub fn resolve<R: Clone>(&mut self, header: &EventHeader, source: R) -> Result<Vec<ResolvedRow<R>>> {
@@ -487,7 +516,7 @@ impl HistoryResolver {
 
     /// Reserves inline row storage on `memory` before cloning the source for each emitted fragment.
     /// The returned rows retain the reservation.
-    /// Uses the event order defined by [`PolygonCalculator::calculate`] and returns `xtdb/unsorted-events` for out-of-order input.
+    /// Out-of-order input returns `xtdb/unsorted-events`.
     /// A ceiling admission error leaves the event unconsumed.
     /// The calculator has consumed the event if result admission fails.
     pub fn resolve_in<R: Clone>(&mut self, header: &EventHeader, source: R, memory: &Arc<MemoryBudget>) -> Result<ResolvedRows<R>> {
@@ -511,7 +540,11 @@ impl HistoryResolver {
 
     /// Emits the selected event's clipped rectangles with their disclosure state.
     /// The caller retains the input event's identity for every emitted rectangle.
-    pub fn visit_winners(&mut self, header: &EventHeader, mut emit: impl FnMut(ResolvedImage, Rectangle) -> Result<()>) -> Result<()> {
+    pub fn visit_winners(
+        &mut self,
+        header: &EventHeader,
+        mut emit: impl FnMut(ResolvedImage, Rectangle) -> Result<()>,
+    ) -> Result<()> {
         let bounds = self.bounds;
         let clamp_valid_time = self.clamp_valid_time;
         let mut emit_fragment = |valid_time, system_to| {
@@ -528,18 +561,14 @@ impl HistoryResolver {
             }
             Ok(())
         };
-        let mut emit_polygon = |polygon: PolygonView<'_>| {
+        let emit_polygon = |polygon: PolygonView<'_>| {
             for (valid_from, valid_to, system_to) in polygon.ranges() {
                 emit_fragment(Interval::new(valid_from, valid_to)?, system_to)?;
             }
             Ok(())
         };
         match &mut self.calculator {
-            HistoryCalculator::Legacy(calculator) => {
-                let Some(polygon) = calculator.calculate(header)? else { return Ok(()); };
-                emit_polygon(PolygonView { valid_times: polygon.valid_times(), system_time_ceilings: polygon.system_time_ceilings(), interval: header.valid_time })
-            }
-            HistoryCalculator::Admitted(calculator) => calculator.visit(header, emit_polygon).map(|_| ()),
+            HistoryCalculator::General(calculator) => calculator.visit(header, emit_polygon).map(|_| ()),
             HistoryCalculator::PointSystem(coverage) => coverage.visit(header, |valid_time| emit_fragment(valid_time, Timestamp::MAX)),
         }
     }
@@ -555,6 +584,24 @@ pub fn resolve_ordered<'a, R: Clone>(
     let mut result = Vec::new();
     for (header, source) in events { result.extend(resolver.resolve(header, source)?); }
     Ok(result)
+}
+
+/// Resolves an entire ordered read domain before returning any rows.
+pub fn resolve_ordered_at_basis<'a, R: Clone>(
+    events: impl IntoIterator<Item = (&'a EventHeader, R)>,
+    bounds: TemporalBounds,
+    clamp_valid_time: bool,
+    memory: Arc<MemoryBudget>,
+    basis: Basis,
+) -> Result<ResolvedRows<R>> {
+    let mut resolver = HistoryResolver::new_with_basis(bounds, clamp_valid_time, Arc::clone(&memory), basis)?;
+    let mut rows = ResolvedRows { rows: Vec::new(), capacity: 0, _reservation: None };
+    for (header, source) in events {
+        resolver.resolve_fragments(header, |valid_time, system_time| {
+            rows.push(&memory, || ResolvedRow { source: source.clone(), valid_time, system_time })
+        })?;
+    }
+    Ok(rows)
 }
 
 /// A region of valid time × system time where an event is the visible version of its entity.

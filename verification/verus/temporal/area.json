@@ -1,0 +1,147 @@
+{
+  "summary": "Temporal admission distinguishes writes, cut erasure, and refusal at a newer admission head. The kernel checks coordinate ordering, basis caps, and ceiling operations.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "events",
+    "--verify-module",
+    "ordering",
+    "--verify-module",
+    "basis",
+    "--verify-module",
+    "ceiling",
+    "--verify-module",
+    "laws",
+    "--verify-module",
+    "link_projection"
+  ],
+  "required_functions": {
+    "proof::events::admit": "rust/crates/temporal/src/event_step.rs",
+    "proof::events::admit_genesis": "rust/crates/temporal/src/event_step.rs",
+    "proof::events::recency_step": "rust/crates/temporal/src/event_step.rs",
+    "proof::ordering::precedes": "rust/crates/temporal/src/order_step.rs",
+    "proof::basis::query_clock": "rust/crates/temporal/src/basis_step.rs",
+    "proof::basis::cap_system": "rust/crates/temporal/src/basis_step.rs",
+    "proof::ceiling::overwrite": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::ceiling::cell_window": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::ceiling::clip_cell": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::laws::later_erasure_is_a_refusal_only_through_the_admission_head": "verification/verus/temporal/laws.rs",
+    "proof::laws::the_exclusive_cap_filters_writes_and_preserves_cut_erasure": "verification/verus/temporal/laws.rs",
+    "proof::laws::a_repeated_coordinate_cannot_follow_itself": "verification/verus/temporal/laws.rs",
+    "proof::laws::a_future_selector_projects_to_the_captured_chronon": "verification/verus/temporal/laws.rs",
+    "proof::laws::a_slow_clock_still_reaches_the_cut": "verification/verus/temporal/laws.rs",
+    "proof::link_projection::admission_refusal_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
+    "proof::link_projection::coordinate_step_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
+    "proof::link_projection::window_cap_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
+    "proof::events::applies": "rust/crates/temporal/src/event_step.rs",
+    "proof::ceiling::boundary_index": "rust/crates/temporal/src/ceiling_step.rs",
+    "proof::ceiling::normalize_overwrite": "rust/crates/temporal/src/ceiling_step.rs"
+  },
+  "controls": {
+    "ignore_later_erase": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "find": "    } else if time > cut && erase {\n        Admission::Refuse\n",
+          "replace": "    } else if time > cut && erase {\n        Admission::Skip\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_erase_past_the_head": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "find": "if time > seen {",
+          "replace": "if time > seen && !erase {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erase_obeys_cap": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "find": "(!erase && time >= cap)",
+          "replace": "time >= cap"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_tied_coordinate": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/order_step.rs",
+          "find": "ordinal < previous_ordinal)\n",
+          "replace": "ordinal <= previous_ordinal)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/order_step.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "drop_the_cut_clamp": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/basis_step.rs",
+          "find": "        (cut, cutoff)\n",
+          "replace": "        (lo, hi)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/basis_step.rs",
+          "function": "cap_system",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/temporal/src/basis_step.rs",
+          "function": "cap_system",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

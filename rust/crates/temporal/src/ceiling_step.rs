@@ -238,6 +238,77 @@ pub(crate) fn overwrite(
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        valid_ceiling(old(bounds)@, old(ceilings)@),
+        0 < boundary < old(ceilings)@.len(),
+        boundary < usize::MAX,
+        old(ceilings)@[boundary as int - 1] == old(ceilings)@[boundary as int],
+    ensures
+        valid_ceiling(final(bounds)@, final(ceilings)@),
+        final(bounds)@.len() + 1 == old(bounds)@.len(),
+        forall|point: i64, old_cell: int, new_cell: int|
+            #[trigger] covers(old(bounds)@, old_cell, point)
+                && #[trigger] covers(final(bounds)@, new_cell, point)
+            ==> old(ceilings)@[old_cell] == final(ceilings)@[new_cell],
+))]
+fn merge_equal_boundary(
+    bounds: &mut Vec<Timestamp>,
+    ceilings: &mut Vec<Timestamp>,
+    boundary: usize,
+) {
+    discard_span(bounds, boundary, boundary + 1);
+    discard_span(ceilings, boundary, boundary + 1);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let ghost before_bounds = old(bounds)@;
+        let ghost before_ceilings = old(ceilings)@;
+        let ghost after_bounds = bounds@;
+        let ghost after_ceilings = ceilings@;
+        let cut = boundary as int;
+        assert(increasing(after_bounds)) by {
+            assert forall|i: int, j: int| 0 <= i < j < after_bounds.len()
+                implies #[trigger] after_bounds[i].0 < #[trigger] after_bounds[j].0 by {
+                let left = if i < cut { i } else { i + 1 };
+                let right = if j < cut { j } else { j + 1 };
+                assert(0 <= left < right < before_bounds.len());
+                assert(before_bounds[left].0 < before_bounds[right].0);
+            }
+        };
+        assert forall|point: i64, i: int, j: int|
+            #[trigger] covers(before_bounds, i, point) && #[trigger] covers(after_bounds, j, point)
+            implies before_ceilings[i] == after_ceilings[j] by {
+            let from = if j < cut { j } else { j + 1 };
+            assert(after_ceilings[j] == before_ceilings[from]);
+            let source = if j == cut - 1 && point >= before_bounds[cut].0 { cut } else { from };
+            assert(covers(before_bounds, source, point));
+            disjoint_cells(before_bounds, i, source, point);
+            assert(before_ceilings[source] == before_ceilings[from]);
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires valid_ceiling(old(bounds)@, old(ceilings)@), lower.0 < upper.0,
+    ensures valid_ceiling(final(bounds)@, final(ceilings)@),
+))]
+pub(crate) fn normalize_overwrite(
+    bounds: &mut Vec<Timestamp>,
+    ceilings: &mut Vec<Timestamp>,
+    lower: Timestamp,
+    upper: Timestamp,
+) {
+    let edge = boundary_index(bounds, lower, false);
+    let joined_left = 0 < edge && edge < ceilings.len() && ceilings[edge - 1].0 == ceilings[edge].0;
+    if joined_left {
+        merge_equal_boundary(bounds, ceilings, edge);
+    }
+    let right = boundary_index(bounds, upper, false);
+    if 0 < right && right < ceilings.len() && ceilings[right - 1].0 == ceilings[right].0 {
+        merge_equal_boundary(bounds, ceilings, right);
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
     spec fn inserted(before: Seq<Timestamp>, after: Seq<Timestamp>, index: int, value: Timestamp) -> bool {

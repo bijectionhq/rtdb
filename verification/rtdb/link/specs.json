@@ -124,5 +124,12 @@
       "creation_tag": "RTDB.Erase.Keys.creation_tag",
       "destruction_tag": "RTDB.Erase.Keys.destruction_tag"
     }
+  },
+  "temporal": {
+    "verification/verus/temporal/link_projection.rs": {
+      "admit": "RTDB.Core.Temporal.admissionRefuses",
+      "step": "RTDB.Core.Coord.Lt",
+      "window": "RTDB.Core.Temporal.systemWindowCap"
+    }
   }
 }

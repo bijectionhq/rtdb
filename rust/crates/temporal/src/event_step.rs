@@ -52,3 +52,49 @@ pub(crate) fn position_visible(original: Option<i64>, through: i64, erase: bool)
         None => None,
     }
 }
+
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, Eq, PartialEq))]
+pub enum Admission {
+    Skip,
+    Apply,
+    Refuse,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Refuse) == (erase && cut < time && time <= seen),
+        (out is Apply) == (time <= cut && time <= seen && !already_erased && (erase || time < cap)),
+        (out is Skip) == (!(erase && cut < time && time <= seen)
+            && !(time <= cut && time <= seen && !already_erased && (erase || time < cap))),
+))]
+pub(crate) fn admit(
+    time: i64,
+    erase: bool,
+    cut: i64,
+    seen: i64,
+    cap: i64,
+    already_erased: bool,
+) -> Admission {
+    if time > seen {
+        Admission::Skip
+    } else if time > cut && erase {
+        Admission::Refuse
+    } else if time > cut || already_erased || (!erase && time >= cap) {
+        Admission::Skip
+    } else {
+        Admission::Apply
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Refuse) == (erase && (seen matches Some(head) && time <= head)),
+        (out is Skip) == !(erase && (seen matches Some(head) && time <= head)),
+))]
+pub(crate) fn admit_genesis(time: i64, erase: bool, seen: Option<i64>) -> Admission {
+    if erase && matches!(seen, Some(head) if time <= head) {
+        Admission::Refuse
+    } else {
+        Admission::Skip
+    }
+}

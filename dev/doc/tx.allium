@@ -1334,6 +1334,10 @@ rule SetTransactionIsolationOnly {
 
 ---- Rules: Access-Mode Resolution
 
+-- The empty history prefix has its own read basis before every addressable batch time.
+-- A read refuses with rtdb/erased-under-view when an erasure affecting its entity domain follows its cut and is visible at its admission head.
+-- Each origin's canonical rows use maximal valid-time intervals with constant system-time ceilings before projecting the read window.
+
 -- When BEGIN did not fix the access mode, the first statement resolves it. A query pins the
 -- read basis of a Pending transaction, making it Reading; a DML statement makes a
 -- Pending(Unspecified) transaction Writing. A Pending(ReadOnly) transaction accepts only

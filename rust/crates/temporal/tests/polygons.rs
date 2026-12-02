@@ -398,3 +398,13 @@ fn borrowed_ranges_and_recency_match_owned_polygons_at_boundaries_and_erases() {
     drop(admitted);
     assert_eq!(memory.used_bytes(), 0);
 }
+
+#[test]
+fn adjacent_overwrites_at_one_batch_time_share_the_same_ceiling_cell() {
+    let mut ceiling = Ceiling::default();
+    ceiling.apply_event(Timestamp(20), interval(0, 4));
+    ceiling.apply_event(Timestamp(20), interval(4, 8));
+    let polygon = ceiling.polygon(interval(0, 8));
+    assert_eq!(polygon.valid_times(), &[Timestamp(0), Timestamp(8)]);
+    assert_eq!(polygon.system_time_ceilings(), &[Timestamp(20)]);
+}

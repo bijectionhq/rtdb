@@ -1,9 +1,11 @@
+import RTDB.Core.History.Time
 import RTDB.Core.Temporal.Fold
 
 namespace RTDB.Trace.Temporal
 
 open RTDB.Core.Temporal
 open RTDB.Core (Span tMin tMax)
+open RTDB.Core.History.Time (TimeReq TimeRefusal select)
 
 private abbrev TraceEvent := Event Nat Int
 
@@ -84,6 +86,41 @@ private def render (test : Nat) (range : Bool) (input : Scenario) : Except Strin
   return String.intercalate "\n" (fields "case" [toString test] ::
     historyFields none input.events ++ header :: expectedFields ++ ["end"])
 
+private def refusalName : TimeRefusal → String
+  | .notAfterPredecessor => "predecessor"
+  | .leadsTooFar => "lead"
+  | .exhausted => "exhausted"
+
+private def timeFields (previous : Option Int) (lead : Option Nat) (request : TimeReq) : String :=
+  let (kind, supplied) := match request with
+    | .observed _ => ("observed", "-")
+    | .hint hint _ => ("hint", toString hint)
+    | .explicit requested _ => ("explicit", toString requested)
+  let outcome := match select lead previous request with
+    | .ok (time, .committed) => ["committed", toString time]
+    | .ok (time, .aborted refusal) => ["aborted", toString time, refusalName refusal]
+    | .error refusal => ["refused", refusalName refusal]
+  fields "time" ([previous.elim "-" toString, kind, supplied, toString request.observation,
+    lead.elim "-" toString] ++ outcome)
+
+private def timeFixtures : List String :=
+  [timeFields none (some 0) (.observed tMin),
+    timeFields none none (.observed tMax),
+    timeFields (some 10) (some 0) (.observed 9),
+    timeFields (some 10) (some 2) (.hint 30 18),
+    timeFields (some 22) (some 2) (.hint 30 18),
+    timeFields (some 10) none (.hint 30 18),
+    timeFields (some 10) (some 2) (.explicit 20 18),
+    timeFields (some 10) (some 2) (.explicit 21 18),
+    timeFields (some 20) (some 2) (.explicit 20 18),
+    timeFields (some 20) (some 0) (.explicit 2000 18),
+    timeFields none (some (2 ^ 64 - 1)) (.explicit (tMax - 1) tMin),
+    timeFields (some (tMax - 2)) (some 0) (.observed 0),
+    timeFields (some (tMax - 1)) (some 0) (.observed 0),
+    timeFields (some (tMax - 2)) none (.hint tMax 0),
+    timeFields (some (tMax - 2)) none (.explicit tMax 0),
+    timeFields (some (tMax - 1)) none (.explicit tMax 0)]
+
 def fixture (pointTraces : Nat := 4096) (rangeTraces : Nat := 1024) : Except String String := do
   let total := pointTraces + rangeTraces
   let mut seed := 0x52544442
@@ -93,6 +130,6 @@ def fixture (pointTraces : Nat := 4096) (rangeTraces : Nat := 1024) : Except Str
     let range := test >= pointTraces
     let input := scenario seed test range
     output := (← render test range input) :: output
-  return String.intercalate "\n" output.reverse ++ "\n"
+  return String.intercalate "\n" (output.reverse ++ timeFixtures) ++ "\n"
 
 end RTDB.Trace.Temporal
