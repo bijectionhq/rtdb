@@ -187,6 +187,17 @@ theorem trace_strict (lead : Option Nat) (previous : Int) (requests : List TimeR
       · exact advances
       · exact Int.lt_trans advances ((List.pairwise_cons.mp ordered).1 later mem)
 
+theorem fresh_trace_strict (lead : Option Nat) (requests : List TimeReq) :
+    (trace lead none requests).Pairwise (· < ·) := by
+  cases requests with
+  | nil => simp [trace]
+  | cons request rest =>
+    cases selected : select lead none request with
+    | error => simp [trace, selected]
+    | ok pair =>
+      obtain ⟨time, outcome⟩ := pair
+      simpa [trace, selected] using trace_strict lead time rest
+
 inductive Completed (lead : Option Nat) :
     Option Int → List TimeReq → List Int → Option Int → Prop where
   | none (previous : Option Int) : Completed lead previous [] [] previous
@@ -202,6 +213,17 @@ theorem completed_prefix_can_seed_replay (completed : Completed lead previous re
   | none => rfl
   | next selected _ inductionHypothesis =>
     simp [trace, selected, inductionHypothesis]
+
+theorem resumed_stale_observation_advances
+    (completed : Completed lead previous requests times (some last))
+    (stale : observation ≤ last) (room : Addressable (last + 1)) :
+    trace lead previous (requests ++ [.observed observation]) = times ++ [last + 1] := by
+  have assigned : assign lead (some last) (.observed observation) = .ok (last + 1) := by
+    change finish (max observation (last + 1)) = .ok (last + 1)
+    rw [Int.max_eq_right (by omega : observation ≤ last + 1)]
+    exact finish_ok.mpr ⟨room, rfl⟩
+  rw [completed_prefix_can_seed_replay completed]
+  simp [trace, select, assigned]
 
 def applyRecorded (previous : Option Int) (recorded : Int) : Except TimeRefusal Int :=
   if previous.all (· < recorded) then finish recorded else .error (.notAfterPredecessor (previous.getD tMin))
