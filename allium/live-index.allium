@@ -48,6 +48,8 @@
 --   A permanent logical fact close orders one marker and its hold policy at its own publication and one queue item per admitted route without a row, slot or earlier marker read.
 --   A later close has a distinct position and preserves the first closure and its hold policy.
 --   A denial publishes none of the close's effects.
+--   When a prospective primary selects an excluded epoch at its original predecessor, the whole append records a refusal with zero Store effects.
+--   The retained refusal binds the full close batch and survives later epoch advances.
 --   An internal address-closure scan takes one bounded immutable contribution page from the exact acknowledged predecessor.
 --   An accepted close retains a dispatch entry for each declared route in the same cut as its queue items.
 --   Its publication binds the current Store writer claim and atomically records the page's digest and exact cursor.

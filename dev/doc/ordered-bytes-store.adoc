@@ -187,6 +187,9 @@ No pending timed v1 transaction blocks a store append, and no shared-main time f
 === Blind address closure
 
 The staged writer protocol includes the ordered closure batch in the canonical request and only publishes its controls on primary acceptance.
+The address-close capability carries a strictly ascending set of excluded dependency epochs per opaque family, with a batch limit of 262,144 epochs.
+When a prospective primary selects an excluded epoch from that family's Root slot at its ordered predecessor, the append records `ClosedByOwnErasure` and publishes zero Store effects.
+The Flight reply carries the original request key and incarnation, and an exact retry recovers that refusal even after a later append advances the slot.
 An epoch closure advances the Root slot and writes its marker and route steps at the primary stamp.
 A permanent fact close writes its immutable empty marker, its exact-source hold policy and the route steps at the same position.
 The policy carries the hold window, canonical label and covering member tags from the admitted Kernel declaration.

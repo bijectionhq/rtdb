@@ -75,8 +75,8 @@ pub struct Transact {
     pub request_memory: Option<Arc<rtdb_columnar::MemoryReservation>>,
 }
 
-const ADDRESS_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.address-close.v1\0";
-const FACT_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.fact-close.v1\0";
+const ADDRESS_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.address-close.v2\0";
+const FACT_CLOSE_CANONICAL: &[u8] = b"\xffrtdb.store.fact-close.v2\0";
 
 impl Transact {
     /// The ordinary append payload of a single Store operation.
@@ -419,6 +419,7 @@ pub const STORE_BOUND: &str = "rtdb.store/bound";
 /// A derive's unique claim, filled at the stamp, counted a second claimant
 /// (Bijection T7-4, `store::derive::claim_exceeded`); nothing was written.
 pub const STORE_CLAIM: &str = "rtdb.store/claim";
+pub const STORE_CLOSED_BY_OWN_ERASURE: &str = "rtdb.store/closed-by-own-erasure";
 /// Code of a store append whose ordered derivation work exhausted its budget.
 pub const STORE_DERIVATION_WORK_BOUND: &str = INDEX_DERIVATION_WORK_BOUND;
 /// A store-ordered denial selected and committed its alternative effects.
@@ -2003,6 +2004,15 @@ impl TransactState {
         let mut index = view.index.clone();
         index.advance(cut)?;
         index.record_store_reading(sample)?;
+        let record_decision = |outcome, effects, after| {
+            let record = TransactionRecord::Tx(ResolvedTransact {
+                fingerprint, receipt: receipt(cut.basis, cut.system_time, outcome), effects, before: None,
+                receipt_namespace: None, admitted_at: sample, workload: None, workload_digest: None,
+                request: Some(canonical_request),
+                timed_store,
+            });
+            (Resolution::Append(PreparedAppend { position, record }), Some(after))
+        };
         let (outcome, effects, after) = match apply_decision {
             store_apply::StoreApplyDecision::RecordConflict { .. } => {
                 (Outcome::Otherwise { failed }, Vec::new(), index)
@@ -2042,7 +2052,14 @@ impl TransactState {
                 }
                 let address_writes = if !is_denial && let Some(closes) = close_batch {
                     let prior = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
-                    address_close::stage(&prior, closes, stamp, ordinary_writes())?
+                    match address_close::stage(&prior, closes, stamp, ordinary_writes())? {
+                        address_close::ClosePlan::Writes(writes) => writes,
+                        address_close::ClosePlan::ClosedByOwnErasure => {
+                            let error = Anomaly::new(AnomalyCategory::Conflict, STORE_CLOSED_BY_OWN_ERASURE,
+                                "The ordered close would erase a dependency of this append");
+                            return Ok(record_decision(Outcome::Refused { error }, Vec::new(), index));
+                        }
+                    }
                 } else {
                     Vec::new()
                 };
@@ -2078,13 +2095,7 @@ impl TransactState {
             _ => return Err(Anomaly::fault("rtdb/transaction-order", "Inconsistent store append resolution")),
         };
         if timed_store.is_some() && effects.is_empty() { return Err(timed_store_refused()); }
-        let record = TransactionRecord::Tx(ResolvedTransact {
-            fingerprint, receipt: receipt(cut.basis, cut.system_time, outcome), effects, before: None,
-            receipt_namespace: None, admitted_at: sample, workload: None, workload_digest: None,
-            request: Some(canonical_request),
-            timed_store,
-        });
-        Ok((Resolution::Append(PreparedAppend { position, record }), Some(after)))
+        Ok(record_decision(outcome, effects, after))
     }
 
     fn decide(
@@ -2249,11 +2260,17 @@ impl TransactState {
     }
 
     fn check_address_close_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
+        let canonical = tx.request.as_ref();
+        let is_store_close = canonical.is_some_and(CanonicalRequest::is_store_close);
+        if matches!(&tx.receipt.outcome, Outcome::Refused { error } if error.code == STORE_CLOSED_BY_OWN_ERASURE)
+            && !is_store_close
+        {
+            return Err(invalid_record());
+        }
         if tx.request.as_ref().is_some_and(address_close::scan::is_scan) {
             return address_close::scan::verify_replay(&self.index, position, tx);
         }
-        let canonical = tx.request.as_ref();
-        let request = if canonical.is_some_and(CanonicalRequest::is_store_close) {
+        let request = if is_store_close {
             canonical.ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?
         } else {
             if tx.receipt_namespace == Some(address_close::scan::receipt_namespace()) {

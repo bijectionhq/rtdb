@@ -71,6 +71,7 @@ def lower(provider, crates, upstream_policy):
     close = provider[CLOSE]
     require_in_order(close, '#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]', 'pub struct StoreAddressClose {',
                      'pub family_token: [u8; 32]', 'pub source: ClosureRoute', 'pub routes: Vec<ClosureRoute>',
+                     'pub excluded_epochs: Vec<u64>',
                      '#[serde(try_from = "String", into = "String")]', 'pub struct LogicalFactId(String)',
                      'pub struct StoreFactClose {', 'pub logical_fact_id: LogicalFactId', 'pub source: ClosureRoute',
                      'pub routes: Vec<ClosureRoute>', 'pub policy: FactClosePolicy', 'pub struct FactClosePolicy {',
@@ -191,9 +192,9 @@ FIXTURE = '''
 def source : Route := ⟨7, 0, 3⟩
 def derivative : Route := ⟨7, 2, 8⟩
 def policy : Policy := ⟨600, [91, 93], []⟩
-def epoch : Close := .epoch ⟨11, source, [source, derivative]⟩
+def epoch : Close := .epoch ⟨11, source, [source, derivative], [0, 7]⟩
 def fact : Close := .fact ⟨[97, 49, 95] ++ List.replicate 64 122, source, [source, derivative], policy⟩
-def otherEpoch : Close := .epoch ⟨13, source, [source]⟩
+def otherEpoch : Close := .epoch ⟨13, source, [source], []⟩
 def request : Request := ⟨.withFacts, List.replicate 16 7, 9, [epoch, fact, otherEpoch]⟩
 def receipt : Receipt := ⟨request.key, 7, 33, 402, some 400, 1, false⟩
 def tx : Tx := ⟨encodeRequest request, encodeRequest request, 400, receipt, [71, 72, 90]⟩
@@ -222,6 +223,11 @@ theorem another_policy_does_not_recover_the_original_receipt :
     answerRetry tx { request with closes := [epoch,
       .fact ⟨[97, 49, 95] ++ List.replicate 64 122, source, [source, derivative], { policy with holdWindow := 601 }⟩,
       otherEpoch] } = none := by decide
+''',
+    'another_exclusion_set_does_not_recover_the_original_receipt': '''
+theorem another_exclusion_set_does_not_recover_the_original_receipt :
+    answerRetry tx { request with closes := [.epoch ⟨11, source, [source, derivative], [7]⟩,
+      fact, otherEpoch] } = none := by decide
 ''',
 }
 

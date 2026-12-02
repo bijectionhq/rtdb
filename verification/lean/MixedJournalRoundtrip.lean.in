@@ -20,6 +20,7 @@ structure Epoch where
   family : Nat
   source : Route
   routes : List Route
+  excludedEpochs : List Nat
   deriving DecidableEq
 
 structure Fact where

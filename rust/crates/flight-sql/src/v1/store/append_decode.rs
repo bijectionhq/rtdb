@@ -116,6 +116,7 @@ pub enum TransactOutcomeTag {
     Otherwise,
     StoreWriterClosed,
     StoreDenied,
+    RefusedOwnErasure,
     RefusedBound,
     RefusedClaim,
     RefusedOther,
@@ -131,6 +132,7 @@ pub enum WireReplyClass {
     Validated,
     Conflict,
     ClaimDenied,
+    ClosedByOwnErasure,
     Bound,
     Claimed,
     OutsideEarly,
@@ -169,6 +171,13 @@ pub open spec fn classify_append_reply_spec(
         TransactOutcomeTag::StoreDenied => {
             if has_store_reading {
                 WireReplyClass::ClaimDenied
+            } else {
+                WireReplyClass::InternalError
+            }
+        },
+        TransactOutcomeTag::RefusedOwnErasure => {
+            if has_store_reading && !validation {
+                WireReplyClass::ClosedByOwnErasure
             } else {
                 WireReplyClass::InternalError
             }
@@ -216,6 +225,13 @@ pub fn classify_append_reply(
         TransactOutcomeTag::StoreDenied => {
             if has_store_reading {
                 WireReplyClass::ClaimDenied
+            } else {
+                WireReplyClass::InternalError
+            }
+        },
+        TransactOutcomeTag::RefusedOwnErasure => {
+            if has_store_reading && !validation {
+                WireReplyClass::ClosedByOwnErasure
             } else {
                 WireReplyClass::InternalError
             }

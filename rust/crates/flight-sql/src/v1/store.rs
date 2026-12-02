@@ -28,7 +28,8 @@ use rtdb_index::branches::store::{
 };
 use rtdb_node::{DatabaseAccess, SessionIdentity, serving::{ServingDriver, StoreChanges, StoreWatch}};
 use rtdb_tx::transact::{
-    ClosureRoute, FactClosePolicy, Guard, LogicalFactId, Op, Outcome, STORE_BOUND, STORE_CLAIM, STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
+    ClosureRoute, FactClosePolicy, Guard, LogicalFactId, Op, Outcome, STORE_BOUND, STORE_CLAIM, STORE_CLOSED_BY_OWN_ERASURE,
+    STORE_OUTSIDE_EARLY, STORE_OUTSIDE_LATE,
     StoreAddressClose, StoreAppend, StoreClose, StoreDenial, StoreDenialCheck, StoreFactClose, Transact, Window,
 };
 use rtdb_auth::StoreScope;
@@ -770,6 +771,9 @@ fn decode_address_close(close: proto::AddressClose) -> Result<StoreClose, Status
         if !close.family_token.is_empty() {
             return Err(error::incorrect("A close names either an address family or a logical fact ID"));
         }
+        if !close.excluded_epochs.is_empty() {
+            return Err(error::incorrect("Only an address family close carries excluded epochs"));
+        }
         let logical_fact_id = LogicalFactId::try_from(close.logical_fact_id).map_err(error::anomaly)?;
         let policy = FactClosePolicy::decode(&close.fact_close_policy).map_err(error::anomaly)?;
         Ok(StoreClose::Fact(StoreFactClose { logical_fact_id, source, routes, policy }))
@@ -778,7 +782,7 @@ fn decode_address_close(close: proto::AddressClose) -> Result<StoreClose, Status
             return Err(error::incorrect("Only a logical fact close carries a hold policy"));
         }
         let family_token = close.family_token.try_into().map_err(|_| error::incorrect("An address family token has 32 bytes"))?;
-        Ok(StoreClose::Address(StoreAddressClose { family_token, source, routes }))
+        Ok(StoreClose::Address(StoreAddressClose { family_token, source, routes, excluded_epochs: close.excluded_epochs }))
     }
 }
 
@@ -794,6 +798,7 @@ fn append_reply(
                 Outcome::Otherwise { .. } => append_decode::TransactOutcomeTag::Otherwise,
                 Outcome::StoreWriterClosed { .. } => append_decode::TransactOutcomeTag::StoreWriterClosed,
                 Outcome::StoreDenied => append_decode::TransactOutcomeTag::StoreDenied,
+                Outcome::Refused { error } if error.code == STORE_CLOSED_BY_OWN_ERASURE => append_decode::TransactOutcomeTag::RefusedOwnErasure,
                 Outcome::Refused { error } if error.code == STORE_BOUND => append_decode::TransactOutcomeTag::RefusedBound,
                 Outcome::Refused { error } if error.code == STORE_CLAIM => append_decode::TransactOutcomeTag::RefusedClaim,
                 Outcome::Refused { .. } => append_decode::TransactOutcomeTag::RefusedOther,
@@ -828,6 +833,9 @@ fn append_reply(
                 micros: receipt.store_reading.ok_or_else(|| Status::internal("The Store receipt has no clock reading"))?.0,
                 version: receipt.basis.position(),
             })
+        }
+        (Ok(receipt), append_decode::WireReplyClass::ClosedByOwnErasure) => {
+            proto::append_reply::Outcome::ClosedByOwnErasure(receipt.key)
         }
         (Ok(receipt), append_decode::WireReplyClass::Bound) => match receipt.outcome {
             Outcome::Refused { error } => {
@@ -1076,7 +1084,7 @@ mod close_decode_tests {
     fn wire(family_token: Vec<u8>, logical_fact_id: &str, policy: &[u8]) -> proto::AddressClose {
         let route = proto::ClosureRoute { partition: vec![1; 16], world: vec![0; 16], relation: vec![2; 16] };
         proto::AddressClose { family_token, source: Some(route.clone()), routes: vec![route],
-            logical_fact_id: logical_fact_id.into(), fact_close_policy: policy.into() }
+            logical_fact_id: logical_fact_id.into(), fact_close_policy: policy.into(), excluded_epochs: vec![] }
     }
 
     #[test]
@@ -1095,6 +1103,51 @@ mod close_decode_tests {
         assert!(decode_address_close(wire(vec![], &valid, &[b" ", policy.as_slice()].concat())).is_err());
         let unordered = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["b","a"]}"#;
         assert!(decode_address_close(wire(vec![], &valid, unordered)).is_err());
+    }
+
+    #[test]
+    fn address_close_wire_requires_bounded_canonical_family_exclusions() {
+        let family = |token, excluded_epochs| proto::AddressClose {
+            excluded_epochs, ..wire(vec![token; 32], "", &[])
+        };
+        let parse = |address_closes| StoreAppendInput::parse(proto::AppendRequest {
+            key: vec![4; 16], incarnation: vec![7; 16], address_closes, ..Default::default()
+        });
+        let parsed = parse(vec![family(1, vec![0, 7, u64::MAX]), family(2, vec![7])]).unwrap();
+        let [StoreClose::Address(first), StoreClose::Address(second)] = parsed.address_closes.as_slice() else {
+            panic!("expected two epoch closes");
+        };
+        assert_eq!(first.excluded_epochs, [0, 7, u64::MAX]);
+        assert_eq!(second.excluded_epochs, [7]);
+        assert!(parse(vec![family(1, vec![7, 0])]).is_err());
+        assert!(parse(vec![family(1, vec![7, 7])]).is_err());
+        assert!(parse(vec![family(1, (0..262_144).collect()), family(2, vec![7])]).is_err());
+
+        let fact = proto::AddressClose { excluded_epochs: vec![0], ..wire(vec![], &format!("a1_{}", "A".repeat(64)),
+            br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":[]}"#) };
+        assert!(parse(vec![fact]).is_err());
+    }
+
+    #[test]
+    fn own_erasure_wire_refusal_carries_the_retained_request_key() {
+        use rtdb_tx::transact::Receipt;
+
+        let incarnation = [7; 16];
+        let key = vec![4; 16];
+        let refusal = Anomaly::new(AnomalyCategory::Conflict, STORE_CLOSED_BY_OWN_ERASURE, "An excluded epoch was selected");
+        let receipt = Receipt {
+            key: key.clone(), basis: Basis::new(incarnation, 2), system_time: Timestamp(21),
+            outcome: Outcome::Refused { error: refusal.clone() }, replayed: false,
+            erasure: None, decision_clock: None, store_reading: Some(Timestamp(20)),
+        };
+        for replayed in [false, true] {
+            let reply = append_reply(incarnation, Ok(Receipt { replayed, ..receipt.clone() }), false).unwrap();
+            let decoded = proto::AppendReply::decode(reply.encode_to_vec().as_slice()).unwrap();
+            assert_eq!(decoded.incarnation, incarnation);
+            assert_eq!(decoded.outcome, Some(proto::append_reply::Outcome::ClosedByOwnErasure(key.clone())));
+        }
+        assert!(append_reply(incarnation, Ok(receipt), true).is_err());
+        assert!(append_reply(incarnation, Err(refusal), false).is_err());
     }
 }
 

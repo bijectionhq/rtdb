@@ -11,6 +11,7 @@ const ADDRESS_CLOSE_ORDINAL_BASE: u64 = 1 << 63;
 const CLOSE_SOURCE_BYTES: usize = 48;
 const EPOCH_INPUT_BYTES: usize = CLOSE_SOURCE_BYTES + 32 + 8;
 const FACT_INPUT_BYTES: usize = CLOSE_SOURCE_BYTES + LogicalFactId::WIDTH;
+const MAX_EPOCH_EXCLUSIONS: usize = 262_144;
 pub(super) mod marker;
 pub(super) mod scan;
 
@@ -26,6 +27,7 @@ pub struct StoreAddressClose {
     pub family_token: [u8; 32],
     pub source: ClosureRoute,
     pub routes: Vec<ClosureRoute>,
+    pub excluded_epochs: Vec<u64>,
 }
 
 /// A lexically canonical Bijection identity. The authenticated Kernel binds
@@ -155,9 +157,21 @@ impl<'a> CloseBatch<'a> {
 fn check_batch<'a>(closes: impl Iterator<Item = Close<'a>>) -> Result<()> {
     let mut slots = BTreeSet::new();
     let mut facts = BTreeSet::new();
+    let mut exclusions = 0usize;
     for close in closes {
         let (source, routes, new_subject) = match close {
-            Close::Address(close) => (close.source, &close.routes, slots.insert((close.source.partition, close.family_token))),
+            Close::Address(close) => {
+                exclusions = exclusions.saturating_add(close.excluded_epochs.len());
+                if exclusions > MAX_EPOCH_EXCLUSIONS
+                    || close.excluded_epochs.windows(2).any(|pair| pair[0] >= pair[1])
+                {
+                    return Err(Anomaly::incorrect(
+                        "rtdb.store/address-close-exclusions",
+                        "Excluded epochs must be strictly ascending within each family and fit the close batch's dependency budget",
+                    ));
+                }
+                (close.source, &close.routes, slots.insert((close.source.partition, close.family_token)))
+            }
             Close::Fact(close) => {
                 close.policy.check()?;
                 (close.source, &close.routes, facts.insert(&close.logical_fact_id))
@@ -189,9 +203,12 @@ impl StoreAddressClose {
         self.source.address_key(EPOCH, &self.family_token, &[])
     }
 
-    fn writes(&self, held: Option<&[u8]>, stamp: StoreStamp, ordinal: u64) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
-        let epoch = held.map(|raw| raw.try_into().map(u64::from_be_bytes))
-            .transpose().map_err(|_| invalid_epoch())?.unwrap_or(0);
+    fn selected_epoch(&self, prior: &BranchView<'_>) -> Result<u64> {
+        let Some(held) = prior.store_value(&self.epoch_key())? else { return Ok(0); };
+        held.try_into().map(u64::from_be_bytes).map_err(|_| invalid_epoch())
+    }
+
+    fn writes(&self, epoch: u64, stamp: StoreStamp, ordinal: u64) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
         let next = epoch.checked_add(1).ok_or_else(invalid_epoch)?;
         let epoch_bytes = epoch.to_be_bytes();
         let position = stamp.encode();
@@ -287,9 +304,14 @@ fn append_position(key: &mut Vec<u8>, stamp: StoreStamp, ordinal: u64) {
     key.extend_from_slice(&ordinal.to_be_bytes());
 }
 
+pub(super) enum ClosePlan {
+    Writes(Vec<(Vec<u8>, Option<Vec<u8>>)>),
+    ClosedByOwnErasure,
+}
+
 pub(super) fn stage<'w>(
     prior: &BranchView<'_>, closes: CloseBatch<'_>, stamp: StoreStamp, written: impl Iterator<Item = &'w [u8]>,
-) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
+) -> Result<ClosePlan> {
     let mut expanded = Vec::new();
     let mut pending = BTreeMap::new();
     let mut scan_routes = BTreeSet::new();
@@ -298,8 +320,11 @@ pub(super) fn stage<'w>(
             .ok_or_else(|| Anomaly::incorrect("rtdb.store/address-close-shape", "Address close ordinal exceeds the append's ordering space"))?;
         let routes = match close {
             Close::Address(close) => {
-                let held = prior.store_value(&close.epoch_key())?;
-                expanded.extend(close.writes(held, stamp, ordinal)?);
+                let epoch = close.selected_epoch(prior)?;
+                if close.excluded_epochs.binary_search(&epoch).is_ok() {
+                    return Ok(ClosePlan::ClosedByOwnErasure);
+                }
+                expanded.extend(close.writes(epoch, stamp, ordinal)?);
                 &close.routes
             }
             Close::Fact(close) => {
@@ -322,7 +347,7 @@ pub(super) fn stage<'w>(
     if distinct.len() != expanded.len() || written.into_iter().any(|key| distinct.contains(key)) {
         return Err(Anomaly::incorrect("rtdb.store/address-close-overlap", "The primary append overlaps receiver-owned address writes"));
     }
-    Ok(expanded)
+    Ok(ClosePlan::Writes(expanded))
 }
 
 pub(super) fn has_owned_effects(effects: &[BranchEffect]) -> bool {

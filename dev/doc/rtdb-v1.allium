@@ -252,12 +252,17 @@ surface StatelessDatabase {
     @guarantee StoreAddressClose
         -- Pending provider activation.
         -- An address close requires an authenticated installation-wide session and the exact live ordered writer generation.
-        -- The primary reads each named Root epoch slot at ordering and atomically advances the slot, records its closure and queues its declared routes with the same Store stamp.
+        -- Each opaque address family can carry a bounded, strictly ascending set of dependency epochs.
+        -- A prospective primary compares each family's set with the epoch selected from its Root slot at the ordered predecessor.
+        -- An excluded selection records ClosedByOwnErasure under the exact append key with zero Store effects.
+        -- The primary atomically advances each selected slot, records its closure and queues its declared routes with the same Store stamp.
         -- An exact logical fact close orders an empty permanent marker, its canonical declaration policy and its declared route steps at the same Original position.
         -- Each retry with a different request key preserves the first close's marker and policy.
         -- A selected denial or other refusal orders no address close writes.
         -- The canonical request binds the full address batch to its idempotency identity.
         -- Recovery redecides a tagged request at its ordered predecessor and checks the exact stored receipt and effects.
+        -- Exact retries recover the original refusal after a later append advances the epoch.
+        -- The refusal reply carries the original request key and incarnation.
         -- Ordinary writes and untagged records cannot supply receiver-owned address state.
         -- Each affected partition gets durable pending coverage in the same primary decision.
         -- While coverage is pending, Store Read, Rank, Watch and ChangedKeys at that partition refuse rtdb.store/derivative-building even for retained byte cuts.
