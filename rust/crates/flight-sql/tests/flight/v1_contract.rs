@@ -1160,7 +1160,7 @@ fn shared_scheduler_repairs_split_publication_through_flight() {
 
 #[cfg(feature = "dst")]
 #[test]
-fn shared_scheduler_replays_abandoned_promise_through_flight() {
+fn shared_scheduler_recovers_ordered_grants_after_abandoned_promise_through_flight() {
     check_shared_scheduler_recovery(true);
 }
 
@@ -1185,7 +1185,11 @@ fn check_shared_scheduler_recovery(abandoned: bool) {
             let (mut scheduler, io) = Scheduler::new(29, quiescence);
             scheduler.drive(async {
                 for absent in 0..3 {
-                    let mut fixture = Fixture::start(29 + absent as u64, io.clone()).await.unwrap();
+                    let mut fixture = if abandoned {
+                        Fixture::start_ordered(29 + absent as u64, io.clone()).await.unwrap()
+                    } else {
+                        Fixture::start(29 + absent as u64, io.clone()).await.unwrap()
+                    };
                     let epoch = fixture.writer_epoch();
                     let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
                     let write = |id| store::AppendRequest {

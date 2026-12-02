@@ -89,6 +89,7 @@ pub struct Fixture {
     keepers: testing::Cluster,
     ensemble: [KeeperId; 3],
     observer: StreamJournal,
+    ordered_writer_grants: bool,
     residence: Option<Residence>,
     stale_residence: Option<Residence>,
     connections: Arc<AtomicU64>,
@@ -96,6 +97,14 @@ pub struct Fixture {
 
 impl Fixture {
     pub async fn start(seed: u64, io: Io) -> Result<Self> {
+        Self::start_with_grants(seed, io, false).await
+    }
+
+    pub async fn start_ordered(seed: u64, io: Io) -> Result<Self> {
+        Self::start_with_grants(seed, io, true).await
+    }
+
+    async fn start_with_grants(seed: u64, io: Io, ordered_writer_grants: bool) -> Result<Self> {
         let clock = Arc::new(VirtualClock(Instant::now()));
         let kms = Arc::new(LocalKms::new({
             let clock = clock.clone();
@@ -125,6 +134,7 @@ impl Fixture {
             keepers,
             ensemble,
             observer,
+            ordered_writer_grants,
             residence: None,
             stale_residence: None,
             connections: Arc::new(AtomicU64::new(0)),
@@ -142,7 +152,7 @@ impl Fixture {
             drift_micros: DRIFT_MICROS,
         };
         let clock = self.clock.clone();
-        Ok(MultiDatabase::new(
+        let multi = MultiDatabase::new(
             options,
             journal.clone(),
             self.objects.clone(),
@@ -150,7 +160,8 @@ impl Fixture {
             Arc::new(move || clock.now()),
         )?
         .with_history_journal(journal)
-        .with_checkpoint_effects(self.io.clone()))
+        .with_checkpoint_effects(self.io.clone());
+        Ok(if self.ordered_writer_grants { multi.with_ordered_writer_grants() } else { multi })
     }
 
     async fn open(&self, principal: usize, create: bool, settle: Option<Epoch>) -> Result<Option<Residence>> {
@@ -394,22 +405,20 @@ impl Fixture {
     pub async fn inspect_abandoned_promise(&mut self, absent: usize) -> Result<JournalWitness> {
         self.pause_writer_renewal().await?;
         let epoch = self.writer_epoch();
-        let promised = Epoch(epoch.checked_add(1).context("The writer epoch overflowed")?);
         let survivor = (absent + 1) % 3;
-        let blocked = self.keeper((absent + 2) % 3)?;
-        let through = time::timeout(Duration::from_secs(8), async {
+        let settled = time::timeout(Duration::from_secs(8), async {
             loop {
                 if let Ok(cut) = self.observer.historical_published_cut(self.stream).await {
-                    break cut.prefix.head;
+                    break cut;
                 }
                 time::sleep(Duration::from_millis(10)).await;
             }
         }).await.context("The surviving keepers never agreed on published history")?;
+        let through = settled.prefix.head;
+        let physical = settled.highest_observed_promise.context("The holder's promise was absent")?;
+        let promised = Epoch(physical.0.checked_add(1).context("The recovery ballot overflowed")?);
         let before = self.witness(through.0).await?;
-        self.keepers.partition(PRINCIPALS[3], blocked);
-        let interrupted = StreamJournal::for_cluster(&self.keepers, PRINCIPALS[3])?;
-        ensure!(interrupted.seal(self.stream, promised).await == Err(JournalError::Unavailable),
-            "The interrupted claimant completed its seal");
+        self.keepers.prepare_recovery_ballot(PRINCIPALS[3], self.keeper(survivor)?, self.stream, promised, 0x4321).await?;
         self.stop_keeper(survivor).await?;
         self.restart_keeper(survivor).await?;
         ensure!(self.observer.head(self.stream).await == Err(JournalError::Unavailable),
@@ -471,9 +480,9 @@ impl Fixture {
         self.replace_writer(false, Some(1)).await
     }
 
-    /// Explicitly settle above the abandoned epoch once the virtual lease expires.
+    /// Take over through the normal RTDB admission path after the abandoned promise.
     pub async fn takeover_after_abandoned_promise(&mut self) -> Result<()> {
-        self.replace_writer(false, Some(2)).await
+        self.replace_writer(false, (!self.ordered_writer_grants).then_some(2)).await
     }
 
     async fn replace_writer(&mut self, retain_holder: bool, settle_above: Option<u64>) -> Result<()> {

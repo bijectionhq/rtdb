@@ -296,15 +296,22 @@ impl CellApplication {
         selected.require_commissioned_namespaces(namespaces.objects, namespaces.keys)?;
         let scope = ActivationScope::for_cell(self.authority.identity(), name, selected.custody_cell)?;
         let stream = selected.stream;
+        let journal_unavailable = |error: JournalError| {
+            Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, error.to_string())
+        };
+        let managed = self.journal.verified_writer_grant(stream).await.map_err(journal_unavailable)?.is_some();
+        // The directory's legacy wake and handoff tickets still name a seal.
+        if managed && (selected.starting.is_some() || selected.handoff_fence.is_some()) {
+            return Err(not_held());
+        }
         let cold_writer = !warm && selected.starting.is_none() && selected.handoff_fence.is_none();
         let head = match self.journal.head(stream).await {
             Ok(head) => head,
+            Err(JournalError::Unavailable) if managed => self.journal.historical_published_cut(stream).await
+                .map(|cut| cut.prefix.head).map_err(journal_unavailable)?,
             Err(JournalError::Unavailable) if cold_writer => self.journal.published_prefix(stream).await
-                .map(|prefix| prefix.head)
-                .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, error.to_string()))?,
-            Err(error) => {
-                return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_node::NOT_HELD, error.to_string()));
-            }
+                .map(|prefix| prefix.head).map_err(journal_unavailable)?,
+            Err(error) => return Err(journal_unavailable(error)),
         };
         if head < selected.minimum_head { return Err(not_held()); }
         let io = IoRegion::new();
@@ -312,6 +319,10 @@ impl CellApplication {
             let mut database = self.database(
                 name, selected.binding, selected.serving_epoch, stream, scope, self.serving_objects(name, io.clone()).await?,
             )?.with_prepared_checkpoints(Some(self.prepared_checkpoints.clone()));
+            if managed {
+                let residence = self.journal.new_proposer().map_err(journal_unavailable)?;
+                database = database.with_history_journal(Arc::new(residence)).with_ordered_writer_grants();
+            }
             if let Some(fence) = selected.handoff_fence {
                 database = database.with_handoff_fence(fence, selected.starting.is_some());
             }
