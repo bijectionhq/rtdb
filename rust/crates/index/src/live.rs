@@ -1288,6 +1288,26 @@ impl LiveIndex {
         next.latest_completed_tx = Some(staged.tx_key);
         Ok(next)
     }
+    /// Populate a virgin read-only snapshot table from one multi-transaction history batch.
+    pub fn with_snapshot_table(
+        mut self,
+        table: TableRef,
+        column_types: StructFields<LogicalType>,
+        batch: Option<Arc<IndexBatch>>,
+        system_time: Timestamp,
+    ) -> Result<Self> {
+        if self.tables.contains_key(&table) {
+            return Err(invalid("Snapshot table already exists in this live index"));
+        }
+        let write = TableWrite::new(column_types, batch).as_adopted_history();
+        let rows = write.row_count() as u64;
+        let updated = LiveTable::new(table.clone(), self.block_index, self.config)
+            .append(&write, system_time)?;
+        self.tables.insert(table, Arc::new(updated));
+        self.block_row_count = self.block_row_count.checked_add(rows)
+            .ok_or_else(|| invalid("Block row count overflow"))?;
+        Ok(self)
+    }
     pub fn next_block(&self) -> Result<Self> {
         Ok(Self::new(BlockIndex(self.block_index.0.checked_add(1).ok_or_else(|| invalid("Block index overflow"))?), self.latest_completed_tx, self.config))
     }

@@ -2,12 +2,12 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_index::{
-    LiveIndex, Snapshot, StoredEvent, StoredOperation, TableCatalog, TransactionBuffer, TrieCatalog,
+    IndexBatch, LiveIndex, Snapshot, StoredEvent, StoredOperation, TableCatalog, TransactionBuffer, TrieCatalog,
     branches::{BranchCut, BranchEvent, BranchView, RankedIndexKind, RowImage},
 };
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
-    Anomaly, BlockIndex, EntityId, Interval, LogicalType, Result, ScalarType, StructFields, TableRef, Timestamp,
+    Anomaly, BlockIndex, EntityId, EventPosition, Interval, LogicalType, Result, ScalarType, StructFields, TableRef, Timestamp,
     TransactionKey, TxId, Value,
     rtdb_v1::{Basis, WRITTEN_BASIS_COLUMN},
 };
@@ -97,7 +97,6 @@ fn snapshot(
     let tables = Arc::new(TableCatalog::default());
     let tries = Arc::new(TrieCatalog::default());
     let block = if matches!(contents, Contents::Suffix { .. }) { BlockIndex(1) } else { BlockIndex(0) };
-    let mut live = Arc::new(LiveIndex::new(block, None, TrieConfig::default()));
     let mut events = BTreeMap::new();
     for (table, _) in view.tables() {
         if !includes(table) { continue; }
@@ -127,12 +126,14 @@ fn snapshot(
     }
 
     let head = view.cut();
-    events.entry(head.basis).or_default();
-    for (basis, events) in events {
-        let before = Snapshot::new(Arc::clone(&tries), Arc::clone(&tables), Arc::clone(&live));
-        let system_time = events.first().map_or(head.system_time, |(_, _, _, cut, _)| cut.system_time);
-        let mut buffer = TransactionBuffer::new(before, tx_key(BranchCut { basis, system_time })?, Arc::clone(memory))?;
-        for (table, id, valid_time, _, image) in events {
+    let mut table_events: BTreeMap<&TableRef, Vec<StoredEvent>> = BTreeMap::new();
+    let mut scratch = memory.reserve(0)?;
+    let mut scratch_bytes = 0usize;
+    for (basis, basis_events) in events {
+        let system_time = basis_events.first().map_or(head.system_time, |(_, _, _, cut, _)| cut.system_time);
+        let transaction = tx_key(BranchCut { basis, system_time })?.tx_id;
+        let mut ordinal = 0u64;
+        for (table, id, valid_time, _, image) in basis_events {
             let operation = if let Some((image, written)) = image {
                 let mut cells = open_image(image)?;
                 let written = match contents {
@@ -141,46 +142,77 @@ fn snapshot(
                     _ => written,
                 };
                 cells.insert(WRITTEN_BASIS_COLUMN.into(), written.map_or(Value::Null, basis_value));
+                cells.values_mut().try_for_each(Value::admit_object_dates)?;
+                let doc_bytes = Value::document_retained_bytes(&cells)?;
+                scratch_bytes = scratch_bytes.checked_add(doc_bytes).and_then(|n| n.checked_add(128))
+                    .ok_or_else(|| Anomaly::incorrect("rtdb/snapshot-size", "Snapshot event staging size overflow"))?;
                 StoredOperation::Put(cells)
-            } else { StoredOperation::Delete };
-            buffer.append(table.clone(), StoredEvent {
-                position: None, origin: None, commit_position: 0, entity_key: None, iid: view.physical_iid(table, id),
-                system_from: system_time, valid_time, operation, recency: None,
-            })?;
-        }
-        if basis == head.basis {
-            for (table, definition) in view.tables() {
-                if !includes(table) { continue; }
-                let mut columns = definition.schema.columns();
-                if matches!(contents, Contents::FamilyReview(..)) {
-                    columns.retain(|name, _| name == "_id");
-                }
-                columns.insert(WRITTEN_BASIS_COLUMN.into(), LogicalType::Scalar(ScalarType::Binary));
-                buffer.declare_table(table.clone(), columns.keys().cloned())?;
-                buffer.declare_document_types(table, &columns)?;
+            } else {
+                scratch_bytes = scratch_bytes.checked_add(128)
+                    .ok_or_else(|| Anomaly::incorrect("rtdb/snapshot-size", "Snapshot event staging size overflow"))?;
+                StoredOperation::Delete
+            };
+            if scratch_bytes > scratch.bytes() {
+                Arc::get_mut(&mut scratch)
+                    .expect("exclusive snapshot staging reservation")
+                    .grow_to(scratch_bytes)?;
             }
-            match contents {
-                Contents::All | Contents::Suffix { .. } => {
-                    append_lineage(view, &mut buffer)?;
-                    append_ordered_indexes(view, &mut buffer, None)?;
-                    append_ranked_indexes(view, &mut buffer, ready)?;
-                    append_count_constraints(view, &mut buffer, None)?;
-                    append_custody_inventory(view, &mut buffer, None)?;
-                    append_custody_placements(view, &mut buffer, None)?;
-                }
-                Contents::WorkloadClear(tables) => {
-                    append_ordered_indexes(view, &mut buffer, Some(tables))?;
-                    append_count_constraints(view, &mut buffer, Some(tables))?;
-                }
-                Contents::WorkloadCustody(groups) => {
-                    append_custody_inventory(view, &mut buffer, Some(groups))?;
-                    append_custody_placements(view, &mut buffer, Some(groups))?;
-                }
-                Contents::Primary { .. } | Contents::FamilyReview(..) => {}
-            }
+            let event_ordinal = ordinal;
+            ordinal = ordinal.checked_add(1)
+                .ok_or_else(|| Anomaly::incorrect("rtdb/event-ordinal", "Event ordinal exhausted"))?;
+            table_events.entry(table).or_default().push(StoredEvent {
+                position: Some(EventPosition { transaction, ordinal: event_ordinal }),
+                origin: None,
+                commit_position: 0,
+                entity_key: None,
+                iid: view.physical_iid(table, id),
+                system_from: system_time,
+                valid_time,
+                operation,
+                recency: None,
+            });
         }
-        live = Arc::new(live.apply(&buffer.stage()?)?);
     }
+
+    let mut live_index = LiveIndex::new(block, None, TrieConfig::default());
+    for (table, definition) in view.tables() {
+        if !includes(table) { continue; }
+        let mut columns = definition.schema.columns();
+        if matches!(contents, Contents::FamilyReview(..)) {
+            columns.retain(|name, _| name == "_id");
+        }
+        columns.insert(WRITTEN_BASIS_COLUMN.into(), LogicalType::Scalar(ScalarType::Binary));
+        let batch = match table_events.remove(table).filter(|events| !events.is_empty()) {
+            Some(events) => Some(IndexBatch::from_events(&events, &columns, memory)?),
+            None => None,
+        };
+        live_index = live_index.with_snapshot_table(table.clone(), columns, batch, head.system_time)?;
+    }
+    drop(table_events);
+    drop(scratch);
+    let mut live = Arc::new(live_index);
+    let before = Snapshot::new(Arc::clone(&tries), Arc::clone(&tables), Arc::clone(&live));
+    let mut buffer = TransactionBuffer::new(before, tx_key(head)?, Arc::clone(memory))?;
+    match contents {
+        Contents::All | Contents::Suffix { .. } => {
+            append_lineage(view, &mut buffer)?;
+            append_ordered_indexes(view, &mut buffer, None)?;
+            append_ranked_indexes(view, &mut buffer, ready)?;
+            append_count_constraints(view, &mut buffer, None)?;
+            append_custody_inventory(view, &mut buffer, None)?;
+            append_custody_placements(view, &mut buffer, None)?;
+        }
+        Contents::WorkloadClear(tables) => {
+            append_ordered_indexes(view, &mut buffer, Some(tables))?;
+            append_count_constraints(view, &mut buffer, Some(tables))?;
+        }
+        Contents::WorkloadCustody(groups) => {
+            append_custody_inventory(view, &mut buffer, Some(groups))?;
+            append_custody_placements(view, &mut buffer, Some(groups))?;
+        }
+        Contents::Primary { .. } | Contents::FamilyReview(..) => {}
+    }
+    live = Arc::new(live.apply(&buffer.stage()?)?);
     Ok(Snapshot::new(tries, tables, live))
 }
 
@@ -470,3 +502,76 @@ fn append_custody_placements(
 }
 
 fn basis_value(basis: Basis) -> Value { Value::Binary(basis.to_bytes().to_vec()) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_index::branches::{BranchEffect, BranchIndex, WrittenVersion};
+    use rtdb_types::rtdb_v1::{At, Layer, MAIN_BRANCH};
+
+    fn write_row(
+        index: &mut BranchIndex, position: u64, system_time: i64, id: i64, label: Option<&str>,
+    ) -> Result<()> {
+        let cut = BranchCut {
+            basis: Basis::new(index.head().basis.incarnation(), position),
+            system_time: Timestamp(system_time),
+        };
+        index.advance(cut)?;
+        index.apply(BranchEffect::Write {
+            branch: MAIN_BRANCH.into(),
+            table: TableRef::new("public", "items"),
+            event: BranchEvent {
+                id: EntityId::Integer(id),
+                valid: Interval::new(cut.system_time, Timestamp::MAX)?,
+                cut,
+                written: WrittenVersion::Branch,
+                image: label.map(|label| Arc::new(RowImage {
+                    cells: StructFields::from([
+                        ("_id".into(), Value::I64(id)),
+                        ("label".into(), Value::Utf8(label.into())),
+                    ]),
+                    expires_at: None,
+                    custody_group: None,
+                    custody_payload: None,
+                })),
+            },
+        })
+    }
+
+    #[test]
+    fn branch_snapshot_coalesces_multi_transaction_history_into_one_batch() -> Result<()> {
+        let mut index = BranchIndex::new([7u8; 16]);
+        for i in 1..=500u64 {
+            write_row(&mut index, i, (i as i64) * 1_000, i as i64, Some(&format!("v1-{i}")))?;
+        }
+        write_row(&mut index, 501, 501_000, 1, Some("v2-1"))?;
+        write_row(&mut index, 502, 502_000, 2, None)?;
+
+        let memory = MemoryBudget::new(8 << 20);
+        let view = index.view(MAIN_BRANCH, At::Latest, Layer::Merged, Timestamp(600_000))?;
+        let snap = branch_snapshot(&view, &memory)?;
+        let retained = memory.used_bytes();
+        assert!(retained < (512 << 10), "expected coalesced 502-tx snapshot < 512 KiB, got {retained} bytes");
+
+        let segments = snap.segments(&TableRef::new("public", "items"));
+        assert_eq!(segments.len(), 1);
+        let table = &segments[0];
+        assert_eq!(table.row_count(), 502);
+
+        let id1_events: Vec<_> = table.iid_headers(EntityId::Integer(1).iid())?.collect();
+        assert_eq!(id1_events.len(), 2);
+        assert_eq!(id1_events[0].system_from, Timestamp(501_000));
+        assert_eq!(id1_events[1].system_from, Timestamp(1_000));
+
+        let id2_events: Vec<_> = table.iid_headers(EntityId::Integer(2).iid())?.collect();
+        assert_eq!(id2_events.len(), 2);
+        assert_eq!(id2_events[0].system_from, Timestamp(502_000));
+        assert_eq!(id2_events[0].op, rtdb_types::EventOp::Delete);
+        assert_eq!(id2_events[1].system_from, Timestamp(2_000));
+
+        drop(segments);
+        drop(snap);
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
+}
