@@ -73,69 +73,71 @@ impl TrieCatalog {
                 }
                 continue;
             }
-            let reconstruct_watermarks = partitions
-                .first()
-                .is_some_and(|partition| partition.max_block_index.is_none());
-            let mut state = TableTries::default();
-            let wire = blocks[&table].as_proto();
-            if wire
-                .search_runs
-                .iter()
-                .chain(
-                    wire.retired_search_runs
-                        .iter()
-                        .filter_map(|retired| retired.run.as_ref()),
-                )
-                .filter_map(|run| run.source_receipt.as_ref())
-                .any(|receipt| receipt.table() != table.schema_and_table())
-            {
-                return Err(invalid("Search history receipt belongs to another table"));
-            }
-            state.directory =
-                std::sync::Arc::new(crate::entity_directory::DirectoryManifest::load(
-                    wire.entity_directory.clone(),
-                    wire.retired_entity_directories.clone(),
-                )?);
-            state.search = std::sync::Arc::new(crate::search_manifest::SearchManifest::load(
-                &wire.search_runs,
-                &wire.retired_search_runs,
-            )?);
-            state.retired = wire.retired_as_of_micros.map(Timestamp);
-            Self::load_term_directories(&mut state, &blocks[&table], as_of)?;
-            for partition in partitions {
-                let shard = decode_shard(&partition)?;
-                let mut value = ShardValue::default();
-                for wire in partition.tries {
-                    let mut trie = CatalogTrie::from_proto(&wire)?;
-                    trie.artefacts.retain(|record| {
-                        rtdb_format::term_directory::sealed_change(record).is_none()
-                    });
-                    if Shard::of(&trie.key) != shard {
-                        return Err(invalid("Recorded trie differs from its partition"));
-                    }
-                    value.insert(trie);
-                }
-                value.max_block_index = partition
-                    .max_block_index
-                    .map(BlockIndex)
-                    .unwrap_or(value.max_block_index.max(BlockIndex(0)));
-                state.shards.insert(shard, value);
-            }
-            catalog.install_restored_table(table, state, reconstruct_watermarks, as_of);
+            let block = &blocks[&table];
+            catalog.restore_recorded_table(table, block, partitions, as_of)?;
         }
         Ok(catalog)
     }
-    fn load_term_directories(
-        state: &mut TableTries,
+
+    fn restore_recorded_table(
+        &mut self,
+        table: TableRef,
         block: &TableBlock,
+        partitions: Vec<block_pb::Partition>,
         as_of: Timestamp,
     ) -> Result<()> {
+        let reconstruct_watermarks = partitions
+            .first()
+            .is_some_and(|partition| partition.max_block_index.is_none());
+        let mut state = TableTries::default();
         let wire = block.as_proto();
+        if wire
+            .search_runs
+            .iter()
+            .chain(
+                wire.retired_search_runs
+                    .iter()
+                    .filter_map(|retired| retired.run.as_ref()),
+            )
+            .filter_map(|run| run.source_receipt.as_ref())
+            .any(|receipt| receipt.table() != table.schema_and_table())
+        {
+            return Err(invalid("Search history receipt belongs to another table"));
+        }
+        state.directory = std::sync::Arc::new(crate::entity_directory::DirectoryManifest::load(
+            wire.entity_directory.clone(),
+            wire.retired_entity_directories.clone(),
+        )?);
+        state.search = std::sync::Arc::new(crate::search_manifest::SearchManifest::load(
+            &wire.search_runs,
+            &wire.retired_search_runs,
+        )?);
+        state.retired = wire.retired_as_of_micros.map(Timestamp);
         std::sync::Arc::make_mut(&mut state.search).load_term_directories(
             &wire.term_directories,
             &wire.retired_term_directories,
             as_of,
-        )
+        )?;
+        for partition in partitions {
+            let shard = decode_shard(&partition)?;
+            let mut value = ShardValue::default();
+            for wire in partition.tries {
+                let mut trie = CatalogTrie::from_proto(&wire)?;
+                trie.artefacts
+                    .retain(|record| rtdb_format::term_directory::sealed_change(record).is_none());
+                if Shard::of(&trie.key) != shard {
+                    return Err(invalid("Recorded trie differs from its partition"));
+                }
+                value.insert(trie);
+            }
+            value.max_block_index = partition
+                .max_block_index
+                .map(BlockIndex)
+                .unwrap_or(value.max_block_index.max(BlockIndex(0)));
+            state.shards.insert(shard, value);
+        }
+        self.install_restored_table(table, state, reconstruct_watermarks, as_of);
+        Ok(())
     }
 }
 
