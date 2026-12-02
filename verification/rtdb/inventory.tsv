@@ -512,7 +512,7 @@ verification/ordered-index/seek.rs	-	rust	keep	r-w5-compaction	RTDB.Repr.Layout	
 verification/smt/rank-bound.smt2	-	z3	keep	r-w4-query	Verus rank_cutoff	design	active
 verification/smt/rank-cutoff-order.smt2	-	z3	keep	r-w4-query	Verus rank_cutoff	design	active
 verification/smt/rank-witness.smt2	-	z3	keep	r-w4-query	Verus rank_cutoff	design	active
-verification/smt/residence-clock-margin.smt2	-	z3	retire	r-w9-retire-docs	U2 serving lease	design	active
+verification/smt/residence-clock-margin.smt2	-	z3	retire	r-w9-retire-docs	U2 serving lease (09b4bd0556); reader and provider drain in RTDBReclaim (920af4f309, evidence 9b26bab286)	design	retired
 verification/tla/ActiveLogletReadIndex.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/ActiveLogletReadIndex.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/ArchiveCustodyTransitions.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active

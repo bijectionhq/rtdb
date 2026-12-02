@@ -58,7 +58,8 @@ The [Lean comparison](../lean/ResidenceReaderRetention.lean) explains why an unr
   - `b3adb3df5` compares retention policies: `verification/tla/ResidenceReaderRetention.tla` and the Lean laws above.
 - **Certificate and renewal evidence:** the [Lean certificate model](../lean/RetirementCertificate.lean) proves exact identity and hold preservation across arbitrary histories, under an authenticated retirement premise.
   The [TLC renewal model](../tla/RenewedResidenceHold.tla) checks two observations of one ticket, a delayed renewal reply and bounded in-flight work.
-  The [SMT margin check](../smt/residence-clock-margin.smt2) covers separate monotonic clock rates and bounded provider use.
+  The [reclamation reader configuration](../tla/RTDBReclaim-reader.cfg) keeps the root through in-flight I/O, and its [early-release control](../tla/RTDBReclaim-release-during-io.cfg) exposes premature collection.
+  The [serving lease rate proof](../rtdb/RTDB/Serve/Lease.lean) bounds stale service separately.
   The [Lean reclamation proof](../rtdb/RTDB/Reclaim/Minimality.lean) shows that a collector can guarantee safety and progress only with observations or environment assumptions that eliminate outstanding use at the chosen collection point.
   When a live operation and an abandoned operation can produce the same observations for any finite prefix, a safe timing-only decision cannot reclaim that object.
   Use a provider-use bound that covers the last possible dependency access, or a sound observation of drain for providers whose use has no such bound.
