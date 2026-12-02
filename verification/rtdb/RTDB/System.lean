@@ -1,5 +1,6 @@
 import RTDB.System.Assumptions.DeclaredLoss
 import RTDB.System.Assumptions.ErasureProgress
+import RTDB.System.Assumptions.ErasureReceipts
 import RTDB.System.Assumptions.RecordedTime
 import RTDB.System.Assumptions.RetryScope
 import RTDB.System.Default
