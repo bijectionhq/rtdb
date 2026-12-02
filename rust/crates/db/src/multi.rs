@@ -14,7 +14,7 @@ use rtdb_tx::transact::{
     Erasure, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
     TransactionRecord,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, rtdb_v1::{Basis, MAIN_BRANCH}};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, MAIN_BRANCH}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -547,7 +547,8 @@ impl MultiDatabase {
         if let Some(state) = previous.as_ref().filter(|state| state.head > published.head) {
             return Err(self.fail_regressed(journal_head_regressed(published.head, state.head)));
         }
-        let previous = previous.filter(|state| !protected || !state.projected);
+        let previous = previous
+            .filter(|state| state.journal_floor == published.floor && (!protected || !state.projected));
         let replayed = IoRegion::in_class(IoClass::Replay,
             Committed::read_published(&self.stream, self.store.as_ref(), published, previous)).await
             .map_err(|error| match error {
@@ -586,6 +587,27 @@ impl MultiDatabase {
             }
         }
         Ok(())
+    }
+
+    async fn replay_published_read(&mut self, unavailable: Anomaly) -> Result<()> {
+        if let Some(regressed) = &self.regressed { return Err(regressed.clone()); }
+        let Some(history) = &self.stream.history else { return Err(unavailable); };
+        if self.stream.ordered_writer_grants {
+            let cut = history.historical_published_cut(self.stream.id).await.map_err(journal_error)?;
+            if !self.accepts_published_read(cut.prefix) { return Err(unavailable); }
+            self.replay_ordered_cut(&cut).await
+        } else {
+            let published = history.published_prefix(self.stream.id).await.map_err(journal_error)?;
+            if !self.accepts_published_read(published) { return Err(unavailable); }
+            self.replay_published(published).await
+        }
+    }
+
+    fn accepts_published_read(&self, published: RetainedPrefix) -> bool {
+        published.head >= Lsn(*self.applied.borrow())
+            && self.committed.as_ref().is_none_or(|state| {
+                published.head >= state.head && published.floor >= state.journal_floor
+            })
     }
 
     async fn promote(&mut self) -> Result<()> {
@@ -983,13 +1005,29 @@ impl MultiDatabase {
     }
 
     pub async fn fresh_view(&mut self) -> Result<(BranchIndex, u64)> {
-        self.refresh_projection().await?;
+        self.view_for(At::Latest).await
+    }
+
+    pub async fn view_for(&mut self, at: At) -> Result<(BranchIndex, u64)> {
+        match (at, self.refresh_projection().await) {
+            (_, Ok(())) => {
+                self.require_active()?;
+                Ok((self.durable_transactions().index().clone(), self.state().generation))
+            }
+            (At::Exactly(basis) | At::AtLeast(basis), Err(error)) => self.published_basis_view(basis, error).await,
+            (_, Err(error)) => Err(error),
+        }
+    }
+
+    pub async fn published_basis_view(&mut self, basis: Basis, unavailable: Anomaly) -> Result<(BranchIndex, u64)> {
+        if self.writer.is_some() || self.cold_sql.is_some() || unavailable.code != "rtdb/journal-unavailable" {
+            return Err(unavailable);
+        }
+        self.replay_published_read(unavailable).await?;
         self.require_active()?;
-        let state = self.state();
-        Ok((
-            self.durable_transactions().index().clone(),
-            state.generation,
-        ))
+        let index = self.durable_transactions().index();
+        index.cut(At::AtLeast(basis))?;
+        Ok((index.clone(), self.state().generation))
     }
 
     pub fn sql_checkpoint(&self, memory: &Arc<MemoryBudget>) -> Result<Option<SqlCheckpoint>> {
