@@ -25,6 +25,8 @@ fn check_boundary_support(body: Option<&ReplicaBody>, required: bool) -> Result<
     Ok(())
 }
 
+pub mod chained;
+mod control;
 mod decoder;
 mod decoder_leaves;
 mod detached;

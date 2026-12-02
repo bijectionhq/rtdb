@@ -1,0 +1,217 @@
+use rtdb_types::Result;
+
+use crate::log::proto;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ControlOp {
+    Attach {
+        database: proto::AttachDatabase,
+        incarnation: [u8; 32],
+        log: String,
+    },
+    Detach(proto::DetachDatabase),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlBatch {
+    outcome: proto::ResolvedTx,
+    operation: ControlOp,
+}
+
+impl ControlBatch {
+    pub fn new(outcome: proto::ResolvedTx, operation: ControlOp) -> Result<Self> {
+        if outcome.committed != Some(true)
+            || outcome.tx_id.is_none()
+            || outcome.system_time_micros.is_none()
+            || outcome.tx_id != outcome.src_msg_id
+            || outcome.error.is_some()
+            || outcome.db_op.is_some()
+            || outcome.external_source_token.is_some()
+            || outcome.placed_attempt.is_some()
+            || outcome.acceptance_stage.is_some()
+            || outcome.placed_slot_terminal.is_some()
+            || outcome.placed_direct_admission.is_some()
+        {
+            return Err(super::invalid("Invalid committed database control outcome"));
+        }
+        let name = match &operation {
+            ControlOp::Attach { database, log, .. } => {
+                if log.is_empty() {
+                    return Err(super::invalid("Database attachment has no log identity"));
+                }
+                database.db_name.as_deref()
+            }
+            ControlOp::Detach(database) => database.db_name.as_deref(),
+        };
+        if name.unwrap_or_default().is_empty() {
+            return Err(super::invalid("Database control has no name"));
+        }
+        Ok(Self { outcome, operation })
+    }
+
+    pub fn operation(&self) -> &ControlOp {
+        &self.operation
+    }
+
+    pub fn into_legacy_effect(self) -> proto::ResolvedTx {
+        use proto::resolved_tx::DbOp;
+        let Self {
+            mut outcome,
+            operation,
+        } = self;
+        outcome.db_op = Some(match operation {
+            ControlOp::Attach { database, .. } => DbOp::AttachDatabase(database),
+            ControlOp::Detach(database) => DbOp::DetachDatabase(database),
+        });
+        outcome
+    }
+}
+
+impl From<ControlBatch> for proto::DefaultControlBatch {
+    fn from(batch: ControlBatch) -> Self {
+        use proto::default_control_batch::Operation;
+        let operation = match batch.operation {
+            ControlOp::Attach {
+                database,
+                incarnation,
+                log,
+            } => Operation::Attach(proto::AttachControl {
+                database: Some(database),
+                incarnation: Some(incarnation.to_vec()),
+                log: Some(log),
+            }),
+            ControlOp::Detach(database) => Operation::Detach(database),
+        };
+        Self {
+            outcome: Some(batch.outcome),
+            operation: Some(operation),
+        }
+    }
+}
+
+impl TryFrom<proto::DefaultControlBatch> for ControlBatch {
+    type Error = rtdb_types::Anomaly;
+
+    fn try_from(wire: proto::DefaultControlBatch) -> Result<Self> {
+        use proto::default_control_batch::Operation;
+        let missing = || super::invalid("Database control is missing a required field");
+        let operation = match wire.operation.ok_or_else(missing)? {
+            Operation::Attach(attach) => ControlOp::Attach {
+                database: attach.database.ok_or_else(missing)?,
+                incarnation: attach
+                    .incarnation
+                    .ok_or_else(missing)?
+                    .try_into()
+                    .map_err(|_| super::invalid("Invalid database incarnation width"))?,
+                log: attach.log.ok_or_else(missing)?,
+            },
+            Operation::Detach(database) => ControlOp::Detach(database),
+        };
+        Self::new(wire.outcome.ok_or_else(missing)?, operation)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use rtdb_types::{Term, TermSequence};
+
+    use super::*;
+    use crate::envelope::{
+        ReplicaBody, ReplicaEnvelope,
+        chained::{ChainedBody, ChainedReplicaFrame, ReplayHeader},
+    };
+
+    #[test]
+    fn envelope_chained_db_op_binds_the_effect_and_outcome_in_one_frame() {
+        let header = ReplayHeader {
+            prev: [3; 32],
+            replay_from: None,
+        };
+        let outcome = proto::ResolvedTx {
+            committed: Some(true),
+            tx_id: Some(8),
+            src_msg_id: Some(8),
+            system_time_micros: Some(100),
+            ..Default::default()
+        };
+        let attachment = proto::AttachDatabase {
+            db_name: Some("inventory".into()),
+            config: Some(Default::default()),
+        };
+        let detachment = proto::DetachDatabase {
+            db_name: attachment.db_name.clone(),
+        };
+        for (operation, legacy) in [
+            (
+                ControlOp::Attach {
+                    database: attachment.clone(),
+                    incarnation: [7; 32],
+                    log: "inventory-epoch-7".into(),
+                },
+                proto::resolved_tx::DbOp::AttachDatabase(attachment),
+            ),
+            (
+                ControlOp::Detach(detachment.clone()),
+                proto::resolved_tx::DbOp::DetachDatabase(detachment),
+            ),
+        ] {
+            let batch = ControlBatch::new(outcome.clone(), operation.clone()).unwrap();
+            let frame = ChainedReplicaFrame {
+                header,
+                term: Term(4),
+                sequence: TermSequence(2),
+                body: ChainedBody::Control(batch),
+            };
+            let encoded = frame.clone().encode().unwrap();
+            let decoded = ChainedReplicaFrame::decode(Bytes::from(encoded)).unwrap();
+            assert_eq!(decoded, frame);
+            let ChainedBody::Control(decoded) = decoded.body else {
+                panic!("expected database control record");
+            };
+            assert_eq!(decoded.operation(), &operation);
+            let observed = decoded.into_legacy_effect();
+            assert_eq!(observed.db_op, Some(legacy));
+            assert_eq!(observed.tx_id, outcome.tx_id);
+        }
+    }
+
+    #[test]
+    fn envelope_chained_db_op_refuses_an_outcome_with_a_second_effect() {
+        let detach = proto::DetachDatabase {
+            db_name: Some("inventory".into()),
+        };
+        let outcome = proto::ResolvedTx {
+            committed: Some(true),
+            tx_id: Some(8),
+            src_msg_id: Some(8),
+            system_time_micros: Some(100),
+            db_op: Some(proto::resolved_tx::DbOp::DetachDatabase(detach.clone())),
+            ..Default::default()
+        };
+        assert!(ControlBatch::new(outcome.clone(), ControlOp::Detach(detach)).is_err());
+        let ordinary = ReplicaEnvelope {
+            term: Term(4),
+            term_sequence: Some(TermSequence(2)),
+            message: ReplicaBody::ResolvedTx(outcome),
+        };
+        let header = ReplayHeader {
+            prev: [3; 32],
+            replay_from: None,
+        };
+        let mut encoded = Vec::new();
+        header.encode(&mut encoded);
+        encoded.extend(ordinary.encode());
+        assert!(ChainedReplicaFrame::decode(Bytes::from(encoded)).is_err());
+        assert!(
+            ChainedReplicaFrame {
+                header,
+                term: ordinary.term,
+                sequence: ordinary.term_sequence.unwrap(),
+                body: ChainedBody::Replica(ordinary.message),
+            }
+            .encode()
+            .is_err()
+        );
+    }
+}
