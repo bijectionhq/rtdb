@@ -96,7 +96,7 @@ The local ledger fixture verifies that the transaction and its cursor retain the
 1. Audit every other read path: leader transaction snapshots on stores without a catalog ledger, spill and materialization, export, administrative collection, compactor reset, and ordered-index reads.
 2. Audit every other deletion path against the same contract: block GC, artefact removal and repair, ordered-index storage reaping, and Multi region release, deployment removal and forks.
 3. Leadership turnover: extend the shared-journal handoff to hosted term placement and cover the provider-drain and reaper contracts across the same deployment.
-4. The [currency model](tla/ReadCurrencyAnchor.tla) is now historical; catalog read leases and `verus/read_currency` were removed when retention switched to XTDB's garbage window.
+4. Confirm a fresh read against a linearizable head observation and the acknowledged-prefix coverage law in [`RTDB.Read.Fresh`](rtdb/RTDB/Read/Fresh.lean).
 5. Connect the peer study `ResidenceReaderRetention` (generation cutoff vs exact dependencies) to the Multi reaper's actual release records.
 6. LIVE-2: extend the idle-successor retry and deferred-settlement checks to renewed residence holds and providers under qualification.
 

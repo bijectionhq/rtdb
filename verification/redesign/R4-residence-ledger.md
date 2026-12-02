@@ -59,7 +59,7 @@ The [Lean comparison](../lean/ResidenceReaderRetention.lean) explains why an unr
 - **Certificate and renewal evidence:** the [Lean certificate model](../lean/RetirementCertificate.lean) proves exact identity and hold preservation across arbitrary histories, under an authenticated retirement premise.
   The [TLC renewal model](../tla/RenewedResidenceHold.tla) checks two observations of one ticket, a delayed renewal reply and bounded in-flight work.
   The [SMT margin check](../smt/residence-clock-margin.smt2) covers separate monotonic clock rates and bounded provider use.
-  The [Lean reclamation proof](../lean/ReaderReclamationMinimality.lean) shows that a collector can guarantee safety and progress only with observations or environment assumptions that eliminate outstanding use at the chosen collection point.
+  The [Lean reclamation proof](../rtdb/RTDB/Reclaim/Minimality.lean) shows that a collector can guarantee safety and progress only with observations or environment assumptions that eliminate outstanding use at the chosen collection point.
   When a live operation and an abandoned operation can produce the same observations for any finite prefix, a safe timing-only decision cannot reclaim that object.
   Use a provider-use bound that covers the last possible dependency access, or a sound observation of drain for providers whose use has no such bound.
   The production ledger still needs renewable holds and a capability consumed by the reaper.
@@ -75,15 +75,16 @@ A sample replaces an outstanding sample only if it names a greater tip.
 Installed progress confirms the pending tip only when it reaches that position.
 Confirmation consumes the sample and retains the later of its clock reading and the previous anchor.
 
-[ReadCurrencyAnchor](../tla/ReadCurrencyAnchor.tla) models both observers with separate clock and tip reads.
-It confirms that the installed prefix covers the sampled publication frontier and that the clock anchor never moves backward.
-It reaches a confirmation while another observation is still in flight.
-The controls cover reversing the clock and tip reads, confirming ahead of installation, moving the anchor backward and replacing a pending observation at an equal tip.
-[Lean](../lean/ReadCurrencyAnchor.lean) proves coverage and monotonicity over arbitrary finite histories of recording, installing and confirming samples.
-[Verus](../verus/read_currency/proof.rs) checks the production decisions under the surrounding mutex, including controls that weaken both an implementation and its contract.
+The bounded study modeled both observers with separate clock and tip reads.
+It checked that the installed prefix covered the sampled publication frontier and that the clock anchor never moved backward.
+It reached a confirmation while another observation was still in flight.
+The controls covered reversing the clock and tip reads, confirming ahead of installation, moving the anchor backward and replacing a pending observation at an equal tip.
+Lean proved coverage and monotonicity over arbitrary finite histories of recording, installing and confirming samples.
+The former production proof checked the decisions under the surrounding mutex, including controls that weakened both an implementation and its contract.
+The kernel's [fresh read law](../rtdb/RTDB/Read/Fresh.lean) uses a linearizable head observation to cover acknowledged writes.
 
-The model assumes an advancing published frontier and monotone installed prefix within one replica epoch.
-The proof of the synchronous decisions relies on the caller supplying the clock sample and installed position from that same authority.
+The bounded study assumed an advancing published frontier and monotone installed prefix within one replica epoch.
+The proof of the synchronous decisions relied on the caller supplying the clock sample and installed position from that same authority.
 Query capture, delegated fragments and membership queries check the lease at admission, including paths that can answer from memory. The native query fixture exercises the admission refusal and offline acceptance. The [collector turnover study](../tla/CollectorTurnover.tla) checks that a fresh trie selection in a successor term starts its own lease window and protects bounded in-flight I/O.
 The native fixture observes the successor retain the files through that interval and reclaim them at expiry.
 A native replay elects a successor on a shared journal while the predecessor holds an open cursor and observes the successor finish the installed retirement without another write.

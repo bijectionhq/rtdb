@@ -371,9 +371,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
 * `tla/HostedTrieRelease.tla` checks the ordering from installed receipt through admission floor to queued release, with one older reader and a restart during handoff.
   Apalache independently checks the safety conjunction and loss of the pending plan.
   `lean/HostedTrieRelease.lean` checks release authority and complete accounting for arbitrary file plans over finite histories.
-* `tla/ReadCurrencyAnchor.tla` checks competing clock and tip observations and the replica prefix needed to confirm them.
-  `lean/ReadCurrencyAnchor.lean` proves prefix coverage and monotonicity for arbitrary finite histories in the reference model.
-  Production no longer implements the currency anchor: the reader lease it served was removed for XTDB's garbage window, so these models are historical.
+* The earlier currency-anchor studies checked competing clock and tip observations for catalog read leases.
+  The kernel's link:rtdb/RTDB/Read/Fresh.lean[fresh read law] covers earlier acknowledgements from a linearizable head observation.
 * `tla/ResidenceComposition.tla` models snapshot admission, log trimming, exact-version retirement and whole-residence disposal in a common state.
   Its controls test cross-domain dependencies, including a canceled query's provider read, an older recovery cursor, fork publication and transfer before erasure.
   `tla/ResidenceCompositionReplay.tla` checks an authored event trace against the same transitions and refuses five invalid variants at their first unmatched step.
