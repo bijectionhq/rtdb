@@ -5343,6 +5343,182 @@ impl Cluster {
 }
 
 #[tokio::test]
+async fn a_cold_candidate_replays_history_across_an_abandoned_promise() {
+    check_cold_historical_replay(false).await;
+}
+
+#[tokio::test]
+async fn a_cold_candidate_replays_a_trimmed_checkpoint_across_an_abandoned_promise() {
+    check_cold_historical_replay(true).await;
+}
+
+async fn check_cold_historical_replay(trimmed: bool) {
+    let (mut keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut holder = cluster.signed_node(&keepers, stream, 1);
+    holder.create().await.unwrap();
+    assert_eq!(holder.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+    let saved = put(1, 1, "before checkpoint");
+    let receipt = holder.transact(&saved).await.unwrap();
+    if trimmed {
+        holder.checkpoint(Vec::new()).await.unwrap();
+    }
+    let retained = put(2, 2, "retained after checkpoint");
+    let retained_receipt = holder.transact(&retained).await.unwrap();
+    let lease = holder.state().lease;
+    let through = holder.state().head;
+    let floor = holder.state().journal_floor;
+    assert_eq!(floor > Lsn(1), trimmed);
+    let [a, b, offline] = keepers.keepers().try_into().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let mut covered = true;
+            for keeper in [a, b, offline] {
+                covered &= keepers.keeper_frontiers(keeper, stream).await
+                    .is_ok_and(|view| view == (through, through));
+            }
+            if covered { break; }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    keepers.stop(offline).await.unwrap();
+    let history = holder.stream.history.as_ref().unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            if history.historical_published_cut(stream).await.is_ok_and(|cut| cut.prefix.floor == floor) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    drop(holder);
+    cluster.at(2 * LEASE);
+
+    keepers.partition(SIGNED_PRINCIPALS[1], b);
+    let interrupted = StreamJournal::for_cluster(&keepers, SIGNED_PRINCIPALS[1]).unwrap();
+    assert_eq!(interrupted.seal(stream, Epoch(2)).await, Err(JournalError::Unavailable));
+    drop(interrupted);
+    keepers.stop(a).await.unwrap();
+    keepers.restart(a).await.unwrap();
+
+    let mut candidate = cluster.signed_node(&keepers, stream, 3);
+    let journal = candidate.stream.history.as_ref().unwrap().clone();
+    let cut = journal.historical_published_cut(stream).await.unwrap();
+    assert_eq!(cut.highest_observed_promise, Some(Epoch(2)));
+    assert_eq!(cut.prefix.head, through);
+    assert_eq!(cut.prefix.floor, floor);
+    assert_eq!(cut.proof.verified_epoch(journal.anchor()).unwrap(), Epoch(1));
+    let (bytes, leaf) = journal.read_historical_record(&cut.proof, through).await.unwrap();
+    assert_eq!(leaf.writer_epoch, Epoch(1));
+    let entry = candidate.stream.decode_unproven(through, &bytes).await.unwrap();
+    assert!(matches!(entry.record, Record::Tx { .. }));
+    assert_eq!(candidate.tick(&live(3)).await.unwrap(), Role::Follower);
+    assert_eq!(candidate.state().head, through);
+    assert_eq!(candidate.state().lease, lease);
+    assert_eq!(candidate.state().journal_floor, floor);
+    assert_eq!(candidate.state().transactions.tx_status(&saved.key).unwrap().basis, receipt.basis);
+    assert_eq!(candidate.state().transactions.tx_status(&retained.key).unwrap().basis, retained_receipt.basis);
+    assert!(matches!(candidate.state().records.last(), Some(Record::Tx { .. })));
+    assert!(candidate.writer.is_none());
+    assert_eq!(candidate.next_deadline(&live(3)), Some(Duration::from_micros(HISTORICAL_RETRY_MICROS as u64)));
+}
+
+#[tokio::test]
+async fn takeover_refreshes_a_lease_renewed_after_the_candidate_replayed() {
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut holder = cluster.signed_node(&keepers, stream, 1);
+    let mut candidate = cluster.signed_node(&keepers, stream, 2);
+    holder.create().await.unwrap();
+    let Role::Writer(epoch) = holder.tick(&live(1)).await.unwrap() else { panic!("expected holder"); };
+    candidate.refresh_projection().await.unwrap();
+    let old_until = candidate.state().lease.unwrap().1;
+    cluster.at(old_until - 2 * DRIFT);
+    holder.renew().await.unwrap();
+    let renewal = holder.state().lease.unwrap();
+    cluster.at(old_until + DRIFT + 1);
+
+    candidate.promote().await.unwrap();
+    assert_eq!(candidate.role(), Role::Follower);
+    assert_eq!(candidate.state().lease, Some(renewal));
+    assert_eq!(holder.stream.history.as_ref().unwrap().verified_writer_epoch(stream).await.unwrap(), epoch);
+    holder.transact(&store_write(1, b"live", Some(b"renewed"))).await.unwrap();
+}
+
+#[tokio::test]
+async fn cold_takeover_repairs_split_lease_publication_before_fencing() {
+    check_split_lease_takeover(false).await;
+}
+
+#[tokio::test]
+async fn cold_takeover_adopts_the_reachable_acceptance_after_the_publisher_is_lost() {
+    check_split_lease_takeover(true).await;
+}
+
+async fn check_split_lease_takeover(publisher_lost: bool) {
+    let (mut keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut holder = cluster.signed_node(&keepers, stream, 1);
+    holder.create().await.unwrap();
+    let Role::Writer(epoch) = holder.tick(&live(1)).await.unwrap() else { panic!("expected holder"); };
+    let history = holder.stream.history.as_ref().unwrap().clone();
+    let (_, [publisher, lagging, absent]) = keepers.journal(SIGNED_PRINCIPALS[2]).unwrap()
+        .verified_authority(stream).await.unwrap();
+    let through = holder.state().head;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let a = keepers.keeper_frontiers(publisher, stream).await;
+            let b = keepers.keeper_frontiers(lagging, stream).await;
+            let c = keepers.keeper_frontiers(absent, stream).await;
+            if [a, b, c].into_iter().all(|view| view.is_ok_and(|(_, head)| head == through)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    keepers.stop(absent).await.unwrap();
+    keepers.hold_publication(SIGNED_PRINCIPALS[0], lagging, stream, through);
+    let old_until = holder.state().lease.unwrap().1;
+    cluster.at(old_until - 2 * DRIFT);
+    let renewed_until = holder.lease_end();
+    assert!(holder.renew().await.is_err());
+    let renewed_at = next(through).unwrap();
+    assert_eq!(keepers.keeper_frontiers(publisher, stream).await.unwrap(), (renewed_at, renewed_at));
+    assert_eq!(keepers.keeper_frontiers(lagging, stream).await.unwrap(), (renewed_at, through));
+    drop(holder);
+
+    let mut candidate = cluster.signed_node(&keepers, stream, 2);
+    let cut = if publisher_lost {
+        keepers.stop(publisher).await.unwrap();
+        keepers.restart(absent).await.unwrap();
+        assert_eq!(keepers.keeper_frontiers(absent, stream).await.unwrap(), (through, through));
+        assert_eq!(candidate.tick(&live(2)).await.unwrap(), Role::Follower);
+        assert_eq!(candidate.state().lease, Some((epoch, old_until)));
+        assert_eq!(keepers.keeper_frontiers(lagging, stream).await.unwrap(), (renewed_at, through));
+        None
+    } else {
+        cluster.at(old_until + DRIFT + 1);
+        assert_eq!(candidate.tick(&live(2)).await.unwrap(), Role::Follower);
+        assert_eq!(candidate.state().lease, Some((epoch, renewed_until)));
+        assert_eq!(keepers.keeper_frontiers(lagging, stream).await.unwrap(), (renewed_at, renewed_at));
+        assert_eq!(history.verified_writer_epoch(stream).await.unwrap(), epoch);
+        Some(history.cut(stream, renewed_at).await.unwrap())
+    };
+
+    cluster.at(renewed_until + DRIFT + 1);
+    assert!(matches!(candidate.tick(&live(2)).await.unwrap(), Role::Writer(later) if later > epoch));
+    let after = candidate.transact(&store_write(2, b"after", Some(b"recovered"))).await.unwrap();
+    assert!(after.basis.position() > renewed_at.0);
+    let recovered = history.cut(stream, renewed_at).await.unwrap();
+    if let Some(cut) = cut {
+        assert_eq!(recovered.root(), cut.root());
+    } else {
+        let view = keepers.keeper_frontiers(absent, stream).await.unwrap();
+        assert!(view.1 >= renewed_at);
+    }
+}
+
+#[tokio::test]
 async fn a_fast_clock_cannot_take_over_a_live_lease() {
     let journal = MemoryJournal::default();
     let cluster = Cluster::new();

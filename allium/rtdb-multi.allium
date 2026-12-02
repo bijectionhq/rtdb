@@ -212,7 +212,14 @@ contract HostedMulti {
         -- Each keeper signs a bound on its true time for one fresh challenge, under the attestation key its chain names.
         -- A keeper attests the clock when the whole offset its bound allows, between the residence's readings before and after the sample, lies within the drift bound.
         -- A candidate obtains that attestation before it seals, so a clock that passes a live lease early cannot take the stream.
-        -- When an accepted suffix stalls observation, the candidate can read a fresh quorum-confirmed published cut to check for lease expiry. It checks the recovered lease again after sealing, before it can serve writes.
+        -- When an accepted suffix stalls observation, the candidate can read a fresh quorum-confirmed published cut to check for lease expiry.
+        -- The journal can finish publishing an already chosen prefix while the incumbent retains its writer epoch, when a surviving voter can attest the published cut and supply any missing ordinary records.
+        -- Before the first expiry-based seal attempt, a signed-journal candidate starts a fresh recovery read after the deadline on which it relies.
+        -- Without a fresh head, a follower can replay a historical published cut with matching signatures across differing current promises.
+        -- It verifies each retained record and replay checkpoint used against that one cut.
+        -- Its observed promise is a ballot hint, and the historical cut has no serving authority.
+        -- A renewal visible in that recovery read governs takeover.
+        -- The candidate checks the recovered lease again after sealing, before it can serve writes.
         -- A writer obtains it again before each lease renewal, and every lease it records ends at a time read from an attested clock.
         -- A majority that refutes the clock withdraws the writer at once, and one that cannot confirm it leaves the current lease to lapse unrenewed.
         -- One drifting keeper can neither admit a skewed clock nor refuse a correct one.

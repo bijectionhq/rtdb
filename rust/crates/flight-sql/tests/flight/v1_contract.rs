@@ -1131,9 +1131,18 @@ async fn store_appends_require_the_latest_claim_for_the_same_placement() {
 async fn connect_linked_store(server: &ServerHandle) -> Client {
     let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap()
         .connect().await.unwrap();
+    connect_linked_store_channel(channel, None).await
+}
+
+async fn connect_linked_store_channel(channel: Channel, database: Option<&'static str>) -> Client {
     let mut client = Client { client: FlightServiceClient::new(channel), headers: MetadataMap::new() };
     let mut request = Request::new(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
     request.metadata_mut().insert("authorization", "Basic eHRkYjpzZWNyZXQ=".parse().unwrap());
+    if let Some(database) = database {
+        let header = tonic::metadata::MetadataValue::from_static(database);
+        request.metadata_mut().insert("x-xtdb-database", header.clone());
+        client.headers.insert("x-xtdb-database", header);
+    }
     let release = tonic::metadata::MetadataValue::from_static(::store::CONTRACT_VERSION);
     request.metadata_mut().insert(STORE_RELEASE_HEADER, release.clone());
     let reply = client.client.handshake(request).await.unwrap();
@@ -1141,6 +1150,92 @@ async fn connect_linked_store(server: &ServerHandle) -> Client {
     client.headers.insert("authorization", reply.metadata().get("authorization").unwrap().clone());
     assert!(reply.into_inner().message().await.unwrap().is_none());
     client
+}
+
+#[cfg(feature = "dst")]
+#[test]
+fn shared_scheduler_repairs_split_publication_through_flight() {
+    check_shared_scheduler_recovery(false);
+}
+
+#[cfg(feature = "dst")]
+#[test]
+fn shared_scheduler_replays_abandoned_promise_through_flight() {
+    check_shared_scheduler_recovery(true);
+}
+
+#[cfg(feature = "dst")]
+fn check_shared_scheduler_recovery(abandoned: bool) {
+    use rtdb_flight_sql::{dst::Fixture, rtdb::store::v1 as store};
+    use rtdb_journal_logkeeper::testing::dst::{Decision, Outcome, Quiescence, Scheduler};
+
+    async fn append(client: &mut Client, request: &store::AppendRequest) -> (u64, i64) {
+        let reply = client.action("rtdb.store.v1.Append", request.encode_to_vec().into()).await.unwrap();
+        let reply = store::AppendReply::decode(reply[0].body.clone()).unwrap();
+        let Some(store::append_reply::Outcome::Committed(stamp)) = reply.outcome else { panic!("{reply:?}"); };
+        (stamp.version, stamp.micros)
+    }
+
+    fn run(replay: Option<&[Decision]>, abandoned: bool) -> Vec<Decision> {
+        let quiescence = Quiescence::default();
+        let mut builder = tokio::runtime::Builder::new_current_thread();
+        builder.enable_all().start_paused(true);
+        quiescence.install(&mut builder);
+        builder.build().unwrap().block_on(async {
+            let (mut scheduler, io) = Scheduler::new(29, quiescence);
+            scheduler.drive(async {
+                for absent in 0..3 {
+                    let mut fixture = Fixture::start(29 + absent as u64, io.clone()).await.unwrap();
+                    let epoch = fixture.writer_epoch();
+                    let mut client = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+                    let write = |id| store::AppendRequest {
+                        key: vec![id; 16],
+                        incarnation: fixture.incarnation().to_vec(),
+                        writes: vec![store::Write {
+                            key: vec![id],
+                            value: Some(vec![id]),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    };
+                    let original = write(1);
+                    let mut fresh = write(2);
+                    let stamp = append(&mut client, &original).await;
+                    fresh.since = stamp.0;
+                    fixture.stop_keeper(absent).await.unwrap();
+                    let witness = if abandoned {
+                        fixture.inspect_abandoned_promise(absent).await.unwrap()
+                    } else {
+                        fixture.recover_split_checkpoint_while_lease_live(absent).await.unwrap()
+                    };
+                    assert_eq!(fixture.writer_epoch(), epoch);
+                    assert_eq!(witness.writer_epoch, epoch);
+
+                    drop(client);
+                    if abandoned {
+                        fixture.takeover_after_abandoned_promise().await.unwrap();
+                    } else {
+                        fixture.takeover().await.unwrap();
+                    }
+                    let mut successor = connect_linked_store_channel(fixture.channel().await.unwrap(), Some("xtdb")).await;
+                    assert_eq!(fixture.witness(witness.position).await.unwrap(), witness);
+                    assert_eq!(append(&mut successor, &original).await, stamp);
+                    assert!(append(&mut successor, &fresh).await.0 > witness.position);
+                    drop(successor);
+                    fixture.shutdown().await.unwrap();
+                }
+            }, replay, |_| Outcome::Complete).await.unwrap();
+            scheduler.trace().to_vec()
+        })
+    }
+
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(move || {
+            let recorded = run(None, abandoned);
+            assert!(!recorded.is_empty());
+            assert_eq!(run(Some(&recorded), abandoned), recorded);
+        }).unwrap().join().unwrap();
 }
 
 async fn linked_store() -> (Running, Client, [u8; 16]) {

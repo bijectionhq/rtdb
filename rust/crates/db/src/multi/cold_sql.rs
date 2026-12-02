@@ -213,16 +213,42 @@ impl MultiDatabase {
             let head = self.stream.head().await?;
             Ok::<_, Anomaly>((head, self.sql_prefix(head, &memory).await?))
         }.await;
-        let (head, prefix) = match observed {
+        let (mut head, prefix) = match observed {
             Ok(observed) => observed,
             Err(error) if error.code == "rtdb/journal-unavailable" => {
                 return self.recover_from_published(error).await.map(Some);
             }
             Err(error) => return Err(error),
         };
-        let Some(prefix) = prefix else { return Ok(None); };
+        let Some(mut prefix) = prefix else { return Ok(None); };
         if prefix.lease.is_some_and(|lease| !self.observed_deadline(lease.until)) { return Ok(Some(super::Role::Follower)); }
         self.confirm_clock().await?;
+        if self.pending_writer_attempt(prefix.epoch).is_none()
+            && let Some(history) = &self.stream.history
+        {
+            let sampled_after = self.lower();
+            let published = match history.recover_published_prefix(self.stream.id).await {
+                Ok(published) => published,
+                Err(error) => return self.inspect_historical_follower(journal_error(error)).await.map(Some),
+            };
+            if published.head < head {
+                return Err(self.fail_regressed(crate::journal::journal_head_regressed(published.head, head)));
+            }
+            if published.head != head || published.floor != prefix.floor {
+                let Some(updated) = self.sql_prefix(published.head, &memory).await? else {
+                    self.replay_published(published).await?;
+                    if self.state().retired.is_none() {
+                        self.promote().await?;
+                    }
+                    return Ok(Some(self.role()));
+                };
+                head = published.head;
+                prefix = updated;
+            }
+            if prefix.lease.is_some_and(|lease| lease.until >= sampled_after) {
+                return Ok(Some(super::Role::Follower));
+            }
+        }
         let Some(attempt) = self.writer_attempt(prefix.epoch)? else { return Ok(Some(super::Role::Follower)); };
         let Some((lease, end)) = self.seal_attempt(attempt).await? else { return Ok(Some(super::Role::Follower)); };
         if end < head { return Err(self.fail_regressed(crate::journal::journal_head_regressed(end, head))); }

@@ -6,7 +6,7 @@ use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex, store::{KeyRang
 use rtdb_lineage::{ApplicationStream, HandoffFence, SignedApplicationCut};
 use rtdb_storage::ranked_admission::RankedAdmissionWriter;
 use rtdb_storage::{IoClass, IoRegion};
-use rtdb_stream_journal::{Epoch, Genesis, Journal, JournalError, Lsn, StreamId};
+use rtdb_stream_journal::{Epoch, Genesis, Journal, JournalError, Lsn, RetainedPrefix, StreamId};
 use rtdb_store::{
     ObjectKey, ObjectStore, Reachability, StoredTokenKeys, VerifiedManifest, WriterObjects, read_manifest,
 };
@@ -145,6 +145,7 @@ struct JournalBudget {
 pub const JOURNAL_CHECKPOINT_RECORDS: u64 = 131_072;
 const JOURNAL_MAX_RECORDS: u64 = 2 * JOURNAL_CHECKPOINT_RECORDS;
 const JOURNAL_RECORD_RESERVE: u64 = 4_096;
+const HISTORICAL_RETRY_MICROS: i64 = 100_000;
 
 #[derive(Clone, Copy)]
 enum JournalAppend {
@@ -222,6 +223,7 @@ pub struct MultiDatabase {
     checkpoint_trim_gate: Option<CheckpointTrimGate>,
     cold_sql: Option<cold_sql::ColdWriter>,
     committed: Option<Committed>,
+    historical_retry_at: Option<i64>,
     applied: tokio::sync::watch::Sender<u64>,
     writer: Option<Writer>,
     candidate: Option<Lease>,
@@ -270,6 +272,7 @@ impl MultiDatabase {
             row_custody: false,
             ranked_admission: None,
             committed: None,
+            historical_retry_at: None,
             applied: tokio::sync::watch::channel(0).0,
             writer: None,
             candidate: None,
@@ -424,7 +427,9 @@ impl MultiDatabase {
             return Ok(Role::Follower);
         }
         if self.assigned_follower.strong_count() != 0 {
-            self.refresh().await?;
+            if let Err(error) = self.refresh().await {
+                self.inspect_historical_follower(error).await?;
+            }
             return Ok(Role::Follower);
         }
         let selected = assignment.preferred(self.options.database) == Some(self.options.node);
@@ -444,6 +449,9 @@ impl MultiDatabase {
                 && self.writer.is_none() && error.code == "rtdb/journal-unavailable"
             {
                 return self.recover_from_published(error).await;
+            }
+            if !selected && !self.startup_only && self.handoff_fence.is_none() {
+                return self.inspect_historical_follower(error).await;
             }
             return Err(error);
         }
@@ -473,9 +481,41 @@ impl MultiDatabase {
 
     async fn recover_from_published(&mut self, unavailable: Anomaly) -> Result<Role> {
         let Some(history) = &self.stream.history else { return Err(unavailable); };
+        let published = match history.recover_published_prefix(self.stream.id).await {
+            Ok(published) => published,
+            Err(error) => return self.inspect_historical_follower(journal_error(error)).await,
+        };
+        self.replay_published(published).await?;
+        if self.state().retired.is_none() {
+            self.promote().await?;
+        }
+        Ok(self.role())
+    }
+
+    async fn inspect_historical_follower(&mut self, unavailable: Anomaly) -> Result<Role> {
+        if unavailable.code != "rtdb/journal-unavailable" || self.writer.is_some() || self.store.protects_replay() {
+            return Err(unavailable);
+        }
+        let Some(history) = &self.stream.history else { return Err(unavailable); };
+        let cut = history.historical_published_cut(self.stream.id).await.map_err(journal_error)?;
+        if self.committed.as_ref().is_some_and(|state| state.head > cut.prefix.head) {
+            // A historical observation can lag the state already applied.
+            return Err(unavailable);
+        }
+        let previous = self.committed.take();
+        let replayed = IoRegion::in_class(IoClass::Replay,
+            Committed::read_historical(&self.stream, self.store.as_ref(), &cut, previous)).await
+            .map_err(|error| self.keep_replayed(error))?;
+        self.install_committed(replayed);
+        // A selected follower still needs a fresh quorum before it can
+        // acquire authority. Keep an expired lease from causing a tight poll.
+        self.historical_retry_at = Some((self.clock)().0.saturating_add(HISTORICAL_RETRY_MICROS));
+        Ok(Role::Follower)
+    }
+
+    async fn replay_published(&mut self, published: RetainedPrefix) -> Result<()> {
         let protected = self.store.protects_replay();
         if protected { self.stream.require_protected_journal().await?; }
-        let published = history.published_prefix(self.stream.id).await.map_err(journal_error)?;
         let admission = protected.then(|| replay_protection::decision::RetainedCut {
             head: published.head.0,
             floor: published.floor.0,
@@ -512,12 +552,7 @@ impl MultiDatabase {
             }
         }
         self.install_committed(replayed);
-        if self.state().retired.is_none() {
-            // Promotion checks the published lease and keeper clock before sealing,
-            // then checks the recovered lease again before admitting a writer.
-            self.promote().await?;
-        }
-        Ok(self.role())
+        Ok(())
     }
 
     async fn promote(&mut self) -> Result<()> {
@@ -532,6 +567,22 @@ impl MultiDatabase {
             }
             if !self.observed_lapse() { return Ok(()); }
             self.confirm_clock().await?;
+            if self.pending_writer_attempt(self.state().epoch).is_none()
+                && let Some(history) = &self.stream.history
+            {
+                let sampled_after = self.lower();
+                let published = match history.recover_published_prefix(self.stream.id).await {
+                    Ok(published) => published,
+                    Err(error) => return self.inspect_historical_follower(journal_error(error)).await.map(drop),
+                };
+                self.replay_published(published).await?;
+                if self.state().retired.is_some()
+                    || self.has_staged_custody_hold()
+                    || self.state().lease.is_some_and(|(_, until)| until >= sampled_after)
+                {
+                    return Ok(());
+                }
+            }
             let Some(attempt) = self.writer_attempt(self.state().epoch)? else { return Ok(()); };
             let Some(sealed) = self.seal_attempt(attempt).await? else { return Ok(()); };
             (sealed, false)
@@ -673,11 +724,16 @@ impl MultiDatabase {
         Ok(())
     }
 
-    fn writer_attempt(&mut self, observed: Epoch) -> Result<Option<Lease>> {
+    fn pending_writer_attempt(&self, observed: Epoch) -> Option<Lease> {
         let seen = observed.max(self.last_allocated);
-        if let Some(attempt) = self.candidate.filter(|lease| lease.epoch > seen && self.before(lease.until)) {
+        self.candidate.filter(|lease| lease.epoch > seen && self.before(lease.until))
+    }
+
+    fn writer_attempt(&mut self, observed: Epoch) -> Result<Option<Lease>> {
+        if let Some(attempt) = self.pending_writer_attempt(observed) {
             return Ok(Some(attempt));
         }
+        let seen = observed.max(self.last_allocated);
         let epoch = match self.competing_seal.filter(|lease| lease.epoch > seen) {
             Some(lease) if !self.observed_deadline(lease.until) => return Ok(None),
             Some(lease) => lease.epoch,
@@ -1074,7 +1130,7 @@ impl MultiDatabase {
                 {
                     consider(lease.until.saturating_add(self.options.drift_micros).saturating_add(1));
                 } else {
-                    consider(now);
+                    consider(self.historical_retry_at.unwrap_or(now));
                 }
             }
         }
@@ -1171,6 +1227,7 @@ impl MultiDatabase {
         let head = state.head.0;
         self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.committed = Some(state);
+        self.historical_retry_at = None;
     }
 
     /// The journal stream holding this database.

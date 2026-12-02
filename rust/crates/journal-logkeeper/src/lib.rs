@@ -51,6 +51,15 @@ impl From<ObservedHead> for RetainedPrefix {
     }
 }
 
+/// The authenticated historical cut and an observed retention view.
+/// The highest promise is an election hint and grants no serving authority.
+#[derive(Clone, Debug)]
+pub struct HistoricalPublishedCut {
+    pub proof: AuthenticatedCut,
+    pub prefix: RetainedPrefix,
+    pub highest_observed_promise: Option<Epoch>,
+}
+
 impl StreamJournal {
     /// Installs named routes and verifies each keeper's identity when it connects.
     /// Call within a Tokio runtime for background proximity probes.
@@ -171,6 +180,27 @@ impl StreamJournal {
     /// Reads a published recovery cut and its retention metadata in one quorum view.
     pub async fn published_prefix(&self, stream: StreamId) -> Result<RetainedPrefix> {
         self.writer.published_prefix(stream).await.map(Into::into)
+    }
+
+    /// Recovers a quorum-confirmed prefix without changing the writer epoch.
+    pub async fn recover_published_prefix(&self, stream: StreamId) -> Result<RetainedPrefix> {
+        self.writer.recover_published_prefix(stream).await.map(Into::into)
+    }
+
+    /// Inspect an exact published cut even if current keeper promises disagree.
+    pub async fn historical_published_cut(&self, stream: StreamId) -> Result<HistoricalPublishedCut> {
+        let cut = self.writer.historical_published_cut(stream).await?;
+        Ok(HistoricalPublishedCut {
+            proof: AuthenticatedCut(cut.proof),
+            prefix: cut.prefix.into(),
+            highest_observed_promise: cut.highest_observed_promise,
+        })
+    }
+
+    /// Verify a retained record against the supplied historical cut.
+    pub async fn read_historical_record(&self, cut: &AuthenticatedCut, at: Lsn) -> Result<(Bytes, VerifiedLeaf)> {
+        let (bytes, leaf) = self.writer.read_historical_record(&cut.0, at).await?;
+        Ok((bytes, VerifiedLeaf::from(&leaf)))
     }
 
     pub async fn mark_replay(

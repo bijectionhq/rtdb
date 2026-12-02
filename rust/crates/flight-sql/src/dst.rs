@@ -57,10 +57,11 @@ use uuid::Uuid;
 
 use crate::{FlightConfig, ServerDriver, ServerHandle};
 
-const PRINCIPALS: [&str; 3] = [
+const PRINCIPALS: [&str; 4] = [
     "urn:logkeeper:client:rtdb-dst-holder",
     "urn:logkeeper:client:rtdb-dst-successor",
     "urn:logkeeper:client:rtdb-dst-observer",
+    "urn:logkeeper:client:rtdb-dst-abandoned",
 ];
 const DATABASE: &str = "xtdb";
 const LEASE_MICROS: i64 = 60_000_000;
@@ -132,19 +133,7 @@ impl Fixture {
         Ok(fixture)
     }
 
-    async fn open(&self, principal: usize, create: bool, settle: Option<Epoch>) -> Result<Option<Residence>> {
-        let placement = u64::try_from(principal)? + 1;
-        let node_ip = IpAddr::from([192, 0, 2, u8::try_from(placement)?]);
-        let journal = Arc::new(StreamJournal::for_cluster(
-            &self.keepers,
-            PRINCIPALS[principal],
-        )?);
-        if let Some(epoch) = settle {
-            journal
-                .seal(self.stream, epoch)
-                .await
-                .context("Seal the unconfirmed journal tail")?;
-        }
+    fn database(&self, node_ip: IpAddr, journal: Arc<StreamJournal>) -> Result<MultiDatabase> {
         let options = MultiOptions {
             database: self.database,
             stream: self.stream,
@@ -153,8 +142,7 @@ impl Fixture {
             drift_micros: DRIFT_MICROS,
         };
         let clock = self.clock.clone();
-        let trim_gate = CheckpointTrimGate::default();
-        let multi = MultiDatabase::new(
+        Ok(MultiDatabase::new(
             options,
             journal.clone(),
             self.objects.clone(),
@@ -162,8 +150,18 @@ impl Fixture {
             Arc::new(move || clock.now()),
         )?
         .with_history_journal(journal)
-        .with_checkpoint_effects(self.io.clone())
-        .with_checkpoint_trim_gate(trim_gate.clone());
+        .with_checkpoint_effects(self.io.clone()))
+    }
+
+    async fn open(&self, principal: usize, create: bool, settle: Option<Epoch>) -> Result<Option<Residence>> {
+        let placement = u64::try_from(principal)? + 1;
+        let node_ip = IpAddr::from([192, 0, 2, u8::try_from(placement)?]);
+        let journal = Arc::new(StreamJournal::for_cluster(&self.keepers, PRINCIPALS[principal])?);
+        if let Some(epoch) = settle {
+            journal.seal(self.stream, epoch).await.context("Seal the unconfirmed journal tail")?;
+        }
+        let trim_gate = CheckpointTrimGate::default();
+        let multi = self.database(node_ip, journal)?.with_checkpoint_trim_gate(trim_gate.clone());
         if create {
             multi.create().await?;
         }
@@ -173,9 +171,15 @@ impl Fixture {
             preferred: Some(node_ip),
             known: true,
         };
-        let Role::Writer(epoch) = multi.tick_starting_writer(&assignment).await? else {
-            return Ok(None);
-        };
+        let mut role = multi.tick_starting_writer(&assignment).await?;
+        if role == Role::Follower && settle.is_some() {
+            // An explicit test settlement may skip the epoch the legacy RTDB
+            // candidate expects. Let the observed competing seal lapse.
+            let expiry = u64::try_from(LEASE_MICROS + 2 * DRIFT_MICROS)?;
+            time::advance(Duration::from_micros(expiry)).await;
+            role = multi.tick_starting_writer(&assignment).await?;
+        }
+        let Role::Writer(epoch) = role else { return Ok(None); };
         Residence::start(
             self.database,
             placement,
@@ -362,14 +366,82 @@ impl Fixture {
         Ok(())
     }
 
+    /// Force a split publication, then attempt cold startup while the old lease is live.
+    pub async fn recover_split_checkpoint_while_lease_live(&mut self, absent: usize) -> Result<JournalWitness> {
+        let publisher = self.keeper((absent + 1) % 3)?;
+        let lagging = self.keeper((absent + 2) % 3)?;
+        self.pause_writer_renewal().await?;
+        let before = self.journal_head().await?;
+        let residence = self.residence.as_ref().context("RTDB residence is closed")?;
+        self.keepers.hold_publication(PRINCIPALS[residence.principal], lagging, self.stream, Lsn(before));
+        ensure!(self.request_checkpoint().await.is_err(), "The checkpoint acknowledged across split publication");
+        let (a_tail, a_head) = self.keepers.keeper_frontiers(publisher, self.stream).await?;
+        let (b_tail, b_head) = self.keepers.keeper_frontiers(lagging, self.stream).await?;
+        ensure!(
+            a_head.0 > before && a_tail == a_head && b_tail == a_head && b_head.0 == before,
+            "Expected split publication, found publisher {a_tail:?}/{a_head:?} and lagging voter {b_tail:?}/{b_head:?}",
+        );
+        self.check_live_lease().await?;
+        ensure!(
+            self.keepers.keeper_frontiers(lagging, self.stream).await? == (a_head, a_head),
+            "The cold candidate did not finish publication while the lease was live",
+        );
+        self.witness(a_head.0).await
+    }
+
+    /// Leave a durable promise on one voter, restart it, and replay the
+    /// certified cut in the ordinary cold startup path as a follower.
+    pub async fn inspect_abandoned_promise(&mut self, absent: usize) -> Result<JournalWitness> {
+        self.pause_writer_renewal().await?;
+        let epoch = self.writer_epoch();
+        let promised = Epoch(epoch.checked_add(1).context("The writer epoch overflowed")?);
+        let survivor = (absent + 1) % 3;
+        let blocked = self.keeper((absent + 2) % 3)?;
+        let through = time::timeout(Duration::from_secs(8), async {
+            loop {
+                if let Ok(cut) = self.observer.historical_published_cut(self.stream).await {
+                    break cut.prefix.head;
+                }
+                time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.context("The surviving keepers never agreed on published history")?;
+        let before = self.witness(through.0).await?;
+        self.keepers.partition(PRINCIPALS[3], blocked);
+        let interrupted = StreamJournal::for_cluster(&self.keepers, PRINCIPALS[3])?;
+        ensure!(interrupted.seal(self.stream, promised).await == Err(JournalError::Unavailable),
+            "The interrupted claimant completed its seal");
+        self.stop_keeper(survivor).await?;
+        self.restart_keeper(survivor).await?;
+        ensure!(self.observer.head(self.stream).await == Err(JournalError::Unavailable),
+            "The abandoned promise did not disrupt the fresh head");
+        let cut = self.observer.historical_published_cut(self.stream).await?;
+        ensure!(cut.highest_observed_promise == Some(promised) && cut.prefix.head == through,
+            "The restarted quorum did not retain the expected promise and cut");
+        let (_, leaf) = self.observer.read_historical_record(&cut.proof, through).await?;
+        ensure!(leaf.writer_epoch == Epoch(epoch) && leaf.payload_sha256 == before.payload_sha256,
+            "Recovered historical evidence changed the application writer or payload");
+
+        let principal = 1 - self.residence.as_ref().context("RTDB residence is closed")?.principal;
+        let node = IpAddr::from([192, 0, 2, u8::try_from(principal + 1)?]);
+        let journal = Arc::new(StreamJournal::for_cluster(&self.keepers, PRINCIPALS[principal])?);
+        let multi = MultiServing::new(self.database(node, journal)?, MemoryBudget::new(MEMORY))
+            .with_residence_gate();
+        let assignment = Assigned { preferred: Some(node), known: true };
+        ensure!(multi.tick_starting_writer(&assignment).await? == Role::Follower,
+            "The cold candidate acquired writer authority from historical evidence");
+        ensure!(multi.watch_applied().await.position() == through.0,
+            "The cold candidate did not replay the verified cut");
+        Ok(before)
+    }
+
     /// Crashes the holder, expires its lease on virtual time, and mounts the recovered writer.
     pub async fn takeover(&mut self) -> Result<()> {
-        self.replace_writer(false, false).await
+        self.replace_writer(false, None).await
     }
 
     /// Leaves the expired holder's Flight service available for a stale request.
     pub async fn takeover_with_expired_holder(&mut self) -> Result<()> {
-        self.replace_writer(true, false).await
+        self.replace_writer(true, None).await
     }
 
     pub async fn pause_writer_renewal(&mut self) -> Result<()> {
@@ -396,10 +468,15 @@ impl Fixture {
 
     /// Explicitly seals the journal after the known holder's lease expires.
     pub async fn takeover_after_minority(&mut self) -> Result<()> {
-        self.replace_writer(false, true).await
+        self.replace_writer(false, Some(1)).await
     }
 
-    async fn replace_writer(&mut self, retain_holder: bool, settle_suffix: bool) -> Result<()> {
+    /// Explicitly settle above the abandoned epoch once the virtual lease expires.
+    pub async fn takeover_after_abandoned_promise(&mut self) -> Result<()> {
+        self.replace_writer(false, Some(2)).await
+    }
+
+    async fn replace_writer(&mut self, retain_holder: bool, settle_above: Option<u64>) -> Result<()> {
         let effect = if retain_holder {
             "residence.expire"
         } else {
@@ -423,11 +500,11 @@ impl Fixture {
         }
         let expiry = u64::try_from(LEASE_MICROS + 2 * DRIFT_MICROS)?;
         time::advance(Duration::from_micros(expiry)).await;
-        let settle = if settle_suffix {
+        let settle = if let Some(distance) = settle_above {
             self.io
                 .complete(Effect::new(Owner::Rtdb, "multi", "residence.seal_suffix"))
                 .await?;
-            Some(Epoch(epoch.checked_add(1).context("The writer epoch overflowed")?))
+            Some(Epoch(epoch.checked_add(distance).context("The writer epoch overflowed")?))
         } else {
             None
         };

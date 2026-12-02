@@ -8,7 +8,7 @@ use rtdb_index::branches::{BranchCut, BranchEffect, BranchIndex};
 use rtdb_index::branches::store::{KeyRange, closure_fence::{check_unapplied_closures, needs_closure_check}};
 use rtdb_index::branches::store::watch::{StoreEffectScope, StoreWatchIndex, store_key};
 use rtdb_store::{ObjectStore, Reachability, VerifiedManifest, read_manifest};
-use rtdb_stream_journal::{Epoch, JournalError, Lsn, Page, ReplayBookmark, RetainedPrefix, history::HistorySuffixVerifier};
+use rtdb_stream_journal::{Epoch, HistoricalPublishedCut, JournalError, Lsn, Page, ReplayBookmark, RetainedPrefix, history::HistorySuffixVerifier};
 use rtdb_tx::transact::{Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
@@ -566,6 +566,61 @@ pub(crate) struct Committed {
     pub(crate) replay_trace: ReplayTrace,
 }
 
+/// For historical replay, every payload, including a checkpoint bookmark, must
+/// be part of the one authenticated cut selected before replay began.
+#[derive(Clone, Copy)]
+struct ReplaySource<'a> {
+    stream: &'a Stream,
+    historical: Option<&'a HistoricalPublishedCut>,
+}
+
+impl<'a> ReplaySource<'a> {
+    fn live(stream: &'a Stream) -> Self {
+        Self { stream, historical: None }
+    }
+
+    async fn retained_prefix(self) -> rtdb_stream_journal::Result<Option<RetainedPrefix>> {
+        match self.historical {
+            Some(cut) => Ok(Some(cut.prefix)),
+            None => self.stream.retained_prefix().await,
+        }
+    }
+
+    async fn read(self, from: Lsn) -> rtdb_stream_journal::Result<Page> {
+        match self.historical {
+            Some(cut) => self.read_historical(cut, from).await,
+            None => self.stream.read(from).await,
+        }
+    }
+
+    async fn read_checkpoint(self, at: Lsn) -> rtdb_stream_journal::Result<Page> {
+        match self.historical {
+            Some(cut) => self.read_historical(cut, at).await,
+            None => self.stream.read_checkpoint_record(at).await,
+        }
+    }
+
+    async fn read_historical(self, cut: &HistoricalPublishedCut, at: Lsn) -> rtdb_stream_journal::Result<Page> {
+        let prefix = cut.prefix;
+        if at < prefix.floor {
+            return Err(JournalError::Trimmed { floor: prefix.floor });
+        }
+        let records = if at <= prefix.head {
+            let journal = self.stream.history.as_ref().ok_or(JournalError::Unavailable)?;
+            let (bytes, _) = match journal.read_historical_record(&cut.proof, at).await {
+                // Restart the inspection with a new proved cut if the bytes
+                // were trimmed after this cut was selected.
+                Err(JournalError::Trimmed { .. }) => return Err(JournalError::Unavailable),
+                result => result?,
+            };
+            vec![(at, bytes)]
+        } else {
+            Vec::new()
+        };
+        Ok(Page { floor: prefix.floor, records, head: prefix.head })
+    }
+}
+
 impl Committed {
     /// Certify an unchanged complete prefix without moving it into replay.
     pub(crate) async fn verify_unchanged_head(&self, stream: &Stream) -> Result<bool> {
@@ -651,6 +706,16 @@ impl Committed {
         Self::read_through_retained(stream, store, published.head, previous, initial_retained).await
     }
 
+    pub(crate) async fn read_historical(
+        stream: &Stream, store: &dyn ObjectStore, cut: &HistoricalPublishedCut, previous: Option<Self>,
+    ) -> std::result::Result<Self, ReplayError> {
+        if cut.proof.stream() != stream.id || cut.proof.end() != cut.prefix.head {
+            return Err(ReplayError::failed(journal_error(JournalError::Corrupted), previous));
+        }
+        let source = ReplaySource { stream, historical: Some(cut) };
+        Self::replay_source(source, store, cut.prefix.head, previous, None).await
+    }
+
     pub(crate) async fn read_head(
         stream: &Stream, store: &dyn ObjectStore, previous: Option<Self>, project: bool,
     ) -> std::result::Result<Self, ReplayError> {
@@ -720,33 +785,41 @@ impl Committed {
         stream: &Stream, store: &dyn ObjectStore, end: Lsn,
         previous: Option<Self>, retained: Option<RetainedPrefix>,
     ) -> std::result::Result<Self, ReplayError> {
-        match Self::read_prefix(stream, store, end, previous, retained).await {
+        Self::replay_source(ReplaySource::live(stream), store, end, previous, retained).await
+    }
+
+    async fn replay_source(
+        source: ReplaySource<'_>, store: &dyn ObjectStore, end: Lsn,
+        previous: Option<Self>, retained: Option<RetainedPrefix>,
+    ) -> std::result::Result<Self, ReplayError> {
+        match Self::read_prefix(source, store, end, previous, retained).await {
             Err(ReplayError::Failed { error, .. })
                 if error.is(rtdb_types::AnomalyKind::MissingObject) || error.code == "rtdb.storage/closed" =>
             {
                 // A retired manifest may still exist with its read admission
                 // closed. Re-anchor at the current authenticated replay base.
-                Self::read_prefix(stream, store, end, None, None).await
+                Self::read_prefix(source, store, end, None, None).await
             }
             Err(ReplayError::Failed { error, resume }) if error.code == "rtdb/erased-under-view" => {
-                let cut = match find_clean_checkpoint(stream, end).await {
+                let cut = match find_clean_checkpoint(source, end).await {
                     Ok(Some(cut)) => cut,
                     Ok(None) => return Err(ReplayError::Failed { error, resume }),
                     Err(error) => return Err(ReplayError::Failed { error, resume }),
                 };
-                Self::read_prefix(stream, store, end, Some(Self::empty(stream, cut)), None).await
+                Self::read_prefix(source, store, end, Some(Self::empty(source.stream, cut)), None).await
             }
             result => result,
         }
     }
 
     async fn read_prefix(
-        stream: &Stream,
+        source: ReplaySource<'_>,
         store: &dyn ObjectStore,
         end: Lsn,
         mut previous: Option<Self>,
         mut initial_retained: Option<RetainedPrefix>,
     ) -> std::result::Result<Self, ReplayError> {
+        let stream = source.stream;
         if let Some(state) = previous.as_ref().filter(|state| state.head > end) {
             return Err(ReplayError::Regressed(journal_head_regressed(end, state.head)));
         }
@@ -762,7 +835,7 @@ impl Committed {
         };
         loop {
             let retained = match initial_retained.take() {
-                None if previous.is_none() => stream.retained_prefix().await
+                None if previous.is_none() => source.retained_prefix().await
                     .map_err(|error| ReplayError::failed(journal_error(error), None))?,
                 retained => retained,
             };
@@ -772,7 +845,7 @@ impl Committed {
                 }
                 from = floor;
             }
-            let page = match stream.read(from).await {
+            let page = match source.read(from).await {
                 Ok(page) => page,
                 Err(error @ JournalError::Trimmed { floor }) => {
                     match replay_order::after_trim(from.0, verify.map(|at| at.0), end.0, floor.0) {
@@ -820,9 +893,9 @@ impl Committed {
             // Retirement can make a later clean checkpoint the replay start before the journal trims to it.
             if state.awaiting_base() && state.floor == floor {
                 let base = if let Some(retained) = retained {
-                    read_bookmarked_base(stream, &page, floor, retained.checkpoint).await
+                    read_bookmarked_base(source, &page, floor, retained.checkpoint).await
                 } else {
-                    find_base(stream, &page).await
+                    find_base(source, &page).await
                 };
                 match base
                     .map_err(|error| ReplayError::failed(error, None))?
@@ -1814,8 +1887,8 @@ pub(crate) async fn sql_checkpoint_base(stream: &Stream, head: Lsn) -> Result<Op
         return Ok(certified_restore_bootstrap(stream, &page).await?.map(|(base, _)| (base, page)));
     }
     let base = match retained {
-        Some(prefix) => read_bookmarked_base(stream, &page, floor, prefix.checkpoint).await?,
-        None => find_base(stream, &page).await?,
+        Some(prefix) => read_bookmarked_base(ReplaySource::live(stream), &page, floor, prefix.checkpoint).await?,
+        None => find_base(ReplaySource::live(stream), &page).await?,
     };
     let (announced, checkpoint) = match base {
         BaseSearch::Deferred { announced, checkpoint, .. } => (announced, checkpoint),
@@ -1848,7 +1921,7 @@ impl BaseSearch {
 /// history alone, so every reader picks the same base even when several
 /// checkpoints cover one cut. The floor can move during the search
 /// (`BaseSearch::Moved`), and the search restarts from it.
-async fn find_base(stream: &Stream, first_page: &Page) -> Result<BaseSearch> {
+async fn find_base(source: ReplaySource<'_>, first_page: &Page) -> Result<BaseSearch> {
     let floor = first_page.floor;
     let mut at = floor;
     let mut fetched = None;
@@ -1867,14 +1940,14 @@ async fn find_base(stream: &Stream, first_page: &Page) -> Result<BaseSearch> {
             if *lsn != at {
                 return Err(journal_error(JournalError::Unavailable));
             }
-            if let Entry { epoch, record: Record::Checkpoint(checkpoint), .. } = stream.decode(*lsn, bytes).await?
+            if let Entry { epoch, record: Record::Checkpoint(checkpoint), .. } = source.stream.decode(*lsn, bytes).await?
                 && checkpoint.through.checked_add(1) == Some(floor.0)
             {
                 return Ok(BaseSearch::found(floor, *lsn, epoch, checkpoint));
             }
             at = next(*lsn)?;
         }
-        fetched = Some(match stream.read(at).await {
+        fetched = Some(match source.read(at).await {
             Ok(page) => page,
             Err(JournalError::Trimmed { floor: moved }) if moved > floor => return Ok(BaseSearch::Moved(moved)),
             Err(error) => return Err(journal_error(error)),
@@ -1883,7 +1956,7 @@ async fn find_base(stream: &Stream, first_page: &Page) -> Result<BaseSearch> {
 }
 
 async fn read_bookmarked_base(
-    stream: &Stream, first_page: &Page, floor: Lsn, bookmark: Option<Lsn>,
+    source: ReplaySource<'_>, first_page: &Page, floor: Lsn, bookmark: Option<Lsn>,
 ) -> Result<BaseSearch> {
     let bookmark = bookmark.filter(|at| *at >= floor)
         .ok_or_else(|| invalid("The retained floor names no checkpoint"))?;
@@ -1891,7 +1964,7 @@ async fn read_bookmarked_base(
     let bytes = if let Some((_, bytes)) = first_page.records.iter().find(|(at, _)| *at == bookmark) {
         bytes
     } else {
-        page = match stream.read_checkpoint_record(bookmark).await {
+        page = match source.read_checkpoint(bookmark).await {
             Ok(page) if page.floor > floor => return Ok(BaseSearch::Moved(page.floor)),
             Ok(page) => page,
             Err(JournalError::Trimmed { floor: moved }) if moved > floor => return Ok(BaseSearch::Moved(moved)),
@@ -1905,7 +1978,7 @@ async fn read_bookmarked_base(
         }
         bytes
     };
-    let Entry { epoch, generation, record } = stream.decode_unproven(bookmark, bytes).await?;
+    let Entry { epoch, generation, record } = source.stream.decode_unproven(bookmark, bytes).await?;
     let Record::Checkpoint(checkpoint) = record else {
         return Err(invalid("The retained bookmark does not name a checkpoint"));
     };
@@ -1915,12 +1988,12 @@ async fn read_bookmarked_base(
     Ok(BaseSearch::found(floor, bookmark, epoch, checkpoint))
 }
 
-async fn find_clean_checkpoint(stream: &Stream, head: Lsn) -> Result<Option<Lsn>> {
+async fn find_clean_checkpoint(source: ReplaySource<'_>, head: Lsn) -> Result<Option<Lsn>> {
     let mut at = Lsn(1);
     let mut possible = None;
     let mut clean = None;
     while at <= head {
-        let page = match stream.read(at).await {
+        let page = match source.read(at).await {
             Ok(page) => page,
             Err(JournalError::Trimmed { floor }) if floor > at => {
                 possible = None;
@@ -1940,7 +2013,7 @@ async fn find_clean_checkpoint(stream: &Stream, head: Lsn) -> Result<Option<Lsn>
                 ));
             }
             at = next(lsn)?;
-            match stream.decode(lsn, bytes).await {
+            match source.stream.decode(lsn, bytes).await {
                 Ok(Entry {
                     record: Record::Checkpoint(checkpoint),
                     ..
@@ -2075,7 +2148,7 @@ mod tests {
             journal.trim(2).await;
             let page = journal.stream.read(Lsn(3)).await.unwrap();
             assert_eq!(page.floor, Lsn(3));
-            let BaseSearch::Deferred { announced, checkpoint, .. } = find_base(&journal.stream, &page).await.unwrap() else {
+            let BaseSearch::Deferred { announced, checkpoint, .. } = find_base(ReplaySource::live(&journal.stream), &page).await.unwrap() else {
                 panic!("a checkpoint above the floor is a deferred base");
             };
             assert_eq!((announced, checkpoint.manifest), (Lsn(4), id(1)));
@@ -2091,7 +2164,7 @@ mod tests {
             journal.append(4, checkpoint(2, 2)).await;
             journal.trim(2).await;
             let page = journal.stream.read(Lsn(3)).await.unwrap();
-            assert!(matches!(find_base(&journal.stream, &page).await.unwrap(), BaseSearch::AtFloor));
+            assert!(matches!(find_base(ReplaySource::live(&journal.stream), &page).await.unwrap(), BaseSearch::AtFloor));
         }
 
         #[tokio::test]
@@ -2104,7 +2177,7 @@ mod tests {
             journal.append(5, checkpoint(2, 2)).await;
             journal.trim(2).await;
             let page = journal.stream.read(Lsn(3)).await.unwrap();
-            let BaseSearch::Deferred { announced, .. } = find_base(&journal.stream, &page).await.unwrap() else {
+            let BaseSearch::Deferred { announced, .. } = find_base(ReplaySource::live(&journal.stream), &page).await.unwrap() else {
                 panic!("a checkpoint above the floor is a deferred base");
             };
             assert_eq!(announced, Lsn(5));
@@ -2118,7 +2191,7 @@ mod tests {
             }
             journal.trim(2).await;
             let page = journal.stream.read(Lsn(3)).await.unwrap();
-            let error = find_base(&journal.stream, &page).await.err().unwrap();
+            let error = find_base(ReplaySource::live(&journal.stream), &page).await.err().unwrap();
             assert_eq!(error.message.as_deref(), Some("The retained floor names no checkpoint"));
         }
 
@@ -2133,7 +2206,7 @@ mod tests {
             assert_eq!(page.floor, Lsn(1));
             // A competing writer trims between the pages.
             journal.trim(129).await;
-            assert!(matches!(find_base(&journal.stream, &page).await.unwrap(), BaseSearch::Moved(Lsn(130))));
+            assert!(matches!(find_base(ReplaySource::live(&journal.stream), &page).await.unwrap(), BaseSearch::Moved(Lsn(130))));
         }
     }
 }
