@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import RTDB.Core.Temporal.Ceiling
 import RTDB.Core.Temporal.Fold
 import RTDB.Repr.Temporal.Recency
 import RTDB.Repr.Temporal.Coverage
@@ -116,5 +117,11 @@ theorem link_join_coverage (leftLo leftHi rightLo rightHi : Int) :
   change ((if leftLo < rightLo then leftLo else rightLo),
     if rightHi < leftHi then leftHi else rightHi) = (min leftLo rightLo, max leftHi rightHi)
   rw [start, finish]
+
+theorem link_overwrite_at (point lower upper previous assigned : Int) :
+    overwrite_at point lower upper previous assigned =
+      RTDB.Core.Temporal.overwrite (fun _ => previous) ⟨lower, upper⟩ assigned point := by
+  by_cases inside : lower ≤ point ∧ point < upper <;>
+    simp [overwrite_at, RTDB.Core.Temporal.overwrite, RTDB.Core.Span.mem, inside]
 
 end RTDB.Link.temporal

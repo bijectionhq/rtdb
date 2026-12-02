@@ -60,5 +60,12 @@
     "file": "verification/verus/temporal/link_projection.rs",
     "find": "if left_lo < right_lo { left_lo } else { right_lo }",
     "replace": "left_lo"
+  },
+  {
+    "name": "overwrite_covers_the_exclusive_end",
+    "theorem": "link_overwrite_at",
+    "file": "verification/verus/temporal/link_projection.rs",
+    "find": "point < upper { assigned }",
+    "replace": "point <= upper { assigned }"
   }
 ]

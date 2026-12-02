@@ -141,7 +141,8 @@
       "query_clock": "RTDB.Core.Temporal.query_clock",
       "recency_bound_step": "RTDB.Repr.Temporal.extendBound",
       "point_cell_clip": "RTDB.Repr.Temporal.clipUncovered",
-      "join_coverage": "RTDB.Repr.Temporal.joinConnected"
+      "join_coverage": "RTDB.Repr.Temporal.joinConnected",
+      "overwrite_at": "RTDB.Core.Temporal.overwrite"
     }
   },
   "system_time": {

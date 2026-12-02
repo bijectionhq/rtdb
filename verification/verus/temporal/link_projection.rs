@@ -1,4 +1,4 @@
-use crate::{basis, events, ordering, representation};
+use crate::{Timestamp, basis, ceiling, events, ordering, representation};
 use vstd::prelude::*;
 
 verus! {
@@ -100,6 +100,30 @@ pub fn joined_coverage_projects_to_the_link(left_lo: i64, left_hi: i64, right_lo
     let (lo, hi) = representation::join_connected((left_lo, left_hi), (right_lo, right_hi));
     assert((lo as int, hi as int) == join_coverage(left_lo as int, left_hi as int,
         right_lo as int, right_hi as int));
+}
+
+pub open spec fn overwrite_at(point: int, lower: int, upper: int, previous: int, assigned: int) -> int {
+    if lower <= point && point < upper { assigned } else { previous }
+}
+
+pub fn normalized_overwrite_projects_to_the_link(
+    bounds: &mut Vec<Timestamp>, ceilings: &mut Vec<Timestamp>,
+    lower: Timestamp, upper: Timestamp, assigned: Timestamp,
+)
+    requires
+        ceiling::valid_ceiling(old(bounds)@, old(ceilings)@),
+        ceiling::normal(old(bounds)@, old(ceilings)@),
+        lower.0 <= upper.0,
+    ensures
+        forall|p: i64, old_cell: int, new_cell: int|
+            #[trigger] ceiling::covers(old(bounds)@, old_cell, p)
+                && #[trigger] ceiling::covers(final(bounds)@, new_cell, p)
+            ==> final(ceilings)@[new_cell].0 as int == overwrite_at(
+                p as int, lower.0 as int, upper.0 as int,
+                old(ceilings)@[old_cell].0 as int, assigned.0 as int,
+            ),
+{
+    ceiling::overwrite_normalized(bounds, ceilings, lower, upper, assigned);
 }
 
 }
