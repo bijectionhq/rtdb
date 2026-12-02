@@ -1,3 +1,4 @@
+import RTDB.Recovery.Cover
 import RTDB.Read.Changes
 import RTDB.Recovery.Install
 import RTDB.System.Compose.Deployment
@@ -197,6 +198,79 @@ theorem install_from_retained_page {Value Output : Type} {view : Log.View (Optio
     exactSuffix := by simp only [Log.Page.records, List.take_drop, Nat.add_sub_of_le page.ordered]
   }
   exact ⟨cut, rfl, rfl, rfl, rfl, (Recovery.Install.install_exact cut).trans (fold_slots fold _)⟩
+
+/-- The native recovery cover names the first retained slot, while the port floor is the last removed one. -/
+def recoveryPage {Value : Type} {view : Log.View (Option (Framed Value))}
+    {base : Recovery.Cover.AnnouncedBase Digest KeyName}
+    (retained : Recovery.Cover.CoversRetained base (view.floor + 1) view.head) : Log.Page view where
+  after := base.edges.through
+  through := view.head
+  retained := Nat.le_of_succ_le_succ retained.1
+  ordered := Nat.le_trans (Nat.le_of_lt retained.2.1) retained.2.2.1
+  available := Nat.le_refl _
+
+/-- A retained Announce binds the authenticated image to the exact suffix through the port head. -/
+theorem install_from_announced_cover {Value Output Encoded : Type} {view : Log.View (Option (Framed Value))}
+    {base : Recovery.Cover.AnnouncedBase Digest KeyName}
+    (retained : Recovery.Cover.CoversRetained base (view.floor + 1) view.head)
+    {frame : Framed Value} {announced : Announce}
+    (slot : view.history[base.position - 1]? = some (some frame))
+    (commit : frame.stored.entry = .announce announced)
+    (matched : announced.through = base.edges.through ∧
+      announced.root = base.edges.imageRoot ∧ announced.keys = base.edges.keys)
+    (fold : Core.Machine Output (Batch Value)) (codec : Recovery.Image.Codec Output Encoded Digest)
+    (supported : Recovery.Image.supported codec.current announced.codec = true) (image : Encoded)
+    (imageRoot : codec.root image = base.edges.imageRoot)
+    (certifiedRoot : announced.root =
+      codec.root (codec.checkpoint announced.codec
+        (Core.fold fold ((view.history.take announced.through).filterMap frameEntry))))
+    (bindsImage : ∀ a b, codec.root a = codec.root b → a = b) :
+    ∃ cut : Recovery.Install.VerifiedCut (applySlot fold) fold.init,
+      view.floor < base.position ∧
+      (recoveryPage retained).records[base.position - announced.through - 1]? = some (some frame) ∧
+      frame.stored.entry = .announce announced ∧ announced.keys = base.edges.keys ∧
+      cut.through = announced.through ∧
+      cut.target = view.head ∧ cut.suffix = (recoveryPage retained).records ∧
+      codec.restore image = .ok cut.readableBase ∧
+      Recovery.Install.install cut = Core.fold fold (view.history.filterMap frameEntry) := by
+  obtain ⟨through, root, keys⟩ := matched
+  let page := recoveryPage retained
+  let initial := Core.fold fold ((view.history.take page.after).filterMap frameEntry)
+  have cutMatches : announced.through = page.after := through
+  have observed : codec.restore image = .ok initial := by
+    dsimp only [initial]
+    rw [← cutMatches]
+    exact Recovery.Image.certified_restore codec announced.codec _ image supported
+      (imageRoot.trans (root.symm.trans certifiedRoot)) bindsImage
+  obtain ⟨cut, source, certifiedAt, target, suffix, installed⟩ :=
+    install_from_retained_page page fold initial rfl
+  have present : (recoveryPage retained).records[base.position - announced.through - 1]? = some (some frame) := by
+    have order := retained.2.1
+    have bounded := retained.2.2.1
+    rw [through]
+    change ((view.history.drop base.edges.through).take
+      (view.head - base.edges.through))[base.position - base.edges.through - 1]? = some (some frame)
+    rw [List.getElem?_take, ite_eq_left (by omega), List.getElem?_drop]
+    rw [show base.edges.through + (base.position - base.edges.through - 1) = base.position - 1 by omega]
+    exact slot
+  have readable : cut.readableBase = initial := by
+    rw [cut.certifiedBase, source, certifiedAt, fold_slots]
+  refine ⟨cut, ?_, present, commit, keys, certifiedAt.trans cutMatches.symm, target, suffix, ?_, ?_⟩
+  · have := retained.1
+    have := retained.2.1
+    omega
+  · exact readable.symm ▸ observed
+  · simpa only [page, recoveryPage, Log.View.head, List.take_length] using installed
+
+theorem recovery_cover_keeps_first_publication :
+    let digest : Digest := Vector.replicate 32 0
+    let base : Recovery.Cover.AnnouncedBase Digest KeyName := ⟨1, ⟨digest, 0, 1, []⟩⟩
+    let announced : Announce := ⟨0, digest, 0, [], digest, digest⟩
+    let frame : Framed Unit := ⟨1, ⟨digest, none⟩, ⟨.announce announced, digest⟩⟩
+    let view : Log.View (Option (Framed Unit)) := ⟨[some frame], 0, by decide⟩
+    ∃ retained : Recovery.Cover.CoversRetained base (view.floor + 1) view.head,
+      (recoveryPage retained).records = [some frame] := by
+  exact ⟨⟨by decide, by decide, by decide, rfl⟩, rfl⟩
 
 end Recovery
 
