@@ -985,6 +985,26 @@ impl ControlJournal for MeasuredJournal {
 }
 
 #[tokio::test]
+async fn bootstrap_rereads_after_a_transient_head_seal_and_lost_append_reply() {
+    let control = Control::start().await;
+    let identity = Uuid::new_v4();
+    let journal = Arc::new(MeasuredJournal {
+        journal: FaultJournal::new(control.journal(OPERATOR)),
+        payload_bytes: AtomicU64::new(0),
+    });
+    let root = control.namespace();
+    let operator = ActivationAuthority::with_access(journal.clone(), root.stream_id(), root, identity, Access::Operator)
+        .await.unwrap();
+    journal.journal.inject(Call::Head, Fault::Unavailable);
+    journal.journal.inject(Call::Seal, Fault::Unavailable);
+    journal.journal.inject(Call::Append, Fault::DropReply);
+    let incarnation = Uuid::new_v4();
+    assert_eq!(operator.bootstrap(NAME, incarnation).await.unwrap(), Binding { incarnation, revision: 1 });
+    assert_eq!(journal.journal.calls(Call::Append), 1);
+    assert_eq!(history(&operator, NAME).await.len(), 1);
+}
+
+#[tokio::test]
 async fn activation_renewal_reuses_payload_only_after_fresh_head_and_retention_reads() {
     let control = Control::start().await;
     let identity = Uuid::new_v4();
