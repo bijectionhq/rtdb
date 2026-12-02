@@ -1,6 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use rtdb_crypt::Kms;
 use rtdb_format::journal::{Checkpoint, ObjectId, ObjectKind, Pin, Record};
+use rtdb_storage::reclaim::{
+    kernel::{Edge, EdgeSet, Epoch, Scope},
+    names::ObjectCoordinate,
+};
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -62,6 +67,78 @@ fn manifest_edges(image: &VerifiedManifest) -> impl Iterator<Item = Result<Manif
     });
 
     payloads.chain(recovery_base).chain(sql)
+}
+
+impl VerifiedManifest {
+    /// Reads the selected publication and projects its authenticated references to stored objects.
+    /// The ledger uses the manifest's separately authenticated generation for its key edge.
+    pub async fn read_reclamation_object_edges(
+        store: &dyn ObjectStore,
+        kms: &dyn Kms,
+        database: Uuid,
+        epoch: Epoch,
+        id: ObjectId,
+    ) -> EdgeSet {
+        if id.database != database || id.epoch > epoch {
+            return EdgeSet::Unknown(Scope::Database);
+        }
+        match crate::objects::read_fresh_manifest(store, kms, id).await {
+            Ok(manifest) => manifest.reclamation_object_edges(database, epoch),
+            Err(_) => EdgeSet::Unknown(Scope::Database),
+        }
+    }
+
+    fn reclamation_object_edges(&self, database: Uuid, epoch: Epoch) -> EdgeSet {
+        match self.reclamation_edges(database, epoch) {
+            Ok(edges) => EdgeSet::Known(edges),
+            Err(_) => EdgeSet::Unknown(Scope::Database),
+        }
+    }
+
+    fn reclamation_edges(&self, database: Uuid, epoch: Epoch) -> Result<Vec<Edge>> {
+        if self.id.database != database
+            || self.id.epoch > epoch
+            || self.generation.database != database
+        {
+            return Err(invalid_manifest_edge(self.id));
+        }
+        let files = manifest_edges(self).map(|edge| -> Result<ObjectId> {
+            let (ManifestEdge::Payload(file) | ManifestEdge::Checkpoint(file)) = edge?;
+            require_kind(file, ObjectKind::File)?;
+            Ok(file)
+        });
+        let pins = self.manifest.pins.iter().map(|pin| {
+            require_kind(pin.manifest, ObjectKind::Manifest)?;
+            Ok(pin.manifest)
+        });
+        let parent = ObjectCoordinate::Store(self.id).name();
+        let mut edges = BTreeMap::new();
+        for id in files.chain(pins) {
+            let id = id?;
+            if id.database != database || id.epoch > epoch {
+                return Err(invalid_manifest_edge(id));
+            }
+            let name = ObjectCoordinate::Store(id).name();
+            if (name == parent && id.digest != self.id.digest)
+                || edges
+                    .insert(name, id.digest)
+                    .is_some_and(|digest| digest != id.digest)
+            {
+                return Err(invalid_manifest_edge(id));
+            }
+        }
+        Ok(edges
+            .into_iter()
+            .map(|(name, digest)| Edge { name, digest })
+            .collect())
+    }
+}
+
+fn invalid_manifest_edge(id: ObjectId) -> Anomaly {
+    Anomaly::fault(
+        "rtdb.store/reclamation-edge",
+        format!("Invalid manifest dependency {id}"),
+    )
 }
 
 impl Reachability {
@@ -367,3 +444,146 @@ impl GcPlan {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod reclamation_tests {
+    use bytes::Bytes;
+    use rtdb_crypt::{Generation, LocalKms};
+    use rtdb_format::journal::{Manifest, RecoveryBase, SqlCheckpointFiles};
+
+    use super::*;
+    use crate::{MemoryStore, objects::WriterObjects};
+
+    const DATABASE: Uuid = Uuid::from_u128(17);
+
+    fn object(kind: ObjectKind, seq: u64) -> ObjectId {
+        ObjectId {
+            database: DATABASE,
+            kind,
+            epoch: 5,
+            seq,
+            digest: [seq as u8; 32],
+        }
+    }
+
+    fn manifest(files: Vec<ObjectId>) -> VerifiedManifest {
+        VerifiedManifest {
+            id: object(ObjectKind::Manifest, 8),
+            manifest: Manifest {
+                files,
+                sql: None,
+                recovery_base: None,
+                pins: Vec::new(),
+                store_holds: Vec::new(),
+                journal_holds: Vec::new(),
+                payload: Vec::new(),
+            },
+            generation: Generation {
+                database: DATABASE,
+                number: 7,
+            },
+        }
+    }
+
+    #[test]
+    fn gc_manifest_edges_preserve_payload_checkpoint_and_pin_identities() {
+        let payload = object(ObjectKind::File, 1);
+        let state = object(ObjectKind::File, 2);
+        let runs = object(ObjectKind::File, 3);
+        let pinned = object(ObjectKind::Manifest, 4);
+        let mut verified = manifest(vec![payload]);
+        verified.manifest.sql = Some(SqlCheckpointFiles { state, runs });
+        verified.manifest.pins.push(Pin {
+            id: Uuid::from_u128(18),
+            manifest: pinned,
+            until: None,
+        });
+        let expected = [payload, state, runs, pinned].map(|id| Edge {
+            name: ObjectCoordinate::Store(id).name(),
+            digest: id.digest,
+        });
+        let EdgeSet::Known(projection) = verified.reclamation_object_edges(DATABASE, 5) else {
+            panic!("the authenticated manifest must supply its edges");
+        };
+        assert_eq!(projection, expected);
+    }
+
+    #[test]
+    fn gc_manifest_edges_keep_unknown_scope_for_conflicting_or_foreign_names() {
+        let payload = object(ObjectKind::File, 1);
+        for invalid in [
+            ObjectId {
+                digest: [0; 32],
+                ..payload
+            },
+            ObjectId {
+                database: Uuid::from_u128(1),
+                ..payload
+            },
+        ] {
+            let verified = manifest(vec![payload, invalid]);
+            assert_eq!(
+                verified.reclamation_object_edges(DATABASE, 5),
+                EdgeSet::Unknown(Scope::Database)
+            );
+        }
+        let mut verified = manifest(vec![payload]);
+        verified.manifest.pins.push(Pin {
+            id: Uuid::from_u128(18),
+            manifest: ObjectId {
+                digest: [0; 32],
+                ..verified.id
+            },
+            until: None,
+        });
+        assert_eq!(
+            verified.reclamation_object_edges(DATABASE, 5),
+            EdgeSet::Unknown(Scope::Database)
+        );
+    }
+
+    #[tokio::test]
+    async fn gc_manifest_edges_authenticate_the_recovery_base_reference() {
+        let kms = LocalKms::new(|| 0);
+        let mut writer = WriterObjects::new(DATABASE, 5);
+        let mut image = manifest(Vec::new());
+        let base = ObjectId {
+            epoch: 4,
+            ..object(ObjectKind::File, 2)
+        };
+        image.manifest.recovery_base = Some(RecoveryBase {
+            object: base,
+            replay: Vec::new(),
+        });
+        kms.create(image.generation).await.unwrap();
+        let prepared = writer
+            .manifest(&kms, image.generation.number, &image.manifest)
+            .await
+            .unwrap();
+        let id = prepared.id();
+        let store = MemoryStore::default();
+        prepared.put(&store).await.unwrap();
+        assert_eq!(
+            VerifiedManifest::read_reclamation_object_edges(&store, &kms, DATABASE, 5, id).await,
+            EdgeSet::Known(vec![Edge {
+                name: ObjectCoordinate::Store(base).name(),
+                digest: base.digest
+            }]),
+        );
+        let foreign = Uuid::from_u128(18);
+        assert_eq!(
+            VerifiedManifest::read_reclamation_object_edges(&store, &kms, foreign, 5, id).await,
+            EdgeSet::Unknown(Scope::Database),
+        );
+        let counterfeit = MemoryStore::default();
+        counterfeit
+            .put(&key(id).unwrap(), Bytes::from_static(b"different bytes"))
+            .await
+            .unwrap();
+        assert_eq!(
+            VerifiedManifest::read_reclamation_object_edges(&counterfeit, &kms, DATABASE, 5, id)
+                .await,
+            EdgeSet::Unknown(Scope::Database),
+        );
+    }
+}
