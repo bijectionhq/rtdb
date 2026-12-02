@@ -256,6 +256,158 @@ theorem restrict_le (events : List (Event Key Value)) (basis : Basis) (earlierCu
       have outside : ¬event.time < basis.cap := by omega
       simp [gated, noLaterErase event member after atCut, outside] at credited
 
+omit [Ord Key] in
+private theorem ordinary_does_not_erase {write prior : Event Key Value}
+    (ordinary : write.op.isErase = false) : erases write prior = false := by
+  cases op : write.op <;> simp [op, Operation.isErase] at ordinary <;>
+    simp [erases, op, Operation.erasesAt]
+
+theorem correction_scope (events : List (Event Key Value)) (basis : Basis)
+    (write : Event Key Value) (ordinary : write.op.isErase = false)
+    (outside : write.covers valid = false ∨ system < write.time) :
+    winner (events ++ [write]) basis iid system valid = winner events basis iid system valid := by
+  have excluded : (write.iid == iid && write.time ≤ system && write.covers valid) = false := by
+    rcases outside with misses | later
+    · simp [misses]
+    · simp [Int.not_le.mpr later]
+  let through := events.filter (inCut basis)
+  cases available : inCut basis write with
+  | false => simp [winner, liveEvents, available]
+  | true =>
+    have same : liveIn (through ++ [write]) basis = liveIn through basis := by
+      funext event
+      simp [liveIn, ordinary_does_not_erase (prior := event) ordinary]
+    simp [winner, liveEvents, available, show events.filter (inCut basis) = through from rfl, same, excluded]
+
+def visibleValue [DecidableEq Key] [Ord Key] (events : List (Event Key Value)) (basis : Basis)
+    (iid : Key) (system valid : Int) : Option Value :=
+  (winner events basis iid system valid).bind fun event =>
+    match event.op with
+    | .put value _ => some value
+    | _ => none
+
+theorem delete_wins {events : List (Event Key Value)} {event : Event Key Value}
+    (latest : winner events basis iid system valid = some event)
+    (deletes : event.op = .delete span) : visibleValue events basis iid system valid = none := by
+  simp [visibleValue, latest, deletes]
+
+omit [DecidableEq Key] [Ord Key] in
+private theorem foldCeiling_lower (events : List (Event Key Value)) (initial valid lower : Int)
+    (initialAtLeast : lower ≤ initial)
+    (after : ∀ event ∈ events, event.covers valid = true → lower ≤ event.time) :
+    lower ≤ events.foldl (fun ceiling event => if event.covers valid then min ceiling event.time else ceiling)
+      initial := by
+  induction events generalizing initial with
+  | nil => exact initialAtLeast
+  | cons event rest ih =>
+    simp only [List.foldl_cons]
+    apply ih _ _ (fun candidate member => after candidate (by simp [member]))
+    split
+    · exact Int.le_min.mpr ⟨initialAtLeast, after event (by simp) ‹_›⟩
+    · exact initialAtLeast
+
+omit [DecidableEq Key] [Ord Key] in
+private theorem foldCeiling_upper (events : List (Event Key Value)) (initial valid : Int) :
+    events.foldl (fun ceiling event => if event.covers valid then min ceiling event.time else ceiling)
+      initial ≤ initial := by
+  induction events generalizing initial with
+  | nil => exact Int.le_refl _
+  | cons event rest ih =>
+    simp only [List.foldl_cons]
+    split
+    · exact Int.le_trans (ih _) (Int.min_le_left ..)
+    · exact ih _
+
+omit [DecidableEq Key] [Ord Key] in
+private theorem foldCeiling_le_witness (events : List (Event Key Value))
+    (initial valid : Int) {event : Event Key Value}
+    (member : event ∈ events) (cover : event.covers valid = true) :
+    events.foldl (fun ceiling event => if event.covers valid then min ceiling event.time else ceiling)
+      initial ≤ event.time := by
+  induction events generalizing initial with
+  | nil => simp at member
+  | cons first rest ih =>
+    simp only [List.mem_cons] at member
+    simp only [List.foldl_cons]
+    rcases member with rfl | inRest
+    · simp only [cover, ↓reduceIte]
+      exact Int.le_trans (foldCeiling_upper _ _ _) (Int.min_le_right ..)
+    · exact ih _ inRest
+
+omit [DecidableEq Key] [Ord Key] in
+theorem same_batch (later : List (Event Key Value)) (event overwrite : Event Key Value)
+    (same : overwrite.time = event.time) (atPoint : overwrite.covers valid = true)
+    (present : overwrite ∈ later) (addressable : event.time < tMax)
+    (laterCoords : ∀ candidate ∈ later, event.earlier candidate = true) :
+    sysTo later valid = event.time := by
+  unfold sysTo
+  apply Int.le_antisymm
+  · simpa [same] using foldCeiling_le_witness later tMax valid present atPoint
+  · apply foldCeiling_lower later tMax valid event.time (Int.le_of_lt addressable)
+    intro candidate member _
+    have preceding := laterCoords candidate member
+    simp [Event.earlier] at preceding
+    omega
+
+theorem constant_between_breakpoints (events : List (Event Key Value)) (basis : Basis)
+    {system laterSystem valid laterValid : Int} (systemOrder : system ≤ laterSystem) (validOrder : valid ≤ laterValid)
+    (noWrite : ∀ event ∈ events, ¬ (system < event.time ∧ event.time ≤ laterSystem))
+    (noEndpoint : ∀ event ∈ events, ∀ span, event.op.valid = some span →
+      ¬ (valid < span.lo ∧ span.lo ≤ laterValid) ∧ ¬ (valid < span.hi ∧ span.hi ≤ laterValid)) :
+    winner events basis iid system valid = winner events basis iid laterSystem laterValid := by
+  unfold winner
+  apply congrArg (fun candidates : List (Event Key Value) => (candidates.mergeSort newestFirst).head?)
+  apply List.filter_congr
+  intro event member
+  have inHistory : event ∈ events := by
+    change event ∈ (events.filter (inCut basis)).filter _ at member
+    exact (List.mem_filter.mp (List.mem_filter.mp member).1).1
+  have write := noWrite event inHistory
+  have sameSystem : (event.time ≤ system) ↔ event.time ≤ laterSystem := by omega
+  have sameValid : event.covers valid = event.covers laterValid := by
+    cases supported : event.op.valid with
+    | none => simp [Event.covers, supported]
+    | some span =>
+      obtain ⟨lo, hi⟩ := noEndpoint event inHistory span supported
+      have samePoint : span.mem valid ↔ span.mem laterValid := by
+        change ¬ (valid < (span.lo : Int) ∧ (span.lo : Int) ≤ laterValid) at lo
+        change ¬ (valid < (span.hi : Int) ∧ (span.hi : Int) ≤ laterValid) at hi
+        change (span.lo ≤ valid ∧ valid < span.hi) ↔
+          (span.lo ≤ laterValid ∧ laterValid < span.hi)
+        constructor
+        · rintro ⟨afterStart, beforeEnd⟩
+          exact ⟨Int.le_trans afterStart validOrder,
+            Int.lt_of_not_ge (fun crossed => hi ⟨beforeEnd, crossed⟩)⟩
+        · rintro ⟨afterStart, beforeEnd⟩
+          exact ⟨Int.le_of_not_gt (fun crossed => lo ⟨crossed, afterStart⟩),
+            Int.lt_of_le_of_lt validOrder beforeEnd⟩
+      simp [Event.covers, supported, samePoint]
+  simp [sameSystem, sameValid]
+
+theorem settled_past (events : List (Event Key Value)) (basis : Basis) (earlierCut : Int)
+    (ordered : earlierCut ≤ basis.cut) (cap : basis.cap ≤ earlierCut + 1)
+    (noLaterErase : ∀ event ∈ events, earlierCut < event.time → event.time ≤ basis.cut →
+      event.op.isErase = false) :
+    rows events {basis with cut := earlierCut} = rows events basis := by
+  have earlier : (events.filter (inCut {basis with cut := earlierCut})).filter
+      (gated {basis with cut := earlierCut}) = (events.filter (inCut basis)).filter (gated basis) := by
+    rw [List.filter_filter, List.filter_filter]
+    apply List.filter_congr
+    intro event member
+    rw [Bool.eq_iff_iff]
+    simp only [inCut, Bool.and_eq_true, decide_eq_true_eq]
+    constructor
+    · rintro ⟨within, atCut⟩
+      exact ⟨within, Int.le_trans atCut ordered⟩
+    · rintro ⟨within, atCut⟩
+      refine ⟨within, ?_⟩
+      by_cases before : event.time ≤ earlierCut
+      · exact before
+      · have later : earlierCut < event.time := Int.not_le.mp before
+        have capped : ¬ event.time < basis.cap := by omega
+        simp [gated, noLaterErase event member later atCut, capped] at within
+  simp only [rows, liveEvents_via_gated_prefix, earlier]
+
 theorem two_coordinates_needed :
     ¬ ∃ read : Int → Option (Event Nat Nat), ∀ cut cap,
       cap ≤ cut + 1 →
