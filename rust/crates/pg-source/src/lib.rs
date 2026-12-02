@@ -2,6 +2,7 @@ mod config;
 mod decoder;
 mod driver;
 mod indexer;
+mod intake;
 mod metrics;
 mod snapshot;
 mod stream;
