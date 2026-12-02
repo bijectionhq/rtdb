@@ -25,6 +25,41 @@ VARIABLES
 Vars == <<head, floor, selected, previous, phase, observedFloor, tailFloor, refreshed>>
 NextOffset(block) == 2 * block + 1
 
+CoversSuffix(through, retainedFloor) == retainedFloor <= through + 1
+
+VerifiedBases(announces, retainedFloor, knownHead, target) ==
+    {ann \in announces:
+        /\ CoversSuffix(ann.through, retainedFloor)
+        /\ ann.through < ann.at
+        /\ retainedFloor <= ann.at
+        /\ ann.at <= knownHead
+        /\ ann.through <= target
+        /\ target <= knownHead}
+
+FoldReplayInit == [cut |-> 0, acked |-> 0, floor |-> 1]
+
+FoldReplayApply(state, result, knownHead, at) ==
+    /\ at = state.cut + 1
+    /\ at <= knownHead
+    /\ at >= state.floor
+    /\ result = [state EXCEPT !.cut = at]
+
+FoldReplayInstall(state, result, announces, knownHead, target) ==
+    /\ target >= state.acked
+    /\ VerifiedBases(announces, state.floor, knownHead, target) # {}
+    /\ result = [state EXCEPT !.cut = target]
+
+FoldReplayAck(state, result, knownHead, at, readbackMatches) ==
+    /\ readbackMatches
+    /\ at \in 1..state.cut
+    /\ at <= knownHead
+    /\ result = [state EXCEPT !.acked = IF at > state.acked THEN at ELSE state.acked]
+
+FoldReplayTrim(state, result, announces, knownHead, newFloor) ==
+    /\ newFloor > state.floor
+    /\ VerifiedBases(announces, newFloor, knownHead, knownHead) # {}
+    /\ result = [state EXCEPT !.floor = newFloor]
+
 Init ==
     /\ head = 0
     /\ floor = 0
@@ -54,7 +89,7 @@ Discover ==
 Probe ==
     /\ phase = "probe"
     /\ observedFloor' = floor
-    /\ phase' = IF NextOffset(selected) >= floor \/ Mutation = "skip_probe"
+    /\ phase' = IF CoversSuffix(2 * selected, floor) \/ Mutation = "skip_probe"
                 THEN "ready"
                 ELSE IF Mutation = "fail_fast" THEN "refused" ELSE "refresh"
     /\ refreshed' = FALSE
@@ -74,7 +109,7 @@ Refresh ==
 
 OpenTail ==
     /\ phase = "ready"
-    /\ phase' = IF NextOffset(selected) >= floor \/ Mutation = "trust_probe" THEN "opened" ELSE "lost"
+    /\ phase' = IF CoversSuffix(2 * selected, floor) \/ Mutation = "trust_probe" THEN "opened" ELSE "lost"
     /\ tailFloor' = floor
     /\ UNCHANGED <<head, floor, selected, previous, observedFloor, refreshed>>
 
