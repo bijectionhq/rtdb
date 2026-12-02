@@ -7,6 +7,10 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 pub trait ServingAuthority: Send + Sync {
     fn acquire(&self) -> BoxFuture<'_, Result<ServingPermit>>;
 
+    fn prepare_lineage(&self) -> BoxFuture<'_, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Maps a retained predecessor position onto this serving incarnation.
     fn translate_read_floor(&self, _basis: Basis) -> BoxFuture<'_, Result<Basis>> {
         Box::pin(async { Err(foreign_basis()) })

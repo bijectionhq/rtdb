@@ -114,6 +114,9 @@ impl MultiDatabase {
         }
         let funded = self.funded_admission(Arc::new(WriterFunding::new(commitment))).ok_or_else(no_writer)?;
         funded.require_open().await?;
+        if let Some(authority) = self.stream.serving_authority.as_ref() {
+            authority.prepare_lineage().await?;
+        }
         self.stream.writer_funding = Some(funded.funding.clone());
         Ok(funded)
     }

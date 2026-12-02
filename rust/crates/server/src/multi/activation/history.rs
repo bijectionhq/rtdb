@@ -6,6 +6,7 @@
 use super::{recovery::Operation, *};
 
 use rtdb_lineage::{HistoryId, SignedLineageFloor};
+use std::collections::BTreeMap;
 
 pub(super) fn valid_floor(floor: &SignedLineageFloor, authority: Uuid, name: &str, binding: Binding) -> bool {
     floor.binding == binding && floor.authority == authority && floor.database == name && floor.source.valid()
@@ -120,9 +121,84 @@ async fn retired(reader: &mut index::Reader<'_, State>, incarnation: Uuid) -> Re
     checked_retired_publication(state, incarnation).map(|_| true)
 }
 
-enum PredecessorBasis { Floor, Exact }
+pub(super) enum PredecessorBasis { Floor, Exact }
+
+#[derive(Clone, Copy)]
+enum Coverage {
+    Retained(u64),
+    Replaced(u64),
+}
+
+impl Coverage {
+    fn prepend(self, retained: u64, replaces: bool) -> Self {
+        if replaces { return Self::Replaced(u64::MAX); }
+        match self {
+            Self::Retained(through) => Self::Retained(through.min(retained)),
+            Self::Replaced(through) => Self::Replaced(through.min(retained)),
+        }
+    }
+
+    fn require(self, position: u64) -> Result<()> {
+        let through = match self { Self::Retained(through) | Self::Replaced(through) => through };
+        if position > through { return Err(unavailable_basis()); }
+        if matches!(self, Self::Replaced(_)) { return Err(replaced_basis()); }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PredecessorCoverage {
+    floor: Coverage,
+    exact: Coverage,
+}
+
+pub(super) struct CertifiedLineage {
+    current: Uuid,
+    predecessors: BTreeMap<Uuid, PredecessorCoverage>,
+}
+
+impl CertifiedLineage {
+    pub(super) fn translate(&self, basis: Basis, mode: PredecessorBasis) -> Result<Basis> {
+        let incarnation = Uuid::from_bytes(basis.incarnation());
+        if incarnation == self.current { return Ok(basis); }
+        let coverage = self.predecessors.get(&incarnation).ok_or_else(foreign_basis)?;
+        let selected = match mode { PredecessorBasis::Floor => coverage.floor, PredecessorBasis::Exact => coverage.exact };
+        selected.require(basis.position())?;
+        Ok(Basis::new(*self.current.as_bytes(), basis.position()))
+    }
+}
 
 impl ActivationAuthority {
+    pub(super) async fn certified_lineage(&self, name: &str, binding: Binding) -> Result<CertifiedLineage> {
+        let stream = self.control_stream(name)?;
+        let (mut at, record) = self.read_record(name).await?;
+        let (mut state, mut bytes) = record.ok_or_else(unavailable)?;
+        state.require(binding)?;
+        let mut lineage = CertifiedLineage { current: binding.incarnation, predecessors: BTreeMap::new() };
+        let entire_history = Coverage::Retained(u64::MAX);
+        let mut coverage = PredecessorCoverage { floor: entire_history, exact: entire_history };
+        loop {
+            self.control_proof(name, stream, at, &bytes).await?;
+            let Some(publication) = state.publication else { return Ok(lineage); };
+            let predecessor = publication.predecessor;
+            let retained = publication.retained_through();
+            let replaced = publication.replaces_funded_history();
+            coverage.floor = coverage.floor.prepend(retained, replaced);
+            coverage.exact = coverage.exact.prepend(retained, replaced || !publication.predecessor_was_sealed());
+            if predecessor.incarnation == binding.incarnation || lineage.predecessors.insert(predecessor.incarnation, coverage).is_some() {
+                return Err(corrupt());
+            }
+            let (prior_at, prior, prior_bytes) = self.first_record_at_revision(name, stream, at, predecessor.revision)
+                .await?.ok_or_else(corrupt)?;
+            if prior.binding != predecessor
+                || publication.signed_segment.previous != prior.publication.as_ref().map(|prior| prior.signed_segment.digest())
+            {
+                return Err(corrupt());
+            }
+            (at, state, bytes) = (prior_at, prior, prior_bytes);
+        }
+    }
+
     pub async fn enable_portable_pages(&self, name: &str, binding: Binding) -> Result<()> {
         self.access.require_operator()?;
         self.change(name, |state| {
@@ -188,8 +264,7 @@ impl ActivationAuthority {
     }
 
     async fn translate_predecessor_basis(&self, name: &str, binding: Binding, basis: Basis, selection: PredecessorBasis) -> Result<Basis> {
-        let foreign = || Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation");
-        if self.control_anchor(name).is_none() { return Err(foreign()); }
+        if self.control_anchor(name).is_none() { return Err(foreign_basis()); }
         let stream = self.control_stream(name)?;
         let (head, record) = self.read_record(name).await?;
         let (current, bytes) = record.ok_or_else(unavailable)?;
@@ -203,7 +278,7 @@ impl ActivationAuthority {
         let mut expected = None;
         while incarnation != binding.incarnation {
             let Some(at) = reader.get(identity_key(RETIRED_INCARNATION, incarnation)).await? else {
-                return Err(if expected.is_some() { corrupt() } else { foreign() });
+                return Err(if expected.is_some() { corrupt() } else { foreign_basis() });
             };
             let (state, bytes) = reader.record(at).await?;
             self.validate(name, state)?;
@@ -219,14 +294,10 @@ impl ActivationAuthority {
             if publication.replaces_funded_history()
                 || matches!(selection, PredecessorBasis::Exact) && !publication.predecessor_was_sealed()
             {
-                return Err(Anomaly::incorrect(
-                    "rtdb/basis-history-replaced", "The requested basis crosses a recovery with an unknown tail",
-                ));
+                return Err(replaced_basis());
             }
             if !publication.retains_read_floor(basis.position()) {
-                return Err(Anomaly::incorrect(
-                    "rtdb/basis-unavailable", "The requested basis is beyond the prefix retained by recovery",
-                ));
+                return Err(unavailable_basis());
             }
             expected = Some(successor);
             incarnation = successor.incarnation;
@@ -602,4 +673,25 @@ impl ActivationAuthority {
             Ok(Some(next))
         }).await.map(drop)
     }
+}
+
+fn foreign_basis() -> Anomaly {
+    Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database incarnation")
+}
+
+fn replaced_basis() -> Anomaly {
+    Anomaly::incorrect("rtdb/basis-history-replaced", "The requested basis crosses a recovery with an unknown tail")
+}
+
+fn unavailable_basis() -> Anomaly {
+    Anomaly::incorrect("rtdb/basis-unavailable", "The requested basis is beyond the prefix retained by recovery")
+}
+
+#[test]
+fn cached_basis_reports_the_first_refusal_in_history_order() {
+    let replaced = Coverage::Retained(u64::MAX).prepend(20, true);
+    let older = replaced.prepend(12, false);
+    assert_eq!(older.require(13).unwrap_err().code, "rtdb/basis-unavailable");
+    assert_eq!(older.require(12).unwrap_err().code, "rtdb/basis-history-replaced");
+    assert_eq!(replaced.require(21).unwrap_err().code, "rtdb/basis-history-replaced");
 }

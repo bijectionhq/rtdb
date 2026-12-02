@@ -1127,6 +1127,8 @@ Under memory pressure, the worker can discard warm replicas before parking a wri
 A regional source release drains the exact warm residence and its provider I/O before releasing its grant.
 
 A Flight SQL handshake carrying `x-rtdb-exact-read: 1` routes exact-basis and causal (`AtLeast`) queries independently of the writer when an enrolled, non-draining warm replica is ready on a protected backup or staged move target.
+Before public admission, a funded process verifies the retained predecessor basis ranges from signed Activation publications.
+After admission it can translate those bases while Activation is unavailable and must still acquire the application quorum read permit for the answer.
 The gateway acknowledges the route with `x-rtdb-exact-read: 1` and `x-rtdb-exact-read-source: replica` (or `holder` when no warm replica is ready and it falls back to the current holder).
 The forwarded peer proof binds the deployment UUID and exact enrolled warm residence instance so the worker resolves the warm replica directly outside its writer catalog.
 An exact-read session admits only `Capabilities` and `Selection::Exactly` or `Selection::AtLeast` v1 queries on merged `main` (including paginated continuations via `query.page`), catches up from the signed journal on demand, charges the warm replica's memory and CPU budgets, and survives writer loss while its warm residence remains enrolled.

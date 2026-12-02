@@ -115,6 +115,7 @@ contract HostedMulti {
         -- The deployment identity survives a change of incarnation.
         -- The logical history identity is the first incarnation since the last unknown-tail recovery, as established by certified activation publications.
         -- Lossless recovery preserves the logical read positions covered by the certified source cut.
+        -- A funded serving residence retains the certified translation of covered predecessor bases through control outages.
         -- A prepared lossless reservation includes the covered cursor keys in the exact destination restore package.
         -- An ordinary portable archive includes the covered cursor keys under its authenticated archive custody.
         -- Staging persists the exact encrypted transfer set before publishing any destination cursor keys.
