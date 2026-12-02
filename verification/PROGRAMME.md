@@ -153,6 +153,9 @@ Administrative paths still need verification across old snapshots, overlapping p
 
 Goal: every successful acknowledgement names an admitted, applied batch that recovers identically after failover and replay.
 
+The [Kafka group outcome law](rtdb/RTDB/System/Default/Outcomes.lean) binds the applied read-back to the group's final position and exact durable frame.
+The outcome fold emits one acknowledgement even when commit notifications repeat.
+
 **Already in place:** Verus checks replica admission, system-time assignment (including the bound by the log clock) and the first-required-offset rule; compiler controls reject forging the admission witness; TLC compares serialized, validated and blind resolution.
 
 Enrolled Classic journals sign the exact candidate digest with retained Ed25519 keys. The writer acknowledges after quorum installation, and authenticated fresh probes can stabilize a decision on journals that lack its bytes. Replay checks the actual digest or a local original vote. The directory records portable coverage with a checkpoint and checks that coverage on startup and trim. Sealed recovery checks retained decisions before copying the selected history. The ordered provider binds its protected barrier to the reader's enrollment and invocation. The Classic successor verifies the predecessor quorum's exact cut, checkpoint and destination roster before activation. A cold ordered reader proves its enrollment and its retained replay hold before storage and Flight service. Ordinary Flight release verifies authenticated range evidence at a protected applied cut. The correspondence between those implementation paths and the full applied answer remains open.
@@ -263,6 +266,7 @@ CL-12–CL-17 govern atomic catalog publication for one job with explicitly name
 CL-18–CL-20 bind object lifetimes, checkpoint recovery and logical table retirement to that same catalog.
 The [catalog retirement law](rtdb/RTDB/Repr/Catalog.lean) preserves the exact applied publication’s original cut when retirement closes its file lifetimes.
 A new publication against the retired table is refused.
+The [retained receipt law](rtdb/RTDB/System/Execution/CatalogReceipts.lean) checks a single-record publication in the retained suffix against the physical slots before its receipt.
 CL-21 states compaction progress under fair scheduling.
 Placement, scheduling and encoded output can vary while answers at admissible cuts agree.
 The catalogue's previous COMPACT-1 obligation maps to these laws and to the composed compaction fragment.
