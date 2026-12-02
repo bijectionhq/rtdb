@@ -22,7 +22,7 @@ pub(crate) const UNSEQUENCED_TERM_SEQUENCE: i64 = -1;
         Ok((decoded_term, decoded_sequence)) =>
             term == Some(decoded_term.0) && decoded_term.0 >= 0
             && (match decoded_sequence { Some(value) => sequence == Some(value.0) && value.0 >= 0, None => sequence == Some(-1) }),
-        Err(_) => !(term matches Some(value) && value >= 0 && sequence matches Some(position) && position >= -1),
+        Err(_) => !((term matches Some(value) && value >= 0) && (sequence matches Some(position) && position >= -1)),
     }
 ))]
 pub(super) fn replica_coordinates(term: Option<i64>, sequence: Option<i64>) -> Result<(Term, Option<TermSequence>)> {
@@ -135,7 +135,7 @@ fn replica_payload(bytes: &[u8]) -> Result<&[u8]> {
             None => true,
             Some(body) => replica_from_bytes(body).is_none()
                 || (replica_from_bytes(body) matches Some((term, position, message))
-                    && (!(term matches Some(value) && value >= 0 && position matches Some(sequence) && sequence >= -1)
+                    && (!((term matches Some(value) && value >= 0) && (position matches Some(sequence) && sequence >= -1))
                         || !valid_stage(message))),
         },
 ))]
@@ -160,7 +160,7 @@ pub(super) fn decode_replica_frame(bytes: &[u8]) -> Result<ReplicaFrame> {
             None => true,
             Some(body) => replica_from_bytes(body).is_none()
                 || (replica_from_bytes(body) matches Some((term, position, message))
-                    && (!(term matches Some(value) && value >= 0 && position matches Some(sequence) && sequence >= -1)
+                    && (!((term matches Some(value) && value >= 0) && (position matches Some(sequence) && sequence >= -1))
                         || !valid_stage(message))),
         },
 ))]
