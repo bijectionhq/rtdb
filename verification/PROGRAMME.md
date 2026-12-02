@@ -124,6 +124,11 @@ The writer trims only to the bound derived from the active roots and a covering 
 LF L19 follows from RL-9 and ER-9.
 The [Kafka replay header law](rtdb/RTDB/System/Default/ReplayHeader.lean) preserves the previous digest and last effective announcement position across an inert slot.
 The next effective frame must carry the exact replay header at its physical position.
+The [retained-page replay law](rtdb/RTDB/System/Default/PhysicalReplay.lean) starts at a certified cut and checks each effective frame against the journal prefix immediately before its slot.
+When the headers match, replay installs the reference fold at the advertised page cut.
+The overlap check refuses a changed header on a retained duplicate even when its digest is unchanged.
+The overlap check returns no comparison at or below the trim floor.
+The [System proof audit](rtdb/evidence/W0-W10-default-retained-page.md) records the scope and the landed proof inputs.
 
 **Earlier evidence:** The prior recovery models checked listing-based discovery, replay cursor admission and protection of installed checkpoints using TLC, Apalache, mCRL2, AutoHyper and Lean.
 
