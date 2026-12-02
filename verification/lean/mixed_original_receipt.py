@@ -47,20 +47,25 @@ def lower(provider, shared):
                      'fn check_batch<', 'slots.insert((close.source.partition, close.family_token))',
                      'close.policy.check()?', 'facts.insert(&close.logical_fact_id)',
                      'source.world != ROOT || distinct.len() != routes.len() || !distinct.contains(&source) || !new_subject')
-    require_in_order(close, 'impl StoreAddressClose', 'fn writes(&self, held:',
-                     'u64::from_be_bytes', 'unwrap_or(0)', 'epoch.checked_add(1)',
+    require_in_order(close, 'impl StoreAddressClose', 'fn selected_epoch(', 'prior.store_value(&self.epoch_key())?',
+                     'else { return Ok(0); }', 'u64::from_be_bytes', 'fn writes(&self, epoch: u64',
+                     'epoch.checked_add(1)',
                      'let position = stamp.encode()', 'self.source.address_key(CLOSED, &self.family_token, &epoch_bytes)',
                      'let input = [self.source.queue_source().as_slice(), &self.family_token, &epoch_bytes].concat()',
                      'writes.extend(queue_writes(&self.routes, stamp, ordinal, &input))',
                      'impl StoreFactClose', 'let text = self.logical_fact_id.0.as_bytes()',
-                     'self.source.namespace(FACT_CLOSED)', 'segment(&mut marker, text)',
-                     'append_position(&mut marker, stamp, ordinal)', 'self.source.namespace_at_relation(FACT_CLOSE_POLICY)',
-                     'segment(&mut policy, text)', 'append_position(&mut policy, stamp, ordinal)',
+                     'self.source.fact_marker_prefix(&self.logical_fact_id)',
+                     'append_position(&mut marker, stamp, ordinal)',
+                     'self.source.fact_policy_prefix(&self.logical_fact_id)',
+                     'append_position(&mut policy, stamp, ordinal)',
                      'let input = [self.source.queue_source().as_slice(), text].concat()',
                      '[(marker, Some(Vec::new())), (policy, Some(self.policy.encode()))]',
                      'writes.extend(queue_writes(&self.routes, stamp, ordinal, &input))',
                      'fn queue_writes', 'routes.iter().map(', 'route.namespace_at_relation(QUEUE)',
                      'append_position(&mut key, stamp, ordinal)', '(key, Some(input.to_vec()))')
+    require_in_order(close, 'fn fact_marker_prefix(', 'self.namespace(FACT_CLOSED)',
+                     'segment(&mut key, id.0.as_bytes())', 'fn fact_policy_prefix(',
+                     'self.namespace_at_relation(FACT_CLOSE_POLICY)', 'segment(&mut key, id.0.as_bytes())')
     require_in_order(close, 'const STORE_FAMILY: u8 = 32;', 'fn queue_source(',
                      'source[..16].copy_from_slice(&self.partition)', 'source[16..32].copy_from_slice(&self.world)',
                      'source[32..].copy_from_slice(&self.relation)', 'fn place_prefix(',
@@ -74,23 +79,27 @@ def lower(provider, shared):
     require_in_order(provider[RTDB_STAMP], 'pub(super) fn encode(', 'micros as i128 + 0x8000_0000_0000_0000i128',
                      'high >> 56u64', 'high as u8', 'position >> 56u64', 'position as u8')
     require_in_order(close, 'fn stage', 'for (index, close) in closes.entries().enumerate()', 'ADDRESS_CLOSE_ORDINAL_BASE.checked_add(',
-                     'Close::Address(close) =>', 'let held = prior.store_value(&close.epoch_key())?',
-                     'expanded.extend(close.writes(held, stamp, ordinal)?)',
+                     'Close::Address(close) =>', 'let epoch = close.selected_epoch(prior)?;',
+                     'expanded.extend(close.writes(epoch, stamp, ordinal)?)',
                      'Close::Fact(close) =>', 'expanded.extend(close.writes(stamp, ordinal))',
                      'distinct.len() != expanded.len() || written.into_iter().any(|key| distinct.contains(key))',
-                     'Ok(expanded)')
+                     'Ok(ClosePlan::Writes(expanded))')
     native_shift = int(re.search(r'^const ADDRESS_CLOSE_ORDINAL_BASE: u64 = 1 << (\d+);$', close, re.M)[1])
     index = {INDEX: '_index', INDEX.replace('(index)', '(0)'): '0'}[
         re.search(r'ADDRESS_CLOSE_ORDINAL_BASE\.checked_add\((index|0)\)', close)[0]]
     tx = provider[TX]
     resolve = section(tx, '    fn resolve_store(', '    fn decide(')
+    require_in_order(resolve, 'let record_decision = |outcome, effects, after|',
+                     'effects, before: None', 'request: Some(canonical_request)',
+                     'Resolution::Append(PreparedAppend { position, record })')
     require_in_order(resolve, 'let stamp = StoreStamp { micros: sample.0, version: position };',
                      'if ordinary_writes().any(owns_address_key)', 'let address_writes = if !is_denial && let Some(closes) = close_batch',
                      'view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?',
                      'address_close::stage(&prior, closes, stamp, ordinary_writes())?',
+                     'address_close::ClosePlan::Writes(writes) => writes',
                      '.chain(address_writes).chain(marker_writes)', 'then.execute(&ops, &request.key, None)?;',
-                     'then.check_constraints()?', '(outcome, then.effects, then.index)', 'effects, before: None',
-                     'request: Some(canonical_request)', 'Resolution::Append(PreparedAppend { position, record })')
+                     'then.check_constraints()?', '(outcome, then.effects, then.index)',
+                     'Ok(record_decision(outcome, effects, after))')
     held = provider[HELD]
     require_in_order(held, 'impl StoreStamp', 'stamp::encode(self.micros, self.version)', 'fn store_page_unchecked(',
                      'rows.events.range(read.range.ids(read.after.as_deref(), read.reverse))', 'if read.reverse { Box::new(ids.rev()) } else { Box::new(ids) }',
@@ -170,7 +179,8 @@ def lower(provider, shared):
                      'subjects.len() == closes.closes().len()', 'closes.closes().iter().zip(&subjects).filter_map',
                      'ClosureSubject::Epoch(_) => None', 'FactClosurePoint::new(close.target().source().place, *id)',
                      'FactClosurePoint::read_first_at(&fact_points, self.store.as_ref(), at)',
-                     'subjects.into_iter().zip(closes.closes()).enumerate()', 'ClosureSubject::Epoch(epoch) => RootClosedAddress::Epoch(epoch)',
+                     'subjects.into_iter().zip(closes.closes()).enumerate()', 'ClosureSubject::Epoch(epoch) => {', 'close.require_selected_epoch(epoch.epoch)?;',
+                     'RootClosedAddress::Epoch(epoch)',
                      'let through = Precedence { stamp, ordinal: address_close_ordinal(index)? }',
                      'markers.next().flatten()', 'A row close cannot use a later Original marker',
                      'let source = close.target().source()', 'FactClosePolicyPoint::new(source, id,',
@@ -184,6 +194,8 @@ def lower(provider, shared):
                      'AddressCloseTarget::Fact { id, .. }', 'hasher.update(id.as_bytes())',
                      'close.fact_policy_commitment()', 'route(hasher, &close.target().source())',
                      'for written in close.routes()', 'route(hasher, written)',
+                     'if batch.has_epoch_exclusions()', 'for close in batch.closes()',
+                     'let excluded = close.excluded_epochs()', 'hasher.update(&epoch.to_be_bytes())',
                      'fn address_reservation_binding(', 'hasher.update(hold)', 'hash_address_closes(&mut hasher, closes)',
                      'fn require_address_evidence(', 'let (receipt, binding) = decode_receipt(value)?',
                      'receipt.position == position && !receipt.alternative && binding == address_reservation_binding(evidence, closes)')
@@ -270,12 +282,17 @@ def main():
     parser.add_argument('--lean', required=True)
     parser.add_argument('--bijection', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--baseline-only', action='store_true',
+                        help='Check only the exact producer and admitted held recovery.')
     args = parser.parse_args()
     provider = {file: (ROOT / file).read_text() for file in RTDB}
     shared = {file: (args.bijection / file).read_text() for file in BIJECTION}
     template = Path(__file__).with_name('MixedOriginalReceipt.lean.in').read_text()
     declarations = [*re.findall(r'^theorem (\w+)', template, re.M), *WITNESSES]
-    for name, control in {'baseline': None, **CONTROLS}.items():
+    cases = {'baseline': None}
+    if not args.baseline_only:
+        cases.update(CONTROLS)
+    for name, control in cases.items():
         evidence = args.output / name
         evidence.mkdir(parents=True, exist_ok=True)
         changed_provider, changed_shared = provider.copy(), shared.copy()

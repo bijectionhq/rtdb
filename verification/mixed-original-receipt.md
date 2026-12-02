@@ -1,6 +1,8 @@
 # Held recovery of an original mixed Store receipt
 
-This checks the public RTDB native mixed candidate at `4a06298adb5dcccd55749843891d2ecac8d9d677` against Bijection `4f5add36b6caab60993f3405f716c1213f0fff9b`. The current RTDB hosted readiness gates remain off. The native candidate proof uses the public `CloseBatch::WithFacts` owners, independent of the retained private prototype.
+The source check covers the selected successful primary at RTDB `2ccd79032c64099d5be69eec23d56b5660db8afe` and Bijection `84256af92202fd1942c730dffbc74c9acb08973b`. The receiver's address stage supplies its actual `ClosePlan::Writes` arm and the initiating World admits the held Epoch's exact recovered predecessor.
+The binding includes any original excluded-epoch list and this projection assumes all selected epochs are admitted.
+The modeled result covers successful held recovery after a complete append. The hosted mixed Fact readiness gate remains disabled on this RTDB source.
 
 [RTDB stages the selected primary](../rust/crates/tx/src/transact.rs) on the held predecessor. [The close writer](../rust/crates/tx/src/transact/address_close.rs) takes the ordinal from the complete mixed sequence. An Epoch writes the closure stamp and the queue payload carrying the original previous epoch. A Fact writes the empty permanent marker, canonical policy companion, and route steps at its own position in the same append. The ordinary write gate and suffix overlap check protect those keys. The candidate must complete execution and its constraints before it yields the recorded effects. The [ordered publication check](lean/ordered_effect_publication.py) separately checks installation and receipt publication after complete dispatch.
 
@@ -11,5 +13,5 @@ The [source-loading Lean check](lean/mixed_original_receipt.py) checks the match
 Collect the exact Bijection files listed in the [check](lean/mixed_original_receipt.py) under their repository-relative paths for `--bijection`.
 
 ```text
-BIJECTION_LOCAL_EXECUTION=owner-authorized PYTHONDONTWRITEBYTECODE=1 python3 verification/lean/mixed_original_receipt.py --lean /path/to/lean --bijection /path/to/exact-bijection --output target/mixed-original-receipt/check
+BIJECTION_LOCAL_EXECUTION=owner-authorized PYTHONDONTWRITEBYTECODE=1 python3 verification/lean/mixed_original_receipt.py --lean /path/to/lean --bijection /path/to/exact-bijection --output target/mixed-original-receipt/check --baseline-only
 ```
