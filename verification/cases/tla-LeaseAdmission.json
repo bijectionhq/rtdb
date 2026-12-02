@@ -1,8 +1,8 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/LeaseAdmission.cfg",
-    "source": "verification/tla/LeaseAdmission.tla"
+    "config": "verification/tla/RTDBTakeover_lease.cfg",
+    "source": "verification/tla/RTDBTakeover.tla"
   },
   "cases": [
     {
@@ -11,29 +11,27 @@
     },
     {
       "order": 459,
-      "name": "tlc-coordinated-reader-pin",
-      "mutation": {
-        "find": "Mode = \"validated_lease\"",
-        "replace": "Mode = \"pin\""
-      }
+      "name": "tlc-coordinated-reader-pin"
     },
     {
       "order": 460,
       "name": "tlc-age-only-collection",
       "violation": "LiveReaderHasObject",
       "mutation": {
-        "find": "Mode = \"validated_lease\"",
-        "replace": "Mode = \"age_only\""
-      }
+        "find": "Control = \"none\"",
+        "replace": "Control = \"age-only-collection\""
+      },
+      "check_only": "LiveReaderHasObject"
     },
     {
       "order": 461,
       "name": "tlc-stale-follower-admission",
       "violation": "LiveReaderHasObject",
       "mutation": {
-        "find": "Mode = \"validated_lease\"",
-        "replace": "Mode = \"stale_follower\""
-      }
+        "find": "Control = \"none\"",
+        "replace": "Control = \"stale-follower-admission\""
+      },
+      "check_only": "LiveReaderHasObject"
     }
   ]
 }

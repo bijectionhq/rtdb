@@ -14,6 +14,12 @@ vars == <<journal, authority, nodes, acknowledged, sealed, clock, lease>>
 
 LogHead == Len(journal)
 Max(a, b) == IF a >= b THEN a ELSE b
+LastStamp == IF LogHead = 0 THEN 0 ELSE journal[LogHead].stamp
+
+GuardPermits(previousStamp) ==
+    /\ Mode = "Kafka" \/ Control = "unguarded-default" \/ authority.holder = Nobody
+       \/ authority.custody \/ clock >= authority.touched + Quiet
+    /\ Control # "fence-last-stamp" \/ clock > previousStamp
 Node(phase, seen, cover, applied) ==
     [phase |-> phase, seen |-> seen, cover |-> cover, applied |-> applied,
      installed |-> 0, pending |-> 0, readMin |-> 0, readCut |-> 0, reading |-> FALSE]
@@ -41,8 +47,7 @@ Claim(w) ==
     /\ ~authority.ended
     /\ nodes[w].phase = "follower"
     /\ Scenario # "progress" \/ (w = Preferred /\ authority.holder = Nobody)
-    /\ Mode = "Kafka" \/ Control = "unguarded-default" \/ authority.holder = Nobody
-       \/ authority.custody \/ clock >= authority.touched + Quiet
+    /\ GuardPermits(LastStamp)
     /\ authority' = [epoch |-> e, holder |-> w, custody |-> FALSE,
                       touched |-> clock, ended |-> FALSE]
     /\ sealed' = sealed \cup {[epoch |-> e, cover |-> LogHead,
@@ -86,13 +91,15 @@ Serve(w) ==
     /\ nodes' = [nodes EXCEPT ![w].phase = "writable"]
     /\ UNCHANGED <<journal, authority, acknowledged, sealed, clock, lease>>
 
-AppendBatch(w) ==
+AppendBatch(w, observedStamp) ==
     /\ authority.holder = w /\ nodes[w].seen = authority.epoch /\ ~authority.ended
     /\ nodes[w].phase = "writable" /\ nodes[w].pending = 0 /\ LogHead < MaxHead
     /\ nodes[w].applied = LogHead \/ Control = "serve-before-catchup"
     /\ journal' = Append(journal,
           [epoch |-> authority.epoch, owner |-> w, basis |-> nodes[w].applied,
-           installed |-> nodes[w].installed, stamp |-> LogHead + 1])
+           installed |-> nodes[w].installed,
+           stamp |-> IF Control = "stamp-without-carry" THEN observedStamp
+                     ELSE Max(observedStamp, LastStamp + 1)])
     /\ nodes' = [nodes EXCEPT ![w].pending = LogHead + 1]
     /\ authority' = [authority EXCEPT !.touched = clock]
     /\ UNCHANGED <<acknowledged, sealed, clock, lease>>
@@ -164,7 +171,8 @@ Publish ==
 LeaseValid == lease.valid /\ clock < lease.request + Window + 1
 
 LeaseUse ==
-    /\ LeaseValid /\ ~lease.held
+    /\ IF Control = "stale-follower-admission" THEN lease.valid ELSE LeaseValid
+    /\ ~lease.held
     /\ lease' = [lease EXCEPT !.held = TRUE, !.late = lease.published]
     /\ UNCHANGED <<journal, authority, nodes, acknowledged, sealed, clock>>
 
@@ -174,7 +182,8 @@ ReleaseRead ==
     /\ UNCHANGED <<journal, authority, nodes, acknowledged, sealed, clock>>
 
 Reclaim ==
-    /\ lease.published /\ lease.oldPresent /\ ~lease.held
+    /\ lease.published /\ lease.oldPresent
+    /\ ~lease.held \/ Control = "age-only-collection"
     /\ lease' = [lease EXCEPT !.oldPresent = FALSE]
     /\ UNCHANGED <<journal, authority, nodes, acknowledged, sealed, clock>>
 
@@ -191,7 +200,8 @@ Next == Tick \/
         BeginLease \/ ReadBinding \/ CompleteLease \/ CloseBinding \/ Publish \/ LeaseUse \/ ReleaseRead \/ Reclaim \/ Restart
     ELSE
         Custody \/ \E w \in Writers:
-            Claim(w) \/ Touch(w) \/ Install(w) \/ Apply(w) \/ Serve(w) \/ AppendBatch(w) \/
+            Claim(w) \/ Touch(w) \/ Install(w) \/ Apply(w) \/ Serve(w) \/
+            (\E stamp \in (IF Scenario = "stamps" THEN 0..MaxTime ELSE {0}): AppendBatch(w, stamp)) \/
             Acknowledge(w) \/ Crash(w) \/ Retire(w) \/ StartRead(w) \/ ReplyRead(w)
 
 Safety == Init /\ [][Next]_vars
@@ -208,6 +218,7 @@ AcksCovered ==
       /\ \A s \in sealed : journal[ack.at].epoch < s.epoch => ack.at <= s.cover
 
 ResolveBasis == \A i \in 1..LogHead : journal[i].basis = i - 1
+StartIndependentOfRecordedStamp == GuardPermits(LastStamp) = GuardPermits(0)
 StampsIncreasing == \A i, j \in 1..LogHead : i < j => journal[i].stamp < journal[j].stamp
 AppendAfterInstall == \A i \in 1..LogHead : journal[i].installed = journal[i].epoch
 ServeAfterCatchUp == \A w \in Writers : nodes[w].phase = "writable" => nodes[w].cover <= nodes[w].applied

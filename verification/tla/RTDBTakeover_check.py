@@ -7,17 +7,29 @@ import subprocess
 import tempfile
 
 
-BASELINES = ("", "_kafka", "_lease", "_progress", "_kafka_progress")
+BASELINES = ("", "_kafka", "_lease", "_progress", "_kafka_progress", "_stamps")
 CONTROLS = {
     "_control_ack": "AcksCovered",
+    "_control_age_only": "LiveReaderHasObject",
     "_control_catchup": "ServeAfterCatchUp",
     "_control_drain": "NoLateService",
     "_control_guard": "GuardedSealWaited",
     "_control_install": "AppendAfterInstall",
     "_control_response_time": "NoLateService",
     "_control_restart": "LeaseClearedOnRestart",
+    "_control_stamp_gate": "StartIndependentOfRecordedStamp",
+    "_control_stamp_carry": "StampsIncreasing",
+    "_control_stale_follower": "LiveReaderHasObject",
     "_control_stale_read": "FreshReadCovers",
 }
+RECEIPT_CONTROLS = {
+    "_control_slot": "ReceiptNamesTheAttempt",
+    "_control_close": "ClosedReceiptIsAbsent",
+    "_control_directory": "NeverServesDuringOutage",
+    "_control_intake": "BasisNamesCommittedAttempt",
+    "_control_apply": "BasisAppearsAfterApply",
+}
+
 
 
 def main():
@@ -26,16 +38,20 @@ def main():
     parser.add_argument("--tlc", type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
-    for case in (*BASELINES, *CONTROLS):
-        config = f"RTDBTakeover{case}.cfg"
+    checks = (
+        *(("RTDBTakeover", case, CONTROLS.get(case)) for case in (*BASELINES, *CONTROLS)),
+        *(("RTDBTakeoverReceipts", case, RECEIPT_CONTROLS.get(case))
+          for case in ("", *RECEIPT_CONTROLS)),
+    )
+    for module, case, violated in checks:
+        config = f"{module}{case}.cfg"
         with tempfile.TemporaryDirectory(prefix="rtdb-takeover-") as metadir:
             result = subprocess.run(
                 [args.java, "-Xmx1g", "-XX:+UseParallelGC", "-cp", args.tlc, "tlc2.TLC",
                  "-workers", "2", "-metadir", metadir,
-                 "-config", config, "RTDBTakeover.tla"],
+                 "-config", config, f"{module}.tla"],
                 cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120,
             )
-        violated = CONTROLS.get(case)
         if violated:
             if not result.returncode or f"Invariant {violated} is violated" not in result.stdout:
                 raise SystemExit(f"{config}: expected a counterexample to {violated}\n{result.stdout}")

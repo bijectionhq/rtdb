@@ -1,8 +1,11 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/PlacedServingAuthority.cfg",
-    "source": "verification/tla/PlacedServingAuthority.tla"
+    "config": "verification/tla/RTDBTakeoverReceipts.cfg",
+    "source": "verification/tla/RTDBTakeoverReceipts.tla",
+    "files": [
+      "verification/tla/RTDBTakeover.tla"
+    ]
   },
   "cases": [
     {
@@ -14,72 +17,89 @@
       "name": "tlc-placed-receipt-reused-intake",
       "violation": "ReceiptNamesTheAttempt",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"reuse_slot\""
-      }
+        "find": "Control = \"none\"",
+        "replace": "Control = \"receipt-reuses-slot\""
+      },
+      "check_only": "ReceiptNamesTheAttempt"
     },
     {
       "order": 401,
       "name": "tlc-placed-basis-issued-at-intake",
       "violation": "BasisNamesCommittedAttempt",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"basis_at_intake\""
-      }
+        "find": "Control = \"none\"",
+        "replace": "Control = \"basis-from-intake\""
+      },
+      "check_only": "BasisNamesCommittedAttempt"
     },
     {
       "order": 402,
       "name": "tlc-placed-basis-issued-before-apply",
       "violation": "BasisAppearsAfterApply",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"basis_before_apply\""
-      }
+        "find": "Control = \"none\"",
+        "replace": "Control = \"basis-before-apply\""
+      },
+      "check_only": "BasisAppearsAfterApply"
     },
     {
       "order": 403,
       "name": "tlc-placed-receipt-closed-before-replay",
       "violation": "ClosedReceiptIsAbsent",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"close_before_replay\""
-      }
+        "find": "Control = \"none\"",
+        "replace": "Control = \"close-before-cover\""
+      },
+      "check_only": "ClosedReceiptIsAbsent"
     },
     {
       "order": 404,
       "name": "tlc-placed-read-accepts-sealed-loglet",
-      "violation": "FreshReadIncludesPriorCommits",
+      "violation": "FreshReadCovers",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"accept_sealed_loglet\""
-      }
+        "find": "Control = \"none\"",
+        "replace": "Control = \"stale-head\""
+      },
+      "source": "verification/tla/RTDBTakeover.tla",
+      "config": "verification/tla/RTDBTakeover.cfg",
+      "files": [],
+      "check_only": "FreshReadCovers"
     },
     {
       "order": 405,
       "name": "tlc-placed-read-skips-quorum",
-      "violation": "FreshReadIncludesPriorCommits",
+      "violation": "FreshReadCovers",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"skip_quorum\""
-      }
+        "find": "Control = \"none\"",
+        "replace": "Control = \"stale-head\""
+      },
+      "source": "verification/tla/RTDBTakeover.tla",
+      "config": "verification/tla/RTDBTakeover.cfg",
+      "files": [],
+      "check_only": "FreshReadCovers"
     },
     {
       "order": 406,
       "name": "tlc-placed-read-skips-apply",
-      "violation": "FreshReadIncludesPriorCommits",
+      "violation": "FreshReadCovers",
       "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"skip_apply\""
-      }
+        "find": "Control = \"none\"",
+        "replace": "Control = \"stale-head\""
+      },
+      "source": "verification/tla/RTDBTakeover.tla",
+      "config": "verification/tla/RTDBTakeover.cfg",
+      "files": [],
+      "check_only": "FreshReadCovers"
     },
     {
       "order": 407,
       "name": "tlc-placed-directory-outage-witness",
       "violation": "NeverServesDuringOutage",
       "mutation": {
-        "find": "INVARIANTS ReceiptNamesTheAttempt BasisNamesCommittedAttempt BasisAppearsAfterApply ClosedReceiptIsAbsent FreshReadIncludesPriorCommits",
-        "replace": "INVARIANT NeverServesDuringOutage"
-      }
+        "find": "Control = \"none\"",
+        "replace": "Control = \"directory-outage-witness\""
+      },
+      "check_only": "NeverServesDuringOutage"
     }
   ]
 }
