@@ -40,6 +40,32 @@ theorem staging_keeps_empty_batch_after_the_applied_cut :
       (pipe.stage ready).map Resolve.Pipeline.resolverView = some [appliedSlot, some (.batch stagedBatch)] := by
   decide
 
+private def guardedTable : TableRef := ⟨"public", "cells"⟩
+
+private def guardKey : Resolve.Guard.KeyOf := fun _ iid => [iid[0]]
+
+private def pointGuard (key : UInt8) (since : Pos) : Resolve.Guard :=
+  ⟨guardedTable, ⟨.included [key], .included [key]⟩, since⟩
+
+private def guardedHistory : List (Option (Entry Unit)) :=
+  [none,
+   some (.batch ⟨1, [.erase ⟨guardedTable, [Vector.replicate 16 7]⟩ 1], none, none⟩),
+   some (.batch ⟨2, [.put guardedTable (Vector.replicate 16 9) ⟨0, 1⟩ ()], none, none⟩)]
+
+theorem guard_ranges_use_unsigned_lexicographic_endpoints :
+    let range : Resolve.GuardRange := ⟨.included [0x7f], .excluded [0x80]⟩
+    range.contains [0x7f] = true ∧ range.contains [0x7f, 0xff] = true ∧
+      range.contains [0x80] = false ∧ range.contains [0x7e, 0xff] = false := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+theorem guards_use_their_own_bases_and_count_erase_touches :
+    Resolve.Guard.admit guardKey guardedHistory 1 [pointGuard 7 2, pointGuard 9 3] = .ok () ∧
+      Resolve.Guard.admit guardKey guardedHistory 1 [pointGuard 9 2, pointGuard 7 1] = .error (.touched 1 2) ∧
+      Resolve.Guard.admit guardKey guardedHistory 1 [pointGuard 7 0] = .error (.basisRetired 0 0 1) ∧
+      Resolve.Guard.admit guardKey guardedHistory 1 [pointGuard 9 4] =
+        .error (.basisAfterPredecessor 0 4 3) := by
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
 theorem signed_iid_comparison_inverts_the_unsigned_boundary :
     Values.arrowWordBefore 0#64 0x8000000000000000#64 ∧
       (0#64).slt 0x8000000000000000#64 = false := by

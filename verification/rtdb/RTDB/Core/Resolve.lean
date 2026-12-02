@@ -52,6 +52,126 @@ theorem resolve_serializable (resolver : Resolver S Request V Error) (m : Machin
     simpa [validate, prepare, eq_comm] using committed
   · simp [validate, prepare, same] at committed
 
+abbrev GuardKey := List UInt8
+
+inductive GuardEdge where
+  | unbounded
+  | included (key : GuardKey)
+  | excluded (key : GuardKey)
+  deriving DecidableEq, Repr
+
+structure GuardRange where
+  lower : GuardEdge
+  upper : GuardEdge
+  deriving DecidableEq, Repr
+
+def GuardRange.contains (range : GuardRange) (key : GuardKey) : Bool :=
+  let above := match range.lower with
+    | .unbounded => true
+    | .included lower => compare lower key != .gt
+    | .excluded lower => compare lower key == .lt
+  let below := match range.upper with
+    | .unbounded => true
+    | .included upper => compare key upper != .gt
+    | .excluded upper => compare key upper == .lt
+  above && below
+
+structure Guard where
+  table : TableRef
+  range : GuardRange
+  since : Pos
+  deriving DecidableEq, Repr
+
+namespace Guard
+
+inductive Refusal where
+  | basisRetired (guard : Nat) (since floor : Pos)
+  | basisAfterPredecessor (guard : Nat) (since predecessor : Pos)
+  | touched (guard : Nat) (atPos : Pos)
+  deriving DecidableEq, Repr
+
+abbrev KeyOf := TableRef → Iid → GuardKey
+
+def opTouches (keyOf : KeyOf) (guard : Guard) : Op V → Bool
+  | .put table iid _ _ | .delete table iid _ =>
+    table == guard.table && guard.range.contains (keyOf table iid)
+  | .erase scope _ =>
+    scope.table == guard.table && scope.iids.any (fun iid => guard.range.contains (keyOf scope.table iid))
+  | _ => false
+
+def entryTouches (keyOf : KeyOf) (guard : Guard) : Option (Entry V) → Bool
+  | some (.batch batch) => batch.ops.any (opTouches keyOf guard)
+  | _ => false
+
+private def unavailable (guards : List Guard) (floor head : Pos) : Option (Guard × Nat) :=
+  guards.zipIdx.find? fun (guard, _) => decide (guard.since < floor ∨ head < guard.since)
+
+private def firstConflict (keyOf : KeyOf) (h : List (Option (Entry V))) (guards : List Guard) :
+    Option (Nat × Pos) :=
+  (h.zipIdx 1).findSome? fun (entry, pos) =>
+    (guards.findIdx? fun guard => decide (guard.since < pos) && entryTouches keyOf guard entry).map
+      (fun index => (index, pos))
+
+def admit (keyOf : KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) : Except Refusal Unit :=
+  match unavailable guards floor h.length with
+  | some (guard, index) =>
+    if guard.since < floor then .error (.basisRetired index guard.since floor)
+    else .error (.basisAfterPredecessor index guard.since h.length)
+  | none =>
+    match firstConflict keyOf h guards with
+    | some (index, pos) => .error (.touched index pos)
+    | none => .ok ()
+
+private theorem available_iff (guards : List Guard) (floor head : Pos) :
+    unavailable guards floor head = none ↔ ∀ guard ∈ guards, floor ≤ guard.since ∧ guard.since ≤ head := by
+  simp only [unavailable, List.find?_eq_none, Bool.not_eq_true, decide_eq_false_iff_not, not_or,
+    Nat.not_lt]
+  constructor
+  · intro retained guard known
+    obtain ⟨index, inList⟩ : ∃ index, (guard, index) ∈ guards.zipIdx := by
+      have mapped : guard ∈ (guards.zipIdx).map Prod.fst := by simpa [List.zipIdx_map_fst] using known
+      obtain ⟨⟨entry, index⟩, member, rfl⟩ := List.mem_map.mp mapped
+      exact ⟨index, member⟩
+    exact retained (guard, index) inList
+  · intro retained pair member
+    exact retained pair.1 (List.fst_mem_of_mem_zipIdx member)
+
+private theorem no_conflict_iff (keyOf : KeyOf) (h : List (Option (Entry V))) (guards : List Guard) :
+    firstConflict keyOf h guards = none ↔
+    ∀ entry pos, (entry, pos) ∈ h.zipIdx 1 →
+      ∀ guard ∈ guards, guard.since < pos → entryTouches keyOf guard entry = false := by
+  simp [firstConflict, List.findIdx?_eq_none_iff]
+
+private theorem admit_iff (keyOf : KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
+    admit keyOf h floor guards = .ok () ↔
+      unavailable guards floor h.length = none ∧ firstConflict keyOf h guards = none := by
+  cases basis : unavailable guards floor h.length with
+  | none => cases conflict : firstConflict keyOf h guards <;> simp [admit, basis, conflict]
+  | some invalid =>
+    obtain ⟨guard, index⟩ := invalid
+    by_cases retired : guard.since < floor <;> simp [admit, basis, retired]
+
+end Guard
+
+theorem guard_exact (keyOf : Guard.KeyOf) (h : List (Option (Entry V))) (floor : Pos) (guards : List Guard) :
+    Guard.admit keyOf h floor guards = .ok () ↔
+      (∀ guard ∈ guards, floor ≤ guard.since ∧ guard.since ≤ h.length) ∧
+      ∀ guard ∈ guards, ∀ entry pos, h[pos - 1]? = some entry →
+        guard.since < pos → pos < h.length + 1 → Guard.entryTouches keyOf guard entry = false := by
+  rw [Guard.admit_iff, Guard.available_iff, Guard.no_conflict_iff]
+  apply and_congr_right
+  intro _
+  constructor
+  · intro safe guard member entry pos atPos after _
+    have located : (entry, pos) ∈ h.zipIdx 1 :=
+      List.mem_zipIdx_iff_le_and_getElem?_sub.mpr
+        ⟨Nat.succ_le_of_lt (Nat.lt_of_le_of_lt (Nat.zero_le _) after), atPos⟩
+    exact safe entry pos located guard member after
+  · intro safe entry pos located guard member after
+    exact safe guard member entry pos (List.mem_zipIdx_iff_le_and_getElem?_sub.mp located).2 after
+      (List.snd_lt_of_mem_zipIdx located)
+
+
 structure ReadBack where
   pos : Pos
   digest : Digest
