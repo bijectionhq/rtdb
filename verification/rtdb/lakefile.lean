@@ -36,3 +36,7 @@ lean_exe «rtdb-tracecheck» where
   root := `RTDB.Recovery.TraceMain
 
 lean_lib RTDB.Erase
+
+lean_exe «rtdb-oracle» where
+  srcDir := "oracle"
+  root := `Main
