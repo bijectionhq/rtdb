@@ -18,27 +18,27 @@ dev/tla/RTDBDeletionWithoutSpacing.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel
 dev/tla/RTDBRecovery.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 dev/tla/RTDBRecovery.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 dev/tla/RTDBRecoveryEarlyTrim.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-dev/tla/RTDBRecoveryIdentity.cfg	-	tla	port	codex/funded-recovery-hosted-integration	RTDB.Multi.Lineage	design	active
-dev/tla/RTDBRecoveryIdentity.tla	-	tla	port	codex/funded-recovery-hosted-integration	RTDB.Multi.Lineage	design	active
-dev/tla/RTDBRecoveryIdentityReuse.cfg	-	tla	port	codex/funded-recovery-hosted-integration	RTDB.Multi.Lineage	design	active
-dev/tla/RTDBRecoveryIdentityStartup.cfg	-	tla	port	codex/funded-recovery-hosted-integration	RTDB.Multi.Lineage	design	active
+dev/tla/RTDBRecoveryIdentity.cfg	-	tla	port	eg-multi-agent	RTDB.Multi.Lineage	design	active
+dev/tla/RTDBRecoveryIdentity.tla	-	tla	port	eg-multi-agent	RTDB.Multi.Lineage	design	active
+dev/tla/RTDBRecoveryIdentityReuse.cfg	-	tla	port	eg-multi-agent	RTDB.Multi.Lineage	design	active
+dev/tla/RTDBRecoveryIdentityStartup.cfg	-	tla	port	eg-multi-agent	RTDB.Multi.Lineage	design	active
 dev/tla/RTDBRecoveryLostQuorum.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 dev/tla/RTDBRecoveryPartialSync.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 dev/tla/RTDBRecoveryRepeatedRestart.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 dev/tla/RTDBRecoveryWitness.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 rust/crates/auth/src/store_scope/prefix.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	rewrite	r-w7-erase	envelope / framing_decoders (with W2)	design	active
-rust/crates/db/src/acknowledged.rs	retained_watch_ack	verus	merge	codex/funded-recovery-hosted-integration	fold	design	active
-rust/crates/db/src/commissioning/entry.rs	retained_watch_journal	verus	rewrite	codex/funded-recovery-hosted-integration	envelope / framing_decoders (with W2)	design	active
-rust/crates/db/src/journal/record_frame.rs	retained_watch_journal	verus	rewrite	codex/funded-recovery-hosted-integration	envelope / framing_decoders (with W2)	design	active
-rust/crates/db/src/journal/replay_order.rs	fold	verus	keep	codex/funded-recovery-hosted-integration	fold	design	active
-rust/crates/db/src/journal/replay_order.rs	hosted_checkpoint_replay	verus	merge	codex/funded-recovery-hosted-integration	fold	design	retired
-rust/crates/db/src/journal/replay_order.rs	hosted_replay_driver	verus	merge	codex/funded-recovery-hosted-integration	fold	design	retired
-rust/crates/db/src/multi/replay_protection/decision.rs	hosted_replay_custody	verus	retire	codex/funded-recovery-hosted-integration	retire with the C.4 / D.3 mechanism	design	active
-rust/crates/db/src/multi/retirement/decision.rs	replicated_terminal_disposal	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-rust/crates/db/src/multi/store_hold/admission.rs	retained_store_delivery	verus	move	codex/funded-recovery-hosted-integration	Bijection Store adapter	design	active
-rust/crates/db/src/replay/change_history.rs	retained_change_history	verus	rewrite	codex/funded-recovery-hosted-integration	fold/src/changes.rs	design	active
-rust/crates/db/src/replay/effect_prefix.rs	retained_watch_effects	verus	move	codex/funded-recovery-hosted-integration	Bijection Store adapter	design	active
+rust/crates/db/src/acknowledged.rs	retained_watch_ack	verus	merge	eg-multi-holder	fold	design	active
+rust/crates/db/src/commissioning/entry.rs	retained_watch_journal	verus	rewrite	eg-multi-holder	envelope / framing_decoders (with W2)	design	active
+rust/crates/db/src/journal/record_frame.rs	retained_watch_journal	verus	rewrite	eg-multi-holder	envelope / framing_decoders (with W2)	design	active
+rust/crates/db/src/journal/replay_order.rs	fold	verus	keep	eg-multi-holder	fold	design	active
+rust/crates/db/src/journal/replay_order.rs	hosted_checkpoint_replay	verus	merge	eg-multi-holder	fold	design	retired
+rust/crates/db/src/journal/replay_order.rs	hosted_replay_driver	verus	merge	eg-multi-holder	fold	design	retired
+rust/crates/db/src/multi/replay_protection/decision.rs	hosted_replay_custody	verus	retire	eg-multi-holder	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/db/src/multi/retirement/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-holder	erase_kernel (lane files by W8)	design	active
+rust/crates/db/src/multi/store_hold/admission.rs	retained_store_delivery	verus	move	eg-multi-holder	Bijection Store adapter	design	active
+rust/crates/db/src/replay/change_history.rs	retained_change_history	verus	rewrite	eg-multi-holder	fold/src/changes.rs	design	active
+rust/crates/db/src/replay/effect_prefix.rs	retained_watch_effects	verus	move	eg-multi-holder	Bijection Store adapter	design	active
 rust/crates/directory/src/receiver_clock_step.rs	receiver_clock	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 rust/crates/flight-sql/src/server/egress_gate.rs	retained_store_delivery	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/flight-sql/src/v1/store/append_decode.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
@@ -91,16 +91,16 @@ rust/crates/index/src/row_address.rs	live_row_address	verus	keep	r-w5-compaction
 rust/crates/index/src/tiered_publication.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
 rust/crates/maintenance/src/merge/row_heap.rs	compaction_heap	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/maintenance/src/retention.rs	catalog_reclamation	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-rust/crates/multi/src/admin/holder_handoff.rs	holder_handoff	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-rust/crates/multi/src/application/disposal/decision.rs	replicated_terminal_disposal	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-rust/crates/multi/src/member_probe.rs	member_probe	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-rust/crates/multi/src/replay_admission.rs	replay_admission	verus	retire	codex/funded-recovery-hosted-integration	tenure session and policy	design	active
-rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	codex/funded-recovery-hosted-integration	retire with the C.4 / D.3 mechanism	design	active
-rust/crates/node/src/node/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	codex/funded-recovery-hosted-integration	retire with the C.4 / D.3 mechanism	design	active
-rust/crates/node/src/ordered_index/replay_coverage.rs	ordered_replay	verus	keep	codex/funded-recovery-hosted-integration	RTDB.Recovery / RTDB.Multi	design	active
-rust/crates/node/src/serving/store_watch_window.rs	retained_change_history	verus	rewrite	codex/funded-recovery-hosted-integration	fold/src/changes.rs	design	active
-rust/crates/node/src/serving/store_watch_window.rs	retained_store_watch	verus	move	codex/funded-recovery-hosted-integration	Bijection Store adapter	design	active
+rust/crates/multi/src/admin/holder_handoff.rs	holder_handoff	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+rust/crates/multi/src/application/disposal/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+rust/crates/multi/src/member_probe.rs	member_probe	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+rust/crates/multi/src/replay_admission.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	active
+rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/node/src/node/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
+rust/crates/node/src/ordered_index/replay_coverage.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
+rust/crates/node/src/serving/store_watch_window.rs	retained_change_history	verus	rewrite	eg-multi-serve	fold/src/changes.rs	design	active
+rust/crates/node/src/serving/store_watch_window.rs	retained_store_watch	verus	move	eg-multi-serve	Bijection Store adapter	design	active
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query/src/limit_bounds.rs	limit_bounds	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query/src/owned_range_order.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
@@ -129,7 +129,7 @@ rust/crates/replication/src/retirement_receipt.rs	trie_removal_receipt	verus	mer
 rust/crates/search/src/member_bounds.rs	search_member	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/search/src/rank_windows.rs	search_windows	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/search/src/rectangle.rs	search_visibility	verus	keep	r-w4-query	RTDB.Query	design	active
-rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_terminal_disposal	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
+rust/crates/server/src/multi/activation/retirement/decision.rs	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
 rust/crates/storage/src/lease_decision.rs	read_lease	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/storage/src/log/guarded_sample.rs	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 rust/crates/storage/src/read_drain_decision.rs	hosted_replay_custody	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
@@ -277,118 +277,118 @@ verification/lean/ordinary_store_selection.py	-	lean	move	r-w9-retire-docs	Bijec
 verification/lean/ordinary_store_stamp.py	-	lean	move	r-w9-retire-docs	Bijection Store adapter / RTDB.Core.Resolve	design	active
 verification/maude/Resolution.maude	-	maude	port	r-w1-core	RTDB.Core.Resolve	design	retired
 verification/mcrl2/CheckpointDiscovery.mcrl2	-	mcrl2	retire	r-w9-retire-docs	L15	design	active
-verification/multi/check.sh	-	lean	keep	codex/funded-recovery-hosted-integration	Multi model harness until ports land	inferred	active
-verification/multi/check_journal_trace.lean	-	lean	keep	codex/funded-recovery-hosted-integration	Multi model harness until ports land	inferred	active
-verification/multi/compose/ForkCustody.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Erase.Forks (W7)	design	active
-verification/multi/compose/NativeAcknowledgement.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Read.Ack (W2)	design	active
-verification/multi/compose/README.md	-	lean	keep	codex/funded-recovery-hosted-integration	Multi model harness until ports land	inferred	active
-verification/multi/compose/SurvivorCheckpoint.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lakefile.lean	-	lean	keep	codex/funded-recovery-hosted-integration	Multi model harness until ports land	inferred	active
-verification/multi/lean-toolchain	-	lean	keep	codex/funded-recovery-hosted-integration	Multi model harness until ports land	inferred	active
-verification/multi/lean/CheckpointReplay.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Recovery (W2)	design	active
-verification/multi/lean/CheckpointTrim.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Recovery (W2)	design	active
-verification/multi/lean/FencedTermAdmission.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Log.Kafka (W1)	design	active
-verification/multi/lean/GatewayReplay.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/HeldWorldsOrder.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/check.sh	-	lean	keep	eg-multi-agent	Multi model harness until ports land	inferred	active
+verification/multi/check_journal_trace.lean	-	lean	keep	eg-multi-agent	Multi model harness until ports land	inferred	active
+verification/multi/compose/ForkCustody.lean	-	lean	port	eg-multi-agent	RTDB.Erase.Forks (W7)	design	active
+verification/multi/compose/NativeAcknowledgement.lean	-	lean	port	eg-multi-agent	RTDB.Read.Ack (W2)	design	active
+verification/multi/compose/README.md	-	lean	keep	eg-multi-agent	Multi model harness until ports land	inferred	active
+verification/multi/compose/SurvivorCheckpoint.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lakefile.lean	-	lean	keep	eg-multi-agent	Multi model harness until ports land	inferred	active
+verification/multi/lean-toolchain	-	lean	keep	eg-multi-agent	Multi model harness until ports land	inferred	active
+verification/multi/lean/CheckpointReplay.lean	-	lean	port	eg-multi-agent	RTDB.Recovery (W2)	design	active
+verification/multi/lean/CheckpointTrim.lean	-	lean	port	eg-multi-agent	RTDB.Recovery (W2)	design	active
+verification/multi/lean/FencedTermAdmission.lean	-	lean	port	eg-multi-agent	RTDB.Log.Kafka (W1)	design	active
+verification/multi/lean/GatewayReplay.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/HeldWorldsOrder.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
 verification/multi/lean/IdempotencyWindow.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	design	retired
-verification/multi/lean/InstalledJournalGuards.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/OrderedCapacity.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/OrderedJournal.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/OrderedQuorum.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/Quorum.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/Recency.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Repr.Recency (W4 / W5)	design	active
-verification/multi/lean/RecoveryWinner.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/RepairBoundary.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/RepairPrefix.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/ReplayClosure.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Reclaim.Log (W3)	design	active
-verification/multi/lean/ReplayPermit.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/ReplicaPromise.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/RetainedAudit.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Multi.Lineage	design	active
-verification/multi/lean/RetainedJournal.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/ServingFailure.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/TemporalCeiling.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Core.Temporal (W4)	design	active
-verification/multi/lean/TemporalHistory.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Core.Temporal (W4)	design	active
-verification/multi/lean/TemporalProjection.lean	-	lean	port	codex/funded-recovery-hosted-integration	RTDB.Core.Temporal (W4)	design	active
-verification/multi/lean/TerminalJournal.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/TimedEvidenceAudit.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/lean/WorkerRoster.lean	-	lean	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCatalogReaderBatch.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCatalogReaderBatch.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCatalogReaderBatchAbsentRelease.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCatalogReaderBatchStaleVersion.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCellTransfer.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCellTransfer.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCellTransferAttempts.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCellTransferAttempts.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCellTransferAttemptsClosePrepared.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCellTransferAttemptsDisposeSelected.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCellTransferAttemptsEarlySourceDisposal.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCellTransferAttemptsReuseGeneration.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCellTransferAttemptsSkipDrain.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCellTransferAttemptsStaleAttempt.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBCellTransferWithoutFrames.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBDeletion.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBDeletion.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBDeletionUndrainedAdministrator.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBDeletionWithoutLegacyHorizon.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBDeletionWithoutSpacing.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayPaths.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayPaths.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayPathsChangedAuth.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayPathsCrowded.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayPathsDirectOnly.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayPathsOverflowFirst.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayPathsTcpOnly.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayReplay.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayReplay.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayReplayMalformedKey.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayReplayRenewedWindow.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBGatewayReplaySqlKey.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBJournalReplacement.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBJournalReplacement.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBJournalReplacementPartialCopy.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBJournalReplacementUnpublishedTrim.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBPlacedOpen.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBPlacedOpen.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBPlacedOpenAfterShutdown.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBPlacedOpenSerial.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecovery.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecovery.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecoveryEarlyTrim.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecoveryIdentity.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecoveryIdentity.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecoveryIdentityReuse.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecoveryIdentityStartup.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecoveryLostQuorum.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecoveryPartialSync.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecoveryRepeatedRestart.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecoveryTwoReplacements.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBRecoveryWitness.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBReplayPermit.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBReplayPermit.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBReplayPermitBatch.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBReplayPermitDelayedOriginal.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBReplayPermitEarlyExpiry.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBReplayPermitErasedMarker.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBReplayPermitLegacyWriter.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBReplayResolver.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBReplayResolver.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBReplayResolverWithoutAssertion.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingFailure.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingFailure.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingFailureControlOnly.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingFailureOneDial.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingFailureStaleProbe.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingPrefixRetirement.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingPrefixRetirement.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingPrefixRetirementIgnoreDrain.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingPrefixRetirementIgnoreFence.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingPrefixRetirementIgnoreRetained.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingPrefixRetirementIgnoreTrim.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBServingPrefixRetirementSharedPrefix.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBSetupReplay.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBSetupReplay.tla	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
-verification/multi/tla/RTDBSetupReplayStaleCheck.cfg	-	tla	retire	codex/funded-recovery-hosted-integration	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/InstalledJournalGuards.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/OrderedCapacity.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/OrderedJournal.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/OrderedQuorum.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/Quorum.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/Recency.lean	-	lean	port	eg-multi-agent	RTDB.Repr.Recency (W4 / W5)	design	active
+verification/multi/lean/RecoveryWinner.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/RepairBoundary.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/RepairPrefix.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/ReplayClosure.lean	-	lean	port	eg-multi-agent	RTDB.Reclaim.Log (W3)	design	active
+verification/multi/lean/ReplayPermit.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/ReplicaPromise.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/RetainedAudit.lean	-	lean	port	eg-multi-agent	RTDB.Multi.Lineage	design	active
+verification/multi/lean/RetainedJournal.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/ServingFailure.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/TemporalCeiling.lean	-	lean	port	eg-multi-agent	RTDB.Core.Temporal (W4)	design	active
+verification/multi/lean/TemporalHistory.lean	-	lean	port	eg-multi-agent	RTDB.Core.Temporal (W4)	design	active
+verification/multi/lean/TemporalProjection.lean	-	lean	port	eg-multi-agent	RTDB.Core.Temporal (W4)	design	active
+verification/multi/lean/TerminalJournal.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/TimedEvidenceAudit.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/lean/WorkerRoster.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCatalogReaderBatch.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCatalogReaderBatch.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCatalogReaderBatchAbsentRelease.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCatalogReaderBatchStaleVersion.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCellTransfer.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCellTransfer.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCellTransferAttempts.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCellTransferAttempts.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCellTransferAttemptsClosePrepared.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCellTransferAttemptsDisposeSelected.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCellTransferAttemptsEarlySourceDisposal.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCellTransferAttemptsReuseGeneration.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCellTransferAttemptsSkipDrain.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCellTransferAttemptsStaleAttempt.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBCellTransferWithoutFrames.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBDeletion.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBDeletion.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBDeletionUndrainedAdministrator.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBDeletionWithoutLegacyHorizon.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBDeletionWithoutSpacing.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayPaths.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayPaths.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayPathsChangedAuth.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayPathsCrowded.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayPathsDirectOnly.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayPathsOverflowFirst.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayPathsTcpOnly.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayReplay.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayReplay.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayReplayMalformedKey.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayReplayRenewedWindow.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBGatewayReplaySqlKey.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBJournalReplacement.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBJournalReplacement.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBJournalReplacementPartialCopy.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBJournalReplacementUnpublishedTrim.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBPlacedOpen.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBPlacedOpen.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBPlacedOpenAfterShutdown.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBPlacedOpenSerial.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecovery.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecovery.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecoveryEarlyTrim.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecoveryIdentity.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecoveryIdentity.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecoveryIdentityReuse.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecoveryIdentityStartup.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecoveryLostQuorum.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecoveryPartialSync.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecoveryRepeatedRestart.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecoveryTwoReplacements.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBRecoveryWitness.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBReplayPermit.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBReplayPermit.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBReplayPermitBatch.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBReplayPermitDelayedOriginal.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBReplayPermitEarlyExpiry.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBReplayPermitErasedMarker.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBReplayPermitLegacyWriter.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBReplayResolver.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBReplayResolver.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBReplayResolverWithoutAssertion.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingFailure.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingFailure.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingFailureControlOnly.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingFailureOneDial.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingFailureStaleProbe.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingPrefixRetirement.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingPrefixRetirement.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingPrefixRetirementIgnoreDrain.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingPrefixRetirementIgnoreFence.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingPrefixRetirementIgnoreRetained.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingPrefixRetirementIgnoreTrim.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBServingPrefixRetirementSharedPrefix.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBSetupReplay.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBSetupReplay.tla	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
+verification/multi/tla/RTDBSetupReplayStaleCheck.cfg	-	tla	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
 verification/ordered-index/Axioms.lean	-	lean	retire	r-w9-retire-docs	RTDB axiom audit	design	active
 verification/ordered-index/Buckets.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Layout	design	active
 verification/ordered-index/CatalogRetirement.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
@@ -728,11 +728,11 @@ verification/verus/guarded_append_sample/area.json	-	verus	merge	r-w6-tenure	wri
 verification/verus/guarded_append_sample/area.json	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 verification/verus/guarded_append_sample/proof.rs	-	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
 verification/verus/guarded_append_sample/proof.rs	guarded_append_sample	verus	merge	r-w6-tenure	writer_session / takeover_policy	design	active
-verification/verus/holder_handoff/README.md	-	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-verification/verus/holder_handoff/area.json	-	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-verification/verus/holder_handoff/area.json	holder_handoff	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-verification/verus/holder_handoff/proof.rs	-	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-verification/verus/holder_handoff/proof.rs	holder_handoff	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
+verification/verus/holder_handoff/README.md	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+verification/verus/holder_handoff/area.json	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+verification/verus/holder_handoff/area.json	holder_handoff	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+verification/verus/holder_handoff/proof.rs	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+verification/verus/holder_handoff/proof.rs	holder_handoff	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
 verification/verus/hosted_checkpoint_replay/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_checkpoint_replay/area.json	hosted_checkpoint_replay	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/hosted_checkpoint_replay/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
@@ -802,12 +802,12 @@ verification/verus/maintenance_class/laws.rs	-	verus	rewrite	r-w2-fold	checkpoin
 verification/verus/maintenance_class/laws.rs	maintenance_class	verus	rewrite	r-w2-fold	checkpoint bound	design	active
 verification/verus/maintenance_class/proof.rs	-	verus	rewrite	r-w2-fold	checkpoint bound	design	active
 verification/verus/maintenance_class/proof.rs	maintenance_class	verus	rewrite	r-w2-fold	checkpoint bound	design	active
-verification/verus/member_probe/area.json	-	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-verification/verus/member_probe/area.json	member_probe	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-verification/verus/member_probe/laws.rs	-	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-verification/verus/member_probe/laws.rs	member_probe	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-verification/verus/member_probe/proof.rs	-	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
-verification/verus/member_probe/proof.rs	member_probe	verus	merge	codex/funded-recovery-hosted-integration	writer_session / takeover_policy	design	active
+verification/verus/member_probe/area.json	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+verification/verus/member_probe/area.json	member_probe	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+verification/verus/member_probe/laws.rs	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+verification/verus/member_probe/laws.rs	member_probe	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+verification/verus/member_probe/proof.rs	-	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
+verification/verus/member_probe/proof.rs	member_probe	verus	merge	eg-multi-route	writer_session / takeover_policy	design	active
 verification/verus/native_acknowledgement/README.md	-	verus	merge	r-w2-fold	fold	design	active
 verification/verus/native_acknowledgement/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/native_acknowledgement/area.json	native_acknowledgement	verus	merge	r-w2-fold	fold	design	retired
@@ -822,10 +822,10 @@ verification/verus/native_append_projection/laws.rs	-	verus	merge	r-w2-fold	fram
 verification/verus/native_append_projection/laws.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
 verification/verus/native_append_projection/proof.rs	-	verus	merge	r-w2-fold	framing_decoders	design	retired
 verification/verus/native_append_projection/proof.rs	native_append_projection	verus	merge	r-w2-fold	framing_decoders	design	retired
-verification/verus/ordered_replay/area.json	-	verus	keep	codex/funded-recovery-hosted-integration	RTDB.Recovery / RTDB.Multi	design	active
-verification/verus/ordered_replay/area.json	ordered_replay	verus	keep	codex/funded-recovery-hosted-integration	RTDB.Recovery / RTDB.Multi	design	active
-verification/verus/ordered_replay/proof.rs	-	verus	keep	codex/funded-recovery-hosted-integration	RTDB.Recovery / RTDB.Multi	design	active
-verification/verus/ordered_replay/proof.rs	ordered_replay	verus	keep	codex/funded-recovery-hosted-integration	RTDB.Recovery / RTDB.Multi	design	active
+verification/verus/ordered_replay/area.json	-	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
+verification/verus/ordered_replay/area.json	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
+verification/verus/ordered_replay/proof.rs	-	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
+verification/verus/ordered_replay/proof.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
 verification/verus/owned_change_group/area.json	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/owned_change_group/area.json	owned_change_group	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 verification/verus/owned_change_group/laws.rs	-	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
@@ -871,12 +871,12 @@ verification/verus/recovered_writer_activation/laws.rs	-	verus	merge	r-w2-fold	f
 verification/verus/recovered_writer_activation/laws.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/proof.rs	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/recovered_writer_activation/proof.rs	recovered_writer_activation	verus	merge	r-w2-fold	fold	design	retired
-verification/verus/replay_admission/area.json	-	verus	retire	codex/funded-recovery-hosted-integration	tenure session and policy	design	active
-verification/verus/replay_admission/area.json	replay_admission	verus	retire	codex/funded-recovery-hosted-integration	tenure session and policy	design	active
-verification/verus/replay_admission/laws.rs	-	verus	retire	codex/funded-recovery-hosted-integration	tenure session and policy	design	active
-verification/verus/replay_admission/laws.rs	replay_admission	verus	retire	codex/funded-recovery-hosted-integration	tenure session and policy	design	active
-verification/verus/replay_admission/proof.rs	-	verus	retire	codex/funded-recovery-hosted-integration	tenure session and policy	design	active
-verification/verus/replay_admission/proof.rs	replay_admission	verus	retire	codex/funded-recovery-hosted-integration	tenure session and policy	design	active
+verification/verus/replay_admission/area.json	-	verus	retire	eg-multi-agent	tenure session and policy	design	active
+verification/verus/replay_admission/area.json	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	active
+verification/verus/replay_admission/laws.rs	-	verus	retire	eg-multi-agent	tenure session and policy	design	active
+verification/verus/replay_admission/laws.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	active
+verification/verus/replay_admission/proof.rs	-	verus	retire	eg-multi-agent	tenure session and policy	design	active
+verification/verus/replay_admission/proof.rs	replay_admission	verus	retire	eg-multi-agent	tenure session and policy	design	active
 verification/verus/replay_closure/README.md	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/replay_closure/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/replay_closure/area.json	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
@@ -888,12 +888,12 @@ verification/verus/replay_closure/production.rs	-	verus	merge	r-w3-reclaim	recla
 verification/verus/replay_closure/production.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/replay_closure/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/replay_closure/proof.rs	replay_closure	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
-verification/verus/replay_deadline/area.json	-	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-verification/verus/replay_deadline/area.json	replay_deadline	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-verification/verus/replay_deadline/laws.rs	-	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-verification/verus/replay_deadline/laws.rs	replay_deadline	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-verification/verus/replay_deadline/proof.rs	-	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-verification/verus/replay_deadline/proof.rs	replay_deadline	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
+verification/verus/replay_deadline/area.json	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+verification/verus/replay_deadline/area.json	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+verification/verus/replay_deadline/laws.rs	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+verification/verus/replay_deadline/laws.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+verification/verus/replay_deadline/proof.rs	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+verification/verus/replay_deadline/proof.rs	replay_deadline	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
 verification/verus/replay_floor/area.json	-	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/replay_floor/area.json	replay_floor	verus	merge	r-w2-fold	fold	design	retired
 verification/verus/replay_floor/laws.rs	-	verus	merge	r-w2-fold	fold	design	retired
@@ -923,10 +923,10 @@ verification/verus/replica_admission/laws.rs	-	verus	keep	r-w2-fold	RTDB.Recover
 verification/verus/replica_admission/laws.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/replica_admission/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
 verification/verus/replica_admission/proof.rs	replica_admission	verus	keep	r-w2-fold	RTDB.Recovery / RTDB.Log.Kafka	design	active
-verification/verus/replicated_terminal_disposal/area.json	-	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-verification/verus/replicated_terminal_disposal/area.json	replicated_terminal_disposal	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-verification/verus/replicated_terminal_disposal/proof.rs	-	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
-verification/verus/replicated_terminal_disposal/proof.rs	replicated_terminal_disposal	verus	merge	codex/funded-recovery-hosted-integration	erase_kernel (lane files by W8)	design	active
+verification/verus/replicated_terminal_disposal/area.json	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+verification/verus/replicated_terminal_disposal/area.json	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+verification/verus/replicated_terminal_disposal/proof.rs	-	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
+verification/verus/replicated_terminal_disposal/proof.rs	replicated_terminal_disposal	verus	merge	eg-multi-agent	erase_kernel (lane files by W8)	design	active
 verification/verus/reset_retirement/area.json	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/reset_retirement/area.json	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	active
 verification/verus/reset_retirement/laws.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	active

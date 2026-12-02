@@ -25,6 +25,22 @@ TARGETS = dict(zip(
     ("W0", "W1", "W2", "W3", "W4", "W5", "W6", "W7", "W8", "W9", "W11"),
     ("t1", "t1", "t2", "t3", "t4", "t3", "t4", "t3", "t4", "t4", "t4"),
 ))
+TARGETS.update({
+    f"EG-W{number}": target for number, target in enumerate(
+        ("t2", "t3", "t4", "t3", "t2", "t3", "t3", "t4", "t2", "t3", "t4", "t2"), 1,
+    )
+})
+READINESS_FEATURES = {
+    "rtdb-journal-logkeeper": {"dst"},
+    "rtdb-db": {"dst"},
+    "rtdb-node": {"multi"},
+    "rtdb-multi": {"dst"},
+    "rtdb-server": {"multi"},
+    "rtdb-flight-sql": {"dst"},
+    "rtdb-directory": {"network", "dynamodb"},
+    "rtdb-simulation": set(),
+}
+PHASE_1B_CLOSED = "closed p1b = true"
 DISALLOWED_METHODS = (
     "std::time::SystemTime::now", "std::time::Instant::now",
     "rtdb_types::Timestamp::now", "chrono::Utc::now", "chrono::Local::now",
@@ -51,6 +67,70 @@ def tool_environment():
 
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+
+def readiness_status(evidence):
+    results = {}
+    for step, field, subcommand in (("2", "compilation", "check"), ("3", "tests", "test")):
+        options = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+        options.add_argument("--locked", action="store_true")
+        options.add_argument("-p", "--package", action="append", default=[])
+        options.add_argument("--features", "-F", action="append", default=[])
+        if subcommand == "check":
+            options.add_argument("--tests", action="store_true")
+        covered = set()
+        lines = evidence.get(step, "").splitlines()
+        for line, detail in zip(lines, lines[1:] + [""]):
+            match = re.fullmatch(r"- `" + GUARD + r" (.*)` \(rust\): exit 0", line)
+            if not match:
+                continue
+            try:
+                command = shlex.split(match[1])
+                if command[1:3] == ["cargo", subcommand]:
+                    command = command[1:]
+                if command[:2] != ["cargo", subcommand]:
+                    continue
+                args, extra = options.parse_known_args(command[2:])
+            except (ValueError, argparse.ArgumentError):
+                continue
+            if not args.locked or len(args.package) != 1 or not args.features or extra:
+                continue
+            if subcommand == "check" and not args.tests:
+                continue
+            if subcommand == "test" and not re.fullmatch(r"  - Tests passed: [1-9]\d*", detail):
+                continue
+            package = args.package[0]
+            features = set(re.split(r"[,\s]+", ",".join(args.features))) - {""}
+            features = {feature.removeprefix(f"{package}/") for feature in features}
+            if package in READINESS_FEATURES and READINESS_FEATURES[package] <= features:
+                covered.add(package)
+        results[field] = "pass" if covered == READINESS_FEATURES.keys() else "not_run"
+    closed = f"- {PHASE_1B_CLOSED}" in evidence.get("11", "").splitlines()
+    results["runtime_discovery"] = "pass" if closed and all(
+        result == "pass" for result in results.values()
+    ) else "not_run"
+    return results
+
+
+def landed_readiness_evidence():
+    main = git("rev-parse", "origin/main")
+    evidence = {}
+    for step in ("2", "3", "11"):
+        path = f"verification/rtdb/evidence/EG-W1-{step}.md"
+        if not git("ls-tree", main, "--", path):
+            continue
+        report = git("show", f"{main}:{path}")
+        sha = re.search(r"^- SHA: `([a-f0-9]{40})`$", report, re.M)
+        if not (sha and "- Worktree changes: none" in report.splitlines()
+                and report.endswith("\nResult: PASS")):
+            continue
+        result = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", sha[1], main], cwd=ROOT,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        if result.returncode == 0:
+            evidence[step] = report
+    return evidence
 
 
 def changed_paths(revision_range):
@@ -258,6 +338,8 @@ class Gate:
                           + (f" ({reason}; process exit {result.returncode})" if reason else ""))
         if command[:2] == ["cargo", "test"]:
             self.lines.append(f"  - Tests passed: {test_count(output)}")
+        if code == 0 and PHASE_1B_CLOSED in output.splitlines():
+            self.lines.append(f"- {PHASE_1B_CLOSED}")
         if code:
             raise ValueError(reason or f"command exited {code}")
 
@@ -302,6 +384,8 @@ def run_gate(args):
         commands = [shlex.split(command) for command in args.command]
         if args.workstream == "W0":
             commands = infrastructure_commands(args.step) + commands
+        if (args.workstream, args.step) == ("EG-W1", "1"):
+            commands = [python_script("check_owners.py"), python_script("gate.py", "--selftest"), *commands]
         if any(not command for command in commands):
             raise ValueError("--command must not be empty")
         for command in commands:
@@ -376,6 +460,27 @@ def run_gate(args):
 
 
 class GateTests(unittest.TestCase):
+    def test_readiness_uses_complete_build_and_test_evidence_and_phase_1b(self):
+        def commands(subcommand, extra=""):
+            detail = "\n  - Tests passed: 1" if subcommand == "test" else ""
+            return "\n".join(
+                f"- `{GUARD} /host/heavy.sh cargo {subcommand} --locked -p {package} "
+                f"--features={','.join(sorted(features))}{extra}` (rust): exit 0{detail}"
+                for package, features in READINESS_FEATURES.items()
+            )
+
+        build = commands("check", " --tests")
+        tests = commands("test")
+        closure = f"- {PHASE_1B_CLOSED}"
+        self.assertEqual(readiness_status({"2": build, "3": tests, "11": closure}), {
+            "compilation": "pass", "tests": "pass", "runtime_discovery": "pass",
+        })
+        self.assertEqual(readiness_status({"2": build, "3": tests})["runtime_discovery"], "not_run")
+        self.assertEqual(readiness_status({"2": commands("check")})["compilation"], "not_run")
+        self.assertEqual(readiness_status({"3": commands("test", " one_test")})["tests"], "not_run")
+        self.assertEqual(readiness_status({"3": tests.replace("--features=multi", "--features=")})["tests"], "not_run")
+        self.assertEqual(readiness_status({"3": tests.replace("Tests passed: 1", "Tests passed: 0")})["tests"], "not_run")
+
     def test_guard_prefix_precedes_semaphore(self):
         self.assertEqual(
             guarded(["cargo", "test"], {"RTDB_HEAVY": "heavy"}, heavy=True),
@@ -414,6 +519,10 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--probe", action="store_true", help="check the wave toolchain pins and report free disk")
     mode.add_argument("--selftest", action="store_true")
+    mode.add_argument("--status", action="store_true",
+                      help="print implementation status using clean, landed EG-W1-2, EG-W1-3 and EG-W1-11 evidence")
+    mode.add_argument("--write-status", action="store_true",
+                      help="regenerate rust/implementation-status.json using the landed readiness evidence")
     parser.add_argument("workstream", choices=TARGETS, nargs="?")
     parser.add_argument("step", nargs="?")
     parser.add_argument("--range", help="git diff range for automatic checks (default: worktree since the upstream merge base)")
@@ -433,6 +542,16 @@ def main():
         return bool(errors)
     if args.selftest:
         return not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(GateTests)).wasSuccessful()
+    if args.status or args.write_status:
+        path = RUST / "implementation-status.json"
+        status = json.loads(path.read_text())
+        status.update(readiness_status(landed_readiness_evidence()))
+        output = json.dumps(status, indent=2) + "\n"
+        if args.write_status:
+            path.write_text(output)
+        else:
+            print(output, end="")
+        return 0
     if not args.workstream or not args.step or not re.fullmatch(r"[\w.-]+", args.step):
         parser.error("supply a workstream and a step name")
     if bool(args.oracle) != bool(args.fixture):

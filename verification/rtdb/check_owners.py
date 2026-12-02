@@ -4,7 +4,6 @@ import argparse
 from collections import defaultdict
 import csv
 from pathlib import Path
-import re
 import sys
 
 from check_inventory import LANES, inventory, tracked_paths
@@ -13,13 +12,9 @@ from run_area import manifests
 
 FIELDS = ("pattern", "owner")
 SCOPE = (
-    "rust/crates", "rust/Cargo.toml", "rust/Cargo.lock", "server", "verification",
+    "rust/crates", "rust/Cargo.toml", "rust/Cargo.lock", "rust/.cargo/config.toml",
+    "rust/implementation-status.json", "server", "verification",
     "dev/lean", "dev/tla", "dev/doc", "allium", ".github/workflows/rtdb-kernel.yml",
-)
-W8 = "codex/funded-recovery-hosted-integration"
-MULTI = re.compile(
-    r"^(?:rust/crates/(?:db|multi|node|lineage)/"
-    r"|(?:rust/crates/)?server/src/(?:multi/|multi\.rs$|custody_provider\.rs$))"
 )
 
 
@@ -61,9 +56,7 @@ def owner_of(path, rules):
 
 def check(paths, rules):
     for path in sorted(paths):
-        owner = owner_of(path, rules)
-        if MULTI.match(path) and owner != W8:
-            raise ValueError(f"{path}: Multi lane owns this path")
+        owner_of(path, rules)
     for (path, area), row in inventory().items():
         if area == "-" and row["state"] == "active" and owner_of(path, rules) != row["owner"]:
             raise ValueError(f"{path}: owner disagrees with inventory")
