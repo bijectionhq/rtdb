@@ -1,4 +1,5 @@
 import RTDB.System.Params
+import RTDB.Erase.Timed
 
 set_option autoImplicit false
 
@@ -157,6 +158,32 @@ theorem keeper_delivery_bound (assumptions : Assumptions params env crashRestart
     Nat.le_trans ((ceilMillis_spec _ _).mp afterGST) ((floorMillis_spec _ _).mp (Nat.le_refl _))
   obtain ⟨received, receipt, ordered, bounded⟩ := assumptions.aSync delivery sent responsive after
   exact ⟨received, receipt, floorMillis_monotone ordered, floorMillis_delay bounded⟩
+
+theorem erasure_arm_precedes_late_lease
+    (assumptions : Assumptions params env crashRestart storage objectStore deterministic) (writer reader : env.Process)
+    {sampled committed requested now : Nat} (sampleBeforeCommit : sampled ≤ committed)
+    (requestBeforeUse : requested ≤ now) (late : sampled + params.erasureDeadline.microseconds ≤ now)
+    (armMeasured : (env.monotonicReading writer committed - env.monotonicReading writer sampled) *
+      partsPerMillion ≤ params.armBudgetScaled)
+    (fresh : env.monotonicReading reader requested ≤ env.monotonicReading reader now ∧
+      env.monotonicReading reader now - env.monotonicReading reader requested < params.servingLease.microseconds) :
+    committed < requested := by
+  have fits := Nat.add_le_add_right armMeasured (params.servingLease.microseconds * partsPerMillion)
+  have within : params.servingLease.microseconds * partsPerMillion ≤
+      (params.erasureDeadline.microseconds - 2 * params.uncertainty.microseconds) *
+        (partsPerMillion - params.rateErrorPpm) := by
+    have room := params.arm_budget_positive
+    unfold Params.armBudgetScaled at room
+    omega
+  unfold Params.armBudgetScaled at fits
+  rw [Nat.sub_add_cancel within] at fits
+  exact Erase.Timed.late_rate_adjusted_lease_requests_follow_arm
+    (window := params.servingLease.microseconds) (skew := params.uncertainty.microseconds)
+    (toServingRate params.rateErrorPpm (env.monotonicReading writer)
+      (fun start finish ordered => (assumptions.aRate writer start finish ordered).2))
+    (toServingRate params.rateErrorPpm (env.monotonicReading reader)
+      (fun start finish ordered => (assumptions.aRate reader start finish ordered).2))
+    sampleBeforeCommit requestBeforeUse late fits fresh
 
 end Assumptions
 

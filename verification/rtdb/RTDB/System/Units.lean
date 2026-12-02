@@ -1,4 +1,5 @@
 import Std
+import RTDB.Serve.Lease
 
 set_option autoImplicit false
 
@@ -66,6 +67,14 @@ def partsPerMillion : Nat := 1000000
 def RateBound (errorPpm elapsed localElapsed : Nat) : Prop :=
   elapsed * (partsPerMillion - errorPpm) ≤ localElapsed * partsPerMillion ∧
     localElapsed * partsPerMillion ≤ elapsed * (partsPerMillion + errorPpm)
+
+def toServingRate (errorPpm : Nat) (reading : Nat → Nat)
+    (bounded : ∀ start finish, start ≤ finish →
+      RateBound errorPpm (finish - start) (reading finish - reading start)) :
+    Serve.Lease.Rate errorPpm where
+  reading := reading
+  lower start finish ordered := (bounded start finish ordered).1
+  upper start finish ordered := (bounded start finish ordered).2
 
 theorem rateBound_ofMillis (errorPpm elapsed localElapsed : Nat) :
     RateBound errorPpm (ofMillis elapsed).microseconds (ofMillis localElapsed).microseconds ↔

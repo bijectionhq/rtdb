@@ -37,11 +37,16 @@ theorem custody_quiet_without_the_margin_can_expire_during_writer_activity :
   intro preserves
   exact (by decide : ¬ 4 < 4) (preserves 2 4 4 (by decide) (by decide))
 
+private def shortDeadline : Erase.Timed.ClockBound := ⟨3, 0, 2⟩
+
+private def immediateArm : Erase.Timed.ArmAttempt := ⟨0, 0, 0, 2⟩
+
 theorem short_erasure_deadline_allows_a_stale_lease :
-    ¬ ∀ (lease deadline elapsed : Nat), 0 < lease →
-      RateBound 0 elapsed elapsed → elapsed < lease → deadline ≤ elapsed → False := by
-  intro refuses
-  exact refuses 30 29 29 (by decide) (by unfold RateBound; decide) (by decide) (by decide)
+    ¬ ErasureDeadlineMargin 0 ⟨3⟩ ⟨0⟩ ⟨2⟩ ∧ immediateArm.anchored shortDeadline ∧
+      immediateArm.deadline + shortDeadline.skew ≤ 2 ∧
+      Erase.Timed.leaseValid shortDeadline 0 2 ∧ ¬ immediateArm.committedAt < 0 := by
+  unfold ErasureDeadlineMargin Erase.Timed.ArmAttempt.anchored Erase.Timed.leaseValid
+  decide
 
 private def diskBackedKafka : KafkaConfig := {
   acknowledgementsAll := true
