@@ -443,7 +443,7 @@ fn grouped_budget_and_close_share_one_ordered_primary() {
 #[test]
 fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     use ::store::derive::{Derive, DeriveMode};
-    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{EPOCH_SEED, FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE}};
+    use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{EPOCH_SEED, FACT_CLOSED, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, QUEUE}};
 
     let mut state = TransactState::new(INCARNATION);
     let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
@@ -457,8 +457,9 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     let text = format!("a1_{}", "A".repeat(64));
     let first_policy = br#"{"hold_window_micros":100,"canonical_label":"private","covering_member_tags":["a","b"],"audit":{"id":"first","destruction_label":"private"}}"#;
     let second_policy = br#"{"hold_window_micros":200,"canonical_label":"private","covering_member_tags":["a","b"],"audit":{"id":"repeat","destruction_label":null}}"#;
+    let derivative = ClosureRoute { relation: [8; 16], ..route };
     let row = StoreFactClose { logical_fact_id: LogicalFactId::try_from(text.clone()).unwrap(), source: route,
-        routes: vec![route], policy: FactClosePolicy::decode(first_policy).unwrap() };
+        routes: vec![derivative, route], policy: FactClosePolicy::decode(first_policy).unwrap() };
     let epoch = StoreAddressClose { family_token: [8; 32], source: route, routes: vec![route], excluded_epochs: vec![], hold_window_micros: 120_000_000 };
     let empty = StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None };
     let close = |key, append, closes| admit(request(key, vec![Op::StoreCloses { append, closes }]));
@@ -482,6 +483,7 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     let marker_read = StoreRead { range: KeyRange { start: marker_prefix.clone(), end: ::store::order::prefix_successor(&marker_prefix) },
         after: None, limit: 3, projection: Projection::Values, filter: None, reverse: false };
     let policy_prefix = [route.namespace_at_relation(FACT_CLOSE_POLICY).as_slice(), text.as_bytes(), &[0, 1]].concat();
+    let roster_prefix = [route.namespace_at_relation(FACT_CLOSE_ROUTES).as_slice(), text.as_bytes(), &[0, 1]].concat();
     let policy_read = StoreRead { range: KeyRange { start: policy_prefix.clone(), end: ::store::order::prefix_successor(&policy_prefix) },
         ..marker_read.clone() };
     let head = |state: &TransactState| state.index().head().system_time;
@@ -503,10 +505,18 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     missing_policy.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
         if matches!(&event.id, EntityId::Binary(key) if key.starts_with(&policy_prefix))));
     assert!(state.apply(3, TransactionRecord::Tx(missing_policy)).is_err());
+    for missing_prefix in [roster_prefix.clone(), derivative.namespace_at_relation(QUEUE)] {
+        let mut incomplete = original.clone();
+        let count = incomplete.effects.len();
+        incomplete.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+            if matches!(&event.id, EntityId::Binary(key) if key.starts_with(&missing_prefix))));
+        assert!(incomplete.effects.len() < count);
+        assert!(state.apply(3, TransactionRecord::Tx(incomplete)).is_err());
+    }
     apply(&mut state, 3, prepared.record()).unwrap();
 
     let second = close(7, empty.clone(), vec![StoreClose::Fact(StoreFactClose {
-        policy: FactClosePolicy::decode(second_policy).unwrap(), ..row
+        policy: FactClosePolicy::decode(second_policy).unwrap(), routes: vec![route], ..row
     })]);
     let prepared = plan(&state, &second, 4, 30, DEFAULT);
     apply(&mut state, 4, prepared.record()).unwrap();
@@ -542,6 +552,12 @@ fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
         [b"bijection.owned.fact-close-policy.v1\0".as_slice(), first_policy].concat(),
     ).into();
     assert_eq!(original.policy_sha256(), expected_policy);
+    assert_eq!(original.routes(), &[route, derivative]);
+    let roster = [roster_prefix.as_slice(), &first_stamp, &(base + 1).to_be_bytes()].concat();
+    let expected_routes: [u8; 32] = Sha256::digest(
+        [b"bijection.owned.fact-close-routes.v1\0".as_slice(), view.store_value(&roster).unwrap().unwrap()].concat(),
+    ).into();
+    assert_eq!(original.routes_sha256(), expected_routes);
     for foreign in [
         FactCloseRetirementRequest { original: [2; 16], ..exact.clone() },
         FactCloseRetirementRequest { source: ClosureRoute { relation: [6; 16], ..route }, ..exact.clone() },

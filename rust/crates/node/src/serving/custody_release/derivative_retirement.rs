@@ -1,4 +1,4 @@
-use rtdb_tx::transact::{FactCloseRetirementRequest, OriginalFactClose};
+use rtdb_tx::transact::{ClosureRoute, FactCloseRetirementRequest, OriginalFactClose};
 use rtdb_types::rtdb_v1::Basis;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -42,12 +42,17 @@ pub struct FactDerivativePageRequest {
     pub presenter_written: [u8; Basis::WIDTH],
     pub close: FactCloseRetirementRequest,
     pub policy_sha256: [u8; 32],
+    pub routes: Vec<ClosureRoute>,
+    pub routes_sha256: [u8; 32],
     pub after_publication: Option<[u8; 32]>,
 }
 
 impl FactDerivativePageRequest {
     pub fn matches_presenter(&self, authority: CustodyCarrierAuthority) -> bool {
         self.authority == authority && self.close.original == authority.incarnation
+            && self.routes.len() <= 256 && self.routes.windows(2).all(|pair| pair[0] < pair[1])
+            && self.routes.binary_search(&self.close.source).is_ok()
+            && self.routes_sha256 == OriginalFactClose::route_commitment(&self.routes)
             && has_retirement_presenter(authority, &self.presenter_written)
     }
 }
@@ -67,6 +72,7 @@ pub struct FactDerivativePage {
 pub struct FactDerivativeRetirement {
     close: FactCloseRetirementRequest,
     policy_sha256: [u8; 32],
+    routes_sha256: [u8; 32],
     generation_count: u64,
     inventory_sha256: [u8; 32],
     disposition_sha256: [u8; 32],
@@ -107,7 +113,8 @@ impl FactRetirementScan {
         let closed_ns = u64::try_from(close.first_micros).ok()?.checked_mul(1_000)?;
         let request = FactDerivativePageRequest {
             authority, presenter_written: writer.to_bytes(), close: close.clone(),
-            policy_sha256: original.policy_sha256(), after_publication: None,
+            policy_sha256: original.policy_sha256(), routes: original.routes().to_vec(),
+            routes_sha256: original.routes_sha256(), after_publication: None,
         };
         request.matches_presenter(authority).then(|| Self::new(request, closed_ns, original.hold_cutoff_ns()))
     }
@@ -147,7 +154,7 @@ impl FactRetirementScan {
             return None;
         }
         Some(FactDerivativeRetirement {
-            close: self.request.close, policy_sha256: self.request.policy_sha256,
+            close: self.request.close, policy_sha256: self.request.policy_sha256, routes_sha256: self.request.routes_sha256,
             generation_count: count, inventory_sha256, disposition_sha256: self.disposition.finalize().into(),
         })
     }
@@ -192,7 +199,7 @@ impl DerivativeKeyDisposition {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_tx::transact::{ClosureRoute, LogicalFactId};
+    use rtdb_tx::transact::LogicalFactId;
 
     use super::*;
 
@@ -207,9 +214,11 @@ mod tests {
             id: LogicalFactId::try_from(format!("a1_{}", "A".repeat(64))).unwrap(),
             first_micros: 10, first_version: 2, first_ordinal: 1 << 63, at: 4, retire_ns: 20_000,
         };
+        let routes = vec![close.source];
+        let routes_sha256 = OriginalFactClose::route_commitment(&routes);
         FactRetirementScan::new(FactDerivativePageRequest {
             authority, presenter_written: Basis::new(authority.incarnation, 1).to_bytes(), close,
-            policy_sha256: [14; 32], after_publication: None,
+            policy_sha256: [14; 32], routes, routes_sha256, after_publication: None,
         }, 10_000, 15_000)
     }
 

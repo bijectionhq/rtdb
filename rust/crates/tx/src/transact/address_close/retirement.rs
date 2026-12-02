@@ -36,6 +36,8 @@ pub struct FactCloseRetirementRequest {
 pub struct OriginalFactClose {
     request: FactCloseRetirementRequest,
     policy_sha256: [u8; 32],
+    routes: Vec<ClosureRoute>,
+    routes_sha256: [u8; 32],
     hold_cutoff_ns: u64,
 }
 
@@ -50,6 +52,24 @@ impl OriginalFactClose {
 
     pub fn hold_cutoff_ns(&self) -> u64 {
         self.hold_cutoff_ns
+    }
+
+    pub fn routes(&self) -> &[ClosureRoute] {
+        &self.routes
+    }
+
+    pub fn routes_sha256(&self) -> [u8; 32] {
+        self.routes_sha256
+    }
+
+    /// The caller validates the canonical route order before hashing it.
+    pub fn route_commitment(routes: &[ClosureRoute]) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(b"bijection.owned.fact-close-routes.v1\0");
+        for route in routes {
+            hash.update(route.queue_source());
+        }
+        hash.finalize().into()
     }
 
     pub fn authenticate(
@@ -100,15 +120,20 @@ impl OriginalFactClose {
             return Ok(None);
         }
 
-        let mut queue_key = request.source.namespace_at_relation(QUEUE);
-        append_position(&mut queue_key, stamp, ordinal);
+        let mut roster_key = request.source.fact_routes_prefix(&request.id);
+        append_position(&mut roster_key, stamp, ordinal);
+        let Some(roster_bytes) = exact(&view, roster_key, written)? else { return Ok(None) };
+        let Some(routes) = request.source.decode_route_vector(&roster_bytes) else { return Ok(None) };
         let input = [
             request.source.queue_source().as_slice(),
             request.id.0.as_bytes(),
-        ]
-        .concat();
-        if exact(&view, queue_key, written)?.as_deref() != Some(input.as_slice()) {
-            return Ok(None);
+        ].concat();
+        for route in &routes {
+            let mut queue_key = route.namespace_at_relation(QUEUE);
+            append_position(&mut queue_key, stamp, ordinal);
+            if exact(&view, queue_key, written)?.as_deref() != Some(input.as_slice()) {
+                return Ok(None);
+            }
         }
 
         let mut policy_key = request.source.fact_policy_prefix(&request.id);
@@ -130,6 +155,8 @@ impl OriginalFactClose {
         Ok(Some(Self {
             request,
             policy_sha256: hash.finalize().into(),
+            routes_sha256: Self::route_commitment(&routes),
+            routes,
             hold_cutoff_ns,
         }))
     }

@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, fmt};
 
-use rtdb_index::branches::{BranchEffect, BranchView, store::{StoreStamp, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_POLICY, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table}};
+use rtdb_index::branches::{BranchEffect, BranchView, store::{StoreStamp, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table}};
 use rtdb_types::{Anomaly, EntityId, Result, rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimVerifier}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -9,6 +9,7 @@ const ROOT: [u8; 16] = [0; 16];
 const STORE_FAMILY: u8 = 32;
 const ADDRESS_CLOSE_ORDINAL_BASE: u64 = 1 << 63;
 const CLOSE_SOURCE_BYTES: usize = 48;
+const MAX_CLOSE_ROUTES: usize = 256;
 const EPOCH_INPUT_BYTES: usize = CLOSE_SOURCE_BYTES + 32 + 8;
 const FACT_INPUT_BYTES: usize = CLOSE_SOURCE_BYTES + LogicalFactId::WIDTH;
 const MAX_EPOCH_EXCLUSIONS: usize = 262_144;
@@ -208,7 +209,7 @@ fn check_batch<'a>(closes: impl Iterator<Item = Close<'a>>) -> Result<()> {
             }
         };
         let distinct: BTreeSet<_> = routes.iter().copied().collect();
-        if source.world != ROOT || distinct.len() != routes.len() || !distinct.contains(&source) || !new_subject {
+        if source.world != ROOT || routes.len() > MAX_CLOSE_ROUTES || distinct.len() != routes.len() || !distinct.contains(&source) || !new_subject {
             return Err(invalid_batch());
         }
     }
@@ -264,8 +265,13 @@ impl StoreFactClose {
         append_position(&mut marker, stamp, ordinal);
         let mut policy = self.source.fact_policy_prefix(&self.logical_fact_id);
         append_position(&mut policy, stamp, ordinal);
+        let mut roster = self.source.fact_routes_prefix(&self.logical_fact_id);
+        append_position(&mut roster, stamp, ordinal);
+        let mut routes = self.routes.clone();
+        routes.sort_unstable();
+        let routes = routes.into_iter().flat_map(ClosureRoute::queue_source).collect();
         let input = [self.source.queue_source().as_slice(), text].concat();
-        let mut writes = vec![(marker, Some(Vec::new())), (policy, Some(self.policy.encode()))];
+        let mut writes = vec![(marker, Some(Vec::new())), (policy, Some(self.policy.encode())), (roster, Some(routes))];
         writes.extend(queue_writes(&self.routes, stamp, ordinal, &input));
         writes
     }
@@ -298,8 +304,12 @@ impl ClosureRoute {
         let mut prefix = Vec::new();
         append_position(&mut prefix, stamp, ordinal);
         prefix.extend_from_slice(&self.relation);
-        let (encoded, rest) = value.strip_prefix(prefix.as_slice())?.as_chunks::<CLOSE_SOURCE_BYTES>();
-        if !rest.is_empty() {
+        self.decode_route_vector(value.strip_prefix(prefix.as_slice())?)
+    }
+
+    fn decode_route_vector(self, value: &[u8]) -> Option<Vec<Self>> {
+        let (encoded, rest) = value.as_chunks::<CLOSE_SOURCE_BYTES>();
+        if !rest.is_empty() || encoded.len() > MAX_CLOSE_ROUTES {
             return None;
         }
         let routes: Vec<Self> = encoded.iter().map(|route| Self {
@@ -320,7 +330,15 @@ impl ClosureRoute {
     }
 
     fn fact_policy_prefix(self, id: &LogicalFactId) -> Vec<u8> {
-        let mut key = self.namespace_at_relation(FACT_CLOSE_POLICY);
+        self.fact_companion_prefix(FACT_CLOSE_POLICY, id)
+    }
+
+    fn fact_routes_prefix(self, id: &LogicalFactId) -> Vec<u8> {
+        self.fact_companion_prefix(FACT_CLOSE_ROUTES, id)
+    }
+
+    fn fact_companion_prefix(self, namespace: &[u8], id: &LogicalFactId) -> Vec<u8> {
+        let mut key = self.namespace_at_relation(namespace);
         segment(&mut key, id.0.as_bytes());
         key
     }
