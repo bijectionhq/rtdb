@@ -402,4 +402,31 @@ theorem fold_eq_rows [Std.OrientedOrd Key] {events : List (Event Key Value)}
       (queryWindow := queryWindow) (orderedFrom_of_pairwise ordered)).mpr crossing
     simp [refuses, answer, touched]
 
+inductive ReadFailure where
+  | budget
+  | cancelled
+  | unreadablePage
+  deriving DecidableEq
+
+def completeRead (ready : Except ReadFailure Unit) (resolved : Except Refusal (List (Row Key Value))) :
+    Except (ReadFailure ⊕ Refusal) (List (Row Key Value)) :=
+  match ready with
+  | .error failure => .error (.inl failure)
+  | .ok () => resolved.mapError Sum.inr
+
+theorem shell_only_refuses [Std.OrientedOrd Key] {events : List (Event Key Value)}
+    (basis : Basis) (meets : Key → Bool) (queryWindow : Window) (basisOrdered : basis.cut ≤ basis.seen)
+    (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true))
+    (ready : Except ReadFailure Unit) :
+    completeRead ready (fold events basis meets queryWindow) =
+        (answer events basis meets queryWindow).mapError Sum.inr ∨
+      ∃ failure, ready = .error failure ∧
+        completeRead ready (fold events basis meets queryWindow) = .error (.inl failure) := by
+  cases ready with
+  | ok completed =>
+    cases completed
+    left
+    simp only [completeRead, fold_eq_rows basis meets queryWindow basisOrdered ordered]
+  | error failure => exact Or.inr ⟨failure, rfl, rfl⟩
+
 end RTDB.Core.Temporal

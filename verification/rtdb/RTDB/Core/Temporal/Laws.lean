@@ -349,6 +349,18 @@ theorem same_batch (later : List (Event Key Value)) (event overwrite : Event Key
     simp [Event.earlier] at preceding
     omega
 
+omit [DecidableEq Key] [Ord Key] in
+theorem same_batch_suppresses_row {event overwrite : Event Key Value}
+    {value : Value} {span : Span} {later : List (Event Key Value)}
+    (operation : event.op = .put value span) (proper : span.lo ≤ span.hi)
+    (same : overwrite.time = event.time) (atPoint : overwrite.covers valid = true)
+    (present : overwrite ∈ later) (addressable : event.time < tMax)
+    (laterCoords : ∀ candidate ∈ later, event.earlier candidate = true) :
+    ¬ ∃ row ∈ rowsFor event later, row.valid.mem valid ∧ row.system.mem system := by
+  rw [rowsFor_covers operation proper later valid system,
+    same_batch later event overwrite same atPoint present addressable laterCoords]
+  omega
+
 theorem constant_between_breakpoints (events : List (Event Key Value)) (basis : Basis)
     {system laterSystem valid laterValid : Int} (systemOrder : system ≤ laterSystem) (validOrder : valid ≤ laterValid)
     (noWrite : ∀ event ∈ events, ¬ (system < event.time ∧ event.time ≤ laterSystem))
