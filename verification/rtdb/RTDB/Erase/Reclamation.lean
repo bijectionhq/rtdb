@@ -55,6 +55,46 @@ theorem unallocated_sealing_breaks_inventory {Unit Plaintext Ciphertext : Type}
   intro built
   exact unallocated (sealed_everywhere built unit (by simp)).1
 
+theorem rewrapped_generation_can_grant {ledger : State} {predecessor : RTDB.Core.KeyName}
+    (born : ledger.born (.key predecessor)) (ungranted : ¬ ledger.granted (.key predecessor))
+    (rootReleased : ¬ ledger.seeds (.key predecessor))
+    (noLiveWrap : ∀ name, ledger.reach name → ¬ ledger.edges name (.key predecessor)) :
+    ledger.grantable (.key predecessor) := by
+  refine ⟨born, ?_, ungranted⟩
+  intro reachable
+  cases reachable with
+  | seed root => exact rootReleased root
+  | edge parent dependency => exact noLiveWrap _ parent dependency
+
+private def manifestReferences (manifest unit : RTDB.Core.ObjectName)
+    (wrapping : RTDB.Core.KeyName) : EdgeRel := fun source target =>
+  source = .obj manifest ∧ (target = .obj unit ∨ target = .key wrapping)
+
+theorem rewrapping_preserves_the_unit_and_releases_the_old_key
+    (manifest unit : RTDB.Core.ObjectName) (predecessor successor : RTDB.Core.KeyName)
+    (advanced : predecessor ≠ successor) :
+    let roots := fun name : Name => name = .obj manifest
+    let references := manifestReferences manifest unit successor
+    Reach references roots (.obj unit) ∧ Reach references roots (.key successor) ∧
+      ¬ Reach references roots (.key predecessor) := by
+  refine ⟨.edge (.seed rfl) ⟨rfl, Or.inl rfl⟩, .edge (.seed rfl) ⟨rfl, Or.inr rfl⟩, ?_⟩
+  intro retained
+  cases retained with
+  | seed same => cases same
+  | edge _ reference =>
+      rcases reference.2 with impossible | same
+      · cases impossible
+      · exact advanced (RTDB.Core.Name.key.inj same)
+
+theorem per_unit_key_edge_keeps_a_rewrapped_generation
+    (manifest unit : RTDB.Core.ObjectName) (predecessor successor : RTDB.Core.KeyName) :
+    let roots := fun name : Name => name = .obj manifest
+    let references := manifestReferences manifest unit successor
+    let unitWrap := fun source target => source = .obj unit ∧ target = .key predecessor
+    Reach (fun source target => references source target ∨ unitWrap source target)
+      roots (.key predecessor) :=
+  .edge (.edge (.seed rfl) (Or.inl ⟨rfl, Or.inl rfl⟩)) (Or.inr ⟨rfl, rfl⟩)
+
 theorem key_condemned_unreachable {initial ledger : State} {key : RTDB.Core.KeyName}
     (built : Build initial ledger) (condemned : ledger.closed (.key key)) :
     ¬ ledger.reach (.key key) := by
