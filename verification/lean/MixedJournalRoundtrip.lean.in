@@ -1,0 +1,204 @@
+import Lean
+
+set_option autoImplicit false
+
+namespace MixedJournalRoundtrip
+
+structure Route where
+  partition : Nat
+  world : Nat
+  relation : Nat
+  deriving DecidableEq
+
+structure Policy where
+  holdWindow : Int
+  canonicalLabel : List Nat
+  memberTags : List (List Nat)
+  deriving DecidableEq
+
+structure Epoch where
+  family : Nat
+  source : Route
+  routes : List Route
+  deriving DecidableEq
+
+structure Fact where
+  id : List Nat
+  source : Route
+  routes : List Route
+  policy : Policy
+  deriving DecidableEq
+
+inductive Close where
+  | epoch (payload : Epoch)
+  | fact (payload : Fact)
+  deriving DecidableEq
+
+inductive Domain where
+  | bare | epoch | withFacts
+  deriving DecidableEq
+
+structure TaggedClose where
+  tag : Nat
+  body : Close
+  deriving DecidableEq
+
+structure Request where
+  domain : Domain
+  key : List Nat
+  appendAndGuards : Nat
+  closes : List Close
+  deriving DecidableEq
+
+structure Canonical where
+  domainTag : List Nat
+  domain : Domain
+  key : List Nat
+  appendAndGuards : Nat
+  closes : List TaggedClose
+  deriving DecidableEq
+
+structure Receipt where
+  key : List Nat
+  incarnation : Nat
+  position : Nat
+  systemTime : Int
+  storeReading : Option Int
+  outcome : Nat
+  replayed : Bool
+  deriving DecidableEq
+
+structure Tx where
+  request : Canonical
+  fingerprint : Canonical
+  rawSample : Int
+  receipt : Receipt
+  effects : List Nat
+  deriving DecidableEq
+
+structure Journal where
+  version : Nat
+  body : Tx
+  deriving DecidableEq
+
+-- insert source projections
+
+def encodeTag (close : Close) : TaggedClose :=
+  match close with
+  | .epoch _ => ⟨epochTag, close⟩
+  | .fact _ => ⟨factTag, close⟩
+
+def decodeTag (item : TaggedClose) : Option Close :=
+  match item.body with
+  | .epoch _ => if item.tag = epochTag then some item.body else none
+  | .fact _ => if item.tag = factTag then some item.body else none
+
+def decodeCloses : List TaggedClose → Option (List Close)
+  | [] => some []
+  | first :: rest => do
+    let close ← decodeTag first
+    let closes ← decodeCloses rest
+    pure (close :: closes)
+
+def encodeRequest (request : Request) : Canonical :=
+  ⟨requestPrefix request.domain, request.domain, request.key, request.appendAndGuards,
+    (preserveOrder request.closes).map encodeTag⟩
+
+def decodeRequest (binary : Canonical) : Option Request := do
+  let closes ← decodeCloses binary.closes
+  let request : Request := ⟨binary.domain, binary.key, binary.appendAndGuards, closes⟩
+  if decide (16 ≤ request.key.length ∧ request.key.length ≤ 64) &&
+     sameCanonical binary (encodeRequest request) then some request else none
+
+def occurrences : Nat → List Close → List (Nat × Close)
+  | _, [] => []
+  | index, first :: rest => (ordinalBase + index, first) :: occurrences (index + 1) rest
+
+def policyCommitments (commit : Policy → Nat) (closes : List Close) : List Nat :=
+  closes.filterMap (fun close => match close with
+    | .epoch _ => none
+    | .fact fact => some (commit fact.policy))
+
+def encodeRecord (tx : Tx) : Journal :=
+  ⟨storeVersion, { tx with receipt := { tx.receipt with storeReading := none } }⟩
+
+def decodeRecord (record : Journal) : Option Tx := do
+  if record.version ≠ storeVersion then none else
+    let request ← decodeRequest record.body.request
+    let receipt := { record.body.receipt with storeReading := some (restoreReading record.body) }
+    if decide (request.key = receipt.key ∧ record.body.rawSample ≤ receipt.systemTime)
+    then some { record.body with receipt := receipt } else none
+
+def admitReplay (decoded : Tx) (rerun : Option Tx) : Option Receipt := do
+  let expected ← rerun
+  if decoded.fingerprint = decoded.request ∧
+     matchesDecision expected.receipt decoded.receipt expected.effects decoded.effects
+  then some decoded.receipt else none
+
+def answerRetry (existing : Tx) (submitted : Request) : Option Receipt :=
+  if existing.receipt.key = submitted.key ∧ existing.fingerprint = encodeRequest submitted
+  then some { existing.receipt with replayed := true } else none
+
+-- begin universal theorems
+
+theorem typed_codec_preserves_every_mixed_item (items : List Close) :
+    decodeCloses (items.map encodeTag) = some items := by
+  induction items with
+  | nil => rfl
+  | cons close rest ih =>
+    cases close <;> simp [encodeTag, decodeCloses, decodeTag, ih]
+
+theorem canonical_request_reconstructs_full_shape (request : Request)
+    (valid : 16 ≤ request.key.length ∧ request.key.length ≤ 64) :
+    decodeRequest (encodeRequest request) = some request := by
+  cases request
+  simp_all [decodeRequest, encodeRequest, preserveOrder, sameCanonical, typed_codec_preserves_every_mixed_item]
+
+theorem canonical_roundtrip_keeps_global_order_and_exact_policy_commitments
+    (request : Request) (commit : Policy → Nat)
+    (valid : 16 ≤ request.key.length ∧ request.key.length ≤ 64) :
+    (decodeRequest (encodeRequest request)).map
+      (fun restored => (occurrences 0 restored.closes, policyCommitments commit restored.closes)) =
+      some (occurrences 0 request.closes, policyCommitments commit request.closes) := by
+  rw [canonical_request_reconstructs_full_shape request valid]
+  rfl
+
+theorem journal_roundtrip_restores_the_original_store_sample
+    (request : Request) (receipt : Receipt) (sample : Int) (effects : List Nat)
+    (valid : 16 ≤ request.key.length ∧ request.key.length ≤ 64)
+    (key : request.key = receipt.key) (order : sample ≤ receipt.systemTime)
+    (reading : receipt.storeReading = some sample) :
+    let tx : Tx := ⟨encodeRequest request, encodeRequest request, sample, receipt, effects⟩
+    decodeRecord (encodeRecord tx) = some tx := by
+  cases receipt
+  simp_all [decodeRecord, encodeRecord, restoreReading, canonical_request_reconstructs_full_shape]
+
+theorem replay_admits_only_the_recomputed_original_receipt_and_effects
+    (decoded rerun : Tx) (different : rerun.receipt ≠ decoded.receipt ∨ rerun.effects ≠ decoded.effects) :
+    admitReplay decoded (some rerun) = none := by
+  rcases different with receipt | effects
+  · simp [admitReplay, matchesDecision, receipt]
+  · simp [admitReplay, matchesDecision, effects]
+
+theorem an_exact_retry_keeps_every_original_receipt_field
+    (request : Request) (receipt : Receipt) (sample : Int) (effects : List Nat)
+    (key : receipt.key = request.key) :
+    answerRetry ⟨encodeRequest request, encodeRequest request, sample, receipt, effects⟩ request =
+      some { receipt with replayed := true } := by
+  simp [answerRetry, key]
+
+theorem a_canonical_mixed_record_can_recover_the_original_receipt_after_checked_replay
+    (request : Request) (receipt : Receipt) (sample : Int) (effects : List Nat)
+    (valid : 16 ≤ request.key.length ∧ request.key.length ≤ 64)
+    (key : request.key = receipt.key) (order : sample ≤ receipt.systemTime)
+    (reading : receipt.storeReading = some sample) :
+    let tx : Tx := ⟨encodeRequest request, encodeRequest request, sample, receipt, effects⟩
+    (decodeRecord (encodeRecord tx)).bind (fun decoded =>
+      (admitReplay decoded (some tx)).bind (fun _ => answerRetry decoded request)) =
+      some { receipt with replayed := true } := by
+  simp [journal_roundtrip_restores_the_original_store_sample request receipt sample effects valid key order reading,
+    admitReplay, matchesDecision, answerRetry, key]
+
+-- insert witness assertions
+
+end MixedJournalRoundtrip

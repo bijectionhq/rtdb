@@ -1,0 +1,133 @@
+import Lean
+
+set_option autoImplicit false
+
+namespace FactClosePolicyJson
+
+inductive Field where
+  | holdWindow | canonicalLabel | coveringTags
+  deriving DecidableEq
+
+structure Policy where
+  holdWindow : Nat
+  canonicalLabel : List Nat
+  coveringTags : List (List Nat)
+  deriving DecidableEq
+
+structure Profile where
+  fields : List Field
+  escapes : List Nat
+  hex : List Nat
+  arraySeparator : List Nat
+  retainsOutput : Bool
+  deriving DecidableEq
+
+-- insert source projections
+
+def escapeByte (profile : Profile) (byte : Nat) : List Nat :=
+  let code := profile.escapes[byte]?.getD 0
+  if code = 0 then [byte]
+  else if code = 117 then
+    [92, 117, 48, 48, profile.hex[byte / 16]?.getD 0, profile.hex[byte % 16]?.getD 0]
+  else [92, code]
+
+def quote (profile : Profile) (bytes : List Nat) : List Nat :=
+  [34] ++ bytes.flatMap (escapeByte profile) ++ [34]
+
+def fieldValue (profile : Profile) (decimal : Nat → List Nat) (policy : Policy) : Field → List Nat
+  | .holdWindow => decimal policy.holdWindow
+  | .canonicalLabel => quote profile policy.canonicalLabel
+  | .coveringTags => [91] ++ List.intercalate profile.arraySeparator (policy.coveringTags.map (quote profile)) ++ [93]
+
+def compactJson (profile : Profile) (decimal : Nat → List Nat) (policy : Policy) : List Nat :=
+  let fields := profile.fields.map (fun field => quote profile (fieldName field) ++ [58] ++ fieldValue profile decimal policy field)
+  [123] ++ List.intercalate [44] fields ++ [125]
+
+def output (profile : Profile) (decimal : Nat → List Nat) (policy : Policy) : List Nat :=
+  if profile.retainsOutput then compactJson profile decimal policy else []
+
+def commitment (hash : List Nat → List Nat) (payload : List Nat) : List Nat :=
+  hash (policyDomain ++ payload)
+
+abbrev DigitWrite := Nat × Nat
+
+def writeChecked : List DigitWrite → List Nat → Option (List Nat)
+  | [], bytes => some bytes
+  | (index, digit) :: writes, bytes =>
+    if index < bytes.length then writeChecked writes (bytes.set index digit) else none
+
+def writeInBounds : List DigitWrite → List Nat → List Nat
+  | [], bytes => bytes
+  | (index, digit) :: writes, bytes => writeInBounds writes (bytes.set index digit)
+
+-- begin universal theorems
+
+theorem exact_releases_have_the_same_normalized_policy_serializer :
+    rtdbProfile = bijectionProfile := by rfl
+
+theorem typed_policy_json_bytes_agree
+    (policy : Policy) (decimalRtdb decimalBijection : Nat → List Nat)
+    (sameDecimal : decimalRtdb policy.holdWindow = decimalBijection policy.holdWindow) :
+    output rtdbProfile decimalRtdb policy = output bijectionProfile decimalBijection policy := by
+  rw [exact_releases_have_the_same_normalized_policy_serializer]
+  have sameValues :
+      fieldValue bijectionProfile decimalRtdb policy =
+        fieldValue bijectionProfile decimalBijection policy := by
+    funext field
+    cases field <;> simp only [fieldValue, sameDecimal]
+  unfold output compactJson
+  rw [sameValues]
+
+theorem identical_policy_bytes_give_identical_commitment_for_a_common_hash
+    (policy : Policy) (decimalRtdb decimalBijection : Nat → List Nat) (hash : List Nat → List Nat)
+    (sameDecimal : decimalRtdb policy.holdWindow = decimalBijection policy.holdWindow) :
+    commitment hash (output rtdbProfile decimalRtdb policy) =
+      commitment hash (output bijectionProfile decimalBijection policy) := by
+  rw [typed_policy_json_bytes_agree policy decimalRtdb decimalBijection sameDecimal]
+
+theorem no_fifth_quad_for_the_admitted_signed_window
+    (n : Nat) (limit : n ≤ 9223372036854775807) :
+    n / decimalScale / decimalScale / decimalScale / decimalScale ≤ quadThreshold := by
+  simp [decimalScale, quadThreshold]
+  omega
+
+theorem changed_quad_writes_fit_the_twenty_byte_buffer
+    (quads index : Nat) (bounded : quads < 4) (slot : index < 4) :
+    4 * (quads + 1) ≤ 20 ∧ (20 - 4 * (quads + 1)) + index < 20 := by omega
+
+theorem changed_pair_writes_fit_after_the_four_quads
+    (quads index : Nat) (bounded : quads ≤ 4) (slot : index < 2) :
+    4 * quads + 2 ≤ 20 ∧ (20 - 4 * quads - 2) + index < 20 := by omega
+
+theorem changed_last_digit_fits_after_the_pair
+    (quads pairBytes : Nat) (bounded : quads ≤ 4) (pair : pairBytes ≤ 2) :
+    4 * quads + pairBytes + 1 ≤ 20 ∧ 20 - 4 * quads - pairBytes - 1 < 20 := by omega
+
+theorem decimal_destination_writes_preserve_the_same_bytes
+    (writes : List DigitWrite) (bytes : List Nat)
+    (inBounds : ∀ write ∈ writes, write.1 < bytes.length) :
+    writeChecked writes bytes = some (writeInBounds writes bytes) := by
+  induction writes generalizing bytes with
+  | nil => rfl
+  | cons write rest inductionHypothesis =>
+    obtain ⟨index, digit⟩ := write
+    have firstInBounds : index < bytes.length := inBounds (index, digit) (by simp)
+    have restInBounds : ∀ write ∈ rest, write.1 < (bytes.set index digit).length := by
+      intro write member
+      simpa only [List.length_set] using inBounds write (List.mem_cons_of_mem _ member)
+    simpa only [writeChecked, writeInBounds, ite_eq_left firstInBounds] using
+      inductionHypothesis (bytes.set index digit) restInBounds
+
+theorem exact_policy_json_after_the_same_decimal_schedule
+    (policy : Policy) (writes : List DigitWrite) (bytes : List Nat) (firstDigit : Nat)
+    (inBounds : ∀ write ∈ writes, write.1 < bytes.length) :
+    (writeChecked writes bytes).map
+      (fun buffer => output bijectionProfile (fun _ => buffer.drop firstDigit) policy) =
+    some (output rtdbProfile (fun _ => (writeInBounds writes bytes).drop firstDigit) policy) := by
+  rw [decimal_destination_writes_preserve_the_same_bytes writes bytes inBounds,
+    exact_releases_have_the_same_normalized_policy_serializer]
+  rfl
+
+-- insert witness assertions
+
+end FactClosePolicyJson
