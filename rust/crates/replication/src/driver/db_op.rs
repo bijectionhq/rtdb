@@ -1,6 +1,7 @@
 use std::collections::btree_map::Entry;
 
 use rtdb_types::kernel::{Incarnation, Op};
+use serde::{Deserialize, Serialize};
 
 use super::*;
 
@@ -22,6 +23,24 @@ pub(super) struct ControlCatalog {
     allocated: BTreeMap<Incarnation, String>,
 }
 
+const CONTROL_CHECKPOINT_VERSION: u8 = 1;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ControlCheckpoint {
+    version: u8,
+    allocated: Vec<([u8; 32], String)>,
+    slots: Vec<ControlSlot>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ControlSlot {
+    name: String,
+    incarnation: [u8; 32],
+    log: Option<String>,
+}
+
 impl ControlCatalog {
     pub(super) fn resolve(&self, name: &str) -> Option<&Attachment> {
         match self.slots.get(name) {
@@ -37,6 +56,68 @@ impl ControlCatalog {
             && self
                 .resolve(name)
                 .is_none_or(|active| active.incarnation != incarnation)
+    }
+
+    pub(super) fn encode_checkpoint(&self) -> Result<Vec<u8>> {
+        let allocated = self
+            .allocated
+            .iter()
+            .map(|(incarnation, name)| (incarnation.0, name.clone()))
+            .collect();
+        let slots = self
+            .slots
+            .iter()
+            .map(|(name, slot)| {
+                let (incarnation, log) = match slot {
+                    Slot::Active(binding) => (binding.incarnation, Some(binding.log.clone())),
+                    Slot::Detached(incarnation) => (*incarnation, None),
+                };
+                ControlSlot {
+                    name: name.clone(),
+                    incarnation: incarnation.0,
+                    log,
+                }
+            })
+            .collect();
+        serde_json::to_vec(&ControlCheckpoint {
+            version: CONTROL_CHECKPOINT_VERSION,
+            allocated,
+            slots,
+        })
+        .map_err(|_| invalid_checkpoint())
+    }
+
+    pub(super) fn decode_checkpoint(bytes: &[u8]) -> Result<Self> {
+        let checkpoint: ControlCheckpoint =
+            serde_json::from_slice(bytes).map_err(|_| invalid_checkpoint())?;
+        if checkpoint.version != CONTROL_CHECKPOINT_VERSION {
+            return Err(invalid_checkpoint());
+        }
+        let mut allocated = BTreeMap::new();
+        for (incarnation, name) in checkpoint.allocated {
+            if name.is_empty() || allocated.insert(Incarnation(incarnation), name).is_some() {
+                return Err(invalid_checkpoint());
+            }
+        }
+        let mut slots = BTreeMap::new();
+        for saved in checkpoint.slots {
+            let incarnation = Incarnation(saved.incarnation);
+            if allocated.get(&incarnation) != Some(&saved.name) {
+                return Err(invalid_checkpoint());
+            }
+            let slot = match saved.log {
+                Some(log) if log.is_empty() => return Err(invalid_checkpoint()),
+                Some(log) => Slot::Active(Attachment { incarnation, log }),
+                None => Slot::Detached(incarnation),
+            };
+            if slots.insert(saved.name, slot).is_some() {
+                return Err(invalid_checkpoint());
+            }
+        }
+        if allocated.values().any(|name| !slots.contains_key(name)) {
+            return Err(invalid_checkpoint());
+        }
+        Ok(Self { slots, allocated })
     }
 
     pub(super) fn apply<V>(&mut self, operation: &Op<V>) -> Result<()> {
@@ -92,6 +173,13 @@ impl ControlCatalog {
         }
         Ok(())
     }
+}
+
+fn invalid_checkpoint() -> Anomaly {
+    Anomaly::fault(
+        "rtdb.replication/database-control-checkpoint",
+        "Database control checkpoint has invalid bindings or allocation history",
+    )
 }
 
 fn committed_name(name: &str) -> Result<&str> {
@@ -191,5 +279,44 @@ mod tests {
         catalog.apply(&attach("secondary", [2; 32])).unwrap();
         assert!(catalog.terminal("secondary", Incarnation([1; 32])));
         assert!(!catalog.terminal("secondary", Incarnation([2; 32])));
+    }
+
+    #[test]
+    fn db_op_checkpoint_restores_bindings_and_forbids_reallocating_detached_incarnations() {
+        let mut catalog = ControlCatalog::default();
+        catalog.apply(&attach("secondary", [1; 32])).unwrap();
+        catalog
+            .apply(&Op::<()>::Detach {
+                name: "secondary".into(),
+            })
+            .unwrap();
+        catalog.apply(&attach("secondary", [2; 32])).unwrap();
+
+        let bytes = catalog.encode_checkpoint().unwrap();
+        let mut restored = ControlCatalog::decode_checkpoint(&bytes).unwrap();
+        assert_eq!(restored, catalog);
+        assert_eq!(restored.encode_checkpoint().unwrap(), bytes);
+        assert!(restored.terminal("secondary", Incarnation([1; 32])));
+        assert!(!restored.terminal("other", Incarnation([1; 32])));
+        assert_eq!(
+            restored.apply(&attach("other", [1; 32])).unwrap_err().code,
+            "rtdb.replication/database-incarnation-reused",
+        );
+    }
+
+    #[test]
+    fn db_op_checkpoint_refuses_a_slot_without_its_original_allocation() {
+        let mut catalog = ControlCatalog::default();
+        catalog.apply(&attach("secondary", [1; 32])).unwrap();
+        let bytes = catalog.encode_checkpoint().unwrap();
+        let mut checkpoint: ControlCheckpoint = serde_json::from_slice(&bytes).unwrap();
+        checkpoint.slots[0].name = "other".into();
+        let changed = serde_json::to_vec(&checkpoint).unwrap();
+        assert!(ControlCatalog::decode_checkpoint(&changed).is_err());
+
+        let mut checkpoint: ControlCheckpoint = serde_json::from_slice(&bytes).unwrap();
+        checkpoint.allocated.push(([1; 32], "secondary".into()));
+        let changed = serde_json::to_vec(&checkpoint).unwrap();
+        assert!(ControlCatalog::decode_checkpoint(&changed).is_err());
     }
 }
