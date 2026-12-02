@@ -37,27 +37,28 @@ def installedEpoch : Phase → Option Nat
 private theorem ready_serves_exact (s : State) (epoch cut cover : Nat)
     (member : Effect.serve cover ∈ (ready s epoch cut).2) : (ready s epoch cut).1.applied = cover := by
   by_cases same : s.applied = cut
-  · simp [ready, same] at member ⊢
+  · simp [ready_eq, same] at member ⊢
     omega
-  by_cases past : cut < s.applied <;> simp [ready, same, past] at member
+  by_cases past : cut < s.applied <;> simp [ready_eq, same, past] at member
 
 private theorem ready_installed_epoch (s : State) (epoch cut installed : Nat)
     (evidence : installedEpoch (ready s epoch cut).1.phase = some installed) : epoch = installed := by
   by_cases same : s.applied = cut
-  · simpa [ready, same, installedEpoch] using evidence
+  · simpa [ready_eq, same, installedEpoch] using evidence
   by_cases past : cut < s.applied
-  · simp [ready, same, past, installedEpoch] at evidence
-  · simpa [ready, same, past, installedEpoch] using evidence
+  · simp [ready_eq, same, past, installedEpoch] at evidence
+  · simpa [ready_eq, same, past, installedEpoch] using evidence
 
 private theorem ready_no_append (s : State) (epoch cut written pos : Nat) :
     Effect.append written pos ∉ (ready s epoch cut).2 := by
   by_cases same : s.applied = cut <;> by_cases past : cut < s.applied <;>
-    simp [ready, same, past]
+    simp [ready_eq, same, past]
 
 theorem serve_after_catch_up (s : State) (event : Event) (cover : Nat)
     (served : Effect.serve cover ∈ (step s event).2) :
     (step s event).1.applied = cover := by
   cases p : s.phase <;> cases event <;> simp [step, p] at served ⊢
+  all_goals try (split at served <;> simp_all)
   all_goals try (split at served <;> simp_all)
   all_goals try (split at served <;> simp_all)
   all_goals try (split at served <;> simp_all)
@@ -75,9 +76,9 @@ theorem ack_only_committed_applied_own (s : State) (event : Event) (through : Na
   have readyNeverAcks (s : State) (epoch cut : Nat) :
       Effect.ack through ∉ (ready s epoch cut).2 := by
     by_cases same : s.applied = cut <;> by_cases past : cut < s.applied <;>
-      simp [ready, same, past]
+      simp [ready_eq, same, past]
   cases p : s.phase <;> cases event <;> simp [step, p, readyNeverAcks] at acked
-  all_goals repeat' first | (solve | simp_all [readyNeverAcks]) | (split at acked)
+  all_goals repeat' first | (solve | simp_all [readyNeverAcks, Read.Ack.ack_gate]) | (split at acked)
 
 theorem stamp_across_takeover {recorded assigned : Int} (strictlyIncreasing : recorded + 1 ≤ assigned) :
     recorded < assigned := by omega
@@ -114,6 +115,7 @@ private theorem step_installed_epoch (s : State) (event : Event) (epoch : Nat)
     installedEpoch s.phase = some epoch ∨ event = .ledgerInstalled epoch := by
   cases p : s.phase <;> cases event <;> simp [step, p] at installed ⊢
   all_goals try (solve | simp_all [installedEpoch])
+  all_goals try (split at installed <;> try (solve | simp_all [installedEpoch]))
   all_goals try (split at installed <;> try (solve | simp_all [installedEpoch]))
   all_goals try (split at installed <;> try (solve | simp_all [installedEpoch]))
   all_goals try (split at installed <;> try (solve | simp_all [installedEpoch]))

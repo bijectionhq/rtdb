@@ -1,10 +1,12 @@
 import RTDB.Writer.Port
+import RTDB.Read.Ack
+import RTDB.Recovery.Readiness
 
 namespace RTDB.Writer.Session
 
 inductive Phase where
   | follower
-  | claiming (epoch : Nat) (expect : Option Nat)
+  | claiming (epoch : Nat) (expect : Option Nat) (requestedFloor : Nat)
   | install (epoch cover : Nat)
   | installed (epoch cover : Nat)
   | writable (epoch cover : Nat)
@@ -71,9 +73,23 @@ def canRetake (same whole custody : Bool) (applied basis : Nat) : Bool :=
   same && whole && custody && decide (applied = basis)
 
 def ready (s : State) (epoch cover : Nat) : State × List Effect :=
-  if s.applied = cover then ({ s with phase := .writable epoch cover }, [.serve cover])
-  else if s.applied > cover then ({ s with phase := .regressed }, [.stop])
-  else ({ s with phase := .installed epoch cover }, [.readThrough cover])
+  match Recovery.Readiness.readiness s.applied cover true (some cover) cover true with
+  | .writable _ => ({ s with phase := .writable epoch cover }, [.serve cover])
+  | .regressed => ({ s with phase := .withdrawn }, [.stop])
+  | _ => ({ s with phase := .installed epoch cover }, [.readThrough cover])
+
+theorem ready_eq (s : State) (epoch cover : Nat) :
+    ready s epoch cover =
+      if s.applied = cover then ({ s with phase := .writable epoch cover }, [.serve cover])
+      else if s.applied > cover then ({ s with phase := .withdrawn }, [.stop])
+      else ({ s with phase := .installed epoch cover }, [.readThrough cover]) := by
+  by_cases same : s.applied = cover
+  · simp [ready, Recovery.Readiness.readiness, same]
+  by_cases past : cover < s.applied
+  · simp [ready, Recovery.Readiness.readiness, past, same]
+  have reverse : cover ≠ s.applied := Ne.symm same
+  have behind : s.applied < cover := by omega
+  simp [ready, Recovery.Readiness.readiness, past, same, reverse, behind]
 
 def step (s : State) (event : Event) : State × List Effect :=
   match s.phase, event with
@@ -86,11 +102,12 @@ def step (s : State) (event : Event) : State × List Effect :=
   | .follower, .claim guard expect | .withdrawn, .claim guard expect =>
     match nextEpoch s.seen with
     | none => (s, [])
-    | some e => ({ s with phase := .claiming e expect, seen := e }, [.claim e guard])
-  | .claiming e expect, .claimed epoch cover =>
+    | some e => ({ s with phase := .claiming e expect s.applied, seen := e }, [.claim e guard])
+  | .claiming e expect requestedFloor, .claimed epoch cover =>
     if e ≠ epoch ∨ epoch < s.seen then (s, [])
     else if !handoffOk expect cover then ({ s with phase := .withdrawn }, [.stop])
-    else if cover < s.applied then ({ s with phase := .regressed }, [.stop])
+    else if cover < requestedFloor then ({ s with phase := .regressed }, [.stop])
+    else if cover < s.applied then ({ s with phase := .withdrawn }, [.stop])
     else ({ s with phase := .install epoch cover }, [.ledgerInstall epoch])
   | .install e cover, .ledgerInstalled epoch =>
     if e = epoch then ready s e cover else (s, [])
@@ -99,7 +116,7 @@ def step (s : State) (event : Event) : State × List Effect :=
   | .writable epoch _, .submit basis =>
     if basis = s.applied ∧ basis < 2 ^ 64 - 1 then (s, [.append epoch (basis + 1)]) else (s, [])
   | .writable e _, .readBack epoch through sameIdentity =>
-    if e = epoch ∧ 0 < through ∧ through ≤ s.applied ∧ sameIdentity = true
+    if e = epoch ∧ Read.Ack.mayAcknowledge through through s.applied sameIdentity = true
     then (s, [.ack through]) else (s, [])
   | _, _ => (s, [])
 
