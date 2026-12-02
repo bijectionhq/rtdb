@@ -107,7 +107,9 @@
       "interval_live": "RTDB.Reclaim.LinkReference.intervalLive",
       "admit": "RTDB.Reclaim.LinkReference.mayAdmit",
       "classify_fault": "RTDB.Reclaim.LinkReference.missingIsFault",
-      "clip_first": "RTDB.Reclaim.LinkReference.clipFirst"
+      "clip_first": "RTDB.Reclaim.LinkReference.clipFirst",
+      "history_hold_due": "RTDB.Reclaim.feedHoldDue",
+      "history_floor_refuses": "RTDB.Reclaim.belowHistoryFloor"
     }
   }
 }

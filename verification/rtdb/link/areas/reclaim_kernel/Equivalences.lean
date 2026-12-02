@@ -1,5 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Reclaim.LinkReference
+import RTDB.Reclaim.Policy
 
 namespace RTDB.Link.reclaim_kernel
 
@@ -35,5 +36,12 @@ theorem link_clip_first (old rotation : Position) :
   · simp [clip_first, LinkReference.clipFirst, order, Nat.max_eq_right order]
   · have opposite : rotation ≤ old := Nat.le_of_lt (Nat.lt_of_not_ge order)
     simp [clip_first, LinkReference.clipFirst, order, Nat.max_eq_left opposite]
+
+theorem link_history_hold_due (deadline historyTime : Int) :
+    history_hold_due deadline historyTime ↔ RTDB.Reclaim.feedHoldDue deadline historyTime := Iff.rfl
+
+theorem link_history_floor_refuses (cut floor : Position) (cap : Option Int) (floorTime : Int) :
+    history_floor_refuses cut floor cap floorTime ↔ RTDB.Reclaim.belowHistoryFloor cut floor cap floorTime := by
+  cases cap <;> simp [history_floor_refuses, RTDB.Reclaim.belowHistoryFloor]
 
 end RTDB.Link.reclaim_kernel

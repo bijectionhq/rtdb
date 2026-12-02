@@ -11,7 +11,7 @@
     "--verify-module",
     "provider_laws"
   ],
-  "min_verified_functions": 18,
+  "min_verified_functions": 22,
   "controls": {
     "grant_skips_reach": {
       "defect": "A live name is admitted to collection.",
@@ -166,6 +166,42 @@
         }
       ],
       "min_verified_functions": 17
+    },
+    "feed_hold_expires_strictly": {
+      "defect": "At equal applied history time, the feed hold is still live.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "fn feed_hold_due(deadline: i64, history_time: i64) -> bool {\n    deadline <= history_time",
+          "replace": "fn feed_hold_due(deadline: i64, history_time: i64) -> bool {\n    deadline < history_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "feed_hold_due",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 21
+    },
+    "floor_ignores_cap": {
+      "defect": "A system-time cap below a table floor is still admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "find": "    cut < floor\n        || match cap {\n            Some(time) => time < floor_time,\n            None => false,\n        }",
+          "replace": "    cut < floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/decision.rs",
+          "function": "below_history_floor",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 21
     }
   }
 }

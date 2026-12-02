@@ -5,5 +5,12 @@
     "file": "rust/crates/reclaim/src/decision.rs",
     "find": "ensures out == (born && !reachable && !closed),",
     "replace": "ensures out == (born && !closed),"
+  },
+  {
+    "name": "floor-excludes-only-older-cuts",
+    "theorem": "link_history_floor_refuses",
+    "file": "rust/crates/reclaim/src/decision.rs",
+    "find": "    cut < floor || (match cap {\n        Some(time) => time < floor_time,\n        None => false,\n    })",
+    "replace": "    cut < floor"
   }
 ]

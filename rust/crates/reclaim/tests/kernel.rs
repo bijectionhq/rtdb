@@ -771,3 +771,133 @@ fn differential_lean_reclamation_traces() {
         assert_eq!(expected.next(), None);
     }
 }
+
+#[test]
+fn feed_hold_ends_at_its_recorded_history_time() {
+    use rtdb_types::Timestamp;
+
+    struct Applied(Option<Timestamp>);
+
+    impl FeedHoldHistory for Applied {
+        fn time_through(&self, database: Incarnation, head: Position) -> Option<Timestamp> {
+            assert_eq!(database, DATABASE);
+            assert_eq!(head, 5);
+            self.0
+        }
+
+        fn feed_hold_until(
+            &self,
+            database: Incarnation,
+            id: u128,
+            head: Position,
+        ) -> Option<Timestamp> {
+            assert_eq!(database, DATABASE);
+            assert_eq!(head, 5);
+            (id == 1).then_some(Timestamp(20))
+        }
+    }
+
+    let history = History::default();
+    let state = boot(&history, 5);
+    let (state, feed_object) = allocate_object(&state, &history, 1);
+    let (state, legal_object) = allocate_object(&state, &history, 2);
+    let mut feed = hold_object(feed_object);
+    feed.cuts = Some(Cuts::point(2));
+    let state = retain(
+        state.require_installed(EPOCH).unwrap(),
+        &history,
+        Owner::Hold(1),
+        RootId(1),
+        feed,
+    )
+    .unwrap();
+    let mut legal = hold_object(legal_object);
+    legal.cuts = Some(Cuts::point(2));
+    let state = retain(
+        state.require_installed(EPOCH).unwrap(),
+        &history,
+        Owner::Hold(2),
+        RootId(2),
+        legal,
+    )
+    .unwrap();
+    let state = release_allocation(&state, PRODUCER, feed_object).unwrap();
+    let state = release_allocation(&state, PRODUCER, legal_object).unwrap();
+
+    let candidates = [feed_object, legal_object];
+    assert!(
+        plan(
+            &expire_feed_holds(&state, &Applied(None)),
+            &history,
+            &candidates
+        )
+        .is_empty()
+    );
+    assert!(
+        plan(
+            &expire_feed_holds(&state, &Applied(Some(Timestamp(19)))),
+            &history,
+            &candidates
+        )
+        .is_empty()
+    );
+
+    let expired = expire_feed_holds(&state, &Applied(Some(Timestamp(20))));
+    assert_eq!(plan(&expired, &history, &candidates), vec![feed_object]);
+    assert_eq!(
+        classify(&expired, RootId(1), 2),
+        ReadOutcome::Refusal(Reason::HoldExpired)
+    );
+    assert_eq!(classify(&expired, RootId(2), 2), ReadOutcome::Fault);
+    assert_eq!(classify(&state, RootId(1), 2), ReadOutcome::Fault);
+}
+
+#[test]
+fn history_floor_checks_only_selected_tables_and_includes_system_time_caps() {
+    use rtdb_types::{TableRef, Timestamp};
+
+    let events = TableRef::new("public", "events");
+    let jobs = TableRef::new("public", "jobs");
+    let isolated = TableRef::new("other", "events");
+    let floors = BTreeMap::from([
+        (
+            events.clone(),
+            HistoryFloor {
+                position: 7,
+                system_time: Timestamp(70),
+            },
+        ),
+        (
+            jobs.clone(),
+            HistoryFloor {
+                position: 14,
+                system_time: Timestamp(140),
+            },
+        ),
+    ]);
+    assert_eq!(check_history_floor(None, [], 1, None), Ok(()));
+    assert_eq!(
+        check_history_floor(None, [&events], 7, None),
+        Err(Refusal::UnknownHistoryFloor)
+    );
+    assert_eq!(
+        check_history_floor(Some(&floors), [&isolated], 1, Some(Timestamp(0))),
+        Ok(())
+    );
+    assert_eq!(
+        check_history_floor(Some(&floors), [&events], 7, Some(Timestamp(70))),
+        Ok(())
+    );
+    assert_eq!(
+        check_history_floor(Some(&floors), [&events], 6, Some(Timestamp(99))),
+        Err(Refusal::BelowFloor { floor: 7 })
+    );
+    assert_eq!(
+        check_history_floor(Some(&floors), [&events], 7, Some(Timestamp(69))),
+        Err(Refusal::BelowFloor { floor: 7 })
+    );
+    assert_eq!(
+        check_history_floor(Some(&floors), [&events, &jobs], 6, None),
+        Err(Refusal::BelowFloor { floor: 14 })
+    );
+}

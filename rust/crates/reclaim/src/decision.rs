@@ -77,3 +77,42 @@ pub(crate) fn classify_fault(live: bool, covers: bool) -> bool {
 pub(crate) fn clip_first(old: u64, rotation: u64) -> u64 {
     if old <= rotation { rotation } else { old }
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(crate) open spec fn history_hold_due(deadline: int, history_time: int) -> bool {
+    deadline <= history_time
+}
+
+pub(crate) open spec fn history_floor_refuses(
+    cut: u64, floor: u64, cap: Option<int>, floor_time: int,
+) -> bool {
+    cut < floor || (match cap {
+        Some(time) => time < floor_time,
+        None => false,
+    })
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == history_hold_due(deadline as int, history_time as int),
+))]
+pub(crate) fn feed_hold_due(deadline: i64, history_time: i64) -> bool {
+    deadline <= history_time
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == history_floor_refuses(cut, floor, (match cap {
+        Some(time) => Some(time as int),
+        None => None,
+    }), floor_time as int),
+))]
+pub(crate) fn below_history_floor(cut: u64, floor: u64, cap: Option<i64>, floor_time: i64) -> bool {
+    cut < floor
+        || match cap {
+            Some(time) => time < floor_time,
+            None => false,
+        }
+}

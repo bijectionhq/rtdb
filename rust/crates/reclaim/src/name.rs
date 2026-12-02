@@ -128,6 +128,7 @@ pub enum Refusal {
     ReusedRoot(RootId),
     BelowFloor { floor: Position },
     BeyondHead { head: Position },
+    UnknownHistoryFloor,
     UnknownRecovery,
     LastRecoveryRoot,
     ForkNeedsRetarget(RootId),
