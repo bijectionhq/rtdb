@@ -17,7 +17,7 @@ pub fn explicit_time_has_an_inclusive_lead_bound() {
     let tied = assign(Some(10), Some(110), TimeReq::Explicit { requested: 110, observed: 100 });
     assert(admitted == Ok(110));
     assert(too_far == Err(TimeRefusal::LeadsTooFar));
-    assert(tied == Err(TimeRefusal::NotAfterPredecessor));
+    assert(tied == Err(TimeRefusal::NotAfterPredecessor { predecessor: 110 }));
 }
 
 pub fn hints_clamp_before_stepping_past_the_predecessor() {

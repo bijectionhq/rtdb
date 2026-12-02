@@ -369,6 +369,7 @@
 -- SQL system time is strictly increasing per partition.
 -- An automatic assignment uses the observed time or the successor of the preceding time, whichever is later.
 -- A native explicit system time must advance the preceding time and lie within the configured lead of the observation.
+-- An explicit system time that fails to advance reports the predecessor's recorded system time in microseconds.
 -- The default lead is zero chronons.
 -- An explicit request that fails the time check aborts at the automatically assigned time when that time is addressable.
 -- A native external time hint is capped at the configured lead before the writer steps past the preceding time.

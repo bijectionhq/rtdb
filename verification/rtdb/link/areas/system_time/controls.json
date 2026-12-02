@@ -18,5 +18,12 @@
     "theorem": "link_assign",
     "find": "else if kind = 1 then .hint supplied observed",
     "replace": "else if kind = 1 then .explicit supplied observed"
+  },
+  {
+    "name": "lose_the_predecessor_time",
+    "theorem": "link_assign",
+    "file": "verification/verus/system_time/link_projection.rs",
+    "find": "supplied <= previous { (1, previous) }",
+    "replace": "supplied <= previous { (1, supplied) }"
   }
 ]

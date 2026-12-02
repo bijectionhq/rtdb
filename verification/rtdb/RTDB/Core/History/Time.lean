@@ -9,7 +9,7 @@ inductive TimeReq where
   deriving DecidableEq, Repr
 
 inductive TimeRefusal where
-  | notAfterPredecessor
+  | notAfterPredecessor (predecessor : Int)
   | leadsTooFar
   | exhausted
   deriving DecidableEq, Repr
@@ -32,7 +32,7 @@ def assign (lead : Option Nat) (previous : Option Int) : TimeReq → Except Time
   | .explicit r o =>
     if previous.all (· < r) then
       if r ≤ bound lead o then finish r else .error .leadsTooFar
-    else .error .notAfterPredecessor
+    else .error (.notAfterPredecessor (previous.getD tMin))
 
 theorem finish_ok : finish t = .ok assigned ↔ Addressable t ∧ t = assigned := by
   by_cases h : tMin ≤ t ∧ t < tMax <;> simp [finish, Addressable, h]
@@ -65,6 +65,11 @@ theorem explicit_iff :
       previous < requested ∧ requested ≤ bound lead observation ∧ Addressable requested := by
   by_cases advances : previous < requested <;> by_cases within : requested ≤ bound lead observation <;>
     simp [assign, advances, within, finish_ok]
+
+theorem explicit_predecessor_refusal (notAfter : requested ≤ previous) :
+    assign lead (some previous) (.explicit requested observation) =
+      .error (.notAfterPredecessor previous) := by
+  simp [assign, Int.not_lt.mpr notAfter]
 
 def explicitAvailable (lead : Nat) (previous requested observed : Int) : Prop :=
   assign (some lead) (some previous) (.explicit requested observed) = .ok requested
@@ -199,7 +204,7 @@ theorem completed_prefix_can_seed_replay (completed : Completed lead previous re
     simp [trace, selected, inductionHypothesis]
 
 def applyRecorded (previous : Option Int) (recorded : Int) : Except TimeRefusal Int :=
-  if previous.all (· < recorded) then finish recorded else .error .notAfterPredecessor
+  if previous.all (· < recorded) then finish recorded else .error (.notAfterPredecessor (previous.getD tMin))
 
 theorem recorded_once (assigned : assign lead previous request = .ok recorded) :
     applyRecorded previous recorded = .ok recorded := by

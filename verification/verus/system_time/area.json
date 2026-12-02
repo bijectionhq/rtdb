@@ -390,6 +390,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "admit_an_explicit_tie": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if requested <= predecessor {",
+          "replace": "if requested < predecessor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 40
+    },
+    "lose_the_predecessor_time": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "return Err(TimeRefusal::NotAfterPredecessor { predecessor });",
+          "replace": "return Err(TimeRefusal::NotAfterPredecessor { predecessor: requested });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 40
     }
   }
 }

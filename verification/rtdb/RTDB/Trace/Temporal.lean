@@ -87,7 +87,7 @@ private def render (test : Nat) (range : Bool) (input : Scenario) : Except Strin
     historyFields none input.events ++ header :: expectedFields ++ ["end"])
 
 private def refusalName : TimeRefusal → String
-  | .notAfterPredecessor => "predecessor"
+  | .notAfterPredecessor _ => "predecessor"
   | .leadsTooFar => "lead"
   | .exhausted => "exhausted"
 

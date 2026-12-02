@@ -14,7 +14,7 @@ private def request (kind supplied observed : Int) : TimeReq :=
 
 private def result : Except TimeRefusal Int → Int × Int
   | .ok time => (0, time)
-  | .error .notAfterPredecessor => (1, 0)
+  | .error (.notAfterPredecessor predecessor) => (1, predecessor)
   | .error .leadsTooFar => (2, 0)
   | .error .exhausted => (3, 0)
 

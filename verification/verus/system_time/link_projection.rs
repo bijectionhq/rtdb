@@ -14,7 +14,7 @@ pub open spec fn assign(
     let stepped = if has_previous && requested <= previous { previous + 1 } else { requested };
     let explicit = kind != 0 && kind != 1;
     let assigned = if explicit { requested } else { stepped };
-    if explicit && has_previous && supplied <= previous { (1, 0) }
+    if explicit && has_previous && supplied <= previous { (1, previous) }
     else if explicit && bound < requested { (2, 0) }
     else if assigned < -9223372036854775808 || 9223372036854775807 <= assigned { (3, 0) }
     else { (0, assigned) }
@@ -29,7 +29,7 @@ pub fn time_assignment_projects_to_the_link(
     let assigned = assign_native(lead, previous, request);
     let ghost outcome = match assigned {
         Ok(time) => (0int, time as int),
-        Err(TimeRefusal::NotAfterPredecessor) => (1int, 0int),
+        Err(TimeRefusal::NotAfterPredecessor { predecessor }) => (1int, predecessor as int),
         Err(TimeRefusal::LeadsTooFar) => (2int, 0int),
         Err(TimeRefusal::Exhausted) => (3int, 0int),
     };

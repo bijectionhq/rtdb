@@ -110,6 +110,7 @@ async fn supplied_time_is_strict_bounded_and_aborts_at_the_automatic_time() {
         let encoded = source.encode().unwrap();
         SourceTransaction::decode(&SourceMessage::decode(encoded.as_slice()).unwrap().unwrap(), &context.memory).unwrap()
     };
+    let mut predecessor = None;
     for (position, appended, requested, outcome, system_time) in [
         (0, 100, Some(50), None, 50),
         (1, 100, Some(60), None, 60),
@@ -125,10 +126,16 @@ async fn supplied_time_is_strict_bounded_and_aborts_at_the_automatic_time() {
     ] {
         let resolved = resolver.resolve_source(state.value().snapshot(), SourcePosition(position), Timestamp(appended), at(position, requested), &context).await.unwrap();
         assert_eq!(resolved.result().error().map(|error| error.code.as_str()), outcome, "position {position}");
+        if outcome == Some("invalid-system-time") {
+            let error = resolved.result().error().unwrap();
+            let reported = error.context.get("predecessor-system-time-micros").and_then(serde_json::Value::as_i64);
+            assert_eq!(reported, predecessor);
+        }
         assert_eq!(resolved.result().tx_key().system_time, Timestamp(system_time), "position {position}");
         assert_eq!(resolved.writes().tables().contains_key(&table()), outcome.is_none(), "position {position}");
         state.apply(resolved.writes()).unwrap();
         resolver.take_head().unwrap();
+        predecessor = Some(system_time);
     }
 }
 

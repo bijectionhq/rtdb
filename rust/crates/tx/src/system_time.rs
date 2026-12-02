@@ -56,7 +56,7 @@ pub(crate) enum TimeReq {
 
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(crate) enum TimeRefusal {
-    NotAfterPredecessor,
+    NotAfterPredecessor { predecessor: i64 },
     LeadsTooFar,
     Exhausted,
 }
@@ -94,9 +94,12 @@ verus! {
             TimeReq::Hint { hint, observed } =>
                 addressable_time(step_past(previous, clamped_hint(lead, hint, observed))),
             TimeReq::Explicit { requested, observed } => {
-                if !after(previous, requested) { Err(TimeRefusal::NotAfterPredecessor) }
-                else if requested as int > time_bound(lead, observed) { Err(TimeRefusal::LeadsTooFar) }
-                else { addressable_time(requested as int) }
+                match previous {
+                    Some(predecessor) if requested <= predecessor =>
+                        Err(TimeRefusal::NotAfterPredecessor { predecessor }),
+                    _ if requested as int > time_bound(lead, observed) => Err(TimeRefusal::LeadsTooFar),
+                    _ => addressable_time(requested as int),
+                }
             }
         }
     }
@@ -132,8 +135,10 @@ pub(crate) fn assign(
             requested,
             observed,
         } => {
-            if !advances(previous, requested) {
-                return Err(TimeRefusal::NotAfterPredecessor);
+            if let Some(predecessor) = previous {
+                if requested <= predecessor {
+                    return Err(TimeRefusal::NotAfterPredecessor { predecessor });
+                }
             }
             if requested > supplied_bound(lead, observed) {
                 return Err(TimeRefusal::LeadsTooFar);
@@ -182,10 +187,10 @@ fn finish_assignment(assigned: i64) -> Result<i64, TimeRefusal> {
 pub(crate) fn time_refusal(reason: TimeRefusal) -> rtdb_types::Anomaly {
     use rtdb_types::Anomaly;
     match reason {
-        TimeRefusal::NotAfterPredecessor => Anomaly::incorrect(
+        TimeRefusal::NotAfterPredecessor { predecessor } => Anomaly::incorrect(
             "invalid-system-time",
             "Specified system time must be later than the predecessor",
-        ),
+        ).with_context("predecessor-system-time-micros", predecessor.into()),
         TimeRefusal::LeadsTooFar => Anomaly::incorrect(
             "rtdb/system-time-lead",
             "Specified system time exceeds the configured lead",
@@ -395,7 +400,7 @@ mod tests {
         );
         assert_eq!(
             assign(Some(10), Some(110), explicit(110)),
-            Err(TimeRefusal::NotAfterPredecessor)
+            Err(TimeRefusal::NotAfterPredecessor { predecessor: 110 })
         );
         assert_eq!(assign(Some(10), Some(90), hint(200)), Ok(110));
         assert_eq!(assign(Some(10), Some(110), hint(200)), Ok(111));
