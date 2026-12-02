@@ -211,7 +211,7 @@ pub struct MountedResponseRelease<'a> {
 
 pub struct MountedFactRetirement<'read, 'mount> {
     reader: &'read MountedResponseRelease<'mount>,
-    memory: &'read MemoryBudget,
+    memory: &'read Arc<MemoryBudget>,
     original: Option<OriginalFactClose>,
     writer: CustodyWriterFence,
     scan: Option<FactRetirementScan>,
@@ -345,7 +345,7 @@ impl<'mount> MountedResponseRelease<'mount> {
     }
 
     pub async fn open_fact_retirement<'read>(
-        &'read self, request: FactCloseRetirementRequest, memory: &'read MemoryBudget,
+        &'read self, request: FactCloseRetirementRequest, memory: &'read Arc<MemoryBudget>,
     ) -> Result<Option<MountedFactRetirement<'read, 'mount>>> {
         let installed = &self.owner.provider.installation;
         let authority = installed.authority;
@@ -361,7 +361,7 @@ impl<'mount> MountedResponseRelease<'mount> {
     }
 
     pub async fn open_retired_fact_retirement<'read>(
-        &'read self, request: RetiredFactCloseRequest, memory: &'read MemoryBudget,
+        &'read self, request: RetiredFactCloseRequest, memory: &'read Arc<MemoryBudget>,
     ) -> Result<Option<MountedFactRetirement<'read, 'mount>>> {
         let authority = self.owner.provider.installation.authority;
         let release = self.release();
