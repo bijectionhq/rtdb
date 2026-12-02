@@ -95,6 +95,7 @@ pub struct DynamoDirectory {
     streams: StreamsClient,
     tables: DynamoTables,
     admission_slots: Option<u64>,
+    sharded_capacity: std::sync::OnceLock<(Version, u64, crate::PlacementResources)>,
     /// The deployments table's stream, followed from the first `deployment_changes` until the directory is dropped.
     changes: Arc<ChangeFeed>,
     following: Mutex<bool>,
@@ -102,7 +103,8 @@ pub struct DynamoDirectory {
 
 impl DynamoDirectory {
     pub fn new(client: Client, streams: StreamsClient, tables: DynamoTables) -> Self {
-        Self { client, streams, tables, admission_slots: None, changes: Arc::new(ChangeFeed::new()), following: Mutex::new(false) }
+        Self { client, streams, tables, admission_slots: None, sharded_capacity: Default::default(),
+            changes: Arc::new(ChangeFeed::new()), following: Mutex::new(false) }
     }
 
     pub fn from_sdk_config(config: &aws_types::SdkConfig, tables: DynamoTables) -> Self { Self::new(Client::new(config), StreamsClient::new(config), tables) }
@@ -796,7 +798,13 @@ impl Directory for DynamoDirectory {
     }
 
     async fn capacity_state(&self) -> Result<crate::PlacementCapacityState> {
-        self.load_capacity().await.map(|(_, state)| state)
+        let (_, state) = self.load_capacity().await?;
+        if state.sharded.is_some() { return self.sharded_placement_snapshot(state).await; }
+        Ok(state)
+    }
+
+    async fn warm_candidates(&self, deployment: &str, incarnation: u64) -> Result<Vec<MemberId>> {
+        self.warm_candidates_for(deployment, incarnation).await
     }
 
     async fn change_capacity(&self, change: crate::CapacityChange) -> Result<bool> {
@@ -983,12 +991,12 @@ impl Directory for DynamoDirectory {
 
     async fn replace_member(&self, mut record: MemberRecord, expected: Version) -> Result<Cas<MemberRecord>> {
         record.validate_writer_record()?;
+        let Some(current) = self.member(&record.id).await? else { return Ok(Cas::Conflict(None)); };
+        if current.version != expected { return Ok(Cas::Conflict(Some(current))); }
+        record.validate_replacement(&current)?;
         if matches!(record.state, MemberState::Draining | MemberState::Retired) {
             let (item_version, capacity) = self.load_capacity().await?;
             if capacity.default_demand.is_some() {
-                let Some(current) = self.member(&record.id).await? else { return Ok(Cas::Conflict(None)); };
-                if current.version != expected { return Ok(Cas::Conflict(Some(current))); }
-                record.validate_writer_replacement(&current)?;
                 if current.state != record.state {
                     if capacity.uses(&record.id) || !self.deployments_held_by(&record.id).await?.is_empty() {
                         return Err(crate::placement_capacity::contended());
@@ -997,7 +1005,11 @@ impl Directory for DynamoDirectory {
                     let put = Put::builder().table_name(&self.tables.members).set_item(Some(member_item(&record)?))
                         .condition_expression(EXACT_VERSION).expression_attribute_names("#v", VERSION)
                         .expression_attribute_values(":expected", number(expected)).build().map_err(build_fault)?;
-                    let guard = self.check_capacity_item_version(item_version.ok_or_else(crate::placement_capacity::contended)?)?;
+                    let guard = if capacity.sharded.is_some() {
+                        self.check_worker_has_no_capacity_reservation(&record.id).await?
+                    } else {
+                        self.check_capacity_item_version(item_version.ok_or_else(crate::placement_capacity::contended)?)?
+                    };
                     let items = vec![TransactWriteItem::builder().put(put).build(), guard];
                     return match self.client.transact_write_items().set_transact_items(Some(items)).send().await {
                         Ok(_) => Ok(Cas::Applied(record)),
@@ -1022,7 +1034,7 @@ impl Directory for DynamoDirectory {
             PutConditional::Conflict(current) => {
                 let current = current.as_ref().map(decode_member).transpose()?;
                 if let Some(current) = &current && current.version == expected {
-                    record.validate_writer_replacement(current)?;
+                    record.validate_replacement(current)?;
                 }
                 Ok(Cas::Conflict(current))
             }
@@ -1409,10 +1421,11 @@ mod tests {
     async fn dynamodb_protected_capacity_fences_claims_drains_and_persists_moves() {
         use std::collections::BTreeMap;
         use uuid::Uuid;
-        use crate::{CapacityChange, MemberPool, MemberRole, PlacementMove, PlacementPair, PlacementResources, StorageNamespaces, claim, now_ms, park};
+        use crate::{CapacityChange, MemberPool, MemberRole, PlacementMove, PlacementPair, PlacementResources, RouteOutcome, StorageNamespaces, claim, now_ms, park};
 
         let Some(directory) = local().await else { return };
         let vector = |bytes: u64| PlacementResources { memory_bytes: bytes, cpu_millis_per_second: bytes, replay_bytes: bytes };
+        directory.change_capacity(CapacityChange::Initialize { demand: vector(50) }).await.unwrap();
         let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [7; 32] };
         let mut members = BTreeMap::new();
         for (index, zone) in ["a", "b", "c"].into_iter().enumerate() {
@@ -1428,8 +1441,9 @@ mod tests {
             members.insert(id, record);
         }
         let [a, b, c] = ["a", "b", "c"].map(|id| MemberId(id.into()));
-        directory.change_capacity(CapacityChange::Initialize { demand: vector(50) }).await.unwrap();
-
+        let mut moved = members[&a].clone();
+        moved.availability_zone = "unknown".into();
+        assert_eq!(directory.replace_member(moved, members[&a].version).await.unwrap_err().code, "rtdb.directory/member-zone");
         let mut unguarded = DeploymentRecord::new("unguarded", "test", now_ms());
         unguarded.holder = Some(a.clone());
         assert_eq!(directory.create_deployment(unguarded).await.unwrap_err().code, "rtdb.directory/placement-revision");
@@ -1441,7 +1455,7 @@ mod tests {
         let pair = |primary: &MemberId, backup: &MemberId, amount| PlacementPair {
             incarnation: installed.slot_generation, primary: primary.clone(), backup: backup.clone(), demand: vector(amount),
         };
-        let revision = directory.capacity_state().await.unwrap().revision;
+        let revision = directory.capacity_state().await.unwrap().route_revision(&installed.id);
         assert!(directory.change_capacity(CapacityChange::Propose {
             revision, deployment: installed.id.clone(), pair: pair(&a, &b, 101), operation: Uuid::new_v4(),
         }).await.is_err());
@@ -1464,29 +1478,30 @@ mod tests {
             revision: admission.revision, deployment: held.id.clone(), pair: pair(&c, &b, 50), operation,
         }).await.unwrap();
         let pending = directory.capacity_state().await.unwrap();
+        let transition = pending.transitions().next().unwrap();
         assert_eq!(pending.routes[&held.id].primary, a);
         assert!(directory.capacity_admission(&held.id, held.slot_generation, &c).await.unwrap().is_none());
         let mut draining = members[&a].clone();
         draining.state = MemberState::Draining;
         assert_eq!(directory.replace_member(draining.clone(), members[&a].version).await.unwrap_err().code, "rtdb.directory/placement-revision");
-        assert!(directory.change_capacity(CapacityChange::Confirm { revision: pending.revision, epoch: held.epoch }).await.is_err());
+        assert!(directory.change_capacity(pending.settle(transition, RouteOutcome::Confirm { epoch: held.epoch })).await.is_err());
 
         let reopened = DynamoDirectory::new(directory.client.clone(), directory.streams.clone(), directory.tables.clone());
-        assert_eq!(reopened.capacity_state().await.unwrap().pending.unwrap().operation, operation);
+        assert_eq!(reopened.capacity_state().await.unwrap().transitions().next().unwrap().operation, operation);
         assert_eq!(reopened.warm_placements(&b, None).await.unwrap().placements.len(), 1);
         assert_eq!(reopened.warm_placements(&c, None).await.unwrap().placements.len(), 1);
 
         held.placement_move = Some(PlacementMove { request: operation, target: c.clone(), expires_at_ms: now_ms() + 60_000 });
         let version = held.version;
         let held = reopened.replace_deployment(held, version).await.into_applied().unwrap().unwrap();
-        assert!(reopened.change_capacity(CapacityChange::Discard { revision: pending.revision }).await.is_err());
+        assert!(reopened.change_capacity(pending.settle(transition, RouteOutcome::Discard)).await.is_err());
         let parked = park(&held, &a, held.epoch).unwrap();
         let parked = reopened.replace_deployment(parked, held.version).await.into_applied().unwrap().unwrap();
         let open = claim(&parked, &c, &members, now_ms()).unwrap();
-        let ready = reopened.claim_with_capacity(open, parked.version, pending.revision).await.into_applied().unwrap().unwrap();
-        reopened.change_capacity(CapacityChange::Confirm { revision: pending.revision, epoch: ready.epoch }).await.unwrap();
+        let ready = reopened.claim_with_capacity(open, parked.version, pending.route_revision(&held.id)).await.into_applied().unwrap().unwrap();
+        reopened.change_capacity(pending.settle(transition, RouteOutcome::Confirm { epoch: ready.epoch })).await.unwrap();
         let settled = reopened.capacity_state().await.unwrap();
-        assert!(settled.pending.is_none());
+        assert!(settled.transitions().next().is_none());
         assert_eq!(settled.routes[&held.id].primary, c);
         assert!(!settled.uses(&a));
         assert!(reopened.warm_placements(&c, None).await.unwrap().placements.is_empty());
@@ -1503,7 +1518,72 @@ mod tests {
         assert!(!reopened.change_capacity(forget_a).await.unwrap());
         let capacity = directory.capacity_state().await.unwrap();
         assert!(!capacity.workers.contains_key(&a));
-        assert_eq!(capacity.revision, settled.revision);
+        assert_eq!(capacity.route_revision(&held.id), settled.route_revision(&held.id));
+    }
+
+    #[tokio::test]
+    async fn dynamodb_independent_route_revisions_and_shared_worker_capacity() {
+        use std::collections::BTreeMap;
+        use uuid::Uuid;
+        use crate::{CapacityChange, MemberPool, MemberRole, PlacementPair, PlacementResources, StorageNamespaces, now_ms};
+
+        let Some(directory) = local().await else { return };
+        let vector = |amount| PlacementResources { memory_bytes: amount, cpu_millis_per_second: amount, replay_bytes: amount };
+        directory.change_capacity(CapacityChange::Initialize { demand: vector(1) }).await.unwrap();
+        let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [8; 32] };
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(|id| MemberId(id.into()));
+        for id in [&a, &b, &c, &d] {
+            let record = MemberRecord {
+                id: id.clone(), role: MemberRole::Node, assigned_writer: None, address: String::new(),
+                control_address: Some(format!("worker-{id}")), availability_zone: id.0.clone(),
+                engine_version: "test".into(), lease_expires_at_ms: now_ms() + 60_000, state: MemberState::Eligible,
+                drain_target_engine: None, pool: MemberPool::General, storage_namespaces: Some(namespaces), version: 0,
+            };
+            directory.register_member(record).await.unwrap();
+            directory.change_capacity(CapacityChange::Enroll { member: id.clone(), capacity: vector(100) }).await.unwrap();
+        }
+        let mut deployments = Vec::new();
+        for name in ["north", "south", "extra-a", "extra-b"] {
+            let mut record = DeploymentRecord::new(name, "test", now_ms());
+            record.storage_namespaces = Some(namespaces);
+            deployments.push(directory.create_deployment(record).await.unwrap());
+        }
+        let propose = |record: &DeploymentRecord, primary: &MemberId, backup: &MemberId, demand| CapacityChange::Propose {
+            revision: 0, deployment: record.id.clone(), operation: Uuid::new_v4(),
+            pair: PlacementPair { incarnation: record.slot_generation, primary: primary.clone(), backup: backup.clone(), demand: vector(demand) },
+        };
+        let (north, south) = tokio::join!(
+            directory.change_capacity(propose(&deployments[0], &a, &b, 35)),
+            directory.change_capacity(propose(&deployments[1], &c, &d, 35)),
+        );
+        assert!(north.unwrap());
+        assert!(south.unwrap());
+        let settled = directory.capacity_state().await.unwrap();
+        assert_eq!(settled.route_revision(&deployments[0].id), 1);
+        assert_eq!(settled.route_revision(&deployments[1].id), 1);
+        let (first, second) = tokio::join!(
+            directory.change_capacity(propose(&deployments[2], &a, &b, 40)),
+            directory.change_capacity(propose(&deployments[3], &a, &b, 40)),
+        );
+        assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+        let settled = directory.capacity_state().await.unwrap();
+        assert_eq!(settled.routes.len(), 3);
+        assert_eq!(settled.route_revision(&deployments[1].id), 1);
+        let admitted = directory.capacity_admission(&deployments[1].id, deployments[1].slot_generation, &c).await.unwrap().unwrap();
+        assert_eq!(admitted.revision, 1);
+
+        let application = &deployments[0];
+        let mut primary = directory.member(&a).await.unwrap().unwrap();
+        let backup = directory.member(&b).await.unwrap().unwrap();
+        primary.state = MemberState::Dead;
+        primary = directory.replace_member(primary.clone(), primary.version).await.unwrap().applied().unwrap();
+        let backup_claim = crate::claim(application, &b, &BTreeMap::from([(b.clone(), backup)]), now_ms()).unwrap();
+        let held = directory.claim_with_capacity(backup_claim, application.version, settled.route_revision(&application.id))
+            .await.into_applied().unwrap().unwrap();
+        primary.state = MemberState::Eligible;
+        primary = directory.replace_member(primary.clone(), primary.version).await.unwrap().applied().unwrap();
+        let stale_claim = crate::claim(&held, &a, &BTreeMap::from([(a.clone(), primary)]), now_ms()).unwrap();
+        assert!(directory.claim_with_capacity(stale_claim, held.version, settled.route_revision(&application.id)).await.into_cas().is_err());
     }
 
     #[tokio::test]
@@ -1514,6 +1594,7 @@ mod tests {
 
         let Some(directory) = local().await else { return };
         let vector = |bytes: u64| PlacementResources { memory_bytes: bytes, cpu_millis_per_second: bytes, replay_bytes: bytes };
+        directory.change_capacity(CapacityChange::Initialize { demand: vector(10) }).await.unwrap();
         let namespaces = StorageNamespaces { objects: Uuid::new_v4(), keys: [9; 32] };
         let mut members = BTreeMap::new();
         for (index, zone) in ["a", "b"].into_iter().enumerate() {
@@ -1529,15 +1610,13 @@ mod tests {
             members.insert(id, record);
         }
         let [a, b] = ["a", "b"].map(|id| MemberId(id.into()));
-        directory.change_capacity(CapacityChange::Initialize { demand: vector(10) }).await.unwrap();
-
         let mut expected_ids = BTreeSet::new();
         for index in 0..10 {
             let mut app = DeploymentRecord::new(format!("app-{index:02}"), "test", now_ms());
             app.storage_namespaces = Some(namespaces);
             app.serving_residences = Some(Vec::new());
             let installed = directory.create_deployment(app).await.unwrap();
-            let revision = directory.capacity_state().await.unwrap().revision;
+            let revision = directory.capacity_state().await.unwrap().route_revision(&installed.id);
             let pair = PlacementPair {
                 incarnation: installed.slot_generation, primary: a.clone(), backup: b.clone(), demand: vector(10),
             };

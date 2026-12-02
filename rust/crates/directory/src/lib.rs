@@ -104,6 +104,13 @@ pub enum MemberPool {
 }
 
 impl MemberRecord {
+    fn validate_replacement(&self, current: &Self) -> Result<()> {
+        if self.availability_zone != current.availability_zone {
+            return Err(Anomaly::incorrect("rtdb.directory/member-zone", "A member retains its enrolled availability zone"));
+        }
+        self.validate_writer_replacement(current)
+    }
+
     pub fn is_live(&self, now_ms: i64) -> bool {
         matches!(self.state, MemberState::Joining | MemberState::Eligible | MemberState::Draining) && self.lease_expires_at_ms > now_ms
     }
@@ -391,7 +398,7 @@ impl<T> ReplaceOutcome<T> {
 }
 
 mod placement_capacity;
-pub use placement_capacity::{CapacityChange, PlacementAdmission, PlacementCapacityState, PlacementPair, PlacementResources, PlacementTransition, WarmPlacement, WarmPlacementPage};
+pub use placement_capacity::{CapacityChange, PlacementAdmission, PlacementCapacityState, PlacementPair, PlacementResources, PlacementTransition, RouteOutcome, WarmPlacement, WarmPlacementPage};
 
 #[async_trait]
 pub trait Directory: Send + Sync {
@@ -531,6 +538,10 @@ fn install_attempt_changed() -> Anomaly {
 const OCCUPANCY_KEY: &str = "~cell-occupancy";
 const OCCUPANCY_SHARD_PREFIX: &str = "~cell-slot-";
 const CAPACITY_KEY: &str = "~placement-capacity";
+#[cfg(feature = "dynamodb")]
+const CAPACITY_ROUTE_PREFIX: &str = "~cell-slot-capacity-route/";
+#[cfg(feature = "dynamodb")]
+const CAPACITY_WORKER_PREFIX: &str = "~cell-slot-capacity-worker/";
 const WARM_PLACEMENT_PREFIX: &str = "~warm-placement/";
 
 fn reserved_deployment_name(name: &str) -> bool {
@@ -913,7 +924,8 @@ impl Directory for MemoryDirectory {
     async fn change_capacity(&self, change: CapacityChange) -> Result<bool> {
         let mut state = self.state()?;
         let deployment = match &change {
-            CapacityChange::Propose { deployment, .. } | CapacityChange::Forget { deployment, .. } => Some(deployment.clone()),
+            CapacityChange::Propose { deployment, .. } | CapacityChange::Forget { deployment, .. }
+            | CapacityChange::SettleRoute { deployment, .. } => Some(deployment.clone()),
             CapacityChange::Confirm { .. } | CapacityChange::Discard { .. } => state.capacity.pending.as_ref().map(|pending| pending.deployment.clone()),
             _ => None,
         };
@@ -1040,7 +1052,7 @@ impl Directory for MemoryDirectory {
         let mut state = self.state()?;
         let Some(current) = state.members.get(&record.id) else { return Ok(Cas::Conflict(None)); };
         if current.version != expected { return Ok(Cas::Conflict(Some(current.clone()))); }
-        record.validate_writer_replacement(current)?;
+        record.validate_replacement(current)?;
         if current.state != record.state && matches!(record.state, MemberState::Draining | MemberState::Retired)
             && state.capacity.default_demand.is_some()
             && (state.capacity.uses(&record.id) || state.held.contains_key(&record.id))
