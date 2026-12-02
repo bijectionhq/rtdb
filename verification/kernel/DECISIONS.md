@@ -131,3 +131,11 @@ Applied as recommended:
 - **D108 (handoff fields).** Bijection's `RtContract` names six handoff fields (design-3 README §A.1, `handoff_fences` and its companions). After a handoff reply `(e, c)`, no batch of a submit session opened before it applies above `c`. RTDB states these as theorems over its tenure model (r-w6-tenure, r-w10-agreement). Until RT names them, Bijection's B38 is `proved-modulo-upstream`.
 - **D123 (ByteKeyRange).** Add `ByteKeyRange` (`{start : Bytes, end : Option Bytes}`, half-open, like `rule::KeyRange`) and `range_ordered` beside today's `Nat` range in the contract Bijection vendors. The migration takes three steps: add it, Bijection W4 migrates `Resolver.lean`, then delete the `Nat` range. RTDB's side is to state `range_ordered` for byte ranges (r-w4-query, r-w10-compose).
 - **D115 (A-principal).** One RT principal per database.
+
+## Endgame design: ownership transfer (owner, 2026-12-03)
+
+The endgame design is Logkeeper `docs/endgame/` (`3968feca`). The owner approved OD-EG8: "yes for rtdb multi lane".
+- **OD-EG8.** The inactive Codex Multi lane's whole OWNERS rows (`server/src/multi`, `node`, `db`, `crates/multi`, `lineage`, `settlement` and the related verification rows) and its §G.2 W8 work list move to four lanes: eg-multi-agent (the residual owner), eg-multi-route, eg-multi-holder and eg-multi-serve. The partition is README §H.2 of the endgame design.
+- **OD-EG8b.** The `origin/codex/multi-*` branches ahead of `main` are censused first (W1-0a). Build and test fixes that touch only transferred paths are cherry-picked by their new owners. The grant-based EG2 and route-sharding commits are retired.
+- **Applied with them, as recommended:** OD-LR6 (`directory/**` moves to eg-multi-route after W5-0a/W5-0b), OD-EG13 (DONE lanes are relaunched when an EG step needs them), and OD-RS1, OD-RS2 and OD-RS4 (a).
+- **Unchanged:** the UL9 theorem names `noninterference_mod_forks` and `lineage_exact`.
