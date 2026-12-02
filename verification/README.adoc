@@ -127,7 +127,7 @@ BIJECTION_LOCAL_EXECUTION=owner-authorized VERUS_Z3_PATH=/path/to/z3 \
   python3 verification/run.py \
   --lean /path/to/lean --verus /path/to/verus \
   --java /path/to/java --tlc /path/to/tla2tools.jar --alloy /path/to/alloy.jar \
-  --apalache /path/to/apalache-mc --maude /path/to/maude \
+  --apalache /path/to/apalache-mc \
   --mcrl2-bin /path/to/mCRL2.app/Contents/bin \
   --autohyper /path/to/AutoHyper \
   --openjml /path/to/openjml \
@@ -136,7 +136,7 @@ BIJECTION_LOCAL_EXECUTION=owner-authorized VERUS_Z3_PATH=/path/to/z3 \
 ----
 
 The local toolchain for this study is Lean 4.36.0, Verus 0.2026.11.20.9da409b with Rust 1.100.0 and Z3 4.16.0, and TLC 2026.11.19.180144 and Alloy 6.2.0 with Java 21.0.13.
-The independent comparison also uses Maude 3.5.1 and Apalache 0.63.0.
+The independent comparison also uses Apalache 0.63.0.
 Pass `--mcrl2-bin` to include the behavioural comparison with mCRL2 202607.0.
 The pinned Apple Silicon image is `mcrl2-202607.0_arm64.dmg`, whose released SHA-256 is
 `e584919454b0d774800eff964f19dad2e0a0eac91e571f788aae4ab1a87a207f`.
