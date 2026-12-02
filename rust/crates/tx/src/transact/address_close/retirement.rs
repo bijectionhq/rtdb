@@ -11,9 +11,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{
-    ADDRESS_CLOSE_ORDINAL_BASE, ClosureRoute, FactClosePolicy, LogicalFactId, QUEUE, ROOT,
-    StoreStamp, append_position,
+    ADDRESS_CLOSE_ORDINAL_BASE, CLOSED, EPOCH_CLOSE_WINDOW, ClosureRoute, FactClosePolicy,
+    LogicalFactId, QUEUE, ROOT, StoreStamp, append_position,
 };
+
+mod clock;
+use clock::hold_cutoff_ns;
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,16 +117,11 @@ impl OriginalFactClose {
             return Ok(None);
         };
         let policy = FactClosePolicy::decode(&policy_bytes)?;
-        let hold_cutoff_ns = stamp
-            .micros
-            .checked_add(policy.hold_window_micros)
-            .and_then(|cutoff| u64::try_from(cutoff).ok())
-            .and_then(|cutoff| cutoff.checked_mul(1_000));
-        let Some(hold_cutoff_ns) = hold_cutoff_ns.filter(|&cutoff| cutoff <= request.retire_ns)
+        let Some(hold_cutoff_ns) = hold_cutoff_ns(stamp.micros, policy.hold_window_micros, request.retire_ns)
         else {
             return Ok(None);
         };
-        if policy.audit.is_none() || stamp.micros < 0 {
+        if policy.audit.is_none() {
             return Ok(None);
         }
         let mut hash = Sha256::new();
@@ -134,6 +132,87 @@ impl OriginalFactClose {
             policy_sha256: hash.finalize().into(),
             hold_cutoff_ns,
         }))
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EpochCloseRetirementRequest {
+    pub original: [u8; 16],
+    pub source: ClosureRoute,
+    pub family_token: [u8; 32],
+    pub epoch: u64,
+    pub close_micros: i64,
+    pub close_version: u64,
+    pub close_ordinal: u64,
+    pub hold_window_micros: i64,
+    pub at: u64,
+    pub retire_ns: u64,
+}
+
+/// The mask, source queue and hold window of one ordered Original epoch.
+#[derive(Clone, PartialEq, Eq)]
+pub struct OriginalEpochClose {
+    request: EpochCloseRetirementRequest,
+    policy_sha256: [u8; 32],
+    hold_cutoff_ns: u64,
+}
+
+impl OriginalEpochClose {
+    pub fn request(&self) -> &EpochCloseRetirementRequest {
+        &self.request
+    }
+
+    pub fn policy_sha256(&self) -> [u8; 32] {
+        self.policy_sha256
+    }
+
+    pub fn hold_cutoff_ns(&self) -> u64 {
+        self.hold_cutoff_ns
+    }
+
+    pub fn authenticate(index: &BranchIndex, request: EpochCloseRetirementRequest) -> Result<Option<Self>> {
+        let head = index.head();
+        if request.original != head.basis.incarnation()
+            || request.source.world != ROOT
+            || request.close_version == 0
+            || request.close_version > request.at
+            || request.at > head.basis.position()
+            || request.close_ordinal < ADDRESS_CLOSE_ORDINAL_BASE
+        {
+            return Ok(None);
+        }
+        let Some(hold_cutoff_ns) = hold_cutoff_ns(request.close_micros, request.hold_window_micros, request.retire_ns) else {
+            return Ok(None);
+        };
+        index.require_local_custody()?;
+        let basis = Basis::new(request.original, request.at);
+        let written = Basis::new(request.original, request.close_version);
+        let view = index.view(MAIN_BRANCH, At::Exactly(basis), Layer::Merged, head.system_time)?;
+        let stamp = StoreStamp { micros: request.close_micros, version: request.close_version };
+        let position = stamp.encode();
+        let epoch = request.epoch.to_be_bytes();
+
+        let mask_key = request.source.address_key(CLOSED, &request.family_token, &epoch);
+        if exact(&view, mask_key, written)?.as_deref() != Some(position.as_slice()) {
+            return Ok(None);
+        }
+        let mut queue_key = request.source.namespace_at_relation(QUEUE);
+        append_position(&mut queue_key, stamp, request.close_ordinal);
+        let input = [request.source.queue_source().as_slice(), &request.family_token, &epoch].concat();
+        if exact(&view, queue_key, written)?.as_deref() != Some(input.as_slice()) {
+            return Ok(None);
+        }
+        let window_key = request.source.address_key(EPOCH_CLOSE_WINDOW, &request.family_token, &epoch);
+        let window = [position.as_slice(), &request.close_ordinal.to_be_bytes(),
+            &request.source.relation, &request.hold_window_micros.to_be_bytes()].concat();
+        if exact(&view, window_key, written)?.as_deref() != Some(window.as_slice()) {
+            return Ok(None);
+        }
+        let mut hash = Sha256::new();
+        hash.update(b"bijection.owned.address-close-window.v1\0");
+        hash.update(window);
+        Ok(Some(Self { request, policy_sha256: hash.finalize().into(), hold_cutoff_ns }))
     }
 }
 

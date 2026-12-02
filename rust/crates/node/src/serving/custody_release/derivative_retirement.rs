@@ -1,4 +1,4 @@
-use rtdb_tx::transact::{FactCloseRetirementRequest, OriginalFactClose};
+use rtdb_tx::transact::{EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose};
 use serde::Serialize;
 
 use super::{BTreeSet, CustodyCarrierAuthority};
@@ -10,9 +10,9 @@ pub struct DerivativeGeneration {
     pub reader_key_sha256: [u8; 32],
 }
 
-pub struct OriginalDerivativeInventory {
+pub struct OriginalDerivativeInventory<Close = FactCloseRetirementRequest> {
     pub authority: CustodyCarrierAuthority,
-    pub close: FactCloseRetirementRequest,
+    pub close: Close,
     pub policy_sha256: [u8; 32],
     pub inventory_sha256: [u8; 32],
     pub generations: Vec<DerivativeGeneration>,
@@ -35,53 +35,73 @@ pub struct DerivativeKeyDisposition {
     pub destruction_sha256: [u8; 32],
 }
 
-pub struct OriginalDerivativeDisposition {
+pub struct OriginalDerivativeDisposition<Close = FactCloseRetirementRequest> {
     pub authority: CustodyCarrierAuthority,
-    pub close: FactCloseRetirementRequest,
+    pub close: Close,
     pub policy_sha256: [u8; 32],
     pub inventory_sha256: [u8; 32],
     pub keys: Vec<DerivativeKeyDisposition>,
 }
 
-pub struct OriginalDerivativeRetirement {
-    pub inventory: OriginalDerivativeInventory,
-    pub disposition: OriginalDerivativeDisposition,
+pub struct OriginalDerivativeRetirement<Close = FactCloseRetirementRequest> {
+    pub inventory: OriginalDerivativeInventory<Close>,
+    pub disposition: OriginalDerivativeDisposition<Close>,
 }
 
+pub type FactDerivativeRetirement = DerivativeRetirement<FactCloseRetirementRequest>;
+pub type EpochDerivativeRetirement = DerivativeRetirement<EpochCloseRetirementRequest>;
+
 #[derive(Serialize)]
-pub struct FactDerivativeRetirement {
-    close: FactCloseRetirementRequest,
+pub struct DerivativeRetirement<Close> {
+    close: Close,
     policy_sha256: [u8; 32],
     inventory_sha256: [u8; 32],
     keys: Vec<DerivativeKeyDisposition>,
 }
 
-impl OriginalDerivativeRetirement {
+impl OriginalDerivativeRetirement<FactCloseRetirementRequest> {
     pub(super) fn confirm(
         self,
         authority: CustodyCarrierAuthority,
         original: &OriginalFactClose,
     ) -> Option<FactDerivativeRetirement> {
-        let Self {
-            inventory,
-            disposition,
-        } = self;
-        if inventory.authority != authority
-            || &inventory.close != original.request()
-            || inventory.policy_sha256 != original.policy_sha256()
-        {
-            return None;
-        }
-        disposition.confirm(inventory, original.hold_cutoff_ns())
+        let close = original.request();
+        self.confirm_at(authority, close, original.policy_sha256(),
+            close.first_micros, original.hold_cutoff_ns(), close.retire_ns)
     }
 }
 
-impl OriginalDerivativeDisposition {
+impl OriginalDerivativeRetirement<EpochCloseRetirementRequest> {
+    pub(super) fn confirm_epoch(
+        self,
+        authority: CustodyCarrierAuthority,
+        original: &OriginalEpochClose,
+    ) -> Option<EpochDerivativeRetirement> {
+        let close = original.request();
+        self.confirm_at(authority, close, original.policy_sha256(),
+            close.close_micros, original.hold_cutoff_ns(), close.retire_ns)
+    }
+}
+
+impl<Close: PartialEq> OriginalDerivativeRetirement<Close> {
+    fn confirm_at(
+        self, authority: CustodyCarrierAuthority, close: &Close, policy_sha256: [u8; 32],
+        closed_micros: i64, hold_cutoff_ns: u64, retire_ns: u64,
+    ) -> Option<DerivativeRetirement<Close>> {
+        let Self { inventory, disposition } = self;
+        if inventory.authority != authority || &inventory.close != close || inventory.policy_sha256 != policy_sha256 {
+            return None;
+        }
+        disposition.confirm(inventory, closed_micros, hold_cutoff_ns, retire_ns)
+    }
+}
+
+impl<Close: PartialEq> OriginalDerivativeDisposition<Close> {
     fn confirm(
         self,
-        inventory: OriginalDerivativeInventory,
-        hold_cutoff_ns: u64,
-    ) -> Option<FactDerivativeRetirement> {
+        inventory: OriginalDerivativeInventory<Close>,
+        closed_micros: i64, hold_cutoff_ns: u64, retire_ns: u64,
+    ) -> Option<DerivativeRetirement<Close>> {
         if self.authority != inventory.authority
             || self.close != inventory.close
             || self.policy_sha256 != inventory.policy_sha256
@@ -95,19 +115,17 @@ impl OriginalDerivativeDisposition {
         {
             return None;
         }
-        let closed_ns = u64::try_from(self.close.first_micros)
-            .ok()?
-            .checked_mul(1_000)?;
+        let closed_ns = u64::try_from(closed_micros).ok()?.checked_mul(1_000)?;
         let mut reader_keys = BTreeSet::new();
         for (enrolled, terminal) in inventory.generations.into_iter().zip(&self.keys) {
             if terminal.generation != enrolled
                 || !reader_keys.insert(enrolled.reader_key_sha256)
-                || !terminal.confirms(closed_ns, hold_cutoff_ns, self.close.retire_ns)
+                || !terminal.confirms(closed_ns, hold_cutoff_ns, retire_ns)
             {
                 return None;
             }
         }
-        Some(FactDerivativeRetirement {
+        Some(DerivativeRetirement {
             close: self.close,
             policy_sha256: self.policy_sha256,
             inventory_sha256: self.inventory_sha256,
@@ -186,35 +204,35 @@ mod tests {
     #[test]
     fn terminal_readback_requires_every_enrolled_key_at_the_exact_original_cut_and_deadline() {
         let (inventory, terminal) = observation();
-        assert!(terminal.confirm(inventory, 15_000).is_some());
+        assert!(terminal.confirm(inventory, 10, 15_000, 20_000).is_some());
 
         let (inventory, mut terminal) = observation();
         terminal.keys.pop();
-        assert!(terminal.confirm(inventory, 15_000).is_none());
+        assert!(terminal.confirm(inventory, 10, 15_000, 20_000).is_none());
 
         let (inventory, mut terminal) = observation();
         terminal.keys[1].generation.reader_key_sha256 = [16; 32];
-        assert!(terminal.confirm(inventory, 15_000).is_none());
+        assert!(terminal.confirm(inventory, 10, 15_000, 20_000).is_none());
 
         let (inventory, mut terminal) = observation();
         terminal.authority.registry = [16; 32];
-        assert!(terminal.confirm(inventory, 15_000).is_none());
+        assert!(terminal.confirm(inventory, 10, 15_000, 20_000).is_none());
 
         let (inventory, mut terminal) = observation();
         terminal.close.at -= 1;
-        assert!(terminal.confirm(inventory, 15_000).is_none());
+        assert!(terminal.confirm(inventory, 10, 15_000, 20_000).is_none());
 
         let (inventory, mut terminal) = observation();
         terminal.inventory_sha256 = [16; 32];
-        assert!(terminal.confirm(inventory, 15_000).is_none());
+        assert!(terminal.confirm(inventory, 10, 15_000, 20_000).is_none());
 
         let (inventory, mut terminal) = observation();
         terminal.keys[1].destroyed_at_ns -= 1;
-        assert!(terminal.confirm(inventory, 15_000).is_none());
+        assert!(terminal.confirm(inventory, 10, 15_000, 20_000).is_none());
 
         let (inventory, mut terminal) = observation();
         terminal.keys[1].exclusion_sha256 = [0; 32];
-        assert!(terminal.confirm(inventory, 15_000).is_none());
+        assert!(terminal.confirm(inventory, 10, 15_000, 20_000).is_none());
     }
 
     #[test]
@@ -222,14 +240,14 @@ mod tests {
         let (mut inventory, mut terminal) = observation();
         inventory.generations.clear();
         terminal.keys.clear();
-        assert!(terminal.confirm(inventory, 15_000).is_some());
+        assert!(terminal.confirm(inventory, 10, 15_000, 20_000).is_some());
 
         let (mut inventory, mut terminal) = observation();
         inventory.generations.clear();
         terminal.keys.clear();
         inventory.inventory_sha256 = [0; 32];
         terminal.inventory_sha256 = [0; 32];
-        assert!(terminal.confirm(inventory, 15_000).is_none());
+        assert!(terminal.confirm(inventory, 10, 15_000, 20_000).is_none());
     }
 }
 

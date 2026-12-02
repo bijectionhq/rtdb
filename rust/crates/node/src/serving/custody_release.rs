@@ -12,7 +12,7 @@ mod derivative_retirement;
 mod mounted;
 mod original;
 pub use derivative_retirement::{
-    DerivativeGeneration, DerivativeKeyDisposition, DerivativeRetirementMode, FactDerivativeRetirement,
+    DerivativeGeneration, DerivativeKeyDisposition, DerivativeRetirementMode, EpochDerivativeRetirement, FactDerivativeRetirement,
     OriginalDerivativeDisposition, OriginalDerivativeInventory, OriginalDerivativeRetirement,
 };
 pub(crate) use mounted::CustodyProviderSlot;

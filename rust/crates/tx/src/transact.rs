@@ -55,7 +55,7 @@ mod store_writer;
 pub mod workload;
 use workload::Family as WorkloadFamily;
 
-pub use address_close::{ClosureRoute, FactClosePolicy, FactCloseRetirementRequest, LogicalFactId, OriginalFactClose, StoreAddressClose, StoreClose, StoreFactClose};
+pub use address_close::{ClosureRoute, EpochCloseRetirementRequest, FactClosePolicy, FactCloseRetirementRequest, LogicalFactId, OriginalEpochClose, OriginalFactClose, StoreAddressClose, StoreClose, StoreFactClose};
 pub use custody_prepare::prepare_custody;
 pub use custody_release::{CUSTODY_RELEASE_NAMESPACE, CustodyWriterFence, TrustedCustodyAdmission, TrustedCustodyCommand, TrustedCustodyRelease};
 pub use pipeline::{Decision, Terminal, TransactPipeline, TxKey};

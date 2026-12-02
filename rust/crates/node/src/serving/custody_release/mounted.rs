@@ -5,7 +5,10 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_storage::sealing::DeliveryDeadline;
-use rtdb_tx::transact::{FactCloseRetirementRequest, OriginalFactClose, TrustedCustodyAdmission};
+use rtdb_tx::transact::{
+    EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
+    TrustedCustodyAdmission,
+};
 use rtdb_types::Timestamp;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -306,6 +309,36 @@ impl MountedResponseRelease<'_> {
             };
             let (index, _) = release.current_with_writer(authority).await?;
             if OriginalFactClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
+                return Ok(None);
+            }
+            Ok(Some(confirmed))
+        }).await?;
+        self.owner.with_live_mount(|| release.require_authority(authority))?;
+        Ok(disposition)
+    }
+
+    pub async fn epoch_close_derivatives_retired(
+        &self, request: EpochCloseRetirementRequest,
+    ) -> Result<Option<EpochDerivativeRetirement>> {
+        let installed = &self.owner.provider.installation;
+        let authority = installed.authority;
+        if request.original != authority.incarnation {
+            return Ok(None);
+        }
+        let release = self.release();
+        let disposition = self.while_mounted(async {
+            let (index, _) = release.current_with_writer(authority).await?;
+            let Some(original) = OriginalEpochClose::authenticate(&index, request)? else {
+                return Ok(None);
+            };
+            drop(index);
+            let evidence = installed.observations
+                .epoch_close_derivative_retirement(authority, &original, self.cancellation).await?;
+            let Some(confirmed) = evidence.and_then(|evidence| evidence.confirm_epoch(authority, &original)) else {
+                return Ok(None);
+            };
+            let (index, _) = release.current_with_writer(authority).await?;
+            if OriginalEpochClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
                 return Ok(None);
             }
             Ok(Some(confirmed))

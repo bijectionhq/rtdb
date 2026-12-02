@@ -217,6 +217,30 @@ fn address_close_is_an_exact_replayable_primary_effect() {
     let window = [&StoreStamp { micros: 30, version: 3 }.encode()[..], &(1u64 << 63).to_be_bytes(),
         &source.relation, &hold_window.to_be_bytes()].concat();
     assert_eq!(after.store_value(&window_key).unwrap(), Some(window.as_slice()));
+    let exact = EpochCloseRetirementRequest {
+        original: INCARNATION, source, family_token: [8; 32], epoch: 0,
+        close_micros: 30, close_version: 3, close_ordinal: 1 << 63, hold_window_micros: hold_window,
+        at: 3, retire_ns: 130_000_000_000,
+    };
+    let selected = OriginalEpochClose::authenticate(state.index(), exact.clone()).unwrap().unwrap();
+    assert!(selected.request() == &exact);
+    assert_eq!(selected.hold_cutoff_ns(), 120_000_030_000);
+    assert_ne!(selected.policy_sha256(), [0; 32]);
+    for changed in [
+        EpochCloseRetirementRequest { original: [2; 16], ..exact.clone() },
+        EpochCloseRetirementRequest { source: ClosureRoute { relation: [6; 16], ..source }, ..exact.clone() },
+        EpochCloseRetirementRequest { family_token: [9; 32], ..exact.clone() },
+        EpochCloseRetirementRequest { epoch: 1, ..exact.clone() },
+        EpochCloseRetirementRequest { close_ordinal: exact.close_ordinal + 1, ..exact.clone() },
+        EpochCloseRetirementRequest { close_micros: 31, ..exact.clone() },
+        EpochCloseRetirementRequest { close_version: 2, ..exact.clone() },
+        EpochCloseRetirementRequest { hold_window_micros: hold_window + 1, ..exact.clone() },
+        EpochCloseRetirementRequest { at: 2, ..exact.clone() },
+        EpochCloseRetirementRequest { at: 4, ..exact.clone() },
+        EpochCloseRetirementRequest { retire_ns: 120_000_029_999, ..exact.clone() },
+    ] {
+        assert!(OriginalEpochClose::authenticate(state.index(), changed).unwrap().is_none());
+    }
     let mut changed = accepted.clone();
     let [Op::StoreAddressCloses { closes, .. }] = changed.ops.as_mut_slice() else { unreachable!() };
     closes[0].hold_window_micros += 1;

@@ -290,6 +290,13 @@ surface StatelessDatabase {
         -- Missing or mismatched evidence yields no retirement disposition.
         -- The affected partition remains pending derivative work until it can serve authenticated survivors.
 
+    @guarantee OriginalEpochDerivativeRetirementReadback
+        -- The Original custody owner can request the disposition of an address epoch at an exact retained Store cut.
+        -- The receiver authenticates the immutable epoch mask, the exact source queue entry and the co-written hold window at the same Original position.
+        -- The mounted authority supplies the complete authenticated residence set and matching key terminals for that exact close and fixed deadline.
+        -- The receiver compares the inventory and dispositions under the live Original writer and rechecks the ordered controls before delivery.
+        -- Missing or mismatched evidence yields no retirement disposition.
+
     @guarantee StoreOrderedDerivationWork
         -- Each ordered Store append shares one declining derivation work reservation across declared primary and denial derives, primary resolution, claim judgement and denial resolution.
         -- The resolver charges held manifest and claim reads, visited tombstones, overlay visits and emitted writes and manifests before retaining pages or emitting output.

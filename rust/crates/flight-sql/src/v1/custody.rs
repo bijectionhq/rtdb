@@ -13,7 +13,7 @@ use rtdb_node::{
         CustodyResponseAdmission, CustodyResponseOwner, CustodyResponsePart, OriginalReceipt,
     },
 };
-use rtdb_tx::transact::{CustodyGroupId, CustodyOccurrence, FactCloseRetirementRequest, Op, Outcome, Transact};
+use rtdb_tx::transact::{CustodyGroupId, CustodyOccurrence, EpochCloseRetirementRequest, FactCloseRetirementRequest, Op, Outcome, Transact};
 use rtdb_types::{TableRef, Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -325,6 +325,9 @@ enum Request {
     FactCloseDerivativesRetired {
         close: FactCloseRetirementRequest,
     },
+    EpochCloseDerivativesRetired {
+        close: EpochCloseRetirementRequest,
+    },
 }
 
 impl Request {
@@ -332,7 +335,8 @@ impl Request {
         match self {
             Self::ResolveScoped { .. } | Self::ResolveScopedOccurrences { .. }
             | Self::CheckScoped(_) | Self::AdmitScoped(_) => Some(OriginalCustodyOperation::Release),
-            Self::Dispose { .. } | Self::Drained { .. } | Self::FactCloseDerivativesRetired { .. } =>
+            Self::Dispose { .. } | Self::Drained { .. } | Self::FactCloseDerivativesRetired { .. }
+            | Self::EpochCloseDerivativesRetired { .. } =>
                 Some(OriginalCustodyOperation::Dispose),
             _ => None,
         }
@@ -413,6 +417,9 @@ enum Reply {
     },
     FactCloseDerivatives {
         retirement: Option<rtdb_node::serving::custody_release::FactDerivativeRetirement>,
+    },
+    EpochCloseDerivatives {
+        retirement: Option<rtdb_node::serving::custody_release::EpochDerivativeRetirement>,
     },
 }
 
@@ -954,6 +961,9 @@ impl Service {
             Request::FactCloseDerivativesRetired { close } => Reply::FactCloseDerivatives {
                 retirement: mounted.fact_close_derivatives_retired(close).await.map_err(error::anomaly)?,
             },
+            Request::EpochCloseDerivativesRetired { close } => Reply::EpochCloseDerivatives {
+                retirement: mounted.epoch_close_derivatives_retired(close).await.map_err(error::anomaly)?,
+            },
         };
         Ok(reply)
     }
@@ -1063,7 +1073,7 @@ mod tests {
         let source = rtdb_tx::transact::ClosureRoute { partition: [2; 16], world: [0; 16], relation: [3; 16] };
         for operation in ["resolve_scoped", "resolve_scoped_occurrences", "check_scoped", "admit_scoped",
             "prepare", "stage", "promote", "cancel", "check", "admit", "dispose", "drained",
-            "fact_close_derivatives_retired"]
+            "fact_close_derivatives_retired", "epoch_close_derivatives_retired"]
         {
             let (body, expected) = match operation {
                 "resolve_scoped" | "resolve_scoped_occurrences" => (
@@ -1085,6 +1095,14 @@ mod tests {
                         "source": source,
                         "id": format!("a1_{}", "A".repeat(64)), "first_micros": 1,
                         "first_version": 1, "first_ordinal": 1_u64 << 63, "at": 2, "retire_ns": 10_000,
+                    }}),
+                    Some(OriginalCustodyOperation::Dispose),
+                ),
+                "epoch_close_derivatives_retired" => (
+                    serde_json::json!({ "operation": operation, "close": {
+                        "original": authority.incarnation, "source": source, "family_token": vec![16u8; 32],
+                        "epoch": 0, "close_micros": 1, "close_version": 1, "close_ordinal": 1_u64 << 63,
+                        "hold_window_micros": 1, "at": 2, "retire_ns": 10_000,
                     }}),
                     Some(OriginalCustodyOperation::Dispose),
                 ),

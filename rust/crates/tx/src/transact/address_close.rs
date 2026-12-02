@@ -15,7 +15,7 @@ const MAX_EPOCH_EXCLUSIONS: usize = 262_144;
 pub(super) mod marker;
 mod retirement;
 pub(super) mod scan;
-pub use retirement::{FactCloseRetirementRequest, OriginalFactClose};
+pub use retirement::{EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ClosureRoute {
