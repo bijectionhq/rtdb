@@ -97,6 +97,7 @@ pub struct MultiServing {
     residence_gate: Option<WriterWorkGate>,
     sql_runs: sql_runs::SqlRuns,
     fresh_views: view_cache::FreshViewCoalescer<Arc<FreshViewReply>>,
+    quorum_head: view_cache::FreshViewCoalescer<u64>,
     snapshot_cache: view_cache::SnapshotCache,
 }
 
@@ -725,6 +726,7 @@ impl MultiServing {
             residence_gate: None,
             sql_runs: sql_runs::SqlRuns::default(),
             fresh_views: view_cache::FreshViewCoalescer::default(),
+            quorum_head: view_cache::FreshViewCoalescer::default(),
             snapshot_cache: view_cache::SnapshotCache::default(),
         }
     }
@@ -811,6 +813,16 @@ impl MultiServing {
                 let reply = if sql && source.at == At::Linearizable {
                     let (index, generation, checkpoint) = self.writes.confirmed_sql_view(&self.memory).await?;
                     Arc::new(FreshViewReply { index, generation, checkpoint: checkpoint.map(Arc::new) })
+                } else if matches!(self.access, ServingAccess::Activated(_))
+                    && let At::Exactly(basis) = source.at
+                    && let Some((index, generation, committed_head, probe)) = self.database.lock().await.exact_quorum_probe(basis)
+                {
+                    let live_head = self.quorum_head.run(false, |_| {
+                        let probe = probe.clone();
+                        async move { probe.head().await }
+                    }).await?;
+                    rtdb_db::ExactQuorumHeadProbe::require_at_least(live_head, committed_head)?;
+                    Arc::new(FreshViewReply { index, generation, checkpoint: None })
                 } else {
                     if source.at == At::Linearizable { self.confirm_linearizable().await?; }
                     self.fresh_view_coalesced(sql).await?

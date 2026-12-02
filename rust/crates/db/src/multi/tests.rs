@@ -5756,3 +5756,30 @@ async fn ordered_writer_grants_follower_batches_historical_replay_and_reuses_ver
     let (index3, _) = follower.fresh_view().await.unwrap();
     assert_eq!(index3.head().basis, after.basis);
 }
+
+#[tokio::test]
+async fn ordered_writer_grants_exact_quorum_probe_confirms_without_replaying_tail() {
+    let (keepers, stream) = signed_keepers().await;
+    let cluster = Cluster::new();
+    let mut holder = cluster.signed_node(&keepers, stream, 1).with_ordered_writer_grants();
+    holder.create().await.unwrap();
+    assert_eq!(holder.tick(&live(1)).await.unwrap(), Role::Writer(Epoch(1)));
+
+    let seed = holder.transact(&put(1, 1, "seed")).await.unwrap().basis;
+    let mut follower = cluster.signed_node(&keepers, stream, 2).with_ordered_writer_grants();
+    assert!(follower.exact_quorum_probe(seed).is_none());
+
+    let (index1, gen1) = follower.fresh_view().await.unwrap();
+    assert_eq!(index1.head().basis, seed);
+
+    let later = holder.transact(&put(2, 2, "later-tail")).await.unwrap().basis;
+    assert!(follower.exact_quorum_probe(later).is_none());
+
+    let (cached_index, cached_gen, committed_head, probe) = follower.exact_quorum_probe(seed).unwrap();
+    assert_eq!(cached_gen, gen1);
+    assert_eq!(cached_index.head().basis, seed);
+    let live_head = probe.head().await.unwrap();
+    assert!(live_head > committed_head);
+    crate::ExactQuorumHeadProbe::require_at_least(live_head, committed_head).unwrap();
+    assert!(crate::ExactQuorumHeadProbe::require_at_least(0, committed_head).is_err());
+}

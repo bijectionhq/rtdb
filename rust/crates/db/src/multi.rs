@@ -131,6 +131,25 @@ impl GenerationChecker {
     }
 }
 
+/// Passive handle that checks live journal quorum head without holding `MultiDatabase`.
+#[derive(Clone)]
+pub struct ExactQuorumHeadProbe {
+    stream: Stream,
+}
+
+impl ExactQuorumHeadProbe {
+    pub async fn head(&self) -> Result<u64> {
+        Ok(self.stream.head().await?.0)
+    }
+
+    pub fn require_at_least(head: u64, committed: u64) -> Result<()> {
+        if head < committed {
+            return Err(journal_head_regressed(Lsn(head), Lsn(committed)));
+        }
+        Ok(())
+    }
+}
+
 pub struct MultiOptions {
     pub database: Uuid,
     /// The journal stream holding the database: the one its binding in the
@@ -989,6 +1008,32 @@ impl MultiDatabase {
         Ok((
             self.durable_transactions().index().clone(),
             state.generation,
+        ))
+    }
+
+    /// Returns an already-verified in-memory view covering `basis` together with a
+    /// lock-free quorum head probe, so exact historical cuts do not need to replay
+    /// newer writes past `basis` while still verifying live journal quorum.
+    pub fn exact_quorum_probe(&self, basis: Basis) -> Option<(BranchIndex, u64, u64, ExactQuorumHeadProbe)> {
+        if self.cold_sql.is_some() {
+            return None;
+        }
+        let state = self.committed.as_ref()?;
+        if state.retired.is_some() || state.projected || state.base.is_some() {
+            return None;
+        }
+        let index = self.durable_transactions().index();
+        if index.has_custody_groups() || index.last_erased().is_some() {
+            return None;
+        }
+        if basis.incarnation() != self.incarnation() || basis > index.head().basis {
+            return None;
+        }
+        Some((
+            index.clone(),
+            state.generation,
+            state.head.0,
+            ExactQuorumHeadProbe { stream: self.stream.clone() },
         ))
     }
 
