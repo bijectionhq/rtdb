@@ -59,6 +59,6 @@ These names come from the current area manifests and their matching equivalence 
 | `readback_identity` | `link_matching_sequence` |
 | `reclaim_kernel` | `link_grantable`, `link_installed`, `link_may_install`, `link_interval_live`, `link_admit`, `link_classify_fault`, `link_clip_first` |
 | `replica_admission` | `link_confirm_barrier`, `link_fences_superseded` |
-| `retained_change_history` | `link_changes_erasure_refused` |
+| `retained_change_history` | `link_changes_erasure_refused`, `link_pending` |
 | `takeover_policy` | `link_member_reachable`, `link_handoff_observed`, `link_clock_sample_accurate`, `link_plan_from_inputs` |
 | `writer_session` | `link_next_epoch`, `link_handoff_ok`, `link_claim_outcome`, `link_may_serve`, `link_may_append`, `link_install_matches`, `link_can_retake`, `link_ack_if_applied`, `link_can_refuse`, `link_accepts_committed`, `link_retry_target` |
