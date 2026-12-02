@@ -3419,9 +3419,12 @@ async fn warm_replica_exact_reads_survive_logkeeper_and_writer_faults() {
     application.shutdown().await.unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-#[ignore = "local release-mode exact-read benchmark"]
-async fn bench_warm_replica_exact_read_offload_under_write_load() {
+async fn run_exact_read_offload_bench(
+    directory: Arc<dyn Directory>,
+    directory_arg: String,
+    tag: &str,
+    stop: CancellationToken,
+) {
     use arrow_flight::{FlightData, Ticket, decode::FlightRecordBatchStream, sql::Any};
     use futures::TryStreamExt as _;
     use prost::Name as _;
@@ -3539,12 +3542,7 @@ async fn bench_warm_replica_exact_read_offload_under_write_load() {
     }
 
     let root = tempfile::tempdir().unwrap();
-    let stop = CancellationToken::new();
     let _stop = stop.clone().drop_guard();
-    let directory = MemoryDirectory::new();
-    let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let directory_address = directory_listener.local_addr().unwrap();
-    let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
 
     let mut application = Cluster::start(Options::new([PRINCIPAL]).seed(76).timed()).await.unwrap();
     let mut activation = Cluster::start(Options::new([PRINCIPAL]).seed(75)).await.unwrap();
@@ -3564,7 +3562,7 @@ async fn bench_warm_replica_exact_read_offload_under_write_load() {
     let capabilities = Arc::new(CellSecret::from_file(&cell_secret).unwrap());
     let control_key = ControlKey(capabilities.clone());
     let environment = Environment {
-        directory: directory_address.to_string(),
+        directory: directory_arg,
         objects: root.path().join("objects"),
         vault,
         control_binding: profile,
@@ -3914,7 +3912,7 @@ async fn bench_warm_replica_exact_read_offload_under_write_load() {
             "verified_total_rows": final_count,
         }
     });
-    println!("PROOF6_BENCH_JSON={}", serde_json::to_string_pretty(&report).unwrap());
+    println!("{tag}={}", serde_json::to_string_pretty(&report).unwrap());
 
     for mut node in nodes {
         node.kill().await.unwrap();
@@ -3923,9 +3921,37 @@ async fn bench_warm_replica_exact_read_offload_under_write_load() {
     stop.cancel();
     controller.kill().await.unwrap();
     flight_task.await.unwrap().unwrap();
-    directory_task.await.unwrap().unwrap();
     activation.shutdown().await.unwrap();
     application.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+#[ignore = "local release-mode exact-read benchmark"]
+async fn bench_warm_replica_exact_read_offload_under_write_load() {
+    let stop = CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    let directory = MemoryDirectory::new();
+    let directory_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let directory_address = directory_listener.local_addr().unwrap();
+    let directory_task = tokio::spawn(rtdb_directory::serve(directory_listener, directory.clone(), stop.clone()));
+    run_exact_read_offload_bench(directory, directory_address.to_string(), "PROOF6_BENCH_JSON", stop.clone()).await;
+    directory_task.await.unwrap().unwrap();
+}
+
+#[cfg(all(unix, feature = "dynamodb"))]
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+#[ignore = "local release-mode DynamoDB exact-read benchmark"]
+async fn bench_dynamodb_warm_replica_exact_read_offload_and_failover() {
+    let Ok(endpoint) = std::env::var("RTDB_DYNAMODB_ENDPOINT") else {
+        panic!("RTDB_DYNAMODB_ENDPOINT must be set for bench_dynamodb_warm_replica_exact_read_offload_and_failover");
+    };
+    let stop = CancellationToken::new();
+    let _stop = stop.clone().drop_guard();
+    let prefix = format!("rtdb-bench-{}", Uuid::new_v4().simple());
+    let directory = rtdb_directory::DynamoDirectory::local(&endpoint, rtdb_directory::DynamoTables::with_prefix(&prefix));
+    directory.create_tables().await.unwrap();
+    let directory = Arc::new(directory.follow_admission_slots().await.unwrap());
+    run_exact_read_offload_bench(directory, format!("dynamodb:{prefix}"), "PROOF8_DYNAMODB_BENCH_JSON", stop).await;
 }
 
 #[tokio::test]
