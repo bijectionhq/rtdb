@@ -124,3 +124,10 @@ The owner said: "dont make numbers as targets ... what we want is to have a syst
    - VD-count becomes VD-coverage, a completeness check over the inventory.
    - "System-time shrink" becomes "delete".
    - UL12's reason is that a second cross-repo model would restate the Lean composition and could drift.
+
+## Joint decisions with Bijection design 3 (2026-12-02; Bijection `verification/kernel/design-3/`, main 620ecf505c2)
+
+Applied as recommended:
+- **D108 (handoff fields).** Bijection's `RtContract` names six handoff fields (design-3 README §A.1, `handoff_fences` and its companions). After a handoff reply `(e, c)`, no batch of a submit session opened before it applies above `c`. RTDB states these as theorems over its tenure model (r-w6-tenure, r-w10-agreement). Until RT names them, Bijection's B38 is `proved-modulo-upstream`.
+- **D123 (ByteKeyRange).** Add `ByteKeyRange` (`{start : Bytes, end : Option Bytes}`, half-open, like `rule::KeyRange`) and `range_ordered` beside today's `Nat` range in the contract Bijection vendors. The migration takes three steps: add it, Bijection W4 migrates `Resolver.lean`, then delete the `Nat` range. RTDB's side is to state `range_ordered` for byte ranges (r-w4-query, r-w10-compose).
+- **D115 (A-principal).** One RT principal per database.
