@@ -89,6 +89,13 @@ theorem adopt_sound {table : RootTable} {proposal : Cover} {committed : Cover �
   intro root live
   exact ⟨(valid root live).2 proposal acked.1, by simp⟩
 
+theorem discard_preserves_cover {table : RootTable} {committed : Cover → Prop}
+    (valid : table.valid) (acked : committed table.published) :
+    ({ table with pending := none } : RootTable).valid ∧ committed table.published := by
+  refine ⟨?_, acked⟩
+  intro root live
+  exact ⟨(valid root live).1, by simp⟩
+
 def dropLocal (root : LocalRoot) : Option LocalRoot :=
   if root.inFlight = 0 then none else some { root with closing := true }
 
