@@ -217,6 +217,9 @@ A read selects a positional cut `c` and a separate system-time cap bounded by th
 TH1 and TR5 give the sub-cut rule, including the effect of ERASE at every cap.
 TR18 and TF3 require canonical valid-time fragments for each origin, preserving the visible region and coalescing adjacent fragments with the same system interval.
 The [temporal traceability table](kernel/3-temporal.md#35-traceability-old--new) maps the previous TIME properties and obligations to the kernel laws.
+The [fold row law](rtdb/RTDB/Core/Temporal/FoldRows.lean) gives the canonical row list or the same erasure refusal for ordered input.
+The [order checks](rtdb/RTDB/Core/Temporal/OrderedRead.lean) also give a witness when event order or erasure refuses the read.
+Both proof modules passed the [temporal law audit](rtdb/evidence/W4-temporal-laws-audit.md).
 
 The [Lean temporal oracle](rtdb/RTDB/Trace/Temporal.lean) generates explicit-cut and cap fixtures, including reads that refuse after an erasure.
 The Rust replay checks resolver and point-cell rows and visibility rectangle membership against 4,096 point and 1,024 range observations.
