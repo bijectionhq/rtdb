@@ -321,12 +321,16 @@ impl Verifier {
         if let Some(history) = receipt.page_history {
             use rtdb_store::StoredPageKeys;
             let pages = StoredPageKeys::new(store, self.incarnation, history.uuid());
-            let versions = pages.verify_installation(
+            let verified = pages.verify_installation(
                 keys.as_ref(), checked.installation.source_basis().position(), holds, captured.map(|capture| capture.keys.as_slice()),
             )
                 .await?.ok_or_else(invalid_readback)?;
-            if Some(pages.custody_commitment(&versions)?) != checked.installation.page_custody() { return Err(invalid_readback()); }
-            checked.versions.extend(versions);
+            if Some(pages.custody_commitment(&verified.versions)?) != checked.installation.page_custody()
+                || checked.installation.page_keys_unreadable_by().is_some_and(|deadline| Some(deadline) != verified.unreadable_by)
+            {
+                return Err(invalid_readback());
+            }
+            checked.versions.extend(verified.versions);
         }
         Ok((checked, hold))
     }

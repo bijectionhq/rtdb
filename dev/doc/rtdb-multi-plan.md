@@ -1734,6 +1734,12 @@ Deployment-scoped S3 credentials address the same cell-relative publication keys
 
 ### Replica payload reclamation
 
+A portable restore records the last expiry in the verified imported cursor key set alongside the custody commitment.
+Checkpoint maintenance destroys the imported cursor generation after the writer's conservative clock passes that deadline.
+Install support for the checkpoint deadline and vault tombstone on every serving, recovery, and disposal worker before enabling portable pages on the deployment.
+The generation tombstone makes reclamation retryable and prevents the key from being provisioned again.
+The wrapped files remain part of the original custody evidence until the deployment's object inventory is retired.
+
 Upgrade all serving and recovery workers in the supported failover set before using bounded writes.
 On Multi deployments advertising `transact.bounded-retry`, call `rtdb.v1.BoundedTransact` with the ordinary row-write payload.
 Use an idempotency key consisting of an eight-byte signed big-endian UTC microsecond deadline and 16 to 56 nonce bytes.

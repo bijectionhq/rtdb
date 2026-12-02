@@ -30,6 +30,7 @@ mod files;
 mod prestage;
 mod page_capture;
 use page_capture::ArchivedPageKeys;
+pub use page_capture::PageKeyReclamation;
 mod prepared_replay;
 pub use prepared_replay::{PreparedCheckpointCache, PreparedCheckpointOffer, PreparedDelta, PreparedRecoveryBackup, PreparedReplaySource};
 pub(crate) use prepared_replay::PreparedRestore;
@@ -215,7 +216,7 @@ impl PortableBackup {
         let (transactions, files, generation, page_keys) = header.open(kms.as_ref()).await?;
         let restore = BackupSource {
             cut: header.cut, through_lsn: header.through_lsn,
-            authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None, page_custody: None },
+            authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None, page_custody: None, page_keys_unreadable_by: None },
         };
         let mut verified = VerifiedBackup::assemble(restore, Sha256::digest(bytes).into(), transactions, files, kms, generation).await?;
         verified.portable_page_keys = page_keys;
@@ -267,8 +268,9 @@ pub struct VerifiedBackup {
 }
 
 impl VerifiedBackup {
-    pub fn bind_page_custody(&mut self, commitment: [u8; 32]) {
+    pub fn bind_page_custody(&mut self, commitment: [u8; 32], unreadable_by: Option<i64>) {
         self.source.authentication.page_custody = Some(commitment);
+        self.source.authentication.page_keys_unreadable_by = unreadable_by;
     }
 
     /// Validated replay state whose encrypted inputs remain readable under custody.
@@ -374,6 +376,10 @@ pub struct BackupObjectReadback {
 impl InstalledBackup {
     pub fn page_custody(&self) -> Option<[u8; 32]> {
         self.source.authentication.page_custody
+    }
+
+    pub fn page_keys_unreadable_by(&self) -> Option<i64> {
+        self.source.authentication.page_keys_unreadable_by
     }
 
     pub fn signed_source_cut(&self) -> SignedApplicationCut {
@@ -525,6 +531,7 @@ impl MultiDatabase {
                     && installed.source.through_lsn == source.through_lsn
                     && installed.signed_source_cut() == source.authentication.signed_source
                     && installed.page_custody() == source.authentication.page_custody
+                    && installed.page_keys_unreadable_by().is_none_or(|deadline| Some(deadline) == source.authentication.page_keys_unreadable_by)
                 {
                     self.verify_installed_files().await?;
                     if let Some(hold) = hold {

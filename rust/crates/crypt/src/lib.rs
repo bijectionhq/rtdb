@@ -73,6 +73,11 @@ pub trait Kms: Send + Sync {
     async fn check_readable(&self, generation: Generation) -> Result<()>;
     async fn destroy(&self, generation: Generation) -> Result<()>;
 
+    /// Tombstones a generation in one custody transition after its authenticated deadline.
+    async fn destroy_expired(&self, _generation: Generation, _unreadable_by: i64) -> Result<()> {
+        Err(Anomaly::unsupported("rtdb.crypt/retirement-custody", "This key provider cannot atomically destroy an expired generation"))
+    }
+
     /// Retains a generation that has never entered retirement.
     async fn retain_recovery_key(&self, _hold: RecoveryKeyHold) -> Result<()> {
         Err(recovery_key_hold_unsupported())

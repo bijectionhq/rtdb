@@ -10,6 +10,11 @@ use uuid::Uuid;
 
 const MAX_INDEX_BYTES: usize = 1 << 20;
 
+pub struct VerifiedPageKeys {
+    pub versions: Vec<PhysicalObjectVersion>,
+    pub unreadable_by: Option<i64>,
+}
+
 pub struct StoredPageKeys {
     store: Arc<dyn ObjectStore>,
     incarnation: Uuid,
@@ -123,7 +128,7 @@ impl StoredPageKeys {
 
     pub async fn verify_installation(
         &self, kms: &dyn Kms, through: u64, holds: Option<&dyn ObjectVersionHold>, captured: Option<&[WrappedPageKey]>,
-    ) -> Result<Option<Vec<PhysicalObjectVersion>>> {
+    ) -> Result<Option<VerifiedPageKeys>> {
         let custody = Self::custody_generation(self.incarnation);
         let captured = captured.map(|keys| {
             let by_id = keys.iter().map(|key| (key.id(), key)).collect::<BTreeMap<_, _>>();
@@ -140,6 +145,7 @@ impl StoredPageKeys {
         let keys = self.decode_index(&bytes)?;
         if captured.as_ref().is_some_and(|captured| !captured.keys().eq(keys.iter())) { return Err(invalid()); }
         let mut versions = vec![version];
+        let mut unreadable_by = Some(0);
         for id in keys {
             let path = self.key_path(id)?;
             let (bytes, version) = crate::objects::read_versioned_bytes(self.store.as_ref(), &path, WrappedPageKey::MAX_ENCODED_BYTES, holds).await?;
@@ -150,9 +156,10 @@ impl StoredPageKeys {
                 return Err(invalid());
             }
             key.verify_wrapping(kms).await?;
+            unreadable_by = unreadable_by.zip(key.unreadable_by()).map(|(latest, end)| latest.max(end));
             versions.push(version);
         }
-        Ok(Some(versions))
+        Ok(Some(VerifiedPageKeys { versions, unreadable_by }))
     }
 
     pub fn custody_commitment(&self, versions: &[PhysicalObjectVersion]) -> Result<[u8; 32]> {

@@ -1638,6 +1638,7 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
     use rtdb_crypt::{FileKms, Kms, tokens::{PORTABLE_PAGE_LIFETIME, PageToken}};
     use rtdb_store::{LocalStore, StoredPageKeys};
 
+    const PAGE_KEYS_UNREADABLE_BY: i64 = 60;
     const STORE_KEY: &[u8] = b"\x00kernel-record\xff";
     const AT_BACKUP: &[u8] = b"\xfforiginal\x00";
     const AT_SUCCESSOR_HEAD: &[u8] = b"\x00successor\xff";
@@ -1649,7 +1650,9 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
     FileKms::create_directory(&source_path).unwrap();
     FileKms::create_directory(&destination_path).unwrap();
     let source_keys = Arc::new(FileKms::open(&source_path, || 10).unwrap());
-    let destination_keys = Arc::new(FileKms::open(&destination_path, || 10).unwrap());
+    let destination_time = Arc::new(AtomicI64::new(10));
+    let vault_clock = Arc::clone(&destination_time);
+    let destination_keys = Arc::new(FileKms::open(&destination_path, move || vault_clock.load(Ordering::SeqCst)).unwrap());
     let (mut source_cluster, source_journal) = backup_journal().await;
     let source_stream = backup_stream(&source_cluster, &source_journal, 1).await;
     let request = put(1, 1, "portable row");
@@ -1686,23 +1689,23 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
         changed[byte] ^= 1;
         assert!(reopen_backup(&changed, &source_journal, source_stream, source_keys.clone()).await.is_err());
     }
-    let backup = reopen_backup(&archive, &source_journal, source_stream, source_keys.clone()).await.unwrap();
+    let mut backup = reopen_backup(&archive, &source_journal, source_stream, source_keys.clone()).await.unwrap();
     assert_eq!(backup.source_receipt(&request.key).await.unwrap(), Receipt { replayed: true, ..receipt.clone() });
     assert_eq!(backup.source_basis(), branch_cut.basis);
     assert_eq!(backup.source_lsn(), source_lsn);
     assert_eq!(backup.source_receipt(&[3; 16]).await.unwrap_err().code, "rtdb/unknown-transaction");
 
     let destination = Uuid::from_u128(999);
-    let destination_time = Arc::new(AtomicI64::new(10));
     let (destination_cluster, destination_journal) = backup_journal().await;
     let destination_stream = backup_stream(&destination_cluster, &destination_journal, 1).await;
     let store = Arc::new(LocalStore::open(destination_vault.path().join("objects")).unwrap());
     let custody = StoredPageKeys::custody_generation(destination);
     destination_keys.create(custody).await.unwrap();
     let page_keys = backup.transfer_archived_page_keys(
-        destination_keys.as_ref(), custody, history.uuid(), Timestamp(10), Timestamp(i64::MAX),
+        destination_keys.as_ref(), custody, history.uuid(), Timestamp(10), Timestamp(PAGE_KEYS_UNREADABLE_BY),
     ).await.unwrap().unwrap();
     assert_eq!(page_keys.len(), 1);
+    backup.bind_page_custody([9; 32], Some(PAGE_KEYS_UNREADABLE_BY));
     StoredPageKeys::new(store.clone(), destination, history.uuid())
         .install(page_keys, destination_keys.as_ref()).await.unwrap();
     let open = |node| {
@@ -1720,6 +1723,7 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
     assert_eq!(install.signed_source_cut().stream, source_stream);
     assert_eq!(install.signed_installation_anchor().unwrap().stream, destination_stream);
     assert_eq!(install.source_lsn(), source_lsn);
+    assert_eq!(install.page_keys_unreadable_by(), Some(PAGE_KEYS_UNREADABLE_BY));
     let rebase = |basis: Basis| Basis::new(*destination.as_bytes(), basis.position());
     assert_eq!(successor.token_authority().open_page(&after).await.unwrap(), PageToken {
         basis: rebase(receipt.basis), clock: receipt.system_time, offset: 1, request: [5; 32],
@@ -1728,13 +1732,22 @@ async fn portable_backup_restores_a_fresh_stream_without_source_data() {
     let restored = Receipt { replayed: true, basis: rebase(receipt.basis), ..receipt };
     assert_eq!(successor.transact(&request).await.unwrap(), restored);
     assert_eq!(text_at(&mut successor, "backup-report", 1).await, Some(Value::Utf8("portable row".into())));
-    let retry = reopen_backup(&archive, &source_journal, source_stream, source_keys.clone()).await.unwrap();
+    let mut retry = reopen_backup(&archive, &source_journal, source_stream, source_keys.clone()).await.unwrap();
+    retry.bind_page_custody([9; 32], Some(PAGE_KEYS_UNREADABLE_BY));
     assert_eq!(successor.install_portable_backup(retry).await.unwrap(), install);
     let new = successor.transact(&put(4, 2, "new history")).await.unwrap();
     assert!(new.basis > install.destination_basis());
     let advanced = successor.transact(&store_write(7, STORE_KEY, Some(AT_SUCCESSOR_HEAD))).await.unwrap();
     destination_time.store(advanced.system_time.0, Ordering::SeqCst);
     let checkpoint = successor.checkpoint(Vec::new()).await.unwrap();
+    destination_time.store(PAGE_KEYS_UNREADABLE_BY + DRIFT - 1, Ordering::SeqCst);
+    assert!(successor.expired_page_key_custody().await.unwrap().is_none());
+    assert!(!destination_keys.generation_destroyed(custody).await.unwrap());
+    destination_time.store(PAGE_KEYS_UNREADABLE_BY + DRIFT, Ordering::SeqCst);
+    successor.expired_page_key_custody().await.unwrap().unwrap().reclaim().await.unwrap();
+    successor.expired_page_key_custody().await.unwrap().unwrap().reclaim().await.unwrap();
+    assert!(destination_keys.generation_destroyed(custody).await.unwrap());
+    assert_eq!(successor.token_authority().open_page(&after).await.unwrap_err().code, "rtdb/cursor-expired");
     drop(successor);
     drop(source_keys);
     drop(source_vault);

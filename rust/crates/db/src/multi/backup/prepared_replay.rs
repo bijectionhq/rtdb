@@ -985,7 +985,7 @@ impl PreparedBackupFiles<'_> {
     ) -> Result<VerifiedBackup> {
         let source = BackupSource {
             cut: transactions.index().head(), through_lsn: suffix.cut().end(),
-            authentication: BackupAuthentication { signed_source: signed_cut(suffix.cut()), signed_installation: None, page_custody: None },
+            authentication: BackupAuthentication { signed_source: signed_cut(suffix.cut()), signed_installation: None, page_custody: None, page_keys_unreadable_by: None },
         };
         transactions.normalize_portable_receipts();
         let files = (!files.is_empty()).then_some(files);

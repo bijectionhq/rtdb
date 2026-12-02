@@ -123,6 +123,8 @@ contract HostedMulti {
         -- The authenticated restore checkpoint commits the exact destination versions reported by the attester.
         -- An attester compares a prepared cursor key set to the exact package chosen by signed activation.
         -- Destination cursor custody uses a key generation independent of restored data rotation.
+        -- The authenticated restore checkpoint records the last expiry in the verified imported cursor key set.
+        -- Published checkpoint maintenance destroys the imported generation only after its recorded expiry and keeps its tombstone.
         -- Subsequent moves carry a cursor key only while a continuation under that key may still be redeemed.
         -- An unknown-tail recovery starts a new cursor namespace.
         -- Activation records the exact initial genesis, journal trust anchor digest, object namespace and generation vault namespace before the installer creates its stream.

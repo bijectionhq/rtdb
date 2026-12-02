@@ -69,15 +69,19 @@ impl Stage {
         if history.is_some() != backup.page_custody().is_some() { return Err(stage_source()); }
         let Some(history) = history else { return Ok(None); };
         let installed = StoredPageKeys::new(store, incarnation, history.uuid());
-        let versions = installed.verify_installation(keys, backup.source_basis().position(), None, None).await?.ok_or_else(stage_source)?;
-        if Some(installed.custody_commitment(&versions)?) != backup.page_custody() { return Err(stage_source()); }
+        let verified = installed.verify_installation(keys, backup.source_basis().position(), None, None).await?.ok_or_else(stage_source)?;
+        if Some(installed.custody_commitment(&verified.versions)?) != backup.page_custody()
+            || backup.page_keys_unreadable_by().is_some_and(|deadline| Some(deadline) != verified.unreadable_by)
+        {
+            return Err(stage_source());
+        }
         Ok(Some(history))
     }
 
     pub(super) async fn stage_page_keys(
         &self, store: Arc<dyn ObjectStore>, keys: &FileKms, incarnation: Uuid, backup: &VerifiedBackup,
         history: Option<HistoryId>, reserved: Option<&ReservedPageKeys>, uploads: &rtdb_s3::StagingUploads, can_write: bool,
-    ) -> Result<Option<[u8; 32]>> {
+    ) -> Result<Option<([u8; 32], Option<i64>)>> {
         let through = backup.source_basis().position();
         if reserved.is_some_and(|reserved| Some(reserved.history) != history || reserved.through != through) {
             return Err(stage_source());
@@ -94,15 +98,15 @@ impl Stage {
                 Some(chosen.keys.as_slice())
             }
         };
-        let versions = match installed.verify_installation(keys, through, None, captured).await? {
-            Some(versions) => versions,
+        let verified = match installed.verify_installation(keys, through, None, captured).await? {
+            Some(verified) => verified,
             None if can_write => {
                 installed.install(captured.ok_or_else(stage_source)?.to_vec(), keys).await?;
                 installed.verify_installation(keys, through, None, captured).await?.ok_or_else(stage_source)?
             }
             None => return Err(stage_source()),
         };
-        Ok(Some(installed.custody_commitment(&versions)?))
+        Ok(Some((installed.custody_commitment(&verified.versions)?, verified.unreadable_by)))
     }
 
     async fn choose_page_transfer(

@@ -304,7 +304,7 @@ pub(super) async fn backup_at(
     let backup_source = BackupSource {
         cut: cut_basis,
         through_lsn,
-        authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None, page_custody: None },
+        authentication: BackupAuthentication { signed_source: signed_cut(cut), signed_installation: None, page_custody: None, page_keys_unreadable_by: None },
     };
     let manifest_sha256 = salvage_digest(source.stream, cut);
     VerifiedBackup::assemble(backup_source, manifest_sha256, transactions, files, source.kms.clone(), generation).await
