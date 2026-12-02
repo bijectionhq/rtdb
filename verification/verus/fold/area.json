@@ -1,0 +1,61 @@
+{
+  "summary": "Check recovery readiness and acknowledgement against applied cuts and journal evidence.",
+  "flags": ["--no-external-by-default"],
+  "min_verified_functions": 5,
+  "controls": {
+    "writable_below_sealed": {
+      "defect": "A writer reports writable below the cut named by its own seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/ready.rs",
+          "find": "matches!(sealed_mine, Some(sealed) if sealed == cut)",
+          "replace": "matches!(sealed_mine, Some(sealed) if cut <= sealed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/ready.rs",
+          "function": "readiness",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 4
+    },
+    "regressed_on_acknowledged_view": {
+      "defect": "A head without linearizable evidence can trigger regression.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/ready.rs",
+          "find": "if linearizable && head < cut {\n        return Readiness::Regressed;",
+          "replace": "if head < cut {\n        return Readiness::Regressed;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/ready.rs",
+          "function": "readiness",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 4
+    },
+    "ack_before_apply": {
+      "defect": "A durable matching record can be acknowledged before it is applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold/src/ack.rs",
+          "find": "    at > 0 && at <= durable_through && at <= applied_through && readback_matches",
+          "replace": "    at > 0 && at <= durable_through && readback_matches"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold/src/ack.rs",
+          "function": "may_acknowledge",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 4
+    }
+  }
+}
