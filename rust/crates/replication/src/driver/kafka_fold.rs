@@ -2,6 +2,7 @@ use rtdb_fold::{
     ack::may_acknowledge,
     cursor::Cursor,
     history::{self, Folded, Machine, StepError, Stepped},
+    install::VerifiedCut,
     kafka::{TermFence, TermPosition},
 };
 use rtdb_format::envelope::{chained::ChainedReplicaFrame, intake::ExternalResume};
@@ -13,8 +14,16 @@ use rtdb_types::{
 
 use super::{
     external_checkpoint::ExternalResumes,
+    fork::{ExpectedFork, ForkInstallError},
     replay_frame::{KafkaReplay, KafkaReplayFrame, WriteStamp},
 };
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub(super) enum KafkaOrigin {
+    Standalone = 1,
+    SharingFork = 2,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct KafkaReplayAnchor {
@@ -23,19 +32,25 @@ pub(super) struct KafkaReplayAnchor {
     pub effective: Pos,
     pub term: Term,
     pub sequence: TermPosition,
+    pub origin: KafkaOrigin,
 }
 
-const REPLAY_ANCHOR_VERSION: u8 = 1;
 const REPLAY_ANCHOR_LEN: usize = 1 + 32 + 4 * size_of::<u64>();
 
 impl KafkaReplayAnchor {
-    pub(super) fn capture(cursor: &Cursor, fence: &TermFence, effective: Pos) -> Self {
+    pub(super) fn capture(
+        cursor: &Cursor,
+        fence: &TermFence,
+        effective: Pos,
+        origin: KafkaOrigin,
+    ) -> Self {
         Self {
             incarnation: cursor.incarnation(),
             raw: Pos(cursor.cut()),
             effective,
             term: fence.highest_term(),
             sequence: fence.position(),
+            origin,
         }
     }
 
@@ -47,9 +62,11 @@ impl KafkaReplayAnchor {
     }
 
     fn fence(self) -> Result<TermFence> {
+        let lineage = u64::from(self.origin == KafkaOrigin::SharingFork);
         if self.effective > self.raw
             || (self.raw.0 == 0 && self.term != Term(0))
-            || (self.effective.0 > 0 && self.term == Term(0))
+            || self.effective.0 < lineage
+            || (self.term == Term(0) && self.effective.0 != lineage)
         {
             return Err(invalid_anchor());
         }
@@ -62,7 +79,7 @@ impl KafkaReplayAnchor {
             TermPosition::Expecting(sequence) => sequence.0,
             TermPosition::Voided => 0,
         };
-        bytes[0] = REPLAY_ANCHOR_VERSION;
+        bytes[0] = self.origin as u8;
         bytes[1..33].copy_from_slice(&self.incarnation.0);
         bytes[33..41].copy_from_slice(&self.raw.0.to_be_bytes());
         bytes[41..49].copy_from_slice(&self.effective.0.to_be_bytes());
@@ -73,9 +90,11 @@ impl KafkaReplayAnchor {
 
     pub(super) fn decode(bytes: &[u8]) -> Result<Self> {
         let bytes: &[u8; REPLAY_ANCHOR_LEN] = bytes.try_into().map_err(|_| invalid_anchor())?;
-        if bytes[0] != REPLAY_ANCHOR_VERSION {
-            return Err(invalid_anchor());
-        }
+        let origin = match bytes[0] {
+            1 => KafkaOrigin::Standalone,
+            2 => KafkaOrigin::SharingFork,
+            _ => return Err(invalid_anchor()),
+        };
         let next = i64::from_be_bytes(bytes[57..].try_into().expect("sequence width"));
         let sequence = match next {
             0 => TermPosition::Voided,
@@ -94,6 +113,7 @@ impl KafkaReplayAnchor {
                 bytes[49..57].try_into().expect("term width"),
             )),
             sequence,
+            origin,
         };
         anchor.fence()?;
         Ok(anchor)
@@ -112,6 +132,7 @@ pub(super) struct KafkaFold<M> {
     external_resumes: ExternalResumes,
     fence: TermFence,
     effective: Pos,
+    origin: KafkaOrigin,
 }
 
 pub(super) enum KafkaStepError<M: Machine> {
@@ -156,7 +177,26 @@ impl<M: Machine> KafkaFold<M> {
             external_resumes: ExternalResumes::default(),
             fence: TermFence::default(),
             effective: Pos(0),
+            origin: KafkaOrigin::Standalone,
         }
+    }
+
+    pub(super) fn start_fork(
+        expected: &ExpectedFork,
+        parent: VerifiedCut<M>,
+        first: &StoredLogRecord,
+    ) -> std::result::Result<Self, ForkInstallError<M>>
+    where
+        M: Clone,
+    {
+        let history = expected.install_child(parent, first)?;
+        Ok(Self {
+            history,
+            external_resumes: ExternalResumes::default(),
+            fence: TermFence::default(),
+            effective: Pos(1),
+            origin: KafkaOrigin::SharingFork,
+        })
     }
 
     pub(super) fn restore(
@@ -171,11 +211,17 @@ impl<M: Machine> KafkaFold<M> {
             external_resumes,
             fence,
             effective: anchor.effective,
+            origin: anchor.origin,
         })
     }
 
     pub(super) fn anchor(&self) -> KafkaReplayAnchor {
-        KafkaReplayAnchor::capture(self.history.cursor(), &self.fence, self.effective)
+        KafkaReplayAnchor::capture(
+            self.history.cursor(),
+            &self.fence,
+            self.effective,
+            self.origin,
+        )
     }
 
     pub(super) fn history(&self) -> &Folded<M> {
@@ -232,6 +278,7 @@ impl<M: Machine> KafkaFold<M> {
                     external_resumes: self.external_resumes,
                     fence,
                     effective,
+                    origin: self.origin,
                 };
                 let applied = AppliedDelivery {
                     at: folded.anchor(),

@@ -21,6 +21,7 @@
 -- The default source and replica logs share the `SharedLog` port for ordered append, latest position, and replay from a prior position.
 -- A sharing fork inherits the verified parent state at its retained cut.
 -- Its independent source starts with empty intake watermarks, and its authenticated lineage record starts the child's replica history.
+-- Kafka checkpoints authenticate a sharing fork's lineage position, including cuts before the first writer term.
 -- A Local append attests the digest of the stored payload after its durability fence.
 -- Replay at the same position recomputes that digest before opening a sealed payload.
 -- A chained external transaction binds the source identity and ordered intake coordinate to its original resume token.

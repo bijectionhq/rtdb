@@ -219,15 +219,15 @@ mod tests {
         })
     }
 
-    fn sourced(t: i64, ord: u64) -> Entry<()> {
+    fn sourced(commit: i64, epoch: i64, ord: u64) -> Entry<()> {
         Entry::Batch(Batch {
-            t: Timestamp(t),
+            t: Timestamp(commit),
             ops: vec![],
             key: None,
             intake: Some(Intake {
                 src: Src::Source,
                 coord: Coord {
-                    t: Timestamp(t),
+                    t: Timestamp(epoch),
                     ord,
                 },
             }),
@@ -237,12 +237,22 @@ mod tests {
     #[test]
     fn db_op_fork_inherits_the_verified_parent_state_with_independent_child_intake() {
         use rtdb_fold::digest::chain_link;
+        use rtdb_format::envelope::{
+            ReplicaBody,
+            chained::{ChainedBody, ChainedReplicaFrame},
+        };
+        use rtdb_types::{Term, TermSequence};
+
+        use super::super::{
+            external_checkpoint::ExternalResumes,
+            kafka_fold::{KafkaFold, KafkaOrigin, KafkaReplayAnchor},
+        };
 
         let parent = Incarnation([1; 32]);
         let child = Incarnation([2; 32]);
         let stream = [3; 32];
         let parent_start = Folded::start(parent, Applied(0));
-        let parent_batch = delivery(&parent_start, Pos(1), sourced(5, 8192), [4; 32]);
+        let parent_batch = delivery(&parent_start, Pos(1), sourced(5, 5, 8192), [4; 32]);
         let (snapshot, _) = history::step(parent_start, &parent_batch).ok().unwrap();
         let announced = Announce {
             through: Pos(1),
@@ -309,21 +319,77 @@ mod tests {
             Err(ForkInstallError::Fault(_))
         ));
 
-        let fresh = expected
+        let fresh = KafkaFold::start_fork(&expected, verified_parent(), &first)
+            .ok()
+            .unwrap();
+        let head = fresh.history();
+        assert_eq!(head.cursor().incarnation(), child);
+        assert_eq!(
+            head.cursor().chain(),
+            chain_link(chain_seed(child), first.digest)
+        );
+        assert_eq!(head.machine().0, 1);
+        assert_eq!(head.intake().hw(&Src::Source), None);
+        let genesis = fresh.anchor();
+        assert_eq!(genesis.origin, KafkaOrigin::SharingFork);
+        assert_eq!(
+            (genesis.raw, genesis.effective, genesis.term),
+            (Pos(1), Pos(1), Term(0))
+        );
+        let mut encoded = genesis.encode();
+        let decoded = KafkaReplayAnchor::decode(&encoded).unwrap();
+        assert_eq!(decoded, genesis);
+        let reopened = expected
             .install_child(verified_parent(), &first)
             .ok()
             .unwrap();
-        assert_eq!(fresh.cursor().incarnation(), child);
-        assert_eq!(
-            fresh.cursor().chain(),
-            chain_link(chain_seed(child), first.digest)
-        );
-        assert_eq!(fresh.machine().0, 1);
-        assert_eq!(fresh.intake().hw(&Src::Source), None);
+        let fresh = KafkaFold::restore(reopened, decoded, ExternalResumes::default()).unwrap();
+        assert!(fresh.external_checkpoint().unwrap().is_empty());
+        encoded[0] = KafkaOrigin::Standalone as u8;
+        assert!(KafkaReplayAnchor::decode(&encoded).is_err());
 
-        let first_child_submission = delivery(&fresh, Pos(2), sourced(0, 0), [10; 32]);
-        let (fresh, applied) = history::step(fresh, &first_child_submission).ok().unwrap();
-        assert_eq!(applied, Stepped::AppliedBatch);
-        assert_eq!(fresh.machine().0, 2);
+        let stored = |head: &KafkaFold<Applied>, offset, sequence, body| {
+            let cursor = head.history().cursor();
+            let payload = ChainedReplicaFrame {
+                header: Header {
+                    prev: cursor.chain(),
+                    replay_from: cursor.replay_from().map(Pos),
+                },
+                term: Term(1),
+                sequence: TermSequence(sequence),
+                body,
+            }
+            .encode()
+            .unwrap();
+            StoredLogRecord {
+                digest: rtdb_fold::digest::stored_frame_digest(&payload),
+                record: LogRecord::new(
+                    LogMetadata {
+                        offset: LogOffset(offset),
+                        timestamp: Timestamp(10),
+                    },
+                    Bytes::from(payload),
+                ),
+                authenticated: None,
+            }
+        };
+        let claim = stored(&fresh, 1, 0, ChainedBody::Claim([10; 16]));
+        let (fresh, _) = fresh
+            .apply(&claim, |_| panic!("the claim has its own projection"))
+            .ok()
+            .unwrap();
+        let transaction = stored(
+            &fresh,
+            2,
+            1,
+            ChainedBody::Replica(ReplicaBody::NoOp(Default::default())),
+        );
+        let (fresh, applied) = fresh
+            .apply(&transaction, |_| Ok(sourced(11, 0, 0)))
+            .ok()
+            .unwrap();
+        assert_eq!(applied.unwrap().stamp, Some(Timestamp(11)));
+        assert_eq!(fresh.history().machine().0, 2);
+        assert_eq!(fresh.anchor().origin, KafkaOrigin::SharingFork);
     }
 }

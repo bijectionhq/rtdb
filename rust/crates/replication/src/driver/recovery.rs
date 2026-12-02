@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::{
     external_checkpoint::ExternalResumes,
-    kafka_fold::{KafkaFold, KafkaReplayAnchor, next_effective},
+    kafka_fold::{KafkaFold, KafkaOrigin, KafkaReplayAnchor, next_effective},
     replay_frame::{KafkaReplay, KafkaReplayFrame},
 };
 
@@ -54,6 +54,7 @@ pub(super) struct KafkaRestart<M: Machine> {
     cursor: ReplayCursor,
     fence: TermFence,
     effective: Pos,
+    origin: KafkaOrigin,
     suffix: Vec<Delivery<M::Value>>,
     reservations: Vec<Arc<MemoryReservation>>,
     external_resumes: ExternalResumes,
@@ -94,6 +95,7 @@ impl<M: Machine> KafkaRestart<M> {
             cursor,
             fence,
             effective: anchor.effective,
+            origin: anchor.origin,
             suffix: Vec::new(),
             reservations: Vec::new(),
             external_resumes,
@@ -138,7 +140,12 @@ impl<M: Machine> KafkaRestart<M> {
 
     pub(super) fn install(self) -> std::result::Result<KafkaFold<M>, RecoveryError<M>> {
         let target_chain = self.cursor.cursor().chain();
-        let anchor = KafkaReplayAnchor::capture(self.cursor.cursor(), &self.fence, self.effective);
+        let anchor = KafkaReplayAnchor::capture(
+            self.cursor.cursor(),
+            &self.fence,
+            self.effective,
+            self.origin,
+        );
         let verified = install::verify_cut(
             Candidate {
                 evidence: Some(self.evidence),
