@@ -189,7 +189,7 @@ impl State {
     fn matches_park(&self, order: HostedParkOrder) -> bool {
         self.binding == order.binding && self.serving_cell() == Some(order.cell)
             && self.serving_epoch() == order.serving_epoch && !self.grants_closed
-            && self.recovery.is_none() && self.retirement.is_none() && self.ranked.is_none()
+            && self.recovery.is_none() && self.retirement.is_none() && self.ranked.is_none() && self.funded_placement.is_none()
     }
 
     pub(super) fn valid_placement(&self) -> bool {

@@ -1911,8 +1911,8 @@ mod tests {
     }
 
     async fn assert_funded_recovery_requires_terminal_close(loss_policy: LossPolicy) {
-        use super::super::{HostedPreparation, HostedReservation};
-        use rtdb_stream_journal::{GrantChange, GrantOutcome, Journal as _, WriterRoster, testing::{Cluster, Options}};
+        use super::super::{FundedCandidate, FundedPlacement, HostedPreparation, HostedReservation};
+        use rtdb_stream_journal::{GrantChange, GrantOutcome, Journal as _, testing::{Cluster, Options}};
         use std::num::NonZeroU64;
 
         const NAME: &str = "funded-recovery";
@@ -1948,11 +1948,28 @@ mod tests {
         let application = rtdb_lineage::ApplicationStream { stream, anchor: worker.anchor() };
         let archived_cut = SignedApplicationCut::verify(&worker.cut(stream, Lsn(1)).await.unwrap(), application).unwrap();
         let admin_identity = administrator.funding_authority();
-        let roster = WriterRoster::new(worker.grant_actor(), standby.grant_actor(), [7; 32], admin_identity).unwrap();
+        let candidate = |journal: &StreamJournal, zone| FundedCandidate {
+            member: Uuid::new_v4(), residence: Uuid::new_v4(), proposer: journal.grant_actor(),
+            principal: journal.funding_authority(), zone_sha256: FundedCandidate::zone_binding(zone),
+        };
+        let funding = FundedPlacement {
+            installation: reservation.installation, slot_generation: NonZeroU64::MIN, route_revision: NonZeroU64::MIN,
+            directory_epoch: NonZeroU64::MIN, serving_epoch: 0,
+            primary: candidate(&worker, "zone-a"), standby: candidate(&standby, "zone-b"),
+            memory_bytes: NonZeroU64::new(32 << 20).unwrap(), cpu_millis_per_second: NonZeroU64::new(1000).unwrap(),
+            replay_bytes: NonZeroU64::new(1 << 20).unwrap(),
+        };
+        let roster = funding.roster(identity, NAME, predecessor, stream, admin_identity).unwrap();
         let cut = worker.ordered_writer_cut(stream).await.unwrap();
         assert!(matches!(worker.change_writer_grant(&cut, 2, GrantChange::SetRoster(roster)).await, Ok(GrantOutcome::Applied(_))));
-        source.commission_writer_funding(NAME, predecessor, &worker, admin_identity).await.unwrap();
-        assert_eq!(source.serving_application(NAME, worker.anchor()).await.unwrap().unwrap().funding_authority, Some(admin_identity));
+        let stale = FundedPlacement { route_revision: NonZeroU64::new(2).unwrap(), ..funding };
+        assert!(source.commission_funded_placement(NAME, predecessor, &worker, admin_identity, stale).await.is_err());
+        let unseparated = FundedPlacement { standby: FundedCandidate { principal: admin_identity, ..funding.standby }, ..funding };
+        assert!(source.commission_funded_placement(NAME, predecessor, &worker, admin_identity, unseparated).await.is_err());
+        source.commission_funded_placement(NAME, predecessor, &worker, admin_identity, funding).await.unwrap();
+        let commissioned = source.serving_application(NAME, worker.anchor()).await.unwrap().unwrap();
+        assert_eq!(commissioned.funding_authority, Some(admin_identity));
+        assert_eq!(commissioned.funded_placement, Some(funding));
         worker.append(stream, Epoch(1), Lsn(2), vec![Bytes::from_static(b"later")]).await.unwrap();
 
         let operation = Operation { predecessor, operation_id: Uuid::new_v4() };
@@ -2616,7 +2633,7 @@ mod tests {
             Some(ServingApplication {
                 binding: successor, stream: successor_stream, minimum_head: anchor.position,
                 custody_cell: None, serving_epoch: 0, durability: None,
-                handoff_fence: None, starting: None, funding_authority: None,
+                handoff_fence: None, starting: None, funding_authority: None, funded_placement: None,
             }),
         );
         assert!(matches!(reopened.require_custody_release(NAME, initial, None, abandoned).await.unwrap(),
