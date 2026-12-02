@@ -69,6 +69,7 @@ const DRAIN_HANDOFFS_PER_PASS: usize = 8;
 const DRAIN_CONCURRENT_HANDOFFS: usize = 1;
 const CONCURRENT_CHECKPOINT_MAINTENANCE: usize = 8;
 const ACTIVE_DRAIN_WINDOW: Duration = Duration::from_secs(60);
+const WRITER_PLACEMENT_READ_TIMEOUT: Duration = Duration::from_millis(250);
 
 struct ReservedOpen {
     replay_slot: PlacedOpenPermit,
@@ -657,7 +658,29 @@ impl NodeAgent {
             }
             let Ok(_admitted) = agent.work_permit() else { next = fallback; continue; };
             let checked = stop.run_until_cancelled(async {
-                let assignment = agent.application_assignment(&residence).await.ok()?;
+                let observed = tokio::time::timeout(WRITER_PLACEMENT_READ_TIMEOUT,
+                    agent.directory.deployment(&residence.placement.deployment)).await;
+                if stop.is_cancelled() { return None; }
+                let member = agent.lease.record();
+                let now = agent.lease.now_ms();
+                let application = residence.incarnation();
+                let assignment = {
+                    let watched = placement.borrow();
+                    match observed {
+                        Ok(Ok(record)) => {
+                            let record = record.as_ref()?;
+                            let current = watched.as_ref().filter(|watched| watched.version > record.version).unwrap_or(record);
+                            let assignment = residence.placement.assignment(application, Some(current), &member, now)?;
+                            rtdb_db::Assigned::resolve(&assignment, application)
+                        }
+                        Ok(Err(error)) if !matches!(error.category, AnomalyCategory::Unavailable | AnomalyCategory::Busy) => return None,
+                        _ if residence.placement.permits_unobserved_renewal(watched.as_ref(), &member, now) => {
+                            rtdb_db::Assigned { preferred: None, known: false }
+                        }
+                        _ => return None,
+                    }
+                };
+                if stop.is_cancelled() { return None; }
                 match residence.tick(&assignment).await {
                     Ok(rtdb_db::Role::Writer(_)) => Some(residence.driver.next_deadline(&assignment).await.unwrap_or(fallback)),
                     _ => None,
@@ -666,6 +689,7 @@ impl NodeAgent {
             match checked {
                 None => return,
                 Some(Some(delay)) => next = delay,
+                Some(None) if stop.is_cancelled() => return,
                 Some(None) => {
                     let id = &residence.placement.deployment;
                     if agent.work_gate.is_some() && match agent.directory.deployment(id).await {

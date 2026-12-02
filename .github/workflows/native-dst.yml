@@ -110,6 +110,8 @@ jobs:
             hosted-cell)
               cargo_test -p rtdb-multi --features dst --test cell \
                 dst::broker::hosted_broker_ -- --nocapture
+              cargo_test -p rtdb-multi --features dst --test cell \
+                signed_regional_route_serves_and_survives_native_writer_handoff -- --exact --nocapture
               RTDB_DST_SEED="$((first % 3))" cargo_test -p rtdb-multi --test cell \
                 signed_cell_crash_replay_is_stable -- --exact --nocapture
               RTDB_DST_SEED="$((first % 6))" cargo_test -p rtdb-multi --features dst --test cell \
