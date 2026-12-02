@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::*;
-use super::epoch_retirement::EpochRetirement;
+use super::epoch_retirement::{EpochEvidenceSource, EpochRetirement};
 use crate::{
     Database, DatabaseCatalog,
     serving::{QuerySource, QueryView},
@@ -334,7 +334,7 @@ impl MountedResponseRelease<'_> {
             };
             drop(index);
             let Some(confirmed) = EpochRetirement::new(&original)
-                .collect(authority, installed.observations.as_ref(), None, self.cancellation).await? else {
+                .collect(authority, installed.observations.as_ref(), EpochEvidenceSource::Live, self.cancellation).await? else {
                 return Ok(None);
             };
             let (index, _) = release.current_with_writer(authority).await?;
@@ -360,13 +360,42 @@ impl MountedResponseRelease<'_> {
         let confirmed = self.while_mounted(async {
             let (_, before) = release.current_with_writer(authority).await?;
             let Some(epoch) = retirement.collect(
-                authority, installed.observations.as_ref(), Some((retired, before.written)), self.cancellation,
+                authority, installed.observations.as_ref(),
+                EpochEvidenceSource::Retired { source: retired, writer: before.written }, self.cancellation,
             ).await? else { return Ok(None) };
             let (_, after) = release.current_with_writer(authority).await?;
             if before != after {
                 return Ok(None);
             }
             Ok(Some(RetiredEpochDerivativeRetirement { retired, presenter: authority.incarnation, epoch }))
+        }).await?;
+        self.owner.with_live_mount(|| release.require_authority(authority))?;
+        Ok(confirmed)
+    }
+
+    pub async fn predecessor_epoch_derivatives_retired(
+        &self, predecessor: RetiredEpochSource, close: EpochCloseRetirementRequest,
+    ) -> Result<Option<PredecessorEpochDerivativeRetirement>> {
+        let installed = &self.owner.provider.installation;
+        let authority = installed.authority;
+        if !predecessor.describes_predecessor_of(authority.incarnation, &close) {
+            return Ok(None);
+        }
+        let release = self.release();
+        let confirmed = self.while_mounted(async {
+            let (index, before) = release.current_with_writer(authority).await?;
+            let Some(original) = OriginalEpochClose::authenticate(&index, close)? else {
+                return Ok(None);
+            };
+            drop(index);
+            let Some(confirmed) = EpochRetirement::collect_predecessor(
+                &original, predecessor, authority, before.written, installed.observations.as_ref(), self.cancellation,
+            ).await? else { return Ok(None) };
+            let (index, after) = release.current_with_writer(authority).await?;
+            if before != after || OriginalEpochClose::authenticate(&index, original.request().clone())?.as_ref() != Some(&original) {
+                return Ok(None);
+            }
+            Ok(Some(confirmed))
         }).await?;
         self.owner.with_live_mount(|| release.require_authority(authority))?;
         Ok(confirmed)

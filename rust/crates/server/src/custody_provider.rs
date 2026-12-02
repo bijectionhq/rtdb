@@ -9,6 +9,7 @@ use rtdb_node::serving::custody_release::{
     CustodyReleaseRegistration, CustodyResponsePart, EpochDerivativePage, EpochDerivativePageRequest,
     InheritedFamily, InheritedFamilyPoint,
     OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
+    PredecessorEpochDerivativePageRequest, PredecessorEpochInventory, PredecessorEpochInventoryRequest,
     RegisteredCustodyResponse, RetiredEpochDerivativePageRequest, same_original_installation,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, rtdb_v1::Basis};
@@ -252,6 +253,12 @@ enum Observation {
     RetiredEpochCloseDerivativeRetirementPage {
         request: RetiredEpochDerivativePageRequest,
     },
+    PredecessorEpochInventory {
+        request: PredecessorEpochInventoryRequest,
+    },
+    PredecessorEpochDerivativePage {
+        request: PredecessorEpochDerivativePageRequest,
+    },
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -469,6 +476,28 @@ impl OriginalCarrierObservations for Provider {
             Observation::RetiredEpochCloseDerivativeRetirementPage { request: request.clone() },
             cancellation,
         ).await
+    }
+
+    async fn predecessor_epoch_inventory(
+        &self,
+        request: &PredecessorEpochInventoryRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<PredecessorEpochInventory>> {
+        if !request.matches_presenter(self.authority) {
+            return Err(unavailable());
+        }
+        self.observe(Observation::PredecessorEpochInventory { request: request.clone() }, cancellation).await
+    }
+
+    async fn predecessor_epoch_derivative_page(
+        &self,
+        request: &PredecessorEpochDerivativePageRequest,
+        cancellation: &CancellationToken,
+    ) -> Result<Option<EpochDerivativePage>> {
+        if !request.matches_presenter(self.authority) {
+            return Err(unavailable());
+        }
+        self.observe(Observation::PredecessorEpochDerivativePage { request: request.clone() }, cancellation).await
     }
 
     async fn confirmed_writer(

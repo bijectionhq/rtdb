@@ -19,6 +19,8 @@ pub use derivative_retirement::{
 pub use epoch_retirement::{
     EpochDerivativeRetirement, EpochDerivativePage, EpochDerivativePageRequest,
     EpochSourceCut, EpochSourceElection, EpochSourceRetirement,
+    PredecessorEpochDerivativePageRequest, PredecessorEpochDerivativeRetirement, PredecessorEpochInventory,
+    PredecessorEpochInventoryRequest,
     RetiredEpochDerivativePageRequest, RetiredEpochDerivativeRetirement, RetiredEpochSource,
 };
 pub(crate) use mounted::CustodyProviderSlot;

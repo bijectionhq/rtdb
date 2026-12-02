@@ -10,3 +10,12 @@ use vstd::prelude::*;
 pub(super) fn retired_cut_covers(same_original: bool, closed: u64, observed: u64, retired: u64) -> bool {
     same_original && 0 < closed && closed <= observed && observed == retired
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0),
+))]
+pub(super) fn successor_close_covers(
+    same_presenter: bool, distinct_predecessor: bool, closed: u64, observed: u64, retired: u64,
+) -> bool {
+    same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0
+}

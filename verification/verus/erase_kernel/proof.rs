@@ -1,3 +1,7 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs"]
+mod retired_cut;
 #[path = "../../../rust/crates/reclaim/src/erase.rs"]
 mod production;
 
@@ -37,6 +41,22 @@ fn rotation_precedes_its_receipt() {
     assert(!same_position);
     let later = production::receipt_is_after_rotation(3, 5, 6);
     assert(later);
+}
+
+fn later_successor_close_can_census_a_smaller_retired_cut(closed: u64, observed: u64, retired: u64)
+    requires 0 < retired < closed <= observed,
+{
+    let admitted = retired_cut::successor_close_covers(true, true, closed, observed, retired);
+    assert(admitted);
+}
+
+fn predecessor_census_refuses_a_foreign_scope_or_a_missing_cut(
+    same_presenter: bool, distinct_predecessor: bool, closed: u64, observed: u64, retired: u64,
+)
+    requires !same_presenter || !distinct_predecessor || closed > observed || retired == 0,
+{
+    let admitted = retired_cut::successor_close_covers(same_presenter, distinct_predecessor, closed, observed, retired);
+    assert(!admitted);
 }
 
 }

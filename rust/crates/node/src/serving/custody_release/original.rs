@@ -161,6 +161,22 @@ pub trait OriginalCarrierObservations: Send + Sync {
         Ok(None)
     }
 
+    async fn predecessor_epoch_inventory(
+        &self,
+        _request: &PredecessorEpochInventoryRequest,
+        _cancellation: &CancellationToken,
+    ) -> Result<Option<PredecessorEpochInventory>> {
+        Ok(None)
+    }
+
+    async fn predecessor_epoch_derivative_page(
+        &self,
+        _request: &PredecessorEpochDerivativePageRequest,
+        _cancellation: &CancellationToken,
+    ) -> Result<Option<EpochDerivativePage>> {
+        Ok(None)
+    }
+
     async fn inherited_family(
         &self,
         _point: &InheritedFamilyPoint,

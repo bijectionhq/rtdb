@@ -16,7 +16,10 @@
     "proof::rearm_never_advances_the_deadline_towards_the_reader": "verification/verus/erase_kernel/proof.rs",
     "proof::the_late_cas_does_not_confirm": "verification/verus/erase_kernel/proof.rs",
     "proof::stale_and_tainted_publications_are_refused": "verification/verus/erase_kernel/proof.rs",
-    "proof::rotation_precedes_its_receipt": "verification/verus/erase_kernel/proof.rs"
+    "proof::rotation_precedes_its_receipt": "verification/verus/erase_kernel/proof.rs",
+    "proof::retired_cut::successor_close_covers": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
+    "proof::later_successor_close_can_census_a_smaller_retired_cut": "verification/verus/erase_kernel/proof.rs",
+    "proof::predecessor_census_refuses_a_foreign_scope_or_a_missing_cut": "verification/verus/erase_kernel/proof.rs"
   },
   "controls": {
     "gate_ignores_unapplied": {
@@ -112,6 +115,50 @@
           "file": "rust/crates/reclaim/src/erase.rs",
           "function": "receipt_is_after_rotation",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "compare_independent_store_versions": {
+      "defect": "Require the predecessor cut to cover a close ordered in the successor version space.",
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
+          "find": "out == (same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0),",
+          "replace": "out == (same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0 && retired >= closed),"
+        },
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
+          "find": "    same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0\n}",
+          "replace": "    same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0 && retired >= closed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_kernel/proof.rs",
+          "function": "later_successor_close_can_census_a_smaller_retired_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "accept_foreign_closing_writer": {
+      "defect": "Let the signed predecessor census bind a close outside the presenting Store.",
+      "mutate": [
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
+          "find": "out == (same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0),",
+          "replace": "out == (distinct_predecessor && 0 < closed && closed <= observed && retired > 0),"
+        },
+        {
+          "file": "rust/crates/node/src/serving/custody_release/epoch_retirement/retired_cut.rs",
+          "find": "    same_presenter && distinct_predecessor && 0 < closed && closed <= observed && retired > 0\n}",
+          "replace": "    distinct_predecessor && 0 < closed && closed <= observed && retired > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_kernel/proof.rs",
+          "function": "predecessor_census_refuses_a_foreign_scope_or_a_missing_cut",
+          "category": "assertion failed"
         }
       ]
     }

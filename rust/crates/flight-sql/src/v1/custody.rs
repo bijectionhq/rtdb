@@ -333,6 +333,10 @@ enum Request {
         close: EpochCloseRetirementRequest,
         routes: Vec<ClosureRoute>,
     },
+    PredecessorEpochDerivativesRetired {
+        predecessor: RetiredEpochSource,
+        close: EpochCloseRetirementRequest,
+    },
 }
 
 impl Request {
@@ -341,7 +345,8 @@ impl Request {
             Self::ResolveScoped { .. } | Self::ResolveScopedOccurrences { .. }
             | Self::CheckScoped(_) | Self::AdmitScoped(_) => Some(OriginalCustodyOperation::Release),
             Self::Dispose { .. } | Self::Drained { .. } | Self::FactCloseDerivativesRetired { .. }
-            | Self::EpochCloseDerivativesRetired { .. } | Self::RetiredEpochCloseDerivativesRetired { .. } =>
+            | Self::EpochCloseDerivativesRetired { .. } | Self::RetiredEpochCloseDerivativesRetired { .. }
+            | Self::PredecessorEpochDerivativesRetired { .. } =>
                 Some(OriginalCustodyOperation::Dispose),
             _ => None,
         }
@@ -428,6 +433,9 @@ enum Reply {
     },
     RetiredEpochCloseDerivatives {
         retirement: Option<rtdb_node::serving::custody_release::RetiredEpochDerivativeRetirement>,
+    },
+    PredecessorEpochDerivatives {
+        retirement: Option<rtdb_node::serving::custody_release::PredecessorEpochDerivativeRetirement>,
     },
 }
 
@@ -773,7 +781,7 @@ impl Service {
             let (route, database, cutoff) = self.managed_custody_control(call, &request, grant)?;
             (route, database, Some(cutoff))
         } else {
-            if matches!(&request, Request::RetiredEpochCloseDerivativesRetired { .. }) {
+            if matches!(&request, Request::RetiredEpochCloseDerivativesRetired { .. } | Request::PredecessorEpochDerivativesRetired { .. }) {
                 return Err(Status::permission_denied("Retired evidence requires a managed Original custody grant"));
             }
             (self.custody_route(call)?, self.wire_attachment(call, DatabaseAccess::Write).await?, None)
@@ -980,6 +988,9 @@ impl Service {
                     retirement: mounted.retired_epoch_close_derivatives_retired(retired, close, routes).await.map_err(error::anomaly)?,
                 }
             },
+            Request::PredecessorEpochDerivativesRetired { predecessor, close } => Reply::PredecessorEpochDerivatives {
+                retirement: mounted.predecessor_epoch_derivatives_retired(predecessor, close).await.map_err(error::anomaly)?,
+            },
         };
         Ok(reply)
     }
@@ -1089,7 +1100,8 @@ mod tests {
         let source = rtdb_tx::transact::ClosureRoute { partition: [2; 16], world: [0; 16], relation: [3; 16] };
         for operation in ["resolve_scoped", "resolve_scoped_occurrences", "check_scoped", "admit_scoped",
             "prepare", "stage", "promote", "cancel", "check", "admit", "dispose", "drained",
-            "fact_close_derivatives_retired", "epoch_close_derivatives_retired", "retired_epoch_close_derivatives_retired"]
+            "fact_close_derivatives_retired", "epoch_close_derivatives_retired", "retired_epoch_close_derivatives_retired",
+            "predecessor_epoch_derivatives_retired"]
         {
             let (body, expected) = match operation {
                 "resolve_scoped" | "resolve_scoped_occurrences" => (
@@ -1134,6 +1146,20 @@ mod tests {
                         "epoch": 0, "close_micros": 1, "close_version": 1, "close_ordinal": 1_u64 << 63,
                         "hold_window_micros": 1, "at": 2, "retire_ns": 10_000,
                     }, "routes": [source] }),
+                    Some(OriginalCustodyOperation::Dispose),
+                ),
+                "predecessor_epoch_derivatives_retired" => (
+                    serde_json::json!({ "operation": operation, "predecessor": {
+                        "original": vec![18u8; 16],
+                        "election": { "capture": vec![19u8; 16], "successor": authority.incarnation },
+                        "confirmed_version": 2, "source": {
+                            "through": { "offset": 1, "ordered_at": 2000 }, "handoff": vec![20u8; 32],
+                        },
+                    }, "close": {
+                        "original": authority.incarnation, "source": source, "family_token": vec![16u8; 32],
+                        "epoch": 0, "close_micros": 1, "close_version": 3, "close_ordinal": 1_u64 << 63,
+                        "hold_window_micros": 1, "at": 4, "retire_ns": 10_000,
+                    }}),
                     Some(OriginalCustodyOperation::Dispose),
                 ),
                 "check" | "admit" => (
