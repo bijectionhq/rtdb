@@ -1,5 +1,21 @@
 # RTDB v1 custody producer handoff
 
+## Grouped budget with ordered closes
+
+An owned Flight session must negotiate `x-rtdb-store-grouped-address-close: 1`
+in addition to the address-close and bound-group capabilities. The receiver
+advertises the combined capability only with hosted address-close readiness.
+A permanent-row close also requires the permanent-row capability. Each append
+carries the live Store writer generation.
+
+The receiver checks the expanded derived keys and stamped ordinary keys of
+both arms against the distinct counters before deciding the group at the
+ordered predecessor. A primary commit publishes every debit and close at
+the same position. An exhausted group publishes only its denial arm and
+leaves all address state alone. An excluded epoch on the selected primary
+retains a refusal with no effects. Suffix replay recomputes these decisions
+from the exact canonical request.
+
 ## Retired address epoch derivative evidence
 
 The managed Original custody `Dispose` grant can call

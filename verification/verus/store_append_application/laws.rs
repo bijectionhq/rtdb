@@ -13,13 +13,32 @@ use crate::{
     range::range_nonempty,
     stamp::{encode, fill, stamp_bytes, STAMP_BYTES},
     store_apply::{
-        decide_store_apply, should_apply_primary_bounds, ClockVerdict, StoreApplyDecision,
+        admits_grouped_close_arms, decide_store_apply, should_apply_primary_bounds,
+        should_stage_primary_closes, ClockVerdict, StoreApplyDecision,
     },
     store_clock::judge_store_clock,
     writer_fence::{admits_store_writer, CurrentWriter, RequestedWriter},
 };
 
 verus! {
+
+fn grouped_close_keeps_counter_ownership_in_both_arms() {
+    let primary_overlap = admits_grouped_close_arms(true, false);
+    let denial_overlap = admits_grouped_close_arms(false, true);
+    let no_overlap = admits_grouped_close_arms(false, false);
+    assert(!primary_overlap && !denial_overlap && no_overlap);
+}
+
+fn grouped_denial_never_stages_the_close() {
+    let clock = ClockVerdict::Committed { micros: 100, version: 2 };
+    let denial = decide_store_apply(true, None, clock, 1, 2, true, None, None, true);
+    let primary = decide_store_apply(
+        true, None, ClockVerdict::Committed { micros: 100, version: 2 }, 1, 2, true, None, None, false,
+    );
+    let stages_denial = should_stage_primary_closes(&denial);
+    let stages_primary = should_stage_primary_closes(&primary);
+    assert(!stages_denial && stages_primary);
+}
 
 pub struct StampedWriteSpec {
     pub key: Seq<u8>,

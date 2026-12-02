@@ -755,7 +755,8 @@ impl FlightService for Service {
             && call.session.caller.principal.workload_grant().is_none_or(|grant| grant.is_store_grant() || grant.is_placement_fence())
             && !call.session.fresh_replica && !self.follower_only();
         let fenced_purge = retained_basis_append && self.supports_store_purge_floor(&call).await;
-        let readmission_epochs = retained_basis_append && self.supports_readmission_epoch_seeds(&call).await;
+        let owned_store = retained_basis_append && self.admits_owned_store_handshake(&call).await;
+        let address_closes = owned_store && crate::v1::store::ADDRESS_CLOSE_PROVIDER_READY;
         #[cfg(feature = "multi")]
         let timed_append = call.session.timed_store_incarnation();
         #[cfg(feature = "multi")]
@@ -780,7 +781,16 @@ impl FlightService for Service {
             reply.metadata_mut().insert("x-rtdb-store-bound-group", tonic::metadata::MetadataValue::from_static("1"));
             reply.metadata_mut().insert(crate::v1::store::CLOSE_RECEIPT_HEADER, tonic::metadata::MetadataValue::from_static("1"));
         }
-        if readmission_epochs {
+        if address_closes {
+            use crate::v1::store::{ADDRESS_CLOSE_CAPABILITY, FACT_CLOSE_CAPABILITY, FACT_CLOSE_PROVIDER_READY, GROUPED_CLOSE_CAPABILITY};
+            let metadata = reply.metadata_mut();
+            metadata.insert(ADDRESS_CLOSE_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
+            metadata.insert(GROUPED_CLOSE_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
+            if FACT_CLOSE_PROVIDER_READY {
+                metadata.insert(FACT_CLOSE_CAPABILITY, tonic::metadata::MetadataValue::from_static("1"));
+            }
+        }
+        if owned_store {
             reply.metadata_mut().insert(crate::v1::store::READMISSION_EPOCH_SEEDS_CAPABILITY,
                 tonic::metadata::MetadataValue::from_static("1"));
         }

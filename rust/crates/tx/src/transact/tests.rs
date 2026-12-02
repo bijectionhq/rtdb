@@ -364,6 +364,83 @@ fn excluded_predecessor_epoch_retains_an_exact_no_effect_decision() {
 }
 
 #[test]
+fn grouped_budget_and_close_share_one_ordered_primary() {
+    use rtdb_index::branches::store::closure_fence::{EPOCH, CLOSED};
+
+    let mut state = TransactState::new(INCARNATION);
+    let fence = StoreWriterFence { epoch: 1, writer: Some([3; 16]) };
+    let claim = [4; 16];
+    let generation = commit(&mut state, 1, &Transact::claim_store_writer(INCARNATION, fence, claim)).basis.position();
+    let route = ClosureRoute { partition: *b"bijection.public", world: [0; 16], relation: [6; 16] };
+    let family_token = [7; 32];
+    let write = |key: &[u8]| StoreWrite { key: key.to_vec(), value: Some(vec![1]), key_stamp: None, value_stamp: None };
+    let build = |key, max, excluded_epochs| {
+        let append = StoreAppend {
+            writes: vec![write(b"forward")],
+            bounds: [b"receiver".as_slice(), b"table"].into_iter()
+                .map(|key| StoreBound { key: key.to_vec(), delta: 1, min: 0, max }).collect(),
+            derives: vec![], window: Window::default(),
+            alternative: Some(StoreDenial { check: StoreDenialCheck::BoundGroup, writes: vec![write(b"denied")], derives: vec![] }),
+        };
+        let close = StoreAddressClose { family_token, source: route, routes: vec![route], excluded_epochs, hold_window_micros: 120_000_000 };
+        let mut txn = request(key, vec![Op::StoreAddressCloses { append, closes: vec![close] }]);
+        txn.guards.push(Guard::StoreWriterGeneration { incarnation: INCARNATION, fence, generation, claim });
+        txn
+    };
+    let epoch = route.address_key(EPOCH, &family_token, &[]);
+    let mask = route.address_key(CLOSED, &family_token, &0u64.to_be_bytes());
+    let read = |state: &TransactState, key: &[u8]| {
+        state.index().view(MAIN_BRANCH, At::Latest, Layer::Merged, state.index().head().system_time)
+            .unwrap().store_value(key).unwrap().map(<[u8]>::to_vec)
+    };
+
+    for primary_overlap in [false, true] {
+        let mut malformed = build(2, 0, vec![0]);
+        let [Op::StoreAddressCloses { append, .. }] = malformed.ops.as_mut_slice() else { unreachable!() };
+        // Stamp the collision onto the second counter. Raw key comparison would miss it.
+        let mut key = b"counter:".to_vec();
+        key.extend_from_slice(&[0; 16]);
+        let stamped = [b"counter:".as_slice(), &StoreStamp { micros: 20, version: 2 }.encode()].concat();
+        append.bounds[1].key = stamped;
+        let overlapping = StoreWrite { key_stamp: Some(8), ..write(&key) };
+        if primary_overlap {
+            append.writes.push(overlapping);
+        } else {
+            append.alternative.as_mut().unwrap().writes.push(overlapping);
+        }
+        assert_eq!(refused(&state, &malformed, 2, 20), "rtdb.store/grouped-close-counter");
+        assert!(state.tx_status(&malformed.key).is_err());
+    }
+    let denied = build(3, 0, vec![0]);
+    assert_eq!(commit(&mut state, 2, &denied).outcome, Outcome::StoreDenied);
+    let excluded = build(4, 1, vec![0]);
+    let refusal = commit(&mut state, 3, &excluded);
+    assert!(matches!(refusal.outcome, Outcome::Refused { error } if error.code == STORE_CLOSED_BY_OWN_ERASURE));
+    for untouched in [b"receiver".as_slice(), b"table", b"forward", &epoch, &mask] {
+        assert!(read(&state, untouched).is_none());
+    }
+    assert!(read(&state, b"denied").is_some());
+    let accepted = build(5, 1, vec![]);
+    let prepared = plan(&state, &accepted, 4, 40, DEFAULT);
+    let TransactionRecord::Tx(ordered) = prepared.record() else { panic!("expected an ordered Store decision"); };
+    let mut missing_debit = ordered.clone();
+    missing_debit.effects.retain(|effect| !matches!(effect, BranchEffect::Write { event, .. }
+        if matches!(&event.id, EntityId::Binary(key) if key.as_slice() == b"receiver")));
+    assert!(state.apply(4, TransactionRecord::Tx(missing_debit)).is_err());
+    assert_eq!(apply(&mut state, 4, prepared.record()).unwrap().outcome, Outcome::Then);
+    for counter in [b"receiver".as_slice(), b"table"] {
+        assert_eq!(read(&state, counter).as_deref(), Some(1i64.to_be_bytes().as_slice()));
+    }
+    for primary in [b"forward".as_slice(), &epoch, &mask] {
+        assert!(read(&state, primary).is_some());
+    }
+    let Resolution::Answer(replayed) = state.resolve(&denied, 5, Timestamp(50), DEFAULT, &claims()).unwrap()
+        else { panic!("expected the original denial"); };
+    assert!(replayed.replayed);
+    assert_eq!(replayed.outcome, Outcome::StoreDenied);
+}
+
+#[test]
 fn logical_fact_close_keeps_its_first_position_and_cannot_be_substituted() {
     use ::store::derive::{Derive, DeriveMode};
     use rtdb_index::branches::store::{Projection, StoreRead, closure_fence::{EPOCH_SEED, FACT_CLOSED, FACT_CLOSE_POLICY, QUEUE}};

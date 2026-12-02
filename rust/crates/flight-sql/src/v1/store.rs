@@ -54,10 +54,11 @@ pub(crate) const READ: &str = "rtdb.store.v1.Read";
 pub(crate) const APPEND: &str = "rtdb.store.v1.Append";
 #[cfg(feature = "multi")]
 pub(crate) const TIMED_APPEND_CAPABILITY: &str = "x-rtdb-store-timed-append";
-const ADDRESS_CLOSE_CAPABILITY: &str = "x-rtdb-store-address-close";
-const ADDRESS_CLOSE_PROVIDER_READY: bool = false;
-const FACT_CLOSE_CAPABILITY: &str = "x-rtdb-store-fact-close";
-const FACT_CLOSE_PROVIDER_READY: bool = false;
+pub(crate) const ADDRESS_CLOSE_CAPABILITY: &str = "x-rtdb-store-address-close";
+pub(crate) const GROUPED_CLOSE_CAPABILITY: &str = "x-rtdb-store-grouped-address-close";
+pub(crate) const ADDRESS_CLOSE_PROVIDER_READY: bool = false;
+pub(crate) const FACT_CLOSE_CAPABILITY: &str = "x-rtdb-store-fact-close";
+pub(crate) const FACT_CLOSE_PROVIDER_READY: bool = false;
 pub(crate) const READMISSION_EPOCH_SEEDS_CAPABILITY: &str = "x-rtdb-store-readmission-epoch-seeds";
 pub(crate) const STORE_EXCHANGE_HEADER: &str = "x-rtdb-store-exchange";
 pub(crate) const TIMED_APPEND_VERSION: &str = "timed-append-v1";
@@ -530,7 +531,7 @@ impl Service {
         Ok((turn, hold_version::encode_key(key)))
     }
 
-    pub(crate) async fn supports_readmission_epoch_seeds(&self, call: &Call) -> bool {
+    pub(crate) async fn admits_owned_store_handshake(&self, call: &Call) -> bool {
         if !call.minted || !self.admits_native_store_write(call) || call.session.store_release.is_none() {
             return false;
         }

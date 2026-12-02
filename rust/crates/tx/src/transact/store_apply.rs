@@ -186,3 +186,18 @@ pub fn decide_store_apply(
 pub fn should_apply_primary_bounds(selected_denial: bool) -> bool {
     !selected_denial
 }
+
+/// The ordered grouped budget owns each of its counters on both plans.
+/// Check the fully stamped and derived keys before reading the counters.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (!primary_overlaps && !denial_overlaps),
+))]
+pub fn admits_grouped_close_arms(primary_overlaps: bool, denial_overlaps: bool) -> bool {
+    !primary_overlaps && !denial_overlaps
+}
+
+/// The ordered close and its epoch exclusions belong to the primary arm.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*decision is ApplyPrimary),))]
+pub fn should_stage_primary_closes(decision: &StoreApplyDecision) -> bool {
+    matches!(decision, StoreApplyDecision::ApplyPrimary { .. })
+}

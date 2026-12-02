@@ -24,7 +24,59 @@
     "laws"
   ],
   "min_verified_functions": 47,
+  "required_functions": {
+    "proof::store_apply::admits_grouped_close_arms": "rust/crates/tx/src/transact/store_apply.rs",
+    "proof::store_apply::should_stage_primary_closes": "rust/crates/tx/src/transact/store_apply.rs",
+    "proof::laws::grouped_close_keeps_counter_ownership_in_both_arms": "verification/verus/store_append_application/laws.rs",
+    "proof::laws::grouped_denial_never_stages_the_close": "verification/verus/store_append_application/laws.rs"
+  },
   "controls": {
+    "grouped_close_allows_a_denial_counter_write": {
+      "defect": "Drop the denial-side grouped counter check in both implementation and contract.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "find": "out == (!primary_overlaps && !denial_overlaps)",
+          "replace": "out == !primary_overlaps"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "find": "    !primary_overlaps && !denial_overlaps\n",
+          "replace": "    let _ = denial_overlaps;\n    !primary_overlaps\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/store_append_application/laws.rs",
+          "function": "grouped_close_keeps_counter_ownership_in_both_arms",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 0
+    },
+    "grouped_denial_stages_the_close": {
+      "defect": "Allow the denial branch to execute the primary close by weakening its contract and implementation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "find": "out == (*decision is ApplyPrimary)",
+          "replace": "out == (*decision is ApplyPrimary || *decision is ApplyDenialAlternative)"
+        },
+        {
+          "file": "rust/crates/tx/src/transact/store_apply.rs",
+          "find": "    matches!(decision, StoreApplyDecision::ApplyPrimary { .. })\n",
+          "replace": "    matches!(decision, StoreApplyDecision::ApplyPrimary { .. } | StoreApplyDecision::ApplyDenialAlternative { .. })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/store_append_application/laws.rs",
+          "function": "grouped_denial_never_stages_the_close",
+          "category": "assertion failed"
+        }
+      ],
+      "min_verified_functions": 0
+    },
     "stale_writer_generation_accepted": {
       "defect": "Stale fence: ignore writer generation equality in BranchIndex::require_store_writer (writer_fence.rs).",
       "mutate": [

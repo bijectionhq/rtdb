@@ -1291,7 +1291,7 @@ impl TransactState {
             let selected_claims = match &denial.check {
                 StoreDenialCheck::Claims(claims) if !claims.is_empty() => claims,
                 StoreDenialCheck::Bound(ordinal) if *ordinal < append.bounds.len() => &empty_claims,
-                StoreDenialCheck::BoundGroup if close_batch.is_none() && store_bound_group::valid(&append.bounds) => &empty_claims,
+                StoreDenialCheck::BoundGroup if store_bound_group::valid(&append.bounds) => &empty_claims,
                 _ => return Err(store_append_shape()),
             };
             if denial.writes.is_empty() || timed_store.is_some() {
@@ -1438,6 +1438,7 @@ impl TransactState {
         } else {
             Vec::new()
         };
+        let mut stamped_group = None;
         if grouped && failed.is_empty() && failed_claim.is_none() {
             // Resolve both plans before judging the counters. Neither a
             // derivation failure nor an ordinary claim observes their state.
@@ -1452,8 +1453,22 @@ impl TransactState {
                 )?,
                 None => Vec::new(),
             };
-            stamp_writes(&append.writes, stamp)?;
-            stamp_writes(&denial.writes, stamp)?;
+            let primary = stamp_writes(&append.writes, stamp)?;
+            let alternative = stamp_writes(&denial.writes, stamp)?;
+            if close_batch.is_some() {
+                let counters: BTreeSet<_> = append.bounds.iter().map(|bound| bound.key.as_slice()).collect();
+                let arm_overlaps_group = |ordinary: &[(Vec<u8>, Option<Vec<u8>>)], derived: &[(Vec<u8>, Option<Vec<u8>>)]| {
+                    ordinary.iter().chain(derived).any(|(key, _)| counters.contains(key.as_slice()))
+                };
+                if !store_apply::admits_grouped_close_arms(
+                    arm_overlaps_group(&primary, &derived),
+                    arm_overlaps_group(&alternative, &denial_plan),
+                ) {
+                    return Err(Anomaly::incorrect(
+                        "rtdb.store/grouped-close-counter", "Both arms of an ordered close must leave its grouped counters to the budget check",
+                    ));
+                }
+            }
             let (fits, updates) = store_bound_group::evaluate(&append.bounds, |key| {
                 prior_view.require_closure_ready_for_key(key)?;
                 decode_bound_value(prior_view.store_value(key)?)
@@ -1461,8 +1476,10 @@ impl TransactState {
             selected_denial = !fits;
             if fits {
                 bound_updates = updates;
+                stamped_group = Some(primary);
             } else {
                 derived = denial_plan;
+                stamped_group = Some(alternative);
             }
         } else if !store_apply::should_apply_primary_bounds(selected_denial) {
             if let Some(work) = derive_work.as_mut() {
@@ -1535,7 +1552,10 @@ impl TransactState {
                 } else {
                     &append.writes
                 };
-                let stamped = stamp_writes(writes, stamp)?;
+                let stamped = match stamped_group {
+                    Some(stamped) => stamped,
+                    None => stamp_writes(writes, stamp)?,
+                };
                 if derived.iter().any(|(key, _)| is_contribution_key(key))
                     || bound_updates.keys().any(|key| is_contribution_key(key))
                     || writes.iter().zip(&stamped).any(|(write, (key, _))| {
@@ -1549,7 +1569,7 @@ impl TransactState {
                 if ordinary_writes().any(owns_address_key) {
                     return Err(Anomaly::incorrect("rtdb.store/address-close-overlap", "An ordinary write overlaps receiver-owned address state"));
                 }
-                let address_writes = if !is_denial && let Some(closes) = close_batch {
+                let address_writes = if store_apply::should_stage_primary_closes(&apply_decision) && let Some(closes) = close_batch {
                     let prior = view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;
                     match address_close::stage(&prior, closes, stamp, ordinary_writes())? {
                         address_close::ClosePlan::Writes(writes) => writes,
