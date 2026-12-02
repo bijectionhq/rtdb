@@ -539,6 +539,7 @@ verification/tla/PublicationVersion.cfg	-	tla	retire	r-w5-compaction	RTDBCompact
 verification/tla/PublicationVersion.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	active
 verification/tla/PublishedCheckpoint.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/PublishedCheckpoint.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
+verification/tla/RTDB.tla	-	tla	keep	r-w1-log-link	composed RTDB kernel model	design	active
 verification/tla/ReadBack.cfg	-	tla	port	r-w2-fold	RTDB.Recovery / RTDB.Read.Ack	inferred	active
 verification/tla/ReadBack.tla	-	tla	port	r-w2-fold	RTDB.Recovery / RTDB.Read.Ack	inferred	active
 verification/tla/ReadCurrencyAnchor.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
