@@ -6,6 +6,7 @@ import RTDB.System.Assumptions.RetryScope
 import RTDB.System.Default
 import RTDB.System.Execution
 import RTDB.System.Execution.ByteRange
+import RTDB.System.Execution.CatalogReceipts
 import RTDB.System.Execution.Compaction
 import RTDB.System.Execution.ErasureRead
 import RTDB.System.Execution.FeedHolds
