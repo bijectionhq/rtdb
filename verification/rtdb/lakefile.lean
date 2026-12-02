@@ -10,6 +10,7 @@ lean_lib RTDB
 lean_lib RTDB.Writer where
   globs := #[
     .one `RTDB.Writer.Controls,
+    .one `RTDB.Writer.Outcome,
     .one `RTDB.Writer.Policy,
     .one `RTDB.Writer.Replay,
   ]
