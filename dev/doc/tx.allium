@@ -2135,6 +2135,8 @@ surface ConnectionLifecycle {
 -- An identical retry uses the original body and retry key under the same authenticated principal.
 -- An applied batch records the requested history time and reports the digest of its committed frame.
 -- A write-free validation reports its confirmed cut and the requested time.
+-- A refusal recorded in Submit history reports its original cut and typed cause on replay.
+-- A permit-backed effect requires ordered control admission for the whole submission.
 -- A successful feed hold reports its recorded position after the requested cursor in the same incarnation.
 -- A successful handoff reports a cut in the requested incarnation and a writer epoch above the requested predecessor epoch.
 -- A streamed adapter read retains one admitted cut and reports complete coverage on its final successful chunk.

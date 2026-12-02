@@ -4672,6 +4672,7 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-fold",
  "rtdb-reclaim",
+ "rtdb-tx",
  "rtdb-types",
  "tokio",
  "tonic",

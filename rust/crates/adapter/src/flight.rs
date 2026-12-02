@@ -106,15 +106,48 @@ impl Rows {
             counter: (!counters.is_null(index)).then(|| counters.value(index)),
         })
     }
+
+    pub(crate) fn shared_bytes(&self, index: usize) -> Option<(Bytes, Option<Bytes>)> {
+        if index >= self.len() {
+            return None;
+        }
+        let keys = self.0.column(0).as_any().downcast_ref::<BinaryArray>()?;
+        let values = self.0.column(1).as_any().downcast_ref::<BinaryArray>()?;
+        Some((
+            shared_binary(keys, index),
+            (!values.is_null(index)).then(|| shared_binary(values, index)),
+        ))
+    }
+}
+
+struct SharedArrowSlice(Buffer);
+
+impl AsRef<[u8]> for SharedArrowSlice {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_slice()
+    }
+}
+
+fn shared_binary(array: &BinaryArray, index: usize) -> Bytes {
+    let offsets = array.value_offsets();
+    let start = offsets[index] as usize;
+    let end = offsets[index + 1] as usize;
+    Bytes::from_owner(SharedArrowSlice(
+        array.values().slice_with_length(start, end - start),
+    ))
 }
 
 pub type Outcome<T> = Result<T, proto::refusal::Reason>;
 pub type ReadStream = BoxStream<'static, Outcome<(proto::ReadPage, Rows)>>;
 pub type ChangePoll = Poll<(proto::ChangePage, Rows)>;
 
-pub enum SubmitSuccess {
+pub enum SubmitResult {
     Applied(proto::Applied),
     Validated(proto::Validated),
+    RecordedRefusal {
+        cut: proto::Cut,
+        reason: proto::refusal::Reason,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -143,7 +176,7 @@ pub trait Backend: Send + Sync + 'static {
         writer: WriterBinding,
         request: proto::SubmitRequest,
         rows: Rows,
-    ) -> Outcome<SubmitSuccess>;
+    ) -> Outcome<SubmitResult>;
     async fn read(&self, request: proto::ReadRequest) -> Outcome<ReadStream>;
     /// Poll one authorized snapshot with the selected-feed kernel.
     async fn changes(
@@ -210,14 +243,21 @@ pub fn exchange(
                     Err(reason) => Err(reason.clone()),
                 };
                 let outcome = match resolved {
-                    Ok(SubmitSuccess::Applied(applied)) => {
+                    Ok(SubmitResult::Applied(applied)) => {
                         validate::applied(&applied, &incarnation, requested)?;
                         Outcome::Applied(applied)
                     }
-                    Ok(SubmitSuccess::Validated(mut validated)) => {
+                    Ok(SubmitResult::Validated(mut validated)) => {
                         validate::outcome_cut(validated.cut.as_ref(), &incarnation)?;
                         validated.requested_micros = requested;
                         Outcome::Validated(validated)
+                    }
+                    Ok(SubmitResult::RecordedRefusal { cut, reason }) => {
+                        validate::recorded_refusal(&cut, &incarnation)?;
+                        Outcome::Refusal(proto::Refusal {
+                            recorded_cut: Some(cut),
+                            ..refusal(reason)
+                        })
                     }
                     Err(reason) => Outcome::Refusal(refusal(reason)),
                 };

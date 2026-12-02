@@ -347,6 +347,11 @@ message Refusal {
   message NotAfterPredecessor { optional sint64 predecessor_micros = 1; }
   message AssertFailed { uint32 guard_index = 1; }
   message CounterBound { uint32 mutation_index = 1; }
+  message BasisAfterPredecessor { uint32 guard_index = 1; uint64 predecessor = 2; }
+  message CounterType {
+    // Diagnostic index within the ordered condition or the selected mutation arm.
+    uint32 mutation_index = 1;
+  }
 
   enum RetiredCause {
     RETIRED_CAUSE_UNSPECIFIED = 0;
@@ -396,5 +401,10 @@ message Refusal {
     Empty incarnation_mismatch = 19;
     Empty withheld = 20;
     Empty incomplete_history = 21;
+    Empty clock_exhausted = 22;
+    BasisAfterPredecessor basis_after_predecessor = 23;
+    CounterType counter_type = 24;
   }
+  // Present for a refusal durably recorded in Submit history.
+  Cut recorded_cut = 25;
 }

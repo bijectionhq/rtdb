@@ -8,13 +8,17 @@ pub mod proto {
 
 mod feed;
 mod flight;
+mod native;
 mod retention;
 mod validate;
 
 pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
-    Backend, ChangePoll, Outcome, ReadStream, Row, Rows, SubmitSuccess, Verb, WriterBinding,
+    Backend, ChangePoll, Outcome, ReadStream, Row, Rows, SubmitResult, Verb, WriterBinding,
     exchange, read_exchange,
+};
+pub use native::{
+    DataSubmitError, SubmitDecision, complete_submit, lower_data_submit, resolve_submit,
 };
 pub use retention::admit_read_floor;
 pub use rtdb_fold::changes::feed::Wait as ChangeWait;

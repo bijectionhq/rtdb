@@ -60,6 +60,7 @@ struct TestBackend {
     started: Arc<Mutex<Vec<proto::SubmitRequest>>>,
     release_first: Arc<Semaphore>,
     first_refusal: Option<proto::refusal::Reason>,
+    recorded_refusal: Option<(proto::Cut, proto::refusal::Reason)>,
     changed_read_cut: bool,
     change_ready: Option<Arc<AtomicBool>>,
     recorded_hold: proto::Cut,
@@ -73,6 +74,7 @@ impl TestBackend {
             started: Default::default(),
             release_first: Arc::new(Semaphore::new(0)),
             first_refusal: None,
+            recorded_refusal: None,
             changed_read_cut: false,
             change_ready: None,
             recorded_hold: cut(2),
@@ -109,7 +111,7 @@ impl Backend for TestBackend {
         writer: WriterBinding,
         request: proto::SubmitRequest,
         _: Rows,
-    ) -> Outcome<SubmitSuccess> {
+    ) -> Outcome<SubmitResult> {
         let epoch = self.writer_epoch.load(Ordering::Acquire);
         if writer.epoch != Epoch(epoch) {
             return Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced {
@@ -124,7 +126,13 @@ impl Backend for TestBackend {
                 return Err(reason.clone());
             }
         }
-        Ok(SubmitSuccess::Validated(proto::Validated {
+        if let Some((cut, reason)) = &self.recorded_refusal {
+            return Ok(SubmitResult::RecordedRefusal {
+                cut: cut.clone(),
+                reason: reason.clone(),
+            });
+        }
+        Ok(SubmitResult::Validated(proto::Validated {
             cut: Some(cut(time as u64)),
             took_alternative: false,
             requested_micros: None,
@@ -704,6 +712,29 @@ async fn adapter_contract_read_cannot_complete_at_a_different_cut() {
     assert_eq!(
         output.next().await.unwrap().unwrap_err().code(),
         tonic::Code::Internal
+    );
+    assert!(output.next().await.is_none());
+}
+
+#[tokio::test]
+async fn adapter_native_submit_returns_the_recorded_refusal_cut_in_flight() {
+    let mut backend = TestBackend::new();
+    let reason = proto::refusal::Reason::LeadsTooFar(proto::Empty {});
+    backend.recorded_refusal = Some((cut(7), reason.clone()));
+    let mut output = exchange(
+        backend,
+        schema("rtdb.adapter.v1.submit"),
+        stream::iter([frame(submit(52), Rows::empty())]),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::SubmitReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(
+        reply.outcome,
+        Some(proto::submit_reply::Outcome::Refusal(proto::Refusal {
+            reason: Some(reason),
+            recorded_cut: Some(cut(7)),
+        }))
     );
     assert!(output.next().await.is_none());
 }

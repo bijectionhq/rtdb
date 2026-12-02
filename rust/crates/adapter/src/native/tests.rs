@@ -1,0 +1,324 @@
+use std::{collections::BTreeMap, sync::Arc};
+
+use arrow_array::{BinaryArray, Int64Array, RecordBatch};
+use rtdb_types::kernel::{Cut, Incarnation, Pos};
+
+use super::*;
+
+const INCARNATION: [u8; 32] = [3; 32];
+const PRINCIPAL: Digest = [8; 32];
+
+struct View {
+    head: tx::Head,
+    receipt: Option<tx::RetainedReceipt>,
+    values: BTreeMap<tx::Key, tx::Value>,
+}
+
+impl tx::Predecessor for View {
+    fn head(&self) -> tx::Head {
+        self.head
+    }
+
+    fn receipt(
+        &self,
+        principal: &Digest,
+        key: &[u8],
+    ) -> Result<Option<tx::RetainedReceipt>, tx::Refusal> {
+        assert_eq!(*principal, PRINCIPAL);
+        assert_eq!(key, [9; 16]);
+        Ok(self.receipt)
+    }
+
+    fn changes(&self, _: &TableRef, _: Pos) -> Result<&[tx::Change], tx::ChangeError> {
+        Ok(&[])
+    }
+
+    fn value(&self, key: &tx::Key) -> Result<Option<&tx::Value>, tx::Refusal> {
+        Ok(self.values.get(key))
+    }
+}
+
+fn head(position: u64, micros: i64) -> tx::Head {
+    tx::Head {
+        cut: Cut {
+            incarnation: Incarnation(INCARNATION),
+            through: Pos(position),
+        },
+        time: Some(Timestamp(micros)),
+    }
+}
+
+fn submit() -> proto::SubmitRequest {
+    proto::SubmitRequest {
+        incarnation: Bytes::from_static(&INCARNATION),
+        retry_key: Bytes::from_static(&[9; 16]),
+        requested_micros: Some(87),
+        ..Default::default()
+    }
+}
+
+fn put() -> (tx::Submit, (*const u8, *const u8)) {
+    let rows = Rows::new(
+        RecordBatch::try_new(
+            Rows::schema(),
+            vec![
+                Arc::new(BinaryArray::from_vec(vec![b"\x00\xfe"])),
+                Arc::new(BinaryArray::from_opt_vec(vec![Some(b"\xff\x00\x80")])),
+                Arc::new(Int64Array::new_null(1)),
+            ],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let row = rows.get(0).unwrap();
+    let addresses = (row.key.as_ptr(), row.value.unwrap().as_ptr());
+    let mut request = submit();
+    request.mutations = vec![proto::Mutation {
+        op: Some(proto::mutation::Op::Put(proto::Key {
+            table: Some(proto::Table {
+                schema: "public".into(),
+                name: "items".into(),
+            }),
+            row: 0,
+        })),
+    }];
+    (lower_data_submit(&request, &rows).unwrap(), addresses)
+}
+
+#[test]
+fn adapter_native_submit_retains_exact_arrow_keys_and_values_after_lowering() {
+    let (request, (key_address, value_address)) = put();
+    let [tx::Op::Put { key, value }] = request.ops.as_slice() else {
+        panic!("expected one lowered put")
+    };
+    assert_eq!(key.bytes.as_ref(), b"\x00\xfe");
+    assert_eq!(value.as_ref(), b"\xff\x00\x80");
+    assert_eq!(key.bytes.as_ptr(), key_address);
+    assert_eq!(value.as_ptr(), value_address);
+}
+
+#[test]
+fn adapter_native_submit_returns_the_original_frame_identity_on_replay() {
+    let (request, _) = put();
+    let mut view = View {
+        head: head(3, 83),
+        receipt: None,
+        values: BTreeMap::new(),
+    };
+    let SubmitDecision::Append(batch) =
+        resolve_submit(&view, PRINCIPAL, &request, Timestamp(87), 0).unwrap()
+    else {
+        panic!("expected a prepared append")
+    };
+    assert_eq!(batch.predecessor(), head(3, 83));
+    assert_eq!(batch.position(), Pos(4));
+    assert_eq!(batch.time(), Timestamp(87));
+
+    view.head = head(52, 1400);
+    view.receipt = Some(tx::RetainedReceipt::Comparable {
+        fingerprint: *batch.fingerprint(),
+        recorded: tx::Recorded::Applied {
+            head: head(4, 87),
+            branch: tx::Branch::Primary,
+            batch_digest: [4; 32],
+        },
+    });
+    let SubmitDecision::Reply(SubmitResult::Applied(applied)) =
+        resolve_submit(&view, PRINCIPAL, &request, Timestamp(1410), 0).unwrap()
+    else {
+        panic!("expected replay of applied receipt")
+    };
+    assert_eq!(applied.cut, Some(cut(head(4, 87))));
+    assert_eq!(applied.batch_digest.as_ref(), &[4; 32]);
+    assert!(!applied.took_alternative);
+}
+
+#[test]
+fn adapter_native_submit_binds_incarnation_before_resolution() {
+    let (mut request, _) = put();
+    request.incarnation = [12; 32];
+    let view = View {
+        head: head(4, 87),
+        receipt: None,
+        values: BTreeMap::new(),
+    };
+    assert!(matches!(
+        resolve_submit(&view, PRINCIPAL, &request, Timestamp(90), 0),
+        Err(proto::refusal::Reason::IncarnationMismatch(_))
+    ));
+}
+
+#[test]
+fn adapter_native_submit_selects_one_fallback_for_grouped_adds_and_assertions() {
+    use proto::{alternative::Condition, guard::Predicate, mutation::Op};
+
+    let rows = Rows::new(
+        RecordBatch::try_new(
+            Rows::schema(),
+            vec![
+                Arc::new(BinaryArray::from_vec(vec![
+                    b"a",
+                    b"b",
+                    b"primary",
+                    b"fallback",
+                ])),
+                Arc::new(BinaryArray::from_opt_vec(vec![
+                    None,
+                    None,
+                    Some(b"p"),
+                    Some(b"f"),
+                ])),
+                Arc::new(Int64Array::new_null(4)),
+            ],
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let key = |row| proto::Key {
+        table: Some(proto::Table {
+            schema: "public".into(),
+            name: "items".into(),
+        }),
+        row,
+    };
+    let add = |row| proto::BoundedAdd {
+        key: Some(key(row)),
+        delta: 1,
+        min: 0,
+        max: 2,
+    };
+    let absent = |row| proto::Guard {
+        predicate: Some(Predicate::Absent(key(row))),
+    };
+    let conditions = [
+        Condition::AddGroup(proto::BoundedAddGroup {
+            adds: vec![add(0), add(1)],
+        }),
+        Condition::AssertAll(proto::AssertionGroup {
+            guards: vec![absent(0), absent(1)],
+        }),
+    ];
+    let view = View {
+        head: head(3, 83),
+        receipt: None,
+        values: BTreeMap::from([(
+            tx::Key {
+                table: TableRef::new("public", "items"),
+                bytes: Bytes::from_static(b"b"),
+            },
+            tx::Value::Counter(2),
+        )]),
+    };
+    for condition in conditions {
+        let mut request = submit();
+        request.mutations = vec![proto::Mutation {
+            op: Some(Op::Put(key(2))),
+        }];
+        request.alternative = Some(proto::Alternative {
+            condition: Some(condition),
+            on_false: vec![proto::Mutation {
+                op: Some(Op::Put(key(3))),
+            }],
+        });
+
+        let request = lower_data_submit(&request, &rows).unwrap();
+        let SubmitDecision::Append(batch) =
+            resolve_submit(&view, PRINCIPAL, &request, Timestamp(87), 0).unwrap()
+        else {
+            panic!("expected an ordered fallback");
+        };
+        let tx::BatchOutcome::Writes { branch, writes } = batch.outcome() else {
+            panic!("expected one fallback effect");
+        };
+        assert_eq!(*branch, tx::Branch::Alternative);
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].key.bytes.as_ref(), b"fallback");
+        assert_eq!(
+            writes[0].value,
+            Some(tx::Value::Bytes(Bytes::from_static(b"f")))
+        );
+    }
+}
+
+#[test]
+fn adapter_native_submit_replays_the_recorded_refusal_at_its_original_cut() {
+    let (request, _) = put();
+    let mut view = View {
+        head: head(3, 100),
+        receipt: None,
+        values: BTreeMap::new(),
+    };
+    let SubmitDecision::Append(batch) =
+        resolve_submit(&view, PRINCIPAL, &request, Timestamp(110), 0).unwrap()
+    else {
+        panic!("expected a prepared refusal");
+    };
+    let cause = tx::Refusal::NotAfterPredecessor {
+        predecessor: Timestamp(100),
+    };
+    assert_eq!(batch.outcome(), &tx::BatchOutcome::Refused(cause));
+    let refused_at = head(batch.position().0, batch.time().0);
+    view.head = head(8, 120);
+    view.receipt = Some(tx::RetainedReceipt::Comparable {
+        fingerprint: *batch.fingerprint(),
+        recorded: tx::Recorded::Refused {
+            head: refused_at,
+            cause,
+        },
+    });
+
+    let SubmitDecision::Reply(SubmitResult::RecordedRefusal {
+        cut: replayed,
+        reason,
+    }) = resolve_submit(&view, PRINCIPAL, &request, Timestamp(122), 0).unwrap()
+    else {
+        panic!("expected the original recorded refusal");
+    };
+    assert_eq!(replayed, cut(refused_at));
+    assert_eq!(
+        reason,
+        proto::refusal::Reason::NotAfterPredecessor(proto::refusal::NotAfterPredecessor {
+            predecessor_micros: Some(100),
+        })
+    );
+}
+
+#[test]
+fn adapter_native_submit_requires_control_authority_for_either_branch() {
+    let table = Some(proto::Table {
+        schema: "public".into(),
+        name: "items".into(),
+    });
+    let mutation = proto::Mutation {
+        op: Some(proto::mutation::Op::Floor(proto::Floor {
+            table: table.clone(),
+            through: 2,
+            permit_digest: Bytes::from_static(&[1; 32]),
+        })),
+    };
+    let mut request = submit();
+    request.mutations = vec![mutation.clone()];
+    assert!(matches!(
+        lower_data_submit(&request, &Rows::empty()),
+        Err(DataSubmitError::RequiresOrderedControl)
+    ));
+
+    request.mutations.clear();
+    request.alternative = Some(proto::Alternative {
+        condition: Some(proto::alternative::Condition::Assert(proto::Guard {
+            predicate: Some(proto::guard::Predicate::Unchanged(proto::Unchanged {
+                range: Some(proto::KeyRange {
+                    table,
+                    start: Bytes::new(),
+                    end: None,
+                }),
+                since: 2,
+            })),
+        })),
+        on_false: vec![mutation],
+    });
+    assert!(matches!(
+        lower_data_submit(&request, &Rows::empty()),
+        Err(DataSubmitError::RequiresOrderedControl)
+    ));
+}

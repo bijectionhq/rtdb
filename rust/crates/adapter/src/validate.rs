@@ -190,6 +190,16 @@ pub(super) fn applied(
     Ok(())
 }
 
+pub(super) fn recorded_refusal(cut: &proto::Cut, incarnation: &[u8]) -> Result<(), Status> {
+    outcome_cut(Some(cut), incarnation)?;
+    if cut.position == 0 || cut.time_micros.is_none() {
+        return Err(Status::internal(
+            "adapter refusal is missing its recorded position or time",
+        ));
+    }
+    Ok(())
+}
+
 pub(super) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
     match &request.incarnation {
         Some(bytes) => incarnation(bytes)?,

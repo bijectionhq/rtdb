@@ -23,5 +23,6 @@ fn change_refusal(error: changes::Refusal, floor: u64) -> refusal::Reason {
 pub(crate) fn refusal(reason: refusal::Reason) -> Refusal {
     Refusal {
         reason: Some(reason),
+        recorded_cut: None,
     }
 }

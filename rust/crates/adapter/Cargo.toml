@@ -19,6 +19,7 @@ futures.workspace = true
 prost.workspace = true
 rtdb-fold = { path = "../fold" }
 rtdb-reclaim = { path = "../reclaim" }
+rtdb-tx.workspace = true
 rtdb-types.workspace = true
 tokio.workspace = true
 tonic = "=0.14.5"

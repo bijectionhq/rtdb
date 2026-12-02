@@ -47,6 +47,10 @@ Submit supplies the complete batch, including conditions and fallbacks, to the r
 A grouped condition checks every bounded add or every assertion at the same predecessor.
 The resolver refuses unavailable or retired group evidence.
 A definite false result selects one fallback and discards all tentative counter deltas.
+For a data-only program, `lower_data_submit` retains Arrow key and value slices and `resolve_submit` calls the transaction resolver against the confirmed predecessor.
+If either branch contains a permit-backed operation, `lower_data_submit` returns `RequiresOrderedControl` so the backend can admit the intact request.
+The backend uses `complete_submit` after durable read-back and application or when replaying the retained recorded outcome.
+A recorded refusal returns its original cut and cause, which can carry a different history time from the request.
 `select_changes` calls the fold's range-selected or first-touch primitive with the snapshot's applied head.
 It lowers the requested ranges and caps the group count at the backend's configured maximum.
 Supply `FeedValue` for selected point effects to encode a reply with `FeedPage::into_wire`.
