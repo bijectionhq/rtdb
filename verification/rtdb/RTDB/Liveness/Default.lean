@@ -30,8 +30,8 @@ theorem unobstructed_claim_serves (window : ElectionWindow) :
   obtain ⟨state, following, cover, epoch, fresh, coversApplied⟩ := window
   have covers : ¬ cover < state.applied := Nat.not_lt_of_ge coversApplied
   by_cases same : state.applied = cover
-  · simp [ElectionWindow.events, advance, step, following, fresh, handoffOk, ready_eq, same]
-  · simp [ElectionWindow.events, advance, step, following, fresh, handoffOk, ready_eq, covers, same,
+  · simp [ElectionWindow.events, advance, step, following, fresh, claimAdmission, handoffOk, ready_eq, same]
+  · simp [ElectionWindow.events, advance, step, following, fresh, claimAdmission, handoffOk, ready_eq, covers, same,
       Nat.max_eq_right coversApplied]
 
 private theorem followsTrace {Trace : Nat → State} {delivered : Nat → Event}

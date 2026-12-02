@@ -80,7 +80,7 @@ theorem ack_only_committed_applied_own (s : State) (event : Event) (through : Na
     by_cases same : s.applied = cut <;> by_cases past : cut < s.applied <;>
       simp [ready_eq, same, past]
   cases p : s.phase <;> cases event <;> simp [step, p, readyNeverAcks] at acked
-  all_goals repeat' first | (solve | simp_all [readyNeverAcks, Read.Ack.ack_gate]) | (split at acked)
+  all_goals repeat' first | (solve | simp_all [readyNeverAcks, ackIfApplied, Read.Ack.ack_gate]) | (split at acked)
 
 theorem stamp_across_takeover {recorded assigned : Int} (strictlyIncreasing : recorded + 1 ≤ assigned) :
     recorded < assigned := by omega

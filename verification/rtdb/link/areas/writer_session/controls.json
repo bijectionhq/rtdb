@@ -1,0 +1,28 @@
+[
+  {
+    "name": "install_matches-relax-rust",
+    "file": "rust/crates/tenure/src/session_rules.rs",
+    "find": "ensures out == (claim_epoch == installed_epoch)",
+    "replace": "ensures out == (claim_epoch <= installed_epoch)",
+    "theorem": "link_install_matches"
+  },
+  {
+    "name": "install_matches-alter-lean",
+    "find": "Session.installMatches claimed installed",
+    "replace": "Session.installMatches installed (claimed + 1)",
+    "theorem": "link_install_matches"
+  },
+  {
+    "name": "claim_outcome-relax-rust",
+    "file": "rust/crates/tenure/src/session_rules.rs",
+    "find": "else if cover < requested_floor { 2 }",
+    "replace": "else if false { 2 }",
+    "theorem": "link_claim_outcome"
+  },
+  {
+    "name": "claim_outcome-alter-lean",
+    "find": "claimCode (Session.claimAdmission epoch seen expect cover requestedFloor applied)",
+    "replace": "claimCode (Session.claimAdmission epoch seen expect cover (requestedFloor + 1) applied)",
+    "theorem": "link_claim_outcome"
+  }
+]

@@ -1,0 +1,101 @@
+{
+  "summary": "Activation advances from its sealed prefix and uses one request-timed lease.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "min_verified_functions": 4,
+  "controls": {
+    "append-when-head-moved": {
+      "defect": "append when head moved",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/activation_rules.rs",
+          "find": "inspected == cover\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/activation_rules.rs",
+          "function": "at_inspected_head",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "publish-without-end": {
+      "defect": "publish without end",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/activation_rules.rs",
+          "find": "authorized && source == base\n}",
+          "replace": "source == base\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/activation_rules.rs",
+          "function": "can_publish",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "permit-inclusive-expiry": {
+      "defect": "permit inclusive expiry",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/activation_rules.rs",
+          "find": "Some(age) => age < window,",
+          "replace": "Some(age) => age <= window,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/activation_rules.rs",
+          "function": "fresh",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "drain-no-rate-margin": {
+      "defect": "drain no rate margin",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/activation_rules.rs",
+          "find": "lower_elapsed >= upper_window\n}",
+          "replace": "elapsed >= window\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/activation_rules.rs",
+          "function": "drained",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "drain-accepts-overflow": {
+      "defect": "drain accepts overflow",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/activation_rules.rs",
+          "find": "let Some(upper_window) = window.checked_mul(ppm + rho) else {\n        return false;",
+          "replace": "let Some(upper_window) = window.checked_mul(ppm + rho) else {\n        return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/activation_rules.rs",
+          "function": "drained",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    }
+  }
+}

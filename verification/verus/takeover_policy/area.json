@@ -1,0 +1,155 @@
+{
+  "summary": "Placement determines attempts without supplying a journal safety fence.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "min_verified_functions": 4,
+  "controls": {
+    "inactive-claims": {
+      "defect": "inactive claims",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "find": "\n    if !active {",
+          "replace": "\n    if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "function": "choose",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "nonpreferred-claims": {
+      "defect": "nonpreferred claims",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "find": "        }\n    } else if !eligible {",
+          "replace": "        }\n    } else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "function": "choose",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "unguarded-default": {
+      "defect": "unguarded default",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "find": "Decision::Quiet\n    }\n}",
+          "replace": "Decision::Direct { expect: None }\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "function": "choose",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "custody-waits": {
+      "defect": "custody waits",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "find": "expected.is_some() || custody {",
+          "replace": "expected.is_some() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "function": "choose",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "no-release-when-displaced": {
+      "defect": "no release when displaced",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "find": "if retiring || displaced {\n",
+          "replace": "if retiring {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "function": "choose",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "ignore-pgwire-failure": {
+      "defect": "ignore pgwire failure",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "find": "control_reached && pgwire_reached\n}",
+          "replace": "control_reached\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "function": "member_reachable",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "later-holding-confirms-handoff": {
+      "defect": "later holding confirms handoff",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "find": "predecessor < installed && installed == observed\n}",
+          "replace": "predecessor < installed && installed <= observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "function": "handoff_observed",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    },
+    "accept-expired-clock-sample": {
+      "defect": "accept expired clock sample",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "find": "&& checked_at < expires\n        && attested_low <= observed\n",
+          "replace": "&& checked_at <= expires\n        && attested_low <= observed\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/policy_rules.rs",
+          "function": "accurate_clock_sample",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 3
+    }
+  }
+}

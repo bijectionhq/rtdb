@@ -1,0 +1,209 @@
+{
+  "summary": "Writer epoch, recovered group identity, and installed-prefix admission rules.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production"
+  ],
+  "min_verified_functions": 10,
+  "controls": {
+    "claim-at-seen": {
+      "defect": "claim at seen",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "find": "seen.checked_add(1)",
+          "replace": "Some(seen)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "function": "next_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "handoff-ignore-cut": {
+      "defect": "handoff ignore cut",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "find": "Some(expected) => expected == cover,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "function": "handoff_ok",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "install-regressed-claim": {
+      "defect": "A claim with a cover below the invocation cut can reach installation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "find": "} else if cover < requested_floor {",
+          "replace": "} else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "function": "admit_claim",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 9
+    },
+    "unavailable-acks-head-only": {
+      "defect": "unavailable acks head only",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "find": "Some(matched) if head >= last && matched == last => Retry::Committed,",
+          "replace": "_ if head >= last => Retry::Committed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "function": "retry",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "serve-during-catch-up": {
+      "defect": "serve during catch up",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "find": "installed == Some(epoch) && cover == applied\n}",
+          "replace": "installed == Some(epoch)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "function": "may_serve",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "append-before-install": {
+      "defect": "append before install",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "find": "basis == applied && installed == Some(epoch)\n}",
+          "replace": "basis == applied\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "function": "may_append",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "accept-foreign-install": {
+      "defect": "accept foreign install",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "find": "claim_epoch == installed_epoch\n}",
+          "replace": "true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "function": "install_matches",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "reappend-after-writer-fence": {
+      "defect": "reappend after writer fence",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "find": "same_group && whole_group && observed_custody && applied == basis\n}",
+          "replace": "same_group && whole_group && applied == basis\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "function": "can_retake",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "release-not-closing": {
+      "defect": "release not closing",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "find": "if released {\n            epoch > highest",
+          "replace": "if released {\n            epoch >= highest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "function": "accepts_committed",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "ack-before-apply": {
+      "defect": "A durable group may be acknowledged before apply.",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "find": "may_acknowledge(last, last, applied, committed)",
+          "replace": "may_acknowledge(last, last, last, committed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "function": "ack_if_applied",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 8
+    },
+    "unknown-as-refusal": {
+      "defect": "A refused retry asserts absence of an earlier uncertain append.",
+      "mutate": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "find": "!uncertain && whole_group\n}",
+          "replace": "whole_group\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tenure/src/session_rules.rs",
+          "function": "can_refuse",
+          "category": "postcondition not satisfied"
+        }
+      ],
+      "min_verified_functions": 8
+    }
+  }
+}

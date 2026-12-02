@@ -38,6 +38,7 @@ inductive Effect where
   | serve (cover : Nat)
   | append (epoch pos : Nat)
   | ack (through : Nat)
+  | demote
   | stop
   deriving Repr, DecidableEq
 
@@ -48,6 +49,18 @@ def handoffOk (expect : Option Nat) (cover : Nat) : Bool :=
   match expect with
   | none => true
   | some p => decide (p = cover)
+
+inductive ClaimAdmission where
+  | displaced | handoffFenced | regressed | install
+  deriving Repr, DecidableEq
+
+def claimAdmission (epoch seen : Nat) (expect : Option Nat) (cover requestedFloor applied : Nat) :
+    ClaimAdmission :=
+  if epoch < seen then .displaced
+  else if !handoffOk expect cover then .handoffFenced
+  else if cover < requestedFloor then .regressed
+  else if cover < applied then .displaced
+  else .install
 
 inductive Retry where
   | committed | resend (pos : Nat) | unknown
@@ -71,6 +84,11 @@ def installMatches (claimed installed : Nat) : Bool := decide (claimed = install
 
 def canRetake (same whole custody : Bool) (applied basis : Nat) : Bool :=
   same && whole && custody && decide (applied = basis)
+
+def canRefuse (uncertain whole : Bool) : Bool := !uncertain && whole
+
+def ackIfApplied (last applied : Nat) (committed : Bool) : Bool :=
+  Read.Ack.mayAcknowledge last last applied committed
 
 def ready (s : State) (epoch cover : Nat) : State × List Effect :=
   match Recovery.Readiness.readiness s.applied cover true (some cover) cover true with
@@ -104,11 +122,12 @@ def step (s : State) (event : Event) : State × List Effect :=
     | none => (s, [])
     | some e => ({ s with phase := .claiming e expect s.applied, seen := e }, [.claim e guard])
   | .claiming e expect requestedFloor, .claimed epoch cover =>
-    if e ≠ epoch ∨ epoch < s.seen then (s, [])
-    else if !handoffOk expect cover then ({ s with phase := .withdrawn }, [.stop])
-    else if cover < requestedFloor then ({ s with phase := .regressed }, [.stop])
-    else if cover < s.applied then ({ s with phase := .withdrawn }, [.stop])
-    else ({ s with phase := .install epoch cover }, [.ledgerInstall epoch])
+    if e ≠ epoch then (s, [])
+    else match claimAdmission epoch s.seen expect cover requestedFloor s.applied with
+      | .displaced => ({ s with phase := .withdrawn }, [.demote])
+      | .handoffFenced => ({ s with phase := .withdrawn }, [.stop])
+      | .regressed => ({ s with phase := .regressed }, [.stop])
+      | .install => ({ s with phase := .install epoch cover }, [.ledgerInstall epoch])
   | .install e cover, .ledgerInstalled epoch =>
     if e = epoch then ready s e cover else (s, [])
   | .installed e cover, .applied p => ready { s with applied := max s.applied p } e cover
@@ -116,7 +135,7 @@ def step (s : State) (event : Event) : State × List Effect :=
   | .writable epoch _, .submit basis =>
     if basis = s.applied ∧ basis < 2 ^ 64 - 1 then (s, [.append epoch (basis + 1)]) else (s, [])
   | .writable e _, .readBack epoch through sameIdentity =>
-    if e = epoch ∧ Read.Ack.mayAcknowledge through through s.applied sameIdentity = true
+    if e = epoch ∧ ackIfApplied through s.applied sameIdentity = true
     then (s, [.ack through]) else (s, [])
   | _, _ => (s, [])
 

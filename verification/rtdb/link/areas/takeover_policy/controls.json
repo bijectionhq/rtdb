@@ -1,0 +1,15 @@
+[
+  {
+    "name": "member_reachable-relax-rust",
+    "file": "rust/crates/tenure/src/policy_rules.rs",
+    "find": "ensures out == (control_reached && pgwire_reached)",
+    "replace": "ensures out == (control_reached || pgwire_reached)",
+    "theorem": "link_member_reachable"
+  },
+  {
+    "name": "member_reachable-alter-lean",
+    "find": "Policy.memberReachable control pgwire",
+    "replace": "Policy.memberReachable (!control) pgwire",
+    "theorem": "link_member_reachable"
+  }
+]
