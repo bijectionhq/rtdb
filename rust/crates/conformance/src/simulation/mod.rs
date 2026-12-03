@@ -1,4 +1,3 @@
-pub mod compaction;
 mod tape;
 mod transport;
 
