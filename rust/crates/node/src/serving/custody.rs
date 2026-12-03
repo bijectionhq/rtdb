@@ -365,9 +365,9 @@ mod tests {
             (state.head().clone(), vault)
         }
 
-        async fn rows(head: &HeadState, scan: &CustodyScan) -> Result<Vec<Vec<Value>>> {
+        async fn rows(head: &HeadState, scan: Option<&CustodyScan>) -> Result<Vec<Vec<Value>>> {
             let memory = MemoryBudget::new(1 << 24);
-            let snapshot = cut::snapshot(head, head.cut(), &Reads::Tables(vec![documents()])).await?;
+            let snapshot = cut::read(head, head.cut(), &Reads::Tables(vec![documents()])).await?.into_snapshot();
             let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20));
             let catalog = CatalogSnapshot::new(
                 "xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot { partitions: vec![snapshot], storage })]), false,
@@ -376,7 +376,10 @@ mod tests {
             let context = QueryContext::new(
                 catalog, Arc::clone(&memory), head.cut().system_time, "UTC", QueryOptions::default(), &CancellationToken::new(),
             )?;
-            let context = scan.install("xtdb", context)?;
+            let context = match scan {
+                Some(scan) => scan.install("xtdb", context)?,
+                None => context,
+            };
             let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
             let mut rows = Vec::new();
             while let Some(page) = cursor.next_batch().await? {
@@ -394,7 +397,7 @@ mod tests {
         async fn a_custody_group_scan_reads_the_sealed_cells_as_plaintext() {
             let (head, vault) = sealed().await;
             let scan = CustodyScan::at(&head.meta, vault).unwrap();
-            assert_eq!(rows(&head, &scan).await.unwrap(), [
+            assert_eq!(rows(&head, Some(&scan)).await.unwrap(), [
                 vec![Value::I64(1), Value::Utf8("public".into())],
                 vec![Value::I64(2), Value::Utf8("secret".into())],
             ]);
@@ -409,7 +412,16 @@ mod tests {
             let head = state.head().clone();
             vault.destroy(GROUP, &condemn(vault.generation(GROUP))).await.unwrap();
             let scan = CustodyScan::at(&head.meta, vault).unwrap();
-            assert_eq!(rows(&head, &scan).await.unwrap(), [vec![Value::I64(1), Value::Utf8("public".into())]]);
+            assert_eq!(rows(&head, Some(&scan)).await.unwrap(), [vec![Value::I64(1), Value::Utf8("public".into())]]);
+        }
+
+        #[tokio::test]
+        async fn a_revoked_group_reads_absent_via_sql_without_opening_its_envelope() {
+            let (head, _vault) = sealed().await;
+            let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
+            let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;
+            commit(&mut state, request(3, vec![Op::RevokeCustodyGroup { group: GROUP, inventory_sha256 }]));
+            assert_eq!(rows(state.head(), None).await.unwrap(), [vec![Value::I64(1), Value::Utf8("public".into())]]);
         }
 
         #[tokio::test]
@@ -417,14 +429,14 @@ mod tests {
             let (head, vault) = sealed().await;
             vault.destroy(GROUP, &condemn(vault.generation(GROUP))).await.unwrap();
             let scan = CustodyScan::at(&head.meta, vault).unwrap();
-            assert_eq!(rows(&head, &scan).await.unwrap_err().code, rtdb_index::fold_meta::UNIT_UNREADABLE);
+            assert_eq!(rows(&head, Some(&scan)).await.unwrap_err().code, rtdb_index::fold_meta::UNIT_UNREADABLE);
         }
 
         #[tokio::test]
         async fn a_scan_opening_more_than_its_admission_refuses_overloaded() {
             let (head, vault) = sealed().await;
             let scan = CustodyScan::at(&head.meta, vault).unwrap().with_bytes(1);
-            let refusal = rows(&head, &scan).await.unwrap_err();
+            let refusal = rows(&head, Some(&scan)).await.unwrap_err();
             assert!(refusal.overload_cause().is_some(), "{refusal:?}");
         }
     }

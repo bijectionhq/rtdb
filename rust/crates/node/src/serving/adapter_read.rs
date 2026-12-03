@@ -57,7 +57,7 @@ pub(crate) async fn read(
         Some(position) => {
             let system_time = if position == 0 { Timestamp::MIN } else { super::reads::batch_time(head, storage, position).await? };
             let cut = Cut { basis: Basis::new(current.basis.incarnation(), position), system_time };
-            super::cut::within_history(cut, head.catalog.fold().read_floor())?;
+            rtdb_index::read::within_floor(cut, head.catalog.fold().read_floor())?;
             cut
         }
     };

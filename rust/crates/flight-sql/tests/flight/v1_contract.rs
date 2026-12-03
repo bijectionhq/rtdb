@@ -3259,7 +3259,7 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
             custody_contributors: None,
             scoped_source_basis: None, label_filter: None, custody_scan: None,
             key_generation: None,
-            snapshot: rtdb_node::serving::cut::snapshot(&head, cut, &source.reads).await?,
+            snapshot: rtdb_node::serving::cut::read(&head, cut, &source.reads).await?,
             cut,
             claim: None,
         })

@@ -160,6 +160,26 @@ mod tests {
     }
 
     #[test]
+    fn index_resolution_at_a_past_cut_uses_that_cuts_definitions() -> Result<()> {
+        use crate::{LiveIndex, fold_meta::FoldMetaEffect};
+        use rtdb_types::{TransactionKey, TxId};
+        let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
+        let old = BranchTable { generation: 1, ..BranchTable::default() };
+        let altered = BranchTable { generation: 2, ..BranchTable::default() };
+        let meta = FoldMeta::new([7; 16]).advance(timed(1, 100))?
+            .apply(FoldMetaEffect::Define { table: docs(), definition: old.clone() })?
+            .advance(timed(2, 300))?
+            .apply(FoldMetaEffect::Define { table: docs(), definition: altered.clone() })?;
+        let empty = head();
+        let live = LiveIndex::new(Some(TransactionKey { tx_id: TxId(2), system_time: Timestamp(300) }), Default::default());
+        let snapshot = Snapshot::new(Arc::default(), Arc::clone(empty.catalog.table_catalog()), Arc::new(live), LineageKeys::for_tests());
+        let root = HeadState { snapshot, catalog: empty.catalog, meta: Arc::new(meta) };
+        assert_eq!(read(&root, None, timed(1, 100))?.definition(&docs()), Some(&old));
+        assert_eq!(read(&root, None, root.cut())?.definition(&docs()), Some(&altered));
+        Ok(())
+    }
+
+    #[test]
     fn a_punctured_page_reads_absent_only_where_an_erase_explains_it() {
         let head = head();
         let mut erased = LineageErasures::default();

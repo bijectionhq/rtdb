@@ -1059,7 +1059,7 @@ impl Service {
                 let source = rtdb_node::serving::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), change.reads());
                 let view = driver.query_workload_root(source, cut, now, &call.cancellation)
                     .await.map_err(error::anomaly)?;
-                let snapshot = rtdb_query::DatabaseSnapshot { partitions: vec![view.snapshot], storage: Arc::clone(database.storage()) };
+                let snapshot = rtdb_query::DatabaseSnapshot { partitions: vec![view.snapshot.into_snapshot()], storage: Arc::clone(database.storage()) };
                 (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
             } else if let Some(scope) = &visibility {
                 let now = self.0.node.now();

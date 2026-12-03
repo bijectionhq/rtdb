@@ -1,9 +1,9 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
-use rtdb_index::{Snapshot, head::{Cut, HeadState}};
+use rtdb_index::{Snapshot, head::{Cut, HeadState}, read::Read};
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_storage::cache::BufferPool;
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, OverloadCause, Result, TableRef, Timestamp, rtdb_v1::{At, Basis}};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, OverloadCause, Result, TableRef, rtdb_v1::{At, Basis}};
 
 use super::QueryHead;
 
@@ -55,8 +55,15 @@ fn within_residency(loading: usize, budget: usize) -> Result<()> {
         format!("A read that names no tables would load {loading} tables, over its residency budget of {budget}")))
 }
 
-/// The cut `at` selects against `head`. `Linearizable` is the head: the caller has already confirmed it.
+/// The cut `at` selects against `head`, refused `rtdb/history-window` below its floor.
+/// `Linearizable` is the head: the caller has already confirmed it.
 pub async fn resolve(head: &HeadState, storage: &Arc<BufferPool>, at: At) -> Result<Cut> {
+    let cut = select(head, storage, at).await?;
+    rtdb_index::read::within_floor(cut, head.catalog.fold().read_floor())?;
+    Ok(cut)
+}
+
+async fn select(head: &HeadState, storage: &Arc<BufferPool>, at: At) -> Result<Cut> {
     let current = head.cut();
     match at {
         At::Latest | At::Linearizable => Ok(current),
@@ -81,29 +88,15 @@ pub async fn exact(head: &HeadState, storage: &Arc<BufferPool>, basis: Basis) ->
     Ok(Cut { basis, system_time: super::reads::batch_time(head, storage, basis.position()).await? })
 }
 
-/// Refuses `cut` when its system time is earlier than the database's history `floor`, the oldest system time from
-/// which its files still hold every version. The history window is not a gate of its own: a cut inside the window but
-/// below the floor would be served from versions compaction may already have dropped.
-pub fn within_history(cut: Cut, floor: Timestamp) -> Result<()> {
-    if cut.system_time >= floor {
-        return Ok(());
-    }
-    Err(Anomaly::incorrect("rtdb/history-window",
-        format!("The read's system time is before the database's retained history; the earliest readable system time is {} microseconds since the epoch", floor.0))
-        .with_context("earliest-system-time", floor.0.into()))
-}
-
-/// The head's snapshot with the files of the tables `reads` scans, capped at the cut's system time below the head.
-pub async fn snapshot(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Snapshot> {
-    let snapshot = head.make_resident(&reads.tables(head)?).await?.snapshot;
-    if cut == head.cut() { return Ok(snapshot); }
-    snapshot.with_system_time_cap(Some(cut.system_time))
+/// The read of `head` at `cut` with the files of the tables `reads` scans resident: the read law's one entry.
+pub async fn read(head: &HeadState, cut: Cut, reads: &Reads) -> Result<Read> {
+    rtdb_index::read::read(&head.make_resident(&reads.tables(head)?).await?, None, cut)
 }
 
 /// `read`'s partition with `tables` resident.
 pub async fn resident(read: &QueryHead, tables: &[TableRef]) -> Result<Snapshot> {
-    let snapshot = snapshot(&read.head, read.cut, &Reads::Tables(tables.to_vec())).await?;
-    // `snapshot` leaves a head read uncapped, and this replaces a partition `with_wire_cut` capped even there.
+    let snapshot = self::read(&read.head, read.cut, &Reads::Tables(tables.to_vec())).await?.into_snapshot();
+    // A head read is left uncapped, and this replaces a partition `with_wire_cut` capped even there.
     let cap = snapshot.tx_basis().map(|_| read.cut.system_time);
     snapshot.with_system_time_cap(cap)
 }
@@ -189,21 +182,7 @@ mod tests {
     use rtdb_storage::{MemoryStore, ObjectStore, reclaim::names::legacy_incarnation};
 
 
-    use rtdb_index::head::Cut;
-    use rtdb_types::{Timestamp, rtdb_v1::Basis};
-
-    use super::{Reads, snapshot, within_history, within_residency};
-
-    #[test]
-    fn a_cut_is_readable_from_the_history_floor_on() {
-        let cut = |time| Cut { basis: Basis::new([1; 16], 3), system_time: Timestamp(time) };
-        within_history(cut(500), Timestamp(500)).unwrap();
-        within_history(cut(10), Timestamp::MIN).unwrap();
-        let refused = within_history(cut(499), Timestamp(500)).unwrap_err();
-        assert_eq!(refused.code, "rtdb/history-window");
-        assert_eq!(refused.category, rtdb_types::AnomalyCategory::Incorrect);
-        assert_eq!(refused.context["earliest-system-time"], 500);
-    }
+    use super::{Reads, read, within_residency};
 
     #[test]
     fn a_read_that_names_no_tables_is_refused_past_its_residency_budget() {
@@ -219,6 +198,6 @@ mod tests {
         let head = HeadState::empty(legacy_incarnation(uuid::Uuid::from_bytes([7; 16])), FoldMeta::new([7; 16]), &store,
             PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_types::LineageKeys::for_tests());
         let reads = Reads::Sql { database: "xtdb".into(), sql: "SELECT * FROM missing".into() };
-        assert!(snapshot(&head, head.cut(), &reads).await.is_err());
+        assert!(read(&head, head.cut(), &reads).await.is_err());
     }
 }

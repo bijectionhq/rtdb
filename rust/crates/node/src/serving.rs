@@ -4,9 +4,9 @@ use async_trait::async_trait;
 use rtdb_crypt::tokens::{PageToken, TokenAuthority};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{
-    Snapshot,
     fold_meta::{FoldMeta, RestoreMark},
     head::{Cut, HeadState},
+    read::Read,
     store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, closure_fence::needs_closure_check, sizes::StorageSizes},
 };
 use rtdb_index::store::watch::StoreWatchIndex;
@@ -92,7 +92,8 @@ pub struct QueryHead {
 }
 
 pub struct QueryView {
-    pub snapshot: Snapshot,
+    /// The read law's filtered read: no serving path builds a view any other way.
+    pub snapshot: Read,
     pub cut: Cut,
     pub claim: Option<Claim>,
     pub custody_groups: BTreeSet<CustodyGroupId>,

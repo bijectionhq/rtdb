@@ -1,13 +1,13 @@
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::tokens::VerifiedClaims;
-use rtdb_index::{Snapshot, fold_meta::{FoldMeta, RankedIndexKind}, head::{Cut, HeadState}, store::{StorePage, StoreRead, sizes::StorageSizes}};
+use rtdb_index::{fold_meta::{FoldMeta, RankedIndexKind}, head::HeadState, store::{StorePage, StoreRead, sizes::StorageSizes}};
 use rtdb_index::store::{KeyRange, closure_fence::needs_closure_check};
 use rtdb_replication::{NATIVE_READ_FEATURES, NativeServingHandle, NativeServingScope, NativeServingView};
 use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence}};
+use rtdb_types::{Anomaly, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence}};
 use tokio_util::sync::CancellationToken;
 
 use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, ServingDriver, ServingScope, StoreChangedKeys,
@@ -51,50 +51,7 @@ impl DefaultServing {
         Ok(page)
     }
 
-    async fn ranked_snapshot(
-        &self, database: &str, meta: &FoldMeta, cut: Cut, rows: Snapshot, physical: Snapshot, cancellation: &CancellationToken,
-    ) -> Result<Snapshot> {
-        use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
-
-        // Collected so the awaiting loop below holds plain references, not a lifetime-generic closure
-        // that the `Send` check of the async-trait query cannot prove general enough.
-        let indexes = meta.tables().flat_map(|(table, definition)| definition.ranked_indexes.iter()
-            .map(move |(name, declaration)| (table, name, declaration))).collect::<Vec<_>>();
-        let count = indexes.len();
-        if count == 0 {
-            return Ok(rows);
-        }
-        let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.into(), DatabaseSnapshot {
-            partitions: vec![physical], storage: Arc::clone(&self.storage),
-        })]), false)?;
-        let context = QueryContext::new(catalog, Arc::clone(&self.memory), cut.system_time,
-            "UTC", QueryOptions::default(), cancellation)?;
-        let _ready = self.memory.reserve(count.saturating_mul(128))?;
-        let mut ready = BTreeSet::new();
-        for (table, name, declaration) in indexes {
-            let verified = match &declaration.definition.kind {
-                RankedIndexKind::Spatial { .. } => rtdb_spatial::committed_native_ready(Arc::clone(&context), table, name, declaration).await,
-                RankedIndexKind::Ivf { .. } => rtdb_vector::committed_native_ready(Arc::clone(&context), table, name, declaration).await,
-                RankedIndexKind::Search { .. } => {
-                    #[cfg(feature = "search")]
-                    { rtdb_search::committed_native_ready(Arc::clone(&context), table, name, declaration).await }
-                    #[cfg(not(feature = "search"))]
-                    { continue; }
-                }
-            };
-            match verified {
-                Ok(true) => { ready.insert(name.clone()); }
-                Ok(false) => {}
-                Err(error) if error.category == AnomalyCategory::Interrupted => return Err(error),
-                Err(_) => {}
-            }
-        }
-        Ok(rows.with_ready_ranked_artefacts(ready))
-    }
-
-    async fn capture_query(
-        &self, source: QuerySource, track: bool, cancellation: &CancellationToken, ranked_database: Option<&str>,
-    ) -> Result<QueryView> {
+    async fn capture_query(&self, source: QuerySource, track: bool, cancellation: &CancellationToken) -> Result<QueryView> {
         let selected = self.handle.view(source.at, cancellation).await?;
         let custody_scan = self.custody_scan(&selected.head.meta).await?;
         let cut = cut::resolve(&selected.head, &self.storage, source.at).await?;
@@ -106,17 +63,7 @@ impl DefaultServing {
         } else {
             None
         };
-        let rows = cut::snapshot(&selected.head, cut, &source.reads).await?;
-        let snapshot = match ranked_database.filter(|_| matches!(source.at, At::Exactly(_)) && cut == selected.head.cut()) {
-            Some(database) => {
-                let ranked = selected.head.meta.tables()
-                    .filter(|(_, definition)| !definition.ranked_indexes.is_empty())
-                    .map(|(table, _)| table.clone()).collect();
-                let physical = cut::snapshot(&selected.head, cut, &Reads::Tables(ranked)).await?;
-                self.ranked_snapshot(database, &selected.head.meta, cut, rows, physical, cancellation).await?
-            }
-            None => rows,
-        };
+        let snapshot = cut::read(&selected.head, cut, &source.reads).await?;
         Ok(QueryView {
             snapshot, cut, claim, custody_groups: BTreeSet::new(), custody_contributors: Some(BTreeSet::new()),
             scoped_source_basis: None, label_filter: None, custody_scan, key_generation: selected.key_generation,
@@ -138,7 +85,7 @@ impl ServingDriver for DefaultServing {
     async fn query(
         &self, source: QuerySource, track: bool, _now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
-        self.capture_query(source, track, cancellation, None).await
+        self.capture_query(source, track, cancellation).await
     }
 
     async fn query_head(&self, at: At, _now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
@@ -188,12 +135,6 @@ impl ServingDriver for DefaultServing {
         super::store_size_snapshot(&snapshot.head, &self.storage).await
     }
 
-    async fn query_ranked_artefacts(
-        &self, database: &str, source: QuerySource, _now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<QueryView> {
-        self.capture_query(source, false, cancellation, Some(database)).await
-    }
-
     fn supports_ranked_ivf(&self) -> bool {
         cfg!(feature = "search") && self.handle.supports_ranked_catalog()
     }
@@ -210,16 +151,16 @@ impl ServingDriver for DefaultServing {
             return Err(ranked_ivf::unsupported());
         }
         let cut = cut::resolve(&selected.head, &self.storage, source.at).await?;
-        let declaration = meta.table(&target.table).and_then(|table| table.ranked_indexes.get(&target.index))
-            .filter(|index| index.position == target.generation && matches!(index.definition.kind, RankedIndexKind::Ivf { .. }))
-            .ok_or_else(ranked_ivf::uncovered)?;
         if cut != selected.head.cut() { return Err(ranked_ivf::uncovered()); }
-        let physical = cut::snapshot(&selected.head, cut, &Reads::Tables(vec![target.table.clone()])).await?;
+        let physical = cut::read(&selected.head, cut, &Reads::Tables(vec![target.table.clone()])).await?;
+        let declaration = physical.definition(&target.table).and_then(|table| table.ranked_indexes.get(&target.index))
+            .filter(|index| index.position == target.generation && matches!(index.definition.kind, RankedIndexKind::Ivf { .. }))
+            .ok_or_else(ranked_ivf::uncovered)?.clone();
         let catalog_cut = physical.catalog_cut().ok_or_else(ranked_ivf::uncovered)?;
         let view = QueryView { snapshot: physical, cut, claim: None, custody_groups: BTreeSet::new(),
             custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None, custody_scan: None,
             key_generation: selected.key_generation };
-        let catalog = ranked_ivf::Catalog { target: target.clone(), declaration: declaration.clone(),
+        let catalog = ranked_ivf::Catalog { target: target.clone(), declaration,
             physical: catalog_cut, storage: Arc::clone(&self.storage), mounted: false };
         Ok((view, catalog))
     }

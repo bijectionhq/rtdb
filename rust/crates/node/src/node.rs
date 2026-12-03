@@ -4527,7 +4527,7 @@ impl NativeSessionService {
                     catalog: Arc::clone(self.node.catalog()), attachment: capture.attachment.clone(),
                     groups: read.custody_groups.clone(),
                 });
-                let unloaded = crate::serving::cut::snapshot(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?;
+                let unloaded = crate::serving::cut::read(&read.head, read.cut, &crate::serving::cut::Reads::Tables(Vec::new())).await?.into_snapshot();
                 let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, basis.current_time)?
                     .with_delivery_guard(guard);
                 if let Some(scan) = &read.custody_scan {

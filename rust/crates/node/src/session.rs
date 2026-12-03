@@ -1128,7 +1128,7 @@ mod capture_tests {
             limit: 1, wait: Duration::ZERO,
         };
 
-        let snapshot = cut::snapshot(&head, head.cut(), &changes.reads()).await.unwrap();
+        let snapshot = cut::read(&head, head.cut(), &changes.reads()).await.unwrap();
         assert_eq!(snapshot.trie_entries(&docs()).len(), 1);
         assert!(snapshot.trie_entries(&other()).is_empty());
     }

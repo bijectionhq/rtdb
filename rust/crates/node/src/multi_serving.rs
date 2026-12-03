@@ -235,7 +235,7 @@ impl MultiFollower {
             cancellation.run_until_cancelled(async {
                 let (head, selected) = self.select(&source, now).await?;
                 Ok(QueryView {
-                    snapshot: cut::snapshot(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
+                    snapshot: cut::read(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
                     custody_scan: CustodyScan::at(&head.meta, self.serving.tokens.custody_vault()), key_generation: None,
                 })
@@ -250,7 +250,6 @@ impl MultiFollower {
         }
         let head = self.follower_head().await?;
         let selected = cut::resolve(&head, &self.serving.storage, at).await?;
-        require_history(&head, selected, source)?;
         Ok((head, selected))
     }
 
@@ -280,11 +279,6 @@ fn require_plain_follower(meta: &FoldMeta) -> Result<()> {
     Ok(())
 }
 
-/// Refuses a cut below `head` that the history floor of `head`'s own image no longer covers.
-fn require_history(head: &HeadState, selected: Cut, source: &QuerySource) -> Result<()> {
-    if selected == head.cut() || source.continues() { return Ok(()); }
-    cut::within_history(selected, head.catalog.fold().read_floor())
-}
 
 /// Passive value: what an unscoped read's gates admitted against one head.
 struct AdmittedRead {
@@ -544,7 +538,6 @@ impl MultiServing {
     async fn admit_read(&self, head: &HeadState, source: &QuerySource) -> Result<AdmittedRead> {
         head.meta.require_local_custody()?;
         let selected = cut::resolve(head, &self.storage, source.at).await?;
-        require_history(head, selected, source)?;
         cut::require_erasures_rewritten(head, selected, &source.reads).await?;
         Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head.meta, self.tokens.custody_vault()) })
     }
@@ -581,7 +574,7 @@ impl MultiServing {
 
     async fn open_admitted(&self, reply: Arc<HeadState>, admitted: AdmittedRead, source: &QuerySource, track: bool) -> Result<QueryView> {
         let AdmittedRead { selected, custody_scan } = admitted;
-        let snapshot = cut::snapshot(&reply, selected, &source.reads).await?;
+        let snapshot = cut::read(&reply, selected, &source.reads).await?;
         drop(reply);
         let claim = if track {
             Some(self.tokens.seal_claim(&ClaimEvidence {
@@ -836,7 +829,6 @@ impl ServingDriver for MultiServing {
                     head.meta.require_local_custody()?;
                     match scope.query(&head, &self.storage, &self.memory, source.clone(), now).await {
                         Ok((mut view, raw)) => {
-                            require_history(&head, Cut { basis: raw, system_time: view.cut.system_time }, &source)?;
                             if track {
                                 view.claim = Some(self.tokens.issuer().await?.seal_scoped_claim(raw, &scope.labels).await?);
                             }
@@ -1033,8 +1025,7 @@ impl ServingDriver for MultiServing {
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
                 let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
-                require_history(&head, selected, &source)?;
-                let snapshot = cut::snapshot(&head, selected, &source.reads).await?;
+                let snapshot = cut::read(&head, selected, &source.reads).await?;
                 Ok(QueryView {
                     snapshot,
                     cut: selected,
@@ -1356,7 +1347,7 @@ mod tests {
 
     async fn titles(view: QueryView, cell: &TestCell) -> Vec<Value> {
         let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
-            partitions: vec![view.snapshot], storage: Arc::clone(&cell.buffers),
+            partitions: vec![view.snapshot.into_snapshot()], storage: Arc::clone(&cell.buffers),
         })]), false).unwrap();
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())
@@ -1653,7 +1644,7 @@ mod tests {
         });
         let first = writer.transact(&initial).await.unwrap();
         let notes = || Reads::Tables(vec![TableRef::new("public", "notes")]);
-        let original = cut::snapshot(&writer.head(), writer.head().cut(), &notes()).await.unwrap();
+        let original = cut::read(&writer.head(), writer.head().cut(), &notes()).await.unwrap();
         let follower = Arc::new(MultiServing::new(cell.reader(id).await, Arc::clone(&memory)));
         let reader = follower.assign_follower().await.unwrap();
         let second = writer.transact(&write(2, "two", Some(Timestamp(20)))).await.unwrap();
@@ -1703,7 +1694,7 @@ mod tests {
                 .unwrap().with_wire_cut(first.system_time, first.system_time.into()).unwrap()
         };
         let original = context(original, None);
-        let unloaded = cut::snapshot(&scope.head, scope.cut, &Reads::Tables(Vec::new())).await.unwrap();
+        let unloaded = cut::read(&scope.head, scope.cut, &Reads::Tables(Vec::new())).await.unwrap();
         let retained = context(unloaded, Some(cut::HeadResidency::new(scope, "xtdb")));
         retained.retain_wire_scope((Instant::now() + Duration::from_secs(2)).into_std()).await.unwrap();
         for (sql, expected) in [
@@ -1755,7 +1746,7 @@ mod tests {
             std::collections::BTreeMap::from([(
                 "xtdb".into(),
                 DatabaseSnapshot {
-                    partitions: vec![view.snapshot],
+                    partitions: vec![view.snapshot.into_snapshot()],
                     storage: buffers,
                 },
             )]),
@@ -2192,7 +2183,7 @@ mod tests {
     /// Scans through a buffer pool of its own, so that no page an earlier read cached hides a deleted file.
     async fn scanned_titles(view: QueryView, cell: &TestCell) -> Result<Vec<Value>> {
         let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
-            partitions: vec![view.snapshot], storage: cell.storage().unshared_buffers(1 << 20),
+            partitions: vec![view.snapshot.into_snapshot()], storage: cell.storage().unshared_buffers(1 << 20),
         })]), false)?;
         let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory)?;
         let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &CancellationToken::new())?;

@@ -128,9 +128,10 @@ impl Service {
             }
             let (selected, custody_scan) = (read.cut, read.custody_scan.take());
             let time = selected.system_time;
-            let unloaded = cut::snapshot(&read.head, selected, &Reads::Tables(Vec::new()))
+            let unloaded = cut::read(&read.head, selected, &Reads::Tables(Vec::new()))
                 .await
-                .map_err(error::anomaly)?;
+                .map_err(error::anomaly)?
+                .into_snapshot();
             let captured = DatabaseSnapshot {
                 partitions: vec![unloaded],
                 storage: Arc::clone(database.storage()),

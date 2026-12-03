@@ -112,7 +112,7 @@ pub(crate) async fn read(
     } else {
         tables.iter().cloned().collect()
     };
-    let snapshot = super::cut::snapshot(head, current, &super::cut::Reads::Tables(tables.clone())).await?;
+    let snapshot = super::cut::read(head, current, &super::cut::Reads::Tables(tables.clone())).await?;
     let mut admission = reads::admission(CHANGE_READ_BYTES)?;
     let cancellation = CancellationToken::new();
     let mut placed = Vec::<(u64, TableRef, StoredEvent)>::new();
