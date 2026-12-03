@@ -162,7 +162,7 @@ impl ControlPlane {
                 asked_window(tier, window_secs)?;
                 self.control.route_new(&name, &pool, tier).await?;
                 let reply = self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), window_secs, db: None }).await?)?;
-                self.name_born(&reply).await;
+                self.name_born(&pool, &reply).await;
                 Ok(reply)
             }
             Request::Drop { name } => {
@@ -183,7 +183,7 @@ impl ControlPlane {
                 self.control.route_new(&child, &pool, tier).await?;
                 let act = Act::Fork { parent, child: child.clone(), as_of_micros, window_secs, at_position: None, db: None };
                 let reply = self.created(&child, self.act(&pool, db, &act).await?)?;
-                self.name_born(&reply).await;
+                self.name_born(&pool, &reply).await;
                 Ok(reply)
             }
             Request::Restore { name, as_of_micros, keep_undone } => {
@@ -196,7 +196,7 @@ impl ControlPlane {
                 }
                 let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), as_of_micros, keep_as: keep_undone.clone(), kept: None }).await?;
                 if let (Some(keep), Some(kept)) = (&keep_undone, acted.kept) {
-                    self.name_born(&Reply::Created { name: keep.clone(), db: kept }).await;
+                    self.name_born(&pool, &Reply::Created { name: keep.clone(), db: kept }).await;
                 }
                 match acted.outcome.outcome()? {
                     Outcome::Done => Ok(Reply::Restored { name, kept: acted.kept }),
@@ -218,7 +218,7 @@ impl ControlPlane {
                 let act = Act::DeclareLost { name: name.clone(), keepers, terminated, statement, confirmed };
                 let reply = self.created(&name, self.act(&pool, db, &act).await?)?;
                 if let (Some(lost), Reply::Created { db: successor, .. }) = (db, &reply)
-                    && let Err(error) = lifecycle_api::name_loss(self.registers(), &self.control.cell, lost, *successor, &name).await
+                    && let Err(error) = lifecycle_api::name_loss(self.registers(), &self.control.cell, &pool, lost, *successor, &name).await
                 {
                     tracing::warn!(target: "rtdb_multi::control", code = %error.code, %name, "The loss is declared, but named/ does not record it; a lifecycle request for the lost database answers Gone{REBOUND}");
                 }
@@ -273,9 +273,9 @@ impl ControlPlane {
 
     /// Records the name a database an admin request made was born under (`named/`), so the adapter's lifecycle API
     /// resolves its id. A hint: a failure is logged, and the request still answers what it did.
-    async fn name_born(&self, reply: &Reply) {
+    async fn name_born(&self, pool: &Pool, reply: &Reply) {
         if let Reply::Created { name, db } = reply
-            && let Err(error) = lifecycle_api::name_database(self.registers(), &self.control.cell, *db, name).await
+            && let Err(error) = lifecycle_api::name_database(self.registers(), &self.control.cell, pool, *db, name).await
         {
             tracing::warn!(target: "rtdb_multi::control", code = %error.code, %name, "named/ does not record the new database");
         }

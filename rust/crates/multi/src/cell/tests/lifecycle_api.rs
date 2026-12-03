@@ -217,3 +217,48 @@ async fn outcomes_map_to_the_adapters_refusals() {
     assert_eq!(api.bind("a").drop_database(drop_request(Db(uuid::Uuid::from_u128(77)), 6)).await,
         Err(Reason::Gone(Gone { cause: GoneCause::Unspecified.into(), rescope: None })));
 }
+
+#[tokio::test]
+async fn a_crash_between_the_bind_and_named_then_a_rebind_never_answers_the_old_id_with_the_name() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let cell = Cell::new("c");
+    local.fail_after_acting.store(1, Ordering::SeqCst);
+    // The name bound D, and the control process "crashed" before `named/` was written.
+    assert_eq!(api.bind("alice").create(create("orders", 1)).await, Err(Reason::Unavailable(Empty {})));
+    let old = registers.name(&pool("p"), "orders").await.unwrap().unwrap().value.serving().expect("bound");
+    assert!(registers.named(&cell, old).await.unwrap().is_none(), "named/ follows the bind, and the crash came between");
+    // The name is dropped and rebound to D′ outside the API.
+    local.node.lifecycle.drop_name("orders").await.expect("drop");
+    let rebound = match local.node.lifecycle.create("orders", rtdb_db::DEFAULT_HISTORY_WINDOW).await.expect("create") {
+        crate::cell::lifecycle::Outcome::Created { db } => db,
+        other => panic!("create answered {other:?}"),
+    };
+    let id = Bytes::copy_from_slice(old.0.as_bytes());
+    assert_eq!(api.bind("bob").drop_database(drop_request(old, 2)).await, Err(Reason::Gone(Gone { cause: GoneCause::Unspecified.into(), rescope: None })));
+    // Even a stale hint naming D (as a crash in another order would leave) never resolves D to the name.
+    registers.put_named(&cell, old, None, &NamedRecord::new("orders")).await.unwrap();
+    assert_eq!(api.bind("bob").drop_database(drop_request(old, 3)).await, Err(gone_with(GoneCause::Rebound, None, Some(rebound))));
+    let fork = proto::ForkRequest { database_id: id, retry_key: retry_key(4), child_name: "copy".into(), at: 1 };
+    assert_eq!(api.bind("bob").fork(fork).await, Err(gone_with(GoneCause::Rebound, None, Some(rebound))));
+    assert_eq!(registers.name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(rebound), "D′ untouched");
+    assert!(registers.name(&pool("p"), "copy").await.unwrap().is_none());
+    // A named/ write for a database its name does not bind writes nothing.
+    let stray = Db(uuid::Uuid::from_u128(42));
+    crate::lifecycle_api::name_database(&registers, &cell, &pool("p"), stray, "orders").await.unwrap();
+    assert!(registers.named(&cell, stray).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_stale_named_entry_after_a_drop_answers_dropped() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
+    let db = db_of(&created.database_id);
+    assert_eq!(registers.named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "orders");
+    // Dropped outside the API: the hint stays.
+    local.node.lifecycle.drop_name("orders").await.expect("drop");
+    let restore = proto::RestoreRequest { database_id: created.database_id.clone(), retry_key: retry_key(2), to_micros: 1, keep_undone: None };
+    assert_eq!(api.bind("alice").restore(restore).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+    assert_eq!(api.bind("alice").drop_database(drop_request(db, 3)).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+}

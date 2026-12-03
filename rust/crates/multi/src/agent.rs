@@ -589,6 +589,8 @@ fn restore_mark(database: &MultiDatabase, before: usize, as_of_micros: i64) -> O
     let restores = head.meta.restores();
     let newest = restores.last()?;
     (restores.len() > before || newest.cap.0 == as_of_micros)
+        // TODO(restore cap time): fill `cap_time_micros` from the cap's system time once storage's restore result
+        // exposes it (writer-seam); the fold's `Restore.cap` is the restore's target time, not the batch's.
         .then(|| RestoreMark { cap: newest.position, at: newest.at, cap_time_micros: None })
 }
 

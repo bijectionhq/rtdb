@@ -10,10 +10,15 @@
 //!
 //! | Action | Before the act | Act | Answer |
 //! | --- | --- | --- | --- |
-//! | create | route `name → pool, tier`; `named/<db>` | `Create{window_secs, db}` | `Created{db}` |
+//! | create | route `name → pool, tier` | `Create{window_secs, db}` | `Created{db}`, after `named/<db>` |
 //! | drop | resolve the id | `Drop` | `Dropped` |
-//! | fork | resolve the parent; route the child at the parent's tier; `named/<child>` | `Fork{at_position, db}` | `Forked{child, cut at}` |
-//! | restore | resolve the id; with `keep_undone`, route it and `named/<kept>` | `Restore{keep_as, kept}` | `RestoreDone{marker, kept}` |
+//! | fork | resolve the parent; route the child at the parent's tier | `Fork{at_position, db}` | `Forked{child, cut at}`, after `named/<child>` |
+//! | restore | resolve the id; with `keep_undone`, route it | `Restore{keep_as, kept}` | `RestoreDone{marker?, kept}`, after `named/<kept>` |
+//!
+//! `named/<cell>/<db>` is a reverse index of `name/`: a hint, never authority. It is written only once
+//! `name/<pool>/<name>` binds the database, and every reader confirms it by following the route to the pool and
+//! reading that `name/` record; a stale entry (a crash, a rebind, a drop) is never answered as the database's name.
+//! A restore that undoes nothing (at or past the head's time) succeeds with no marker.
 //!
 //! Tier and window are fixed at birth, as the admin API fixes them: a create takes [`LifecycleOptions::tier`] and the
 //! request's window (else the tier's default); a fork and a kept fork take the parent's tier and window.
@@ -383,11 +388,14 @@ impl LifecycleApi {
         if let Some(secs) = window_secs { check_window(self.options.tier, Duration::from_secs(secs))?; }
         let db = planned.ok_or_else(unplanned)?;
         self.control.route_new(&request.name, &pool, self.options.tier).await?;
-        name_database(self.registers(), self.cell(), db, &request.name).await?;
         let act = Act::Create { name: request.name.clone(), window_secs, db: Some(db) };
         let acted = self.acts.act(&pool, None, &act).await?;
         Ok(match self.answer(&pool, &request.name, None, &acted).await? {
-            Ok(Some(created)) => Ok(Done::Created(proto::Created { database_id: wire(created) })),
+            Ok(Some(created)) => {
+                // Only now that the name binds it; a crash before this is repaired by the retry's re-drive.
+                name_database(self.registers(), self.cell(), &pool, created, &request.name).await?;
+                Ok(Done::Created(proto::Created { database_id: wire(created) }))
+            }
             Ok(None) => Err(unavailable()),
             Err(reason) => Err(reason),
         })
@@ -417,7 +425,6 @@ impl LifecycleApi {
         let db = planned.ok_or_else(unplanned)?;
         // The child takes the parent's tier, and is born with the parent's window at the cut, capped by that tier.
         self.control.route_new(&request.child_name, &parent.pool, parent.tier).await?;
-        name_database(self.registers(), self.cell(), db, &request.child_name).await?;
         let act = Act::Fork {
             parent: parent.name.clone(), child: request.child_name.clone(), as_of_micros: None, window_secs: None,
             at_position: Some(request.at), db: Some(db),
@@ -425,10 +432,13 @@ impl LifecycleApi {
         let acted = self.acts.act(&parent.pool, Some(parent.db), &act).await?;
         Ok(match self.answer(&parent.pool, &parent.name, Some((parent.db, &parent.named)), &acted).await? {
             // The node forks exactly at the position or refuses `fork.position`, so the cut is the one asked.
-            Ok(Some(child)) => Ok(Done::Forked(proto::Forked {
-                database_id: wire(child),
-                at: Some(proto::Cut { database_id: request.database_id.clone(), position: request.at, time_micros: None }),
-            })),
+            Ok(Some(child)) => {
+                name_database(self.registers(), self.cell(), &parent.pool, child, &request.child_name).await?;
+                Ok(Done::Forked(proto::Forked {
+                    database_id: wire(child),
+                    at: Some(proto::Cut { database_id: request.database_id.clone(), position: request.at, time_micros: None }),
+                }))
+            }
             Ok(None) => Err(unavailable()),
             Err(reason) => Err(reason),
         })
@@ -445,22 +455,25 @@ impl LifecycleApi {
                 rtdb_lineage::validate_deployment_name(keep_as)?;
                 let kept = planned.ok_or_else(unplanned)?;
                 self.control.route_new(keep_as, &resolved.pool, resolved.tier).await?;
-                name_database(self.registers(), self.cell(), kept, keep_as).await?;
                 Some(kept)
             }
             None => None,
         };
-        let act = Act::Restore { name: resolved.name.clone(), as_of_micros: request.to_micros, keep_as, kept };
+        let act = Act::Restore { name: resolved.name.clone(), as_of_micros: request.to_micros, keep_as: keep_as.clone(), kept };
         let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await?;
         Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
-            Ok(_) => match acted.restored {
-                Some(mark) => Ok(Done::Restored(proto::RestoreDone {
-                    restored: Some(proto::ChangesRestored { cap: Some(mark.cap), at: Some(mark.at), cap_time_micros: mark.cap_time_micros }),
+            Ok(_) => {
+                if let (Some(keep_as), Some(kept)) = (&keep_as, acted.kept) {
+                    name_database(self.registers(), self.cell(), &resolved.pool, kept, keep_as).await?;
+                }
+                // A restore at or past the head's own time undoes nothing: it succeeds with no marker.
+                Ok(Done::Restored(proto::RestoreDone {
+                    restored: acted.restored.map(|mark| proto::ChangesRestored {
+                        cap: Some(mark.cap), at: Some(mark.at), cap_time_micros: mark.cap_time_micros,
+                    }),
                     kept_database_id: acted.kept.map(wire),
-                })),
-                // A restore at or past the head's own time changes nothing and leaves no marker.
-                None => Err(Reason::Unsupported(Unsupported { feature: "restore.unchanged".into() })),
-            },
+                }))
+            }
             Err(reason) => Err(reason),
         })
     }
@@ -618,19 +631,29 @@ impl LifecycleBackend for BoundRelay {
     }
 }
 
-/// Records `named/<cell>/<db> = name`, create-only: a repeat with the same name is success.
-pub(crate) async fn name_database(registers: &Registers, cell: &Cell, db: Db, name: &str) -> Result<()> {
-    if let Put::Applied(_) = registers.put_named(cell, db, None, &NamedRecord::new(name)).await? { return Ok(()); }
-    match registers.named(cell, db).await? {
-        Some(observed) if observed.value.name == name => Ok(()),
-        _ => Err(Anomaly::fault("rtdb.multi/named", format!("{db} was recorded under another name"))),
+/// Records the hint `named/<cell>/<db> = name`, only once `name/<pool>/<name>` binds `db`: a name that does not bind
+/// it writes nothing. A record naming another name is stale (the database was never bound there) and is repaired.
+pub(crate) async fn name_database(registers: &Registers, cell: &Cell, pool: &Pool, db: Db, name: &str) -> Result<()> {
+    if registers.name(pool, name).await?.and_then(|observed| observed.value.serving()) != Some(db) {
+        tracing::debug!(target: "rtdb_multi::lifecycle", %db, name, "The name does not bind the database; named/ is not written");
+        return Ok(());
     }
+    for _ in 0..4 {
+        let observed = registers.named(cell, db).await?;
+        if observed.as_ref().is_some_and(|observed| observed.value.name == name) { return Ok(()); }
+        let record = NamedRecord::new(name);
+        if let Put::Applied(_) = registers.put_named(cell, db, observed.as_ref().map(|observed| &observed.tag), &record).await? {
+            return Ok(());
+        }
+    }
+    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{db}'s named record kept changing; retry")))
 }
 
-/// A declared loss of `lost`: the successor's `named/` record, and `lost`'s `lost_successor`, so a request for `lost`
-/// answers `Gone{LOST}` rescoped to the successor.
-pub(crate) async fn name_loss(registers: &Registers, cell: &Cell, lost: Db, successor: Db, name: &str) -> Result<()> {
-    name_database(registers, cell, successor, name).await?;
+/// A declared loss of `lost`, once the name binds `successor`: the successor's `named/` record, and `lost`'s
+/// `lost_successor` hint, which a reader trusts only while the name binds that successor.
+pub(crate) async fn name_loss(registers: &Registers, cell: &Cell, pool: &Pool, lost: Db, successor: Db, name: &str) -> Result<()> {
+    if registers.name(pool, name).await?.and_then(|observed| observed.value.serving()) != Some(successor) { return Ok(()); }
+    name_database(registers, cell, pool, successor, name).await?;
     for _ in 0..4 {
         let observed = registers.named(cell, lost).await?;
         let mut record = observed.as_ref().map_or_else(|| NamedRecord::new(name), |observed| observed.value.clone());
@@ -643,8 +666,10 @@ pub(crate) async fn name_loss(registers: &Registers, cell: &Cell, lost: Db, succ
     Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{lost}'s named record kept changing; retry")))
 }
 
-/// The `Gone` for a database the name no longer binds: `LOST` to the successor its `named/` record names, `REBOUND` to
-/// another database bound to the name, `MOVED` to the pool a moved name names, else `DROPPED`.
+/// The `Gone` for a database the name no longer binds, read from `state`, the authoritative `name/<pool>/<name>`:
+/// `LOST` when the name binds the successor the `named/` hint records for a declared loss (a hint the name confirms;
+/// the control process cannot read the `End{successor, lost}` head itself), `REBOUND` to any other database the name
+/// binds, `MOVED` to the pool a moved name names, else `DROPPED`. A stale hint is never answered as the name.
 fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> Reason {
     let rescoped = |cause: GoneCause, pool: Option<String>, db: Option<Db>| Reason::Gone(Gone {
         cause: cause.into(),
@@ -667,6 +692,7 @@ fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> R
 pub fn refusal(error: &Anomaly) -> Reason {
     if error.code == RETRY_KEY_REUSED { return Reason::KeyConflict(Empty {}); }
     if let Some(reason) = anomaly_refusal(error) { return reason; }
+    // TODO(name_taken): answer `Refusal.name_taken` (38) once storage adds it to rtdb.adapter.v1; Forbidden until then.
     if error.code == "rtdb/name-taken" { return Reason::Forbidden(Empty {}); }
     match error.category {
         AnomalyCategory::Forbidden => Reason::Forbidden(Empty {}),

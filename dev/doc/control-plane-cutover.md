@@ -542,18 +542,22 @@ verb's reply. `peer::admits` takes it from `node` and `control` certificates.
 
 | Action | Before the act | Act | Answer |
 | --- | --- | --- | --- |
-| `create{name, window_micros?}` | route `name → --lifecycle-pool, --lifecycle-tier`; `named/<db>` | `Create{window_secs, db}` | `Created{db}` |
+| `create{name, window_micros?}` | route `name → --lifecycle-pool, --lifecycle-tier` | `Create{window_secs, db}` | `Created{db}`, after `named/<db>` |
 | `drop{database_id}` | resolve the id | `Drop` | `Dropped` |
-| `fork{database_id, child_name, at}` | resolve the parent; route the child at the parent's tier; `named/<child>` | `Fork{at_position, db}` | `Forked{child, Cut{parent, at}}` |
-| `restore{database_id, to_micros, keep_undone?}` | resolve the id; route the kept name at the tier; `named/<kept>` | `Restore{keep_as, kept}` | `RestoreDone{ChangesRestored, kept}` |
+| `fork{database_id, child_name, at}` | resolve the parent; route the child at the parent's tier | `Fork{at_position, db}` | `Forked{child, Cut{parent, at}}`, after `named/<child>` |
+| `restore{database_id, to_micros, keep_undone?}` | resolve the id; route the kept name at the tier | `Restore{keep_as, kept}` | `RestoreDone{ChangesRestored?, kept}`, after `named/<kept>` |
 
 - **Tier and window at birth.** A create is born at `--lifecycle-tier` (default `standard`) with the request's
   window (whole seconds), else the tier's default; a fork and a kept fork take the parent's tier and window, capped by
   it. There is no second window step. Without `--lifecycle-pool` a create is refused `Unsupported{create.pool}`.
-- **Ids to names.** `named/<cell>/<db> = {name, lost_successor?}` records the name every database the control
-  process makes was born under: an adapter create, fork or kept fork before its act, and an admin create, fork, kept
-  fork or declared-loss successor after it. A declared loss also sets the lost database's `lost_successor`. The record
-  is a hint like a route: an id resolves to a name whose `name/<pool>/<name>` must still bind it.
+- **Ids to names.** `named/<cell>/<db> = {name, lost_successor?}` is a reverse index of `name/`: a hint, never
+  authority. The control process writes it only after `name/<pool>/<name>` binds the database (an adapter or admin
+  create, fork, kept fork, or declared-loss successor), and `name_database` writes nothing when the name does not bind
+  it; a record naming another name is repaired. A declared loss also sets the lost database's `lost_successor` hint,
+  once the name binds the successor. Every reader confirms the hint: it follows `route/<cell>/<name>` to the pool and
+  reads `name/<pool>/<name>`, which must bind the id. A stale entry (a crash between the bind and the `named/` write,
+  a rebind, a drop) resolves to `Gone`, never to the name. A crash before the `named/` write is repaired by the retry's
+  re-drive, which finds the name bound and writes it.
 - **Planned ids.** A create, fork or kept fork's database id is chosen before it acts and recorded under its retry
   key (`CellLifecycle::{create_as, fork_as, restore_as}`, `Act::{Create, Fork}.db`, `Act::Restore.kept`). A repeat
   finds the head and the name its earlier attempt made and finishes it. A planned head its timer already ended
@@ -563,7 +567,8 @@ verb's reply. `peer::admits` takes it from `node` and `control` certificates.
   refuses `rtdb.multi/fork-position` (`Unsupported{fork.position}`) when none is, before the child exists.
 - **Restore marker.** `Writer::restore_to` and `Storage::cold_restore` answer the fold's newest restore as
   `RestoreMark{cap, at}` (`rtdb_index::fold_meta::Restore{position, at}`), carried in `Acted.restored` to
-  `RestoreDone.restored`. A restore that changed nothing answers `Unsupported{restore.unchanged}`.
+  `RestoreDone.restored`. A restore that undoes nothing (at or past the head's time) succeeds idempotently with
+  `RestoreDone` and no marker.
 
 **Retry keys, per principal.** Before acting, a request arms `due/<cell>/retry/<hh>/<at>/<principal>.<key>` and then
 stores the create-only `retry/<cell>/<hh>/<principal digest>/<key>` (timer before decision): the hex SHA-256 of the
@@ -576,10 +581,12 @@ first, then timer.
 
 **Outcomes.** `Created` is `Created`. `Redirect{writer}` is `Redirect{node, addr}` of the writer's member.
 `Elsewhere{pool}` is `Gone{MOVED, rescope.pool}`. `Gone` reads the name: `Gone{LOST, rescope.database_id =
-successor}` when it binds the `lost_successor` that `named/` records; `Gone{REBOUND}` to another database it binds;
+successor}` when it binds the `lost_successor` that `named/` records (the hint counts only while the name confirms it;
+the control process cannot read the `End{successor, lost}` head itself); `Gone{REBOUND}` to another database it binds;
 `Gone{MOVED}` for a moved name; otherwise `Gone{DROPPED}`. An id `named/` does not know is `Gone` with no cause. A
 repeated drop that finds its database dropped answers `Dropped`. Anomalies map through
-`rtdb_adapter::anomaly_refusal`, then `rtdb/name-taken` and forbidden requests to `Forbidden`, incorrect ones (a window
+`rtdb_adapter::anomaly_refusal`, then `rtdb/name-taken` and forbidden requests to `Forbidden` (a taken name moves to
+`Refusal.name_taken = 38` once the proto has it: `TODO(name_taken)`), incorrect ones (a window
 past the tier's cap) to `Unsupported{feature: <code>}`, and the rest to `Unavailable`.
 
 **`Verdict::HolderActive` is retired.** `Gone` no longer means "restored", since a restore is in place and keeps the
@@ -596,10 +603,12 @@ The control role already reads `name/` and `member/` and writes `route/`. Nodes 
 - The Flight router hook: `rtdb_flight_sql`'s adapter routes have no lifecycle entry yet. The node needs one that calls
   `lifecycle_exchange` over `LifecycleRelay::new(dialer, control_addr).bind(principal)`, and `rtdb-multi node` needs
   the control process's address. Both are the storage session's (`flight-sql`, `server/src/runtime.rs`).
-- `ChangesRestored.cap_time_micros` is absent: the fold's `Restore.cap` is the restore's time, not the time of the
-  batch at `cap`.
-- The proto has no `NameTaken` or invalid-window refusal: a taken name answers `Forbidden`, and a window past the cap
-  `Unsupported{rtdb.multi/history-window}`.
+- `ChangesRestored.cap_time_micros` is absent until storage's restore result exposes the cap's system time
+  (`TODO(restore cap time)` in `agent.rs`).
+- A taken name answers `Forbidden` until `Refusal.name_taken = 38` is on main (`TODO(name_taken)`). A window past the
+  tier's cap stays `Unsupported{rtdb.multi/history-window}`.
+- `rtdb_adapter`'s `validate::restore_done` still requires a marker, so a no-op restore's `RestoreDone` is refused
+  `Status::internal` until the adapter accepts an absent marker.
 
 ## Crate map
 
