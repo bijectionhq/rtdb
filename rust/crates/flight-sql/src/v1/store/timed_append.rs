@@ -5,7 +5,7 @@ use bytes::Bytes;
 use prost::Message as _;
 use rtdb_node::{
     CertifiedDecisionClock, Database, DatabaseAccess, SessionIdentity,
-    serving::{JournalId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt},
+    SignedTime, serving::{JournalId, TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, TimedJournalCutoff, Timestamp};
 use tokio::sync::oneshot;
@@ -200,8 +200,7 @@ impl Service {
                 call.cancellation.run_until_cancelled(async {
                     if commitment.incarnation.as_bytes() != &incarnation
                         || commitment.journal != application_journal
-                        || commitment.original.stream.0 == 0
-                        || commitment.original.cutoff != journal_cutoff
+                        || commitment.effect == [0; 32]
                     {
                         return Err(Anomaly::fault("rtdb/timed-store-authorization", "The prepared effect differs from its Store and clock binding"));
                     }
@@ -249,7 +248,7 @@ impl Service {
             }.map_err(error::timed_append)?;
             let commitment = commitment.ok_or_else(|| Status::internal("The timed Store committed without its preparation"))?;
             service.check_attachment(&call, &database)?;
-            let receipt = committed_reply(incarnation, commitment, committed)?;
+            let receipt = committed_reply(incarnation, decision_before, commitment, committed)?;
             service.publish();
             yield frame(proto::timed_append_output::Message::Committed(receipt));
         });
@@ -280,30 +279,29 @@ fn fixed_bytes<const N: usize>(bytes: Vec<u8>, field: &str) -> Result<[u8; N], S
 }
 
 fn wire_commitment(commitment: TimedStoreCommitment) -> proto::TimedAppendCommitment {
-    let original = commitment.original;
     proto::TimedAppendCommitment {
         journal: commitment.journal.0.as_bytes().to_vec(),
-        stream: original.stream.0.to_be_bytes().to_vec(),
-        writer_epoch: original.epoch.0,
-        lsn: original.at.0,
-        payload_sha256: original.payload_sha256.to_vec(),
-        journal_before_micros: original.cutoff.before().0,
-        receiver_certificate_sha256: original.cutoff.certificate_sha256().to_vec(),
+        incarnation: commitment.incarnation.as_bytes().to_vec(),
+        position: commitment.position,
+        effect_sha256: commitment.effect.to_vec(),
     }
+}
+
+fn wire_time(time: SignedTime) -> proto::SignedTimeInterval {
+    proto::SignedTimeInterval { lower_micros: time.lower.0, upper_micros: time.upper.0 }
 }
 
 fn committed_reply(
     incarnation: [u8; 16],
+    decision_before: Timestamp,
     commitment: TimedStoreCommitment,
     committed: TimedStoreReceipt,
 ) -> Result<proto::TimedAppendReceipt, Status> {
     if committed.receipt.basis.incarnation() != incarnation
-        || committed.evidence.original != commitment.original
-        || committed.evidence.evidence_sha256 == [0; 32]
-        || committed.evidence.quorum_sync_at.0 <= 0
-        || committed.evidence.quorum_sync_at >= commitment.original.cutoff.before()
+        || committed.admitted.upper >= decision_before
+        || committed.durable_by.lower < committed.admitted.lower
     {
-        return Err(Status::internal("The timed Store acknowledgement differs from its prepared effect"));
+        return Err(Status::internal("The timed Store acknowledgement differs from its admission"));
     }
     let reply = append_reply(incarnation, Ok(committed.receipt), false)?;
     if !matches!(reply.outcome, Some(proto::append_reply::Outcome::Committed(_))) {
@@ -311,9 +309,9 @@ fn committed_reply(
     }
     Ok(proto::TimedAppendReceipt {
         reply: Some(reply),
-        original: Some(wire_commitment(commitment)),
-        quorum_sync_at_micros: committed.evidence.quorum_sync_at.0,
-        evidence_sha256: committed.evidence.evidence_sha256.to_vec(),
+        commitment: Some(wire_commitment(commitment)),
+        admitted: Some(wire_time(committed.admitted)),
+        durable_by: Some(wire_time(committed.durable_by)),
     })
 }
 

@@ -281,20 +281,26 @@ message TimedAppendOutput {
 
 message TimedAppendCommitment {
   bytes journal = 1;
-  // Exact 16-byte, big-endian journal stream ID.
-  bytes stream = 2;
-  uint64 writer_epoch = 3;
-  uint64 lsn = 4;
-  bytes payload_sha256 = 5;
-  int64 journal_before_micros = 6;
-  bytes receiver_certificate_sha256 = 7;
+  // Exact 16-byte incarnation UUID.
+  bytes incarnation = 2;
+  uint64 position = 3;
+  // SHA-256 of the effect's transaction record.
+  bytes effect_sha256 = 4;
+}
+
+// An interval the keepers signed: the true time of the stamp lies within it.
+message SignedTimeInterval {
+  int64 lower_micros = 1;
+  int64 upper_micros = 2;
 }
 
 message TimedAppendReceipt {
   AppendReply reply = 1;
-  TimedAppendCommitment original = 2;
-  int64 quorum_sync_at_micros = 3;
-  bytes evidence_sha256 = 4;
+  TimedAppendCommitment commitment = 2;
+  // Taken before the effect was decided; its upper bound precedes decision_before_micros.
+  SignedTimeInterval admitted = 3;
+  // Taken after the effect was acknowledged; the effect was durable by its upper bound.
+  SignedTimeInterval durable_by = 4;
 }
 
 message FenceWriterRequest {

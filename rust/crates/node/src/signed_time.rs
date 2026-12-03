@@ -4,17 +4,28 @@ use async_trait::async_trait;
 use rtdb_tx::transact::funding_unsupported;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedJournalCutoff, Timestamp};
 
-/// A time interval the keepers signed: the true time of the stamp lies within `[lower, upper]`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SignedTime {
-    pub lower: Timestamp,
-    pub upper: Timestamp,
-}
+#[cfg(feature = "multi")]
+pub use rtdb_db::{SignedTime, StampSource};
 
-#[async_trait]
-pub trait StampSource: Send + Sync {
-    async fn stamp(&self) -> Result<SignedTime>;
+/// Without the Multi holder no timed Store is admitted, but the decision clock still names the same shapes.
+#[cfg(not(feature = "multi"))]
+mod standalone {
+    use async_trait::async_trait;
+    use rtdb_types::{Result, Timestamp};
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SignedTime {
+        pub lower: Timestamp,
+        pub upper: Timestamp,
+    }
+
+    #[async_trait]
+    pub trait StampSource: Send + Sync {
+        async fn stamp(&self) -> Result<SignedTime>;
+    }
 }
+#[cfg(not(feature = "multi"))]
+pub use standalone::{SignedTime, StampSource};
 
 /// Signed time from `f + 1` members of the keepers' ensemble, each stamp over a fresh challenge.
 pub struct KeeperStamps(pub rtdb_stream_journal::Keepers);

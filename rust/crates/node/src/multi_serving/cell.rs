@@ -40,6 +40,7 @@ impl TestCell {
             cache_bytes: 1 << 20,
             memory: Arc::clone(&memory),
             buffers: Arc::clone(&buffers),
+            stamps: Arc::new(crate::FixedStamps(crate::SignedTime { lower: Timestamp(0), upper: Timestamp(1) })),
             clock,
             collection_grace: Duration::from_secs(60),
         };
