@@ -76,6 +76,114 @@ def AcknowledgedAt {Value : Type} (run : Run (machine (Kafka.backend Value))) (d
     run.action time = .replica db node command ∧ (run.state time).nodes node = .running boot replicas ∧
       Writer.Session.Effect.ack through ∈ command.effects (replicas db)
 
+private theorem kafka_record_from_step {Value : Type} {before after : State (Kafka.backend Value)}
+    {action : Action (Kafka.backend Value)} (step : Next before action after) {db : DatabaseId}
+    {index : Nat} {record : Kafka.Produced Value} (present : (after.log db).history[index]? = some record) :
+    (before.log db).history[index]? = some record ∨
+      ∃ records, action = .log (.partition db (.append records)) ∧ (before.log db).history.length ≤ index ∧
+        records[index - (before.log db).history.length]? = some record ∧ record.request db ∈ before.pending := by
+  cases step with
+  | log transition consumed =>
+    have required := (Next.log transition consumed).required_pending
+    change Kafka.Next _ _ _ at transition
+    cases transition with
+    | idle => exact .inl present
+    | @partition target action part advanced =>
+      let partitions : Kafka.State Value := before.log
+      by_cases same : db = target
+      · subst db
+        change (update partitions target part target).history[index]? = some record at present
+        rw [update_at] at present
+        cases advanced with
+        | append records =>
+          change ((before.log target).history ++ records)[index]? = some record at present
+          by_cases prior : index < (before.log target).history.length
+          · rw [List.getElem?_append_left prior] at present
+            exact .inl present
+          · have published := Nat.le_of_not_gt prior
+            rw [List.getElem?_append_right published] at present
+            exact .inr ⟨records, rfl, published, present,
+              required (List.mem_map.mpr ⟨record, List.mem_of_getElem? present, rfl⟩)⟩
+        | trim through _ _ => exact .inl present
+      · change (update partitions target part db).history[index]? = some record at present
+        rw [update_elsewhere _ same] at present
+        exact .inl present
+  | _ => exact .inl present
+
+private theorem kafka_record_has_publication {Value : Type} (run : Run (machine (Kafka.backend Value)))
+    {db : DatabaseId} {time index : Nat} {record : Kafka.Produced Value}
+    (present : ((run.state time).log db).history[index]? = some record) :
+    ∃ published < time, ∃ records, run.action published = .log (.partition db (.append records)) ∧
+      ((run.state published).log db).history.length ≤ index ∧
+      records[index - ((run.state published).log db).history.length]? = some record ∧
+      record.request db ∈ (run.state published).pending := by
+  induction time with
+  | zero =>
+    have empty := run.initial.1 db
+    simp [empty, Kafka.Partition.empty] at present
+  | succ time ih =>
+    rcases kafka_record_from_step (run.next time) present with prior | published
+    · obtain ⟨earlier, ordered, evidence⟩ := ih prior
+      exact ⟨earlier, Nat.lt_trans ordered (Nat.lt_succ_self _), evidence⟩
+    · exact ⟨time, Nat.lt_succ_self _, published⟩
+
+/-- Kafka read-back identifies when the acknowledged slot was published and which boot issued its append and claim. -/
+theorem acknowledgement_has_claim_and_append {Value : Type} (run : Run (machine (Kafka.backend Value)))
+    {db : DatabaseId} {time through : Nat} (ack : AcknowledgedAt run db time through) :
+    ∃ node boot epoch digest sequence proposal frame,
+      run.action time = .replica db node (.reply (.readBack epoch through digest true)) ∧
+      ((run.state time).log db).history[through - 1]? =
+        some (.write ⟨node, boot⟩ epoch sequence proposal frame) ∧ frame.stored.digest = digest ∧
+      ((run.state time).log db).view.history[through - 1]? = some (some { frame with pos := through }) ∧
+      ∃ published < time, ∃ records, run.action published = .log (.partition db (.append records)) ∧
+        ((run.state published).log db).history.length < through ∧
+        records[through - 1 - ((run.state published).log db).history.length]? =
+          some (.write ⟨node, boot⟩ epoch sequence proposal frame) ∧
+        ∃ submitted < published,
+          Request.mk db ⟨node, boot⟩ (.append epoch frame.pos proposal digest) ∈
+            emitted (run.state submitted) (run.action submitted) ∧
+          ∃ claimed < submitted, ∃ guard,
+            Request.mk db ⟨node, boot⟩ (.claim epoch guard proposal) ∈
+              emitted (run.state claimed) (run.action claimed) := by
+  obtain ⟨node, command, boot, replicas, ran, live, output⟩ := ack
+  obtain ⟨epoch, digest, rfl, _⟩ := ack_command output
+  have step := run.next time
+  rw [ran] at step
+  obtain ⟨_, observed⟩ := replica_permits step live
+  obtain ⟨retained, producer, sequence, proposal, frame, raw, effective, matching⟩ := observed
+  obtain ⟨sameSession, sameDigest⟩ := of_decide_eq_true matching.symm
+  subst producer
+  obtain ⟨published, beforeAck, records, recorded, newSlot, inGroup, pending⟩ := kafka_record_has_publication run raw
+  obtain ⟨submitted, beforePublish, request⟩ := pending_previously_emitted run pending
+  have issued : Request.mk db ⟨node, boot⟩ (.append epoch frame.pos proposal digest) ∈
+      emitted (run.state submitted) (run.action submitted) := by
+    simpa only [Kafka.Produced.request, sameDigest] using request
+  exact ⟨node, boot, epoch, digest, sequence, proposal, frame, ran, raw, sameDigest, effective,
+    published, beforeAck, records, recorded, by omega, inGroup,
+    submitted, beforePublish, issued, append_follows_claim run issued⟩
+
+theorem repeated_raw_write_gets_its_own_group_offset :
+    let digest : Core.Digest := Vector.replicate 32 0
+    let db : DatabaseId := ⟨digest⟩
+    let frame : Core.Framed Unit := ⟨1, ⟨digest, none⟩, ⟨.batch ⟨0, [], none, none⟩, digest⟩⟩
+    let record : Kafka.Produced Unit := .write ⟨0, 1⟩ 1 0 0 frame
+    let part : Kafka.Partition Unit := ⟨[record], 0, by decide⟩
+    let store : Store := ⟨fun _ => none, fun _ => none, fun _ _ absent => by contradiction⟩
+    let before : State (Kafka.backend Unit) :=
+      ⟨fun _ => part, fun _ => .stopped 0, store, [record.request db], 1⟩
+    let after : State (Kafka.backend Unit) :=
+      { before with log := update (fun _ : DatabaseId => part) db ⟨[record, record], 0, by decide⟩, pending := [] }
+    ∃ records, (Action.log (.partition db (.append [record])) : Action (Kafka.backend Unit)) =
+        .log (.partition db (.append records)) ∧
+      records[1 - (before.log db).history.length]? = some record ∧ (after.log db).history[1]? = some record := by
+  intro digest db frame record part store before after
+  have step : Next before (.log (.partition db (.append [record]))) after :=
+    .log (.partition (.append _ _)) (by decide_cbv)
+  have appended := kafka_record_from_step step (db := db) (index := 1) (record := record) rfl
+  rcases appended with prior | ⟨records, action, _, offset, _⟩
+  · cases prior
+  · exact ⟨records, action, offset, rfl⟩
+
 /-- An acknowledged slot is at or before the recovery base or is returned exactly in its suffix. -/
 theorem recovery_cut_covers_kafka_ack {Value : Type} (run : Run (machine (Kafka.backend Value)))
     {db : DatabaseId} {ackTime through recoveryTime : Nat}
