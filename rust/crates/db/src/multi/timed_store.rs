@@ -86,8 +86,9 @@ impl MultiDatabase {
         let features = self.write_features();
         let generation = self.state().generation;
         let coordinates = self.state().coordinates;
-        let (companion, candidate) = self.writer.as_ref().ok_or_else(no_writer)?.pipeline
-            .preview_timed_store_pair(&preview, &effect, now, features, &claims, journal_cutoff)?;
+        let writer = self.writer.as_ref().ok_or_else(no_writer)?;
+        let (companion, candidate) = writer.pipeline
+            .preview_timed_store_pair(writer.frame(coordinates, false)?.position, &preview, &effect, now, features, &claims, journal_cutoff)?;
         let companion = append(plan(companion, lease, generation, coordinates)?)?;
         let candidate = append(plan(candidate, lease, generation, coordinates)?)?;
         if candidate.at != next(companion.at)? {
@@ -108,15 +109,19 @@ impl MultiDatabase {
         if confirmed.key != preview.key {
             return Err(invalid("The Kernel changed its original authorization key"));
         }
-        let (confirmed_companion, confirmed_effect) = self.writer.as_ref().ok_or_else(no_writer)?.pipeline
-            .preview_timed_store_pair(&confirmed, &effect, now, features, &claims, journal_cutoff)?;
+        let writer = self.writer.as_ref().ok_or_else(no_writer)?;
+        let (confirmed_companion, confirmed_effect) = writer.pipeline
+            .preview_timed_store_pair(writer.frame(coordinates, false)?.position, &confirmed, &effect, now, features, &claims, journal_cutoff)?;
         let confirmed_companion = append(plan(confirmed_companion, lease, generation, coordinates)?)?;
         let confirmed_effect = append(plan(confirmed_effect, lease, generation, coordinates)?)?;
         require_same_append(prepared.write(), &confirmed_effect)?;
         require_separate_writes(&confirmed_companion, &confirmed_effect)?;
         authority.check_timed_window(decision_before, journal_cutoff)?;
 
-        let decision = self.writer.as_mut().ok_or_else(no_writer)?.pipeline.decide(&confirmed, now, features, &claims)?;
+        let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+        let frame = writer.frame(coordinates, false)?;
+        let decision = writer.pipeline.decide(frame, &confirmed, now, features, &claims)?;
+        writer.took(coordinates, frame, &decision)?;
         let mut write = plan(decision, lease, generation, coordinates).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         require_same_append(&confirmed_companion, &write)
@@ -132,8 +137,10 @@ impl MultiDatabase {
         // the actual effect. No other command has access to either position.
         let authority = self.append_authority(lease.epoch)?;
         authority.check_timed_window(decision_before, journal_cutoff)?;
-        let decision = self.writer.as_mut().ok_or_else(no_writer)?.pipeline
-            .decide_timed_store(&effect, now, features, &claims, journal_cutoff)?;
+        let writer = self.writer.as_mut().ok_or_else(no_writer)?;
+        let frame = writer.frame(coordinates, false)?;
+        let decision = writer.pipeline.decide_timed_store(frame, &effect, now, features, &claims, journal_cutoff)?;
+        writer.took(coordinates, frame, &decision)?;
         let write = plan(decision, lease, generation, coordinates).and_then(append)
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
         require_same_append(prepared.write(), &write)

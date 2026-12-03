@@ -813,17 +813,20 @@ impl ReplicationDriver {
     }
 
     async fn drive_serving_terminal(&mut self) -> Result<()> {
-        if self.placed_slot.is_some() || !self.leader.as_ref().is_some_and(|leader| {
+        // An own timed write's terminal position is already reserved, and every later record waits behind it.
+        let reserved = self.serving.as_ref().is_some_and(NativeServing::holds_terminal_slot);
+        if !reserved && (self.placed_slot.is_some() || !self.leader.as_ref().is_some_and(|leader| {
             leader.confirmed && leader.resolution.is_none()
                 && leader.awaiting_placed.is_none() && !leader.settling_placed
                 && !leader.pending.front().is_some_and(|pending| pending.interactive.is_some())
-        }) { return Ok(()); }
+        })) { return Ok(()); }
         let Some(serving) = &mut self.serving else { return Ok(()); };
+        let appender = self.leader.as_ref().ok_or_else(term_ended)?.appender.clone();
         let now = (self.clock)();
         let upper = Timestamp(now.0.saturating_add(SERVING_CLOCK_UNCERTAINTY_MICROS));
-        let Some(message) = serving.progress_timed(upper)? else { return Ok(()); };
+        let Some((at, message)) = serving.progress_timed(upper, || appender.reserve())? else { return Ok(()); };
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
-        leader.enqueue(WriteBody::Message(ReplicaBody::NoOp(message)), None, &self.resolve.memory)?;
+        leader.enqueue_at(at, WriteBody::Message(ReplicaBody::NoOp(message)), None, &self.resolve.memory)?;
         if self.flush_due() { self.start_flush()?; }
         Ok(())
     }

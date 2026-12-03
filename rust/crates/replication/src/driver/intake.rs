@@ -532,11 +532,16 @@ impl ReplicationDriver {
             ))
             .await
             .ok_or_else(stopped)?;
+        let appender = self.leader.as_ref().ok_or_else(term_ended)?.appender.clone();
+        let at = appender.reserve()?;
         let serving = self.serving.as_mut().ok_or_else(serving::unavailable)?;
         let mut admission = self.pressure.admit(0)?;
-        let message = serving.decide_source(position, now, request, &self.resolve.storage, &mut admission).await?;
+        let (at, message) = serving
+            .decide_source(at, || appender.reserve(), position, now, request, &self.resolve.storage, &mut admission)
+            .await?;
         let leader = self.leader.as_mut().ok_or_else(term_ended)?;
-        leader.enqueue(
+        leader.enqueue_at(
+            at,
             WriteBody::Message(ReplicaBody::NoOp(message)),
             None,
             &self.resolve.memory,

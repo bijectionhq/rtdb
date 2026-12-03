@@ -115,7 +115,7 @@ impl MultiDatabase {
         }
         let head = self.state().head;
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
-        if writer.pipeline.next_position() != self.state().coordinates.position(next(head)?)?
+        if writer.next != next(head)?
             || self.state().transactions.recover_pending().is_some()
         {
             return Err(Anomaly::new(

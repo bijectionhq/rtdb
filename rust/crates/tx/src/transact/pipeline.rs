@@ -17,16 +17,20 @@
 //!
 //! # Timed writes
 //!
+//! Every position is a reservation the caller took from its database's sequencer before deciding
+//! (bounded-holder-cutover §7.1): the pipeline keeps no counter, and only checks that each
+//! decision's position follows every position it has already decided.
+//!
 //! A timed write (`window.before`) at position `p` publishes at its terminal record at `p + 1`:
 //! `Settle` when the original record was durable before the cutoff, else `Refuse`. The terminal
-//! record can only be produced after `p` is acknowledged, so the pipeline reserves `p + 1` and
-//! keeps deciding: later decisions assume the write will settle, and their positions start at
-//! `p + 2`. The driver appends in position order, so nothing after the reserved position is
+//! record can only be produced after `p` is acknowledged, so the caller reserves `p + 1` with `p`
+//! ([`Frame::terminal`], [`Transact::takes_terminal`]) and the pipeline keeps deciding: later
+//! decisions assume the write will settle, and their positions follow `p + 1`. The driver appends in position order, so nothing after the reserved position is
 //! appended before [`TransactPipeline::terminal`] fills it; the terminal record and the waiting
 //! decisions then go out in one group. On the rare `Refuse`, every decision after `p + 1` assumed
 //! effects that will not publish. None of them can have been appended (the hole blocked them), so
 //! the pipeline drops them and returns their requests' keys to be decided again: their outcome is
-//! not unknown.
+//! not unknown, and the caller completes or reuses their reservations.
 use std::collections::{BTreeMap, VecDeque};
 
 use rtdb_index::live::StagedWrite;
@@ -45,6 +49,24 @@ pub enum Decision {
     Append { position: u64, record: Bytes },
     /// Prefetch these keys at [`TransactPipeline::read_head`] and decide again.
     NeedReads(BTreeSet<ReadKey>),
+}
+
+/// The positions one decision takes, reserved by the caller: its record's, and for a timed write
+/// its terminal record's, reserved together with it and directly after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Frame {
+    pub position: u64,
+    pub terminal: Option<u64>,
+}
+
+impl Frame {
+    /// The frame of a decision that publishes at its own position.
+    pub fn at(position: u64) -> Self { Self { position, terminal: None } }
+
+    /// The frame of a timed write at `position`, whose terminal record takes the next one.
+    pub fn timed(position: u64) -> Result<Self> {
+        Ok(Self { position, terminal: Some(position.checked_add(1).ok_or_else(exhausted)?) })
+    }
 }
 
 /// A transaction's identity: its receipt namespace (scoped transacts) and idempotency key.
@@ -98,20 +120,16 @@ pub struct TransactPipeline {
     /// Keys decided but not yet durable.
     deciding: BTreeMap<TxKey, u64>,
     timed: BTreeMap<u64, Timed>,
-    next_position: u64,
     max_in_flight: usize,
 }
 
 impl TransactPipeline {
-    /// `durable` is the folded state through the journal's committed end, and the next append
-    /// goes at `next_position`. `max_in_flight` bounds the speculative suffix.
-    pub fn new(durable: TransactState, next_position: u64, max_in_flight: usize) -> Result<Self> {
+    /// `durable` is the folded state through the journal's committed end. `max_in_flight` bounds
+    /// the speculative suffix.
+    pub fn new(durable: TransactState, max_in_flight: usize) -> Result<Self> {
         if durable.pending.is_some() {
             return Err(Anomaly::fault("rtdb/transaction-pending",
                 "Order the recovered timed write's refusal before opening the pipeline"));
-        }
-        if next_position <= durable.cut().basis.position() {
-            return Err(order_error("The pipeline must start after the durable prefix"));
         }
         Ok(Self {
             meta: Arc::clone(&durable.head().meta),
@@ -121,7 +139,6 @@ impl TransactPipeline {
             in_flight: VecDeque::new(),
             deciding: BTreeMap::new(),
             timed: BTreeMap::new(),
-            next_position,
             max_in_flight: max_in_flight.max(1),
         })
     }
@@ -150,7 +167,21 @@ impl TransactPipeline {
 
     pub fn last_store_reading(&self) -> Option<Timestamp> { self.meta.last_store_reading() }
 
-    pub fn next_position(&self) -> u64 { self.next_position }
+    /// The highest position the pipeline has decided or holds for a terminal record; a caller's
+    /// next reservation lies above it.
+    pub fn decided_through(&self) -> u64 {
+        self.in_flight.iter().map(|entry| entry.position)
+            .chain(self.timed.keys().map(|position| position.saturating_add(1)))
+            .chain([self.durable.cut().basis.position()])
+            .max().unwrap_or(0)
+    }
+
+    fn require_after_decided(&self, position: u64) -> Result<()> {
+        if position <= self.decided_through() {
+            return Err(order_error("A reserved position must follow every position the pipeline decided"));
+        }
+        Ok(())
+    }
 
     pub fn in_flight(&self) -> usize { self.in_flight.len() }
 
@@ -186,17 +217,17 @@ impl TransactPipeline {
     /// Stage one private bounded closure inventory page and its exact marker tombstones at the
     /// acknowledged predecessor. The record's acknowledgement advances scan progress while the
     /// serving fence remains in place.
-    pub fn decide_closure_scan(&mut self, route: ClosureRoute, writer: StoreWriterClaim, reads: &ReadSet, now: Timestamp)
-        -> Result<Option<Decision>>
+    pub fn decide_closure_scan(&mut self, position: u64, route: ClosureRoute, writer: StoreWriterClaim, reads: &ReadSet,
+        now: Timestamp) -> Result<Option<Decision>>
     {
         if !self.in_flight.is_empty() || !self.timed.is_empty() || self.durable.pending.is_some() {
             return Ok(None);
         }
+        self.require_after_decided(position)?;
         let head = self.durable.head().clone();
         let set = reads;
         let reads = holder::Reads::new(set);
         let view = state::View { head: &head, cut: self.cut, reads: &reads, pending: false };
-        let position = self.next_position;
         let staged = (|| {
             address_close::scan::require_writer(&view, writer)?;
             let Some(scan) = address_close::scan::PreparedScan::take(&view, route)? else { return Ok(None); };
@@ -213,9 +244,7 @@ impl TransactPipeline {
         let row = StoredReceipt::of(tx.receipt.clone(), &tx).row(tx.receipt_namespace)?;
         let Staged { write, meta } = stage(&head, cut, &tx.effects, Some(row), self.durable.memory())?;
         let record = TransactionRecord::Tx(tx.clone()).encode()?;
-        let next = position.checked_add(1).ok_or_else(exhausted)?;
         self.push_staged(position, write.clone(), meta.clone(), cut);
-        self.next_position = next;
         self.deciding.insert(key.clone(), position);
         self.in_flight.push_back(InFlight { position, key, entry: Entry::Untimed { tx, write, meta, cut } });
         Ok(Some(Decision::Append { position, record }))
@@ -240,69 +269,74 @@ impl TransactPipeline {
         self.durable.tx_status(reads, key, namespace)
     }
 
-    /// Decide one request against the speculative head.
+    /// Decide one request against the speculative head, at the positions the caller reserved.
     pub fn decide(
-        &mut self, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
+        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
     ) -> Result<Decision> {
-        self.decide_after(request, reads, now, features, claims, None)
+        self.decide_after(frame, request, reads, now, features, claims, None)
     }
 
     /// Decide one request in an admitted scope (see [`TransactState::resolve_scoped`]).
     pub fn decide_scoped(
-        &mut self, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
+        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
         authority: ScopedTransact<'_>,
     ) -> Result<Decision> {
-        self.decide_after(request, reads, now, features, claims, Some(authority))
+        self.decide_after(frame, request, reads, now, features, claims, Some(authority))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn decide_after(
-        &mut self, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
+        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
         authority: Option<ScopedTransact<'_>>,
     ) -> Result<Decision> {
-        self.decide_with(Input {
+        self.decide_with(frame, Input {
             request, position: 0, now, features, claims, authority, workload: None, funding: None, timed_store: None,
             derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, None)
     }
 
-    pub fn decide_workload(&mut self, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
+    #[allow(clippy::too_many_arguments)]
+    pub fn decide_workload(&mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
                            claims: &dyn ClaimVerifier, workload: &workload::Admission) -> Result<Decision> {
-        self.decide_with(Input {
+        self.decide_with(frame, Input {
             request, position: 0, now, features, claims, authority: None, workload: Some(workload), funding: None,
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, None)
     }
 
+    /// A funded decision publishes at its own position.
     #[allow(clippy::too_many_arguments)]
     pub fn decide_funded(
-        &mut self, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
+        &mut self, position: u64, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
         authority: Option<ScopedTransact<'_>>, funding: FundingInput, record_limit: usize,
     ) -> Result<Decision> {
-        self.decide_with(Input {
+        self.decide_with(Frame::at(position), Input {
             request, position: 0, now, features, claims, authority, workload: None, funding: Some(funding),
             timed_store: None, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
         }, reads, Some(record_limit))
     }
 
     /// Preview two fresh Store writes from the acknowledged prefix without staging either of
-    /// them. `reads` is prefetched at the durable head for both requests: the effect may not
+    /// them, the companion at `position` and the effect at the next position, both reserved by the
+    /// caller. `reads` is prefetched at the durable head for both requests: the effect may not
     /// read what its companion writes, since that read would miss the companion's write.
     #[allow(clippy::too_many_arguments)]
     pub fn preview_timed_store_pair(
-        &self, companion: &Transact, effect: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
+        &self, position: u64, companion: &Transact, effect: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, cutoff: TimedJournalCutoff,
     ) -> Result<(Decision, Decision)> {
         self.preview_timed_store_pair_with_derive_capacity(
-            companion, effect, reads, now, features, claims, cutoff, MAX_ORDERED_DERIVE_WORK,
+            position, companion, effect, reads, now, features, claims, cutoff, MAX_ORDERED_DERIVE_WORK,
         )
     }
 
     #[allow(clippy::too_many_arguments)]
     fn preview_timed_store_pair_with_derive_capacity(
-        &self, companion: &Transact, effect: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
+        &self, position: u64, companion: &Transact, effect: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
         claims: &dyn ClaimVerifier, cutoff: TimedJournalCutoff, derive_work_capacity: u64,
     ) -> Result<(Decision, Decision)> {
         self.require_store_pair_prefix()?;
+        self.require_after_decided(position)?;
         if companion.key == effect.key || companion.readmission_epoch_seeds().is_some()
             || companion.store_append().is_none_or(|append| append.writes.is_empty())
         {
@@ -329,7 +363,6 @@ impl TransactPipeline {
             }
         };
         let durable = self.durable.head();
-        let position = self.next_position;
         let (companion_decision, prepared, write) = match resolve(companion, durable, position, None)? {
             Ok(staged) => staged,
             Err(keys) => return Ok((Decision::NeedReads(keys.clone()), Decision::NeedReads(keys))),
@@ -357,20 +390,21 @@ impl TransactPipeline {
     }
 
     /// Stage the timed effect after its companion is acknowledged.
+    #[allow(clippy::too_many_arguments)]
     pub fn decide_timed_store(
-        &mut self, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
+        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
         cutoff: TimedJournalCutoff,
     ) -> Result<Decision> {
-        self.decide_timed_store_with_derive_capacity(request, reads, now, features, claims, cutoff, MAX_ORDERED_DERIVE_WORK)
+        self.decide_timed_store_with_derive_capacity(frame, request, reads, now, features, claims, cutoff, MAX_ORDERED_DERIVE_WORK)
     }
 
     #[allow(clippy::too_many_arguments)]
     fn decide_timed_store_with_derive_capacity(
-        &mut self, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
+        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
         cutoff: TimedJournalCutoff, derive_work_capacity: u64,
     ) -> Result<Decision> {
         self.require_store_pair_prefix()?;
-        let decision = self.decide_with(Input {
+        let decision = self.decide_with(frame, Input {
             request, position: 0, now, features, claims, authority: None, workload: None, funding: None,
             timed_store: Some(cutoff.into()), derive_work_capacity,
         }, reads, None)?;
@@ -387,7 +421,7 @@ impl TransactPipeline {
         Ok(())
     }
 
-    fn decide_with(&mut self, input: Input<'_>, reads: &ReadSet, record_limit: Option<usize>) -> Result<Decision> {
+    fn decide_with(&mut self, frame: Frame, input: Input<'_>, reads: &ReadSet, record_limit: Option<usize>) -> Result<Decision> {
         let Input { request, workload, authority, funding, timed_store, .. } = input;
         let namespace = workload.map(|admission| admission.namespace).or(authority.map(|authority| authority.receipt_namespace))
             .or(funding.and_then(|input| input.managed_appointment_namespace()));
@@ -409,7 +443,8 @@ impl TransactPipeline {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/pipeline-full",
                 "The writer has the maximum number of unacknowledged transactions"));
         }
-        let position = self.next_position;
+        self.require_after_decided(frame.position)?;
+        let position = frame.position;
         let head = self.speculative()?;
         let (prepared, write) = match state::resolve(&head, false, self.durable.memory(), reads, Input { position, ..input })? {
             Resolved::Answered(receipt) => return Ok(Decision::Answer(receipt)),
@@ -429,7 +464,9 @@ impl TransactPipeline {
             }
         }
         let timed = tx.before.is_some();
-        let next = position.checked_add(if timed { 2 } else { 1 }).ok_or_else(exhausted)?;
+        if frame.terminal != timed.then(|| position.checked_add(1)).flatten() {
+            return Err(order_error("A timed write reserves its terminal position directly after its own, and no other decision does"));
+        }
         let (cut, meta) = (prepared.cut, Arc::clone(&prepared.meta));
         let entry = if funding.is_some() {
             Entry::Funded { record: prepared.record }
@@ -444,7 +481,6 @@ impl TransactPipeline {
         };
         // A timed write's staged write publishes at `position + 1`, which it assumes settles.
         self.push_staged(cut.basis.position(), write, meta, cut);
-        self.next_position = next;
         self.deciding.insert(identity.clone(), position);
         self.in_flight.push_back(InFlight { position, key: identity, entry });
         Ok(Decision::Append { position, record: bytes })
@@ -486,10 +522,6 @@ impl TransactPipeline {
             let Staged { write, meta } = stage(self.durable.head(), cut, &[], Some(row), self.durable.memory())?;
             self.staged.clear();
             self.push_staged(position, write, meta, cut);
-            self.next_position = position + 1;
-        } else {
-            // After a withdrawal the slot may be the next free position; never reuse it.
-            self.next_position = self.next_position.max(position + 1);
         }
         let bytes = record.encode()?;
         self.in_flight.insert(
@@ -546,14 +578,6 @@ impl TransactPipeline {
         Ok(released)
     }
 
-    /// Reserves the next position for a record that is not a transaction (`Lease`, `Pin`, …),
-    /// keeping the driver's appends in position order.
-    pub fn reserve(&mut self) -> Result<u64> {
-        let position = self.next_position;
-        self.next_position = position.checked_add(1).ok_or_else(exhausted)?;
-        Ok(position)
-    }
-
     /// The append failed or this writer's epoch is in doubt. Drops every unacknowledged decision
     /// and returns their keys: those callers get "outcome unknown" and recover with `TxStatus`.
     /// Then fold any records the journal committed beyond the acknowledged prefix with
@@ -586,16 +610,12 @@ impl TransactPipeline {
         Ok(receipt)
     }
 
-    /// After [`Self::withdraw`] and any [`Self::recover`]: decide again from the durable prefix,
-    /// appending from `next_position` (after the journal's committed end). A timed write whose
-    /// original record is durable keeps its reserved terminal slot: decisions resume after it,
-    /// assuming it settles, and [`Self::terminal`] fills the slot.
-    pub fn resume(&mut self, next_position: u64) -> Result<()> {
+    /// After [`Self::withdraw`] and any [`Self::recover`]: decide again from the durable prefix, at
+    /// positions the caller reserves after the journal's committed end. A timed write whose
+    /// original record is durable keeps its terminal slot: decisions resume after it, assuming it
+    /// settles, and [`Self::terminal`] fills the slot.
+    pub fn resume(&mut self) -> Result<()> {
         if !self.in_flight.is_empty() { return Err(order_error("Withdraw before resuming")); }
-        if next_position <= self.durable.cut().basis.position() {
-            return Err(order_error("The pipeline must resume after the durable prefix"));
-        }
-        self.next_position = next_position;
         let pending = self.durable.pending.as_ref().map(|pending| {
             (pending.position, TxKey { namespace: pending.tx.receipt_namespace, key: pending.tx.receipt.key.clone() })
         });
@@ -609,7 +629,6 @@ impl TransactPipeline {
                 })?;
                 let (write, meta, cut) = (Arc::clone(write), Arc::clone(&prepared.meta), prepared.cut);
                 self.push_staged(cut.basis.position(), write, meta, cut);
-                self.next_position = self.next_position.max(position + 2);
                 self.deciding.insert(key, position);
             }
             None => {
@@ -638,11 +657,91 @@ mod reclaim_tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(1 << 20),
             rtdb_trie::TrieConfig::default());
-        let mut pipeline = TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 1, 4).unwrap();
+        let mut pipeline = TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap();
         pipeline.reclaim_store_history(5).unwrap();
         pipeline.reclaim_store_history(3).unwrap();
         assert_eq!(pipeline.durable().head().meta.store_history_floor(), 5);
         assert_eq!(pipeline.meta.store_history_floor(), 5, "the speculative metadata sees the floor without a rebase");
         assert_eq!(pipeline.cut, pipeline.durable().cut());
+    }
+    fn pipeline(store: &Arc<dyn ObjectStore>) -> TransactPipeline {
+        let head = HeadState::empty(Incarnation([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(1 << 20),
+            rtdb_trie::TrieConfig::default());
+        TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap()
+    }
+
+    fn delete(key: &[u8]) -> Transact {
+        Transact {
+            key: key.to_vec(),
+            require: Vec::new(),
+            window: Window::default(),
+            guards: Vec::new(),
+            ops: vec![Op::Delete { table: TableRef::new("public", "docs"), ids: vec![EntityId::Binary(b"a".to_vec())], valid: None }],
+            otherwise: Vec::new(),
+            requires: Vec::new(),
+            custody_request_digest: None,
+            request_memory: None,
+        }
+    }
+
+    struct NoClaims;
+    impl ClaimVerifier for NoClaims {
+        fn verify(&self, _: &rtdb_types::rtdb_v1::Claim) -> Result<rtdb_types::rtdb_v1::ClaimEvidence> {
+            Err(Anomaly::incorrect("rtdb/claim", "No claims in this test"))
+        }
+    }
+
+    async fn decide_at(pipeline: &mut TransactPipeline, store: &Arc<dyn ObjectStore>, frame: Frame, request: &Transact)
+        -> Result<Decision>
+    {
+        let storage = Arc::new(rtdb_storage::cache::BufferPool::new(Arc::clone(store), 1 << 20));
+        let budget = MemoryBudget::new(1 << 20);
+        let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();
+        let head = pipeline.read_head(request)?;
+        let keys = pipeline.read_keys(request, None);
+        let mut reads = rtdb_query::read_set::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
+        loop {
+            match pipeline.decide(frame, request, &reads, Timestamp(1_000), &[], &NoClaims)? {
+                Decision::NeedReads(more) =>
+                    reads.merge(rtdb_query::read_set::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await?)?,
+                decided => return Ok(decided),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_decision_appends_at_the_position_its_caller_reserved() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let first = decide_at(&mut pipeline, &store, Frame::at(5), &delete(b"first")).await.unwrap();
+        assert!(matches!(first, Decision::Append { position: 5, .. }));
+        let second = decide_at(&mut pipeline, &store, Frame::at(9), &delete(b"second")).await.unwrap();
+        assert!(matches!(second, Decision::Append { position: 9, .. }), "reserved positions need not be dense");
+        assert_eq!(pipeline.decided_through(), 9);
+    }
+
+    #[tokio::test]
+    async fn a_reserved_position_at_or_below_a_decided_one_is_refused() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        decide_at(&mut pipeline, &store, Frame::at(5), &delete(b"first")).await.unwrap();
+        let error = decide_at(&mut pipeline, &store, Frame::at(5), &delete(b"second")).await.err().unwrap();
+        assert_eq!(error.code, "rtdb/transaction-order");
+        assert_eq!(pipeline.in_flight(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_untimed_write_refuses_a_terminal_reservation() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let mut pipeline = pipeline(&store);
+        let error = decide_at(&mut pipeline, &store, Frame::timed(5).unwrap(), &delete(b"first")).await.err().unwrap();
+        assert_eq!(error.code, "rtdb/transaction-order");
+        assert_eq!(pipeline.in_flight(), 0);
+    }
+
+    #[test]
+    fn a_timed_frame_reserves_the_position_after_its_own() {
+        assert_eq!(Frame::timed(7).unwrap(), Frame { position: 7, terminal: Some(8) });
+        assert!(Frame::timed(u64::MAX).is_err());
     }
 }

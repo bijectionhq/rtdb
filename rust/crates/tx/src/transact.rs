@@ -64,7 +64,7 @@ use workload::Family as WorkloadFamily;
 pub use address_close::{ClosureRoute, EpochCloseRetirementRequest, EpochPredecessorRoster, EpochRetirementProfile, FactCloseFollowup, FactClosePolicy, FactCloseRetirementRequest, LogicalFactId, NativeClosureCoverage, OriginalClosureRequest, OriginalEpochClose, OriginalFactClose, OriginalNativeReadiness, StoreAddressClose, StoreClose, StoreFactClose};
 pub use custody_prepare::prepare_custody;
 pub use custody_release::{CUSTODY_RELEASE_NAMESPACE, CustodyWriterFence, TrustedCustodyAdmission, TrustedCustodyCommand, TrustedCustodyRelease};
-pub use pipeline::{Decision, Terminal, TransactPipeline, TxKey};
+pub use pipeline::{Decision, Frame, Terminal, TransactPipeline, TxKey};
 pub use funding::{DECISION_CLOCK_OFFER, FundedReceipt, FundingCommand, FundingInput, funding_invalid, funding_kernel_unavailable, funding_unsupported};
 pub use funding::appointment::{AppointmentCommand, FUNDED_APPOINTMENT, appointment_invalid, appointment_unavailable};
 use funding::{FundingDecision, resolve_funding};
@@ -128,6 +128,15 @@ impl Transact {
     /// ([`TransactState::resolve_store`]).
     pub fn validates_only(&self) -> bool {
         self.otherwise.is_empty() && self.ops.is_empty()
+    }
+
+    /// Whether this request, unfunded and under `workload` if any, decides a timed write: one
+    /// whose caller reserves its terminal position with its own ([`Frame::timed`]).
+    pub fn takes_terminal(&self, workload: Option<&workload::Admission>) -> bool {
+        match workload {
+            Some(admission) => admission.cutoff().is_some(),
+            None => !self.validates_only() && self.window.before.is_some(),
+        }
     }
 
     pub fn claims(&self) -> impl Iterator<Item = &Claim> {

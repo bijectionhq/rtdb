@@ -12,7 +12,7 @@ use rtdb_storage::{IoClass, IoRegion};
 use rtdb_stream_journal::{Epoch, Genesis, Journal, JournalError, Lsn, RetainedPrefix, StreamId};
 use rtdb_store::{ObjectStore, StoredTokenKeys};
 use rtdb_tx::transact::{
-    Erasure, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
+    Decision, Erasure, Frame, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
     TransactionRecord,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, kernel::Pos, rtdb_v1::Basis};
@@ -257,10 +257,40 @@ impl JournalBudget {
 struct Writer {
     lease: Lease,
     pipeline: TransactPipeline,
+    /// The writer is its journal's sequencer: every record it appends reserves its `Lsn` here.
+    next: Lsn,
     acknowledged: Lsn,
     recovering: bool,
     flush_pressure: bool,
     rotation: Option<ArmedRotation>,
+}
+
+impl Writer {
+    /// Reserves the next journal position for a record that is not a decision (`Lease`, `Pin`, …).
+    fn reserve(&mut self) -> Result<Lsn> {
+        let at = self.next;
+        self.next = next(at)?;
+        Ok(at)
+    }
+
+    /// The positions a decision takes from the next journal position, with its terminal record's
+    /// directly after it for a timed write.
+    /// The journal is dense, so these are taken only once the decision appends ([`Self::took`]).
+    fn frame(&self, coordinates: JournalCoordinates, timed: bool) -> Result<Frame> {
+        let position = coordinates.position(self.next)?;
+        if timed { Frame::timed(position) } else { Ok(Frame::at(position)) }
+    }
+
+    /// Takes `frame`'s positions if `decision` appends at them.
+    fn took(&mut self, coordinates: JournalCoordinates, frame: Frame, decision: &Decision) -> Result<()> {
+        if let Decision::Append { position, .. } = decision {
+            if *position != frame.position {
+                return Err(Anomaly::fault("rtdb/transaction-order", "A decision appends at the position it was given"));
+            }
+            self.next = next(coordinates.lsn(frame.terminal.unwrap_or(frame.position))?)?;
+        }
+        Ok(())
+    }
 }
 
 /// One serialized database residence. The owner drives ticks and serving calls.
@@ -719,6 +749,7 @@ impl MultiDatabase {
         self.writer = Some(Writer {
             lease,
             pipeline: self.new_pipeline()?,
+            next: next(self.state().head)?,
             acknowledged: self.state().head,
             recovering: false,
             flush_pressure: false,
@@ -1314,13 +1345,7 @@ impl MultiDatabase {
 
     fn reserve_control(&mut self, lease: Lease, generation: u64, record: Record) -> Result<Append> {
         self.authority()?;
-        let coordinates = self.state().coordinates;
-        let at = coordinates.lsn(self
-            .writer
-            .as_mut()
-            .ok_or_else(no_writer)?
-            .pipeline
-            .reserve()?)?;
+        let at = self.writer.as_mut().ok_or_else(no_writer)?.reserve()?;
         Ok(Append {
             at,
             admit_before: None,

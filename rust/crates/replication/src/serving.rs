@@ -8,11 +8,11 @@ use rtdb_index::{Snapshot, StagedWrite, catalog::{Admission, BoundedCatalog}};
 use rtdb_query::read_set::{prefetch, projected_basis};
 use rtdb_storage::{ObjectStore, cache::BufferPool};
 use rtdb_tx::transact::{
-    COUNT_RANGE_CONSTRAINT, Cut, Decision, Erasure, FoldMeta, FundingInput, GROUPED_COUNT_CONSTRAINT, HeadState, LINEARIZABLE,
+    COUNT_RANGE_CONSTRAINT, Cut, Decision, Erasure, FoldMeta, Frame, FundingInput, GROUPED_COUNT_CONSTRAINT, HeadState, LINEARIZABLE,
     Lookup, RELATIVE_VALID_TIME, ROW_CUSTODY, ReadKey, ReadSet, Receipt, Resolved, ScopedTransact, TIMED_TRANSACT,
     TRANSACT_REQUIRES, Transact, TransactPipeline, TransactState, TransactionRecord, TrustedCustodyCommand,
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result, SourcePosition, Timestamp, rtdb_v1::{At, Basis, LabelScope, QUERY_WRITTEN_BASIS}};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, SourcePosition, Timestamp, kernel::Pos, rtdb_v1::{At, Basis, LabelScope, QUERY_WRITTEN_BASIS}};
 use parking_lot::Mutex as ReplyLock;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{oneshot, watch};
@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::ReplicationHandle;
+use crate::sequencer::Reservation;
 
 mod source;
 use source::SourceAuthority;
@@ -301,6 +302,8 @@ pub(crate) struct NativeServing {
     pipeline: Option<TransactPipeline>,
     pub(crate) funded_record_limit: Option<usize>,
     pending: BTreeMap<u64, proto::NoOp>,
+    /// The position an own timed write reserved for its terminal record, held until the record fills it.
+    terminal_slot: Option<Reservation>,
     timed_source: Option<SourcePosition>,
     pending_replies: usize,
     view: watch::Sender<NativeServingView>,
@@ -330,7 +333,7 @@ impl NativeServing {
         (Self {
             funded_record_limit: None,
             authority, fold: TransactState::new(head, memory), pipeline: None,
-            pending: BTreeMap::new(), timed_source: None, pending_replies: 0,
+            pending: BTreeMap::new(), terminal_slot: None, timed_source: None, pending_replies: 0,
             view, source_authority, source_replies: Arc::default(),
         }, receiver)
     }
@@ -359,25 +362,36 @@ impl NativeServing {
     }
 
     /// Decides a source request at the speculative head, prefetching what each round reads within `admission`.
+    /// Its message goes at `at`, reserved from the term's sequencer; a timed write reserves its terminal position
+    /// from `reserve` directly after it, and holds it until [`Self::progress_timed`] fills it.
     pub(crate) async fn decide_source(
-        &mut self, source: SourcePosition, now: Timestamp, request: Result<SourceRequest>,
-        storage: &Arc<BufferPool>, admission: &mut Admission,
-    ) -> Result<proto::NoOp> {
+        &mut self, at: Reservation, reserve: impl FnOnce() -> Result<Reservation>, source: SourcePosition, now: Timestamp,
+        request: Result<SourceRequest>, storage: &Arc<BufferPool>, admission: &mut Admission,
+    ) -> Result<(Reservation, proto::NoOp)> {
         if !self.source_ready() { return Err(invalid()); }
         let request = match request {
             Ok(request) => request,
-            Err(error) => return self.source_reply(source, Err(error)),
+            Err(error) => return Ok((at, self.source_reply(source, Err(error))?)),
         };
-        if request.is_validation() { return self.source_reply(source, Err(invalid_source_request())); }
+        if request.is_validation() { return Ok((at, self.source_reply(source, Err(invalid_source_request()))?)); }
         if let Err(error) = request.check_source_admission(self.authority.checkpoints.is_some()) {
-            return self.source_reply(source, Err(error));
+            return Ok((at, self.source_reply(source, Err(error))?));
         }
         if self.request_pending(&request) { return Err(invalid()); }
         let features = self.source_features(&request);
         if self.pipeline.is_none() {
-            let next = self.next_position()?;
-            self.pipeline = Some(TransactPipeline::new(self.fold.clone(), next, MAX_IN_FLIGHT)?);
+            self.pipeline = Some(TransactPipeline::new(self.fold.clone(), MAX_IN_FLIGHT)?);
         }
+        let terminal = if request.funding.is_none() && request.transaction.takes_terminal(None) {
+            let terminal = reserve()?;
+            if Some(terminal.pos().0) != at.pos().0.checked_add(1) {
+                return Err(invalid());
+            }
+            Some(terminal)
+        } else {
+            None
+        };
+        let frame = Frame { position: at.pos().0, terminal: terminal.as_ref().map(|terminal| terminal.pos().0) };
         let limit = self.funded_record_limit;
         let pipeline = self.pipeline.as_mut().expect("initialized serving pipeline");
         let scope = request.scope.as_ref().map(NativeServingScope::authority);
@@ -389,10 +403,10 @@ impl NativeServing {
                 let decided = match (request.funding, limit) {
                     (Some(input), None | Some(0)) if input.is_appointment() =>
                         Err(rtdb_tx::transact::appointment_unavailable()),
-                    (Some(funding), Some(limit)) =>
-                        pipeline.decide_funded(&request.transaction, &reads, now, &features, &request.claims, scope, funding, limit),
+                    (Some(funding), Some(limit)) => pipeline.decide_funded(
+                        frame.position, &request.transaction, &reads, now, &features, &request.claims, scope, funding, limit),
                     (Some(_), None) => Err(rtdb_tx::transact::funding_unsupported()),
-                    (None, _) => pipeline.decide_after(&request.transaction, &reads, now, &features, &request.claims, scope),
+                    (None, _) => pipeline.decide_after(frame, &request.transaction, &reads, now, &features, &request.claims, scope),
                 }?;
                 let Decision::NeedReads(more) = decided else { return Ok(decided); };
                 let head = pipeline.read_head(&request.transaction)?;
@@ -400,19 +414,21 @@ impl NativeServing {
             }
         }.await;
         match decision {
-            Ok(Decision::Answer(receipt)) => self.source_reply(source, Ok(receipt)),
+            Ok(Decision::Answer(receipt)) => Ok((at, self.source_reply(source, Ok(receipt))?)),
             Ok(Decision::NeedReads(_)) => unreachable!("prefetched until decided"),
             Err(error) if error.is_caller_error()
                 || request.funding.is_some() && error.code == "rtdb/window-pending" =>
-                self.source_reply(source, Err(error)),
+                Ok((at, self.source_reply(source, Err(error))?)),
             Err(error) => Err(error),
             Ok(Decision::Append { position, record }) => {
+                if position != at.pos().0 { return Err(invalid()); }
+                if terminal.is_some() { self.terminal_slot = terminal; }
                 let installs_source = request.funding.is_some() || request.transaction.window.before.is_none();
                 let funded = request.funding.is_some() && record_funded_guard(&record)?.is_some();
                 let frame = if funded { FUNDED_DECISION_FRAME } else { SOURCE_DECISION_FRAME };
                 let message = decision_message(frame, position, &record, Some(source), installs_source);
                 self.pending.insert(position, message.clone());
-                Ok(message)
+                Ok((at, message))
             }
         }
     }
@@ -451,32 +467,42 @@ impl NativeServing {
         }
     }
 
+    pub(crate) fn holds_terminal_slot(&self) -> bool { self.terminal_slot.is_some() }
+
     pub(crate) fn holds_source(&self) -> bool {
         self.durable().recover_pending().is_some()
             || self.pipeline.as_ref().is_some_and(|pipeline| pipeline.awaiting_terminal().next().is_some())
     }
 
-    pub(crate) fn progress_timed(&mut self, clock_upper: Timestamp) -> Result<Option<proto::NoOp>> {
+    /// The terminal record of the timed write the durable prefix holds, with the position it goes at: the slot an own
+    /// decision reserved, or for a write a previous term decided, a `Refuse` at a position taken from `reserve`.
+    pub(crate) fn progress_timed(
+        &mut self, clock_upper: Timestamp, reserve: impl FnOnce() -> Result<Reservation>,
+    ) -> Result<Option<(Reservation, proto::NoOp)>> {
         let Some(refusal @ TransactionRecord::Refuse { tx_lsn }) = self.durable().recover_pending() else {
             return Ok(None);
         };
-        let position = self.next_position()?;
-        if self.pending.contains_key(&position) { return Ok(None); }
-        let record = match &mut self.pipeline {
+        let (at, record) = match &mut self.pipeline {
             Some(pipeline) => {
+                let Some(at) = self.terminal_slot.take() else { return Ok(None); };
                 let terminal = pipeline.terminal(tx_lsn, clock_upper)?;
-                if terminal.position != position || !terminal.redecide.is_empty() { return Err(invalid()); }
-                terminal.record
+                if terminal.position != at.pos().0 || !terminal.redecide.is_empty() { return Err(invalid()); }
+                (at, terminal.record)
             }
-            None => refusal.encode()?,
+            None => {
+                if !self.pending.is_empty() { return Ok(None); }
+                (reserve()?, refusal.encode()?)
+            }
         };
+        let position = at.pos().0;
         let message = decision_message(TERMINAL_FRAME, position, &record, self.timed_source, true);
         self.pending.insert(position, message.clone());
-        Ok(Some(message))
+        Ok(Some((at, message)))
     }
 
-    /// Folds one read-back serving record. The caller absorbs `staged` into the partition, then calls [`Self::rebase`].
-    pub(crate) fn apply_ordered(&mut self, message: &proto::NoOp, own: bool) -> Result<AppliedRecord> {
+    /// Folds one read-back serving record, read back at `at`.
+    /// The caller absorbs `staged` into the partition, then calls [`Self::rebase`].
+    pub(crate) fn apply_ordered(&mut self, message: &proto::NoOp, own: bool, at: Pos) -> Result<AppliedRecord> {
         let frame = message.serving_record.as_deref().ok_or_else(invalid)?;
         let installed = message.src_msg_id.map(SourcePosition);
         if frame.first() == Some(&SOURCE_REPLY_FRAME) {
@@ -488,7 +514,9 @@ impl NativeServing {
         }
 
         let (position, source, bytes) = decode(frame)?;
-        if position != self.next_position()? || own && self.pending.get(&position) != Some(message) {
+        if position != at.0 || position <= self.fold.cut().basis.position()
+            || own && self.pending.get(&position) != Some(message)
+        {
             return Err(invalid());
         }
         let terminal = self.fold.recover_pending().is_some();
@@ -584,12 +612,9 @@ impl NativeServing {
 
     pub(crate) fn withdraw(&mut self) {
         self.pipeline = None;
+        self.terminal_slot = None;
         self.pending.clear();
         self.pending_replies = 0;
-    }
-
-    fn next_position(&self) -> Result<u64> {
-        self.fold.cut().basis.position().checked_add(1).ok_or_else(invalid)
     }
 
     fn durable(&self) -> &TransactState {

@@ -81,7 +81,7 @@ impl MultiDatabase {
         if writer.acknowledged != state.head {
             return Err(prefix_unsettled("The writer's acknowledged and applied journal positions differ"));
         }
-        if writer.pipeline.next_position() != state.coordinates.position(next(state.head)?)? {
+        if writer.next != next(state.head)? {
             return Err(prefix_unsettled("The writer has reserved a journal position beyond the applied prefix"));
         }
         if state.lease.map(|(epoch, _)| epoch) != Some(lease.epoch) {

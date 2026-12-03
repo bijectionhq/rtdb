@@ -259,7 +259,8 @@ impl ReplicationDriver {
                         }
                         let serving = self.serving.as_mut().ok_or_else(serving::unavailable)?;
                         let held = serving.holds_source();
-                        let applied = serving.apply_ordered(message, own)?;
+                        let at = crate::open::kernel_position(record.metadata.position, &self.logs)?;
+                        let applied = serving.apply_ordered(message, own, at)?;
                         released_source = held && !serving.holds_source();
                         let replies = Arc::clone(&serving.source_replies);
                         let physical = match &applied.staged {
