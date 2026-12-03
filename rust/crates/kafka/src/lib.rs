@@ -77,7 +77,6 @@ enum Access {
 #[derive(Clone, Copy)]
 enum RecordKind {
     Source,
-    Replica,
     ReplicaWithBarriers,
     OrderedSource,
     OrderedReplica,
@@ -87,7 +86,7 @@ impl RecordKind {
     fn has_replica_references(self) -> bool {
         matches!(
             self,
-            Self::Replica | Self::ReplicaWithBarriers | Self::OrderedReplica
+            Self::ReplicaWithBarriers | Self::OrderedReplica
         )
     }
 
@@ -122,11 +121,11 @@ impl KafkaLog {
     }
 
     pub async fn open_classic(cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>, memory: Arc<MemoryBudget>, vault: ClassicKeyVault) -> Result<OpenedKafkaLog> {
-        Self::open_log(cluster, options, observer, memory, Some(vault), RecordKind::Source, None).await
+        Self::open_ordered_source(cluster, options, observer, memory, vault).await
     }
 
     pub async fn open_classic_replica(cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>, memory: Arc<MemoryBudget>, vault: ClassicKeyVault) -> Result<OpenedKafkaLog> {
-        Self::open_log(cluster, options, observer, memory, Some(vault), RecordKind::Replica, None).await
+        Self::open_ordered_replica(cluster, options, observer, memory, vault).await
     }
 
     /// Opens a chained replica log whose read-only handle can linearize through a barrier.
@@ -182,7 +181,7 @@ impl KafkaLog {
     }
 
     pub async fn open_classic_erasure(cluster: &KafkaClusterConfig, options: KafkaLogOptions, observer: Arc<dyn KafkaObserver>, memory: Arc<MemoryBudget>, vault: ClassicKeyVault, replica: bool, owner: [u8; 16], expected: Option<[u8; 16]>) -> Result<OpenedKafkaLog> {
-        let kind = if replica { RecordKind::Replica } else { RecordKind::Source };
+        let kind = if replica { RecordKind::OrderedReplica } else { RecordKind::OrderedSource };
         Self::open_log(cluster, options, observer, memory, Some(vault), kind, Some(ErasureTopic { owner, expected })).await
     }
 
@@ -228,7 +227,6 @@ impl KafkaLog {
             &options,
             observer.as_ref(),
             vault.is_some(),
-            erasure.is_some(),
             durable_topic,
         )
         .await?;
@@ -371,7 +369,6 @@ async fn ensure_topic(
     options: &KafkaLogOptions,
     observer: &dyn KafkaObserver,
     require_identity: bool,
-    default_erasure: bool,
     durable_topic: bool,
 ) -> Result<Option<([u8; 16], bool)>> {
     let admin = configuration.open(|mut config| {
@@ -384,17 +381,12 @@ async fn ensure_topic(
     let mut created = false;
     if missing {
         if !options.auto_create_topic { return Err(Anomaly::incorrect("xtdb.kafka/missing-topic", format!("Kafka topic '{}' does not exist", options.topic))); }
-        let mut topic = if durable_topic {
+        let topic = if durable_topic {
             topic_config::new_topic(&options.topic)
         } else {
             NewTopic::new(&options.topic, 1, TopicReplication::Fixed(1))
                 .set("message.timestamp.type", "LogAppendTime")
         };
-        if default_erasure && !durable_topic {
-            for (key, value) in topic_config::RETENTION {
-                topic = topic.set(key, value);
-            }
-        }
         let results = admin.create_topics([&topic], &admin_options).await.map_err(|error| Anomaly::from(transport_error(&options.topic, error)))?;
         for result in results {
             match result { Ok(_) => created = true, Err((_, RDKafkaErrorCode::TopicAlreadyExists)) => (), Err((_, error)) => return Err(Anomaly::fault("xtdb.kafka/create-topic", error.to_string())) }
@@ -436,27 +428,21 @@ async fn ensure_topic(
         }
         return Ok(identity);
     }
-    if replicas < 2 && !default_erasure { return Ok(identity); }
+    if replicas < 2 { return Ok(identity); }
     match admin.describe_configs([&ResourceSpecifier::Topic(&options.topic)], &admin_options).await {
         Ok(resources) => {
-            if default_erasure && resources.len() != 1 { return Err(erasure::incomplete_history()); }
             for resource in resources {
                 match resource {
                     Ok(resource) => {
-                        if default_erasure && topic_config::RETENTION.iter().any(|(key, value)| {
-                            resource.get(key).and_then(|entry| entry.value.as_deref()) != Some(*value)
-                        }) { return Err(erasure::incomplete_history()); }
                         if let Some(minimum) = resource.get("min.insync.replicas").and_then(|entry| entry.value.as_deref()).and_then(|value| value.parse::<i32>().ok()).filter(|minimum| *minimum < 2) {
                             observer.warning(KafkaWarning::InsufficientReplicas { topic: options.topic.clone(), replicas, minimum_in_sync: minimum });
                         }
                         if resource.get("unclean.leader.election.enable").and_then(|entry| entry.value.as_deref()) == Some("true") { observer.warning(KafkaWarning::UncleanElection { topic: options.topic.clone() }); }
                     }
-                    Err(_) if default_erasure => return Err(erasure::incomplete_history()),
                     Err(_) => observer.warning(KafkaWarning::ConfigurationUnavailable { topic: options.topic.clone() }),
                 }
             }
         }
-        Err(_) if default_erasure => return Err(erasure::incomplete_history()),
         Err(_) => observer.warning(KafkaWarning::ConfigurationUnavailable { topic: options.topic.clone() }),
     }
     Ok(identity)
@@ -663,7 +649,7 @@ mod producer_rights_tests {
             let mut options = KafkaLogOptions::new("durability-check");
             options.read_only = read_only;
             options.request_timeout = std::time::Duration::from_millis(10);
-            let rejected = KafkaLog::open_log(
+            let opened = KafkaLog::open_log(
                 &cluster,
                 options,
                 Arc::new(Observer),
@@ -672,18 +658,49 @@ mod producer_rights_tests {
                 kind,
                 None,
             )
-            .await
-            .err()
-            .expect("an ordered producer must refuse the configured acknowledgements");
-            assert_eq!(rejected.code, "xtdb.kafka/invalid-config");
-            assert_eq!(rejected.message.as_deref(), Some("RTDB requires Kafka producer acks=all"));
+            .await;
+            assert_invalid_acks(opened);
         }
+    }
+
+    #[tokio::test]
+    async fn topic_config_default_openers_refuse_weak_acks() {
+        let mut cluster = KafkaClusterConfig::new("127.0.0.1:1");
+        cluster.properties_map.insert("acks".into(), "1".into());
+        let directory = tempfile::tempdir().unwrap();
+        let vault = ClassicKeyVault::open(directory.path()).unwrap();
+        let mut options = KafkaLogOptions::new("durability-check");
+        options.request_timeout = std::time::Duration::from_millis(10);
+        let observer: Arc<dyn KafkaObserver> = Arc::new(Observer);
+        let memory = MemoryBudget::new(1 << 22);
+        let source = KafkaLog::open_classic(
+            &cluster, options.clone(), Arc::clone(&observer), Arc::clone(&memory), vault.clone(),
+        ).await;
+        let mut replica_options = options.clone();
+        replica_options.read_only = true;
+        let replica = KafkaLog::open_classic_replica(
+            &cluster, replica_options, Arc::clone(&observer), Arc::clone(&memory), vault.clone(),
+        ).await;
+        for is_replica in [false, true] {
+            let erasure = KafkaLog::open_classic_erasure(
+                &cluster, options.clone(), Arc::clone(&observer), Arc::clone(&memory), vault.clone(),
+                is_replica, [0x12; 16], None,
+            ).await;
+            assert_invalid_acks(erasure);
+        }
+        assert_invalid_acks(source);
+        assert_invalid_acks(replica);
+    }
+
+    fn assert_invalid_acks(opened: Result<OpenedKafkaLog>) {
+        let error = opened.err().expect("weak producer acknowledgements must refuse opening");
+        assert_eq!(error.code, "xtdb.kafka/invalid-config");
+        assert_eq!(error.message.as_deref(), Some("RTDB requires Kafka producer acks=all"));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn kafka_barrier_producer_refuses_ordinary_appends_on_a_read_only_replica() {
         assert!(RecordKind::Source.producer_rights(true).is_none());
-        assert!(RecordKind::Replica.producer_rights(true).is_none());
         let cluster = MockCluster::new(1).unwrap();
         cluster.create_topic("barrier-follower", 1, 1).unwrap();
         let configuration = KafkaClusterConfig::new(cluster.bootstrap_servers());

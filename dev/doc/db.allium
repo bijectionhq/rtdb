@@ -23,6 +23,7 @@
 -- The source floor names the native source and its journal epoch.
 -- The provider confirms the original topic and partition before reporting deletion complete.
 -- Ordered Kafka journals open only with effective infinite retention, unclean election disabled, and an in-sync replica minimum of two or more.
+-- The default database applies the ordered topic profile when it opens either journal, including erasure-enabled journals.
 -- The default profile requires at least three assigned replicas.
 -- Automatically created ordered journals use three replicas with a flush bound of one message.
 -- Writable journals and barrier producers require acknowledgements from the in-sync replica set.
