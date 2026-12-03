@@ -234,7 +234,10 @@ mod tests {
     }
 
     fn fork_of(parent: Uuid, depth: u32) -> ColdRoot {
-        ColdRoot::Fork(ForkRoot { parent, at: 1, root: [7; 32], cut: ForkCut::Head, depth, window: rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW })
+        ColdRoot::Fork(ForkRoot {
+            parent, at: 1, root: [7; 32], parent_root: [8; 32], last_masking: rtdb_stream_journal::Lsn(0), cut: ForkCut::Head, depth,
+            window: rtdb_index::fold_meta::DEFAULT_HISTORY_WINDOW,
+        })
     }
 
     async fn secret(secrets: &KeyHomeLineageSecrets, database: Uuid) -> Result<[u8; 32]> {

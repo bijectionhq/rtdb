@@ -17,10 +17,13 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged, Tier};
-use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, LogError, Next, Predecessor, Versioned, WriterKey};
+use rtdb_db::ParentRoot;
+use rtdb_journal_logkeeper::log::{
+    CellId, DbRef, Head, HeadVersion, Log, LogError, Next, Predecessor, Versioned, WriterKey, db_ref,
+};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use super::seam::{ChildWindow, ForkAt, RestoreMark, RestorePoints, Rooted, Storage, Writer};
+use super::seam::{ChildWindow, ForkAt, RestoreMark, RestorePoints, Storage, Writer};
 use super::timers::{arm_owed, awake_marker, disposal_marker, orphan_marker, segment_subject};
 use super::{Logs, db_id, pool_id, pool_of};
 use rtdb_directory::now_ms;
@@ -164,6 +167,13 @@ impl CellLifecycle {
             Err(LogError::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
+    }
+
+    /// Where `db` lives in this cell and pool, as a fork child's basis names its parent.
+    fn db_ref(&self, db: Db) -> Result<DbRef> {
+        let cell = CellId::new(self.options.cell.as_str())
+            .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", format!("{} is not a cell name", self.options.cell)))?;
+        Ok(db_ref(cell, pool_id(&self.options.pool)?, db_id(db)))
     }
 
     /// What `name` binds in this pool.
@@ -716,28 +726,30 @@ impl CellLifecycle {
             self.clear(&timer).await;
             return Ok(Outcome::Created { db });
         }
-        // Steps 2 to 4: the edge before the root, the root covering the cut.
-        let point = {
+        // Steps 2 to 4: the edge before the root, the root covering the cut. A child is cut at a parked root of its
+        // parent, the only kind a `RootBasis::Fork` can name with no leaves, so an awake parent this node writes parks
+        // first.
+        let (parent_root, point) = {
             let turn = self.turn(parent_db);
             let _turn = turn.lock().await;
             let Some(current) = self.head(parent_db).await? else { return Err(unknown(parent)) };
-            match current.head {
+            let parked = match current.head {
                 Head::End { .. } => return Ok(Outcome::Gone),
                 Head::Hot { writer, .. } if writer != self.options.me => return Ok(Outcome::Redirect { writer }),
                 Head::Hot { .. } => {
                     if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
-                    let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
-                    writer.fork_root(db, from, window).await?
+                    let parked = self.park_locked(parent_db).await?;
+                    checked(self.own.as_ref(), &parked.head)?;
+                    parked.head
                 }
-                // The parent's chain and certificate stay behind: `head()` checked them, and the child is a new history
-                // whose `Cold{ForkRoot}` starts its own chain (a fork adopts no `sealed`).
-                Head::Cold { root, through, last_masking, .. } => {
-                    self.storage.cold_fork_root(parent_db, Rooted { root, through, last_masking }, db, from, window).await?
-                }
-            }
+                cold @ Head::Cold { .. } => cold,
+            };
+            let parent_root = ParentRoot::parked(self.db_ref(parent_db)?, &parked)?;
+            let point = self.storage.cold_fork_root(parent_db, parent_root.clone(), db, from, window).await?;
+            (parent_root, point)
         };
         // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
-        let settled = self.settle_child(child, db, point.fork_root).await;
+        let settled = self.settle_child(child, db, &parent_root, point.fork_root).await;
         match self.storage.close_fork_edge(parent_db, db).await {
             Ok(()) => self.clear(&edge).await,
             Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A settled fork's edge stays open until its timer"),
@@ -747,9 +759,10 @@ impl CellLifecycle {
         Ok(Outcome::Created { db })
     }
 
-    /// Fork steps 5 and 6: the child's `Cold{ForkRoot}` head, its name, and the create's head re-check.
-    async fn settle_child(&self, child: &str, db: Db, fork_root: bytes::Bytes) -> Result<()> {
-        let created = self.own.create(db_id(db), fork_root).await.map_err(log_error)?;
+    /// Fork steps 5 and 6: the child's `Cold{ForkRoot}` head, adopted on the `RootBasis::Fork` naming `parent_root`, its
+    /// name, and the adopt's head re-check.
+    async fn settle_child(&self, child: &str, db: Db, parent_root: &ParentRoot, fork_root: bytes::Bytes) -> Result<()> {
+        let created = parent_root.adopt_child(self.own.as_ref(), db_id(db), fork_root).await.map_err(log_error)?;
         self.bind(child, db).await?;
         if self.head(db).await?.is_none_or(|head| head.version != created.version) {
             self.unbind(child, db).await?;
@@ -906,8 +919,9 @@ impl CellLifecycle {
 
     /// Declared loss of `name`'s database `D`, an operator step (SPEC r4 §3.3, §9 Q11), never automatic:
     /// 1. the evidence that the lost keepers' instances are terminated;
-    /// 2. `D′` as a fork of `D` from its newest root (`Cold{ForkRoot}` cut `DeclaredLoss`, held from service until
-    ///    step 3): its birth root and `D`'s lineage manifest are the loss link storage reads;
+    /// 2. `D′` as a fork of `D` from the root `D`'s awake head continues (`Cold{ForkRoot}` cut `DeclaredLoss`, adopted on
+    ///    a `RootBasis::Fork` naming that root, held from service until step 3): its birth root and `D`'s lineage
+    ///    manifest are the loss link storage reads;
     /// 3. the `fence/<S>` timer, then `seal(End{successor: D′, lost})`, the CAS without a quorum fence;
     /// 4. the name `Bound{D} → Bound{D′}`. Only now may `D′` serve.
     ///
@@ -956,8 +970,9 @@ impl CellLifecycle {
         let edge = self.timer(DueKind::ForkEdge, successor, self.options.timing.bind);
         self.arm(&edge, Some(&db.to_string())).await?;
         // Step 2.
-        let point = self.storage.loss_successor_root(db, successor).await?;
-        self.own.create(db_id(successor), point.fork_root).await.map_err(log_error)?;
+        let continued = ParentRoot::continued(self.db_ref(db)?, self.own.as_ref(), &Head::hot(genesis.clone())).await?;
+        let point = self.storage.loss_successor_root(db, continued.clone(), successor).await?;
+        continued.adopt_child(self.own.as_ref(), db_id(successor), point.fork_root).await.map_err(log_error)?;
         // Step 3: the fence timer, then the decision.
         // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);

@@ -2718,7 +2718,10 @@ async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
     use crate::{ColdRoot, ForkCut, ForkRoot};
 
     let cell = Cell::new();
-    let fork = ForkRoot { parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1, window: crate::DEFAULT_HISTORY_WINDOW };
+    let fork = ForkRoot {
+        parent: DATABASE, at: 7, root: [1; 32], parent_root: [2; 32], last_masking: Lsn(0), cut: ForkCut::Head, depth: 1,
+        window: crate::DEFAULT_HISTORY_WINDOW,
+    };
     let ordinary = ColdRoot::Fork(fork);
     let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork });
     assert!(cell.storage.admits_cold_root(CHILD, &ordinary, None));
@@ -2736,78 +2739,6 @@ fn a_committed_head_agrees_with_the_journal_until_a_masking_record_passes_it() {
     assert!(!QuorumHead { head: 12, last_masking: 8 }.agrees_through(committed).unwrap());
     let regressed = QuorumHead { head: 6, last_masking: 0 }.agrees_through(committed).unwrap_err();
     assert_eq!(regressed.code, "rtdb/journal-regressed");
-}
-
-#[tokio::test]
-async fn a_fork_opens_its_edge_before_it_reads_a_root_through_its_cut_and_its_settlement_closes_the_edge() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(&put(1, 1, "before the cut")).await.unwrap();
-    parent.flush().await.unwrap();
-    let cut = parent.head().cut().system_time;
-    parent.transact(&put(2, 2, "after the cut")).await.unwrap();
-
-    let point = parent.fork_root("copy", crate::ForkFrom::AsOf(cut)).await.unwrap();
-    assert_eq!(point.cap, Some(cut));
-    assert!(point.at >= parent.head().cut().basis.position(), "the root is cut through the head, past the fork's cut");
-    let edges = crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap();
-    assert_eq!(edges["copy"].roots, [(point.at, point.root)], "the edge records the root its fork read");
-    assert_eq!(parent.fork_root("copy", crate::ForkFrom::AsOf(cut)).await.unwrap().root, point.root, "a repeat keeps the edge");
-
-    let hold = super::fork::edge_hold_id("copy", point.at);
-    assert!(parent.state().holds.contains(hold), "the log holds the root's announce while the edge is open");
-    parent.close_fork_edge("copy").await.unwrap();
-    assert!(crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
-    assert!(!parent.state().holds.contains(hold), "closing the edge releases the hold");
-}
-
-#[tokio::test]
-async fn a_collection_pass_racing_a_fork_keeps_every_file_the_childs_root_names() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(&put(1, 1, "before the pass")).await.unwrap();
-    parent.flush().await.unwrap();
-    parent.transact(&put(2, 2, "added while the pass runs")).await.unwrap();
-    let (point, pass) = futures::join!(parent.fork_root("copy", crate::ForkFrom::Root(None)), cell.storage.collect_db(DATABASE));
-    let point = point.unwrap();
-    pass.unwrap();
-    cell.at(10 + 60_000_005);
-    collect_all(&cell).await;
-
-    assert_eq!(parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap(), (point.at, point.root));
-    cell.child(DATABASE, point.at, point.root).await;
-    let mut child = cell.reader(CHILD).await;
-    assert!(child.tx_status(&[1; 16]).await.is_ok(), "the file written before the pass is still there");
-    assert!(child.tx_status(&[2; 16]).await.is_ok(), "and so is the one the fork's root added after it");
-}
-
-#[tokio::test]
-async fn a_collection_pass_racing_a_fork_with_its_edge_but_no_root_yet_deletes_nothing_that_root_names() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let mut parent = cell.writer(DATABASE, 1).await;
-    parent.transact(&put(1, 1, "before the edge")).await.unwrap();
-    parent.flush().await.unwrap();
-    let newest = parent.newest_retained_announce(None).map(|(_, through, root)| (through, root));
-    assert!(newest.is_some());
-    crate::domain::open_edge(cell.store.as_ref(), DATABASE, "copy", 0, newest).await.unwrap();
-    let pending = &crate::domain::fork_edges(cell.store.as_ref(), DATABASE).await.unwrap()["copy"];
-    assert!(pending.roots.is_empty(), "the edge is pending");
-    assert_eq!(pending.newest, newest, "and pins the parent's newest root by name");
-    parent.transact(&put(2, 2, "added while the pass runs")).await.unwrap();
-    let (point, pass) = futures::join!(parent.fork_root("copy", crate::ForkFrom::Root(None)), cell.storage.collect_db(DATABASE));
-    let point = point.unwrap();
-    pass.unwrap();
-    cell.at(10 + 60_000_005);
-    collect_all(&cell).await;
-
-    parent.fork(rtdb_lineage::Inc(CHILD), point.at).await.unwrap();
-    cell.child(DATABASE, point.at, point.root).await;
-    let mut child = cell.reader(CHILD).await;
-    assert!(child.tx_status(&[1; 16]).await.is_ok());
-    assert!(child.tx_status(&[2; 16]).await.is_ok());
 }
 
 #[tokio::test]

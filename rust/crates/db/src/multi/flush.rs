@@ -538,7 +538,10 @@ impl MultiDatabase {
                 (newest.announce.chain, next(state.coordinates.lsn(newest.announce.through.0)?)?)
             }
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
-            None if state.journal_floor == Lsn(1) => (chain_seed(crate::head::incarnation(self.options.database)), Lsn(1)),
+            // A fork child's log starts after the parent root it was cut at, with `Forked`.
+            None if state.journal_floor == Lsn(1) || state.forked.is_some() => {
+                (chain_seed(crate::head::incarnation(self.options.database)), state.journal_floor)
+            }
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The journal was trimmed with no announced root")),
         };
         while from <= target {

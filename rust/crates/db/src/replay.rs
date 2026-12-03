@@ -17,20 +17,18 @@ use uuid::Uuid;
 use crate::journal::{Entry, Stream, journal_error, journal_head_regressed, journal_record_regressed, next, replay_order};
 use crate::multi::{hold::Holds, store_hold::StoreHolds};
 
-/// Maps virtual journal positions to application positions, starting at the parent cut for a fork.
+/// Maps journal positions to application positions, which are the same: a fork child's log continues its parent's
+/// positions from the root it was cut at, so no database numbers its own records from one.
 #[derive(Clone, Copy)]
-pub(crate) struct JournalCoordinates {
-    pub(crate) offset: u64,
-}
+pub(crate) struct JournalCoordinates;
 
 impl JournalCoordinates {
     pub(crate) fn position(self, lsn: Lsn) -> Result<u64> {
-        self.offset.checked_add(lsn.0).ok_or_else(|| invalid("The journal position overflows the basis"))
+        Ok(lsn.0)
     }
 
     pub(crate) fn lsn(self, position: u64) -> Result<Lsn> {
-        position.checked_sub(self.offset).map(Lsn)
-            .ok_or_else(|| invalid("The basis precedes the journal suffix"))
+        Ok(Lsn(position))
     }
 }
 
@@ -253,9 +251,7 @@ impl Committed {
     fn over(head: HeadState, catalogs: &Catalogs, floor: Lsn, root: Option<Announced>) -> Self {
         let announces = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
-        let coordinates = JournalCoordinates {
-            offset: head.meta.edge().map_or(0, |edge| edge.predecessor.through.0),
-        };
+        let coordinates = JournalCoordinates;
         Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(catalogs.adapter_receipt_retention),
@@ -315,7 +311,7 @@ impl Committed {
                 if fork.cut == crate::ForkCut::DeclaredLoss {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss());
                 }
-                let mut state = Self::over(head, catalogs, Lsn(1), None);
+                let mut state = Self::over(head, catalogs, next(cold.through())?, None);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
                 state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
@@ -500,14 +496,15 @@ impl Committed {
             }),
             _ => None,
         });
-        // A fork child with no root of its own opens from the parent root its first record pins.
+        // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
+        // after that root's position.
         let forked = match decoded.first().map(|first| (first.at, &first.entry.record)) {
-            Some((Lsn(1), Record::Forked { parent, at, root, cap })) => {
+            Some((first, Record::Forked { parent, at, root, cap })) if first == floor && Some(first.0) == at.checked_add(1) => {
                 Some((*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }))
             }
             _ => None,
         };
-        if root.is_none() && floor != Lsn(1) {
+        if root.is_none() && forked.is_none() && floor != Lsn(1) {
             return Err(ReplayError::failed(invalid("The retained journal names no announced catalog root"), None));
         }
         if root.is_none() && forked.is_none() {
@@ -738,7 +735,9 @@ impl Committed {
                     },
                     evidence: *root,
                 };
-                if lsn != Lsn(1) || self.transactions.head().meta.edge() != Some(expected) {
+                if self.root.is_some() || Some(lsn.0) != at.checked_add(1) || self.head.0.checked_add(1) != Some(lsn.0)
+                    || self.transactions.head().meta.edge() != Some(expected)
+                {
                     return Err(invalid("A fork child's basis is its first record"));
                 }
                 self.forked = Some((*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }));

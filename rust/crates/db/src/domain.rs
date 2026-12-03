@@ -99,6 +99,8 @@ pub struct DomainStorage {
     format_gate: Option<Arc<dyn crate::FormatGate>>,
     /// Replaces each database's keeper-witnessed interval as the time timed and funded writes are decided on.
     stamps: Option<Arc<dyn crate::StampSource>>,
+    /// Fork parents' roots, remembered as forks are cut and fork children open, for Logkeeper's `RootFetch`.
+    parent_roots: Arc<crate::multi::parent_roots::ParentRoots>,
 }
 
 impl DomainStorage {
@@ -124,7 +126,7 @@ impl DomainStorage {
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, obligation_sink: None, format_gate: None,
-            stamps: None,
+            stamps: None, parent_roots: Arc::new(crate::multi::parent_roots::ParentRoots::cached()),
         })
     }
 
@@ -143,6 +145,17 @@ impl DomainStorage {
     /// The same domain, whose writers raise a log's format floor only once `gate` admits it.
     pub fn with_format_gate(self, gate: Arc<dyn crate::FormatGate>) -> Self {
         Self { format_gate: Some(gate), ..self }
+    }
+
+    /// The same domain, remembering fork parents' roots in `roots`, which a node shares with the `RootFetch` it
+    /// verifies history proofs with.
+    pub fn with_parent_roots(self, roots: Arc<crate::multi::parent_roots::ParentRoots>) -> Self {
+        Self { parent_roots: roots, ..self }
+    }
+
+    /// Fork parents' roots the domain's residences remembered.
+    pub fn parent_roots(&self) -> Arc<crate::multi::parent_roots::ParentRoots> {
+        Arc::clone(&self.parent_roots)
     }
 
     /// The buffer pool every residence of the domain reads its objects through.

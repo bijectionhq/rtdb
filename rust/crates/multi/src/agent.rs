@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, ForkFrom, JobDispatcher, MultiDatabase, Won};
+use rtdb_db::{ColdImage, ColdParked, ColdRoot, DisposalProgress, DomainStorage, JobDispatcher, MultiDatabase, ParentRoot, Won};
 use rtdb_directory::{Db, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_journal_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Lsn, Predecessor, Versioned, WriterKey};
@@ -34,7 +34,7 @@ use tokio_util::sync::CancellationToken;
 use crate::residence::{MemberWorkers, worker_client_tls};
 use crate::cell::edge::writer_digest;
 use crate::cell::lifecycle::{CellLifecycle, Options as CellOptions, Outcome, Timing, checked, log_error, loss_undeclared};
-use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Rooted, Storage, Writer};
+use crate::cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
 use crate::cell::wire::parse_writer;
 use crate::cell::timers::{LocalRequests, Runner, TimerSink};
 use crate::cell::{Logs, rank};
@@ -724,29 +724,24 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(&self, parent: Db, from: ParentRoot, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.agent()?.residences.scratch(Inc(parent.0)).await?;
-            let image = ColdImage { root: from.root, through: from.through, last_masking: from.last_masking };
             let as_of = match at { ForkAt::AsOf(micros) => Some(Timestamp(micros)), ForkAt::Head | ForkAt::Position(_) => None };
-            let point = database.cold_fork_point(&image, &child.to_string(), as_of).await?;
+            let point = database.cold_fork_point(&from, &child.to_string(), as_of).await?;
             exact_fork(at, point.at)?;
-            let cold = point.cold(parent.0, window.of(point.window))?;
-            // Before the child's `Log::create`: its failover finds the fork root by digest.
+            let cold = point.cold(&from, window.of(point.window))?;
+            // Before the child's `Log::adopt`: its failover finds the fork root by digest.
             let buffers = self.agent()?.residences.storage().buffers();
             rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
             Ok(ForkPoint { fork_root: cold.root })
         })
     }
 
-    fn loss_successor_root(&self, lost: Db, successor: Db) -> Fut<'_, ForkPoint> {
+    fn loss_successor_root(&self, lost: Db, from: ParentRoot, successor: Db) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let agent = self.agent()?;
-            let newest = agent.residences.newest_root(Inc(lost.0)).await?.ok_or_else(|| {
-                Anomaly::unsupported("rtdb/fork-unrooted", format!("{lost} has no root to continue from"))
-            })?;
-            let mut database = agent.residences.scratch(Inc(lost.0)).await?;
-            let cold = database.fork_lost(&newest, successor.0).await?;
+            let mut database = self.agent()?.residences.scratch(Inc(lost.0)).await?;
+            let cold = database.fork_lost(&from, successor.0).await?;
             Ok(ForkPoint { fork_root: cold.root })
         })
     }
@@ -844,28 +839,6 @@ impl Writer for NodeWriter {
                 database.restore_to(Timestamp(as_of_micros), None).await?;
             }
             restore_mark(&database, before, as_of_micros).await
-        })
-    }
-
-    fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
-        Box::pin(async move {
-            let mut database = self.serving.database().lock().await;
-            let from = match at {
-                ForkAt::Head => ForkFrom::Root(None),
-                ForkAt::AsOf(micros) => ForkFrom::AsOf(Timestamp(micros)),
-                // At the head, the root after a flush is exact there; below it, the newest retained root at or below.
-                ForkAt::Position(position) if position >= database.head().cut().basis.position() => ForkFrom::Root(None),
-                ForkAt::Position(position) => ForkFrom::Root(Some(position)),
-            };
-            let point = database.fork_root(&child.to_string(), from).await?;
-            drop(database);
-            exact_fork(at, point.at)?;
-            let cold = point.cold(self.inc.0, window.of(point.window))?;
-            // Before the child's `Log::create`: its failover finds the fork root by digest. A restore's kept fork comes
-            // through here too.
-            let buffers = self.agent()?.residences.storage().buffers();
-            rtdb_db::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
-            Ok(ForkPoint { fork_root: cold.root })
         })
     }
 

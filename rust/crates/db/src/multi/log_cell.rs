@@ -12,9 +12,10 @@ use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{
     Epoch, Lsn,
     log::{
-        CellId, DbId, Feed, Head, Log, Next, PoolId, Record, Versioned, WriterKey,
+        CellId, DbId, EMPTY_CHAIN, Feed, Head, Log, Next, PoolId, Record, RootBasis, RootPrev, Versioned, WriterKey, db_ref,
         memory::MemoryLog,
         recording::{History, RecordingLog},
+        root_digest,
     },
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -22,6 +23,7 @@ use uuid::Uuid;
 
 use super::{
     FreshProbe, MultiDatabase, Won,
+    fork::ParentRoot,
     roots::{ColdImage, ColdRoot, ForkCut, ForkRoot},
     seat::{checked_head, log_anomaly},
 };
@@ -92,21 +94,38 @@ impl LogCell {
         self.bear(inc, &ColdImage::empty(window)?).await
     }
 
-    /// Creates `child` parked on its birth root `cold`, as its creator does: its root object first, then its head.
+    /// Creates `child` parked on its empty birth root `cold`, as its creator does: its root object first, then its head.
     pub async fn bear(&self, child: Uuid, cold: &ColdImage) -> Result<Versioned> {
         super::roots::put_birth_root(self.store.as_ref(), child, cold).await?;
         self.handle(OBSERVER).create(DbId(child), cold.root.clone()).await.map_err(log_anomaly)
     }
 
     /// Creates `child` parked on `parent`'s root announced through `at` with top-page digest `root`, read as `cut`, one
-    /// fork deeper than `parent`, keeping `window` from its first cut.
+    /// fork deeper than `parent`, keeping `window` from its first cut: its root object first, then its head, adopted on
+    /// a `RootBasis::Fork` cut at `at`.
+    /// `parent` may be awake, with no root Logkeeper's basis binds at `at`, so the basis is a stand-in: `parent`'s birth
+    /// root with `at` placeholder leaves on top, which Logkeeper's check of a fork's own chain admits as a cut at `at`.
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: rtdb_lineage::Digest, cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
         let parent_depth = super::roots::newest_cold(self.store.as_ref(), parent).await?.map_or(0, |root| root.depth());
+        let birth = self.store.get(&super::roots::root_key(parent, Lsn(0))?).await?;
+        let leaves = vec![[0; 32]; usize::try_from(at).map_err(|_| Anomaly::incorrect("rtdb.log-cell/fork-at", "The cut is past memory"))?];
+        let named = ParentRoot {
+            parent: self.parent_ref(parent),
+            prev: RootPrev { root: root_digest(&birth), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, leaves },
+            last_masking: Lsn(0),
+        };
         let cold = ColdImage::of(&ColdRoot::Fork(ForkRoot {
-            parent, at, root, cut, depth: parent_depth + 1, window: super::roots::birth_window(window)?,
+            parent, at, root, parent_root: named.prev.root, last_masking: Lsn(0), cut, depth: parent_depth + 1,
+            window: super::roots::birth_window(window)?,
         }))?;
-        self.bear(child, &cold).await?;
+        super::roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
+        named.adopt_child(&self.handle(OBSERVER), DbId(child), cold.root.clone()).await.map_err(log_anomaly)?;
         Ok(cold)
+    }
+
+    /// Where `db` lives in this cell, as Logkeeper names it.
+    pub fn parent_ref(&self, db: Uuid) -> rtdb_stream_journal::log::DbRef {
+        db_ref(CellId::new("cell").expect("a valid cell name"), PoolId::new("pool").expect("a valid pool name"), DbId(db))
     }
 
     /// What `inc`'s history has committed: its segment's committed end while it is awake, what its head records

@@ -1,7 +1,7 @@
 //! The writer seam: what the cell lifecycle needs from storage, as a narrow port.
 //!
 //! The storage lane implements it over `rtdb_db::DomainStorage` and `MultiDatabase` (`open_writer`, `park`,
-//! `restore_to`, `fork_root`/`close_fork_edge`, `loss_successor_root`); the lifecycle never touches storage otherwise. Every
+//! `restore_to`, `cold_fork_point`/`close_fork_edge`, `fork_lost`); the lifecycle never touches storage otherwise. Every
 //! method that writes through the log does so only through the `Log` it is handed, so a writer appends only to the
 //! segment of the `Hot` head this node's CAS installed.
 
@@ -11,19 +11,12 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_directory::{Db, DueKind, Millis};
+use rtdb_db::ParentRoot;
 use rtdb_journal_logkeeper::log::{Head, HeadVersion, Log, Lsn, Versioned};
 use serde::{Deserialize, Serialize};
 
 /// A boxed future of a port's answer.
 pub type Fut<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_types::Result<T>> + Send + 'a>>;
-
-/// A root exact at `through` (storage's `ColdImage`): a parked head's value, a cold restore's or fork's input.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Rooted {
-    pub root: Bytes,
-    pub through: Lsn,
-    pub last_masking: Lsn,
-}
 
 /// Something a database owes while it may be parked: a timer of `kind` due at `at`. Folded state, so it survives
 /// every crash; the writer hands its full set to [`timers::arm_owed`](super::timers::arm_owed) on every open and before
@@ -34,11 +27,11 @@ pub struct Owed {
     pub at: Millis,
 }
 
-/// Where a fork starts (storage's `fork_root`): the edge `lineage/<parent>` is written first, then a root with
-/// `through ≥` the cut is chosen, flushing if the cut is above the newest root (SPEC r4 §9 Q15).
+/// Where a fork starts (storage's `cold_fork_point`): the edge `lineage/<parent>` is written first, then the child's
+/// root over the parent root it is cut at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkPoint {
-    /// The child's head root: `ForkRoot{parent, root, cap, depth, window}`, encoded by storage.
+    /// The child's head root: `ForkRoot{parent, root, parent_root, cap, depth, window}`, encoded by storage.
     pub fork_root: Bytes,
 }
 
@@ -138,11 +131,6 @@ pub trait Writer: Send + Sync {
     /// as_of}` with the masking bit. No seal. Idempotent: a repeat at the same `as_of` changes nothing. Answers the
     /// restore's marker, from the fold's newest restore; `None` when the restore changed nothing.
     fn restore_to(&self, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
-    /// The fork edge to `child`, then the root it starts from, at `from` (as of a time, at a commit position, or at the
-    /// head), flushing when the
-    /// cut is above the newest root (storage's `fork_root`). Storage refuses `rtdb/fork-depth` past its limit of 8.
-    /// The child is born keeping `window` resolved over the parent's.
-    fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
     /// O7: keep superseded versions for `window` of system time (storage's `set_history_window`, a journalled record).
     /// Idempotent: the window already in effect appends nothing. Widening applies only going forward: history the old
     /// window already let go stays gone. Storage refuses `rtdb.multi/history-window` past 35 days.
@@ -189,11 +177,15 @@ pub trait Storage: Send + Sync {
     /// after the `Cold` head's root into a catalog-only root and seal the head to it through `log`, one CAS.
     /// Answers the restore's marker, as [`Writer::restore_to`] does.
     fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
-    /// A cold parent's fork: the edge, then `ForkRoot` over the parked root `from`.
-    fn cold_fork_root(&self, parent: Db, from: Rooted, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
-    /// A declared-loss successor's root: `ForkRoot{parent, root: newest root of the lost database, cap: none}`, marked
-    /// as a loss successor so [`Storage::may_serve`] holds it until the parent's lost `End` names it.
-    fn loss_successor_root(&self, lost: Db, successor: Db) -> Fut<'_, ForkPoint>;
+    /// A parked parent's fork: the edge, then `ForkRoot` over the parked root `from`, written as the child's root object
+    /// before the lifecycle adopts its head. Storage refuses `rtdb/fork-depth` past its limit of 8, and
+    /// `rtdb.multi/fork-position` for a position `from` is not exact at. The child is born keeping `window` resolved
+    /// over the parent's.
+    fn cold_fork_root(&self, parent: Db, from: ParentRoot, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
+    /// A declared-loss successor's root: `ForkRoot{parent, root: from, cap: none}` over `from`, the root the lost
+    /// database's awake head continues, marked as a loss successor so [`Storage::may_serve`] holds it until the
+    /// parent's lost `End` names it.
+    fn loss_successor_root(&self, lost: Db, from: ParentRoot, successor: Db) -> Fut<'_, ForkPoint>;
     /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
     /// Disposal of an ended database by reachability. `Some(at)`: files remain, try again at `at`.

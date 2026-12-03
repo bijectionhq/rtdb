@@ -21,7 +21,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::edge::{Control, Edge, Next as EdgeNext, writer_digest};
 use super::lifecycle::{CellLifecycle, LOSS_UNDECLARED, LossEvidence, NOT_LOST, Options, Outcome, Timing};
-use super::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Rooted, Storage, Writer};
+use super::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, Storage, Writer};
+use rtdb_db::ParentRoot;
 use super::timers::{LocalRequests, Runner};
 use super::{Logs, db_id, pool_id};
 
@@ -60,6 +61,16 @@ fn birth_window(window: Duration) -> Result<Duration> {
         return Err(Anomaly::incorrect("rtdb.multi/history-window", "birth window out of bounds"));
     }
     Ok(window)
+}
+
+/// A parent root the fake storage ignores, for a test calling storage directly.
+fn any_parent(db: Db) -> ParentRoot {
+    use rtdb_journal_logkeeper::log::{CellId, EMPTY_CHAIN, PoolId, RootBasis, RootPrev, db_ref};
+    ParentRoot {
+        parent: db_ref(CellId::new("cell").unwrap(), PoolId::new("p").unwrap(), db_id(db)),
+        prev: RootPrev { root: [0; 32], through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, leaves: Vec::new() },
+        last_masking: Lsn(0),
+    }
 }
 
 /// A fork child's root: its resolved window, recorded as its birth window.
@@ -116,10 +127,6 @@ impl Writer for FakeWriter {
     }
 
     fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
-    fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
-        let parent = *self.window.lock();
-        born_child(&self.born, child, parent, window)
-    }
     fn set_history_window(&self, window: Duration) -> Fut<'_, ()> {
         *self.window.lock() = window;
         ok(())
@@ -221,12 +228,12 @@ impl Storage for FakeStorage {
 
     fn cold_restore(&self, _db: Db, _log: Arc<dyn Log>, _as_of: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
 
-    fn cold_fork_root(&self, parent: Db, _from: Rooted, child: Db, _at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(&self, parent: Db, _from: ParentRoot, child: Db, _at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
         let parent = self.born.lock().get(&parent).copied().unwrap_or(rtdb_db::DEFAULT_HISTORY_WINDOW);
         born_child(&self.born, child, parent, window)
     }
 
-    fn loss_successor_root(&self, lost: Db, successor: Db) -> Fut<'_, ForkPoint> {
+    fn loss_successor_root(&self, lost: Db, _from: ParentRoot, successor: Db) -> Fut<'_, ForkPoint> {
         self.successors.lock().push(successor);
         ok(ForkPoint { fork_root: Bytes::from(format!("{LOSS}{lost}")) })
     }
@@ -1045,7 +1052,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     let evidence = || LossEvidence { keepers: genesis.members[..2].iter().map(|member| member.keeper.0).collect(), ..evidence() };
 
     let orphan = Db(uuid::Uuid::new_v4());
-    let point = storage.loss_successor_root(db, orphan).await.expect("successor root");
+    let point = storage.loss_successor_root(db, any_parent(db), orphan).await.expect("successor root");
     o.log.create(db_id(orphan), point.fork_root).await.expect("create");
     assert_eq!(head(&o.log, db).await, before, "the refused declaration sealed nothing");
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, LOSS_UNDECLARED);
@@ -1054,6 +1061,11 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     let Outcome::Created { db: successor } = o.lifecycle.declare_lost("n", &evidence()).await.expect("declare") else { panic!("no successor") };
     let Head::End { successor: Some((_, named)), lost: true, .. } = head(&o.log, db).await.head else { panic!("D did not end lost") };
     assert_eq!(named, db_id(successor), "the head records the successor link");
+    let Head::Cold { basis: RootBasis::Fork { parent, prev }, through, .. } = head(&o.log, successor).await.head else {
+        panic!("D′ is adopted on a Fork basis")
+    };
+    let Predecessor::Root { digest, through: continued, .. } = &genesis.predecessor else { panic!("D was woken from a root") };
+    assert_eq!((parent.db.0, prev.root, through), (db.0.as_u128(), *digest, *continued), "D′ names the root D's awake head continues");
     assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
     // The lost head carries the minority's certificate, which every reader accepts for a declared loss: it answers
     // Gone (the name binds the successor), not Elsewhere in its own pool.
@@ -1168,6 +1180,27 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
     runner.pass_prefix(armed[0].prefix(), armed[0].at).await.expect("pass");
     assert_eq!(*storage.closed_edges.lock(), vec![(parent, child)], "the timer closes the edge and releases its hold");
     assert!(markers(&registers, &p, child, DueKind::ForkEdge).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_awake_parent_parks_and_its_fork_child_is_adopted_on_a_fork_basis_naming_the_parked_root() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let parent = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(parent, false).await.expect("wake"), Outcome::Writing { db: parent });
+
+    let Outcome::Created { db: child } = x.lifecycle.fork("n", "c", None, ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW }).await.expect("fork") else { panic!("no child") };
+    let Head::Cold { root, through, chain, .. } = head(&x.log, parent).await.head else { panic!("the parent parked to be forked") };
+    let born = head(&x.log, child).await;
+    let Head::Cold { basis: RootBasis::Fork { parent: named, prev }, through: cut, .. } = &born.head else { panic!("on a Fork basis") };
+    assert_eq!(named.db.0, parent.0.as_u128());
+    assert_eq!((prev.root, prev.through, prev.chain), (rtdb_journal_logkeeper::log::root_digest(&root), through, chain),
+        "the basis names the parent's parked root by digest");
+    assert_eq!(*cut, through, "the child continues from the parent's root");
+    assert_eq!(born.version, HeadVersion(1));
 }
 
 #[tokio::test]
@@ -1594,7 +1627,7 @@ async fn may_serve_refuses_a_loss_successor_its_parents_head_does_not_name() {
     let lost = created(&o, "n").await;
     for parent in [lost, Db(uuid::Uuid::new_v4())] {
         let successor = Db(uuid::Uuid::new_v4());
-        let point = storage.loss_successor_root(parent, successor).await.expect("successor root");
+        let point = storage.loss_successor_root(parent, any_parent(parent), successor).await.expect("successor root");
         o.log.create(db_id(successor), point.fork_root.clone()).await.expect("create");
         assert!(!storage.may_serve(successor, &point.fork_root).await.expect("may serve"), "a parent with no lost End, or no head");
         assert_eq!(o.lifecycle.wake(successor, false).await.unwrap_err().code, LOSS_UNDECLARED);

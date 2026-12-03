@@ -446,9 +446,9 @@ Per table is enough: an erase names entities of particular tables, and a publica
 
 ### 11.2 Fork order (§7) and the collection race (§5, T4)
 
-A fork opens its edge in the parent's lineage manifest, `lineage/<parent>` in the domain store, by compare-and-swap, and only then reads its root: `MultiDatabase::fork_root(child, ForkFrom)` does both, so the order cannot be broken from outside.
-The holding port's `retained_root` and `fork_point` gave way to `fork_root` and `close_fork_edge`.
-The root is cut through the parent's head, after a flush, so its system time reaches the fork's cap; `fork_point` refuses `rtdb/fork-root-behind` otherwise.
+A fork opens its edge in the parent's lineage manifest, `lineage/<parent>` in the domain store, by compare-and-swap, and only then reads its root: `MultiDatabase::cold_fork_point(parent_root, child, cap)` does both, so the order cannot be broken from outside.
+A child is cut at a parked root of its parent, which an awake parent cuts by parking first, and its head is adopted on Logkeeper's `RootBasis::Fork` naming that root.
+The parked root is cut through the parent's head, after a flush, so its system time reaches the fork's cap.
 The lifecycle closes the edge once the child binds or aborts, and on a refused root; a disposal sweeps the manifest.
 Collection still walks every database's registered roots, a superset of the walk through edges §5 describes, so T4 holds with edges listed after the deletions are computed; a collector that walks only a database's family through its edges, for L9, is a later step.
 
@@ -495,7 +495,8 @@ The register of formats:
 | 24 | schema pages recording the ordinal the oid allocator gave each definition version as its write was applied, keyed by its catalog scope, `_id` and version; definition rows and ranked declarations that carry no ordinal; refused. |
 | 25 | stats pages punctured by an erase job and replaced, for the issuer's subtree, by a successor on the page's own leaf naming a patch of the page without the erased tables' sketches; custody response admissions in the fold metadata whose `key_generation` is absent for a Multi read; refused. |
 | 26 | root objects and `Cold` root bytes in root format 5, which carry no log chain digest: a `Cold` head's chain and its Logkeeper `RootBasis` (`Segment`, `Reroot`, `Empty`) are the one copy, against which a root is checked by digest and position; a cold re-root names the leaf digests of the records it folds; Logkeeper log format 7 (`82749f98`), whose fence replies are signed by keepers' CA-bound identities; refused. |
-| 27 | written: erase selector records as one create-only object per issuer and key digest (`data/<domain>/erase-ledger/selectors/<issuer>/<sha256 of key>`) holding the selector's digest, where a directory of one empty object per digest stood; audit records (`data/<domain>/erase-ledger/audited/<issuer>/<position>/<sha256 of object key>`) naming each object an erase's audit read clean. |
+| 27 | erase selector records as one create-only object per issuer and key digest (`data/<domain>/erase-ledger/selectors/<issuer>/<sha256 of key>`) holding the selector's digest, where a directory of one empty object per digest stood; audit records (`data/<domain>/erase-ledger/audited/<issuer>/<position>/<sha256 of object key>`) naming each object an erase's audit read clean; refused. |
+| 28 | written: root objects and `Cold` root bytes in root format 6, whose `ForkRoot` names the parent root object's digest and the parent's last masking position at the cut; fork children adopted on Logkeeper's `RootBasis::Fork` at the parent root's `through`, whose own log continues the parent's positions from there rather than from one. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 
@@ -510,7 +511,7 @@ The grace still applies on top, and so does its window between the last catch-up
 ### 11.6 Edges hold their roots (SPEC r4 Q13)
 
 A fork edge records the parent's newest root by name when it opens, and collection walks it while the edge is open, so a pending edge needs no argument about the registry.
-The 15-minute basis hold is gone: `retained_root` holds nothing, `fork_root` appends a hold with no deadline for the root it reads, and `close_fork_edge` releases it as it closes the edge.
+The 15-minute basis hold is gone: a parked parent appends nothing, its edge keeps the root it names, and `close_fork_edge` releases any hold an earlier fork of an awake parent appended as it closes the edge.
 The lifecycle's `BASIS_HOLD` bound on the intent's timer went with it.
 An edge whose bind or abort could not reach the parent's holder stays open, with its hold, until a later close.
 

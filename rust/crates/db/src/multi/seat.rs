@@ -6,11 +6,15 @@ use std::sync::Arc;
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{
     Epoch, Lsn,
-    log::{DbId, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, SegmentRef, Versioned, continues, root_digest},
+    log::{
+        DbId, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, RootBasis, SegmentRef, Versioned, continues,
+        root_digest,
+    },
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
+use uuid::Uuid;
 
-use super::{MultiDatabase, Tenure, roots::{ColdImage, ColdRoot}};
+use super::{MultiDatabase, Tenure, fork::ParentRoot, roots::{ColdImage, ColdRoot}};
 use crate::{journal::Seat, replay::Committed};
 
 /// A `Hot` head this node's CAS installed: `segment` is the one this writer alone appends to.
@@ -120,7 +124,10 @@ impl MultiDatabase {
     /// It reads the head first and refuses `rtdb/no-writer` unless the head names `won.segment` at `won.version`: a
     /// writer appends nothing until it has observed its own CAS (SPEC r4 §2.3). It opens from `won.root`, replays the
     /// records above it from `won.tail` and its own segment, settles what a previous writer left
-    /// pending, and only then appends. A fork child's first writer appends `Forked` as the log's first record.
+    /// pending, and only then appends. A fork child's first writer appends `Forked` as the first record of its own,
+    /// right after the parent root's `through`.
+    /// When the genesis names the root it opens from, the root's basis is checked as [`MultiDatabase::check_root_basis`]
+    /// checks it.
     pub async fn open_writer(&mut self, won: Won) -> Result<Pos> {
         if self.writer.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/open-writer",
@@ -132,14 +139,16 @@ impl MultiDatabase {
             _ => return Err(super::no_writer()),
         }
         let cold = won.root.decode()?;
-        if let Predecessor::Root { digest, through, chain, basis } = &won.segment.genesis.predecessor
-            && root_digest(&won.root.root) == *digest
-        {
-            if *through != cold.through() {
-                return Err(Anomaly::fault("rtdb/root-mismatch", "The root a wake opens from is not exact where its genesis names it"));
+        let named = match &won.segment.genesis.predecessor {
+            Predecessor::Root { digest, through, chain, basis } if root_digest(&won.root.root) == *digest => {
+                if *through != cold.through() {
+                    return Err(Anomaly::fault("rtdb/root-mismatch", "The root a wake opens from is not exact where its genesis names it"));
+                }
+                basis.check(*through, chain, won.log.verifier()).map_err(|_| fence_certificate())?;
+                Some(basis.clone())
             }
-            basis.check(*through, chain, won.log.verifier()).map_err(|_| fence_certificate())?;
-        }
+            _ => None,
+        };
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let tenure = Tenure { epoch: Epoch(won.version.0) };
         self.stream = self.stream.seated(Seat {
@@ -150,18 +159,22 @@ impl MultiDatabase {
         self.clear_exact_mirror();
         let state = Committed::from_cold(self.options.database, &self.catalogs, &cold).await?;
         self.install_committed(state);
+        if let Some(basis) = &named {
+            self.check_root_basis(&cold, basis).await?;
+        }
         self.refresh().await?;
         self.witnessed.resume(self.state().witnessed.clone());
         if self.state().epoch > tenure.epoch {
             return Err(super::no_writer());
         }
         self.tenure = Some(tenure);
-        if matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { .. }) && self.state().head == Lsn(0) {
+        let unwritten = self.state().head == cold.through();
+        if matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { .. }) && unwritten {
             // A failover finds these bytes only as a root object, so a creator that skipped writing it is covered here.
             super::roots::put_birth_root(self.store.as_ref(), self.options.database, &won.root).await?;
         }
         let first = match cold {
-            ColdRoot::Fork(fork) if self.state().head == Lsn(0) => Some(rtdb_format::journal::Record::Forked {
+            ColdRoot::Fork(fork) if unwritten => Some(rtdb_format::journal::Record::Forked {
                 parent: fork.parent, at: fork.at, root: fork.root, cap: fork.cap().map(|cap| cap.0),
             }),
             _ => None,
@@ -169,6 +182,29 @@ impl MultiDatabase {
         self.start_writer(tenure, first).await?;
         let state = self.state();
         Ok(Pos(state.coordinates.position(state.head)?))
+    }
+
+    /// What Logkeeper's check of `basis`, the basis `cold` was installed on, cannot see, with `cold`'s fold installed:
+    /// - a fork child's `RootBasis::Fork` names the parent and the parent root its `ForkRoot` names
+    ///   ([`FORK_BASIS`]); the parent root, read from the store by that digest, is remembered for Logkeeper's
+    ///   `RootFetch`, and a read that fails only goes unremembered.
+    async fn check_root_basis(&self, cold: &ColdRoot, basis: &RootBasis) -> Result<()> {
+        match (cold, basis) {
+            (ColdRoot::Fork(fork), RootBasis::Fork { parent, prev }) => {
+                if Uuid::from_u128(parent.db.0) != fork.parent || prev.root != fork.parent_root {
+                    return Err(Anomaly::fault(FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
+                }
+                let named = ParentRoot { parent: parent.clone(), prev: (**prev).clone(), last_masking: fork.last_masking };
+                match named.object(self.store.as_ref()).await {
+                    Ok(bytes) => self.options.domain_storage.parent_roots().remember_root(parent.clone(), prev, bytes),
+                    Err(error) => tracing::warn!(database = %self.options.database, code = %error.code,
+                        "A fork child's parent root was not read, so a proof over it reads it again"),
+                }
+                Ok(())
+            }
+            (ColdRoot::Fork(_), _) => Err(Anomaly::fault(FORK_BASIS, "A fork child's head is not on a Fork basis")),
+            _ => Ok(()),
+        }
     }
 
     /// A member of this writer's segment fenced or expired it, or was lost: the writer must self-seal ([`Won::reseal`]).
@@ -192,6 +228,9 @@ impl MultiDatabase {
 /// (`LogError::InvalidFence`).
 pub const FENCE_CERTIFICATE: &str = "rtdb/fence-certificate";
 
+/// The code of a fork child whose head's basis is not a `Fork` naming the parent root its `ForkRoot` names.
+pub const FORK_BASIS: &str = "rtdb/fork-basis";
+
 /// Checks a head value read from a register before anything acts on it: following its `successor`, adopting it,
 /// answering `Gone` or `Elsewhere` from it, waking, restoring, reading or forking from it, a timer settling on it. The
 /// register's compare-and-set cannot inspect values (the TLA+ round-2 reader rule), so every reader checks the
@@ -208,7 +247,7 @@ pub fn checked_head(head: &Head, verifier: &dyn IdentityVerifier) -> Result<()> 
     head.check_basis(verifier).map_err(|_| fence_certificate())
 }
 
-fn fence_certificate() -> Anomaly {
+pub(super) fn fence_certificate() -> Anomaly {
     Anomaly::fault(FENCE_CERTIFICATE, "A head's root basis does not admit the end and chain it records")
 }
 
