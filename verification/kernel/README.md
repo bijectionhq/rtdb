@@ -138,8 +138,8 @@ These are CG §1, unchanged, with B5 and LK-T refinements marked.
 | **G18** Third-party verifiable history | Bytes at position, prefix consistency, lineage; **"which transaction it encodes" holds while the body is retained and its key lives (OD-ER15)** | Multi over LK G10/G11 | `journal-logkeeper` adapter, lineage | LK G10 (imported); ER-22 |
 | **G19** Tenant isolation | Capability-scoped; routing never crosses tenants; noninterference of rows, scores and errors (OD-22). **Revision 2: sharing forks stay within one tenant, and an ERASE capability covers every member of the fork domain (U8, X37). G19.4: noninterference per label scope, for rows, scores, errors and change pages (U19, X30)** | Hosted (G19.4: engine) | admission check and `π_L` in the engine | `RTDB.Multi.Noninterference` (rows/scores/errors instance) |
 | **G20** Budgets, fair share, idle cost | Typed budget refusals; **idle cost is zero periodic writes (B5 D5, RK "renews nothing", X8 lazy lease)** | Hosted | engine budget hooks | B5 D5 |
-| **G21** Funded call at most once | — | **Bijection** (moves out, OD-11) | none in RTDB | — |
-| **G22** Legal holds and custody policy | Engine contribution: G6.2, `Hold` roots, key domains, G19 grants | **Bijection** policy | `Hold` (X17) | — |
+| **G21** Funded call at most once | Bijection preserves the recorded funded verdict and applies the funded effect at most once | **Bijection** (OD-11, J27) | — | [`Scope.g21`](https://github.com/bijectionhq/bijection/blob/dc45124b3c67ae09d16f3888eab850621af59c70/verification/lean/Bijection/System/Scope.lean#L70) |
+| **G22** Legal holds and custody policy | Engine contribution: G6.2, `Hold` roots, key domains, G19 grants | **Bijection** policy (J27) | `Hold` (X17) | [`Scope.g22`](https://github.com/bijectionhq/bijection/blob/dc45124b3c67ae09d16f3888eab850621af59c70/verification/lean/Bijection/System/Scope.lean#L78) |
 
 **Proposed additions** (each is an owner decision):
 - **G8.5 Backups** (OD-LF-9; U10; restated for U8 × U10, CS S6). An exported in-domain backup at cut `c` restores exactly `Fold(H_d[..c])` into a fresh incarnation, offline, **unless an ERASE committed after `c` has reached `δ + P`, in which case the restore refuses `rtdb/backup-erased{e}`**. Independent exports re-encrypt under their own keys and are outside G12 (they are plaintext already handed to a client, as far as the erasure contract goes).
@@ -665,7 +665,7 @@ The counts (`git ls-tree` at `origin/main` `3cca8b9d65`):
 | Lean | `multi/lean/{HeldWorldsOrder,OrderedCapacity,TimedEvidenceAudit,InstalledJournalGuards,ReplayPermit,ServingFailure}` | **Discard** with CG rows 2–5, 10; B5 | W8 |
 | Lean | `RetainedAudit` (audit half) | **Port** → `Multi/Lineage` (G18) | W8 |
 | Lean | `StagedPrefix`, `QueuedReadBack`, `ReadBackInterleaving` | **Port** → `Core/Resolve` (G2, G3 basis); re-examine `a_visible_frame_can_apply_before_its_receipt` under OD-LF-2 | W1 |
-| Lean | `PrivateReplay`, `CheckpointCopyEvidence` | **Move** with funding (Bijection) and hosted staging | W9 |
+| Lean | `PrivateReplay`, `CheckpointCopyEvidence` | **Retire after porting**. Bijection restates funded replay and custody obligations in `Laws/*` (J27, J32) | W9 |
 | Lean | `HostedTrieRelease` | **Port** to `Reclaim/Refines/Multi` or retire with hosted rows | W3 |
 | Lean | `.lean.in` Store/effect projections (`OrderedEffect*`, `OrdinaryStore*`, `BranchIndex*`, and on `origin/main` `FactClosePolicyJson`, `MixedJournalRoundtrip`, `MixedOriginalReceipt`) with their `.py` generators | **Move** with the Store adapter (OD-18), restated against `Core/Resolve` | W9 (move), Store owner |
 | Lean | `dev/lean/{CheckpointReplay,CheckpointTrim,IdempotencyWindow,Quorum,Recency,RepairBoundary,TemporalCeiling,TemporalHistory,TemporalProjection}` (all nine) | **Delete** (stale copies of `verification/multi/lean` files, LF F-16); the live copies carry the verdicts | W9 |
@@ -689,7 +689,7 @@ The counts (`git ls-tree` at `origin/main` `3cca8b9d65`):
 | TLA | `ForkPublication`, `LineageRetirementAdmission`, `JournalProvenance` (*inferred*: forks, lineage, provenance) | **Port** to `RTDBErase.tla` forks (ER-14) and `Multi/Lineage` (G16.4, G18), then retire | W7, W8 |
 | TLA | `FrozenReceiptCut` (*inferred*) | **Port** → `Core/Resolve` receipt laws, then retire | W1 |
 | TLA | `SystemClock` (Apalache) | **Port** → `Core/History/Time` (TS*), then retire | W4 |
-| TLA | `ExactMarkerSettlement`, `SourceRetirementSettlement` (*inferred*: funded settlement) | **Move** to Bijection with settlement (E24), or retire if no Bijection owner takes them | W9 |
+| TLA | `ExactMarkerSettlement`, `SourceRetirementSettlement` (*inferred*: funded settlement) | **Retire after porting**. Bijection restates settlement obligations in `Laws/*` (E24, J27, J32) | W9 |
 | TLA | `DelegatedScan` | **Retire** (query distribution; not kernel) | W9 |
 | TLA | `dev/tla/RTDBDeletion` (`LeaseTtl`, `UploadLag` constants) | **Retire** (clocked deletion; ER-15 and RL-15 cover disposal) | W9 |
 | **Apalache** | every module `run.py` checks with Apalache | **Port** each invariant to a TLC configuration of its fragment or to Lean, then remove the Apalache arguments | owner of the module's fragment |
@@ -701,7 +701,7 @@ The counts (`git ls-tree` at `origin/main` `3cca8b9d65`):
 | TLA | `S3KeyCustody` | **Keep**, moved to `keystore-file` qualification (DEC-E20) | W7 |
 | TLA | `ordered-index/{ErasureCleanup,ErasureRelease,CatalogRetirement,Checkpoint,ScopeRetirement}` | Erasure → **retire after porting** (ER-18, ER-4); catalog/scope retirement → `RTDBCompaction.tla`; `Checkpoint` → retire | W7, W5, W9 |
 | TLA | `LeaseAdmission`, `WriterClockLease`, `PlacedServingAuthority`, `ReadCurrencyAnchor`, `RenewedResidenceHold`, `ActiveLogletReadIndex`, `PhysicalJournalQuorum`, broker, `Hosted*`, `Owned*`, `Terminal*`, `Archive*`, `RecoveryCustodyHandoff`, `ReferenceReadDisposal`, `ReferenceDisposalPublication`, `TombstoneDisposal`, `ArchiveCustodyTransitions`, `RepairArchiveCustody` | **Retire** with their mechanisms | W9 |
-| TLA | `PlacedReceiverSlots*`, `PlacedAttemptOutcome`, `FundedRecoveryEndgame`, `AudienceWriterHandoff`, `OwnedRetirementAuthorization`, `ExternalConfirmation` | **Move** to Bijection | W9 |
+| TLA | `PlacedReceiverSlots*`, `PlacedAttemptOutcome`, `FundedRecoveryEndgame`, `AudienceWriterHandoff`, `OwnedRetirementAuthorization`, `ExternalConfirmation` | **Retire after porting**. Bijection restates the obligations in `Laws/*` (J27, J32) | W9 |
 | TLA | `multi/tla/*` (`RTDBRecovery*`, `RTDBSetupReplay*`, `RTDBReplayResolver*`, `RTDBCellTransfer*`, `RTDBReplayPermit`, `RTDBServing*`); `dev/tla/RTDBRecovery*` | **Retire after porting** (LF §3.4): `EarlyTrim` → a `may_trim` control, `LostQuorum` → the G9 witness; `dev/tla/RTDBRecoveryIdentity` → `Multi/Lineage` | W8 (lane), W9 (`dev/tla`) |
 | **Alloy** | `Reclamation.als` | **Port** → `Reclaim/{Graph,Safety}`, then retire Alloy | W3 |
 | **Maude** | `Resolution.maude` | **Port** → `Core/Resolve`, then retire Maude | W1 |
@@ -930,7 +930,7 @@ This consolidates CG §6 (rows 1–31), LF §2.4/D1–D5, RK §2.4, B3 conflicts
 | E23 | Directory-managed installed-journal mode | `db`, `server` | Del | — (OD-10) | U13 |
 | E24 | Funding, settlement, Timed Store, legacy funded appointments | `server/src/multi/activation/operator/settlement.rs`, funded `tx` paths, `PrivateReplay` | Mv | Bijection (OD-11, OD-12) | U13 |
 | E25 | Hosted operation index and route queue in the activation stream | `server/src/multi/activation*` | Mv | hosted platform store (OD-19) | U13 |
-| E26 | `rtdb.store.v1` as an engine protocol | `store`, `index/src/branches/store/**`, Store `.lean.in` and Verus areas. Label projection stays in `index/src/branches/visibility.rs` (X30). | Mv | W11's `rtdb-adapter` crate implements `rtdb.adapter.v1` over Arrow Flight with `submit`, `read`, `changes`, `hold` and `handoff` (J1/J34). The schema is `rust/proto/rtdb.adapter.v1.proto`. The adapter uses `fold::changes` and feed-cursor `Hold`. The Multi owners wire the server. Store retirement follows Bijection W7 S10 (J33). | U13 |
+| E26 | `rtdb.store.v1` as an engine protocol | `store`, `index/src/branches/store/**`, Store `.lean.in` and Verus areas. Label projection stays in `index/src/branches/visibility.rs` (X30). | Mv | W11's `rtdb-adapter` crate implements `rtdb.adapter.v1` over Arrow Flight with `submit`, `read`, `changes`, `hold` and `handoff` (J1/J34). The schema is `rust/proto/rtdb.adapter.v1.proto`. The adapter uses `fold::changes` and feed-cursor `Hold`. The Multi owners wire the server. Store retirement follows Bijection W7 S10 at a pushed Bijection revision (J33). | U13 |
 | E27 | XTDB/JVM parity guarantees; `JvmTriePendingLogs` | docs, Lean | Del | — (OD-20) | U13 |
 | E28 | Separate permit and erasure leases | `clock.rs`, ER `fresh_enough` design | Del (merge) | `tenure::lease` (X8) | U2 |
 | E29 | `dev/lean/*`, `dev/tla/RTDBRecovery*` stale copies | `dev/` | Del | `verification/rtdb` | — |
