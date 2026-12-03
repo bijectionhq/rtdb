@@ -69,6 +69,35 @@ theorem declared_successor_closes_acks {error requested closure observed publish
   exact (Nat.not_lt_of_ge (Nat.le_trans enoughRealTime (Nat.mul_le_mul_right _ longer)))
     (stale_service_bounded holder leased requestBeforeUse)
 
+def quietFloorCoversLease (window rateError quiet : Nat) : Prop :=
+  rateError < scale ∧ window * (scale + rateError) ≤ quiet * (scale - rateError)
+
+/-- A keeper measuring quiet can run fast while the displaced holder runs slow. -/
+theorem quiet_claim_excludes_prior_service {error requested quietSince grant now window quiet : Nat}
+    (holder keeper : Rate error)
+    (requestBeforeQuiet : requested ≤ quietSince) (quietBeforeGrant : quietSince ≤ grant)
+    (requestBeforeUse : requested ≤ now)
+    (leased : valid (holder.reading requested) (holder.reading now) window)
+    (keeperMonotonic : keeper.reading quietSince ≤ keeper.reading grant)
+    (observed : quiet ≤ keeper.reading grant - keeper.reading quietSince)
+    (floor : quietFloorCoversLease window error quiet) : now < grant :=
+  declared_successor_closes_acks holder keeper requestBeforeQuiet (Nat.le_refl quietSince)
+    quietBeforeGrant requestBeforeUse leased
+    ⟨floor.1, keeperMonotonic, Nat.le_trans floor.2 (Nat.mul_le_mul_right _ observed)⟩
+
+example :
+    defaultWindow * scale ≤ 30_031_000 * (scale - defaultRateError) ∧
+    30_031_000 ≤ 30_040_010 ∧ valid 0 29_979_990 defaultWindow ∧
+    30_010_000 * (scale + defaultRateError) = 30_040_010 * scale ∧
+    30_010_000 * (scale - defaultRateError) = 29_979_990 * scale := by
+  unfold valid
+  decide
+
+example : ¬ quietFloorCoversLease defaultWindow defaultRateError 30_060_000 ∧
+    quietFloorCoversLease defaultWindow defaultRateError 30_061_000 := by
+  unfold quietFloorCoversLease
+  decide
+
 structure ServingLease where
   requestedAt : Nat
   window : Nat
