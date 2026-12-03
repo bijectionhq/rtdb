@@ -26,6 +26,16 @@ const AFTER_CUT: &[Write] = &[Write::Put(2, "two again"), Write::Delete(3), Writ
 
 type Documents = BTreeMap<Iid, StructFields<Value>>;
 
+/// The IID both routes key an integer `_id` by: SQL's `_id` and Multi's `EntityId` each derive it through this.
+fn iid(id: i64) -> Iid { EntityId::Integer(id).iid() }
+
+/// Each live entity's text by `_id` at the end of each cut.
+const EXPECTED: [&[(i64, &str)]; 2] = [&[(1, "one"), (2, "two"), (3, "three")], &[(1, "one"), (2, "two again"), (4, "four")]];
+
+fn texts(documents: &Documents) -> BTreeMap<Iid, Value> {
+    documents.iter().map(|(iid, cells)| (*iid, cells.get("text").cloned().expect("every row has its text"))).collect()
+}
+
 impl Write {
     fn sql(&self) -> String {
         match self {
@@ -139,14 +149,11 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen_and_in_defau
     let default = default_route().await;
     let multi = multi_route().await;
     for (cut, ((default_live, default_reopened), (multi_live, multi_reopened))) in default.iter().zip(&multi).enumerate() {
+        let expected = EXPECTED[cut].iter().map(|(id, text)| (iid(*id), Value::Utf8((*text).into()))).collect::<BTreeMap<_, _>>();
+        assert_eq!(texts(default_live), expected, "default mode, cut {cut}: the entities by `_id`");
+        assert_eq!(texts(multi_live), expected, "Multi, cut {cut}: the entities by `_id`");
         assert_eq!(default_live, default_reopened, "default mode, cut {cut}: a flush and reopen changes no answer");
         assert_eq!(multi_live, multi_reopened, "Multi, cut {cut}: a flush and a fresh reader change no answer");
         assert_eq!(default_live, multi_live, "cut {cut}: both modes give the same answer");
     }
-    let text = |documents: &Documents| documents.values()
-        .map(|cells| cells.get("text").cloned().expect("every row has its text")).collect::<Vec<_>>();
-    assert_eq!(default[0].0.len(), 3);
-    assert_eq!(default[1].0.len(), 3, "the second cut deleted one entity and added another");
-    assert!(text(&default[1].0).contains(&Value::Utf8("two again".into())));
-    assert!(!text(&default[1].0).contains(&Value::Utf8("three".into())));
 }
