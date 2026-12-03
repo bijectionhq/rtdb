@@ -2,13 +2,13 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use rtdb_reclaim::{
-    Age, Cuts, Edges, Incarnation, IoPermit, LocalId, Position, Proposal, RootError, RootId,
-    RootTable, Target,
+    Age, Cuts, Edges, Incarnation, IoPermit, LocalId, Position, Proposal, ReadOutcome, RootError,
+    RootId, RootTable, Target,
 };
 use rtdb_types::Anomaly;
 use uuid::Uuid;
 
-use crate::{Error, ObjectStore, Result, allocation::ObjectAllocator};
+use crate::{Error, IoRegion, ObjectStore, Result, allocation::ObjectAllocator};
 
 use super::{
     allocate::AllocationWriter,
@@ -135,6 +135,7 @@ impl SessionRoots {
         Ok(Arc::new(ReadRoot {
             session: self.clone(),
             local,
+            cut,
         }))
     }
 
@@ -240,9 +241,21 @@ fn refused(error: RootError) -> Anomaly {
 pub struct ReadRoot {
     session: Arc<SessionRoots>,
     local: LocalId,
+    cut: Position,
 }
 
 impl ReadRoot {
+    /// Classifies a missing provider object at this cut using the latest authenticated ledger revision.
+    /// The caller invokes this after the protected provider operation reports absence.
+    pub async fn classify_missing(&self) -> rtdb_types::Result<ReadOutcome> {
+        let snapshot = IoRegion::without_read_authority(self.session.ledger.read()).await?;
+        Ok(rtdb_reclaim::classify_session(
+            snapshot.state(),
+            self.session.session(),
+            self.cut,
+        ))
+    }
+
     /// Stops admitting reads and releases this slot when provider work drains.
     pub fn close(&self) {
         self.session.table.lock().drop_local(self.local);

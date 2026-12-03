@@ -8,8 +8,8 @@ use tokio_util::{
 
 tokio::task_local! {
     static RETAINED_OWNER: Arc<dyn Send + Sync>;
-    static READ_LEASE: Arc<ReadLease>;
-    static HELD_VIEW: Arc<HeldView>;
+    static READ_LEASE: Option<Arc<ReadLease>>;
+    static HELD_VIEW: Option<Arc<HeldView>>;
     static READ_CANCELLATION: CancellationToken;
     static IO_CLASS: IoClass;
 }
@@ -137,16 +137,24 @@ impl IoRegion {
         view: Arc<HeldView>,
         work: F,
     ) -> F::Output {
-        let view = match HELD_VIEW.try_with(Arc::clone) {
-            Ok(parent) if !Arc::ptr_eq(&parent, &view) => HeldView::nested(parent, view),
+        let view = match Self::current_held_view() {
+            Some(parent) if !Arc::ptr_eq(&parent, &view) => HeldView::nested(parent, view),
             _ => view,
         };
-        HELD_VIEW.scope(view, work).await
+        HELD_VIEW.scope(Some(view), work).await
+    }
+
+    pub(crate) async fn without_read_authority<F: std::future::Future>(work: F) -> F::Output {
+        HELD_VIEW.scope(None, READ_LEASE.scope(None, work)).await
+    }
+
+    fn current_held_view() -> Option<Arc<HeldView>> {
+        HELD_VIEW.try_with(Clone::clone).ok().flatten()
     }
 
     /// Transfers this read's held authority before spawning work that may admit reads of its own.
     pub fn inherit_reading<F: std::future::Future>(work: F) -> impl std::future::Future<Output = F::Output> {
-        let view = HELD_VIEW.try_with(Arc::clone).ok();
+        let view = Self::current_held_view();
         let work = Self::in_class(IoClass::Foreground, crate::sealing::PlaintextView::inherit(Self::leased(None, work)));
         async move {
             match view {
@@ -172,16 +180,16 @@ impl IoRegion {
     /// Returns the work itself or its scoped future, so a lease adds no copy of the work to the caller's future.
     pub fn leased<F: std::future::Future>(lease: Option<Arc<ReadLease>>, work: F) -> impl std::future::Future<Output = F::Output> {
         use tokio_util::either::Either;
-        let lease = match (lease, READ_LEASE.try_with(Arc::clone).ok()) {
+        let lease = match (lease, Self::current_read_lease()) {
             (Some(lease), Some(parent)) => lease.earlier(parent),
             (Some(lease), None) => lease,
             (None, Some(parent)) => parent,
             (None, None) => return Either::Right(work),
         };
-        Either::Left(READ_LEASE.scope(lease, work))
+        Either::Left(READ_LEASE.scope(Some(lease), work))
     }
     pub(crate) fn current_read_lease() -> Option<Arc<ReadLease>> {
-        READ_LEASE.try_with(Arc::clone).ok()
+        READ_LEASE.try_with(Clone::clone).ok().flatten()
     }
 
     /// Operations admitted through this child also belong to every ancestor's drain.
@@ -232,7 +240,7 @@ impl IoRegion {
     pub(crate) fn admit(&self) -> Result<IoAdmission> {
         let closed = self.closed.lock();
         if *closed { return Err(Error::Closed("I/O region is closed".into())); }
-        let lease = if self.parent.is_none() { READ_LEASE.try_with(Arc::clone).ok() } else { None };
+        let lease = if self.parent.is_none() { Self::current_read_lease() } else { None };
         if let Some(lease) = &lease {
             lease.check()?;
         }
@@ -244,7 +252,7 @@ impl IoRegion {
                     .ok()
                     .into_iter()
                     .collect();
-                if let Ok(view) = HELD_VIEW.try_with(Arc::clone) {
+                if let Some(view) = Self::current_held_view() {
                     for root in view.roots.iter() {
                         lifetimes.push(root.begin_io()?);
                     }

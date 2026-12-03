@@ -695,6 +695,9 @@ contract LedgerBackedObjectCollection {
         -- Closing a process-local view stops new admission and keeps its root until its last admitted provider operation drains.
         -- The session records a new renewal coordinate in the ledger while a view or admitted operation holds its coverage.
         -- Each renewal identifies its complete process incarnation.
+        -- The installed writer compares the exact observed renewal when ending a silent session.
+        -- After a provider miss, a rooted caller reads the authenticated ledger again and classifies the cut under the current session coverage.
+        -- A missing object at a still-covered cut is a fault.
 
     @invariant ErasureAndKeyReachability
         -- The erasure update and any key birth commit at the same authenticated ledger revision.

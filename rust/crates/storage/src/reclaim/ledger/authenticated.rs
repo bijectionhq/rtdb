@@ -508,6 +508,29 @@ impl ReclamationSnapshot {
         self.cas(same, "renew_session", &[]).await
     }
 
+    /// Ends a silent session while the observed renewal still matches this revision.
+    /// The installed writer decides when the observed session is due for expiry.
+    pub async fn expire_session(
+        mut self,
+        epoch: Epoch,
+        observed: SessionRenewal,
+    ) -> Result<CasOutcome> {
+        self.state.require_installed(epoch).map_err(refused)?;
+        if observed.database != self.state.database()
+            || self.renewals.get(&observed.session) != Some(&observed.revision)
+        {
+            return Ok(CasOutcome::Conflict);
+        }
+        let state = rtdb_reclaim::end(
+            &self.state,
+            Owner::Session(observed.session),
+            Reason::SessionExpired,
+        )
+        .map_err(refused)?;
+        self.renewals.remove(&observed.session);
+        self.cas(state, "expire_session", &[]).await
+    }
+
     pub(in crate::reclaim) fn has_session_coverage(
         &self,
         session: Incarnation,
@@ -847,8 +870,14 @@ mod tests {
     }
 
     async fn acknowledged_session() -> (Arc<ReclamationLedger>, Arc<SessionRoots>) {
+        acknowledged_session_at(Ledger::memory()).await
+    }
+
+    async fn acknowledged_session_at(
+        storage: Ledger,
+    ) -> (Arc<ReclamationLedger>, Arc<SessionRoots>) {
         let ledger = Arc::new(ReclamationLedger::new(
-            Ledger::memory(),
+            storage,
             Incarnation([10; 32]),
             Arc::new(Cipher::new(&[1; 32]).unwrap()),
         ));
@@ -1000,6 +1029,54 @@ mod tests {
         read.close();
         assert_eq!(roots.renew().await.unwrap(), None);
         assert_eq!(ledger.read().await.unwrap().revision(), next.revision());
+    }
+
+    #[tokio::test]
+    async fn io_region_classifies_a_missing_object_using_the_current_session_coverage() {
+        let directory = tempfile::tempdir().unwrap();
+        let local = LocalStore::open(directory.path()).unwrap();
+        let (ledger, roots) = acknowledged_session_at(Ledger::local(&local)).await;
+        let root = roots.admit(2, 0).unwrap();
+        let view = HeldView::rooted(Arc::new(()), root.clone());
+        let key = crate::ObjectKey::new("missing").unwrap();
+        let absence = IoRegion::reading(view.clone(), local.get(&key)).await;
+        assert!(matches!(absence, Err(crate::Error::MissingObject(_))));
+        assert_eq!(
+            root.classify_missing().await.unwrap(),
+            rtdb_reclaim::ReadOutcome::Fault
+        );
+
+        let before = ledger.read().await.unwrap();
+        let renewal = before.session_renewals().next().unwrap();
+        assert_eq!(
+            roots.refresh(4, 10, 5, None, &EmptyEdges).await.unwrap(),
+            CoverageUpdate::Adopted
+        );
+        let after = ledger.read().await.unwrap();
+        let active = after.session_renewals().next().unwrap();
+        assert!(active.revision() > renewal.revision());
+        assert_eq!(
+            after.expire_session(1, renewal).await.unwrap(),
+            CasOutcome::Conflict
+        );
+        assert_eq!(
+            root.classify_missing().await.unwrap(),
+            rtdb_reclaim::ReadOutcome::Fault
+        );
+
+        let latest = ledger.read().await.unwrap();
+        assert!(matches!(
+            latest.expire_session(1, active).await.unwrap(),
+            CasOutcome::Committed { .. }
+        ));
+        root.close();
+        let classified = IoRegion::reading(view, root.classify_missing())
+            .await
+            .unwrap();
+        assert_eq!(
+            classified,
+            rtdb_reclaim::ReadOutcome::Refusal(Reason::SessionExpired)
+        );
     }
 
     #[tokio::test]
