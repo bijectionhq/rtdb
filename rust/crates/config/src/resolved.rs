@@ -77,7 +77,7 @@ pub(crate) fn describe(config: &NodeConfiguration, environment: &ExplicitEnviron
         "read_only_databases":config.read_only_databases, "skipped_databases":config.skipped_databases,
         "default_timezone":config.node_timezone(), "indexer_enabled":config.indexer.enabled,
         "compactor_threads":config.compactor.threads, "gc_enabled":config.garbage.enabled,
-        "rows_per_block":config.indexer.rows_per_block, "skipped_transactions":config.indexer.skip_transactions,
+        "skipped_transactions":config.indexer.skip_transactions,
         "disk_cache":config.disk_cache.as_ref().map(|cache| json!({"path":cache.path, "maximum_bytes":cache.maximum_bytes, "maximum_ratio":cache.maximum_ratio})),
         "pgwire":config.server.as_ref().map(|server| json!({"host":server.host, "port":server.port, "read_only_port":server.read_only_port,
             "tls_keystore":server.ssl.as_ref().map(|ssl| &ssl.path), "tls_password":server.ssl.as_ref().map(|_| "[redacted]")})),

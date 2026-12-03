@@ -81,7 +81,7 @@ fn walk(value: &Yaml, shape: Shape, path: &str, report: &mut QualificationReport
                     "authn" => Shape::Auth,
                     "modules" => Shape::Module,
                     "externalSource" => Shape::Source,
-                    "indexer" if matches!(shape, Shape::Node | Shape::Ingest) => Shape::Fields(&["rowsPerBlock", "pageLimit", "logLimit", "flushDuration", "skipTxs", "enabled"]),
+                    "indexer" if matches!(shape, Shape::Node | Shape::Ingest) => Shape::Fields(&["pageLimit", "logLimit", "flushDuration", "skipTxs", "enabled"]),
                     "indexer" => Shape::Indexer,
                     "credentials" => Shape::Fields(&["accessKey", "secretKey"]),
                     "server" => Shape::Fields(&["host", "port", "readOnlyPort", "numThreads", "ssl"]),
@@ -92,7 +92,7 @@ fn walk(value: &Yaml, shape: Shape, path: &str, report: &mut QualificationReport
                     "diskCache" => Shape::Fields(&["path", "maxSizeBytes", "maxSizeRatio"]),
                     "compactor" => Shape::Fields(&["threads", "optIn221"]),
                     "garbageCollector" => Shape::Fields(&[
-                        "enabled", "blocksToKeep", "garbageLifetime", "readLifetime", "sessionExpiry",
+                        "enabled", "readLifetime", "sessionExpiry",
                     ]),
                     "search" => Shape::Fields(&["enabled", "threads"]),
                     "tracer" => Shape::Fields(&["enabled", "endpoint", "serviceName", "queryTracing", "transactionTracing"]),

@@ -199,7 +199,7 @@ def node_configuration(plan, namespace, role, epoch=0, external=False, readonly=
     return (backend + remotes_configuration(plan) + "diskCache:\n  path: " + quoted("/var/lib/rtdb/" + namespace + "/cache-" + role) + "\n  maxSizeBytes: 268435456\n"
         "server: {host: '0.0.0.0', port: 5432}\nflightSql: {host: '0.0.0.0', port: 3000}\nhealthz: {host: '0.0.0.0', port: 8080}\n"
         "authn: !SingleRootUser\n  password: !Env RTDB_RECOVERY_PASSWORD\n"
-        "garbageCollector: {enabled: false}\nindexer: {flushDuration: PT24H, rowsPerBlock: 100000000}\n"
+        "garbageCollector: {enabled: false}\nindexer: {flushDuration: PT24H}\n"
         "compactor: {threads: " + ("1" if compactor else "0") + "}\n"
         "readOnlyDatabases: " + ("true" if readonly else "false") + "\n")
 

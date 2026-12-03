@@ -36,23 +36,20 @@ fn ordinary_node_configuration_requires_an_explicit_attached_database_inventory(
 }
 
 #[test]
-fn inventory_recognizes_legacy_and_rooted_collection_settings() {
-    for options in [
-        "garbageLifetime: PT24H",
-        "readLifetime: PT1H, sessionExpiry: PT1H, blocksToKeep: 2",
+fn inventory_recognizes_rooted_collection_settings_and_reports_removed_ones() {
+    for (config, unsupported) in [
+        ("garbageCollector: {readLifetime: PT1H, sessionExpiry: PT1H, unknown: 1}", vec!["$.garbageCollector.unknown"]),
+        ("garbageCollector: {blocksToKeep: 2, garbageLifetime: PT24H}", vec!["$.garbageCollector.blocksToKeep", "$.garbageCollector.garbageLifetime"]),
+        ("indexer: {rowsPerBlock: 1000}", vec!["$.indexer.rowsPerBlock"]),
     ] {
-        let report = assess(
-            &format!("garbageCollector: {{{options}, unknown: 1}}"),
-            InputFormat::Yaml,
-            b"{}",
-        );
+        let report = assess(config, InputFormat::Yaml, b"{}");
         let unsupported_fields = report
             .configuration_gaps
             .iter()
             .filter(|finding| finding.code == "unsupported-option")
             .map(|finding| finding.path.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(unsupported_fields, ["$.garbageCollector.unknown"]);
+        assert_eq!(unsupported_fields, unsupported, "{config}");
         assert!(!report.configuration_compatible);
     }
 }

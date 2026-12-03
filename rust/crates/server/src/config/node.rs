@@ -35,8 +35,7 @@ impl NodeConfiguration {
         options.execution_memory_bytes = execution_memory_bytes;
         options.trie = rtdb_trie::TrieConfig::new(self.indexer.log_limit, self.indexer.page_limit)?;
         options.replication.enabled = self.indexer.enabled;
-        options.replication.rows_per_block = self.indexer.rows_per_block;
-        options.replication.flush_timeout = self.indexer.flush_duration;
+        options.replication.flush_max_age = self.indexer.flush_duration;
         options.replication.skipped_transactions = self.indexer.skip_transactions.clone();
         options.replication.node_id = self.node_id.clone();
         options.footprint_grants.optimistic_conflict_limit = self.indexer.optimistic_conflict_limit;
@@ -45,8 +44,6 @@ impl NodeConfiguration {
         options.compaction.within_file_recency_branching = self.compactor.within_file_recency_branching;
         options.automatic_compaction = self.compactor.automatic;
         options.compaction_threads = if self.fixed_databases.is_some() { 0 } else { self.compactor.threads };
-        options.garbage.blocks_to_keep = self.garbage.blocks_to_keep;
-        options.garbage.garbage_lifetime = self.garbage.garbage_lifetime;
         options.automatic_gc = self.garbage.enabled;
         options.artefact_threads = if self.fixed_databases.is_some() || !self.search.enabled { 0 } else { self.search.threads };
         Ok(options)

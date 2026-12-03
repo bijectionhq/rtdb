@@ -27,7 +27,7 @@ impl NodeConfiguration {
                 "remotes" | "xtdb.remote/remotes" => ("remotes", named_backends(value, Kind::Remote)?),
                 "memory-cache" | "xtdb.cache/memory" => ("memoryCache", cache(value, false)?),
                 "disk-cache" | "xtdb.cache/disk" => ("diskCache", cache(value, true)?),
-                "indexer" => ("indexer", durations(fields(value, &[("rows-per-block", "rowsPerBlock"), ("page-limit", "pageLimit"), ("log-limit", "logLimit"), ("skip-txs", "skipTxs"), ("enabled?", "enabled"), ("flush-duration", "flushDuration")])?, &["flushDuration"])?),
+                "indexer" => ("indexer", durations(fields(value, &[("page-limit", "pageLimit"), ("log-limit", "logLimit"), ("skip-txs", "skipTxs"), ("enabled?", "enabled"), ("flush-duration", "flushDuration")])?, &["flushDuration"])?),
                 "compactor" => ("compactor", fields(value, &[("threads", "threads"), ("opt-in-221?", "optIn221")])?),
                 "search" | "xtdb/search" => ("search", fields(value, &[("enabled?", "enabled"), ("threads", "threads")])?),
                 "skip-dbs" => ("skipDbs", scalar(value)?),
@@ -38,7 +38,7 @@ impl NodeConfiguration {
                 "server" | "xtdb.pgwire/server" => ("server", server(value)?),
                 "flight-sql" | "xtdb.flight-sql/server" => ("flightSql", durations(fields(value, &[("host", "host"), ("port", "port"), ("transaction-idle-timeout", "transactionIdleTimeout"), ("prepared-statement-idle-timeout", "preparedStatementIdleTimeout"), ("session-idle-timeout", "sessionIdleTimeout"), ("session-unclaimed-timeout", "sessionUnclaimedTimeout")])?, &["transactionIdleTimeout", "preparedStatementIdleTimeout", "sessionIdleTimeout", "sessionUnclaimedTimeout"])?),
                 "healthz" | "xtdb/healthz" => ("healthz", host(fields(value, &[("host", "host"), ("port", "port")])?, value)?),
-                "garbage-collector" | "xtdb/garbage-collector" => ("garbageCollector", fields(value, &[("enabled?", "enabled"), ("blocks-to-keep", "blocksToKeep"), ("garbage-lifetime", "garbageLifetime")])?),
+                "garbage-collector" | "xtdb/garbage-collector" => ("garbageCollector", fields(value, &[("enabled?", "enabled")])?),
                 "tracer" | "xtdb/tracer" => ("tracer", fields(value, &[("enabled?", "enabled"), ("endpoint", "endpoint"), ("service-name", "serviceName"), ("query-tracing?", "queryTracing"), ("transaction-tracing?", "transactionTracing")])?),
                 "xtdb.aws.cloudwatch/metrics" => { modules.push(tagged("!CloudWatch", fields(value, &[("namespace", "namespace")])?)); continue; }
                 "xtdb.azure.monitor/metrics" => { modules.push(tagged("!AzureMonitor", fields(value, &[("connection-string", "connectionString")])?)); continue; }

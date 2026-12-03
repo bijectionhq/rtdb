@@ -45,10 +45,10 @@
       "caCertificate": true
     }]
   },
-  "garbageCollector": {"enabled": true, "blocksToKeep": true, "garbageLifetime": true},
+  "garbageCollector": {"enabled": true},
   "healthz": {"host": true, "port": true},
   "indexer": {
-    "logLimit": true, "pageLimit": true, "rowsPerBlock": true, "flushDuration": true,
+    "logLimit": true, "pageLimit": true, "flushDuration": true,
     "skipTxs": [true], "enabled": true, "optimisticConflictLimit": true
   },
   "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},

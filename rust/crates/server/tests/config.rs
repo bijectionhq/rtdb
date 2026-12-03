@@ -120,8 +120,7 @@ fn default_image_config_starts_without_a_password_and_takes_xtdb_password_like_u
 fn embedded_node_defaults_are_the_server_defaults() {
     let config = decode("{}").unwrap();
     let embedded = rtdb_node::NodeOptions::default();
-    assert_eq!(embedded.replication.rows_per_block, config.indexer.rows_per_block);
-    assert_eq!(embedded.replication.flush_timeout, config.indexer.flush_duration);
+    assert_eq!(embedded.replication.flush_max_age, config.indexer.flush_duration);
     assert_eq!(config.compactor.threads, rtdb_node::NodeOptions::default_compaction_threads(|_| None));
     assert_eq!(config.node_options(1 << 30).unwrap().replication.node_id, config.node_id);
 }
@@ -133,10 +132,7 @@ fn startup_defaults_match_the_pinned_factories() {
     assert_eq!(config.flight_sql.unwrap().transaction_idle_timeout, Duration::from_secs(1800));
     assert_eq!(config.indexer.log_limit, 64);
     assert_eq!(config.indexer.page_limit, 1024);
-    assert_eq!(config.indexer.rows_per_block, 102400);
     assert_eq!(config.indexer.flush_duration, Duration::from_secs(900));
-    assert_eq!(config.garbage.blocks_to_keep, 10);
-    assert_eq!(config.garbage.garbage_lifetime, TimeDelta::seconds(86400));
     assert_eq!(config.memory_cache.maximum_ratio, 0.5);
     assert!(config.disk_cache.is_none());
     assert!(matches!(config.auth, AuthConfig::SingleRootUser { password: None }));
@@ -468,13 +464,12 @@ fn compactor_opt_in_221_turns_on_both_formats_from_yaml_or_environment() {
 
 #[test]
 fn node_options_apply_indexer_compactor_gc_and_shared_memory_settings() {
-    let config = decode("memoryCache: {maxSizeBytes: 1024}\nindexer: {enabled: false, rowsPerBlock: 42, pageLimit: 16, logLimit: 8, skipTxs: [3, 9], flushDuration: PT5S}\ncompactor: {threads: 0, optIn221: true}\ngarbageCollector: {enabled: false, blocksToKeep: 4, garbageLifetime: PT12H}\nreadOnlyDatabases: true").unwrap();
+    let config = decode("memoryCache: {maxSizeBytes: 1024}\nindexer: {enabled: false, pageLimit: 16, logLimit: 8, skipTxs: [3, 9], flushDuration: PT5S}\ncompactor: {threads: 0, optIn221: true}\ngarbageCollector: {enabled: false}\nreadOnlyDatabases: true").unwrap();
     let options = config.node_options(8192).unwrap();
     assert_eq!(options.cache_bytes, 1024);
     assert_eq!(options.execution_memory_bytes, 7168);
     assert!(!options.replication.enabled);
-    assert_eq!(options.replication.rows_per_block, 42);
-    assert_eq!(options.replication.flush_timeout, Duration::from_secs(5));
+    assert_eq!(options.replication.flush_max_age, Duration::from_secs(5));
     assert_eq!(options.replication.skipped_transactions.len(), 2);
     assert_eq!(options.trie.page_limit(), 16);
     assert_eq!(options.trie.log_limit(), 8);
@@ -482,37 +477,15 @@ fn node_options_apply_indexer_compactor_gc_and_shared_memory_settings() {
     assert!(options.compaction.run_end_encoded_iids);
     assert!(options.compaction.within_file_recency_branching);
     assert!(!options.automatic_gc);
-    assert_eq!(options.garbage.blocks_to_keep, 4);
-    assert_eq!(options.garbage.garbage_lifetime, TimeDelta::seconds(43200));
     assert!(options.read_only);
     assert!(config.node_options(1024).is_err());
 }
 
 #[test]
-fn garbage_collector_settings_accept_the_forms_xtdb_yaml_accepts() {
-    for (text, blocks) in [("4", 4), ("+4", 4), ("'4'", 4), ("0x1A", 26), ("0o17", 15), ("0x+2", 2), ("-0x-1", 0), ("0x", 0), ("4.0", 0), ("0", 0), ("-0x1", 0)] {
-        let decoded = decode(&format!("garbageCollector:\n  blocksToKeep: {text}\n"));
-        match blocks {
-            0 => assert!(decoded.is_err(), "{text}"),
-            blocks => assert_eq!(decoded.unwrap().garbage.blocks_to_keep, blocks, "{text}"),
-        }
-    }
-    // As XTDB, whose `garbageLifetime` is a `java.time.Duration`, a negative lifetime is accepted.
-    for (text, millis) in [("PT12H", Some(43_200_000)), ("P1D", Some(86_400_000)), ("p1dt1h", Some(90_000_000)), ("PT1H-30M", Some(1_800_000)), ("-PT-1H", Some(3_600_000)),
-        ("PT0.5S", Some(500)), ("PT1,25S", Some(1_250)), ("-PT1H", Some(-3_600_000)), ("PT-1H", Some(-3_600_000)), ("PT-0.5S", Some(-500)), ("-P1D", Some(-86_400_000)),
-        ("PT", None), ("P", None), ("1h", None)] {
-        let decoded = decode(&format!("garbageCollector:\n  garbageLifetime: {text}\n"));
-        match millis {
-            None => assert!(decoded.is_err(), "{text}"),
-            Some(millis) => {
-                let config = decoded.unwrap();
-                assert_eq!(config.garbage.garbage_lifetime, TimeDelta::milliseconds(millis), "{text}");
-                assert_eq!(config.node_options(1 << 30).unwrap().garbage.garbage_lifetime, TimeDelta::milliseconds(millis), "{text}");
-            }
-        }
-    }
-    for key in ["readerLease", "readerLeaseMargin"] {
-        assert!(decode(&format!("garbageCollector: {{{key}: PT1H}}")).is_err(), "{key} is not an XTDB key");
+fn removed_block_and_garbage_window_keys_are_rejected() {
+    assert!(decode("indexer: {rowsPerBlock: 42}").is_err());
+    for key in ["blocksToKeep: 4", "garbageLifetime: PT12H", "readerLease: PT1H", "readerLeaseMargin: PT1H"] {
+        assert!(decode(&format!("garbageCollector: {{{key}}}")).is_err(), "{key}");
     }
 }
 

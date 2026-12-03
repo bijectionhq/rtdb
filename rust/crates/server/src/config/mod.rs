@@ -55,7 +55,7 @@ pub struct DiskCacheSettings { pub path: PathBuf, pub maximum_bytes: Option<u64>
 #[derive(Clone, Debug)]
 /// `optimistic_conflict_limit` (`indexer.optimisticConflictLimit`, an RTDB extension) is the credits a work key's durable
 /// footprint grant debit starts from when its operation names none.
-pub struct IndexerSettings { pub log_limit: usize, pub page_limit: usize, pub rows_per_block: u64, pub flush_duration: Duration, pub skip_transactions: BTreeSet<SourcePosition>, pub enabled: bool, pub optimistic_conflict_limit: std::num::NonZeroU8 }
+pub struct IndexerSettings { pub log_limit: usize, pub page_limit: usize, pub flush_duration: Duration, pub skip_transactions: BTreeSet<SourcePosition>, pub enabled: bool, pub optimistic_conflict_limit: std::num::NonZeroU8 }
 #[derive(Clone, Debug)]
 pub struct CompactorSettings {
     pub threads: usize,
@@ -67,8 +67,7 @@ pub struct CompactorSettings {
 #[derive(Clone, Debug)]
 pub struct SearchSettings { pub enabled: bool, pub threads: usize, pub write_format: rtdb_node::SearchFileFormat }
 #[derive(Clone, Debug)]
-/// `garbage_lifetime` is signed, as XTDB's `java.time.Duration`: a negative lifetime is accepted as upstream does.
-pub struct GarbageSettings { pub enabled: bool, pub blocks_to_keep: usize, pub garbage_lifetime: chrono::TimeDelta }
+pub struct GarbageSettings { pub enabled: bool }
 #[derive(Clone, Debug)]
 pub struct TracingSettings { pub enabled: bool, pub endpoint: String, pub service_name: String, pub query_tracing: bool, pub transaction_tracing: bool }
 /// Physical erasure enrolment for fresh Default primaries; both are off unless configured.
@@ -414,8 +413,7 @@ fn indexer(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "indexer")?;
     let log_limit = positive(integer(&mut fields, "logLimit", 64)?, "logLimit")?;
     let page_limit = positive(integer(&mut fields, "pageLimit", 1024)?, "pageLimit")?;
-    let rows_per_block = positive(integer(&mut fields, "rowsPerBlock", ReplicationConfig::DEFAULT_ROWS_PER_BLOCK as i64)?, "rowsPerBlock")? as u64;
-    let flush_duration = duration(&mut fields, "flushDuration", ReplicationConfig::DEFAULT_FLUSH_TIMEOUT.as_secs())?;
+    let flush_duration = duration(&mut fields, "flushDuration", ReplicationConfig::DEFAULT_FLUSH_MAX_AGE.as_secs())?;
     let skip_transactions = match fields.sequence("skipTxs")? {
         Some(values) => values.iter().map(|value| scalar_string(value, "skipTxs")?.parse::<i64>().map(SourcePosition).map_err(|_| invalid("skipTxs must contain message IDs"))).collect::<Result<_>>()?,
         None => environment("XTDB_SKIP_TXS").into_iter().flat_map(|value| value.split(',').map(str::trim).map(str::to_owned).collect::<Vec<_>>()).map(|value| value.parse::<i64>().map(SourcePosition).map_err(|_| invalid("XTDB_SKIP_TXS must contain message IDs"))).collect::<Result<_>>()?,
@@ -426,7 +424,7 @@ fn indexer(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -
             .ok_or_else(|| invalid("indexer.optimisticConflictLimit must be between 1 and 255"))).transpose()?
         .unwrap_or(rtdb_tx::FootprintGrantOptions::DEFAULT_OPTIMISTIC_CONFLICT_LIMIT);
     fields.finish()?;
-    Ok(IndexerSettings { log_limit, page_limit, rows_per_block, flush_duration, skip_transactions, enabled, optimistic_conflict_limit })
+    Ok(IndexerSettings { log_limit, page_limit, flush_duration, skip_transactions, enabled, optimistic_conflict_limit })
 }
 fn compactor(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -> Result<CompactorSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "compactor")?;
@@ -438,9 +436,7 @@ fn compactor(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>)
 }
 fn garbage(value: Option<Yaml>) -> Result<GarbageSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "garbageCollector")?;
-    let blocks_to_keep = fields.string("blocksToKeep")?.map(|text| yaml_int(&text).ok_or_else(|| invalid("'blocksToKeep' must be a 32-bit integer"))).transpose()?;
-    let result = GarbageSettings { enabled: fields.boolean("enabled")?.unwrap_or(true), blocks_to_keep: positive(i64::from(blocks_to_keep.unwrap_or(10)), "blocksToKeep")?,
-        garbage_lifetime: fields.string("garbageLifetime")?.map(|value| parse_signed_duration(&value)).transpose()?.unwrap_or_else(|| chrono::TimeDelta::hours(24)) };
+    let result = GarbageSettings { enabled: fields.boolean("enabled")?.unwrap_or(true) };
     fields.finish()?;
     Ok(result)
 }
@@ -492,13 +488,6 @@ fn decode_port(fields: &mut YamlFields, key: &str, default: i32) -> Result<i32> 
     let port = fields.integer(key)?.unwrap_or(default);
     if !(-1..=65535).contains(&port) { return Err(Anomaly::incorrect("xtdb.error/illegal-arg", format!("Port value out of range: {port}")).with_context("key", key.into())); }
     Ok(port)
-}
-/// A 32-bit integer as XTDB's YAML decoder (kaml) reads one: decimal, or `0x` hexadecimal or `0o` octal, each optionally negated.
-fn yaml_int(text: &str) -> Option<i32> {
-    let (negative, body) = text.strip_prefix('-').map_or((false, text), |rest| (true, rest));
-    let (radix, digits) = if let Some(hex) = body.strip_prefix("0x") { (16, hex) } else if let Some(octal) = body.strip_prefix("0o") { (8, octal) } else { return join_threshold(text).and_then(|value| i32::try_from(value).ok()); };
-    if digits.starts_with(['+', '-']) && negative { return None; }
-    i32::from_str_radix(&if negative { format!("-{digits}") } else { digits.to_owned() }, radix).ok()
 }
 fn positive(value: i64, key: &str) -> Result<usize> { usize::try_from(value).ok().filter(|value| *value > 0).ok_or_else(|| invalid(format!("{key} must be positive"))) }
 fn integer(fields: &mut YamlFields, key: &str, default: i64) -> Result<i64> { fields.string(key)?.map(|value| value.parse().map_err(|_| invalid(format!("{key} must be an integer")))).transpose().map(|value| value.unwrap_or(default)) }
