@@ -2,7 +2,7 @@ use prost::{Message, bytes::{BufMut, Bytes}, encoding::int64};
 use sha2::{Digest, Sha256};
 use rtdb_types::{Anomaly, PhysicalObjectVersion, PlacedAttempt, Result, S3ObjectNamespace, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
 
-use crate::stage_binding::{InvalidStageJournal, checked_journal_fields, stage_coordinates};
+use crate::stage_binding::{InvalidStageBinding, stage_coordinates};
 use crate::{PROTOBUF_LOG_HEADER, RTDB_EXTENSION_LOG_HEADER, XTDB_REFUSAL_PREFIX};
 
 pub(crate) use decoder::UNSEQUENCED_TERM_SEQUENCE;
@@ -244,36 +244,33 @@ impl crate::log::proto::ResolvedTx {
             .as_deref()
             .ok_or_else(|| invalid("Strict acceptance stage has no placed attempt"))?;
         let attempt = decode_replica_outcome_attempt(attempt)?;
-        if !coordinates.binds_outcome(
-            self.committed,
-            self.tx_id,
-            attempt.position().0,
-            self.db_op.is_some(),
-        ) {
-            return Err(invalid(
-                "Strict acceptance stage does not match a committed placed transaction",
-            ));
-        }
-        let journal = checked_journal_fields(
-            coordinates.cutoff,
-            stage.journal_cutoff_micros,
-            stage.clock_certificate_sha256.as_deref(),
-        )
-        .map_err(|error| {
-            invalid(match error {
-                InvalidStageJournal::Incomplete => {
-                    "Strict acceptance stage has an incomplete journal cutoff"
-                }
-                InvalidStageJournal::DigestLength => "Invalid clock certificate digest length",
+        let journal = coordinates
+            .check_binding(
+                self.committed,
+                self.tx_id,
+                attempt.position().0,
+                self.db_op.is_some(),
+                stage.journal_cutoff_micros,
+                stage.clock_certificate_sha256.as_deref(),
+            )
+            .map_err(|error| {
+                invalid(match error {
+                    InvalidStageBinding::OutcomeMismatch => {
+                        "Strict acceptance stage does not match a committed placed transaction"
+                    }
+                    InvalidStageBinding::Incomplete => {
+                        "Strict acceptance stage has an incomplete journal cutoff"
+                    }
+                    InvalidStageBinding::DigestLength => "Invalid clock certificate digest length",
+                })
+            })?
+            .map(|(before, certificate)| {
+                let certificate = certificate
+                    .try_into()
+                    .map_err(|_| invalid("Invalid clock certificate digest length"))?;
+                rtdb_types::TimedJournalCutoff::new(Timestamp(before), certificate)
             })
-        })?
-        .map(|(before, certificate)| {
-            let certificate = certificate
-                .try_into()
-                .map_err(|_| invalid("Invalid clock certificate digest length"))?;
-            rtdb_types::TimedJournalCutoff::new(Timestamp(before), certificate)
-        })
-        .transpose()?;
+            .transpose()?;
         Ok(Some(AcceptanceStageWitness {
             source_position: SourcePosition(coordinates.source),
             ordered_at: Timestamp(coordinates.ordered_at),

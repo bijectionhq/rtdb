@@ -1,4 +1,4 @@
-use crate::stage_binding::{checked_journal_fields, stage_coordinates};
+use crate::stage_binding::stage_coordinates;
 use vstd::prelude::*;
 
 verus! {
@@ -21,10 +21,8 @@ fn stage_preserves_admitted_coordinates_and_certificate(
         assert(false);
         return;
     };
-    let matches = coordinates.binds_outcome(Some(true), Some(replica), source, false);
-    assert(matches);
     let bytes: &[u8] = digest;
-    let Ok(Some((sealed_cutoff, sealed_digest))) = checked_journal_fields(coordinates.cutoff, Some(before), Some(bytes)) else {
+    let Ok(Some((sealed_cutoff, sealed_digest))) = coordinates.check_binding(Some(true), Some(replica), source, false, Some(before), Some(bytes)) else {
         assert(false);
         return;
     };

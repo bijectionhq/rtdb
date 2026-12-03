@@ -191,6 +191,17 @@ fn a_physical_acceptance_stage_seals_its_journal_cutoff_with_the_clock_certifica
     ] {
         assert!(stage(cutoff, certificate).checked_acceptance_stage().is_err());
     }
+    let mut wrong_outcome = stage(Some(210), Some(vec![7; 32]));
+    wrong_outcome.src_msg_id = Some(2);
+    assert_eq!(
+        wrong_outcome.checked_acceptance_stage().err().unwrap().message.as_deref(),
+        Some("Strict acceptance stage does not match a committed placed transaction"),
+    );
+    wrong_outcome.acceptance_stage.as_mut().unwrap().clock_certificate_sha256 = None;
+    assert_eq!(
+        wrong_outcome.checked_acceptance_stage().err().unwrap().message.as_deref(),
+        Some("Strict acceptance stage does not match a committed placed transaction"),
+    );
 }
 
 #[test]

@@ -10,10 +10,28 @@
   "required_functions": {
     "proof::stage_binding::stage_coordinates": "rust/crates/format/src/stage_binding.rs",
     "proof::stage_binding::StageCoordinates::binds_outcome": "rust/crates/format/src/stage_binding.rs",
+    "proof::stage_binding::StageCoordinates::check_binding": "rust/crates/format/src/stage_binding.rs",
     "proof::stage_binding::checked_journal_fields": "rust/crates/format/src/stage_binding.rs",
     "proof::laws::stage_preserves_admitted_coordinates_and_certificate": "verification/verus/acceptance_stage/laws.rs"
   },
   "controls": {
+    "accept_journal_without_matching_outcome": {
+      "defect": "A complete journal witness can authenticate a different transaction outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "find": "        if !self.binds_outcome(committed, tx_id, attempt_source, has_control) {",
+          "replace": "        if !self.binds_outcome(committed, tx_id, attempt_source, has_control) && certificate.is_none() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/stage_binding.rs",
+          "function": "check_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "accept_partial_stage": {
       "defect": "A cutoff or digest on its own is treated as an untimed stage.",
       "mutate": [

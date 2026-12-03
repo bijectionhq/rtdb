@@ -40,7 +40,7 @@ impl StageCoordinates {
             && 0 < self.upper < self.cutoff
             && self.ordered_at < self.cutoff),
     ))]
-    pub(crate) fn binds_outcome(
+    fn binds_outcome(
         &self,
         committed: Option<bool>,
         tx_id: Option<i64>,
@@ -55,9 +55,44 @@ impl StageCoordinates {
             && self.upper < self.cutoff
             && self.ordered_at < self.cutoff
     }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out == if committed == Some(true)
+            && (match tx_id { Some(at) => 0 < at, None => false })
+            && attempt_source == self.source
+            && !has_control
+            && 0 < self.upper < self.cutoff
+            && self.ordered_at < self.cutoff
+        {
+            match (before, certificate) {
+                (None, None) => Ok(None),
+                (Some(before), Some(certificate)) if before >= self.cutoff =>
+                    if certificate@.len() == 32 { Ok(Some((before, certificate))) }
+                    else { Err(InvalidStageBinding::DigestLength) },
+                _ => Err(InvalidStageBinding::Incomplete),
+            }
+        } else {
+            Err(InvalidStageBinding::OutcomeMismatch)
+        },
+    ))]
+    pub(crate) fn check_binding<'certificate>(
+        &self,
+        committed: Option<bool>,
+        tx_id: Option<i64>,
+        attempt_source: i64,
+        has_control: bool,
+        before: Option<i64>,
+        certificate: Option<&'certificate [u8]>,
+    ) -> Result<Option<(i64, &'certificate [u8])>, InvalidStageBinding> {
+        if !self.binds_outcome(committed, tx_id, attempt_source, has_control) {
+            return Err(InvalidStageBinding::OutcomeMismatch);
+        }
+        checked_journal_fields(self.cutoff, before, certificate)
+    }
 }
 
-pub(crate) enum InvalidStageJournal {
+pub(crate) enum InvalidStageBinding {
+    OutcomeMismatch,
     Incomplete,
     DigestLength,
 }
@@ -67,23 +102,23 @@ pub(crate) enum InvalidStageJournal {
         (None, None) => Ok(None),
         (Some(before), Some(certificate)) if before >= stage_cutoff =>
             if certificate@.len() == 32 { Ok(Some((before, certificate))) }
-            else { Err(InvalidStageJournal::DigestLength) },
-        _ => Err(InvalidStageJournal::Incomplete),
+            else { Err(InvalidStageBinding::DigestLength) },
+        _ => Err(InvalidStageBinding::Incomplete),
     },
 ))]
-pub(crate) fn checked_journal_fields(
+fn checked_journal_fields(
     stage_cutoff: i64,
     before: Option<i64>,
     certificate: Option<&[u8]>,
-) -> Result<Option<(i64, &[u8])>, InvalidStageJournal> {
+) -> Result<Option<(i64, &[u8])>, InvalidStageBinding> {
     match (before, certificate) {
         (None, None) => Ok(None),
         (Some(before), Some(certificate)) if before >= stage_cutoff => {
             if certificate.len() != 32 {
-                return Err(InvalidStageJournal::DigestLength);
+                return Err(InvalidStageBinding::DigestLength);
             }
             Ok(Some((before, certificate)))
         }
-        _ => Err(InvalidStageJournal::Incomplete),
+        _ => Err(InvalidStageBinding::Incomplete),
     }
 }
