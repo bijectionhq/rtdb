@@ -374,10 +374,6 @@ impl Service {
                     matches!(kind, CallKind::Handshake | CallKind::StoreWriter)
                 } else if grant.is_store_grant() {
                     kind.allows_store_grant()
-                } else if grant.is_original_private_replay() || grant.is_original_family()
-                    || grant.is_original_family_readback()
-                {
-                    false
                 } else if grant.is_original_custody_control() {
                     kind.allows_original_custody_control()
                 } else if grant.is_funded_appointment() {

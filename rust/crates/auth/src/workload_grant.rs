@@ -1,6 +1,6 @@
 use rtdb_node::serving::custody_release::CustodyCarrierAuthority;
-use rtdb_types::{Anomaly, Result, Timestamp, rtdb_v1::{Basis, MAIN_BRANCH, valid_branch_name}};
-use rtdb_tx::transact::workload::{Applied, Authority, Fence, FundedAppointmentScope, ManagedAppointment, Point};
+use rtdb_types::{Anomaly, Result, Timestamp};
+use rtdb_tx::transact::workload::{Authority, FundedAppointmentScope, ManagedAppointment, Point};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -14,8 +14,6 @@ pub struct WorkloadGrantConfig {
     audience: String,
     client_id_prefix: String,
     assignment: Option<Point>,
-    original_family: bool,
-    original_family_readback: bool,
     funded_appointment_client_prefix: Option<String>,
 }
 
@@ -31,8 +29,6 @@ impl WorkloadGrantConfig {
             audience,
             client_id_prefix,
             assignment: None,
-            original_family: false,
-            original_family_readback: false,
             funded_appointment_client_prefix: None,
         })
     }
@@ -57,18 +53,6 @@ impl WorkloadGrantConfig {
 
     pub(crate) fn funded_appointment_client(&self, client_id: &str) -> bool {
         self.funded_appointment_client_prefix.as_deref().is_some_and(|prefix| client_id.starts_with(prefix))
-    }
-
-    pub(crate) fn for_original_family(mut self, point: Point) -> Self {
-        self.assignment = Some(point);
-        self.original_family = true;
-        self
-    }
-
-    pub(crate) fn for_original_family_readback(mut self, point: Point) -> Self {
-        self.assignment = Some(point);
-        self.original_family_readback = true;
-        self
     }
 
     pub fn validate_rules(&self, rules: &[MethodRule]) -> Result<()> {
@@ -105,7 +89,6 @@ pub enum WorkloadOperation {
 pub enum OriginalCustodyOperation {
     Release,
     Dispose,
-    PrivateReplay,
 }
 
 #[derive(Deserialize)]
@@ -113,135 +96,6 @@ pub enum OriginalCustodyOperation {
 struct OriginalCustodyControl {
     operation: OriginalCustodyOperation,
     authority: CustodyCarrierAuthority,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct OriginalFamilyGrant {
-    pub authority: CustodyCarrierAuthority,
-    pub fence: Fence,
-    pub writer: Applied,
-    pub branch: String,
-    pub created: [u8; Basis::WIDTH],
-    pub family: [u8; 16],
-    pub group: [u8; 16],
-}
-
-impl OriginalFamilyGrant {
-    fn valid(&self, incarnation: [u8; 16]) -> bool {
-        self.authority.incarnation == incarnation
-            && self.authority.installation != [0; 16]
-            && self.authority.source_history != [0; 32]
-            && self.authority.registry != [0; 32]
-            && self.authority.original_writer != [0; 32]
-            && self.family != [0; 16] && self.group != [0; 16]
-            && self.branch != MAIN_BRANCH && valid_branch_name(&self.branch)
-            && Basis::from_bytes(&self.created).is_ok_and(|basis| basis.incarnation() == incarnation && basis.position() > 0)
-            && Authority::ReadRoot { fence: self.fence.clone(), writer: self.writer.clone() }.valid(incarnation)
-    }
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct OriginalFamilyReadbackGrant {
-    pub line: OriginalFamilyGrant,
-    pub generation: [u8; 16],
-    pub creation_key: Vec<u8>,
-    pub carrier: Option<Point>,
-    pub observation: Option<[u8; Basis::WIDTH]>,
-    pub witness: Option<OriginalFamilyReadbackWitness>,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct OriginalFamilyReadbackWitness {
-    pub receipt: Applied,
-    pub placement: [u8; 16],
-    pub projection: OriginalFamilyReadbackProjection,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum OriginalFamilyReadbackProjection {
-    Author {
-        mapping_sha256: Option<[u8; 32]>,
-        settlement: Option<OriginalFamilyAuthorSettlement>,
-    },
-    Reserve {},
-    Landing {
-        mapping_sha256: Option<[u8; 32]>,
-        settlement: Option<OriginalFamilyLandingSettlement>,
-    },
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct OriginalFamilyAuthorSettlement {
-    pub command: String,
-    pub head: String,
-    pub dispatch: String,
-    pub pending: String,
-    pub business_receipt: String,
-    pub execution_slot: String,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct OriginalFamilyLandingSettlement {
-    pub receipt: String,
-    pub proof: String,
-    pub body_sha256: [u8; 32],
-}
-
-impl OriginalFamilyReadbackWitness {
-    fn valid(&self, created: [u8; Basis::WIDTH]) -> bool {
-        self.placement != [0; 16]
-            && self.receipt.namespace != [0; 32]
-            && (16..=64).contains(&self.receipt.key.len())
-            && self.receipt.basis[..16] == created[..16]
-            && self.receipt.basis > created
-            && match &self.projection {
-                OriginalFamilyReadbackProjection::Author { settlement, .. } =>
-                    settlement.as_ref().is_none_or(|witness| {
-                        let ids = [&witness.command, &witness.head, &witness.dispatch, &witness.pending];
-                        ids.iter().enumerate().all(|(idx, id)| bounded_readback_id(id)
-                            && !ids[..idx].contains(id))
-                            && bounded_readback_id(&witness.business_receipt)
-                            && bounded_readback_id(&witness.execution_slot)
-                    }),
-                OriginalFamilyReadbackProjection::Reserve {} => true,
-                OriginalFamilyReadbackProjection::Landing { settlement, .. } =>
-                    settlement.as_ref().is_none_or(|witness| {
-                        witness.receipt != witness.proof && bounded_readback_id(&witness.receipt)
-                            && bounded_readback_id(&witness.proof) && witness.body_sha256 != [0; 32]
-                    }),
-            }
-    }
-}
-
-impl OriginalFamilyReadbackGrant {
-    fn valid(&self, incarnation: [u8; 16]) -> bool {
-        self.line.valid(incarnation)
-            && self.line.created > self.line.writer.basis
-            && self.generation != [0; 16]
-            && (16..=64).contains(&self.creation_key.len())
-            && self.observation.is_none_or(|basis| {
-                Basis::from_bytes(&basis).is_ok_and(|at| at.incarnation() == incarnation)
-                    && basis >= self.line.created
-            })
-            && self.witness.as_ref().is_none_or(|witness| witness.valid(self.line.created))
-            && self.carrier.as_ref().is_none_or(|point| {
-                let bounded_identifier = |name: &str| valid_identity(name) && !name.contains(['.', '/']);
-                point.valid_at != Timestamp::MAX
-                    && bounded_identifier(&point.table.schema)
-                    && bounded_identifier(&point.table.table)
-                    && matches!(&point.id, rtdb_types::EntityId::String(id) if bounded_readback_id(id))
-            })
-    }
-}
-
-fn bounded_readback_id(id: &str) -> bool {
-    (1..=1024).contains(&id.len()) && !id.chars().any(char::is_control)
 }
 
 #[derive(Deserialize)]
@@ -256,8 +110,6 @@ struct Claim<'a> {
     operations: Option<[WorkloadOperation; 1]>,
     authority: Option<Authority>,
     original_custody: Option<OriginalCustodyControl>,
-    original_family: Option<OriginalFamilyGrant>,
-    original_family_readback: Option<OriginalFamilyReadbackGrant>,
     store_fence: Option<StoreFence>,
     store_provisioning: Option<StoreProvisioning>,
     placement_fence: Option<PlacementFence>,
@@ -342,8 +194,6 @@ enum Permission {
     Create(WorkloadOperation),
     Assignment { authority: Box<Authority>, point: Point },
     OriginalCustody(OriginalCustodyControl),
-    OriginalFamily { scope: Box<OriginalFamilyGrant>, point: Point },
-    OriginalFamilyReadback { scope: Box<OriginalFamilyReadbackGrant>, point: Point },
     FundedAppointment { scope: Box<FundedAppointmentScope>, point: Point },
     Store(Box<StoreGrant>),
     PlacementFence(PlacementFence),
@@ -372,10 +222,10 @@ impl VerifiedWorkloadGrant {
         {
             return Err(invalid_grant());
         }
-        let store_grant_fields = ["operations", "authority", "original_custody", "original_family", "original_family_readback"];
+        let store_grant_fields = ["operations", "authority", "original_custody"];
         let permission = if claim.version == 8 {
             let fence = claim.placement_fence.filter(|fence| fence.valid()).ok_or_else(invalid_grant)?;
-            if config.assignment().is_none() || config.original_family || config.original_family_readback
+            if config.assignment().is_none()
                 || !store_grant_fields.iter().chain(["store_fence", "store_provisioning"].iter())
                     .all(|field| claim_field_absent(raw, field))
             {
@@ -399,26 +249,7 @@ impl VerifiedWorkloadGrant {
             Permission::Store(Box::new(grant))
         } else if !claim_field_absent(raw, "store_fence") || !claim_field_absent(raw, "store_provisioning") {
             return Err(invalid_grant());
-        } else if config.original_family_readback {
-            match (claim.version, claim.original_family_readback, config.assignment()) {
-                (5, Some(scope), Some(point)) if ["operations", "authority", "original_custody", "original_family"]
-                    .iter().all(|field| claim_field_absent(raw, field)) && scope.valid(claim.incarnation) =>
-                    Permission::OriginalFamilyReadback { scope: Box::new(scope), point: point.clone() },
-                _ => return Err(invalid_grant()),
-            }
-        } else if !claim_field_absent(raw, "original_family_readback") {
-            return Err(invalid_grant());
-        } else if config.original_family {
-            match (claim.version, claim.original_family, config.assignment()) {
-                (4, Some(scope), Some(point)) if ["operations", "authority", "original_custody"].iter()
-                    .all(|field| claim_field_absent(raw, field)) && scope.valid(claim.incarnation) =>
-                    Permission::OriginalFamily { scope: Box::new(scope), point: point.clone() },
-                _ => return Err(invalid_grant()),
-            }
         } else {
-            if !claim_field_absent(raw, "original_family") {
-                return Err(invalid_grant());
-            }
             match (claim.version, claim.operations, claim.authority, claim.original_custody, config.assignment()) {
             (1, Some([operation]), None, None, _) if claim_field_absent(raw, "authority")
                 && claim_field_absent(raw, "original_custody") => Permission::Create(operation),
@@ -430,7 +261,7 @@ impl VerifiedWorkloadGrant {
                 Permission::FundedAppointment { scope: Box::new(scope), point: point.clone() },
             (2, None, Some(authority), None, Some(point)) if claim_field_absent(raw, "operations")
                 && claim_field_absent(raw, "original_custody") && authority.valid(claim.incarnation)
-                && !matches!(authority, Authority::OriginalFamilyWrite { .. } | Authority::FundedAppointment(_)) =>
+                && !matches!(authority, Authority::FundedAppointment(_)) =>
                 Permission::Assignment { authority: Box::new(authority), point: point.clone() },
             (3, None, None, Some(control), Some(_)) if claim_field_absent(raw, "operations")
                 && claim_field_absent(raw, "authority") && control.authority.incarnation == claim.incarnation
@@ -447,14 +278,6 @@ impl VerifiedWorkloadGrant {
         for identity in [issuer, audience, subject, claim.database] {
             hash.update((identity.len() as u64).to_be_bytes());
             hash.update(identity.as_bytes());
-        }
-        if let Permission::OriginalFamily { scope, .. } = &permission {
-            hash.update(b"rtdb.v1/original-family\0");
-            hash.update(serde_json::to_vec(scope.as_ref()).map_err(|_| invalid_grant())?);
-        }
-        if let Permission::OriginalFamilyReadback { scope, point } = &permission {
-            hash.update(b"rtdb.v1/original-family-readback\0");
-            hash.update(serde_json::to_vec(&(scope, point)).map_err(|_| invalid_grant())?);
         }
         if let Permission::FundedAppointment { scope, point } = &permission {
             hash.update(b"rtdb.v1/managed-funded-appointment\0");
@@ -521,31 +344,6 @@ impl VerifiedWorkloadGrant {
         matches!(self.permission, Permission::OriginalCustody(_))
     }
 
-    pub fn is_original_private_replay(&self) -> bool {
-        matches!(&self.permission, Permission::OriginalCustody(control)
-            if control.operation == OriginalCustodyOperation::PrivateReplay)
-    }
-
-    pub fn is_original_family(&self) -> bool {
-        matches!(self.permission, Permission::OriginalFamily { .. })
-    }
-
-    pub fn is_original_family_readback(&self) -> bool {
-        matches!(self.permission, Permission::OriginalFamilyReadback { .. })
-    }
-
-    pub fn original_family_readback(
-        &self, database: &str, authority: CustodyCarrierAuthority, now: Timestamp,
-    ) -> Result<(&OriginalFamilyReadbackGrant, &Point, Timestamp)> {
-        self.revalidate(now)?;
-        match &self.permission {
-            Permission::OriginalFamilyReadback { scope, point }
-                if self.database == database && scope.line.authority == authority =>
-                Ok((scope, point, self.expires_at)),
-            _ => Err(invalid_grant()),
-        }
-    }
-
     pub fn is_funded_appointment(&self) -> bool {
         matches!(self.permission, Permission::FundedAppointment { .. })
     }
@@ -555,18 +353,6 @@ impl VerifiedWorkloadGrant {
         match &self.permission {
             Permission::FundedAppointment { scope, point } if self.database == database && self.incarnation == incarnation =>
                 ManagedAppointment::new(point.clone(), scope.as_ref().clone(), self.receipt_namespace, self.expires_at),
-            _ => Err(invalid_grant()),
-        }
-    }
-
-    pub fn original_family(
-        &self, database: &str, authority: CustodyCarrierAuthority, now: Timestamp,
-    ) -> Result<(&OriginalFamilyGrant, &Point, Timestamp)> {
-        self.revalidate(now)?;
-        match &self.permission {
-            Permission::OriginalFamily { scope, point }
-                if self.database == database && scope.authority == authority =>
-                Ok((scope, point, self.expires_at)),
             _ => Err(invalid_grant()),
         }
     }
@@ -643,8 +429,7 @@ impl VerifiedWorkloadGrant {
         self.database.capacity() + match &self.permission {
             Permission::Create(_) | Permission::OriginalCustody(_) | Permission::PlacementFence(_) => 0,
             Permission::Store(grant) => grant.scope().memory_bytes(),
-            Permission::Assignment { .. } | Permission::OriginalFamily { .. } | Permission::FundedAppointment { .. } => 8192,
-            Permission::OriginalFamilyReadback { .. } => 16 * 1024,
+            Permission::Assignment { .. } | Permission::FundedAppointment { .. } => 8192,
         }
     }
 }
@@ -662,7 +447,8 @@ pub(super) fn invalid_grant() -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_tx::transact::workload::{Holder, Placement};
+    use rtdb_tx::transact::workload::{Applied, Fence, Holder, Placement};
+    use rtdb_types::rtdb_v1::Basis;
     use serde_json::json;
 
     use super::*;
@@ -828,115 +614,26 @@ mod tests {
     }
 
     #[test]
-    fn original_family_grant_requires_its_issuer_and_binds_line_and_epoch() {
-        let incarnation = [1; 16];
-        let authority = CustodyCarrierAuthority {
-            incarnation, installation: [2; 16], source_history: [3; 32], registry: [4; 32], original_writer: [5; 32],
-        };
-        let applied = |position| Applied {
-            namespace: [6; 32], key: vec![7; 16], basis: Basis::new(incarnation, position).to_bytes(), system_time_micros: 10,
-        };
-        let mut scope = OriginalFamilyGrant {
-            authority, branch: "draft".into(), created: Basis::new(incarnation, 3).to_bytes(),
-            family: [8; 16], group: [9; 16], writer: applied(2),
-            fence: Fence { applied: applied(1), placement: Placement { epoch: 1,
-                assignment: Some(Holder { assignment_id: [10; 16], holder: "holder".into() }),
-            }},
-        };
-        let raw = |scope: &OriginalFamilyGrant| json!({
-            "version": 4, "audience": "families", "database": "exact", "incarnation": incarnation,
-            "grant_id": ([11; 16]), "expires_at_micros": 100, "original_family": scope,
-        });
-        let verify = |raw: &serde_json::Value, config: &WorkloadGrantConfig| VerifiedWorkloadGrant::from_userinfo(
-            raw, "https://family.example.invalid/", config, "owner", Timestamp(90), Timestamp(0),
-        );
-        let point = Point::new("public.writer", "owner".into(), Timestamp(0)).unwrap();
-        let assignment = WorkloadGrantConfig::new("families".into(), "assignment-".into()).unwrap().with_assignment(point.clone());
-        let family = WorkloadGrantConfig::new("families".into(), "family-".into()).unwrap().for_original_family(point);
-        assert!(verify(&raw(&scope), &assignment).is_err());
-        let first = verify(&raw(&scope), &family).unwrap();
-        assert!(first.is_original_family());
-        assert!(first.assignment("exact", incarnation, Timestamp(0)).is_err());
-        assert!(first.original_family("other", authority, Timestamp(0)).is_err());
-        assert!(first.original_family("exact", authority, Timestamp(90)).is_err());
-        assert!(verify(&json!({
-            "version": 2, "audience": "families", "database": "exact", "incarnation": incarnation,
-            "grant_id": ([11; 16]), "expires_at_micros": 100,
-            "authority": { "role": "receipt-recovery", "original_namespace": first.receipt_namespace(),
-                "family": "original-family-write" },
-        }), &assignment).is_err());
-        scope.fence.placement.epoch = 2;
-        let successor = verify(&raw(&scope), &family).unwrap();
-        assert_ne!(first.receipt_namespace(), successor.receipt_namespace());
-        scope.created = Basis::new(incarnation, 4).to_bytes();
-        assert_ne!(successor.receipt_namespace(), verify(&raw(&scope), &family).unwrap().receipt_namespace());
-        scope.branch = MAIN_BRANCH.into();
-        assert!(verify(&raw(&scope), &family).is_err());
-    }
-    #[test]
-    fn original_family_readback_credential_is_disjoint_and_pins_literal_selectors() {
-        let incarnation = [1; 16];
-        let authority = CustodyCarrierAuthority {
-            incarnation, installation: [2; 16], source_history: [3; 32], registry: [4; 32], original_writer: [5; 32],
-        };
-        let applied = |position| Applied {
-            namespace: [6; 32], key: vec![7; 16], basis: Basis::new(incarnation, position).to_bytes(),
-            system_time_micros: position as i64,
-        };
-        let line = OriginalFamilyGrant {
-            authority, branch: "draft".into(), created: Basis::new(incarnation, 3).to_bytes(),
-            family: [8; 16], group: [9; 16], writer: applied(2),
-            fence: Fence { applied: applied(1), placement: Placement { epoch: 1,
-                assignment: Some(Holder { assignment_id: [10; 16], holder: "holder".into() }),
-            }},
-        };
+    fn retired_original_family_and_private_replay_grants_refuse() {
         let point = Point::new("public.writer", "authority".into(), Timestamp(0)).unwrap();
-        let issuer = WorkloadGrantConfig::new("readback".into(), "readback-".into()).unwrap();
-        let v4 = issuer.clone().for_original_family(point.clone());
-        let v5 = issuer.clone().for_original_family_readback(point);
-        let mut raw = json!({
-            "version": 5, "audience": "readback", "database": "exact", "incarnation": incarnation,
-            "grant_id": ([11; 16]), "expires_at_micros": 100,
-            "original_family_readback": {
-                "line": line, "generation": ([12; 16]), "creation_key": ([13; 16]),
-                "carrier": Point::new("app.protected_carriers", "selected".into(), Timestamp(20)).unwrap(),
-                "observation": Basis::new(incarnation, 4).to_bytes(),
-                "witness": { "receipt": applied(5), "placement": ([14; 16]), "projection": { "kind": "reserve" } },
-            },
-        });
-        let verify = |raw: &serde_json::Value, config: &WorkloadGrantConfig| VerifiedWorkloadGrant::from_userinfo(
-            raw, "https://readback.example.invalid/", config, "owner", Timestamp(90), Timestamp(0),
+        let assignment = WorkloadGrantConfig::new("assignment".into(), "assignment-".into()).unwrap().with_assignment(point);
+        let verify = |raw: serde_json::Value| VerifiedWorkloadGrant::from_userinfo(
+            &raw, "https://assignment.example.invalid/", &assignment, "owner", Timestamp(100), Timestamp(0),
         );
-        assert!(verify(&raw, &v4).is_err());
-        assert!(verify(&raw, &issuer).is_err());
-        let grant = verify(&raw, &v5).unwrap();
-        assert!(grant.is_original_family_readback());
-        assert!(!grant.is_original_family());
-        assert!(grant.assignment("exact", incarnation, Timestamp(0)).is_err());
-        assert!(grant.original_family("exact", authority, Timestamp(0)).is_err());
-        assert!(grant.original_family_readback("other", authority, Timestamp(0)).is_err());
-        assert!(grant.original_family_readback("exact", authority, Timestamp(90)).is_err());
-        let mut v4_raw = raw.clone();
-        let family = v4_raw.as_object_mut().unwrap().remove("original_family_readback").unwrap();
-        v4_raw["version"] = json!(4);
-        v4_raw["original_family"] = family["line"].clone();
-        assert!(verify(&v4_raw, &v5).is_err());
-        assert!(verify(&v4_raw, &v4).is_ok());
-        let mut mixed = raw.clone();
-        mixed["authority"] = serde_json::Value::Null;
-        assert!(verify(&mixed, &v5).is_err());
-        let mut foreign = raw.clone();
-        foreign["original_family_readback"]["witness"]["receipt"]["basis"] = json!(Basis::new([2; 16], 5).to_bytes());
-        assert!(verify(&foreign, &v5).is_err());
-        raw["original_family_readback"]["carrier"]["table"]["table"] = json!("another_carrier");
-        assert!(verify(&raw, &v5).is_ok());
-        raw["original_family_readback"]["carrier"]["table"]["table"] = json!("app.another_carrier");
-        assert!(verify(&raw, &v5).is_err());
-        raw["original_family_readback"]["carrier"]["table"]["table"] = json!("another_carrier");
-        raw["original_family_readback"]["carrier"]["id"] = json!({ "String": "x".repeat(1025) });
-        assert!(verify(&raw, &v5).is_err());
-        raw["original_family_readback"]["carrier"]["id"] = json!({ "Integer": 1 });
-        assert!(verify(&raw, &v5).is_err());
+        let raw = |version: u32, field: &str, grant: serde_json::Value| {
+            let mut raw = json!({
+                "version": version, "audience": "assignment", "database": "exact", "incarnation": ([1u8; 16]),
+                "grant_id": ([2u8; 16]), "expires_at_micros": 80,
+            });
+            raw[field] = grant;
+            raw
+        };
+        assert!(verify(raw(4, "original_family", json!({}))).is_err());
+        assert!(verify(raw(5, "original_family_readback", json!({}))).is_err());
+        let authority = CustodyCarrierAuthority {
+            incarnation: [1; 16], installation: [2; 16], source_history: [3; 32], registry: [4; 32], original_writer: [5; 32],
+        };
+        assert!(verify(raw(3, "original_custody", json!({ "operation": "release", "authority": authority }))).is_ok());
+        assert!(verify(raw(3, "original_custody", json!({ "operation": "private-replay", "authority": authority }))).is_err());
     }
-
 }
