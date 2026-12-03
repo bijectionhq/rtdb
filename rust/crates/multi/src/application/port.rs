@@ -28,13 +28,16 @@ pub enum Activation {
 /// is under the holding's own tenure, so a fenced holder's act is refused by
 /// the keepers.
 pub trait Holding: Send + Sync {
-    /// Ensures an `Announce` at `at`, or at the head when `None`, and returns
-    /// its position and catalog root (SPEC §5.7 fork step 2). A position
-    /// below the newest `Announce` needs a retained root there, else the
-    /// call refuses `basis-retired` before any effect (SPEC §5.9 step 0).
+    /// The newest retained root at or below `at`, or the head's after a
+    /// flush when `None`: its position and top-page digest (SPEC §5.7 fork
+    /// step 2). The root is held for 15 minutes; with none retained the call
+    /// refuses `rtdb/basis-retired` before any effect (SPEC §5.9 step 0).
     fn retained_root(&self, at: Option<u64>) -> Fut<'_, (u64, Digest)>;
-    /// Appends `Fork{child, at}`; idempotent per child (SPEC §5.7 step 3).
-    fn fork(&self, child: Inc, at: u64) -> Fut<'_, ()>;
+    /// Pins the root announced at exactly `at` for `child`: writes the
+    /// domain's `forks/<child>` marker and appends `Fork{child, at, root}`
+    /// (SPEC §5.7 step 3). Returns the pin; a repeat for the child returns its
+    /// first pin, and a different `at` refuses `rtdb/fork-conflict`.
+    fn fork(&self, child: Inc, at: u64) -> Fut<'_, (u64, Digest)>;
     /// Closes the view, stops appends, then `end(dispose = true)` at the
     /// head: the final grant of the incarnation (SPEC §5.8 step 2).
     fn end(&self) -> Fut<'_, ()>;

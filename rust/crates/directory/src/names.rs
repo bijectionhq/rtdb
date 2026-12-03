@@ -23,6 +23,19 @@ use crate::{
     Versioned, Write, Written,
 };
 
+/// The parent root a fork or restore child starts from (SPEC §5.7 step 2, §5.9 step 0): recorded in the intent
+/// before the parent's holder pins it with `fork(child, at)`, so any driver can redo that `fork` with the same `at`
+/// and check that the pin it returns is this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Basis {
+    pub parent: Incarnation,
+    /// The `through` of the parent's announced root.
+    pub at: Position,
+    /// That root's top-page digest.
+    pub root: [u8; 32],
+}
+
 /// The owner's declaration of a loss, carried by a declared-loss salvage (SPEC 5.9).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -34,17 +47,24 @@ pub struct LossEvidence {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum NameState {
-    /// Intent to create `inc`: its genesis may or may not exist yet.
-    Creating { inc: Incarnation },
+    /// Intent to create `inc`: its genesis may or may not exist yet. A fork child carries its parent's `basis`.
+    Creating {
+        inc: Incarnation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        basis: Option<Basis>,
+    },
     /// `inc` is the name's database.
     Live { inc: Incarnation },
     /// Intent to drop `inc`: its holder ends it with `end(dispose)`.
     Dropping { inc: Incarnation },
-    /// Intent to replace `from` by `to`, forked from `from` at `cut`. `lost` marks a declared-loss salvage.
+    /// Intent to replace `from` by `to`, forked from `from` at `cut`. `basis` is the retained root of `from` that
+    /// step 0 found at or below `cut`, which `to` is forked from. `lost` marks a declared-loss salvage, which has none.
     Restoring {
         from: Incarnation,
         to: Incarnation,
         cut: Position,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        basis: Option<Basis>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lost: Option<LossEvidence>,
     },
@@ -58,7 +78,7 @@ impl NameState {
     /// The incarnation an operation in this state works on, and whose lifecycle item it arms.
     pub fn subject(&self) -> Option<Incarnation> {
         match self {
-            Self::Creating { inc } | Self::Live { inc } | Self::Dropping { inc } | Self::Moving { inc, .. } => Some(*inc),
+            Self::Creating { inc, .. } | Self::Live { inc } | Self::Dropping { inc } | Self::Moving { inc, .. } => Some(*inc),
             Self::Restoring { from, .. } => Some(*from),
             Self::Dropped => None,
         }
@@ -112,21 +132,21 @@ impl NameItem {
             }
     }
 
-    /// absent | Dropped → Creating(inc).
-    pub fn creating(previous: Option<&NameItem>, inc: Incarnation, pool: Pool, cell: Cell) -> Result<Self> {
+    /// absent | Dropped → Creating(inc), with the parent root of a fork child.
+    pub fn creating(previous: Option<&NameItem>, inc: Incarnation, basis: Option<Basis>, pool: Pool, cell: Cell) -> Result<Self> {
         let lineage = previous.map(|previous| previous.lineage.clone()).unwrap_or_default();
-        checked(previous, Self { state: NameState::Creating { inc }, pool, cell, lineage })
+        checked(previous, Self { state: NameState::Creating { inc, basis }, pool, cell, lineage })
     }
 
     /// Creating(inc) → Live(inc): the genesis exists.
     pub fn bind(&self) -> Result<Self> {
-        let NameState::Creating { inc } = self.state else { return Err(illegal(self, "bind")) };
+        let NameState::Creating { inc, .. } = self.state else { return Err(illegal(self, "bind")) };
         self.next(NameState::Live { inc }, None)
     }
 
     /// Creating(inc) → Dropped: the orphan abort. Only after it applied may a node end `inc`.
     pub fn abort(&self) -> Result<Self> {
-        let NameState::Creating { inc } = self.state else { return Err(illegal(self, "abort")) };
+        let NameState::Creating { inc, .. } = self.state else { return Err(illegal(self, "abort")) };
         self.next(NameState::Dropped, Some(inc))
     }
 
@@ -142,10 +162,10 @@ impl NameItem {
         self.next(NameState::Dropped, Some(inc))
     }
 
-    /// Live(inc) → Restoring{from: inc, to, cut, lost}.
-    pub fn restoring(&self, to: Incarnation, cut: Position, lost: Option<LossEvidence>) -> Result<Self> {
+    /// Live(inc) → Restoring{from: inc, to, cut, basis, lost}.
+    pub fn restoring(&self, to: Incarnation, cut: Position, basis: Option<Basis>, lost: Option<LossEvidence>) -> Result<Self> {
         let NameState::Live { inc } = self.state else { return Err(illegal(self, "restore")) };
-        self.next(NameState::Restoring { from: inc, to, cut, lost }, None)
+        self.next(NameState::Restoring { from: inc, to, cut, basis, lost }, None)
     }
 
     /// Restoring{from, to} → Live(to): `from` was ended, or its end is retried by the lifecycle item.
@@ -200,9 +220,9 @@ pub fn admits(previous: Option<&NameItem>, next: &NameItem) -> bool {
             && next.lineage.last() == Some(&inc)
     };
     match (&previous.state, &next.state) {
-        (Dropped, Creating { inc }) => same_lineage && !previous.mentions(*inc),
-        (Creating { inc: was }, Live { inc }) => was == inc && same_place && same_lineage,
-        (Creating { inc }, Dropped) => same_place && retires(*inc),
+        (Dropped, Creating { inc, .. }) => same_lineage && !previous.mentions(*inc),
+        (Creating { inc: was, .. }, Live { inc }) => was == inc && same_place && same_lineage,
+        (Creating { inc, .. }, Dropped) => same_place && retires(*inc),
         (Live { inc: was }, Dropping { inc }) => was == inc && same_place && same_lineage,
         (Dropping { inc }, Dropped) => same_place && retires(*inc),
         (Live { inc }, Restoring { from, to, .. }) => from == inc && !previous.mentions(*to) && same_place && same_lineage,

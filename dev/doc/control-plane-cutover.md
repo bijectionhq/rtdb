@@ -49,6 +49,40 @@ The integration pass made these changes:
   - the unused dependencies of `rtdb-multi`;
   - the `FileKms` token test in `rtdb-crypt`.
 
+### The storage adoption pass
+
+This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf4fe4..cb96929919`):
+
+- **Fork pins.** `Holding::fork` and `Held::fork` return the pin `(at, root)` that `MultiDatabase::fork` returns.
+  `NameState::Creating` and `NameState::Restoring` carry an optional `rtdb_directory::Basis {parent, at, root}`.
+  A fork finds the root with `retained_root`, records the basis in the `Creating` intent, and only then calls `fork`.
+  The drive pins the basis before the child's genesis and again before binding, so a deadline driver that finds the intent after a crash redoes `fork` with the same `at`.
+  When the returned pin differs from the recorded basis, or the parent refuses `rtdb/basis-retired` or `rtdb/fork-conflict`, the create aborts, as an orphan create does.
+  Restore records the same basis in `Restoring`, and `Step::Successor` forks at `basis.at`, not at `cut`.
+  A restore has no abort, so a mismatch there is a fault and the lifecycle item stays armed.
+- **`retained_root` stays.** `fork` pins only a root announced exactly at its `at`.
+  Only `retained_root` makes that root at the head (it flushes) or finds the newest retained one at or below `cut`.
+  It also refuses `rtdb/basis-retired` before any write, which restore step 0 needs because a restore cannot abort once its intent is written.
+  Its hold lasts 15 minutes. An intent that records a basis therefore arms its lifecycle item within `BASIS_HOLD`, which is 12 minutes (15 minutes less a 3-minute margin).
+- **Who writes `Forked`.** Storage does.
+  The parent's `fork(child, at)` writes the domain's `forks/<child>` marker.
+  The child's first `DomainStorage::residence` appends `Forked{parent, at, root}` from that marker as the child log's first record, when the log is empty.
+  The control plane feeds nothing into the child's genesis.
+  It only orders the steps: intent, then `fork`, then genesis, then the first residence after `Live`.
+- **Read-only fork children.** `open_from_root` under a tenure refuses `rtdb/fork-writer-unsupported` on a fork child.
+  On that refusal, `Agent::install` installs the db's own tenure-less reader (`Residences::scratch`) instead.
+  Every write there refuses with the db's `rtdb/no-writer`.
+  The node keeps the `Writer` claim, so the child still has one holder.
+- **Collection.** The worker's job service drives `DomainStorage::collect()` every 5 minutes, jittered between 0.5 and 1.5 times, cancelled with the job service's token.
+  Only the worker that `rank`s first for the domain over its pool's `member#` items collects (`candidates::rank_key`).
+  That gate is a load hint only.
+  Safety comes from db: since `9eb3faca13`, `collect` merges its candidate ledger and root registries conditionally and re-checks the registered roots before each delete, so concurrent collectors are safe.
+- **Configuration.** `node`, `worker` and the reconciler's drill build storage only through `rtdb_server::multi::domain_storage(&NodeConfiguration, &Scope)`.
+  That function reads the `storage:` section (`{bucket, prefix, domain, key_service: {primary_bucket, replica_bucket, kms_key_arn}}`).
+  Neither has landed on `main` yet.
+  The `--domain` and `--domains` flags stay until the configuration carries the domain.
+  `reconcile --domains` may stay after that, because one reconciler serves several domains.
+
 ## Crate map
 
 | Crate | Role | Depends on (control plane) |
@@ -71,16 +105,19 @@ Those marked *new* do not exist yet.
 // rtdb_db::MultiDatabase
 pub async fn park(&mut self) -> Result<Parked>;                       // dev/doc/bounded-holder-cutover.md §6
 pub async fn open_from_root(&mut self) -> Result<Pos>;                // §6
-pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, rtdb_lineage::Digest)>;   // new: SPEC §5.7 step 2, §5.9 step 0
-pub async fn fork(&mut self, child: rtdb_lineage::Inc, at: u64) -> Result<()>;                   // new: appends Fork{child, at}, idempotent per child
+pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: held 15 min, else rtdb/basis-retired
+pub async fn fork(&mut self, child: rtdb_lineage::Inc, at: u64) -> Result<(u64, rtdb_lineage::Digest)>;   // landed: marker + Fork{child, at, root}; rtdb/fork-conflict
 
-// rtdb_db::DomainStorage (new): one storage domain's objects and keys (BucketKeyService)
-pub async fn residence(&self, inc: Uuid, log: LogHandle, epoch: Epoch) -> Result<MultiDatabase>;
+// rtdb_db::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/
+pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self;
+pub fn domain(&self) -> DomainId;                                                                 // = rtdb_crypt::StorageDomain
+pub async fn residence(&self, inc: Uuid, log: LogHandle, epoch: Epoch) -> Result<MultiDatabase>;  // appends a fork child's Forked
 pub async fn scratch(&self, inc: Uuid, log: Option<LogHandle>) -> Result<MultiDatabase>;          // never claims or appends
 pub async fn dispose(&self, inc: Uuid, log: Option<LogHandle>) -> Result<()>;                     // reachability, idempotent
+pub async fn collect(&self) -> Result<Collected>;                                                 // one collector per domain
 pub async fn serve_jobs(&self, listener: TcpListener, tls: Arc<rustls::ServerConfig>, cancel: CancellationToken) -> Result<()>;
 
-// rtdb_server::multi (new)
+// rtdb_server::multi (new, not yet landed): reads NodeConfiguration's storage: section
 pub async fn domain_storage(configuration: &NodeConfiguration, scope: &rtdb_identity::Scope) -> Result<rtdb_db::DomainStorage>;
 
 // rtdb_node::MultiServing (new accessor)
@@ -145,6 +182,13 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 ## Known functional gaps
 
 - **Certificate renewal and the keepers.** `Keepers` keeps the TLS identity it was connected with. A renewed certificate reaches the keepers only when the node reconnects its handle.
-- **Fork and restore basis.** `GenesisSpec` has no genesis image, so a fork or restore child cannot carry its parent's top-page digest (SPEC §5.7 step 4). Storage must find the basis from the `Fork{child, at}` record until `LogSpec` gains the image.
+- **Fork and restore basis.** `GenesisSpec` has no genesis image, so a child's genesis does not carry its parent's top-page digest (SPEC §5.7 step 4).
+  The basis travels in the domain's `forks/<child>` marker and the child's `Forked` record instead, and the name intent records it.
+- **Fork children are read-only.** A fork or restore child serves reads only until storage names its pages under its own incarnation.
+  A restored name therefore refuses writes after the restore.
+- **A restore past the root's hold.** A restore cannot abort, but its basis is held for 15 minutes only.
+  If no driver reaches `fork` within that time and the parent trims the root, `fork` refuses `rtdb/basis-retired` on every retry, and the name stays `Restoring`.
+- **Collector election.** Member items carry no role. If nodes and workers share a pool, a node can rank first for the domain, and then no worker collects. Because `collect` is duplicate-safe, the gate could be dropped if that happens.
+  Several worker pools in one domain each elect a collector.
 - **Pool moves.** A move does not check that both pools share a storage domain. The lifecycle cannot map a pool to its domain.
 - **Scripts and docs.** `rust/bench/*recovery*.py`, `rust/bench/local_planned_moves.py`, `rust/README.adoc` and `aws/terraform/rtdb-cluster/README.adoc` still name removed CLI commands. The superseded design docs are marked as such.

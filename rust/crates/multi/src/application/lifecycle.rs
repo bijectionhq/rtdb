@@ -14,18 +14,28 @@
 //! Steps on an existing incarnation go through its holder: this node's
 //! `activate`. When another node holds it, the answer is `Redirect` and the
 //! caller sends the same request there; the recorded intent resumes.
+//!
+//! A fork or restore child starts from a parent root pinned by content. The
+//! parent's holder finds the root with `retained_root`, the intent records it
+//! as a [`Basis`] `{parent, at, root}`, and only then does a driver call the
+//! parent's `fork(child, at)`. `fork` is idempotent per child and returns its
+//! pin, so any driver redoes it and checks the pin against the record before
+//! the child's genesis or binding. `fork` also writes the domain's
+//! `forks/<child>` marker; the child's first residence
+//! (`DomainStorage::residence`) appends `Forked{parent, at, root}` from it,
+//! so the child's genesis carries nothing of the parent.
 
 use std::{sync::Arc, time::Duration};
 
 use rtdb_directory::{
-    Cell, Domain, DueItem, DueKey, DueKind, Incarnation, LossEvidence, NameItem, NameState, Obligation, Pool, Read,
+    Basis, Cell, Domain, DueItem, DueKey, DueKind, Incarnation, LossEvidence, NameItem, NameState, Obligation, Pool, Read,
     Table, Transacted, Versioned, names, now_ms,
 };
 use rtdb_journal_logkeeper::{
     CellId, Durability, Genesis, JournalError, Keepers, LogSpec, PoolId, Scope, StreamConfig, StreamId,
 };
 use rtdb_lineage::{
-    Digest, Driver, Inc, Log, Seen, Step, fresh_nonce, may_end, plan, restore_nonce, validate_deployment_name,
+    Digest, Driver, Finish, Inc, Log, Seen, Step, fresh_nonce, may_end, plan, restore_nonce, validate_deployment_name,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -36,6 +46,13 @@ use super::port::{Activation, Holders, Holding};
 /// Steps one drive takes before it leaves the rest to the due item. Every
 /// operation finishes in fewer; the bound stops a livelock under contention.
 const STEPS: usize = 16;
+
+/// How long after `retained_root` a recorded basis can still be pinned. The
+/// parent holds a retained root for 15 minutes (`rtdb_db`'s `RETAIN_MICROS`)
+/// unless a `fork` pins it first; three minutes are left for a slow step and
+/// clock skew. An intent that records a basis arms its lifecycle item within
+/// this bound, so a deadline driver redoes the `fork` while the root is held.
+const BASIS_HOLD: Duration = Duration::from_secs(12 * 60);
 
 /// Lifecycle requests. They arrive over the peer channel, authorized by the
 /// sender's certificate role and cell (`install.rs`); none carries a token.
@@ -146,13 +163,14 @@ impl Lifecycle {
         }
         let genesis = self.genesis(fresh_nonce(), &pool)?;
         let inc = incarnation(&genesis);
-        self.begin(name, observed.as_ref(), NameItem::creating(observed.as_ref().map(|observed| &observed.value), inc, pool, self.cell.clone())?)
-            .await?;
+        let next = NameItem::creating(observed.as_ref().map(|observed| &observed.value), inc, None, pool, self.cell.clone())?;
+        self.begin(name, observed.as_ref(), next, self.timing.lifecycle).await?;
         self.drive(name, inc, Driver::Request, Some(genesis)).await
     }
 
-    /// SPEC §5.7 fork: the parent's holder ensures the root and appends `Fork`,
-    /// then the child is created as a name in the parent's pool.
+    /// SPEC §5.7 fork: the parent's holder finds the root, the intent records
+    /// it, then the drive pins it with `fork` and creates the child as a name in
+    /// the parent's pool.
     async fn fork(&self, parent: &str, child: &str, at: Option<u64>) -> Result<Outcome> {
         validate_deployment_name(child)?;
         let parent_item = self.read(parent).await?.ok_or_else(|| unknown(parent))?;
@@ -166,20 +184,25 @@ impl Lifecycle {
         {
             return Ok(pending(child, observed));
         }
-        // Step 1 and 2 before the intent: a basis-retired refusal or a holder
-        // elsewhere leaves nothing to undo.
+        // Steps 1 and 2 before the intent: a basis-retired refusal or a holder
+        // elsewhere leaves nothing to undo. `retained_root` stays although
+        // `fork` pins: `fork` pins only a root announced exactly at its `at`,
+        // which `retained_root` makes at the head (flushing) or finds at or
+        // below `at`, and holds until the intent's `fork` runs (`BASIS_HOLD`).
         let holding = match self.holders.activate(parent_inc.into()).await? {
             Activation::Held(holding) => holding,
             Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
             Activation::Gone => return Err(unknown(parent)),
         };
-        let (at, _root) = holding.retained_root(at).await?;
+        let (at, root) = holding.retained_root(at).await?;
+        drop(holding);
         let genesis = self.genesis(fresh_nonce(), &self.pool)?;
         let inc = incarnation(&genesis);
-        let next = NameItem::creating(observed.as_ref().map(|observed| &observed.value), inc, self.pool.clone(), self.cell.clone())?;
-        self.begin(child, observed.as_ref(), next).await?;
-        // Step 3: `Fork{child, at}` on the parent, and the child's detach.
-        self.fork_child(holding.as_ref(), inc, at).await?;
+        let basis = Basis { parent: parent_inc, at, root };
+        let next = NameItem::creating(observed.as_ref().map(|observed| &observed.value), inc, Some(basis), self.pool.clone(), self.cell.clone())?;
+        self.begin(child, observed.as_ref(), next, self.timing.lifecycle.min(BASIS_HOLD)).await?;
+        // Step 3, `fork` on the parent and the child's detach, is the drive's:
+        // it runs before the genesis, and again before binding.
         self.drive(child, inc, Driver::Request, Some(genesis)).await
     }
 
@@ -193,7 +216,7 @@ impl Lifecycle {
         let inc = match observed.value.state {
             NameState::Dropping { inc } => inc,
             NameState::Live { inc } => {
-                self.begin(name, Some(&observed), observed.value.dropping()?).await?;
+                self.begin(name, Some(&observed), observed.value.dropping()?, self.timing.lifecycle).await?;
                 inc
             }
             NameState::Dropped => return Ok(Outcome::Done { name: name.to_owned(), state: Some(NameState::Dropped) }),
@@ -203,8 +226,8 @@ impl Lifecycle {
     }
 
     /// SPEC §5.9 restore: step 0 through the holder, then `Restoring{from, to,
-    /// cut}` with `to` fixed by the intent, then the fork, the successor's
-    /// genesis, `end` on `from` and `Live(to)`.
+    /// cut, basis}` with `to` fixed by the intent, then the fork, the
+    /// successor's genesis, `end` on `from` and `Live(to)`.
     async fn restore(&self, name: &str, cut: u64) -> Result<Outcome> {
         let observed = self.read(name).await?.ok_or_else(|| unknown(name))?;
         if observed.value.pool != self.pool {
@@ -213,16 +236,21 @@ impl Lifecycle {
         let from = match observed.value.state {
             NameState::Restoring { from, cut: recorded, lost: None, .. } if recorded == cut => from,
             NameState::Live { inc: from } => {
-                // Step 0: refuse `basis-retired` before any write.
-                match self.holders.activate(from.into()).await? {
-                    Activation::Held(holding) => {
-                        holding.retained_root(Some(cut)).await?;
-                    }
+                // Step 0 keeps `retained_root`, although `fork` pins: it
+                // refuses `basis-retired` before any write (a restore has no
+                // abort once its intent is written), it finds the newest
+                // retained root at or below `cut`, the only `at` `fork`
+                // accepts, and it holds that root until the intent's `fork`
+                // runs (`BASIS_HOLD`).
+                let (at, root) = match self.holders.activate(from.into()).await? {
+                    Activation::Held(holding) => holding.retained_root(Some(cut)).await?,
                     Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
                     Activation::Gone => return Err(unknown(name)),
-                }
+                };
                 let to = incarnation(&self.genesis(restore_nonce(from, cut), &observed.value.pool)?);
-                self.begin(name, Some(&observed), observed.value.restoring(to, cut, None)?).await?;
+                let basis = Basis { parent: from, at, root };
+                let next = observed.value.restoring(to, cut, Some(basis), None)?;
+                self.begin(name, Some(&observed), next, self.timing.lifecycle.min(BASIS_HOLD)).await?;
                 from
             }
             _ => return Err(busy(name)),
@@ -247,7 +275,7 @@ impl Lifecycle {
                         "The salvaged incarnation's log does not exist in this pool",
                     ));
                 }
-                self.begin(name, Some(&observed), observed.value.restoring(to, cut, Some(lost))?).await?;
+                self.begin(name, Some(&observed), observed.value.restoring(to, cut, None, Some(lost))?, self.timing.lifecycle).await?;
                 from
             }
             _ => return Err(busy(name)),
@@ -269,7 +297,7 @@ impl Lifecycle {
             }
             NameState::Live { inc } => {
                 let inc = *inc;
-                self.begin(name, Some(&observed), observed.value.moving(to_pool)?).await?;
+                self.begin(name, Some(&observed), observed.value.moving(to_pool)?, self.timing.lifecycle).await?;
                 inc
             }
             _ => return Err(busy(name)),
@@ -304,6 +332,23 @@ impl Lifecycle {
             let observed = self.read(name).await?;
             let seen = self.seen(observed.as_ref(), subject).await;
             let step = plan(observed.as_ref().map(|observed| &observed.value), subject, driver, &seen);
+            // A fork child's recorded basis is pinned before its genesis and
+            // again before binding: a driver that finds the intent after a crash
+            // redoes `fork` with the same `at`. A pin that differs from the
+            // record, or a root no longer retained, aborts the create.
+            let step = match (step, creating_basis(observed.as_ref())) {
+                (step @ (Step::Genesis { .. } | Step::Finish(Finish::Bind)), Some(basis)) => {
+                    match self.pin(subject, &basis).await? {
+                        Pinned::Pinned => step,
+                        Pinned::Redirect(node) => return Ok(Outcome::Redirect { node }),
+                        // The genesis is created only after a pin, so a child
+                        // whose log exists was pinned before the parent ended.
+                        Pinned::ParentGone if step == Step::Finish(Finish::Bind) => step,
+                        Pinned::ParentGone | Pinned::Refused => Step::Finish(Finish::Abort),
+                    }
+                }
+                (step, _) => step,
+            };
             tracing::debug!(target: "rtdb_multi::lifecycle", name, inc = %subject, ?step, "Lifecycle step");
             match step {
                 Step::Genesis { inc } => {
@@ -329,8 +374,17 @@ impl Lifecycle {
                             "The restore's successor is not the genesis its intent determines",
                         ));
                     }
-                    holding.retained_root(Some(cut)).await?;
-                    self.fork_child(holding.as_ref(), to, cut).await?;
+                    // Step 0 found and held the basis; `fork` pins it.
+                    let Some(NameState::Restoring { basis: Some(basis), .. }) = observed.as_ref().map(|observed| &observed.value.state) else {
+                        return Err(Anomaly::fault("rtdb.multi/restore-basis", "The restore's intent records no basis"));
+                    };
+                    if basis.parent != from || !self.fork_child(holding.as_ref(), to, basis).await? {
+                        // A restore has no abort: the item stays armed.
+                        return Err(Anomaly::fault(
+                            "rtdb.multi/restore-basis",
+                            format!("The parent pinned another root than the restore of {cut} recorded"),
+                        ));
+                    }
                     match self.keepers.create(genesis).await {
                         Ok(_) | Err(JournalError::Ended { .. }) => {}
                         Err(error) => return Err(journal(error)),
@@ -400,18 +454,46 @@ impl Lifecycle {
         Outcome::Pending { name: name.to_owned(), state: observed.map(|observed| observed.value.state.clone()) }
     }
 
-    /// Fork step 3: `Fork{child, at}` on the parent through its holder, then the
-    /// child's `detach` item (SPEC §5.7). Both are idempotent per child.
-    async fn fork_child(&self, holding: &dyn Holding, child: Incarnation, at: u64) -> Result<()> {
-        holding.fork(child.into(), at).await?;
+    /// Fork step 3: `fork(child, basis.at)` on the parent through its holder,
+    /// then the child's `detach` item (SPEC §5.7). Both are idempotent per
+    /// child. False when the parent's pin is not the recorded basis; then no
+    /// detach is armed.
+    async fn fork_child(&self, holding: &dyn Holding, child: Incarnation, basis: &Basis) -> Result<bool> {
+        let pinned = holding.fork(child.into(), basis.at).await?;
+        if pinned != (basis.at, basis.root) {
+            tracing::warn!(target: "rtdb_multi::lifecycle", child = %child, at = basis.at, pinned = pinned.0,
+                "The parent pinned another root than the intent recorded");
+            return Ok(false);
+        }
         let detach = DueItem { obligation: Obligation::Detach { pool: self.pool.clone() }, due_at: now_ms() + millis(self.timing.detach) };
         self.table.arm(&DueKey::new(self.domain.clone(), child, DueKind::Detach), detach).await?;
-        Ok(())
+        Ok(true)
     }
 
-    /// `names::begin`: the intent and its lifecycle item in one batch (R7).
-    async fn begin(&self, name: &str, observed: Option<&Versioned<NameItem>>, next: NameItem) -> Result<()> {
-        let due_at = now_ms() + millis(self.timing.lifecycle);
+    /// Pins a fork child's recorded basis through the parent's holder.
+    async fn pin(&self, child: Incarnation, basis: &Basis) -> Result<Pinned> {
+        let holding = match self.holders.activate(basis.parent.into()).await? {
+            Activation::Held(holding) => holding,
+            Activation::Redirect(node) => return Ok(Pinned::Redirect(node)),
+            Activation::Gone => return Ok(Pinned::ParentGone),
+        };
+        match self.fork_child(holding.as_ref(), child, basis).await {
+            Ok(true) => Ok(Pinned::Pinned),
+            Ok(false) => Ok(Pinned::Refused),
+            // The root left retention before the pin, or the child was pinned
+            // elsewhere: either way not the recorded basis.
+            Err(error) if error.code == "rtdb/basis-retired" || error.code == "rtdb/fork-conflict" => {
+                tracing::warn!(target: "rtdb_multi::lifecycle", child = %child, code = %error.code, "The recorded basis cannot be pinned");
+                Ok(Pinned::Refused)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// `names::begin`: the intent and its lifecycle item, due `within`, in one
+    /// batch (R7).
+    async fn begin(&self, name: &str, observed: Option<&Versioned<NameItem>>, next: NameItem, within: Duration) -> Result<()> {
+        let due_at = now_ms() + millis(within);
         match names::begin(self.table.as_ref(), name, &self.domain, observed, next, due_at).await? {
             Transacted::Applied => Ok(()),
             Transacted::Conflict { .. } => Err(Anomaly::new(
@@ -464,6 +546,26 @@ impl Lifecycle {
                 durability: Durability::default(),
             })
             .map_err(|error| Anomaly::incorrect("rtdb.multi/lifecycle-genesis", error.to_string()))
+    }
+}
+
+/// What pinning a recorded basis found.
+enum Pinned {
+    /// The parent pinned the recorded root for the child.
+    Pinned,
+    /// Another node holds the parent: run the request there.
+    Redirect(Option<String>),
+    /// The parent pinned another root, or can no longer pin the recorded one.
+    Refused,
+    /// The parent's log ended or never existed.
+    ParentGone,
+}
+
+/// The basis of a fork child's `Creating` intent.
+fn creating_basis(observed: Option<&Versioned<NameItem>>) -> Option<Basis> {
+    match observed.map(|observed| &observed.value.state) {
+        Some(NameState::Creating { basis, .. }) => *basis,
+        _ => None,
     }
 }
 

@@ -109,7 +109,7 @@ pub fn may_end(item: Option<&NameItem>, inc: Incarnation) -> bool {
     match &item.state {
         NameState::Dropping { inc: dropping } => *dropping == inc,
         NameState::Restoring { from, to, .. } => *from == inc || *to != inc,
-        NameState::Creating { inc: current } | NameState::Live { inc: current } | NameState::Moving { inc: current, .. } => {
+        NameState::Creating { inc: current, .. } | NameState::Live { inc: current } | NameState::Moving { inc: current, .. } => {
             *current != inc
         }
         NameState::Dropped => true,
@@ -188,11 +188,13 @@ impl Finish {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Step {
     /// Create the genesis of `inc` (idempotent until it ends). Only the
-    /// request that chose the genesis does this.
+    /// request that chose the genesis does this. A fork child's recorded
+    /// basis is pinned on its parent first.
     Genesis { inc: Incarnation },
-    /// Through `from`'s holder: ensure a retained root at `cut`, append
-    /// `Fork{to, cut}` (idempotent per child), arm the child's `detach`, then
-    /// create `to`'s genesis from its [`restore_nonce`] (SPEC §5.9 step 2).
+    /// Through `from`'s holder: `fork(to, basis.at)` (idempotent per child),
+    /// checked against the basis the intent recorded, arm the child's
+    /// `detach`, then create `to`'s genesis from its [`restore_nonce`]
+    /// (SPEC §5.9 step 2).
     Successor { from: Incarnation, to: Incarnation, cut: Position },
     /// Compare-and-set the name item and clear its lifecycle item.
     Finish(Finish),
@@ -214,7 +216,7 @@ pub enum Step {
 pub fn plan(item: Option<&NameItem>, subject: Incarnation, driver: Driver, seen: &Seen) -> Step {
     let Some(item) = item else { return retired(subject, seen) };
     match &item.state {
-        NameState::Creating { inc } if *inc == subject => match (&seen.subject, driver) {
+        NameState::Creating { inc, .. } if *inc == subject => match (&seen.subject, driver) {
             (Log::Open { .. } | Log::Elsewhere, _) => Step::Finish(Finish::Bind),
             (Log::Absent, Driver::Request) => Step::Genesis { inc: *inc },
             (Log::Absent | Log::Ended, _) => Step::Finish(Finish::Abort),
@@ -227,7 +229,7 @@ pub fn plan(item: Option<&NameItem>, subject: Incarnation, driver: Driver, seen:
         },
         // A restore has no abort: the intent determines its successor's
         // genesis, so any driver may finish it.
-        NameState::Restoring { from, to, cut, lost } if *from == subject => match (&seen.successor, lost) {
+        NameState::Restoring { from, to, cut, lost, .. } if *from == subject => match (&seen.successor, lost) {
             (Log::Absent, None) => Step::Successor { from: *from, to: *to, cut: *cut },
             // A salvage's successor is built by the owner's salvage, before the intent.
             (Log::Absent, Some(_)) | (Log::Unknown | Log::Ended | Log::Elsewhere, _) => Step::Wait,

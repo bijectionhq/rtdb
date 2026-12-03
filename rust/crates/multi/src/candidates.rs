@@ -23,8 +23,13 @@ pub async fn members(table: &dyn Table, pool: &Pool, read: Read) -> Result<Vec<M
 /// Every member of the pool that passes the hard filters (serving, unexpired by the reader's clock, able to read the
 /// format floor when known), most preferred first, for `inc`. Revision is never a filter (R-BREAK-8).
 pub fn rank(inc: Inc, members: &[Member], now: Millis, floor: Option<FormatVersion>) -> Vec<&Member> {
+    rank_key(&crate::peer::catalog_name(inc), members, now, floor)
+}
+
+/// `rank` for any key, such as a storage domain whose one collector the worker pool picks.
+pub fn rank_key<'a>(key: &str, members: &'a [Member], now: Millis, floor: Option<FormatVersion>) -> Vec<&'a Member> {
     let eligible: Vec<&Member> = members.iter().filter(|member| member.item.is_candidate(now, floor)).collect();
-    rtdb_affinity::rank(&crate::peer::catalog_name(inc), &eligible, |member| member.node.as_str()).into_iter().copied().collect()
+    rtdb_affinity::rank(key, &eligible, |member| member.node.as_str()).into_iter().copied().collect()
 }
 
 /// Ingress candidates (A2): the route hint's node if it is an unexpired member, then `rank` with the first fallback

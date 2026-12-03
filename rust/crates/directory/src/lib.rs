@@ -30,7 +30,7 @@ pub mod dynamo;
 pub use file::FileTable;
 #[cfg(feature = "dynamodb")]
 pub use dynamo::DynamoTable;
-pub use names::{LossEvidence, NameItem, NameState};
+pub use names::{Basis, LossEvidence, NameItem, NameState};
 
 /// Bumped on every applied put of a key; the condition lifecycle writes are checked against.
 pub type Version = u64;

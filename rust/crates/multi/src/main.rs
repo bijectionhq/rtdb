@@ -144,7 +144,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
     let configuration = configuration(arguments)?;
     let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
     let addr = process::advertised(listener.local_addr().map_err(io)?, arguments.optional("advertise-host"))?;
-    let jobs = rtdb_multi::application::jobs(&configuration, &identity).await?;
+    let jobs = rtdb_multi::application::jobs(&configuration, &identity, Arc::clone(&table)).await?;
     let settings = WorkerSettings {
         identity, table, jobs, listener, addr,
         zone: arguments.optional("zone").unwrap_or("local").to_owned(),
