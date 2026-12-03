@@ -1,12 +1,8 @@
 use ::store::order::prefix_successor;
-use rtdb_index::branches::{
-    BranchIndex, BranchView,
-    store::{KeyRange, Projection, StoreEntry, StoreRead},
-};
-use rtdb_types::{
-    Result,
-    rtdb_v1::{At, Basis, Layer, MAIN_BRANCH},
-};
+use rtdb_index::store::{KeyRange, Projection, StoreEntry, StoreRead, StoreView};
+use rtdb_types::{Result, rtdb_v1::Basis};
+
+use crate::transact::state::View;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -54,7 +50,7 @@ pub struct FactCloseFollowup {
 }
 
 impl FactCloseFollowup {
-    pub(super) fn native_readiness(&self, index: &BranchIndex, observed_at: u64, partition: [u8; 16]) -> Result<Option<OriginalNativeReadiness>> {
+    pub(super) fn native_readiness(&self, index: &View<'_>, observed_at: u64, partition: [u8; 16]) -> Result<Option<OriginalNativeReadiness>> {
         let close = &self.first;
         if self.close_ordinal < ADDRESS_CLOSE_ORDINAL_BASE
             || !admits_fact_followup(close.first_version, close.first_micros, self.close_version, self.close_micros, close.at)
@@ -62,9 +58,9 @@ impl FactCloseFollowup {
             return Ok(None);
         }
         let Some(first) = OriginalFactClose::authenticate_scoped(index, close.clone(), CloseQueues::Custody)? else { return Ok(None); };
-        let head = index.head();
+        let head = index.cut;
         let stamp = StoreStamp { micros: self.close_micros, version: self.close_version };
-        let view = index.view(MAIN_BRANCH, At::Exactly(Basis::new(close.original, close.at)), Layer::Merged, head.system_time)?;
+        let view = index.store_at(Basis::new(close.original, close.at))?;
         let written = Basis::new(close.original, self.close_version);
         let mut marker = close.source.fact_marker_prefix(&close.id);
         append_position(&mut marker, stamp, self.close_ordinal);
@@ -115,15 +111,15 @@ impl OriginalFactClose {
         self.routes_sha256
     }
 
-    pub fn native_coverage(&self, index: &BranchIndex) -> Result<Option<NativeClosureCoverage>> {
-        self.native_coverage_at(index, index.head().basis.position())
+    pub(crate) fn native_coverage(&self, index: &View<'_>) -> Result<Option<NativeClosureCoverage>> {
+        self.native_coverage_at(index, index.cut.basis.position())
     }
 
-    pub(super) fn native_coverage_at(&self, index: &BranchIndex, observed_at: u64) -> Result<Option<NativeClosureCoverage>> {
+    pub(super) fn native_coverage_at(&self, index: &View<'_>, observed_at: u64) -> Result<Option<NativeClosureCoverage>> {
         scan::authenticate_native_coverage(index, self.request.original, self.native_close(&self.input(), &self.routes), None, observed_at, None)
     }
 
-    pub(super) fn native_partition_coverage(&self, index: &BranchIndex, observed_at: u64, partition: [u8; 16], routes: &[ClosureRoute]) -> Result<Option<NativeClosureCoverage>> {
+    pub(super) fn native_partition_coverage(&self, index: &View<'_>, observed_at: u64, partition: [u8; 16], routes: &[ClosureRoute]) -> Result<Option<NativeClosureCoverage>> {
         scan::authenticate_native_coverage(index, self.request.original, self.native_close(&self.input(), routes), None, observed_at, Some(partition))
     }
 
@@ -149,17 +145,17 @@ impl OriginalFactClose {
         hash.finalize().into()
     }
 
-    pub fn authenticate(
-        index: &BranchIndex,
+    pub(crate) fn authenticate(
+        index: &View<'_>,
         request: FactCloseRetirementRequest,
     ) -> Result<Option<Self>> {
         Self::authenticate_scoped(index, request, CloseQueues::All)
     }
 
     pub(super) fn authenticate_scoped(
-        index: &BranchIndex, request: FactCloseRetirementRequest, queues: CloseQueues,
+        index: &View<'_>, request: FactCloseRetirementRequest, queues: CloseQueues,
     ) -> Result<Option<Self>> {
-        let head = index.head();
+        let head = index.cut;
         if request.original != head.basis.incarnation()
             || request.source.world != ROOT
             || request.first_version == 0
@@ -169,15 +165,10 @@ impl OriginalFactClose {
         {
             return Ok(None);
         }
-        index.require_local_custody()?;
+        index.meta().require_local_custody()?;
         let basis = Basis::new(request.original, request.at);
         let written = Basis::new(request.original, request.first_version);
-        let view = index.view(
-            MAIN_BRANCH,
-            At::Exactly(basis),
-            Layer::Merged,
-            head.system_time,
-        )?;
+        let view = index.store_at(basis)?;
         let stamp = StoreStamp {
             micros: request.first_micros,
             version: request.first_version,
@@ -228,7 +219,7 @@ struct ReadFactPolicy {
 }
 
 fn read_fact_occurrence(
-    view: &BranchView<'_>, request: &FactCloseRetirementRequest, stamp: StoreStamp, ordinal: u64, input: &[u8],
+    view: &StoreView<'_>, request: &FactCloseRetirementRequest, stamp: StoreStamp, ordinal: u64, input: &[u8],
     queues: CloseQueues,
 ) -> Result<Option<(Vec<ClosureRoute>, ReadFactPolicy)>> {
     let written = Basis::new(request.original, stamp.version);
@@ -258,7 +249,7 @@ pub(super) enum CloseQueues {
 }
 
 impl CloseQueues {
-    fn authenticates(self, view: &BranchView<'_>, written: Basis, stamp: StoreStamp, ordinal: u64,
+    fn authenticates(self, view: &StoreView<'_>, written: Basis, stamp: StoreStamp, ordinal: u64,
         input: &[u8], routes: &[ClosureRoute],
     ) -> Result<bool> {
         if matches!(self, Self::Custody) { return Ok(true); }
@@ -360,19 +351,19 @@ impl OriginalEpochClose {
         self.routes_sha256
     }
 
-    pub fn native_coverage(&self, index: &BranchIndex) -> Result<Option<NativeClosureCoverage>> {
-        self.native_coverage_at(index, index.head().basis.position())
+    pub(crate) fn native_coverage(&self, index: &View<'_>) -> Result<Option<NativeClosureCoverage>> {
+        self.native_coverage_at(index, index.cut.basis.position())
     }
 
-    pub(super) fn native_coverage_at(&self, index: &BranchIndex, observed_at: u64) -> Result<Option<NativeClosureCoverage>> {
+    pub(super) fn native_coverage_at(&self, index: &View<'_>, observed_at: u64) -> Result<Option<NativeClosureCoverage>> {
         self.coverage(index, observed_at, &self.routes, None)
     }
 
-    pub(super) fn native_partition_coverage(&self, index: &BranchIndex, observed_at: u64, partition: [u8; 16], routes: &[ClosureRoute]) -> Result<Option<NativeClosureCoverage>> {
+    pub(super) fn native_partition_coverage(&self, index: &View<'_>, observed_at: u64, partition: [u8; 16], routes: &[ClosureRoute]) -> Result<Option<NativeClosureCoverage>> {
         self.coverage(index, observed_at, routes, Some(partition))
     }
 
-    fn coverage(&self, index: &BranchIndex, observed_at: u64, routes: &[ClosureRoute], partition: Option<[u8; 16]>) -> Result<Option<NativeClosureCoverage>> {
+    fn coverage(&self, index: &View<'_>, observed_at: u64, routes: &[ClosureRoute], partition: Option<[u8; 16]>) -> Result<Option<NativeClosureCoverage>> {
         let close = &self.request;
         let stamp = StoreStamp { micros: close.close_micros, version: close.close_version };
         let input = [close.source.queue_source().as_slice(), &close.family_token, &close.epoch.to_be_bytes()].concat();
@@ -382,12 +373,12 @@ impl OriginalEpochClose {
         }, None, observed_at, partition)
     }
 
-    pub fn authenticate(index: &BranchIndex, request: EpochCloseRetirementRequest) -> Result<Option<Self>> {
+    pub(crate) fn authenticate(index: &View<'_>, request: EpochCloseRetirementRequest) -> Result<Option<Self>> {
         Self::authenticate_scoped(index, request, CloseQueues::All)
     }
 
-    pub(super) fn authenticate_scoped(index: &BranchIndex, request: EpochCloseRetirementRequest, queues: CloseQueues) -> Result<Option<Self>> {
-        let head = index.head();
+    pub(super) fn authenticate_scoped(index: &View<'_>, request: EpochCloseRetirementRequest, queues: CloseQueues) -> Result<Option<Self>> {
+        let head = index.cut;
         if request.original != head.basis.incarnation()
             || request.source.world != ROOT
             || request.close_version == 0
@@ -400,10 +391,10 @@ impl OriginalEpochClose {
         let Some(hold_cutoff_ns) = hold_cutoff_ns(request.close_micros, request.hold_window_micros, request.retire_ns) else {
             return Ok(None);
         };
-        index.require_local_custody()?;
+        index.meta().require_local_custody()?;
         let basis = Basis::new(request.original, request.at);
         let written = Basis::new(request.original, request.close_version);
-        let view = index.view(MAIN_BRANCH, At::Exactly(basis), Layer::Merged, head.system_time)?;
+        let view = index.store_at(basis)?;
         let stamp = StoreStamp { micros: request.close_micros, version: request.close_version };
         let position = stamp.encode();
         let epoch = request.epoch.to_be_bytes();
@@ -429,7 +420,7 @@ impl OriginalEpochClose {
     }
 }
 
-fn first(view: &BranchView<'_>, range: KeyRange) -> Result<Option<StoreEntry>> {
+fn first(view: &StoreView<'_>, range: KeyRange) -> Result<Option<StoreEntry>> {
     Ok(view
         .store_page(&StoreRead {
             range,
@@ -444,7 +435,7 @@ fn first(view: &BranchView<'_>, range: KeyRange) -> Result<Option<StoreEntry>> {
         .next())
 }
 
-fn exact(view: &BranchView<'_>, key: Vec<u8>, written: Basis) -> Result<Option<Vec<u8>>> {
+fn exact(view: &StoreView<'_>, key: Vec<u8>, written: Basis) -> Result<Option<Vec<u8>>> {
     let range = KeyRange {
         start: key.clone(),
         end: Some([key.as_slice(), &[0]].concat()),

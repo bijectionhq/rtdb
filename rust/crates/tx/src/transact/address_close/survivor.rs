@@ -1,4 +1,6 @@
-use rtdb_index::branches::{BranchIndex, store::StoreStamp};
+use rtdb_index::store::StoreStamp;
+
+use crate::transact::state::View;
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 
@@ -66,9 +68,9 @@ impl OriginalClosureRequest {
 
     /// Settlement needs every route written in the selected partition and
     /// the Original custody fence at the same observed cut.
-    pub fn native_readiness(
+    pub(crate) fn native_readiness(
         &self,
-        index: &BranchIndex,
+        index: &View<'_>,
         observed_at: u64,
         partition: [u8; 16],
     ) -> Result<Option<OriginalNativeReadiness>> {

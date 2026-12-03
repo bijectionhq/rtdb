@@ -1,6 +1,8 @@
 use std::{collections::BTreeSet, fmt};
 
-use rtdb_index::branches::{BranchEffect, BranchView, store::{StoreStamp, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_JOURNAL, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table}};
+use rtdb_index::store::{StoreStamp, StoreView, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_JOURNAL, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table};
+
+use super::{Effect, FoldMeta, FoldMetaEffect, state::View};
 use rtdb_types::{Anomaly, EntityId, Result, rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimVerifier}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -246,7 +248,7 @@ impl StoreAddressClose {
         self.source.address_key(EPOCH, &self.family_token, &[])
     }
 
-    fn selected_epoch(&self, prior: &BranchView<'_>) -> Result<u64> {
+    fn selected_epoch(&self, prior: &StoreView<'_>) -> Result<u64> {
         let Some(held) = prior.store_value(&self.epoch_key())? else { return Ok(0); };
         held.try_into().map(u64::from_be_bytes).map_err(|_| invalid_epoch())
     }
@@ -423,7 +425,7 @@ pub(super) enum ClosePlan {
 }
 
 pub(super) fn stage<'w>(
-    prior: &BranchView<'_>, closes: CloseBatch<'_>, stamp: StoreStamp, written: impl Iterator<Item = &'w [u8]>,
+    prior: &StoreView<'_>, closes: CloseBatch<'_>, stamp: StoreStamp, written: impl Iterator<Item = &'w [u8]>,
 ) -> Result<ClosePlan> {
     let mut expanded = Vec::new();
     let mut pending = BTreeSet::new();
@@ -463,32 +465,31 @@ pub(super) fn stage<'w>(
     Ok(ClosePlan::Writes(expanded))
 }
 
-pub(super) fn has_owned_effects(effects: &[BranchEffect]) -> bool {
+pub(super) fn has_owned_effects(effects: &[Effect]) -> bool {
     effects.iter().filter_map(store_effect_key).any(owns_address_key)
 }
 
-pub(super) fn changes_owned_store_table(index: &super::BranchIndex, effects: &[BranchEffect]) -> bool {
-    index.store_writer_fence_position().is_some() && effects.iter().any(|effect| {
-        matches!(effect, BranchEffect::Declare { table, .. } if *table == store_table())
+pub(super) fn changes_owned_store_table(meta: &FoldMeta, effects: &[Effect]) -> bool {
+    meta.store_writer_fence_position().is_some() && effects.iter().any(|effect| {
+        matches!(effect, Effect::Meta(FoldMetaEffect::Define { table, .. }) if *table == store_table())
     })
 }
 
-pub(super) fn has_protected_append_effects(effects: &[BranchEffect]) -> bool {
+pub(super) fn has_protected_append_effects(effects: &[Effect]) -> bool {
     effects.iter().filter_map(store_effect_key).any(|key| is_contribution_key(key) || scan::is_custody_observation_key(key)
         || settlement::is_settlement_key(key))
 }
 
-fn store_effect_key(effect: &BranchEffect) -> Option<&[u8]> {
-    let store = store_table();
-    let (table, id) = match effect {
-        BranchEffect::Write { table, event, .. } => (table, &event.id),
-        BranchEffect::Erase { table, id, .. } => (table, id),
+fn store_effect_key(effect: &Effect) -> Option<&[u8]> {
+    let (table, key) = match effect {
+        Effect::Put { table, cells, .. } => (table, match cells.get("_id")? {
+            rtdb_types::Value::Binary(key) => key.as_slice(),
+            _ => return None,
+        }),
+        Effect::Delete { table, id: EntityId::Binary(key), .. } | Effect::Erase { table, id: EntityId::Binary(key) } => (table, key.as_slice()),
         _ => return None,
     };
-    match id {
-        EntityId::Binary(key) if *table == store => Some(key),
-        _ => None,
-    }
+    (*table == store_table()).then_some(key)
 }
 
 pub(super) fn check_contribution_writes(writes: &[StoreWrite]) -> Result<()> {
@@ -498,77 +499,13 @@ pub(super) fn check_contribution_writes(writes: &[StoreWrite]) -> Result<()> {
             write.value.as_deref().and_then(|value| pointer.carrier(value)).is_some()
         });
         if original_stamp.is_none() || write.key_stamp != original_stamp || write.value_stamp.is_some()
-            || write.value.as_deref().is_some_and(|value| value.starts_with(&[rtdb_index::branches::store::BACKFILL_CARRIER]))
+            || write.value.as_deref().is_some_and(|value| value.starts_with(&[rtdb_index::store::BACKFILL_CARRIER]))
             || !carrier_matches
         {
             return Err(Anomaly::incorrect("rtdb.store/closure-contribution", "Closure inventory entries need immutable original publications"));
         }
     }
     Ok(())
-}
-
-pub(super) fn check_contribution_record(index: &super::BranchIndex, tx: &super::ResolvedTransact) -> Result<Option<super::Transact>> {
-    use super::{Guard, MAIN_BRANCH, Outcome, Timestamp, VALUE_COLUMN, Value, invalid_record, stamp_writes};
-
-    let actual = || tx.effects.iter().filter(|effect| store_effect_key(effect).is_some_and(is_contribution_key));
-    let assertion = tx.effects.iter().filter_map(store_effect_key)
-        .any(|key| scan::is_custody_observation_key(key) || settlement::is_settlement_key(key));
-    let Some(reading) = tx.receipt.store_reading else {
-        return if !assertion && actual().next().is_none() { Ok(None) } else { Err(invalid_record()) };
-    };
-    let canonical = tx.request.as_ref().ok_or_else(invalid_record)?;
-    let request = canonical.decode().map_err(|_| invalid_record())?;
-    if request.key != tx.receipt.key || (tx.timed_store.is_none()
-        && <[u8; 32]>::from(Sha256::digest(canonical.as_bytes())) != tx.fingerprint)
-    {
-        return Err(invalid_record());
-    }
-    let append = request.store_append().ok_or_else(invalid_record)?;
-    if backfill::requested(append) { return Ok(Some(request)); }
-    let selected = match tx.receipt.outcome {
-        Outcome::Then => append.writes.as_slice(),
-        Outcome::StoreDenied => append.alternative.as_ref().ok_or_else(invalid_record)?.writes.as_slice(),
-        _ => &[],
-    };
-    let writes: Vec<_> = selected.iter().filter(|write| is_contribution_key(&write.key)).cloned().collect();
-    if !writes.is_empty() {
-        let Some(Guard::StoreWriterGeneration { incarnation, fence, generation, claim }) = request.guards.last() else { return Err(invalid_record()); };
-        if *generation == 0 { return Err(invalid_record()); }
-        index.require_store_writer(Some((*incarnation, *fence, *generation, *claim))).map_err(|_| invalid_record())?;
-    }
-    check_contribution_writes(&writes).map_err(|_| invalid_record())?;
-    let expected = stamp_writes(&writes, StoreStamp { micros: reading.0, version: tx.receipt.basis.position() })
-        .map_err(|_| invalid_record())?;
-    let mut actual = actual();
-    for (key, value) in expected {
-        let Some(BranchEffect::Write { branch, event, .. }) = actual.next() else { return Err(invalid_record()); };
-        let image = event.image.as_ref().ok_or_else(invalid_record)?;
-        let Some(Value::Binary(carrier)) = image.cells.get(VALUE_COLUMN) else { return Err(invalid_record()); };
-        if branch != MAIN_BRANCH || event.id != EntityId::Binary(key) || Some(carrier.as_slice()) != value.as_deref()
-            || event.written_basis() != Some(tx.receipt.basis) || event.cut.system_time != tx.receipt.system_time
-            || event.valid.lower() != tx.receipt.system_time || event.valid.upper() != Timestamp::MAX
-            || image.cells.len() != 2 || image.expires_at.is_some() || image.custody_group.is_some() || image.custody_payload.is_some()
-        {
-            return Err(invalid_record());
-        }
-    }
-    if actual.next().is_some() { return Err(invalid_record()); }
-    // The following replay must regenerate the actual marker emissions from
-    // the predecessor, including the absence of an unsupported certificate.
-    let may_certify = !writes.is_empty() && !append.derives.is_empty()
-        && tx.receipt.outcome == Outcome::Then;
-    if may_certify || assertion || scan::has_custody_observation(append) || settlement::has_settlement(append)
-        || presence_fold::requested(append)
-    {
-        return Ok(Some(request));
-    }
-    let raw = append.derives.iter().chain(append.alternative.iter().flat_map(|denial| &denial.derives));
-    let derives = raw.map(|raw| ::store::derive::Derive::decode(raw).map_err(|_| invalid_record()))
-        .collect::<Result<Vec<_>>>()?;
-    if derives.is_empty() { return Ok(None); }
-    let cut = index.head();
-    let view = index.view(MAIN_BRANCH, super::At::Exactly(cut.basis), super::Layer::Merged, cut.system_time)?;
-    Ok(rtdb_index::branches::store::has_epoch_presence_maintenance(&view, &derives)?.then_some(request))
 }
 
 pub(super) struct NoStoreClaims;

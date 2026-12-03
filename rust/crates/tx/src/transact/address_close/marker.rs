@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
 use ::store::{derive::{self, Applied, Derive, DeriveEntry, DeriveMode, EntryKind, KeyStamp, Manifest}, event::ordered_i64, keys};
-use rtdb_index::branches::{BranchEvent, BranchView, store::{BACKFILL_CARRIER, BACKFILL_ORDINAL_BASE, EpochOwner, StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, PRESENCE_RETIRED, epoch_presence_owner_key, is_contribution_key, original_epoch_event_key}, compact_epoch_owner_key, epoch_claim::epoch_claim_value, store_table}};
+use rtdb_format::data::StoredEvent;
+use rtdb_index::visibility::{cells, custody_group, written_basis};
+use rtdb_index::store::{StoreView, BACKFILL_CARRIER, BACKFILL_ORDINAL_BASE, EpochOwner, StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, PRESENCE_RETIRED, epoch_presence_owner_key, is_contribution_key, original_epoch_event_key}, compact_epoch_owner_key, epoch_claim::epoch_claim_value};
 use rtdb_types::{EntityId, Result, Timestamp, Value, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -182,16 +184,14 @@ impl<'a> ContributionKey<'a> {
     /// Read only the original manifest named by the receiver's certificate.
     /// Different current occupants and missing original metadata leave the
     /// route pending. The source fact's event and bytes are never opened.
-    pub(in crate::transact) fn retireable_markers(&self, carrier: Carrier<'_>, view: &BranchView<'_>, written: Basis, closing: Basis)
+    pub(in crate::transact) fn retireable_markers(&self, carrier: Carrier<'_>, view: &StoreView<'_>, written: Basis, closing: Basis)
         -> Result<Option<Retirements>>
     {
         if let Some(marker) = &carrier.backfill {
             return self.retire_backfill_marker(marker, view, written, closing, carrier.id);
         }
         let certificate_id = EntityId::Binary(self.original_marker_key());
-        let table = store_table();
-        let at = view.cut().system_time;
-        let Some(certificate) = view.row(&table, &certificate_id, at) else { return Ok(None); };
+        let Some(certificate) = store_row(view, &certificate_id)? else { return Ok(None); };
         let evidence: MarkerPublication = encoding::decode(original_value(certificate, written).ok_or_else(invalid_record)?)
             .map_err(|_| invalid_record())?;
         if self.route.world != ROOT || evidence.manifest_ordinal < derive::DERIVE_ORDINAL_BASE {
@@ -200,7 +200,7 @@ impl<'a> ContributionKey<'a> {
         let stamp: [u8; 16] = self.position[..16].try_into().map_err(|_| invalid_record())?;
         let manifest_prefix = [self.fact(carrier.id).as_slice(), &[DERIVED]].concat();
         let manifest_id = EntityId::Binary(derive::stamped_key(&manifest_prefix, &stamp, evidence.manifest_ordinal));
-        let Some(entry) = view.row(&table, &manifest_id, at) else { return Ok(None); };
+        let Some(entry) = store_row(view, &manifest_id)? else { return Ok(None); };
         let Some(value) = original_value(entry, written) else { return Ok(None); };
         let count = u8::try_from(evidence.emissions.len()).map_err(|_| invalid_record())?;
         let inventory = MarkerInventory::open(value, evidence.inventory_bytes as usize, count).ok_or_else(invalid_record)?;
@@ -218,15 +218,15 @@ impl<'a> ContributionKey<'a> {
                 return Err(invalid_record());
             }
             let id = EntityId::Binary(key.to_vec());
-            let current = view.row(&table, &id, at);
+            let current = store_row(view, &id)?;
             if emission.is_presence() {
                 if !carrier.presence { return Err(invalid_record()); }
                 let receipt_id = EntityId::Binary(layout.presence_receipt_key(key, written));
-                let receipt = view.row(&table, &receipt_id, at);
+                let receipt = store_row(view, &receipt_id)?;
                 let mut receipt_value = written.position().to_be_bytes().to_vec();
                 receipt_value.extend_from_slice(emission.value(carrier.id));
                 let exact_live = current.and_then(|event| original_value(event, written)) == Some(emission.value(carrier.id));
-                let exact_receipt = receipt.is_some_and(|event| event.written_basis().is_some_and(|basis| {
+                let exact_receipt = receipt.is_some_and(|event| written_basis(event).is_some_and(|basis| {
                     basis.incarnation() == written.incarnation() && basis.position() > written.position()
                         && original_value(event, basis) == Some(receipt_value.as_slice())
                 }));
@@ -250,9 +250,9 @@ impl<'a> ContributionKey<'a> {
             }
             let Some(current) = current else { continue; };
             if emission == Emission::Compact && self.kind == ContributionKind::Epoch {
-                let Some(current_written) = current.written_basis() else { return Ok(None); };
+                let Some(current_written) = written_basis(current) else { return Ok(None); };
                 let owner_key = EntityId::Binary(layout.compact_owner_key(key));
-                let owner = view.row(&table, &owner_key, at).and_then(|owner| original_value(owner, current_written));
+                let owner = store_row(view, &owner_key)?.and_then(|owner| original_value(owner, current_written));
                 let owns_closed = owner.and_then(|owner| epoch_owner_contains(owner, self.route, self.input));
                 match epoch_compact_disposition(current_written.incarnation() == closing.incarnation(),
                     original_value(current, current_written) == Some(emission.value(carrier.id)), owns_closed,
@@ -263,7 +263,7 @@ impl<'a> ContributionKey<'a> {
                     EpochCompactDisposition::Pending => return Ok(None),
                 }
             } else if emission == Emission::Compact {
-                let Some(current_written) = current.written_basis() else { return Ok(None); };
+                let Some(current_written) = written_basis(current) else { return Ok(None); };
                 if !retires_compact_marker(self.kind == ContributionKind::Fact, current_written.incarnation() == closing.incarnation(),
                     original_value(current, current_written) == Some(emission.value(carrier.id)),
                     written.position(), current_written.position(), closing.position())
@@ -290,17 +290,15 @@ impl<'a> ContributionKey<'a> {
         Ok(Some(retire))
     }
 
-    fn retire_backfill_marker(&self, marker: &BackfillMarker<'_>, view: &BranchView<'_>, written: Basis, closing: Basis, carrier: &[u8])
+    fn retire_backfill_marker(&self, marker: &BackfillMarker<'_>, view: &StoreView<'_>, written: Basis, closing: Basis, carrier: &[u8])
         -> Result<Option<Retirements>>
     {
-        let table = store_table();
-        let at = view.cut().system_time;
         let mut retired = Retirements::default();
-        let Some(current) = view.row(&table, &EntityId::Binary(marker.key.to_vec()), at) else { return Ok(Some(retired)); };
+        let Some(current) = store_row(view, &EntityId::Binary(marker.key.to_vec()))? else { return Ok(Some(retired)); };
         if marker.kind == 2 {
-            let Some(seen) = current.written_basis() else { return Ok(None); };
+            let Some(seen) = written_basis(current) else { return Ok(None); };
             let layout = CarrierLayout::new(self.route, carrier);
-            let owner = view.row(&table, &EntityId::Binary(layout.compact_owner_key(marker.key)), at)
+            let owner = store_row(view, &EntityId::Binary(layout.compact_owner_key(marker.key)))?
                 .and_then(|owner| original_value(owner, seen));
             let owns_closed = owner.and_then(|owner| epoch_owner_contains(owner, self.route, self.input));
             match epoch_compact_disposition(seen.incarnation() == closing.incarnation(),
@@ -336,17 +334,26 @@ fn epoch_owner_contains(owner: &[u8], route: ClosureRoute, input: &[u8]) -> Opti
     Some(epochs.binary_search(input.try_into().ok()?).is_ok())
 }
 
-pub(super) fn original_value(event: &BranchEvent, written: Basis) -> Option<&[u8]> {
-    let image = event.image.as_ref()?;
-    if event.written_basis() != Some(written) || event.valid.lower() != event.cut.system_time
-        || event.valid.upper() != Timestamp::MAX || image.expires_at.is_some() || image.custody_group.is_some()
-        || image.custody_payload.is_some() || image.cells.len() != 2
+/// A store row's value, if `event` is exactly the unexpiring, unprotected put `written` made.
+/// The row's cells are `_id`, the value and the written basis.
+pub(super) fn original_value(event: &StoredEvent, written: Basis) -> Option<&[u8]> {
+    let cells = cells(event)?;
+    if written_basis(event) != Some(written) || event.valid_time.lower() != event.system_from
+        || event.valid_time.upper() != Timestamp::MAX || custody_group(event).is_some() || cells.len() != 3
     {
         return None;
     }
-    match image.cells.get(VALUE_COLUMN)? {
+    match cells.get(VALUE_COLUMN)? {
         Value::Binary(value) => Some(value),
         _ => None,
+    }
+}
+
+/// The live store row `id` at the view's cut.
+pub(super) fn store_row<'a>(view: &StoreView<'a>, id: &EntityId) -> Result<Option<&'a StoredEvent>> {
+    match id {
+        EntityId::Binary(key) => view.row(key),
+        _ => Ok(None),
     }
 }
 
@@ -628,13 +635,11 @@ impl<'a> MarkerPublications<'a> {
 /// purge also deletes its exact derived owner. A content-only rewrite of
 /// another epoch cannot remove this Original's event witness.
 pub(in crate::transact) fn retire_event_owners(
-    view: &BranchView<'_>, plain: &[ByteWrite], native: &[ByteWrite],
+    view: &StoreView<'_>, plain: &[ByteWrite], native: &[ByteWrite],
 ) -> Result<Vec<ByteWrite>> {
     let retired: std::collections::BTreeSet<_> = native.iter()
         .filter_map(|(key, value)| value.is_none().then_some(key.as_slice())).collect();
     if retired.is_empty() { return Ok(Vec::new()); }
-    let table = store_table();
-    let at = view.cut().system_time;
     let original = view.cut().basis.incarnation();
     let mut keys = std::collections::BTreeSet::new();
     for (event, value) in plain {
@@ -643,7 +648,7 @@ pub(in crate::transact) fn retire_event_owners(
         let Some(fact) = fact.strip_suffix(&[EVENTS]) else { continue; };
         let order: &OrderedPosition = order.try_into().map_err(|_| invalid_record())?;
         let key = original_epoch_event_key(event);
-        let Some(witness) = view.row(&table, &EntityId::Binary(key.clone()), at) else { continue; };
+        let Some(witness) = store_row(view, &EntityId::Binary(key.clone()))? else { continue; };
         let written = Basis::new(original, u64::from_be_bytes(order[8..16].try_into().expect("fixed stamp")));
         let Some(value) = original_value(witness, written) else { return Err(invalid_record()); };
         let Some((owner, suffix)) = value.strip_prefix(&original).and_then(|bytes| bytes.split_first_chunk::<EPOCH_INPUT_BYTES>()) else {

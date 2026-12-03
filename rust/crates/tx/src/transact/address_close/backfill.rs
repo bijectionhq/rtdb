@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use ::store::{catalog::{PathDeclaration, PathKind, Validity}, keys, layout::catalog_place};
-use rtdb_index::branches::{BranchView, store::{EpochIndexPath, StoreWrite, closure_fence::EPOCH_INDEX_BACKFILL}};
+use rtdb_index::store::{EpochIndexPath, StoreView, StoreWrite, closure_fence::EPOCH_INDEX_BACKFILL};
 use rtdb_types::{Anomaly, Result};
 use serde::Deserialize;
 
@@ -55,7 +55,7 @@ impl Backfill {
         Ok(Self { request })
     }
 
-    pub(in crate::transact) fn admit(&self, view: &BranchView<'_>, install: &StoreWrite) -> Result<EpochIndexPath> {
+    pub(in crate::transact) fn admit(&self, view: &StoreView<'_>, install: &StoreWrite) -> Result<EpochIndexPath> {
         let key = keys::relation(catalog_place(), &self.request.relation);
         let relation: Relation = serde_json::from_slice(view.store_value(&key)?.ok_or_else(invalid)?).map_err(|_| invalid())?;
         if relation.validity != Validity::Acceptance || relation.lifetime_micros.is_some() || relation.retired.is_some()

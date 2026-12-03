@@ -1,14 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ::store::{Stamp, keys, layout::{Place, ROOT_WORLD}, order::prefix_successor, segment};
-use rtdb_index::branches::{BranchView, store::{KeyRange, Projection, StoreEntry, StoreRead, StoreStamp, StoreWrite, store_table,
-    closure_fence::{PRESENCE_FOLD_HEAD, PRESENCE_FOLD_MEMBER, PRESENCE_FOLD_REQUEST}}};
+use rtdb_index::store::{KeyRange, Projection, StoreEntry, StoreRead, StoreStamp, StoreView, StoreWrite,
+    closure_fence::{PRESENCE_FOLD_HEAD, PRESENCE_FOLD_MEMBER, PRESENCE_FOLD_REQUEST}};
+use rtdb_index::visibility::written_basis;
 use rtdb_types::{Anomaly, EntityId, Result, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
 
 use crate::transact::StoreAppend;
 
-use super::{STORE_FAMILY, marker::original_value};
+use super::{STORE_FAMILY, marker::{original_value, store_row}};
 
 type ByteWrite = (Vec<u8>, Option<Vec<u8>>);
 
@@ -81,7 +82,7 @@ impl Fold {
 
     /// Recompute the caller's entire fold. The request names only the
     /// target base. Neither the membership nor its signed total is trusted.
-    pub(in crate::transact) fn stage(&self, view: &BranchView<'_>, stamp: StoreStamp, writes: &[ByteWrite]) -> Result<Vec<ByteWrite>> {
+    pub(in crate::transact) fn stage(&self, view: &StoreView<'_>, stamp: StoreStamp, writes: &[ByteWrite]) -> Result<Vec<ByteWrite>> {
         let basis = view.cut().basis;
         let through = Stamp::decode(&self.through).map_err(|_| invalid())?;
         if through.version.0 > basis.position() || self.through >= stamp.encode() {
@@ -178,12 +179,12 @@ fn head_value(first: u64, through: &[u8; 16]) -> Vec<u8> {
     [&first.to_be_bytes()[..], through].concat()
 }
 
-fn read_head(view: &BranchView<'_>, path: &Path) -> Result<Option<FoldHead>> {
+fn read_head(view: &StoreView<'_>, path: &Path) -> Result<Option<FoldHead>> {
     let row = EntityId::Binary(path.head_key());
-    let Some(event) = view.row(&store_table(), &row, view.cut().system_time) else {
+    let Some(event) = store_row(view, &row)? else {
         return Ok(None);
     };
-    let written = event.written_basis().filter(|written| written.incarnation() == view.cut().basis.incarnation()).ok_or_else(invalid)?;
+    let written = written_basis(event).filter(|written| written.incarnation() == view.cut().basis.incarnation()).ok_or_else(invalid)?;
     let bytes = original_value(event, written).ok_or_else(invalid)?;
     let (birth, through) = bytes.split_first_chunk::<8>().ok_or_else(invalid)?;
     let first = u64::from_be_bytes(*birth);
@@ -201,19 +202,17 @@ pub(super) struct FoldedRemoval {
 
 /// Only an immutable fold membership at the same Original can replace a
 /// missing live delta. The live base and its head must share one write basis.
-pub(super) fn folded_removal(view: &BranchView<'_>, delta: &[u8], original: Basis, unit: i64) -> Result<Option<FoldedRemoval>> {
+pub(super) fn folded_removal(view: &StoreView<'_>, delta: &[u8], original: Basis, unit: i64) -> Result<Option<FoldedRemoval>> {
     let (path, order) = Path::open(delta, DELTA).ok_or_else(invalid)?;
     let order: &[u8; 24] = order.try_into().map_err(|_| invalid())?;
-    let table = store_table();
-    let at = view.cut().system_time;
-    let Some(member) = view.row(&table, &EntityId::Binary(member_key(delta)), at) else { return Ok(None); };
-    let Some(fold) = member.written_basis() else { return Ok(None); };
+    let Some(member) = store_row(view, &EntityId::Binary(member_key(delta)))? else { return Ok(None); };
+    let Some(fold) = written_basis(member) else { return Ok(None); };
     let Some(head) = read_head(view, &path)? else { return Ok(None); };
     let expected = [
         &original.incarnation()[..], &original.position().to_be_bytes(), &unit.to_be_bytes(), &head.first.to_be_bytes(),
     ].concat();
     let base = path.base_key(&head.through);
-    let Some(event) = view.row(&table, &EntityId::Binary(base.clone()), at) else { return Ok(None); };
+    let Some(event) = store_row(view, &EntityId::Binary(base.clone()))? else { return Ok(None); };
     let base_basis = Basis::new(original.incarnation(), head.written);
     let value = original_value(event, base_basis);
     let bases = view.presence_fold_bases(path.place, &path.relation, &path.field)?;

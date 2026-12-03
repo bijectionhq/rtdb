@@ -1,14 +1,10 @@
-use rtdb_index::branches::{
-    BranchIndex, BranchView,
-    store::{
-        Projection, StoreRead, StoreWrite,
-        closure_fence::{PendingClosure, SURVIVOR_REPORT, closure_ready_from_key, survivor_selection_key},
-    },
+use rtdb_index::store::{
+    Projection, StoreRead, StoreView, StoreWrite,
+    closure_fence::{PendingClosure, SURVIVOR_REPORT, closure_ready_from_key, survivor_selection_key},
 };
-use rtdb_types::{
-    Anomaly, Result,
-    rtdb_v1::{At, Basis, Layer, MAIN_BRANCH},
-};
+use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
+
+use crate::transact::state::View;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -113,23 +109,18 @@ impl Settlement {
 
     pub(in crate::transact) fn stage(
         &self,
-        index: &BranchIndex,
+        index: &View<'_>,
     ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {
-        let head = index.head();
-        let prior = index.view(
-            MAIN_BRANCH,
-            At::Exactly(head.basis),
-            Layer::Merged,
-            head.system_time,
-        )?;
+        let head = index.cut;
+        let prior = index.store_at(head.basis)?;
         if prior.store_value(&self.key())?.is_some() {
             return Err(invalid());
         }
         let original = self.close.original();
         let (stamp, ordinal) = self.close.position();
         if let Some(presenter) = &self.presenter {
-            let observed = index.store_writer_claim_at(self.close.checked_at()).map(|writer| writer.generation);
-            let deciding = index.store_writer_claim_at(head.basis.position()).map(|writer| writer.generation);
+            let observed = index.meta().store_writer_claim_at(self.close.checked_at()).map(|writer| writer.generation);
+            let deciding = index.meta().store_writer_claim_at(head.basis.position()).map(|writer| writer.generation);
             if !admission::retains_observed_writer(presenter.store_generation, observed, deciding) {
                 return Err(unready());
             }
@@ -158,7 +149,7 @@ impl Settlement {
 }
 
 fn retire(
-    prior: &BranchView<'_>,
+    prior: &StoreView<'_>,
     pending: PendingClosure,
     selection: Option<&[u8]>,
 ) -> Result<Vec<(Vec<u8>, Option<Vec<u8>>)>> {

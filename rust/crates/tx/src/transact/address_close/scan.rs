@@ -1,6 +1,8 @@
 use ::store::order::prefix_successor;
-use rtdb_index::branches::store::{Projection, StoreEntry, StorePage, StoreRead,
+use rtdb_index::store::{Projection, StoreEntry, StorePage, StoreRead, StoreView,
     closure_fence::{SCANNED, SCAN_NATIVE_COMPLETION, SCAN_PROGRESS, SCAN_ROUTES}};
+
+use crate::transact::{candidate::Candidate, state::View, store_resolve::store_row};
 
 use super::{super::*, ADDRESS_CLOSE_ORDINAL_BASE, CLOSE_SOURCE_BYTES, ClosureRoute, QUEUE,
     marker::{ContributionKey, ContributionKind}, presence_fold::Corrections};
@@ -120,7 +122,7 @@ struct ScannedPage {
 /// predecessor. Scans may advance through uncovered effects.
 pub(in crate::transact) struct PreparedScan {
     route: ClosureRoute,
-    predecessor: BranchCut,
+    predecessor: Cut,
     page: ScannedPage,
     marker_retirements: Vec<Vec<u8>>,
     presence_receipts: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -136,18 +138,18 @@ pub(in crate::transact) fn is_scan(request: &CanonicalRequest) -> bool {
     bytes.starts_with(CANONICAL) || bytes.starts_with(LEGACY_CANONICAL)
 }
 
-fn page(view: &BranchView<'_>, range: KeyRange, after: Option<Vec<u8>>, limit: usize) -> Result<StorePage> {
+fn page(view: &StoreView<'_>, range: KeyRange, after: Option<Vec<u8>>, limit: usize) -> Result<StorePage> {
     view.store_page(&StoreRead { range, after, limit, projection: Projection::Values, filter: None, reverse: false })
 }
 
-fn next_queued_close(view: &BranchView<'_>, prefix: &[u8], after: Option<OrderedPosition>) -> Result<Option<StoreEntry>> {
+fn next_queued_close(view: &StoreView<'_>, prefix: &[u8], after: Option<OrderedPosition>) -> Result<Option<StoreEntry>> {
     let range = KeyRange { start: prefix.to_vec(), end: prefix_successor(prefix) };
     Ok(page(view, range, after.map(|position| [prefix, &position].concat()), 1)?.entries.into_iter().next())
 }
 
-pub(in crate::transact) fn next_route(index: &BranchIndex, after: Option<ClosureRoute>) -> Result<Option<ClosureRoute>> {
-    let head = index.head();
-    let view = index.view(MAIN_BRANCH, At::Exactly(head.basis), Layer::Merged, head.system_time)?;
+pub(in crate::transact) fn next_route(index: &View<'_>, after: Option<ClosureRoute>) -> Result<Option<ClosureRoute>> {
+    let head = index.cut;
+    let view = index.store_at(head.basis)?;
     let range = KeyRange { start: SCAN_ROUTES.to_vec(), end: prefix_successor(SCAN_ROUTES) };
     let first = page(&view, range.clone(), after.map(|route| route.scan_key(SCAN_ROUTES)), 1)?.entries.into_iter().next();
     let entry = if first.is_none() && after.is_some() {
@@ -264,18 +266,18 @@ impl NativeClose<'_> {
 }
 
 pub(super) fn authenticate_native_coverage(
-    index: &BranchIndex, original: [u8; 16], close: NativeClose<'_>,
+    index: &View<'_>, original: [u8; 16], close: NativeClose<'_>,
     first_custody: Option<NativeClose<'_>>, observed_at: u64, partition: Option<[u8; 16]>,
 ) -> Result<Option<NativeClosureCoverage>> {
-    let head = index.head();
+    let head = index.cut;
     let routes_in_scope = partition.is_none_or(|part| close.routes.iter().all(|route| route.partition == part));
     if original != head.basis.incarnation() || !admits_partition_native_census(!close.routes.is_empty(), routes_in_scope)
         || close.stamp.version >= observed_at || observed_at > head.basis.position()
     {
         return Ok(None);
     }
-    index.require_local_custody()?;
-    let view = index.view(MAIN_BRANCH, At::Exactly(Basis::new(original, observed_at)), Layer::Merged, head.system_time)?;
+    index.meta().require_local_custody()?;
+    let view = index.store_at(Basis::new(original, observed_at))?;
     let closure = close.position();
     let custody = first_custody.as_ref().unwrap_or(&close);
     if first_custody.is_some() && (custody.input != close.input
@@ -292,7 +294,7 @@ pub(super) fn authenticate_native_coverage(
     }
     let (_, expected_fence) = custody_fence_point(original, custody.position(), custody.input, custody.policy, custody.roster, predecessors)?;
     let written = fence.written.position();
-    let writer_at_fence = index.store_writer_claim_at(written).is_some_and(|writer| writer.generation < written);
+    let writer_at_fence = index.meta().store_writer_claim_at(written).is_some_and(|writer| writer.generation < written);
     if !admits_native_completion_observation(
         fence.key == fence_key, fence.written.incarnation() == original && writer_at_fence,
         custody.stamp.version, written, observed_at, fence.value.as_deref() == Some(expected_fence.as_slice()),
@@ -355,10 +357,10 @@ fn original_entry(entry: &StoreEntry, position: OrderedPosition, cut: Basis) -> 
 }
 
 impl PreparedScan {
-    pub(in crate::transact) fn take(index: &BranchIndex, route: ClosureRoute) -> Result<Option<Self>> {
-        index.require_local_custody()?;
-        let predecessor = index.head();
-        let view = index.view(MAIN_BRANCH, At::Exactly(predecessor.basis), Layer::Merged, predecessor.system_time)?;
+    pub(in crate::transact) fn take(index: &View<'_>, route: ClosureRoute) -> Result<Option<Self>> {
+        index.meta().require_local_custody()?;
+        let predecessor = index.cut;
+        let view = index.store_at(predecessor.basis)?;
         let progress_key = route.scan_key(SCAN_PROGRESS);
         let progress = page(&view, point(&progress_key), None, 1)?.entries.into_iter().next();
         let cursor = progress.map(|entry| {
@@ -420,7 +422,7 @@ impl PreparedScan {
         // Cursor and tombstone validation use the acknowledged predecessor.
         // The inventory itself remains fixed at the Original close.
         let close_cut = Basis::new(predecessor.basis.incarnation(), version(closure));
-        let inventory_view = index.view(MAIN_BRANCH, At::Exactly(close_cut), Layer::Merged, predecessor.system_time)?;
+        let inventory_view = index.store_at(close_cut)?;
         let inventory = page(&inventory_view, range, prior.map(on_inventory), SCAN_PAGE_ENTRIES)?;
         let mut after = prior;
         let mut carriers = Vec::new();
@@ -486,18 +488,13 @@ impl PreparedScan {
         Ok(Some(Self { route, predecessor, page, marker_retirements, presence_receipts, presence_updates }))
     }
 
-    pub(in crate::transact) fn stage(self, index: &BranchIndex, writer: StoreWriterClaim, position: u64, now: Timestamp)
-        -> Result<(ResolvedTransact, BranchIndex)>
+    pub(in crate::transact) fn stage(self, index: &View<'_>, writer: StoreWriterClaim, position: u64, now: Timestamp)
+        -> Result<(ResolvedTransact, Cut)>
     {
-        self.stage_record(index, writer, position, now, CANONICAL)
-    }
-
-    fn stage_record(self, index: &BranchIndex, writer: StoreWriterClaim, position: u64, now: Timestamp, format: &[u8])
-        -> Result<(ResolvedTransact, BranchIndex)>
-    {
-        index.require_local_custody()?;
+        let format = CANONICAL;
+        index.meta().require_local_custody()?;
         let predecessor = self.predecessor;
-        if index.head() != predecessor || position <= predecessor.basis.position() {
+        if index.cut != predecessor || position <= predecessor.basis.position() {
             return Err(invalid());
         }
         require_writer(index, writer)?;
@@ -507,28 +504,26 @@ impl PreparedScan {
         let request = CanonicalRequest([format, &payload].concat());
         let fingerprint: [u8; 32] = Sha256::digest(request.as_bytes()).into();
         let key = fingerprint.to_vec();
-        let cut = BranchCut { basis: Basis::new(predecessor.basis.incarnation(), position), system_time: now.max(predecessor.system_time.next()?) };
-        let mut after = index.clone();
-        after.advance(cut)?;
+        let cut = Cut { basis: Basis::new(predecessor.basis.incarnation(), position), system_time: now.max(predecessor.system_time.next()?) };
         let progress = encoding::encode(&self.page.through).map_err(|_| invalid())?;
         let scanned = self.route.scan_key(SCANNED);
         let scanned_key = [scanned.as_slice(), &self.page.through.closure, &position.to_be_bytes()].concat();
         let rows = vec![store_row(EntityId::Binary(self.route.scan_key(SCAN_PROGRESS)), progress),
             store_row(EntityId::Binary(scanned_key), scan)];
-        let mut candidate = Candidate::new(after, None);
+        let mut candidate = Candidate::new(index, cut, None)?;
         let mut ops = Vec::new();
         if !self.marker_retirements.is_empty() {
-            ops.push(Op::Delete { branch: MAIN_BRANCH.into(), table: store_table(),
+            ops.push(Op::Delete { table: store_table(),
                 ids: self.marker_retirements.into_iter().map(EntityId::Binary).collect(), valid: None });
         }
-        ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows, if_absent: false });
+        ops.push(Op::Put { table: store_table(), rows, if_absent: false });
         if !self.presence_updates.is_empty() {
             let rows = self.presence_updates.into_iter().map(|(key, value)| store_row(EntityId::Binary(key), value)).collect();
-            ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows, if_absent: false });
+            ops.push(Op::Put { table: store_table(), rows, if_absent: false });
         }
         if !self.presence_receipts.is_empty() {
             let rows = self.presence_receipts.into_iter().map(|(key, value)| store_row(EntityId::Binary(key), value)).collect();
-            ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows, if_absent: true });
+            ops.push(Op::Put { table: store_table(), rows, if_absent: true });
         }
         if publishes_native_completion(self.page.through.exhausted, self.page.through.native.is_some()) {
             let through = self.page.through;
@@ -536,35 +531,35 @@ impl PreparedScan {
             let completion = NativeCompletion { published: cut.basis, input_sha256: through.input_sha256, coverage };
             let raw = encoding::encode(&completion).map_err(|_| invalid())?;
             let row = store_row(EntityId::Binary(completion_key(self.route, through.closure)), raw);
-            ops.push(Op::Put { branch: MAIN_BRANCH.into(), table: store_table(), rows: vec![row], if_absent: true });
+            ops.push(Op::Put { table: store_table(), rows: vec![row], if_absent: true });
         }
         if format == CANONICAL {
             let exhausted = self.page.through.exhausted;
             let later_close = if exhausted {
-                let view = index.view(MAIN_BRANCH, At::Exactly(predecessor.basis), Layer::Merged, predecessor.system_time)?;
+                let view = index.store_at(predecessor.basis)?;
                 let queue = self.route.namespace_at_relation(QUEUE);
                 next_queued_close(&view, &queue, Some(self.page.through.closure))?.is_some()
             } else {
                 false
             };
             if retires_native_dispatch(exhausted, later_close) {
-                ops.push(Op::Delete { branch: MAIN_BRANCH.into(), table: store_table(),
+                ops.push(Op::Delete { table: store_table(),
                     ids: vec![EntityId::Binary(self.route.scan_key(SCAN_ROUTES))], valid: None });
             }
         }
-        candidate.execute(&ops, &key, None)?;
+        candidate.execute(&ops, &key)?;
         let receipt = Receipt { key, basis: cut.basis, system_time: cut.system_time, outcome: Outcome::Then,
             replayed: false, erasure: None, decision_clock: None, store_reading: None };
-        let record = ResolvedTransact { fingerprint, receipt, effects: candidate.effects, admitted_at: now,
+        let record = ResolvedTransact { fingerprint, receipt, effects: candidate.into_effects(), admitted_at: now,
             request: Some(request), receipt_namespace: Some(receipt_namespace()), before: None, timed_store: None,
             workload: None, workload_digest: None };
-        Ok((record, candidate.index))
+        Ok((record, cut))
     }
 }
 
-pub(in crate::transact) fn require_writer(index: &BranchIndex, writer: StoreWriterClaim) -> Result<()> {
+pub(in crate::transact) fn require_writer(index: &View<'_>, writer: StoreWriterClaim) -> Result<()> {
     if writer.generation == 0 { return Err(invalid()); }
-    index.require_store_writer(Some((index.head().basis.incarnation(), writer.fence, writer.generation, writer.claim)))
+    index.meta().require_store_writer(Some((index.cut.basis.incarnation(), writer.fence, writer.generation, writer.claim)))
 }
 
 pub(in crate::transact) fn validate_journal_admission(tx: &ResolvedTransact) -> Result<()> {
@@ -581,25 +576,6 @@ pub(in crate::transact) fn validate_journal_admission(tx: &ResolvedTransact) -> 
     Ok(())
 }
 
-pub(in crate::transact) fn verify_replay(index: &BranchIndex, position: u64, tx: &ResolvedTransact) -> Result<()> {
-    validate_journal_admission(tx)?;
-    let canonical = tx.request.as_ref().ok_or_else(invalid)?;
-    let bytes = canonical.as_bytes();
-    let (format, request) = if let Some(request) = bytes.strip_prefix(CANONICAL) {
-        (CANONICAL, request)
-    } else {
-        (LEGACY_CANONICAL, bytes.strip_prefix(LEGACY_CANONICAL).ok_or_else(invalid)?)
-    };
-    let order: ScanOrder = encoding::decode(request).map_err(|_| invalid())?;
-    if order.predecessor != index.head().basis { return Err(invalid()); }
-    let scan = PreparedScan::take(index, order.route)?.ok_or_else(invalid)?;
-    let (expected, _) = scan.stage_record(index, order.writer, position, tx.admitted_at, format)?;
-    if expected.request != tx.request || expected.effects != tx.effects || expected.receipt != tx.receipt {
-        return Err(invalid());
-    }
-    Ok(())
-}
-
 fn invalid() -> Anomaly {
     Anomaly::fault("rtdb.store/closure-scan", "Invalid closure inventory progress")
 }
@@ -607,8 +583,8 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 pub(in crate::transact) fn scanned_count(tx: &ResolvedTransact) -> usize {
     let page = tx.effects.iter().find_map(|effect| match effect {
-        BranchEffect::Write { event, .. } if matches!(&event.id, EntityId::Binary(key) if key.starts_with(SCANNED)) =>
-            event.image.as_ref()?.cells.get(VALUE_COLUMN),
+        Effect::Put { cells, .. } if matches!(cells.get("_id"), Some(Value::Binary(key)) if key.starts_with(SCANNED)) =>
+            cells.get(VALUE_COLUMN),
         _ => None,
     });
     let Some(Value::Binary(bytes)) = page else { panic!("expected scan page"); };
@@ -618,8 +594,8 @@ pub(in crate::transact) fn scanned_count(tx: &ResolvedTransact) -> usize {
 #[cfg(test)]
 pub(in crate::transact) fn native_completed_count(tx: &ResolvedTransact) -> Option<u64> {
     let receipt = tx.effects.iter().find_map(|effect| match effect {
-        BranchEffect::Write { event, .. } if matches!(&event.id, EntityId::Binary(key) if key.starts_with(SCAN_NATIVE_COMPLETION)) =>
-            event.image.as_ref()?.cells.get(VALUE_COLUMN),
+        Effect::Put { cells, .. } if matches!(cells.get("_id"), Some(Value::Binary(key)) if key.starts_with(SCAN_NATIVE_COMPLETION)) =>
+            cells.get(VALUE_COLUMN),
         _ => None,
     })?;
     let Value::Binary(bytes) = receipt else { panic!("expected native completion"); };
