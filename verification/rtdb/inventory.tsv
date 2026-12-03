@@ -325,7 +325,7 @@ verification/lean/BranchIndexTableGeneration.lean.in	-	lean	move	r-w9-retire-doc
 verification/lean/CatalogAdmissionFloor.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/lean/CatalogRecovery.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	design	retired
 verification/lean/Ceiling.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Ceiling / PointAnswers / Controls (f31c593176)	design	retired
-verification/lean/CheckpointCopyEvidence.lean	-	lean	move	r-w9-retire-docs	Bijection funding / hosted staging	design	active
+verification/lean/CheckpointCopyEvidence.lean	-	lean	retire	r-w9-retire-docs	Bijection Laws/* funded replay and custody restatement (J27, J32); retire after the port	design	active
 verification/lean/CheckpointDiscovery.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/lean/CheckpointMetadataRetention.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
 verification/lean/CheckpointReplayClosure.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
@@ -368,7 +368,7 @@ verification/lean/OrdinaryStoreStamp.lean.in	-	lean	move	r-w9-retire-docs	Biject
 verification/lean/OuterJoin.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/PackPublicationObservation.lean	-	lean	port	r-w5-compaction	RTDB.Repr.Catalog	inferred	retired
 verification/lean/PartitionedTopK.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
-verification/lean/PrivateReplay.lean	-	lean	move	r-w9-retire-docs	Bijection funding / hosted staging	design	active
+verification/lean/PrivateReplay.lean	-	lean	retire	r-w9-retire-docs	Bijection Laws/* funded replay and custody restatement (J27, J32); retire after the port	design	active
 verification/lean/ProgressWait.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/PublishedCheckpoint.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/lean/QueuedReadBack.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	design	retired
@@ -570,8 +570,8 @@ verification/tla/ArchiveCustodyTransitions.cfg	-	tla	retire	r-w9-retire-docs	RTD
 verification/tla/ArchiveCustodyTransitions.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/ArchiveEnvelopeReads.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/ArchiveEnvelopeReads.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-verification/tla/AudienceWriterHandoff.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/AudienceWriterHandoff.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
+verification/tla/AudienceWriterHandoff.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/AudienceWriterHandoff.tla	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
 verification/tla/CacheGeneration.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/CacheGeneration.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/CaptureKeyRevocation.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
@@ -608,8 +608,8 @@ verification/tla/DelegatedScan.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recove
 verification/tla/DelegatedScan.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/ErasureCustody.cfg	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
 verification/tla/ErasureCustody.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	design	active
-verification/tla/ExactMarkerSettlement.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	inferred	active
-verification/tla/ExactMarkerSettlement.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	inferred	active
+verification/tla/ExactMarkerSettlement.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	inferred	active
+verification/tla/ExactMarkerSettlement.tla	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	inferred	active
 verification/tla/ExactRetirementRetry.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/tla/ExactRetirementRetry.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/tla/ExactTemporalCut.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
@@ -621,8 +621,8 @@ verification/tla/ExactTemporalCutLead.cfg	-	tla	port	r-w4-temporal	Admitted-cut 
 verification/tla/ExactTemporalCutSurvivor.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
 verification/tla/ExactTemporalCutTie.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
 verification/tla/ExactTemporalCutTieReach.cfg	-	tla	port	r-w4-temporal	Admitted-cut fold, strict batch assignment and explicit erasure refusal (f31c593176, d1e78f0ade)	design	retired
-verification/tla/ExternalConfirmation.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/ExternalConfirmation.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
+verification/tla/ExternalConfirmation.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/ExternalConfirmation.tla	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
 verification/tla/FoldReplayCheck.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
 verification/tla/FoldReplayCheck.tla	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
 verification/tla/FoldReplayEarlyAck.cfg	-	tla	keep	r-w2-fold	bounded recovery gate	design	active
@@ -634,8 +634,8 @@ verification/tla/FragmentResidence.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla
 verification/tla/FragmentResidence.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/FrozenReceiptCut.cfg	-	tla	port	r-w2-fold	RTDB.Recovery receipt laws	inferred	retired
 verification/tla/FrozenReceiptCut.tla	-	tla	port	r-w2-fold	RTDB.Recovery receipt laws	inferred	retired
-verification/tla/FundedRecoveryEndgame.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/FundedRecoveryEndgame.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
+verification/tla/FundedRecoveryEndgame.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/FundedRecoveryEndgame.tla	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
 verification/tla/HostedExactRetirement.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/HostedExactRetirement.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/HostedForkStage.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
@@ -671,23 +671,23 @@ verification/tla/OffloadedReplicaReclamation.cfg	-	tla	retire	r-w3-reclaim	RTDBR
 verification/tla/OffloadedReplicaReclamation.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
 verification/tla/OrderedReaderRelease.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/OrderedReaderRelease.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
-verification/tla/OwnedRetirementAuthorization.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/OwnedRetirementAuthorization.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
+verification/tla/OwnedRetirementAuthorization.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/OwnedRetirementAuthorization.tla	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
 verification/tla/PackPublicationObservation.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	active
 verification/tla/PackPublicationObservation.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	active
 verification/tla/PhysicalJournalQuorum.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/PhysicalJournalQuorum.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-verification/tla/PlacedAttemptOutcome.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/PlacedAttemptOutcome.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/PlacedReceiverSlots.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/PlacedReceiverSlots.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/PlacedReceiverSlotsExpiredCredit.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/PlacedReceiverSlotsExpiredPendingReachable.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/PlacedReceiverSlotsFair.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/PlacedReceiverSlotsLateCopy.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/PlacedReceiverSlotsSplitWitness.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/PlacedReceiverSlotsStaleCut.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
-verification/tla/PlacedReceiverSlotsVolatileApply.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	design	active
+verification/tla/PlacedAttemptOutcome.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/PlacedAttemptOutcome.tla	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/PlacedReceiverSlots.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/PlacedReceiverSlots.tla	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/PlacedReceiverSlotsExpiredCredit.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/PlacedReceiverSlotsExpiredPendingReachable.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/PlacedReceiverSlotsFair.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/PlacedReceiverSlotsLateCopy.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/PlacedReceiverSlotsSplitWitness.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/PlacedReceiverSlotsStaleCut.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
+verification/tla/PlacedReceiverSlotsVolatileApply.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
 verification/tla/PlacedServingAuthority.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/PlacedServingAuthority.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/PositionNamedRecovery.cfg	-	tla	retire	r-w9-retire-docs	exact positional replay and install (8c125d30ab, 19e2c41ad3); strict time across restart (8d181784b4, f31c593176) supersedes T7 ties	design	retired
@@ -1108,8 +1108,8 @@ verification/tla/S3KeyCustody.cfg	-	tla	keep	r-w7-erase	keystore-file qualificat
 verification/tla/S3KeyCustody.tla	-	tla	keep	r-w7-erase	keystore-file qualification	design	active
 verification/tla/SharedReferenceRevision.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
 verification/tla/SharedReferenceRevision.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/SourceRetirementSettlement.cfg	-	tla	move	r-w9-retire-docs	Bijection funded settlement	inferred	active
-verification/tla/SourceRetirementSettlement.tla	-	tla	move	r-w9-retire-docs	Bijection funded settlement	inferred	active
+verification/tla/SourceRetirementSettlement.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	inferred	active
+verification/tla/SourceRetirementSettlement.tla	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	inferred	active
 verification/tla/SystemClock.cfg	-	tla	port	r-w4-temporal	Strict time and completed-prefix replay in RTDB.Core.History.Time (f31c593176, 290777425b)	design	retired
 verification/tla/SystemClock.tla	-	tla	port	r-w4-temporal	Strict time and completed-prefix replay in RTDB.Core.History.Time (f31c593176, 290777425b)	design	retired
 verification/tla/TerminalNamespaceEnrollment.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
