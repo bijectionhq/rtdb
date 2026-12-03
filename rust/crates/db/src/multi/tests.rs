@@ -7,7 +7,7 @@ use rtdb_stream_journal::{
     CellId, CellLimits, ClaimKind, Durability, ForkBasis, Genesis, Keepers, LogHandle, LogSpec, NodeId, PoolId, Scope, StreamConfig,
 };
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Window};
-use rtdb_types::{EntityId, StructFields, TableRef, Value};
+use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::At};
 use sha2::{Digest, Sha256};
 
 use super::*;
@@ -406,6 +406,22 @@ async fn adapter_read_refuses_an_ended_log() {
     assert_eq!(reader.confirm_linearizable().await.unwrap_err().code, "rtdb/gone");
     assert_eq!(writer.confirm_linearizable().await.unwrap_err().code, "rtdb/gone");
     assert_eq!(writer.role(), Role::Follower);
+}
+
+#[tokio::test]
+async fn store_read_turn_selects_exact_and_as_of_bases_at_the_bounded_head() {
+    let cell = Cell::new();
+    let log = cell.log(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, &log, 1).await;
+    let first = writer.transact(&put(1, 1, "first")).await.unwrap();
+    writer.hold_journal([11; 16], Lsn(1), None).await.unwrap();
+    let control = Basis::new(first.basis.incarnation(), writer.state().head.0);
+    let second = writer.transact(&put(2, 2, "second")).await.unwrap();
+
+    assert_eq!(writer.enter_local_store_read(At::Exactly(first.basis)).await.unwrap().basis(), first.basis);
+    assert_eq!(writer.enter_local_store_read(At::AsOf(first.system_time)).await.unwrap().basis(), first.basis);
+    assert_eq!(writer.enter_local_store_read(At::AtLeast(first.basis)).await.unwrap().basis(), second.basis);
+    assert!(writer.enter_local_store_read(At::Exactly(control)).await.is_err());
 }
 
 #[tokio::test]

@@ -1,11 +1,12 @@
-use std::{collections::BTreeMap, sync::{Arc, Weak}, time::{Duration, Instant, SystemTime}};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Weak}, time::{Duration, Instant, SystemTime}};
 
 use rtdb_crypt::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_format::journal::{OrderedStoreHold, OrderedStoreWatchTurn, Record, StoreHoldChange, StoreWatchReceiver};
-use rtdb_index::{fold_meta::FoldMeta, head::HeadState};
+use rtdb_index::fold_meta::FoldMeta;
 use rtdb_storage::sealing::DeliveryDeadline;
+use rtdb_tx::transact::{Lookup, ReadKey};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::{At, Basis},
+    Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp, rtdb_v1::{At, Basis},
 };
 
 use super::{Lsn, MultiDatabase, Uuid, erasure_pending};
@@ -326,12 +327,12 @@ fn require_plain_store(meta: &FoldMeta) -> Result<()> {
 impl MultiDatabase {
     pub async fn enter_local_store_read(&mut self, at: At) -> Result<StoreReadTurn> {
         self.refresh().await?;
-        self.admit_store_turn(StoreReadPoint::Read(at), None)
+        self.admit_store_turn(StoreReadPoint::Read(at), None).await
     }
 
     pub async fn enter_local_store_watch(&mut self, after: Basis) -> Result<StoreReadTurn> {
         self.refresh().await?;
-        self.admit_store_turn(StoreReadPoint::Watch(after), None)
+        self.admit_store_turn(StoreReadPoint::Watch(after), None).await
     }
 
     /// The receipt lookup and the in-flight byte turn share the writer lock
@@ -369,7 +370,7 @@ impl MultiDatabase {
         if change_history && (!retained.change_history || hold.basis.position() < self.state().retained_changes_after()?) {
             return Err(watch_gap());
         }
-        let mut turn = self.admit_store_turn(point, Some(retained))?;
+        let mut turn = self.admit_store_turn(point, Some(retained)).await?;
         let lower = self.lower();
         let admission = OrderedStoreWatchTurn { receipt: hold.id, receiver };
         let use_record = OrderedStoreHold { id, change_history, watch_turn: Some(admission), ..retained };
@@ -400,10 +401,10 @@ impl MultiDatabase {
         }).await
     }
 
-    fn admit_store_turn(&mut self, point: StoreReadPoint, retained: Option<OrderedStoreHold>) -> Result<StoreReadTurn> {
+    async fn admit_store_turn(&mut self, point: StoreReadPoint, retained: Option<OrderedStoreHold>) -> Result<StoreReadTurn> {
         let writer = self.authority()?;
         let state = self.state();
-        let head: &HeadState = self.durable_transactions().head();
+        let head = self.durable_transactions().head();
         require_plain_store(&head.meta)?;
         let floor = state.store_purge_floor.max(head.meta.store_history_floor());
         let expired = || Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
@@ -413,7 +414,7 @@ impl MultiDatabase {
                 if matches!(at, At::Exactly(basis) if basis.incarnation() == self.incarnation() && basis.position() < floor) {
                     return Err(expired());
                 }
-                let basis = head.resolve(at)?.basis;
+                let basis = self.store_read_basis(at, floor).await?;
                 if basis.position() < floor {
                     return Err(expired());
                 }
@@ -471,6 +472,95 @@ impl MultiDatabase {
         Ok(turn)
     }
 
+    async fn store_read_basis(&self, at: At, floor: u64) -> Result<Basis> {
+        let current = self.durable_transactions().cut();
+        match at {
+            At::Latest => Ok(current.basis),
+            At::Linearizable => Err(Anomaly::unsupported(
+                "rtdb/linearizable-barrier",
+                "The mode driver must capture a fresh prefix before opening the view",
+            )),
+            At::Exactly(basis) | At::AtLeast(basis)
+                if basis.incarnation() != current.basis.incarnation() =>
+            {
+                Err(Anomaly::incorrect(
+                    "rtdb/foreign-basis",
+                    "The basis belongs to another database incarnation",
+                ))
+            }
+            At::Exactly(basis) => {
+                let position = basis.position();
+                if basis <= current.basis
+                    && (basis == current.basis
+                        || position == 0
+                        || self.store_batch_time(position).await?
+                            > self.store_batch_time(position - 1).await?)
+                {
+                    return Ok(basis);
+                }
+                Err(Anomaly::new(
+                    AnomalyCategory::NotFound,
+                    "rtdb/unknown-basis",
+                    "The database has no transaction at this basis",
+                )
+                .with_kind(AnomalyKind::UnknownBasis))
+            }
+            At::AtLeast(basis) if basis > current.basis => Err(Anomaly::new(
+                AnomalyCategory::Busy,
+                "rtdb/basis-ahead",
+                "The requested basis has not applied",
+            )
+            .with_kind(AnomalyKind::BasisAhead)),
+            At::AtLeast(_) => Ok(current.basis),
+            At::AsOf(time) if time >= current.system_time => Ok(current.basis),
+            At::AsOf(time) => {
+                if floor > current.basis.position()
+                    || floor != 0 && self.store_batch_time(floor).await? > time
+                {
+                    return Err(Anomaly::new(
+                        AnomalyCategory::NotFound,
+                        "rtdb/cursor-expired",
+                        "The requested time precedes the admitted Store floor",
+                    ));
+                }
+                let (mut low, mut high) = (floor, current.basis.position());
+                while low < high {
+                    let middle = low + (high - low).div_ceil(2);
+                    if self.store_batch_time(middle).await? <= time {
+                        low = middle;
+                    } else {
+                        high = middle - 1;
+                    }
+                }
+                let selected_time = self.store_batch_time(low).await?;
+                // Control records share the preceding batch time, so select its first position.
+                high = low;
+                low = floor;
+                while low < high {
+                    let middle = low + (high - low) / 2;
+                    if self.store_batch_time(middle).await? < selected_time {
+                        low = middle + 1;
+                    } else {
+                        high = middle;
+                    }
+                }
+                Ok(Basis::new(current.basis.incarnation(), low))
+            }
+        }
+    }
+
+    async fn store_batch_time(&self, pos: u64) -> Result<Timestamp> {
+        if pos == 0 {
+            return Ok(Timestamp::MIN);
+        }
+        let (time, _) = self
+            .durable_lookup(BTreeSet::from([ReadKey::BatchTime { pos }]), |_, reads| {
+                Ok(Lookup::Found(reads.batch_time(pos)?))
+            })
+            .await?;
+        Ok(time.unwrap_or(Timestamp::MIN))
+    }
+
     pub(super) async fn require_local_store_turn(&mut self, basis: Basis, turn: &StoreReadTurn) -> Result<()> {
         let writer = self.authority()?;
         let owner = Arc::downgrade(&turn.owner);
@@ -525,7 +615,7 @@ impl MultiDatabase {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
                     "The requested basis precedes the admitted Store floor"));
             }
-            head.resolve(At::Exactly(basis))?;
+            self.store_read_basis(At::Exactly(basis), 0).await?;
         }
         let (reply, changes) = self.state().store_holds.plan(request, reader, lower, upper)?;
         if matches!(reply, StoreVersionHoldReply::Held(hold) if hold.change_history)
