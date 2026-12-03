@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use rtdb_directory::registers::DUE_PREFIXES;
 use rtdb_directory::{Db, DueKind, DueMarker, Millis, NodeId, Pool, Registers, SegmentSubject, SubjectMember};
-use rtdb_journal_logkeeper::log::{Head, KeeperId, Log, LogError, Member, SegmentGenesis, SegmentId, WriterKey, logkeeper::parse_fence_key};
+use rtdb_journal_logkeeper::log::{Head, KeeperId, Log, LogError, Member, SegmentGenesis, SegmentId, WriterKey};
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -65,7 +65,6 @@ pub fn segment_subject(db: Db, genesis: &SegmentGenesis) -> SegmentSubject {
         db,
         members: genesis.members.iter().map(|member| SubjectMember {
             keeper: format!("{:x}", member.keeper.0), zone: member.zone.clone(),
-            key: member.key.iter().map(|byte| format!("{byte:02x}")).collect(),
         }).collect(),
     }
 }
@@ -76,10 +75,7 @@ fn subject_members(marker: &DueMarker, subject: &SegmentSubject) -> Result<Vec<M
         let keeper = u128::from_str_radix(&member.keeper, 16).map_err(|_| {
             rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names a malformed keeper", marker.key()))
         })?;
-        let key = parse_fence_key(&member.key).ok_or_else(|| {
-            rtdb_types::Anomaly::incorrect("rtdb.multi/timer", format!("{} names a malformed fence key", marker.key()))
-        })?;
-        Ok(Member { keeper: KeeperId(keeper), zone: member.zone.clone(), key })
+        Ok(Member { keeper: KeeperId(keeper), zone: member.zone.clone() })
     }).collect()
 }
 
@@ -255,7 +251,7 @@ impl Runner {
     async fn head(&self, db: Db) -> Result<Option<Head>> {
         match self.log.head(db_id(db)).await {
             Ok(head) => {
-                checked(&head.head)?;
+                checked(self.log.as_ref(), &head.head)?;
                 Ok(Some(head.head))
             }
             Err(LogError::NotFound) => Ok(None),

@@ -409,6 +409,8 @@ fn log_error(error: rtdb_stream_journal::log::LogError, epoch: Epoch) -> Journal
         | LogError::StaleRoot { .. }
         | LogError::ChainMismatch { .. }
         | LogError::InvalidFence
+        | LogError::InvalidBasis
+        | LogError::NotLost
         | LogError::Exists
         | LogError::NotFenced
         | LogError::Needed { .. }

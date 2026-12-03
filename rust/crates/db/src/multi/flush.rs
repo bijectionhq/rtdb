@@ -374,7 +374,7 @@ impl MultiDatabase {
     async fn put_root_object(&self, tenure: Tenure, announce: Announce, depth: u32) -> Result<()> {
         let through = self.state().coordinates.lsn(announce.through.0)?;
         let last_masking = self.last_masking().await?.min(through);
-        let root = super::roots::RootRef { announce, through, last_masking, depth, log_chain: None };
+        let root = super::roots::RootRef { announce, through, last_masking, depth };
         super::roots::put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root).await
     }
 

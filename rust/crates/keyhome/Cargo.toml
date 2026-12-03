@@ -19,7 +19,7 @@ logkeeper = ["dep:logkeeper"]
 aws-sdk-kms = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio", "rustls"], optional = true }
 bytes.workspace = true
 futures.workspace = true
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "fd41679986c23235163ea06b68c04c3dc760c28d", features = ["stream"], optional = true }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "82749f98786dd659b2a463194e593b1642a8db1f", features = ["stream"], optional = true }
 object_store = { workspace = true, optional = true }
 parking_lot.workspace = true
 ring = "0.17"

@@ -131,7 +131,7 @@ impl LogCell {
         let db = DbId(inc);
         let key = Self::key(node);
         let current = log.head(db).await.map_err(log_anomaly)?;
-        checked_head(&current.head)?;
+        checked_head(&current.head, log.verifier())?;
         let won = match current.head.clone() {
             Head::Cold { root, through, last_masking, .. } => {
                 let sealed = log.seal(db, current.version, Next::Hot { writer: key }).await.map_err(log_anomaly)?;
@@ -170,7 +170,7 @@ impl LogCell {
         let db = DbId(inc);
         let log: Arc<dyn Log> = Arc::new(self.handle(OBSERVER));
         let head = log.head(db).await.map_err(log_anomaly)?;
-        checked_head(&head.head)?;
+        checked_head(&head.head, log.verifier())?;
         let mut database = self.storage.scratch(inc).await?;
         let root = match head.head.clone() {
             Head::Cold { root, through, last_masking, .. } => ColdImage { root, through, last_masking },

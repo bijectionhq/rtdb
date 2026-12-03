@@ -133,14 +133,26 @@ Error mapping is one to one, with one exception.
 A keeper's `Trimmed { floor }` names the highest trimmed position, and RTDB's names the first position a read still returns, so the adapter adds one.
 An append to a segment the keepers expired is refused `Expired` and sets `needs_reseal`; the writer reads it as a fence and self-seals.
 `drop_segment` refuses `NotFenced`, or `Needed { through }` while the head, its predecessor chain or the newest root's `through` still reaches the segment; the writer's epoch trim stops at the first `Needed`.
-A failover's walk checks each predecessor end against the seal its writer signed (`log::continues`), and `MemoryLog` signs the seals it records.
+A failover's walk checks each predecessor end against the seal its writer signed and the fence certificate under the cell CA (`log::continues`), and `MemoryLog` signs the seals it records and its keepers' fence replies with test identities.
+Every reader of a `Cold` or `End` head checks its `RootBasis` (`rtdb_db::checked_head`, Logkeeper's `Head::check_basis`) under `Log::verifier`, so a head stripped of its basis, or a minority certificate on a head that declares no loss, is refused `rtdb/fence-certificate`.
+RTDB's root bytes carry no chain digest and no basis: the head's are the one copy (root format 5).
+A cold restore's seal names the leaf digest of the record it folds, so Logkeeper's `Reroot` basis checks its `through` and chain against the parked root's.
+A declared loss whose fence still reaches a quorum is refused `NotLost` and writes nothing; the segment stays fenced, and a loss is declared of a `Hot` head only.
+A pool move's `adopt` passes the old `End`'s version as `after`, so the successor's head versions continue the old pool's; every compare-and-set raises a head's version by exactly one.
 `Log::feed` reads a change feed back through the segment chain and answers `Feed::History { floor }` below it.
 
 The node wires it in `cell::LogkeeperLogs`:
-- `--keepers <uuid>/<zone>/<fence-key>@<host:port>,...` names the keepers segments go on and the Ed25519 key each signs its fence replies under, in 64 hex digits, and the mTLS transport reaches them with the node certificate;
+- `--keepers <uuid>/<zone>@<host:port>,...` names the keepers segments go on, and the mTLS transport reaches them with the node certificate;
+- fence certificates verify under `transport::CaIdentityVerifier` over the `--trust` anchors, the cell CA that issues the keepers' certificates with the keeper role, so no key is configured per keeper;
+- each pool's log signs the floors it attests (`Log::seal_floor`) with the node's own cell-CA identity (`LogTier::set_identity`), set again on renewal;
 - the head registers live in the node's `--registers` store, under Logkeeper's `head/<pool>/<hh>/<db>` keys;
 - `--q-cell-ms`, `--quota-bytes`, `--max-record-bytes` and `--journal` become the `LogLimits` every handle reports, and `--q-cell-ms` is also the writer silence `q` the keepers use;
 - the certificate renewal hook installs a renewed chain into the keepers' transport.
+
+The log is pinned at Logkeeper `82749f98` (log format 7, head v7, wire `0xF9`, WAL `LKSEGW08`, proof v5, history export 8).
+Its keepers refuse the floor messages and wire of earlier formats, the `Parked` floor tag among them, so a cell upgrades its keepers and nodes at once.
+`ParentRoots` (`db/src/multi/parent_roots.rs`) serves a fork parent's root objects to Logkeeper's synchronous `RootFetch`: from a cache of checked `Cold` heads, and otherwise from the parent's current head by a read bounded in time.
+It is not installed yet; installing it is a `set_root_fetch` call once Logkeeper main carries one.
 
 `--max-batch-bytes` is gone: r4 bounds an append by its record count alone.
 Keepers expire an empty segment after their `[segments].segment_expiry_secs` (six hours by default), which must be at least 60 · q.

@@ -5,8 +5,8 @@
 //! A root carries the position its image is exact at and the last masking position at or below it, from which the next
 //! segment's genesis takes its `masking_base`, and the database's fork depth, which no other record keeps once a fork
 //! child has a root of its own.
-//! A root a `Cold` head names also carries the log's chain digest at its position, which a wake's genesis names beside
-//! the root's digest; a root cut by a flush names none.
+//! A root carries no log chain digest and no basis: a `Cold` head's `chain` and `RootBasis` are Logkeeper's, the one copy
+//! of what the root is exact over, and a reader checks the root bytes against them by digest and position.
 //! A fork child's `ForkRoot` is its root object at position zero, written before its head exists: a failover's genesis
 //! walk names a root by digest alone, so the bytes of every root a head ever held have to be found by listing.
 
@@ -17,13 +17,13 @@ use rtdb_format::journal::Record;
 use rtdb_index::fold_meta::MAX_HISTORY_WINDOW;
 use rtdb_lineage::Digest;
 use rtdb_store::{ObjectKey, ObjectStore};
-use rtdb_stream_journal::{Lsn, log::{Digest32, EMPTY_CHAIN, Next}};
+use rtdb_stream_journal::{Lsn, log::{Digest32, Next}};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::Announce};
 use uuid::Uuid;
 
 /// The format of a root object and of a `Cold` head's root bytes (L8). Format 1 carried no fork depth and no fork cut;
-/// format 2 no birth history window; format 3 no log chain digest.
-const FORMAT: u8 = 4;
+/// format 2 no birth history window; format 4 a log chain digest, which the head's `RootBasis` now carries instead.
+const FORMAT: u8 = 5;
 
 const EMPTY: u8 = 0;
 const ROOT: u8 = 1;
@@ -31,14 +31,12 @@ const FORK: u8 = 2;
 
 /// A root: the catalog its `announce` names, exact at `through`, with `last_masking` the newest masking position at or
 /// below `through`, of a database `depth` forks deep.
-/// `log_chain` is the log's chain digest at `through` for a root a `Cold` head names, a park's or a cold restore's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RootRef {
     pub announce: Announce,
     pub through: Lsn,
     pub last_masking: Lsn,
     pub depth: u32,
-    pub log_chain: Option<Digest32>,
 }
 
 /// The parent's held cut a fork child opens.
@@ -115,12 +113,12 @@ impl ColdImage {
         Ok(root)
     }
 
-    /// The seal that parks the head on this root, at the log chain digest the root carries. Refuses
-    /// `rtdb/root-unchained` for a root a flush cut, which names no chain.
-    pub fn next(&self) -> Result<Next> {
-        let chain = self.decode()?.log_chain().ok_or_else(|| Anomaly::fault("rtdb/root-unchained",
-            "A head parks only on a root that carries the log's chain digest"))?;
-        Ok(Next::Cold { root: self.root.clone(), through: self.through, chain, last_masking: self.last_masking })
+    /// The seal that parks the head on this root at `chain`, the log's chain digest at `through`, folding `leaves`, the
+    /// leaf digests of the records the root holds past the parked root it replaces: none for a park from `Hot`, whose
+    /// fence recovered `chain`; the folded records' for a cold re-root, so Logkeeper's basis checks `through` and
+    /// `chain` as the parked root's with them folded on.
+    pub fn next(&self, chain: Digest32, leaves: Vec<Digest32>) -> Next {
+        Next::Cold { root: self.root.clone(), through: self.through, chain, leaves, last_masking: self.last_masking }
     }
 
     /// How many forks deep the database this root belongs to is.
@@ -149,15 +147,6 @@ impl ColdRoot {
         match self {
             Self::Empty { .. } | Self::Fork(_) => Lsn(0),
             Self::Root(root) => root.last_masking,
-        }
-    }
-
-    /// The log's chain digest at `through`: empty below a database's own first record, and what a root of the
-    /// database's own carries, if it is one a `Cold` head names.
-    pub fn log_chain(&self) -> Option<Digest32> {
-        match self {
-            Self::Empty { .. } | Self::Fork(_) => Some(EMPTY_CHAIN),
-            Self::Root(root) => root.log_chain,
         }
     }
 
@@ -248,40 +237,24 @@ impl RootRef {
         bytes.extend_from_slice(&self.through.0.to_be_bytes());
         bytes.extend_from_slice(&self.last_masking.0.to_be_bytes());
         bytes.extend_from_slice(&self.depth.to_be_bytes());
-        match self.log_chain {
-            None => bytes.push(0),
-            Some(chain) => {
-                bytes.push(1);
-                bytes.extend_from_slice(&chain);
-            }
-        }
         bytes.extend_from_slice(&announce);
         Ok(bytes)
     }
 
     fn decode_body(mut bytes: &[u8]) -> Result<Self> {
-        if bytes.remaining() < 21 {
+        if bytes.remaining() < 20 {
             return Err(malformed("a root is truncated"));
         }
         let through = Lsn(bytes.get_u64());
         let last_masking = Lsn(bytes.get_u64());
         let depth = bytes.get_u32();
-        let log_chain = match bytes.get_u8() {
-            0 => None,
-            1 if bytes.remaining() >= 32 => {
-                let mut chain = [0; 32];
-                bytes.copy_to_slice(&mut chain);
-                Some(chain)
-            }
-            _ => return Err(malformed("a root's log chain digest is malformed")),
-        };
         let Record::Announce(announce) = Record::decode(bytes)? else {
             return Err(malformed("a root names no announcement"));
         };
         if last_masking > through {
             return Err(malformed("a root's last masking position is past its through"));
         }
-        Ok(Self { announce, through, last_masking, depth, log_chain })
+        Ok(Self { announce, through, last_masking, depth })
     }
 }
 
@@ -522,12 +495,11 @@ mod tests {
 
     #[test]
     fn cold_roots_round_trip_through_their_head_bytes() {
-        let root = ColdRoot::Root(RootRef { announce: announce(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, log_chain: Some([6; 32]) });
-        let flushed = ColdRoot::Root(RootRef { announce: announce(9), through: Lsn(10), last_masking: Lsn(8), depth: 3, log_chain: None });
+        let root = ColdRoot::Root(RootRef { announce: announce(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
         let fork = ForkRoot { parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head, depth: 4, window: DAY };
         let as_of = ColdRoot::Fork(ForkRoot { cut: ForkCut::AsOf(Timestamp(5)), ..fork });
         let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss, ..fork });
-        for cold in [ColdRoot::Empty { window: DAY }, root, flushed, ColdRoot::Fork(fork), as_of, loss] {
+        for cold in [ColdRoot::Empty { window: DAY }, root, ColdRoot::Fork(fork), as_of, loss] {
             let image = ColdImage::of(&cold).unwrap();
             assert_eq!(image.decode().unwrap(), cold);
             assert_eq!(image.depth().unwrap(), cold.depth());
@@ -544,13 +516,17 @@ mod tests {
     }
 
     #[test]
-    fn a_head_parks_on_the_chain_its_root_carries_and_never_on_a_flushed_root() {
-        let rooted = |log_chain| ColdImage::of(&ColdRoot::Root(RootRef {
-            announce: announce(9), through: Lsn(10), last_masking: Lsn(8), depth: 0, log_chain,
+    fn a_head_parks_on_the_chain_and_leaves_its_caller_names() {
+        let rooted = ColdImage::of(&ColdRoot::Root(RootRef {
+            announce: announce(9), through: Lsn(10), last_masking: Lsn(8), depth: 0,
         })).unwrap();
-        assert!(matches!(rooted(Some([6; 32])).next().unwrap(), Next::Cold { chain: [6, ..], through: Lsn(10), .. }));
-        assert_eq!(rooted(None).next().unwrap_err().code, "rtdb/root-unchained");
-        assert!(matches!(ColdImage::empty(DAY).unwrap().next().unwrap(), Next::Cold { chain, .. } if chain == EMPTY_CHAIN));
+        assert!(matches!(rooted.next([6; 32], vec![[7; 32]]), Next::Cold { chain: [6, ..], through: Lsn(10), leaves, .. }
+            if leaves == vec![[7; 32]]));
+    }
+
+    #[test]
+    fn a_root_in_format_four_is_refused() {
+        assert_eq!(ColdRoot::decode(&[4, EMPTY]).unwrap_err().code, "rtdb/root-format");
     }
 
     #[test]
@@ -577,7 +553,7 @@ mod tests {
 
     fn object(db: Uuid, through: u64, t_through: i64) -> (ObjectKey, ColdRoot) {
         let root = RootRef { announce: Announce { t_through: Timestamp(t_through), ..announce(through - 1) }, through: Lsn(through),
-            last_masking: Lsn(0), depth: 0, log_chain: None };
+            last_masking: Lsn(0), depth: 0 };
         (root_key(db, Lsn(through)).unwrap(), ColdRoot::Root(root))
     }
 
@@ -669,7 +645,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::MemoryStore::default());
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
-            let root = RootRef { announce: announce(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0, log_chain: None };
+            let root = RootRef { announce: announce(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0 };
             put_root(store.as_ref(), db, 1, &root).await.unwrap();
         }
         assert_eq!(newest_root(store.as_ref(), db).await.unwrap().map(|root| root.through), Some(Lsn(100)));

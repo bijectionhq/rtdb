@@ -3178,7 +3178,7 @@ dependencies = [
 [[package]]
 name = "journal-contract"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=fd41679986c23235163ea06b68c04c3dc760c28d#fd41679986c23235163ea06b68c04c3dc760c28d"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=82749f98786dd659b2a463194e593b1642a8db1f#82749f98786dd659b2a463194e593b1642a8db1f"
 dependencies = [
  "bytes",
  "ring",
@@ -3189,7 +3189,7 @@ dependencies = [
 [[package]]
 name = "journal-history"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=fd41679986c23235163ea06b68c04c3dc760c28d#fd41679986c23235163ea06b68c04c3dc760c28d"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=82749f98786dd659b2a463194e593b1642a8db1f#82749f98786dd659b2a463194e593b1642a8db1f"
 dependencies = [
  "bytes",
  "journal-contract",
@@ -3392,7 +3392,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=fd41679986c23235163ea06b68c04c3dc760c28d#fd41679986c23235163ea06b68c04c3dc760c28d"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=82749f98786dd659b2a463194e593b1642a8db1f#82749f98786dd659b2a463194e593b1642a8db1f"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -3406,6 +3406,7 @@ dependencies = [
  "parking_lot",
  "prost",
  "ring",
+ "rustls-webpki 0.103.17",
  "serde",
  "serde_json",
  "sha2 0.10.9",

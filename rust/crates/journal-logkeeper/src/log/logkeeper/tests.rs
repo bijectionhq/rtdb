@@ -9,9 +9,9 @@ use signed_logkeeper::stream::log::{memory::MemoryKeepers, register::MemoryRegis
 
 use super::{LogConfig, LogTier, LogkeeperLog};
 use crate::log::{
-    CellId, DbId, Digest32, EMPTY_CHAIN, Feed, Fresh, Head, Log, LogError, LogLimits, LossEvidence, Lsn, Next, NodeId, PoolId,
-    Predecessor, QUORUM, Record, SegmentRef, WriterKey, chain_base, chain_fold, chain_step, continues, memory::MemoryLog,
-    recording::{History, RecordingLog}, root_digest,
+    CellId, DbId, Digest32, EMPTY_CHAIN, Feed, Fresh, Head, HeadVersion, Log, LogError, LogLimits, LossEvidence, Lsn, Next, NodeId, PoolId,
+    Predecessor, QUORUM, Record, RootBasis, SegmentRef, WriterKey, chain_base, chain_fold, chain_step, continues, leaf_digest,
+    memory::MemoryLog, recording::{History, RecordingLog}, root_digest,
 };
 
 const Q: Duration = Duration::from_millis(1000);
@@ -35,8 +35,14 @@ fn plain(bytes: &'static [u8]) -> Record { Record::plain(Bytes::from_static(byte
 
 fn masking(bytes: &'static [u8]) -> Record { Record::masking(Bytes::from_static(bytes)) }
 
+/// A park from `Hot`: no leaves.
 fn cold(root: &'static [u8], through: u64, chain: Digest32) -> Next {
-    Next::Cold { root: Bytes::from_static(root), through: Lsn(through), chain, last_masking: Lsn(0) }
+    reroot(root, through, chain, Vec::new())
+}
+
+/// A seal to `Cold` folding `leaves` on the parked root.
+fn reroot(root: &'static [u8], through: u64, chain: Digest32, leaves: Vec<Digest32>) -> Next {
+    Next::Cold { root: Bytes::from_static(root), through: Lsn(through), chain, leaves, last_masking: Lsn(0) }
 }
 
 /// The chain digest of `segment` after `records`, its records from its base.
@@ -111,7 +117,7 @@ impl Keepers {
             .map(|n| {
                 let port = keepers.port(key(n).0, NodeId(u128::from(n)), cell.clone(), pool());
                 let log: Arc<LogkeeperLog> =
-                    LogTier::new(port, registers.clone(), keepers.members(), cell.clone(), LIMITS, config.clone())
+                    LogTier::new(port, registers.clone(), keepers.members(), cell.clone(), LIMITS, config.clone(), keepers.identities())
                         .unwrap()
                         .log(&pool())
                         .unwrap();
@@ -162,7 +168,7 @@ async fn a_wake_appends_and_a_fresh_read_answers_at_the_committed_target(world: 
     let (writer, reader) = (world.node(1), world.node(2));
     let born = writer.create(db(1), Bytes::from_static(b"empty")).await.unwrap();
     assert_eq!(born.head, Head::Cold {
-        root: Bytes::from_static(b"empty"), through: Lsn(0), chain: EMPTY_CHAIN, sealed: None, last_masking: Lsn(0),
+        root: Bytes::from_static(b"empty"), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0),
     });
     let won = writer.seal(db(1), born.version, Next::Hot { writer: key(1) }).await.unwrap();
     assert_eq!(
@@ -173,7 +179,9 @@ async fn a_wake_appends_and_a_fresh_read_answers_at_the_committed_target(world: 
     let segment = won.head.segment().unwrap();
     assert_eq!(segment.id, segment.genesis.id(), "the id is the digest of Logkeeper's canonical genesis");
     assert_eq!(segment.genesis.base, Lsn(1));
-    assert_eq!(segment.genesis.predecessor, Predecessor::Root { digest: root_digest(b"empty"), through: Lsn(0), chain: EMPTY_CHAIN });
+    assert_eq!(segment.genesis.predecessor, Predecessor::Root {
+        digest: root_digest(b"empty"), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty,
+    });
 
     let appended = writer.append(&segment, Lsn(1), vec![plain(b"a"), masking(b"b")]).await.unwrap();
     assert_eq!(appended.end, Lsn(2));
@@ -194,7 +202,8 @@ async fn a_writer_fence_stops_its_own_appends(world: &impl World) {
     writer.append(&segment, Lsn(1), vec![plain(b"a")]).await.unwrap();
     let certificate = writer.fence(&segment).await.unwrap();
     assert_eq!(certificate.end(), Some((Lsn(1), chain_of(&segment, &[plain(b"a")]))));
-    assert!(certificate.admits(&segment, Lsn(1), &chain_of(&segment, &[plain(b"a")]), false).is_ok(), "a quorum signed it");
+    assert!(certificate.admits(&segment, Lsn(1), &chain_of(&segment, &[plain(b"a")]), false, writer.verifier()).is_ok(),
+        "a quorum signed it under identities the cell CA issued");
     assert_eq!(writer.append(&segment, Lsn(2), vec![plain(b"b")]).await, Err(LogError::Fenced));
     assert!(writer.query(&segment).await.unwrap().fenced);
     assert!(writer.needs_reseal(segment.id));
@@ -215,7 +224,7 @@ async fn a_failover_waits_for_silence_and_fences_the_old_writer(world: &impl Wor
     assert!(matches!(moved.head, Head::Hot { writer, .. } if writer == key(2)));
     assert_eq!(next.genesis.base, Lsn(2));
     assert!(matches!(&next.genesis.predecessor, Predecessor::Segment { id, end: Lsn(1), .. } if *id == segment.id));
-    assert!(continues(&segment, &next.genesis.predecessor), "the old writer signed the recovered end");
+    assert!(continues(&segment, &next.genesis.predecessor, new.verifier()), "the old writer signed the recovered end");
     assert_eq!(new.predecessor(&next).await, Ok(Some(segment.clone())));
 
     world.heal(1);
@@ -231,36 +240,51 @@ async fn a_park_names_the_recovered_end_and_a_cold_restore_moves_past_it(world: 
     assert_eq!(writer.seal(db(4), version, cold(b"r", 1, chain)).await, Err(LogError::TailBeyondRoot { end: Lsn(2) }));
     assert_eq!(writer.seal(db(4), version, cold(b"r", 3, chain)).await, Err(LogError::RootBeyondTail { end: Lsn(2) }));
     assert_eq!(writer.seal(db(4), version, cold(b"r", 2, chain_base(segment.id))).await, Err(LogError::ChainMismatch { chain }));
+    assert_eq!(writer.seal(db(4), version, reroot(b"r", 2, chain, vec![[1; 32]])).await, Err(LogError::InvalidBasis),
+        "a park from Hot folds no leaves");
     let parked = writer.seal(db(4), version, cold(b"r", 2, chain)).await.unwrap();
-    assert!(matches!(&parked.head,
-        Head::Cold { root, through: Lsn(2), chain: parked_chain, sealed: Some(_), last_masking: Lsn(2) }
-            if root.as_ref() == b"r" && *parked_chain == chain));
-    assert_eq!(parked.head.verify_recorded(), Ok(()), "the park's fence certificate admits its end");
+    let Head::Cold { root, through: Lsn(2), chain: parked_chain, basis: parked_basis, last_masking: Lsn(2) } = &parked.head
+    else { panic!("a park from Hot parks at the recovered end: {:?}", parked.head) };
+    assert!(root.as_ref() == b"r" && *parked_chain == chain);
+    assert!(matches!(parked_basis, RootBasis::Segment { segment: sealed, end: Lsn(2), .. } if *sealed == segment.id));
+    assert_eq!(parked.head.check_basis(writer.verifier()), Ok(()), "the park's quorum certificate admits its end");
 
+    let leaves = vec![leaf_digest(&plain(b"restored"))];
     let extended = chain_step(&chain, &plain(b"restored"));
-    assert_eq!(writer.seal(db(4), parked.version, cold(b"s", 2, extended)).await, Err(LogError::StaleRoot { through: Lsn(2) }));
-    let restored = writer.seal(db(4), parked.version, cold(b"s", 3, extended)).await.unwrap();
+    assert_eq!(writer.seal(db(4), parked.version, reroot(b"s", 2, extended, leaves.clone())).await,
+        Err(LogError::StaleRoot { through: Lsn(2) }));
+    assert_eq!(writer.seal(db(4), parked.version, reroot(b"s", 3, extended, Vec::new())).await, Err(LogError::InvalidBasis),
+        "a re-root names the leaves it folds");
+    assert_eq!(writer.seal(db(4), parked.version, reroot(b"s", 3, [9; 32], leaves.clone())).await,
+        Err(LogError::ChainMismatch { chain: extended }), "the chain is the parked one with the leaves folded on");
+    let restored = writer.seal(db(4), parked.version, reroot(b"s", 3, extended, leaves.clone())).await.unwrap();
+    let basis = RootBasis::reroot(b"r", Lsn(2), chain, parked_basis.clone(), leaves);
     assert_eq!(restored.head, Head::Cold {
-        root: Bytes::from_static(b"s"), through: Lsn(3), chain: extended, sealed: None, last_masking: Lsn(2),
+        root: Bytes::from_static(b"s"), through: Lsn(3), chain: extended, basis: basis.clone(), last_masking: Lsn(2),
     });
+    assert_eq!(restored.head.check_basis(writer.verifier()), Ok(()));
 
     let woken = writer.seal(db(4), restored.version, Next::Hot { writer: key(1) }).await.unwrap();
     let genesis = woken.head.segment().unwrap().genesis;
     assert_eq!((genesis.base, genesis.masking_base), (Lsn(4), Lsn(2)));
-    assert_eq!(genesis.predecessor, Predecessor::Root { digest: root_digest(b"s"), through: Lsn(3), chain: extended });
+    assert_eq!(genesis.predecessor, Predecessor::Root { digest: root_digest(b"s"), through: Lsn(3), chain: extended, basis });
 }
 
 async fn a_fork_is_adopted_once_and_wakes_past_its_cut(world: &impl World) {
     let log = world.node(1);
-    let adopted = log.adopt(db(5), Bytes::from_static(b"fork"), Lsn(5), [5; 32], None, Lsn(7)).await.unwrap();
+    assert_eq!(log.adopt(db(5), Bytes::from_static(b"fork"), Lsn(5), [5; 32], RootBasis::Empty, Lsn(0), HeadVersion(0)).await,
+        Err(LogError::InvalidBasis), "an empty basis admits only position zero");
+    let adopted = log.adopt(db(5), Bytes::from_static(b"fork"), Lsn(0), EMPTY_CHAIN, RootBasis::Empty, Lsn(0), HeadVersion(0)).await.unwrap();
+    assert_eq!(adopted.version, HeadVersion(1), "a fork child starts its own versions");
     assert_eq!(adopted.head, Head::Cold {
-        root: Bytes::from_static(b"fork"), through: Lsn(5), chain: [5; 32], sealed: None, last_masking: Lsn(5),
+        root: Bytes::from_static(b"fork"), through: Lsn(0), chain: EMPTY_CHAIN, basis: RootBasis::Empty, last_masking: Lsn(0),
     });
-    assert_eq!(log.adopt(db(5), Bytes::from_static(b"fork"), Lsn(5), [5; 32], None, Lsn(3)).await, Err(LogError::Exists));
+    assert_eq!(log.adopt(db(5), Bytes::from_static(b"fork"), Lsn(0), EMPTY_CHAIN, RootBasis::Empty, Lsn(0), HeadVersion(0)).await,
+        Err(LogError::Exists));
     assert_eq!(log.create(db(5), Bytes::from_static(b"fork")).await, Err(LogError::Exists));
     let woken = log.seal(db(5), adopted.version, Next::Hot { writer: key(1) }).await.unwrap();
     let genesis = woken.head.segment().unwrap().genesis;
-    assert_eq!((genesis.base, genesis.masking_base), (Lsn(6), Lsn(5)));
+    assert_eq!((genesis.base, genesis.masking_base), (Lsn(1), Lsn(0)));
 }
 
 async fn a_declared_loss_needs_evidence_naming_a_lost_quorum(world: &impl World) {
@@ -285,8 +309,31 @@ async fn a_declared_loss_needs_evidence_naming_a_lost_quorum(world: &impl World)
         "without the declaration a minority fence refuses");
 
     let lost = writer.seal(db(6), version, end(true, naming(2))).await.unwrap();
-    assert!(matches!(lost.head, Head::End { end: Lsn(0), lost: true, successor: Some((_, named)), .. } if named == db(60)),
-        "a declared loss records the segment's base − 1: {:?}", lost.head);
+    assert!(matches!(&lost.head, Head::End { end: Lsn(0), lost: true, successor: Some((_, named)), basis: RootBasis::Lost { .. }, .. }
+        if *named == db(60)), "a declared loss records the segment's base − 1: {:?}", lost.head);
+    assert_eq!(lost.head.check_basis(writer.verifier()), Ok(()), "a minority certificate admits only a declared loss");
+}
+
+async fn a_declared_loss_whose_fence_reaches_a_quorum_is_refused_and_a_plain_end_records_the_recovered_end(world: &impl World) {
+    let writer = world.node(1);
+    let (segment, version) = wake(writer, 1, db(11)).await;
+    writer.append(&segment, Lsn(1), vec![plain(b"a")]).await.unwrap();
+    let evidence = LossEvidence {
+        keepers: segment.members()[..2].iter().map(|member| member.keeper).collect(),
+        statement: Bytes::from_static(b"terminated"),
+    };
+    let next = Next::End { root: None, successor: Some((pool(), db(61))), lost: true, evidence: Some(evidence.clone()) };
+    assert_eq!(writer.seal(db(11), version, next).await, Err(LogError::NotLost), "a quorum answered: nothing was lost");
+    let next = Next::End { root: None, successor: Some((pool(), db(61))), lost: false, evidence: None };
+    let ended = writer.seal(db(11), version, next).await.unwrap();
+    assert!(matches!(&ended.head, Head::End { end: Lsn(1), lost: false, basis: RootBasis::Segment { .. }, .. }),
+        "the recovered end, under a quorum certificate: {:?}", ended.head);
+    assert_eq!(ended.head.check_basis(writer.verifier()), Ok(()));
+
+    let parked = writer.create(db(12), Bytes::from_static(b"empty")).await.unwrap();
+    let next = Next::End { root: None, successor: Some((pool(), db(62))), lost: true, evidence: Some(evidence) };
+    assert_eq!(writer.seal(db(12), parked.version, next).await, Err(LogError::UnprovenLoss),
+        "a loss is declared of a Hot head only");
 }
 
 async fn a_writer_that_lost_a_member_reseals_its_own_history(world: &impl World) {
@@ -337,7 +384,8 @@ async fn an_expired_segment_refuses_its_writers_first_append_and_it_reseals(worl
     let fresh = writer.reseal(db(9)).await.unwrap().head.segment().unwrap();
     assert_ne!(fresh.id, segment.id);
     assert_eq!(fresh.genesis.base, Lsn(1), "the tombstone accepted nothing");
-    assert!(continues(&segment, &fresh.genesis.predecessor), "an empty predecessor ends at its base − 1 unsigned");
+    assert!(continues(&segment, &fresh.genesis.predecessor, writer.verifier()),
+        "an empty predecessor ends at its base − 1 unsigned");
     assert_eq!(writer.append(&fresh, Lsn(1), vec![plain(b"a")]).await.map(|appended| appended.end), Ok(Lsn(1)));
 }
 
@@ -408,6 +456,7 @@ conformance!(
     a_park_names_the_recovered_end_and_a_cold_restore_moves_past_it,
     a_fork_is_adopted_once_and_wakes_past_its_cut,
     a_declared_loss_needs_evidence_naming_a_lost_quorum,
+    a_declared_loss_whose_fence_reaches_a_quorum_is_refused_and_a_plain_end_records_the_recovered_end,
     a_writer_that_lost_a_member_reseals_its_own_history,
     a_trim_is_the_writers_and_a_segment_drops_once_a_root_covers_it,
     an_expired_segment_refuses_its_writers_first_append_and_it_reseals,
@@ -415,18 +464,15 @@ conformance!(
 );
 
 #[test]
-fn a_keepers_list_names_each_keepers_zone_and_address() {
+fn a_keepers_list_names_each_keepers_zone_and_address_without_a_key() {
     let id = "6f1c2a3b-0000-4000-8000-000000000001";
-    let key = "0a".repeat(32);
-    let endpoints = super::parse_keepers(&format!("{id}/a/{key}@k1:5448")).unwrap();
+    let endpoints = super::parse_keepers(&format!("{id}/a@k1:5448")).unwrap();
     assert_eq!(endpoints.len(), 1);
     assert_eq!(endpoints[0].member.keeper.0, uuid::Uuid::parse_str(id).unwrap().as_u128());
     assert_eq!((endpoints[0].member.zone.as_str(), endpoints[0].address.as_str()), ("a", "k1:5448"));
-    assert_eq!(endpoints[0].member.key, [0x0a; 32], "the keeper's fence key");
-    assert!(super::parse_keepers(&format!("{id}/a@k1:5448")).is_err(), "a keeper without a fence key");
-    assert!(super::parse_keepers(&format!("{id}/a/{}@k1:5448", "0a".repeat(31))).is_err(), "a short fence key");
+    assert!(super::parse_keepers(&format!("{id}/a/{}@k1:5448", "0a".repeat(32))).is_err(), "the old fence-key form");
     assert!(super::parse_keepers(&format!("{id}@k1:5448")).is_err(), "a keeper without a zone");
-    assert!(super::parse_keepers(&format!("{id}/a/{key}@k1:5448,{id}/b/{key}@k2:5448")).is_err(), "a keeper listed twice");
+    assert!(super::parse_keepers(&format!("{id}/a@k1:5448,{id}/b@k2:5448")).is_err(), "a keeper listed twice");
 }
 
 #[tokio::test(start_paused = true)]

@@ -63,7 +63,7 @@ pub async fn fresh(log: &Arc<dyn Log>, db: Db, local: &dyn Local, within: Durati
     for _ in 0..4 {
         let head = log.head(db_id(db)).await.map_err(log_error)?;
         // A `Cold`'s `through` decides what a fresh read must cover: check the certificate that admits it first.
-        checked(&head.head)?;
+        checked(log.as_ref(), &head.head)?;
         let segment = match head.head {
             Head::Hot { genesis, .. } => rtdb_journal_logkeeper::log::SegmentRef::new(genesis),
             // Parked: the head's root is everything committed. Local state must cover it.

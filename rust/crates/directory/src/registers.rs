@@ -364,14 +364,13 @@ pub struct SegmentSubject {
     pub members: Vec<SubjectMember>,
 }
 
-/// One member of a [`SegmentSubject`]'s segment: the keeper's id (its certificate's UUID, in hex), its zone and its
-/// fence key in 64 hex digits, which the genesis names.
+/// One member of a [`SegmentSubject`]'s segment: the keeper's id (its certificate's UUID, in hex) and its zone, as the
+/// genesis names them. It names no key: a keeper's fence replies verify under its cell-CA identity.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SubjectMember {
     pub keeper: String,
     pub zone: String,
-    pub key: String,
 }
 
 /// The body of a timer object (SPEC r4 §5.1). Readers act on the key; the name and the segment subject are the only
@@ -874,7 +873,7 @@ mod tests {
         let fence = DueMarker::of_segment(Pool::new("p"), 5, DueKind::Fence, u128::MAX - 7);
         let subject = SegmentSubject {
             db: db(9),
-            members: vec![SubjectMember { keeper: format!("{:x}", 3u128), zone: "a".into(), key: "0a".repeat(32) }],
+            members: vec![SubjectMember { keeper: format!("{:x}", 3u128), zone: "a".into() }],
         };
         registers.arm_segment(&fence, "x", &subject).await.unwrap();
         assert_eq!(registers.marker_segment(&fence).await.unwrap(), Some(subject.clone()));

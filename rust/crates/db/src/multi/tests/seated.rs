@@ -1,9 +1,9 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
 use rtdb_stream_journal::log::{
-    Appended, BoxFuture, DbId, Digest32, FenceCertificate, Fresh, Head, HeadVersion, Log, LogLimits, LogResult, Member, Next, Page,
-    Predecessor, Query, Record as JournalRecord, SealedEnd, SegmentId, SegmentRef, Versioned, WriterKey,
-    memory::{MemoryLog, MemoryLogHandle},
+    Appended, BoxFuture, DbId, Digest32, FenceCertificate, Fresh, Head, HeadVersion, IdentityVerifier, Log, LogLimits, LogResult,
+    Member, Next, Page, Predecessor, Query, Record as JournalRecord, RootBasis, SegmentId, SegmentRef, Versioned, WriterKey,
+    chain_fold_leaves, memory::{MemoryLog, MemoryLogHandle}, root_digest,
 };
 
 use super::*;
@@ -84,11 +84,11 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
 
     let parked = writer.park_cold().await.unwrap();
     let sealed = writer.seal_parked(parked.clone()).await.unwrap();
-    let Head::Cold { root, through, chain, sealed: Some(_), last_masking } = &sealed.head else {
+    let Head::Cold { root, through, chain, basis: RootBasis::Segment { .. }, last_masking } = &sealed.head else {
         panic!("a park records the segment it sealed")
     };
     assert_eq!((root, *through, *last_masking), (&parked.cold.root, parked.cold.through, parked.cold.last_masking));
-    assert_eq!(parked.cold.decode().unwrap().log_chain(), Some(*chain), "the root carries the chain the fence recovered");
+    assert_eq!(parked.chain, *chain, "the park seals on the chain the fence recovered");
     assert!(parked.due.iter().any(|due| due.kind == crate::DueKind::Collect), "the root moved past the empty one it opened from");
     assert_eq!(crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().map(|root| root.through), Some(parked.cold.through));
 
@@ -154,9 +154,7 @@ async fn a_park_sealed_on_a_chain_other_than_the_recovered_one_is_refused() {
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "before")).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
-    let ColdRoot::Root(root) = parked.cold.decode().unwrap() else { panic!("a park cuts a root of the database's own") };
-    let forged = ColdImage::of(&ColdRoot::Root(crate::RootRef { log_chain: Some([9; 32]), ..root })).unwrap();
-    assert_eq!(writer.seal_parked(ColdParked { cold: forged, ..parked }).await.unwrap_err().code, "rtdb/chain-mismatch");
+    assert_eq!(writer.seal_parked(ColdParked { chain: [9; 32], ..parked }).await.unwrap_err().code, "rtdb/chain-mismatch");
     assert!(matches!(handle.head(db()).await.unwrap().head, Head::Hot { .. }), "nothing was sealed");
 }
 
@@ -176,12 +174,15 @@ async fn a_parked_database_restores_with_one_seal_and_wakes_at_the_restored_stat
     let mut restorer = cell.storage.scratch(DATABASE).await.unwrap();
     let (sealed, restored) = restorer.restore_cold(&handle, db(), c).await.unwrap();
     assert_eq!(restored.cap, c);
-    let Head::Cold { through, chain, sealed: None, .. } = &sealed.head else { panic!("a cold restore leaves the database parked") };
+    let Head::Cold { through, chain, basis: RootBasis::Reroot { prev }, .. } = &sealed.head else {
+        panic!("a cold restore leaves the database parked on a re-root of the parked root")
+    };
     assert_eq!(*through, Lsn(parked.cold.through.0 + 1), "the restore is one folded record past the parked end");
-    let parked_chain = parked.cold.decode().unwrap().log_chain().unwrap();
-    assert_ne!(*chain, parked_chain, "the folded record extends the log chain");
-    let Some(ColdRoot::Root(root)) = crate::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap() else { panic!("a restored root") };
-    assert_eq!(root.log_chain, Some(*chain), "the restored root carries the extended chain");
+    assert_eq!((prev.through, prev.chain, prev.root), (parked.cold.through, parked.chain, root_digest(&parked.cold.root)),
+        "the re-root names the parked root");
+    assert_eq!(prev.leaves.len(), 1, "the restore folds one record");
+    assert_eq!(*chain, chain_fold_leaves(parked.chain, &prev.leaves), "the folded leaves give the restored chain");
+    assert_eq!(crate::checked_head(&sealed.head, handle.verifier()), Ok(()));
     let restored_chain = *chain;
 
     let woken = wake(&cell, &handle, sealed).await;
@@ -699,10 +700,28 @@ async fn recovery_from_the_newest_root_never_asks_for_a_day_the_epoch_trim_passe
     assert!(punctured.is_empty(), "recovery met a punctured day: {punctured:?}");
 }
 
-/// A `Cold` or `End` whose certificate keeps one reply: a minority, which only a declared loss may record.
+/// A `Cold` or `End` whose basis certificate keeps one reply: a minority, which only a declared loss may record.
 fn forged_minority(mut head: Head) -> Head {
-    if let Head::Cold { sealed: Some(sealed), .. } | Head::End { sealed: Some(sealed), .. } = &mut head {
-        sealed.certificate.replies.truncate(1);
+    if let Head::Cold { basis: RootBasis::Segment { certificate, .. }, .. }
+    | Head::End { basis: RootBasis::Segment { certificate, .. }, .. } = &mut head
+    {
+        certificate.replies.truncate(1);
+    }
+    head
+}
+
+/// A `Cold` or `End` stripped of the basis its seal recorded: an `Empty` one, which admits only position zero.
+fn stripped(mut head: Head) -> Head {
+    if let Head::Cold { basis, .. } | Head::End { basis, .. } = &mut head {
+        *basis = RootBasis::Empty;
+    }
+    head
+}
+
+/// A `Cold` or `End` whose basis names another segment's end than the one it records.
+fn mismatched(mut head: Head) -> Head {
+    if let Head::Cold { basis: RootBasis::Segment { end, .. }, .. } | Head::End { basis: RootBasis::Segment { end, .. }, .. } = &mut head {
+        *end = Lsn(end.0 + 1);
     }
     head
 }
@@ -734,11 +753,13 @@ impl Log for Forged {
         })
     }
     fn create(&self, db: DbId, root: bytes::Bytes) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.create(db, root) }
-    fn adopt(&self, db: DbId, root: bytes::Bytes, through: Lsn, chain: Digest32, sealed: Option<SealedEnd>, last_masking: Lsn)
+    fn adopt(&self, db: DbId, root: bytes::Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)
         -> BoxFuture<'_, LogResult<Versioned>>
     {
-        self.inner.adopt(db, root, through, chain, sealed, last_masking)
+        self.inner.adopt(db, root, through, chain, basis, last_masking, after)
     }
+    fn verifier(&self) -> &dyn IdentityVerifier { self.inner.verifier() }
+    fn seal_floor(&self, db: DbId) -> BoxFuture<'_, LogResult<()>> { self.inner.seal_floor(db) }
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.seal(db, expected, next) }
     fn reseal(&self, db: DbId) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.reseal(db) }
     fn limits(&self) -> Option<LogLimits> { self.inner.limits() }
@@ -769,7 +790,7 @@ async fn parked_on_a_quorum(cell: &Cell, log: &MemoryLog) -> (MemoryLogHandle, V
     writer.transact(&put(1, 1, "parked")).await.unwrap();
     let parked = writer.park_cold().await.unwrap();
     let sealed = writer.seal_parked(parked).await.unwrap();
-    assert!(matches!(sealed.head, Head::Cold { sealed: Some(_), .. }), "a park records the segment it sealed");
+    assert!(matches!(sealed.head, Head::Cold { basis: RootBasis::Segment { .. }, .. }), "a park records the segment it sealed");
     (handle, sealed)
 }
 
@@ -777,9 +798,31 @@ async fn parked_on_a_quorum(cell: &Cell, log: &MemoryLog) -> (MemoryLogHandle, V
 async fn a_parked_head_passes_the_check_until_its_certificate_is_short_of_a_quorum() {
     let cell = Cell::new();
     let log = MemoryLog::default();
-    let (_, sealed) = parked_on_a_quorum(&cell, &log).await;
-    assert_eq!(crate::checked_head(&sealed.head), Ok(()));
-    assert_eq!(crate::checked_head(&forged_minority(sealed.head)).unwrap_err().code, crate::FENCE_CERTIFICATE);
+    let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
+    assert_eq!(crate::checked_head(&sealed.head, handle.verifier()), Ok(()));
+    assert_eq!(crate::checked_head(&forged_minority(sealed.head), handle.verifier()).unwrap_err().code, crate::FENCE_CERTIFICATE,
+        "a one-reply certificate on a Cold that declares no loss");
+}
+
+#[tokio::test]
+async fn a_head_stripped_of_its_basis_or_on_a_mismatched_one_is_refused() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
+    assert_eq!(crate::checked_head(&stripped(sealed.head.clone()), handle.verifier()).unwrap_err().code, crate::FENCE_CERTIFICATE);
+    assert_eq!(crate::checked_head(&mismatched(sealed.head), handle.verifier()).unwrap_err().code, crate::FENCE_CERTIFICATE);
+    let forged = crate::FreshProbe::new(Arc::new(Forged { inner: handle, forge: stripped }), db());
+    assert_eq!(forged.cut().await.unwrap_err().code, crate::FENCE_CERTIFICATE, "a fresh read settled on a stripped head");
+}
+
+#[tokio::test]
+async fn a_head_signed_by_identities_the_cell_ca_did_not_issue_is_refused() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, sealed) = parked_on_a_quorum(&cell, &log).await;
+    let other = MemoryLog::default();
+    assert_eq!(crate::checked_head(&sealed.head, other.identities().as_ref()).unwrap_err().code, crate::FENCE_CERTIFICATE);
+    assert_eq!(crate::checked_head(&sealed.head, handle.verifier()), Ok(()));
 }
 
 #[tokio::test]

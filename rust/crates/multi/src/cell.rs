@@ -43,7 +43,7 @@ use bytes::Bytes;
 use rtdb_directory::{ConditionalStore, Db, Expect, OUTCOME_UNKNOWN, Pool, Put, Registers};
 use rtdb_identity::NodeIdentity;
 use rtdb_journal_logkeeper::log::{
-    BoxFuture, CellId, DbId, Log, LogLimits, Member, PoolId,
+    BoxFuture, CellId, DbId, IdentityVerifier, Log, LogLimits, Member, PoolId,
     logkeeper::{
         self, Condition, KeeperEndpoint, KeeperPort, LogConfig, LogTier, RegisterError, RegisterStore, Tag, Transport,
         TransportPort,
@@ -81,7 +81,9 @@ impl LogkeeperLogs {
         let transport = logkeeper::connect(identity, &keepers).map_err(tier_error)?;
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         let members = keepers.into_iter().map(|endpoint| endpoint.member).collect();
-        Self::over(identity, transport, port, registers, members, limits)
+        // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
+        // chain to.
+        Self::over(identity, transport, port, registers, members, limits, logkeeper::ca_verifier(identity.trust()))
     }
 
     /// The agent seals heads as `identity.key().digest()` and Logkeeper writes geneses as `port.key()`; a node whose
@@ -93,6 +95,7 @@ impl LogkeeperLogs {
         registers: &Registers,
         members: Vec<Member>,
         limits: LogLimits,
+        verifier: Arc<dyn IdentityVerifier>,
     ) -> Result<Arc<Self>> {
         if port.key() != identity.key().digest() {
             return Err(Anomaly::fault(
@@ -102,6 +105,7 @@ impl LogkeeperLogs {
         }
         let cell = CellId::new(identity.scope().cell)
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/cell", "The node certificate names no valid cell"))?;
+        // The floors this node attests are signed by its own cell-CA identity.
         let tier = LogTier::new(
             port,
             Arc::new(HeadRegisters(Arc::clone(registers.store()))),
@@ -109,14 +113,19 @@ impl LogkeeperLogs {
             cell,
             limits,
             LogConfig::new(Duration::from_millis(limits.quiet_ms)),
+            verifier,
         )
         .map_err(tier_error)?;
+        tier.set_identity(logkeeper::node_signer(identity).map_err(tier_error)?);
         Ok(Arc::new(Self { tier, transport }))
     }
 
-    /// SPEC P6: installs a renewed certificate into the keepers' transport, for `Renewal::on_renew`.
+    /// SPEC P6: installs a renewed certificate into the keepers' transport, and into the identity floors are signed
+    /// with, for `Renewal::on_renew`.
     pub fn renew(&self, identity: &NodeIdentity) -> Result<()> {
-        logkeeper::renew(self.transport.as_ref(), identity).map_err(tier_error)
+        logkeeper::renew(self.transport.as_ref(), identity).map_err(tier_error)?;
+        self.tier.set_identity(logkeeper::node_signer(identity).map_err(tier_error)?);
+        Ok(())
     }
 }
 

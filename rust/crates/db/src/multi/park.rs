@@ -7,7 +7,7 @@ use rtdb_format::journal::Record;
 use rtdb_index::{catalog::CatalogEvent, head::CatalogApplyOutcome};
 use rtdb_stream_journal::{
     Lsn,
-    log::{Digest32, FenceCertificate, LogError, SegmentRef, Versioned},
+    log::{Digest32, FenceCertificate, Log, LogError, SegmentRef, Versioned},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
@@ -23,11 +23,12 @@ use super::{
 /// How many times a park folds a tail a second fencer recovered past its root before it gives up.
 const SEAL_ATTEMPTS: usize = 3;
 
-/// What `seal(Cold { root, through })` installs, with `through` the recovered end of the writer's segment, and the
-/// timers the parked database owes.
+/// What `seal(Cold { root, through, chain })` installs, with `through` the recovered end of the writer's segment and
+/// `chain` the log's chain digest there, which the fence certificate binds, and the timers the parked database owes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ColdParked {
     pub cold: ColdImage,
+    pub chain: Digest32,
     pub due: Vec<Due>,
 }
 
@@ -44,11 +45,12 @@ impl MultiDatabase {
         self.parking = true;
         let parked = async {
             while self.flush_as(tenure, Trigger::Park).await?.is_some() {}
-            let (end, chain) = fenced_end(&seat.segment, seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
+            let (end, chain) = fenced_end(seat.log.as_ref(), &seat.segment,
+                seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
             self.tenure = None;
             self.withdraw_writer();
-            let cold = self.root_at(tenure, end, chain).await?;
-            Ok(ColdParked { due: self.due(cold.through != opened).await?, cold })
+            let cold = self.root_at(tenure, end).await?;
+            Ok(ColdParked { due: self.due(cold.through != opened).await?, cold, chain })
         }.await;
         self.parking = false;
         parked
@@ -61,7 +63,7 @@ impl MultiDatabase {
         self.refresh().await?;
         self.authority()?;
         let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
-        let (end, _) = fenced_end(&seat.segment, seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
+        let (end, _) = fenced_end(seat.log.as_ref(), &seat.segment, seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
         self.tenure = None;
         self.withdraw_writer();
         self.seat = None;
@@ -70,22 +72,23 @@ impl MultiDatabase {
 
     /// Seals the head to `parked`. When the seal's own fence recovers an end past the root, which a keeper that accepted
     /// a record after this writer's fence can cause, it fences again for that end's certificate, folds up to it, cuts the
-    /// root again and seals again. A seal the log refuses for a chain digest other than the root's is
+    /// root again and seals again. A seal the log refuses for a chain digest other than the recovered one is
     /// `rtdb/chain-mismatch`.
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned> {
         let seat = self.stream.seat().cloned().ok_or_else(no_writer)?;
         let writer = self.seat.ok_or_else(no_writer)?;
         let tenure = Tenure { epoch: rtdb_stream_journal::Epoch(writer.version.0) };
-        let mut cold = parked.cold;
+        let (mut cold, mut chain) = (parked.cold, parked.chain);
         for _ in 0..SEAL_ATTEMPTS {
-            match seat.log.seal(writer.db, writer.version, cold.next()?).await {
+            match seat.log.seal(writer.db, writer.version, cold.next(chain, Vec::new())).await {
                 Ok(head) => {
                     self.seat = None;
                     return Ok(head);
                 }
                 Err(LogError::TailBeyondRoot { .. }) => {
-                    let (end, chain) = fenced_end(&seat.segment, seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
-                    cold = self.root_at(tenure, end, chain).await?;
+                    let (end, recovered) = fenced_end(seat.log.as_ref(), &seat.segment,
+                        seat.log.fence(&seat.segment).await.map_err(log_anomaly)?)?;
+                    (cold, chain) = (self.root_at(tenure, end).await?, recovered);
                 }
                 Err(error) => return Err(log_anomaly(error)),
             }
@@ -94,10 +97,9 @@ impl MultiDatabase {
             "The recovered end kept moving past the parked root"))
     }
 
-    /// Folds the log up to `end` and cuts a root exact there, carrying `log_chain`, the log's chain digest at `end`,
-    /// with no record appended: the segment is fenced. Rows the fold leaves live are written as files and published
-    /// into the catalog first.
-    async fn root_at(&mut self, tenure: Tenure, end: Lsn, log_chain: Digest32) -> Result<ColdImage> {
+    /// Folds the log up to `end` and cuts a root exact there, with no record appended: the segment is fenced. Rows the
+    /// fold leaves live are written as files and published into the catalog first.
+    async fn root_at(&mut self, tenure: Tenure, end: Lsn) -> Result<ColdImage> {
         self.catch_up(end).await?;
         let state = self.state();
         if state.head != end {
@@ -115,14 +117,14 @@ impl MultiDatabase {
         }
         let chain = self.chain_at(through).await?;
         let last_masking = self.last_masking().await?.min(end);
-        self.cut_root(tenure, end, chain, log_chain, last_masking).await
+        self.cut_root(tenure, end, chain, last_masking).await
     }
 
     /// Cuts a root of the head exact at `end`, with nothing appended, writes its root object and returns the `Cold`
-    /// image naming it. `chain` is the journal's frame chain at `end`, which the root's `Announce` names, and
-    /// `log_chain` the log's record chain there, which a `Cold` head names. Every row must already be in files.
+    /// image naming it. `chain` is the journal's frame chain at `end`, which the root's `Announce` names; the log's
+    /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     pub(super) async fn cut_root(
-        &mut self, tenure: Tenure, end: Lsn, chain: rtdb_fold::digest::Digest, log_chain: Digest32, last_masking: Lsn,
+        &mut self, tenure: Tenure, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,
     ) -> Result<ColdImage> {
         let state = self.state();
         let through = Pos(state.coordinates.position(end)?);
@@ -141,7 +143,7 @@ impl MultiDatabase {
         let announce = self.flush_cut.announce(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
         self.record_retirement(&since, &catalog, previous, &announce).await?;
         self.register_roots(tenure, Some(&announce)).await?;
-        let root = RootRef { announce, through: end, last_masking, depth: meta.fork_depth(), log_chain: Some(log_chain) };
+        let root = RootRef { announce, through: end, last_masking, depth: meta.fork_depth() };
         put_root(self.store.as_ref(), self.options.database, tenure.epoch.0, &root).await?;
         ColdImage::of(&ColdRoot::Root(root))
     }
@@ -183,11 +185,12 @@ impl MultiDatabase {
     }
 }
 
-/// The end and chain digest a fence recovered, once its certificate holds a quorum of keepers' signed replies naming
-/// them. Refuses `rtdb/fence-certificate` otherwise: a park or a move on an end no quorum signed could drop a record.
-fn fenced_end(segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
+/// The end and chain digest a fence recovered, once its certificate holds a quorum of replies signed by keeper
+/// identities `log`'s verifier admits. Refuses `rtdb/fence-certificate` otherwise: a park or a move on an end no quorum
+/// signed could drop a record.
+fn fenced_end(log: &dyn Log, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
     let refused = || Anomaly::fault("rtdb/fence-certificate", "The fence's certificate does not hold a quorum of signed replies");
-    match certificate.check(segment) {
+    match certificate.check(segment, log.verifier()) {
         Ok((end, chain, true)) => Ok((end, chain)),
         Ok((_, _, false)) | Err(_) => Err(refused()),
     }

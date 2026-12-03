@@ -49,7 +49,7 @@ impl FreshProbe {
         match self.log.fresh(self.db).await.map_err(log_anomaly)? {
             Fresh::Hot { query, .. } => Ok(FreshCut::Hot { target: query.target, last_masking: query.last_masking }),
             Fresh::Settled(head) => {
-                checked_head(&head.head)?;
+                checked_head(&head.head, self.log.verifier())?;
                 match head.head {
                     Head::Cold { through, last_masking, .. } => Ok(FreshCut::Cold { through, last_masking }),
                     Head::End { .. } => Err(Anomaly::gone("The database has ended")),
@@ -163,7 +163,7 @@ mod tests {
         let probe = FreshProbe::new(Arc::new(handle.clone()), db());
         assert!(matches!(probe.cut().await.unwrap(), FreshCut::Hot { .. }));
         let chain = rtdb_stream_journal::log::chain_base(segment.id);
-        handle.seal(db(), version, Next::Cold { root: Bytes::from_static(b"root"), through: Lsn(0), chain, last_masking: Lsn(0) })
+        handle.seal(db(), version, Next::Cold { root: Bytes::from_static(b"root"), through: Lsn(0), chain, leaves: Vec::new(), last_masking: Lsn(0) })
             .await.unwrap();
         assert_eq!(probe.cut().await.unwrap(), FreshCut::Cold { through: Lsn(0), last_masking: Lsn(0) });
     }

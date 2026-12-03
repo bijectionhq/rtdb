@@ -158,7 +158,7 @@ impl CellLifecycle {
     async fn head(&self, db: Db) -> Result<Option<Versioned>> {
         match self.own.head(db_id(db)).await {
             Ok(head) => {
-                checked(&head.head)?;
+                checked(self.own.as_ref(), &head.head)?;
                 Ok(Some(head))
             }
             Err(LogError::NotFound) => Ok(None),
@@ -649,15 +649,16 @@ impl CellLifecycle {
     /// inspect it, so a forged certificate is refused `rtdb/fence-certificate` here, before `B` has a head or a name.
     /// The adopt carries the `End`'s chain and certificate on, and `B`'s log checks them again.
     pub async fn adopt_moved(&self, name: &str, from: &Pool, db: Db) -> Result<Outcome> {
-        let old = self.logs.of(from)?.head(db_id(db)).await.map_err(log_error)?;
-        checked(&old.head)?;
-        let Head::End { end, root: Some(root), chain, sealed, successor: Some((pool, successor)), lost: false, last_masking } = old.head else {
+        let from_log = self.logs.of(from)?;
+        let old = from_log.head(db_id(db)).await.map_err(log_error)?;
+        checked(from_log.as_ref(), &old.head)?;
+        let Head::End { end, root: Some(root), chain, basis, successor: Some((pool, successor)), lost: false, last_masking } = old.head else {
             return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from}")));
         };
         if pool_of(&pool) != self.options.pool || successor != db_id(db) {
             return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} moved to {pool}, not to {}", self.options.pool)));
         }
-        match self.own.adopt(db_id(db), root, end, chain, sealed, last_masking).await {
+        match self.own.adopt(db_id(db), root, end, chain, basis, last_masking, old.version).await {
             Ok(_) | Err(LogError::Exists) => {}
             Err(error) => return Err(log_error(error)),
         }
@@ -988,16 +989,17 @@ pub const ROOT_UNSETTLED: &str = "rtdb.multi/root-unsettled";
 pub use rtdb_db::FENCE_CERTIFICATE;
 
 pub(crate) fn fence_refused() -> Anomaly {
-    Anomaly::fault(FENCE_CERTIFICATE, "A head's fence certificate does not admit the end and chain it records")
+    Anomaly::fault(FENCE_CERTIFICATE, "A head's root basis does not admit the end and chain it records")
 }
 
-/// [`rtdb_db::checked_head`]: every reader of a head, in the control plane and in storage, checks it the same way.
-pub(crate) fn checked(head: &Head) -> Result<()> {
-    rtdb_db::checked_head(head)
+/// [`rtdb_db::checked_head`] under `log`'s verifier, the cell CA's: every reader of a head, in the control plane and in
+/// storage, checks it the same way.
+pub(crate) fn checked(log: &dyn Log, head: &Head) -> Result<()> {
+    rtdb_db::checked_head(head, log.verifier())
 }
 
 pub(crate) fn log_error(error: LogError) -> Anomaly {
-    if let LogError::InvalidFence = &error {
+    if let LogError::InvalidFence | LogError::InvalidBasis = &error {
         return fence_refused();
     }
     if let LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } = &error {
@@ -1005,14 +1007,15 @@ pub(crate) fn log_error(error: LogError) -> Anomaly {
     }
     let category = match &error {
         LogError::Moved { .. } | LogError::Exists | LogError::Gap { .. } | LogError::StaleRoot { .. } | LogError::NotFenced
-        | LogError::Needed { .. } => AnomalyCategory::Conflict,
+        | LogError::Needed { .. } | LogError::NotLost => AnomalyCategory::Conflict,
         LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } | LogError::Busy | LogError::Full => AnomalyCategory::Busy,
         LogError::NotFound | LogError::Ended | LogError::Trimmed { .. } | LogError::Punctured => AnomalyCategory::NotFound,
         LogError::NotWriter | LogError::NotSilent { .. } | LogError::NotInScope | LogError::Fenced | LogError::Expired => {
             AnomalyCategory::Forbidden
         }
         LogError::UnprovenLoss | LogError::TooLarge { .. } => AnomalyCategory::Incorrect,
-        LogError::FormatUnsupported | LogError::Corrupted | LogError::ChainMismatch { .. } | LogError::InvalidFence => {
+        LogError::FormatUnsupported | LogError::Corrupted | LogError::ChainMismatch { .. } | LogError::InvalidFence
+        | LogError::InvalidBasis => {
             AnomalyCategory::Fault
         }
         LogError::Unavailable => AnomalyCategory::Unavailable,

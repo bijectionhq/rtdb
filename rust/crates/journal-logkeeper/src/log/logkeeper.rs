@@ -30,8 +30,9 @@ pub use signed_logkeeper::stream::kwire::Transport;
 pub use lk::memory::MemoryKeepers;
 
 use super::{
-    Appended, BoxFuture, CellId, DbId, Digest32, FenceCertificate, Fresh, Head, HeadVersion, Log, LogError, LogLimits,
-    LogResult, Lsn, Member, Next, Page, PoolId, Query, Record, SealedEnd, SegmentId, SegmentRef, Versioned, WriterKey,
+    Appended, BoxFuture, CellId, DbId, Digest32, FenceCertificate, Fresh, Head, HeadVersion, IdentitySigner, IdentityVerifier, Log,
+    LogError, LogLimits, LogResult, Lsn, Member, Next, Page, PoolId, Query, Record, RootBasis, SegmentId, SegmentRef,
+    Versioned, WriterKey,
 };
 
 /// One keeper the node may place segments on: its id and zone, and where it listens.
@@ -41,8 +42,8 @@ pub struct KeeperEndpoint {
     pub address: String,
 }
 
-/// Parses `<uuid>/<zone>/<fence-key>@<host:port>,...`, the node's `--keepers` list. `fence-key` is the keeper's Ed25519
-/// fence key in 64 hex digits: the key its signed fence replies verify under, which every genesis names.
+/// Parses `<uuid>/<zone>@<host:port>,...`, the node's `--keepers` list. A keeper's fence replies are signed by its
+/// CA-bound identity, which the cell's trust anchors check ([`ca_verifier`]), so the list names no key.
 pub fn parse_keepers(list: &str) -> io::Result<Vec<KeeperEndpoint>> {
     let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
     let endpoints = list
@@ -51,18 +52,16 @@ pub fn parse_keepers(list: &str) -> io::Result<Vec<KeeperEndpoint>> {
         .map(|entry| {
             let (named, address) = entry
                 .split_once('@')
-                .ok_or_else(|| invalid(format!("{entry}: a keeper is <uuid>/<zone>/<fence-key>@<host:port>")))?;
-            let mut parts = named.splitn(3, '/');
-            let (Some(id), Some(zone), Some(key)) = (parts.next(), parts.next(), parts.next()) else {
-                return Err(invalid(format!("{entry}: a keeper names its zone and fence key, <uuid>/<zone>/<fence-key>")));
-            };
+                .ok_or_else(|| invalid(format!("{entry}: a keeper is <uuid>/<zone>@<host:port>")))?;
+            let (id, zone) = named
+                .split_once('/')
+                .ok_or_else(|| invalid(format!("{entry}: a keeper names its zone, <uuid>/<zone>")))?;
             let keeper = uuid::Uuid::try_parse(id).map_err(|_| invalid(format!("{entry}: {id} is not a keeper UUID")))?;
-            if zone.is_empty() || address.is_empty() {
-                return Err(invalid(format!("{entry}: an empty zone or address")));
+            if zone.is_empty() || zone.contains('/') || address.is_empty() {
+                return Err(invalid(format!("{entry}: an empty or malformed zone, or an empty address")));
             }
-            let key = parse_fence_key(key).ok_or_else(|| invalid(format!("{entry}: the fence key is not 64 hex digits")))?;
             Ok(KeeperEndpoint {
-                member: Member { keeper: contract::KeeperId(keeper.as_u128()), zone: zone.to_owned(), key },
+                member: Member { keeper: contract::KeeperId(keeper.as_u128()), zone: zone.to_owned() },
                 address: address.to_owned(),
             })
         })
@@ -76,16 +75,17 @@ pub fn parse_keepers(list: &str) -> io::Result<Vec<KeeperEndpoint>> {
     Ok(endpoints)
 }
 
-/// A keeper's fence key in 64 hex digits, as `--keepers` and a segment timer's subject name it.
-pub fn parse_fence_key(hex: &str) -> Option<[u8; 32]> {
-    if hex.len() != 64 || !hex.is_ascii() {
-        return None;
-    }
-    let mut key = [0; 32];
-    for (byte, pair) in key.iter_mut().zip(hex.as_bytes().chunks(2)) {
-        *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
-    }
-    Some(key)
+/// The verifier of keepers' fence replies over the cell's trust anchors: the `--trust` anchors the node's own identity
+/// and its peer TLS chain to. A reply verifies only under a certificate those anchors issued with the keeper role,
+/// naming the replying keeper, valid when the keeper signed it.
+pub fn ca_verifier(trust: &rtdb_identity::Trust) -> Arc<dyn IdentityVerifier> {
+    Arc::new(transport::CaIdentityVerifier::new(trust.root_store()))
+}
+
+/// The node's cell-CA identity as the signer of the floors its logs attest ([`LogTier::set_identity`]): the identity
+/// its peer TLS and keeper transport present, as it stands now.
+pub fn node_signer(identity: &rtdb_identity::NodeIdentity) -> io::Result<Arc<dyn IdentitySigner>> {
+    Ok(Arc::new(crate::transport_identity(identity)?))
 }
 
 /// The node's mTLS transport to `keepers`, presenting `identity`'s certificate. The keepers derive the caller's key,
@@ -112,12 +112,15 @@ pub struct LogTier {
     cell: CellId,
     limits: LogLimits,
     config: LogConfig,
+    verifier: Arc<dyn IdentityVerifier>,
+    /// The node identity every pool's log signs floors with ([`LogTier::set_identity`]).
+    identity: Mutex<Option<Arc<dyn IdentitySigner>>>,
     pools: Mutex<HashMap<PoolId, Arc<LogkeeperLog>>>,
 }
 
 impl LogTier {
-    /// Segments through `port` on `keepers`, heads in `registers`, written under `limits`. `config.quiet` is
-    /// `limits.quiet_ms`, the keepers' own `q`.
+    /// Segments through `port` on `keepers`, heads in `registers`, written under `limits`, fence certificates checked
+    /// under `verifier` ([`ca_verifier`] in production). `config.quiet` is `limits.quiet_ms`, the keepers' own `q`.
     pub fn new(
         port: Arc<dyn KeeperPort>,
         registers: Arc<dyn RegisterStore>,
@@ -125,13 +128,24 @@ impl LogTier {
         cell: CellId,
         limits: LogLimits,
         config: LogConfig,
+        verifier: Arc<dyn IdentityVerifier>,
     ) -> io::Result<Self> {
         let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
         if config.quiet.as_millis() != u128::from(limits.quiet_ms) || limits.quiet_ms == 0 {
             return Err(invalid(format!("the writer silence {:?} is not the cell's q of {} ms", config.quiet, limits.quiet_ms)));
         }
         config.validate().map_err(invalid)?;
-        Ok(Self { port, registers, keepers: KeeperSet::new(keepers), cell, limits, config, pools: Mutex::default() })
+        Ok(Self { port, registers, keepers: KeeperSet::new(keepers), cell, limits, config, verifier, identity: Mutex::default(), pools: Mutex::default() })
+    }
+
+    /// Signs the floors every pool's log attests ([`Log::seal_floor`]) with `identity`, the node's cell-CA identity:
+    /// for the handles already open and every one opened later. A renewal sets it again.
+    pub fn set_identity(&self, identity: Arc<dyn IdentitySigner>) {
+        let pools = self.pools.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        for log in pools.values() {
+            log.writer.set_identity(Arc::clone(&identity));
+        }
+        *self.identity.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(identity);
     }
 
     /// This process's handle on `pool`'s heads and segments: the same handle for the process's life.
@@ -147,8 +161,12 @@ impl LogTier {
             self.cell.clone(),
             pool.clone(),
             self.config.clone(),
+            Arc::clone(&self.verifier),
         )
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?);
+        if let Some(identity) = self.identity.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone() {
+            writer.set_identity(identity);
+        }
         let log = Arc::new(LogkeeperLog {
             log: Arc::clone(&writer) as Arc<dyn LogApi>, writer, cell: self.cell.clone(), pool: pool.clone(), limits: self.limits,
         });
@@ -180,11 +198,11 @@ fn db_id(db: contract::DbId) -> DbId {
 fn head(head: contract::Head) -> Head {
     match head {
         contract::Head::Hot { segment, writer, genesis } => Head::Hot { segment, writer: WriterKey(writer), genesis },
-        contract::Head::Cold { root, through, chain, sealed, last_masking } => {
-            Head::Cold { root, through, chain, sealed, last_masking }
+        contract::Head::Cold { root, through, chain, basis, last_masking } => {
+            Head::Cold { root, through, chain, basis, last_masking }
         }
-        contract::Head::End { end, root, chain, sealed, successor, lost, last_masking } => Head::End {
-            end, root, chain, sealed, successor: successor.map(|(pool, db)| (pool, db_id(db))), lost, last_masking,
+        contract::Head::End { end, root, chain, basis, successor, lost, last_masking } => Head::End {
+            end, root, chain, basis, successor: successor.map(|(pool, db)| (pool, db_id(db))), lost, last_masking,
         },
     }
 }
@@ -196,7 +214,9 @@ fn versioned(value: contract::Versioned<contract::Head>) -> Versioned {
 fn next(next: Next) -> contract::Next {
     match next {
         Next::Hot { writer } => contract::Next::Hot { writer: writer.0 },
-        Next::Cold { root, through, chain, last_masking } => contract::Next::Cold { root, through, chain, last_masking },
+        Next::Cold { root, through, chain, leaves, last_masking } => {
+            contract::Next::Cold { root, through, chain, leaves, last_masking }
+        }
         Next::End { root, successor, lost, evidence } => contract::Next::End {
             root,
             successor: successor.map(|(pool, db)| (pool, contract::DbId(db.0.as_u128()))),
@@ -225,7 +245,8 @@ fn fresh(fresh: contract::Fresh) -> Fresh {
     }
 }
 
-fn error(error: contract::LogError) -> LogError {
+/// Logkeeper's refusal as RTDB's.
+pub(crate) fn error(error: contract::LogError) -> LogError {
     use contract::LogError as E;
     match error {
         E::Fenced => LogError::Fenced,
@@ -242,6 +263,7 @@ fn error(error: contract::LogError) -> LogError {
         E::TailBeyondRoot { end } => LogError::TailBeyondRoot { end },
         E::RootBeyondTail { end } => LogError::RootBeyondTail { end },
         E::UnprovenLoss => LogError::UnprovenLoss,
+        E::NotLost => LogError::NotLost,
         E::StaleRoot { through } => LogError::StaleRoot { through },
         E::Trimmed { floor } => LogError::Trimmed { floor: Lsn(floor.0.saturating_add(1)) },
         E::NotFenced => LogError::NotFenced,
@@ -250,6 +272,7 @@ fn error(error: contract::LogError) -> LogError {
         E::TooLarge { max } => LogError::TooLarge { max },
         E::ChainMismatch { chain } => LogError::ChainMismatch { chain },
         E::InvalidFence => LogError::InvalidFence,
+        E::InvalidBasis => LogError::InvalidBasis,
         E::Punctured => LogError::Punctured,
         E::Busy => LogError::Busy,
         E::Unavailable => LogError::Unavailable,
@@ -275,12 +298,20 @@ impl Log for LogkeeperLog {
         Box::pin(async move { self.log.create(&self.db(db), root).await.map(versioned).map_err(error) })
     }
 
-    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, sealed: Option<SealedEnd>, last_masking: Lsn)
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)
         -> BoxFuture<'_, LogResult<Versioned>>
     {
         Box::pin(async move {
-            self.log.adopt(&self.db(db), root, through, chain, sealed, last_masking).await.map(versioned).map_err(error)
+            self.log
+                .adopt(&self.db(db), root, through, chain, basis, last_masking, contract::HeadVersion(after.0))
+                .await
+                .map(versioned)
+                .map_err(error)
         })
+    }
+
+    fn verifier(&self) -> &dyn IdentityVerifier {
+        self.writer.verifier()
     }
 
     fn seal(&self, db: DbId, expected: HeadVersion, sealed: Next) -> BoxFuture<'_, LogResult<Versioned>> {
@@ -339,6 +370,10 @@ impl Log for LogkeeperLog {
 
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>> {
         Box::pin(async move { self.log.drop_segment(segment).await.map_err(error) })
+    }
+
+    fn seal_floor(&self, db: DbId) -> BoxFuture<'_, LogResult<()>> {
+        Box::pin(async move { self.log.seal_floor(&self.db(db)).await.map_err(error) })
     }
 }
 

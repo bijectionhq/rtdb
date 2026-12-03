@@ -6,7 +6,7 @@ use std::sync::Arc;
 use rtdb_store::ObjectStore;
 use rtdb_stream_journal::{
     Epoch, Lsn,
-    log::{DbId, Head, HeadVersion, Log, LogError, Predecessor, SegmentRef, Versioned, continues, root_digest},
+    log::{DbId, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, SegmentRef, Versioned, continues, root_digest},
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
@@ -34,8 +34,10 @@ impl Won {
     /// every fenced segment above that root as the tail. Each step checks the recorded end against the seal its
     /// predecessor's writer signed, and refuses `rtdb/predecessor-unsigned` otherwise.
     /// A walk that reaches a parked root older than every root object, or a database with none, opens from that root,
-    /// which is `Empty` or has its own object. Refuses `rtdb/root-missing` otherwise, and `rtdb/root-mismatch` when the
-    /// root object at a parked root's position is not the root the genesis names, by digest or by log chain digest.
+    /// which is `Empty` or has its own object. Refuses `rtdb/root-missing` otherwise, `rtdb/root-mismatch` when the
+    /// root object at a parked root's position is not the root the genesis names by digest, and [`FENCE_CERTIFICATE`]
+    /// when the genesis's `RootBasis` does not admit the `through` and chain it names: the root object carries neither,
+    /// so the basis Logkeeper carries is what binds them.
     pub async fn failover(log: Arc<dyn Log>, store: &dyn ObjectStore, db: DbId, won: Versioned) -> Result<Self> {
         let Some(current) = won.head.segment() else { return Err(super::no_writer()) };
         let version = won.version;
@@ -45,17 +47,18 @@ impl Won {
         let root = loop {
             let covering = newest.as_ref().filter(|root| root.through() >= segment.genesis.floor());
             match (&segment.genesis.predecessor, covering) {
-                (Predecessor::Root { digest, through, chain }, Some(root)) if root.through() == *through => {
-                    if root_digest(&root.encode()?) != *digest || root.log_chain() != Some(*chain) {
+                (Predecessor::Root { digest, through, chain, basis }, Some(root)) if root.through() == *through => {
+                    if root_digest(&root.encode()?) != *digest {
                         return Err(Anomaly::fault("rtdb/root-mismatch", "The root object is not the root the genesis continues"));
                     }
+                    basis.check(*through, chain, log.verifier()).map_err(|_| fence_certificate())?;
                     break root.clone();
                 }
                 (_, Some(root)) => break root.clone(),
                 (Predecessor::Segment { .. }, None) => {
                     let older = log.predecessor(&segment).await.map_err(log_anomaly)?
                         .ok_or_else(|| Anomaly::fault("rtdb/genesis-missing", "A segment's predecessor has no genesis"))?;
-                    if !continues(&older, &segment.genesis.predecessor) {
+                    if !continues(&older, &segment.genesis.predecessor, log.verifier()) {
                         return Err(Anomaly::fault("rtdb/predecessor-unsigned",
                             "A segment's recorded predecessor end is not what that predecessor's writer signed"));
                     }
@@ -109,11 +112,13 @@ impl MultiDatabase {
             _ => return Err(super::no_writer()),
         }
         let cold = won.root.decode()?;
-        if let Predecessor::Root { digest, chain, .. } = &won.segment.genesis.predecessor
+        if let Predecessor::Root { digest, through, chain, basis } = &won.segment.genesis.predecessor
             && root_digest(&won.root.root) == *digest
-            && cold.log_chain() != Some(*chain)
         {
-            return Err(Anomaly::fault("rtdb/root-mismatch", "The root a wake opens from does not carry the log chain its genesis names"));
+            if *through != cold.through() {
+                return Err(Anomaly::fault("rtdb/root-mismatch", "The root a wake opens from is not exact where its genesis names it"));
+            }
+            basis.check(*through, chain, won.log.verifier()).map_err(|_| fence_certificate())?;
         }
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let tenure = Tenure { epoch: Epoch(won.version.0) };
@@ -164,29 +169,21 @@ pub const FENCE_CERTIFICATE: &str = "rtdb/fence-certificate";
 /// Checks a head value read from a register before anything acts on it: following its `successor`, adopting it,
 /// answering `Gone` or `Elsewhere` from it, waking, restoring, reading or forking from it, a timer settling on it. The
 /// register's compare-and-set cannot inspect values (the TLA+ round-2 reader rule), so every reader checks the
-/// certificate a `Cold` or `End` carries rather than trust whoever wrote it. Refuses [`FENCE_CERTIFICATE`] when:
-/// - `Head::verify_recorded` fails: the replies are not from distinct members of the sealed segment signing under their
-///   `Member.key`, or neither a quorum's end and chain nor a declared loss's are the ones the head records;
-/// - a `Cold`, or an `End` that declares no loss, records its end on a certificate short of a quorum. Only a declared
-///   loss may (the answering minority's certificate, `end = base − 1`, the base chain), and `verify_recorded` alone
-///   would admit one on any head whose segment held nothing;
-/// - an `End` declares a loss with no sealed segment: a declared loss seals over the segment it lost.
+/// `RootBasis` a `Cold` or `End` carries rather than trust whoever wrote it: Logkeeper's `Head::check_basis` under
+/// `verifier`, the cell CA's ([`Log::verifier`]). Refuses [`FENCE_CERTIFICATE`] when:
+/// - the basis does not admit the position and chain the head records: a fence certificate whose replies are not from
+///   distinct members of the sealed segment under keeper identities the cell CA issued, a quorum's certificate on a
+///   declared loss or a minority's anywhere else, a re-root whose leaves do not fold the previous chain to this one, or
+///   an `Empty` basis off position zero. A head stripped of its basis has none of these to show;
+/// - an `End` is `lost` and its basis is not a declared loss's, or the other way round.
 ///
-/// A `Hot` value, and a `Cold` or `End` with no certificate (after a create, a fork, a cold re-root, or an adopt
-/// without one), pass. The loss evidence itself is not in the head (`Head::End` keeps only `lost`): Logkeeper's seal
-/// checked it against the genesis.
-pub fn checked_head(head: &Head) -> Result<()> {
-    let admitted = head.verify_recorded().is_ok() && match head {
-        Head::Cold { through: end, chain, sealed: Some(sealed), .. }
-        | Head::End { end, chain, sealed: Some(sealed), lost: false, .. } => sealed.admits(*end, chain, false).is_ok(),
-        Head::End { sealed: None, lost: true, .. } => false,
-        _ => true,
-    };
-    if admitted {
-        Ok(())
-    } else {
-        Err(Anomaly::fault(FENCE_CERTIFICATE, "A head's fence certificate does not admit the end and chain it records"))
-    }
+/// A `Hot` value passes: keepers and the genesis walk check its genesis.
+pub fn checked_head(head: &Head, verifier: &dyn IdentityVerifier) -> Result<()> {
+    head.check_basis(verifier).map_err(|_| fence_certificate())
+}
+
+fn fence_certificate() -> Anomaly {
+    Anomaly::fault(FENCE_CERTIFICATE, "A head's root basis does not admit the end and chain it records")
 }
 
 /// A log refusal as the anomaly a caller of the writer's entry points sees.
@@ -200,8 +197,10 @@ pub(crate) fn log_anomaly(error: LogError) -> Anomaly {
         LogError::StaleRoot { .. } => Anomaly::fault("rtdb/stale-root", "A re-root does not move past the parked root"),
         LogError::ChainMismatch { .. } => Anomaly::fault("rtdb/chain-mismatch",
             "A park names a log chain digest other than the one its fence recovered"),
-        LogError::InvalidFence => Anomaly::fault("rtdb/fence-certificate",
-            "A fence certificate does not hold a quorum of signed replies naming the recorded end"),
+        LogError::InvalidFence | LogError::InvalidBasis => Anomaly::fault(FENCE_CERTIFICATE,
+            "A fence certificate or root basis does not admit the recorded end and chain"),
+        LogError::NotLost => Anomaly::new(AnomalyCategory::Conflict, "rtdb/not-lost",
+            "A quorum of the segment answered its fence: nothing is lost, so seal or fail over instead"),
         LogError::Fenced | LogError::Expired | LogError::NotWriter | LogError::NotSilent { .. } => super::no_writer(),
         LogError::NotInScope => Anomaly::new(AnomalyCategory::Forbidden, "rtdb/log-scope", "The database is outside this node's scope"),
         LogError::UnprovenLoss => Anomaly::incorrect("rtdb/unproven-loss", "A declared loss needs evidence naming a lost quorum"),

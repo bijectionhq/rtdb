@@ -406,7 +406,7 @@ impl Agent {
             Err(LogError::NotFound) => return Ok(None),
             Err(error) => return Err(log_error(error)),
         };
-        checked(&head)?;
+        checked(self.log.as_ref(), &head)?;
         Ok(match head {
             Head::End { successor: Some((_, successor)), lost: true, .. } => Some(successor.0),
             _ => None,
@@ -429,7 +429,7 @@ impl Agent {
             return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
         };
         // The wake checked the parked head before its CAS (`CellLifecycle::head`); check the value it opens from again.
-        checked(&previous)?;
+        checked(log.as_ref(), &previous)?;
         // The woken segment continues the parked end and chain the certificate admits: Logkeeper's seal from `Cold`
         // names it as `Predecessor::Root{through, chain}`. Storage checks the root object's own chain against it.
         if let Head::Cold { through, chain, .. } = &previous

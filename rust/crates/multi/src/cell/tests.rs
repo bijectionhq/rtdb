@@ -14,8 +14,8 @@ use parking_lot::Mutex;
 use rtdb_directory::{Cell, ConditionalStore, Db, DueKind, DueMarker, Expect, FileStore, MemberRecord, Millis, NameRecord, NodeId, Pool, Registers, Tier, now_ms};
 use rtdb_journal_logkeeper::log::memory::MemoryLog;
 use rtdb_journal_logkeeper::log::{
-    Appended, BoxFuture, DbId, Digest32, EMPTY_CHAIN, FenceCertificate, Fresh, Head, HeadVersion, Log, LogError, LogLimits, LogResult, Lsn,
-    Member, Next, Page, Predecessor, Query, Record, SealedEnd, SegmentId, SegmentRef, Versioned, WriterKey,
+    Appended, BoxFuture, DbId, Digest32, EMPTY_CHAIN, FenceCertificate, Fresh, Head, HeadVersion, IdentityVerifier, Log, LogError,
+    LogLimits, LogResult, Lsn, Member, Next, Page, Predecessor, Query, Record, RootBasis, SegmentId, SegmentRef, Versioned, WriterKey,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -80,7 +80,7 @@ impl FakeWriter {
     /// Fences the writer's segment and takes the end and chain digest a quorum of its keepers signed.
     async fn fenced(&self) -> Result<(Lsn, Digest32)> {
         let certificate = self.log.fence(&self.segment).await.map_err(super::lifecycle::log_error)?;
-        match certificate.check(&self.segment) {
+        match certificate.check(&self.segment, self.log.verifier()) {
             Ok((end, chain, true)) => Ok((end, chain)),
             _ => Err(Anomaly::fault("rtdb/fence-certificate", "The fence's certificate does not hold a quorum")),
         }
@@ -110,7 +110,7 @@ impl Writer for FakeWriter {
         Box::pin(async move {
             let (through, chain) = *self.end.lock();
             let root = Bytes::from(format!("root@{}", through.0));
-            self.log.seal(self.db, self.version, Next::Cold { root, through, chain, last_masking: Lsn(0) }).await
+            self.log.seal(self.db, self.version, Next::Cold { root, through, chain, leaves: Vec::new(), last_masking: Lsn(0) }).await
                 .map_err(super::lifecycle::log_error)
         })
     }
@@ -212,7 +212,7 @@ impl Storage for FakeStorage {
                 Err(LogError::NotFound) => return Ok(false),
                 Err(error) => return Err(super::lifecycle::log_error(error)),
             };
-            super::lifecycle::checked(&head)?;
+            super::lifecycle::checked(heads.as_ref(), &head)?;
             Ok(matches!(head, Head::End { successor: Some((_, named)), lost: true, .. } if named == db_id(db)))
         })
     }
@@ -277,18 +277,22 @@ impl Hooked {
     fn forge(&self, forge: impl Fn(Head) -> Head + Send + Sync + 'static) { *self.forge.lock() = Some(Arc::new(forge)); }
 }
 
-/// A `Cold` or `End` whose certificate's first reply no longer verifies under its member's key.
+/// A `Cold` or `End` whose basis certificate's first reply no longer verifies under its member's CA-bound identity.
 fn forged_signature(mut head: Head) -> Head {
-    if let Head::Cold { sealed: Some(sealed), .. } | Head::End { sealed: Some(sealed), .. } = &mut head {
-        sealed.certificate.replies[0].signature.0[0] ^= 1;
+    if let Head::Cold { basis: RootBasis::Segment { certificate, .. }, .. }
+    | Head::End { basis: RootBasis::Segment { certificate, .. }, .. } = &mut head
+    {
+        certificate.replies[0].signature.signature[0] ^= 1;
     }
     head
 }
 
-/// A `Cold` or `End` whose certificate keeps one reply: a minority, which only a declared loss may record.
+/// A `Cold` or `End` whose basis certificate keeps one reply: a minority, which only a declared loss may record.
 fn forged_minority(mut head: Head) -> Head {
-    if let Head::Cold { sealed: Some(sealed), .. } | Head::End { sealed: Some(sealed), .. } = &mut head {
-        sealed.certificate.replies.truncate(1);
+    if let Head::Cold { basis: RootBasis::Segment { certificate, .. }, .. }
+    | Head::End { basis: RootBasis::Segment { certificate, .. }, .. } = &mut head
+    {
+        certificate.replies.truncate(1);
     }
     head
 }
@@ -303,11 +307,13 @@ impl Log for Hooked {
         })
     }
     fn create(&self, db: DbId, root: Bytes) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.create(db, root) }
-    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, sealed: Option<SealedEnd>, last_masking: Lsn)
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)
         -> BoxFuture<'_, LogResult<Versioned>>
     {
-        self.inner.adopt(db, root, through, chain, sealed, last_masking)
+        self.inner.adopt(db, root, through, chain, basis, last_masking, after)
     }
+    fn verifier(&self) -> &dyn IdentityVerifier { self.inner.verifier() }
+    fn seal_floor(&self, db: DbId) -> BoxFuture<'_, LogResult<()>> { self.inner.seal_floor(db) }
 
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
         let hook = self.before_seal.lock().take();
@@ -552,12 +558,15 @@ async fn a_pool_move_ends_the_old_head_with_its_successor_and_the_new_pool_adopt
 
     control.pool_move("n", &x.lifecycle, &y.lifecycle).await.expect("move");
 
-    let Head::End { end, root: Some(root), chain, sealed, successor: Some((to, successor)), lost: false, last_masking } = head(&x.log, db).await.head else {
+    let ended = head(&x.log, db).await;
+    let Head::End { end, root: Some(root), chain, basis, successor: Some((to, successor)), lost: false, last_masking } = ended.head else {
         panic!("A's head is not End with a successor");
     };
     assert_eq!((to, successor), (pool_id(&b).expect("pool"), db_id(db)));
-    assert_eq!(head(&y.log, db).await.head, Head::Cold { root, through: end, chain, sealed, last_masking },
-        "the adopted head carries the chain and fence certificate of the end it continues");
+    let adopted = head(&y.log, db).await;
+    assert_eq!(adopted.head, Head::Cold { root, through: end, chain, basis, last_masking },
+        "the adopted head carries the chain and root basis of the end it continues");
+    assert_eq!(adopted.version, HeadVersion(ended.version.0 + 1), "B's versions continue A's");
     assert_eq!(registers.route(&Cell::new("c"), "n").await.expect("route").map(|route| route.value.pool), Some(b.clone()));
     assert!(matches!(registers.name(&a, "n").await.expect("name").map(|name| name.value), Some(NameRecord::Moved { pool }) if pool == b));
     assert_eq!(registers.name(&b, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
@@ -587,7 +596,7 @@ async fn moved_out_and_forged(forge: fn(Head) -> Head) -> (Registers, Control, D
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     assert_eq!(x.lifecycle.move_out("n", &b).await.expect("move out"), Outcome::Elsewhere { pool: b.clone() });
-    let Head::End { sealed: Some(_), .. } = head(&x.log, db).await.head else { panic!("A's End carries no certificate to forge") };
+    let Head::End { basis: RootBasis::Segment { .. }, .. } = head(&x.log, db).await.head else { panic!("A's End carries no certificate to forge") };
     forged_a.forge(forge);
     forged_a3.forge(forge);
     let log_a: Arc<dyn Log> = Arc::new(log_a.as_writer(key(4)));
@@ -617,14 +626,14 @@ async fn a_moved_end_with_a_forged_certificate_is_refused_before_anything_is_ado
     assert_eq!(head(&log_a, db).await, ended, "A's head is as the move left it");
 }
 
-/// A certificate cut to one reply is what a declared loss records, so `verify_recorded` alone admits it on an `End`
-/// whose segment held nothing. On an `End` that declares no loss it is a forgery, and the adopt refuses it.
+/// A certificate cut to one reply is what only a declared loss's basis may carry. On an `End` that declares no loss it
+/// is a forgery, and the adopt refuses it.
 #[tokio::test]
 async fn a_moved_end_on_a_minority_certificate_that_declares_no_loss_is_refused() {
     let (registers, control, db, x, y, _, log_a) = moved_out_and_forged(forged_minority).await;
     let forged = forged_minority(head(&log_a, db).await.head);
-    assert_eq!(forged.verify_recorded(), Ok(()), "an empty segment's minority certificate passes as a loss");
     assert!(matches!(forged, Head::End { lost: false, .. }));
+    assert!(forged.check_basis(log_a.verifier()).is_err(), "a one-reply certificate on an End that declares no loss");
     assert_eq!(control.pool_move("n", &x.lifecycle, &y.lifecycle).await.unwrap_err().code, "rtdb/fence-certificate");
     assert!(matches!(y.log.head(db_id(db)).await, Err(LogError::NotFound)), "B adopted nothing");
     assert!(registers.name(&pool("b"), "n").await.expect("name").is_none());
@@ -645,7 +654,7 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     assert_eq!(x.lifecycle.park(db).await.expect("park"), Outcome::Done);
     let parked = head(&x.log, db).await;
-    assert!(matches!(parked.head, Head::Cold { sealed: Some(_), .. }), "a park from Hot records its certificate");
+    assert!(matches!(parked.head, Head::Cold { basis: RootBasis::Segment { .. }, .. }), "a park from Hot records its certificate");
     forged.forge(forged_signature);
 
     assert_eq!(y.lifecycle.wake(db, false).await.unwrap_err().code, "rtdb/fence-certificate");
@@ -680,7 +689,7 @@ async fn a_dispose_timer_reading_an_end_on_a_minority_certificate_disposes_nothi
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
     assert_eq!(x.lifecycle.end(db).await.expect("end"), Outcome::Done);
     let ended = head(&x.log, db).await;
-    assert!(matches!(ended.head, Head::End { sealed: Some(_), lost: false, .. }), "an end from Hot records its certificate");
+    assert!(matches!(ended.head, Head::End { basis: RootBasis::Segment { .. }, lost: false, .. }), "an end from Hot records its certificate");
     forged.forge(forged_minority);
     let runner = |node: &Node, me: &str| Runner {
         registers: registers.clone(), pool: p.clone(), me: NodeId::new(me), log: Arc::clone(&node.log),
@@ -734,7 +743,7 @@ async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
     // The drop at the writer seals End and leaves one marker, armed after the seal.
     assert_eq!(x.lifecycle.drop_name("n").await.expect("drop at x"), Outcome::Done);
     let ended = head(&x.log, db).await;
-    assert!(matches!(ended.head, Head::End { sealed: Some(_), successor: None, lost: false, .. }));
+    assert!(matches!(ended.head, Head::End { basis: RootBasis::Segment { .. }, successor: None, lost: false, .. }));
     let armed = markers(&registers, &p, db, DueKind::Dispose).await;
     assert_eq!(armed.len(), 1, "the marker armed after the seal replaces the one before it");
 
@@ -1527,7 +1536,7 @@ async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificate
     let cell = rtdb_journal_logkeeper::log::CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port(me, rtdb_journal_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
     let transport = logkeeper::connect(&identity, &endpoints(&keepers)).unwrap();
-    let logs = super::LogkeeperLogs::over(&identity, transport, port, &registers, keepers.members(), LIMITS).unwrap();
+    let logs = super::LogkeeperLogs::over(&identity, transport, port, &registers, keepers.members(), LIMITS, keepers.identities()).unwrap();
 
     let log = logs.of(&pool("pool")).unwrap();
     assert_eq!(log.limits(), Some(LIMITS));
@@ -1548,7 +1557,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
     let cell = rtdb_journal_logkeeper::log::CellId::new("cell").unwrap();
     let port: Arc<dyn KeeperPort> = keepers.port([7; 32], rtdb_journal_logkeeper::log::NodeId(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
     let transport = logkeeper::connect(&identity, &endpoints(&keepers)).unwrap();
-    let refused = super::LogkeeperLogs::over(&identity, transport, port, &registers(), keepers.members(), LIMITS).err().unwrap();
+    let refused = super::LogkeeperLogs::over(&identity, transport, port, &registers(), keepers.members(), LIMITS, keepers.identities()).err().unwrap();
     assert_eq!(refused.code, super::WRITER_KEY_MISMATCH);
 }
 

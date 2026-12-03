@@ -14,8 +14,8 @@ use journal_contract::{
 };
 
 use super::{
-    Appended, BoxFuture, CellId, DbId, Digest32, Feed, FenceCertificate, Fresh, Head, HeadVersion, Log, LogError,
-    LogLimits, LogResult, Lsn, Member, Next, Page, PoolId, Query, Record, SealedEnd, SegmentId, SegmentRef,
+    Appended, BoxFuture, CellId, DbId, Digest32, Feed, FenceCertificate, Fresh, Head, HeadVersion, IdentityVerifier, Log,
+    LogError, LogLimits, LogResult, Lsn, Member, Next, Page, PoolId, Query, Record, RootBasis, SegmentId, SegmentRef,
     Versioned,
 };
 
@@ -92,10 +92,14 @@ impl Log for RecordingLog {
         self.history.head_write(db, Op::Create, || self.inner.create(db, root))
     }
 
-    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, sealed: Option<SealedEnd>, last_masking: Lsn)
+    fn adopt(&self, db: DbId, root: Bytes, through: Lsn, chain: Digest32, basis: RootBasis, last_masking: Lsn, after: HeadVersion)
         -> BoxFuture<'_, LogResult<Versioned>>
     {
-        self.history.head_write(db, Op::Adopt { through }, || self.inner.adopt(db, root, through, chain, sealed, last_masking))
+        self.history.head_write(db, Op::Adopt { through }, || self.inner.adopt(db, root, through, chain, basis, last_masking, after))
+    }
+
+    fn verifier(&self) -> &dyn IdentityVerifier {
+        self.inner.verifier()
     }
 
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> {
@@ -193,6 +197,10 @@ impl Log for RecordingLog {
     fn drop_segment<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<()>> {
         self.inner.drop_segment(segment)
     }
+
+    fn seal_floor(&self, db: DbId) -> BoxFuture<'_, LogResult<()>> {
+        self.inner.seal_floor(db)
+    }
 }
 
 fn db_id(db: DbId) -> contract::DbId {
@@ -202,11 +210,11 @@ fn db_id(db: DbId) -> contract::DbId {
 fn head(head: &Head) -> contract::Head {
     match head.clone() {
         Head::Hot { segment, writer, genesis } => contract::Head::Hot { segment, writer: writer.0, genesis },
-        Head::Cold { root, through, chain, sealed, last_masking } => {
-            contract::Head::Cold { root, through, chain, sealed, last_masking }
+        Head::Cold { root, through, chain, basis, last_masking } => {
+            contract::Head::Cold { root, through, chain, basis, last_masking }
         }
-        Head::End { end, root, chain, sealed, successor, lost, last_masking } => contract::Head::End {
-            end, root, chain, sealed, successor: successor.map(|(pool, db)| (pool, db_id(db))), lost, last_masking,
+        Head::End { end, root, chain, basis, successor, lost, last_masking } => contract::Head::End {
+            end, root, chain, basis, successor: successor.map(|(pool, db)| (pool, db_id(db))), lost, last_masking,
         },
     }
 }
