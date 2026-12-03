@@ -37,7 +37,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::application::port::{Activation, Fut, Holding, ReadableFloor, RestorePoints};
+use crate::application::port::{Activation, Fut, Holding, ReadableFloor, RestorableRange, RestorePoints};
 use crate::application::{RosterWorkers, worker_client_tls};
 use crate::candidates::{self, Member, node_ref, now_ms};
 use crate::peer::{Dialer, Inc, Verdict, catalog_name, incarnation, parse_inc, stream};
@@ -815,16 +815,9 @@ impl Holding for Held {
                 system_time_micros: database.history_floor().0,
                 history_window_secs: database.history_window().as_secs(),
             };
-            // TODO(storage): enumerate the restorable roots. `rtdb_db` has only the single-point
-            // `retained_root(at)`, which also flushes and appends a `Hold`, so it cannot serve a read-only query, and
-            // the roots it chooses among (`newest_retained_announce`: the head's `Announce`, the K recovery roots, the
-            // `Announce`s a `Hold` keeps) are private. Needed, exported from `rtdb_db`:
-            //     impl MultiDatabase { pub fn retained_roots(&self) -> Vec<RetainedRoot>; }
-            //     pub struct RetainedRoot { pub through: u64, pub root: Digest, pub t_through: Timestamp, pub kind: RetainedKind }
-            //     pub enum RetainedKind { Head, Recovery, Held }
-            // newest first, the same set `newest_retained_announce` filters (`lsn >= journal_floor`), read only.
-            // Then: `restorable: Some(database.retained_roots().into_iter().map(RestorePoint::from).collect())`.
-            Ok(RestorePoints { readable_floor, restorable: None })
+            let range = database.restorable_range();
+            let restorable = RestorableRange { from_micros: range.from.0, through_micros: range.through.0 };
+            Ok(RestorePoints { readable_floor, restorable })
         })
     }
 }

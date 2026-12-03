@@ -62,17 +62,14 @@ pub trait Holding: Send + Sync {
 }
 
 /// The answer to `Request::RestorePoints`: the readable floor and the
-/// restorable points, reported apart (SPEC §5.9).
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+/// restorable range, reported apart (SPEC §5.9).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct RestorePoints {
-    /// How far back an as-of read reaches. A restore below the newest
-    /// restorable point at or under a cut lands on that point, not on the
-    /// cut, however far back this floor is.
+    /// How far back an as-of read reaches.
     pub readable_floor: ReadableFloor,
-    /// Every point a restore can land on now, newest first. `None` when the
-    /// holder cannot enumerate them (the storage accessor is not there yet):
-    /// unknown, which is not the same as none.
-    pub restorable: Option<Vec<RestorePoint>>,
+    /// The system times a fork or restore can land on now (EG-W4: any cut in
+    /// the range, as a fork of the current root capped at the cut).
+    pub restorable: RestorableRange,
 }
 
 /// `MultiDatabase::history_floor()` and the window in effect (O7).
@@ -84,40 +81,12 @@ pub struct ReadableFloor {
     pub history_window_secs: u64,
 }
 
-/// One root a restore can land on: a retained `Announce`.
+/// `MultiDatabase::restorable_range()`: every system time from `from` to
+/// `through` (UTC microseconds, inclusive) is restorable.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-pub struct RestorePoint {
-    /// The `Announce`'s `through`: the `cut` a restore lands on exactly, and
-    /// what any cut from here up to the next newer point lands on.
-    pub position: u64,
-    /// The `Announce`'s `t_through`, UTC microseconds.
-    pub system_time_micros: i64,
-    pub kind: RestorePointKind,
-}
-
-/// Why a root is retained.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RestorePointKind {
-    /// The newest announced root.
-    Head,
-    /// One of the K recovery roots the journal is trimmed to.
-    RecoveryRoot,
-    /// An `Announce` a `Hold` keeps from trim (a named snapshot, or the
-    /// 15-minute hold `retained_root` takes).
-    Hold,
-}
-
-impl RestorePoints {
-    /// The restorable points nearest `cut`: the newest at or below it, which
-    /// is where a restore at `cut` lands, and the oldest above it. Both are
-    /// `None` when there is none on that side or the set is unknown.
-    pub fn nearest(&self, cut: u64) -> (Option<RestorePoint>, Option<RestorePoint>) {
-        let Some(points) = &self.restorable else { return (None, None) };
-        let below = points.iter().filter(|point| point.position <= cut).max_by_key(|point| point.position).copied();
-        let above = points.iter().filter(|point| point.position > cut).min_by_key(|point| point.position).copied();
-        (below, above)
-    }
+pub struct RestorableRange {
+    pub from_micros: i64,
+    pub through_micros: i64,
 }
 
 /// This node's agent: the one `activate` path.

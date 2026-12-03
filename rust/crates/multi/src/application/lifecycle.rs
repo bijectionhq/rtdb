@@ -64,7 +64,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::port::{Activation, Holders, Holding, RestorePoint, RestorePoints};
+use super::port::{Activation, Holders, Holding};
 
 /// Steps one drive takes before it leaves the rest to the due item. Every
 /// operation finishes in fewer; the bound stops a livelock under contention.
@@ -909,31 +909,18 @@ fn within_history_limit(history_window_secs: Option<u64>) -> Result<()> {
 }
 
 /// Restore step 0's `rtdb/basis-retired` refusal (`retained`), its message
-/// naming the restorable points nearest `cut` and the readable floor, which a
-/// restore cannot reach until EG-W4 (SPEC §5.9). The code, category and
-/// context stay the holder's; a failure to read the points keeps its message.
+/// naming the restorable range and the readable floor (SPEC §5.9). The code,
+/// category and context stay the holder's; a failure to read them keeps its
+/// message.
 async fn basis_retired(holding: &dyn Holding, cut: u64, mut retained: Anomaly) -> Anomaly {
     let Ok(points) = holding.restore_points().await else { return retained };
-    let floor = points.readable_floor;
-    let nearest = match (&points.restorable, points.nearest(cut)) {
-        (None, _) => "the restorable points are not enumerable on this node".to_owned(),
-        (Some(_), (None, None)) => "no point is restorable now".to_owned(),
-        (Some(_), (below, above)) => {
-            let named: Vec<String> = [below, above].into_iter().flatten().map(|point| describe(&point)).collect();
-            format!("the nearest restorable points are {}", named.join(" and "))
-        }
-    };
-    let message = format!(
-        "No retained root covers position {cut}; {nearest}. As-of reads reach back to system time {} µs (history window {} s), \
-         but until EG-W4 a restore lands only on a retained root (RestorePoints lists them)",
-        floor.system_time_micros, floor.history_window_secs,
-    );
-    retained.message = Some(message);
+    let (floor, range) = (points.readable_floor, points.restorable);
+    retained.message = Some(format!(
+        "Position {cut} is not restorable. Restorable system times now run from {} µs through {} µs; \
+         as-of reads reach back to {} µs (history window {} s)",
+        range.from_micros, range.through_micros, floor.system_time_micros, floor.history_window_secs,
+    ));
     retained
-}
-
-fn describe(point: &RestorePoint) -> String {
-    format!("position {} (system time {} µs, {:?})", point.position, point.system_time_micros, point.kind)
 }
 
 fn unknown(name: &str) -> Anomaly {
