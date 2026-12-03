@@ -4,9 +4,9 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_format::envelope::chained::{self, ChainedBody, ChainedReplicaFrame};
 use rtdb_index::{
     LiveIndex, PartitionState, PartitionValue, TableCatalog,
-    head::HeadState,
     catalog::{BoundedCatalog, PageCache, pages::TOP_PAGE_SEQ},
     fold_meta::FoldMeta,
+    head::HeadState,
 };
 use rtdb_storage::{object_store::ReadReservation, reclaim::names::legacy_incarnation};
 use rtdb_trie::TrieConfig;
@@ -44,10 +44,18 @@ struct PreparedReplay {
 }
 
 impl RecoveredPartition {
-    pub(crate) fn take_replay_tail(&mut self, logs: &Arc<PartitionLogs>, after: ReplicaPosition) -> Result<Option<PartitionReplay>> {
-        let Some(prepared) = self.replay_tail.take() else { return Ok(None); };
+    pub(crate) fn take_replay_tail(
+        &mut self,
+        logs: &Arc<PartitionLogs>,
+        after: ReplicaPosition,
+    ) -> Result<Option<PartitionReplay>> {
+        let Some(prepared) = self.replay_tail.take() else {
+            return Ok(None);
+        };
         if !Arc::ptr_eq(&prepared.logs, logs) || prepared.after != after {
-            return Err(invalid("The prepared replica cursor belongs to a different log or root"));
+            return Err(invalid(
+                "The prepared replica cursor belongs to a different log or root",
+            ));
         }
         Ok(Some(prepared.tail))
     }
@@ -69,23 +77,65 @@ impl RecoveredPartition {
 /// `BoundedCatalog::install` of its root, then a replay cursor over the retained log.
 ///
 /// The log is trimmed through the previous announce, so the scan for the newest one reads at most two flush intervals.
-pub async fn open_from_root(logs: &Arc<PartitionLogs>, incarnation: [u8; 16], cache: Arc<PageCache>, config: TrieConfig,
-                            cancellation: &CancellationToken) -> Result<RecoveredPartition> {
+pub async fn open_from_root(
+    logs: &Arc<PartitionLogs>,
+    incarnation: [u8; 16],
+    cache: Arc<PageCache>,
+    config: TrieConfig,
+    cancellation: &CancellationToken,
+) -> Result<RecoveredPartition> {
     let work = async {
         let kernel = legacy_incarnation(uuid::Uuid::from_bytes(incarnation));
         let announced = newest_announce(logs, logs.memory()).await?;
         let catalog = Arc::new(match &announced {
-            Some(announced) => BoundedCatalog::install(root_of(kernel, &announced.announce), logs.store(), cache).await?,
-            None => BoundedCatalog::empty(kernel, TableCatalog::default().with_system_tables()?, logs.store(), cache),
+            Some(announced) => {
+                let root = root_of(kernel, &announced.announce);
+                let catalog = BoundedCatalog::install(root, logs.store(), cache).await?;
+                validate_open_image(
+                    &catalog,
+                    root,
+                    kernel_position(announced.at, logs)?,
+                    &announced.announce,
+                )?;
+                catalog
+            }
+            None => BoundedCatalog::empty(
+                kernel,
+                TableCatalog::default().with_system_tables()?,
+                logs.store(),
+                cache,
+            ),
         });
-        let flushed = announced.as_ref().map(|announced| root_cut(&catalog, &announced.announce)).transpose()?;
-        let meta = Arc::new(catalog.fold_meta()?.unwrap_or_else(|| FoldMeta::new(incarnation)));
-        let head = HeadState::from_parts(catalog.as_ref().clone(), meta, LiveIndex::new(flushed, config))?;
+        let flushed = announced
+            .as_ref()
+            .map(|announced| root_cut(&catalog, &announced.announce))
+            .transpose()?;
+        let meta = Arc::new(
+            catalog
+                .fold_meta()?
+                .unwrap_or_else(|| FoldMeta::new(incarnation)),
+        );
+        let head = HeadState::from_parts(
+            catalog.as_ref().clone(),
+            meta,
+            LiveIndex::new(flushed, config),
+        )?;
         let partition = Arc::new(PartitionState::new(PartitionValue::loaded(
-            head.snapshot.trie_catalog().clone(), catalog.table_catalog().as_ref().clone(), flushed, config)));
-        partition.install_head(Arc::clone(&head.catalog), Arc::clone(&head.meta), Arc::clone(head.snapshot.trie_catalog_ref()));
+            head.snapshot.trie_catalog().clone(),
+            catalog.table_catalog().as_ref().clone(),
+            flushed,
+            config,
+        )));
+        partition.install_head(
+            Arc::clone(&head.catalog),
+            Arc::clone(&head.meta),
+            Arc::clone(head.snapshot.trie_catalog_ref()),
+        );
         let progress = AppliedProgress {
-            source_position: SourcePosition(i64::try_from(catalog.fold().intake_hw).map_err(|_| invalid("The intake watermark exceeds the source log"))?),
+            source_position: installed_source_position(
+                logs.source_floor()?,
+                announced.as_ref().map(|_| catalog.fold().intake_hw),
+            )?,
             tx_key: flushed,
             latest_result: None,
             external_token: None,
@@ -94,40 +144,110 @@ pub async fn open_from_root(logs: &Arc<PartitionLogs>, incarnation: [u8; 16], ca
             Some(announced) => TermFence::from_boundary(announced.term, None)?,
             None => TermFence::from_boundary(Term(0), None)?,
         };
-        let mut recovered = RecoveredPartition { partition, catalog, announced, progress, fence, replay_tail: None };
+        let mut recovered = RecoveredPartition {
+            partition,
+            catalog,
+            announced,
+            progress,
+            fence,
+            replay_tail: None,
+        };
         let after = recovered.replica_start(logs)?;
-        recovered.replay_tail = logs.recovery_tail(after).await?
-            .map(|tail| PreparedReplay { logs: Arc::clone(logs), after, tail });
-        Ok(recovered.with_source_floor(logs.source_floor()?))
+        recovered.replay_tail = logs.recovery_tail(after).await?.map(|tail| PreparedReplay {
+            logs: Arc::clone(logs),
+            after,
+            tail,
+        });
+        Ok(recovered)
     };
-    cancellation.run_until_cancelled(work).await.ok_or_else(crate::progress::cancelled)?
+    cancellation
+        .run_until_cancelled(work)
+        .await
+        .ok_or_else(crate::progress::cancelled)?
+}
+
+fn installed_source_position(
+    floor: SourcePosition,
+    intake_high_watermark: Option<u64>,
+) -> Result<SourcePosition> {
+    let Some(watermark) = intake_high_watermark else {
+        return Ok(floor);
+    };
+    let watermark = i64::try_from(watermark)
+        .map(SourcePosition)
+        .map_err(|_| invalid("The intake watermark exceeds the source log"))?;
+    Ok(watermark.max(floor))
+}
+
+fn validate_open_image(
+    catalog: &BoundedCatalog,
+    root: ObjectRef,
+    announced_at: Pos,
+    announcement: &Announce,
+) -> Result<()> {
+    if catalog.top_name() != root.name || catalog.at() >= announced_at {
+        return Err(invalid("The catalog top page has a different position"));
+    }
+    if catalog.fold().t_through != announcement.t_through.0 {
+        return Err(invalid("The catalog time differs from the announced time"));
+    }
+    if !catalog.image_complete(announcement.through) {
+        return Err(invalid("The catalog does not cover the announced cut"));
+    }
+    Ok(())
 }
 
 /// The top page an announce names: the catalog incarnation's page for the announced position.
 pub(crate) fn root_of(incarnation: Incarnation, announce: &Announce) -> ObjectRef {
-    ObjectRef { name: ObjectName { incarnation, seq: TOP_PAGE_SEQ | announce.through.0 }, digest: announce.root }
+    ObjectRef {
+        name: ObjectName {
+            incarnation,
+            seq: TOP_PAGE_SEQ | announce.through.0,
+        },
+        digest: announce.root,
+    }
 }
 
 /// The transaction the root's rows run through: default mode orders a transaction at its source position.
 fn root_cut(catalog: &BoundedCatalog, announce: &Announce) -> Result<TransactionKey> {
-    let tx_id = i64::try_from(catalog.fold().intake_hw).map_err(|_| invalid("The intake watermark exceeds the source log"))?;
-    Ok(TransactionKey { tx_id: TxId(tx_id), system_time: announce.t_through })
+    let tx_id = i64::try_from(catalog.fold().intake_hw)
+        .map_err(|_| invalid("The intake watermark exceeds the source log"))?;
+    Ok(TransactionKey {
+        tx_id: TxId(tx_id),
+        system_time: announce.t_through,
+    })
 }
 
-async fn newest_announce(logs: &PartitionLogs, memory: &Arc<MemoryBudget>) -> Result<Option<Announced>> {
+async fn newest_announce(
+    logs: &PartitionLogs,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Option<Announced>> {
     let head = logs.latest_replica_position()?;
     let mut replay = logs.replica_replay(logs.replica_floor()?).await?;
     let mut newest = None;
     let mut read = logs.replica_floor()?;
     while read < head {
-        let Some(next) = replay.poll_head(std::time::Duration::ZERO).await? else { break; };
+        let Some(next) = replay.poll_head(std::time::Duration::ZERO).await? else {
+            break;
+        };
         let reservation = memory.reserve(next.allocation_bound)?;
-        let record = replay.read_head(next, ReadReservation::new(next.allocation_bound, reservation)).await?;
+        let record = replay
+            .read_head(
+                next,
+                ReadReservation::new(next.allocation_bound, reservation),
+            )
+            .await?;
         read = ReplicaPosition::from_epoch_offset(logs.replica_epoch, record.metadata.offset.0)?;
-        if chained::decode_header(&record.payload).is_err() { continue; }
+        if chained::decode_header(&record.payload).is_err() {
+            continue;
+        }
         let frame = ChainedReplicaFrame::decode(record.payload.clone())?;
         if let ChainedBody::Announce(announce) = frame.body {
-            newest = Some(Announced { at: read, term: frame.term, announce });
+            newest = Some(Announced {
+                at: read,
+                term: frame.term,
+                announce,
+            });
         }
     }
     Ok(newest)
@@ -139,4 +259,95 @@ pub(crate) fn kernel_position(position: ReplicaPosition, logs: &PartitionLogs) -
         .ok_or_else(|| invalid("The replica position precedes the log"))
 }
 
-fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::fault("rtdb.replication/invalid-root", message) }
+fn invalid(message: impl Into<String>) -> Anomaly {
+    Anomaly::fault("rtdb.replication/invalid-root", message.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_index::catalog::{CatalogEvent, FoldImage};
+    use rtdb_storage::{MemoryStore, ObjectStore};
+    use rtdb_types::{TableRef, Timestamp};
+
+    use super::*;
+
+    #[test]
+    fn recovery_open_without_an_image_keeps_the_first_source_record() {
+        let floor = SourcePosition(-1);
+        assert_eq!(installed_source_position(floor, None).unwrap(), floor);
+        assert_eq!(
+            installed_source_position(floor, Some(0)).unwrap(),
+            SourcePosition(0)
+        );
+        assert_eq!(
+            installed_source_position(SourcePosition(5), Some(0)).unwrap(),
+            SourcePosition(5)
+        );
+        assert!(installed_source_position(floor, Some(u64::MAX)).is_err());
+    }
+
+    #[tokio::test]
+    async fn recovery_open_requires_the_authenticated_time_and_complete_catalog_cut() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(
+            Incarnation([3; 32]),
+            TableCatalog::default(),
+            &store,
+            PageCache::new(1 << 20),
+        );
+        let at = Pos(1);
+        let mut announcement = Announce {
+            through: at,
+            root: [0; 32],
+            codec: 1,
+            keys: vec![],
+            chain: [0; 32],
+            fold: [0; 32],
+            t_through: Timestamp(42),
+        };
+        let complete = empty
+            .step(at, &CatalogEvent::Floor(Pos(0)))
+            .unwrap()
+            .with_fold(FoldImage {
+                t_through: 42,
+                ..FoldImage::default()
+            });
+        let root = crate::flush::write_root(&complete, &empty, &store)
+            .await
+            .unwrap();
+        announcement.root = root.digest;
+        assert_eq!(root_of(empty.incarnation(), &announcement), root);
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20))
+            .await
+            .unwrap();
+        validate_open_image(&installed, root, Pos(2), &announcement).unwrap();
+
+        announcement.t_through = Timestamp(43);
+        assert!(validate_open_image(&installed, root, Pos(2), &announcement).is_err());
+
+        let at = Pos(2);
+        let incomplete = complete
+            .step(
+                at,
+                &CatalogEvent::BatchTouch {
+                    tables: vec![TableRef::new("public", "inventory")],
+                    at,
+                },
+            )
+            .unwrap();
+        let root = crate::flush::write_root(&incomplete, &empty, &store)
+            .await
+            .unwrap();
+        announcement.through = at;
+        announcement.t_through = Timestamp(42);
+        announcement.root = root.digest;
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20))
+            .await
+            .unwrap();
+        let error = validate_open_image(&installed, root, Pos(3), &announcement).unwrap_err();
+        assert_eq!(
+            error.message.as_deref(),
+            Some("The catalog does not cover the announced cut")
+        );
+    }
+}
