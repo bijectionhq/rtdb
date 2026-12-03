@@ -213,7 +213,9 @@ That replay rule still needs a native check on the landed graph. [Flush-root rep
 
 Same-lineage fork publication now advances a cell-local shared-reference revision atomically with the child and name, including forks of a fork.
 Production database open now requires a durable lineage secret as its IID-key input.
-The startup gate needs configured and standalone provider coverage, stable lookup across restart, and same-family key reuse by a sharing child after the parent is disposed. [Keyed index and open contract](https://github.com/bijectionhq/rtdb/commit/455bd8de8cf638505013a1524d3c359bcb5887b1)
+Configured Multi uses the domain key home for lineage secrets, publication keyrings and keeper epoch keys.
+Hosted startup requires AWS KMS, and the standalone key-home path can use a local file provider.
+The startup gate needs native provider coverage, stable lookup across restart, and same-family key reuse by a sharing child after the parent is disposed. [Keyed index and open contract](https://github.com/bijectionhq/rtdb/commit/455bd8de8cf638505013a1524d3c359bcb5887b1) · [Publication keyring cutover](https://github.com/bijectionhq/rtdb/commit/a2ee06b289cd9b53e9b704ca27cb711d577f6c54) · [Hosted key home](../dev/doc/rtdb-native-runtime.adoc)
 Manifest withdrawals apply to the latest confirmed manifest and preserve other committed removals. The reaper withdraws shadowed fallbacks before removing local objects or pending-release records.
 Multi serving-store fallback reads now register against the exact physical owner's residence and retain the registration through provider completion, including cancelled callers. Whole-residence disposal drains those registrations before copying the referrers and erasing the source.
 Local reclamation reserves the same lineage used by fork preparation. Whole-residence disposal retains its own reservation across retries, advanced in the same directory transaction that checks the drained residence. It scans published referrers after closing the lineage and reopens publication atomically with the disposal receipt. A remote fork carries the generation observed before its first storage read, so it must reprepare after any intervening retirement.
@@ -470,58 +472,49 @@ The design doc's *Production boundary and responsibilities* table names one owne
 4. Cache: prove generation-specific finalization, and replay paused old loads against real file leases.
 
 Multi's disposal sweep reports `Gone` when the incarnation's registry and swept namespaces are clear.
-Unit keys now follow the separate collection walk, which marks the sealing generations named by retained catalog roots, including inherited files in sharing forks.
-That walk waits for unreachable keys to clear the collection grace. [Disposal collection](../rust/crates/db/src/domain/collection.rs)
+The collector walks the lineage's retained roots and punctures pages of objects it retires.
+It retires a publication's keyring once its covered objects are gone. [Disposal collection](../rust/crates/db/src/domain/collection.rs)
 The Multi agent clears the due item on `Gone`.
-The G12 completion path still needs to join the exact key inventory, surviving fork roots and confirmed key settlement before the terminal receipt can attest physical erasure. [Due item settlement](../rust/crates/multi/src/agent.rs) · [Terminal receipt law](rtdb/RTDB/System/Assumptions/ErasureSettlement.lean)
+The G12 completion path still needs to join the exact unit seals, surviving fork roots and confirmed key-home settlement before the terminal receipt can attest physical erasure. [Due item settlement](../rust/crates/multi/src/agent.rs) · [Terminal receipt law](rtdb/RTDB/System/Assumptions/ErasureSettlement.lean)
 
-For record erasure on a live Multi incarnation, the holder can destroy a drained generation after the retirement deadline once descendant cursors cover the newest notice sealed under that generation.
-The holder schedules forced destruction 40 seconds before the unreadability deadline to leave a 30-second unit-key lease and 10 seconds for the destroy pass and clock skew.
-It reports the incarnations whose roots still name the generation or whose notices are still pending.
-New session leases on a capped key expire by the recorded unreadability deadline. [Generation retirement](../rust/crates/db/src/multi/key_reclaim.rs) · [Destroy time](../rust/crates/index/src/fold_meta/erasure.rs) · [Lease cap](../rust/crates/storage/src/reclaim/key_ledger.rs)
-A held pre-erase view may still need its first provider open during that 40-second interval.
-The standalone preview of the cold-view control reached a destroyed key while the held view was still before its confirmed deadline.
-The release receipt needs the same control on an ancestor of main. [Cold held view and late disclosure preview](rtdb/evidence/W7-cold-hold-controls.md)
-Unit opens can use a cached generation key until its 30-second lease expires.
-The local plaintext cache renews an expired key lease before returning a hit, and a failed renewal for a destroyed generation evicts its entries.
-Local eviction invalidates plaintext insertions that were prepared before eviction, and the unit-key cache rechecks a pending unwrap that raced revocation.
-The physical inventory still needs timed evidence for remote eviction of resident entries and process-key-readable spill while the node is idle. [Unit key lease](../rust/crates/storage/src/sealing/unit_keys.rs) · [Plaintext cache](../rust/crates/storage/src/sealing/plaintext_cache.rs)
+The Multi erase entry records the subjects and legal deadline before acknowledgement, and a successor writer can recover a pending entry from the folded erasure.
+The pool's erase job writes replacement patches, registers scoped successors and punctures objects that its outside-scope reachability walk did not find.
+It walks files reached only by older retained roots, including roots from before a table drop.
+It reports a late puncture once the legal deadline has less than one keyring lease remaining. [Writer's erase ledger](../rust/crates/db/src/multi/erase_ledger.rs) · [Erase job](../rust/crates/db/src/domain/erasure.rs) · [Older-root coverage](https://github.com/bijectionhq/rtdb/commit/09a509c4c4f2797c80b2836327ebcfa374f0a8f2)
+The release receipt needs a cold held view's first provider open before the deadline and a late-disclosure refusal after the keyring lease, including a keyring change made on another node. [Historical cold held view and late disclosure preview](rtdb/evidence/W7-cold-hold-controls.md)
+Unit opens can use a cached keyring for at most 30 seconds on the boot-time clock.
+The local plaintext cache expires an entry at the end of the keyring lease that opened it.
+The inventory needs timed evidence for remote cache reads, resident plaintext and process-key-readable spill while a node is idle. [Keyring leases](../rust/crates/storage/src/sealing/keyrings.rs) · [Plaintext cache](../rust/crates/storage/src/sealing/plaintext_cache.rs)
 Work waiting on erasure returns `rtdb/erasure-pending` with SQLSTATE `40001` or a Flight SQL retry delay.
 A read of a destroyed unit returns `rtdb/unit-erased` with SQLSTATE `42501` or Flight SQL `PermissionDenied`. [Pgwire error mapping](../rust/crates/pgwire/src/error.rs) · [Flight SQL error mapping](../rust/crates/flight-sql/src/v1/error.rs)
 The scan omits versions covered by an erasure at the admitted cut.
-The custody opener omits a group revoked in that fold and reports `rtdb/unit-unreadable` when a group remains live but its key is gone.
-Flight preserves the fault code. [Custody opener](https://github.com/bijectionhq/rtdb/commit/da786a7aaf7cf9e40a3f6ce4e8973511f1382112) · [Flight mapping](https://github.com/bijectionhq/rtdb/commit/f313c82063b506e7c1081e37cd9f5d42a7fd28a0)
+The previous custody opener refused a live group with a missing key as `rtdb/unit-unreadable`.
+The Multi keyring opener distinguishes `rtdb/unit-key-missing` for an unexplained missing keyring from `rtdb/unit-erased` for a punctured page or retired keyring. [Historical custody opener](https://github.com/bijectionhq/rtdb/commit/da786a7aaf7cf9e40a3f6ce4e8973511f1382112) · [Current keyring opener](../rust/crates/storage/src/sealing/keyrings.rs)
 A Multi read at an older cut receives `rtdb/erasure-pending` when a scanned table has a later erase and a file that still needs its rewrite. [Read admission](../rust/crates/node/src/serving/cut.rs)
 The current Multi cases expect the erased row to be absent in a successful older-cut read after the rewrite, and when the erase needs no file rewrite.
 G11.2 requires a newly admitted read with `cut < erase ≤ seen` to refuse when it touches the erased scope.
 The verification gate must distinguish that refusal from an empty successful answer while preserving unaffected answers. [Multi read cases](../rust/crates/node/src/multi_serving.rs) · [Erased-view control](rtdb/RTDB/Erase/Controls.lean)
-The rewrite gathers ancestor erases through each inherited fork cut and leaves tainted files pending when the mask lacks evidence for the table's latest erase. [Ancestor notice source](../rust/crates/db/src/multi/notices.rs) · [Erase mask](../rust/crates/maintenance/src/erase_mask.rs)
-An applied descendant notice retains the original erasure deadline.
-The current notice groups subjects by catalog OID and carries each subject's lineage-keyed IID.
-The descendant stages an IID erase, with an ordinary entity erase when it finds a tallied row by that IID.
-DEC-E11 requires the inherited event bound on both paths to preserve the descendant's later writes to the same entity.
+The Multi erase ledger carries lineage-keyed IIDs and the issuer's erasure time and deadline.
+The read path checks the relevant ledger chain and the rewrite installs a replacement descriptor scoped to the issuer's subtree. [Erase ledger](../rust/crates/db/src/domain/erase_ledger.rs) · [Scoped replacements](../rust/crates/db/src/domain/erasure.rs)
+DEC-E11 requires the inherited event bound to preserve the descendant's later writes to the same entity.
 The adapter design reply describes descendant coverage through the erasure's admission time.
 The live erase gate follows the inherited bound in DEC-E11 and checks a child-only write between its fork and the ancestor erasure. [Adapter erase scope](https://github.com/bijectionhq/bijection/blob/cf007df22986525508194f2929712ed6501f08f1/llm-wiki/raw/2026-12-03-rtdb-logkeeper-endgame-ideal/ADAPTER-REPLY.md)
-An unreadable notice stops advancement of that ancestor's notice cursor.
-The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Inherited notice handler](../rust/crates/db/src/multi/notices.rs) · [Erasure boundary and DEC-E11](kernel/6-erasure.md)
+The composed path still needs coverage for the inherited bound, deadline refusal and preservation of unaffected answers after rewrite. [Erasure boundary and DEC-E11](kernel/6-erasure.md)
 
-An erasure rewrite can retire inherited files still retained by an ended ancestor's tombstone.
-The holder appends the replacement publication before recording the exact condemned copies and deadline in the domain's collection record.
-The collector checks outside-family reachability before deleting a due copy and reports a live sibling that still reaches it. [Publication path](../rust/crates/db/src/multi/flush.rs) · [Condemned-copy collection](../rust/crates/db/src/domain/collection/condemned.rs)
-For a disposed ancestor, the generation grant uses the last installed epoch of that key domain.
-A refused generation destroy keeps the deadline obligation pending. [Ancestor generation retirement](../rust/crates/db/src/multi/key_reclaim.rs)
-The deadline proof needs a recoverable obligation across a crash after the publication and before the collection record.
-The collection proof also needs to fence fresh outside-family references from the final reachability scan through deletion.
+Collection currently reads an object's unit seal from the provider, deletes the object and later punctures using that in-memory seal.
+A crash or key-home refusal after the delete can leave a retry with only the deleted object's name.
+The collection proof needs to keep the exact puncture input recoverable until settlement and to fence fresh outside-scope references from the reachability scan through the effect. [Retirement records](../rust/crates/db/src/domain/collection/retirements.rs) · [Collection implementation](../rust/crates/db/src/domain/collection.rs)
 Post-M4 erasure completion adds the owner-decided targeted IID absence check before old-key destruction and completion reporting. [Erasure verification decision](kernel/6-erasure.md)
 
-The park and release paths arm durable control-plane items for unfinished rotations, lagging descendants and destruction deadlines. A due item can activate the incarnation for reclamation. [Due-item planner](../rust/crates/multi/src/agent/owed.rs) · [Due-item reconciler](../rust/crates/multi/src/reconcile.rs)
+The holder arms durable control-plane work for a pending erase and hands over its obligations on park.
+The agent dispatches the erase job through domain storage. [Due items](../rust/crates/db/src/multi/due.rs) · [Due-item reconciler](../rust/crates/multi/src/agent.rs)
 Holder residences install the commit-time sink, which attempts to arm the full outstanding set before replying.
 Each set carries its journal position, and a stored item rejects writes and clears from an older fold.
 The ordered erasure model preserves a confirmed pending deadline when it applies a later record before the receipt.
 The forget-on-advance mutation exposes the lost deadline. [ER-18 control](https://github.com/bijectionhq/rtdb/commit/5e9acb429ac05592f9a30b5f21dceb9959de3926)
 At the same position, the exact deadline recorded during park takes priority over a serving holder's covering wake time.
 An arming failure is logged and leaves the next reclaim pass or control-plane reconciliation to retry.
-The composed deadline gate still needs a crash test between acknowledgement and the next pass, including failure to arm. [Holder wiring](../rust/crates/multi/src/application/residence.rs) · [Commit-time sink](../rust/crates/db/src/multi/obligation_sink.rs)
+The composed deadline gate still needs a crash test between acknowledgement and the next pass, including failure to arm. [Commit-time sink](../rust/crates/db/src/multi/obligation_sink.rs)
 
 For `Exactly` and `AtLeast`, the mirror checks the last masking position in the same quorum probe as the head.
 The fast path checks the captured root's own history floor and classifies later window changes and announcements as nonmasking.

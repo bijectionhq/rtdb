@@ -192,8 +192,8 @@ It also exercises the Azure adapter against a loopback provider and separately m
 
 * link:verus/shared_plans/README.md[Shared plans] checks the node plan cache's key lookup, catalog replay and bounded admission, and models its reuse, invalidation, exclusion and budget laws in link:lean/SharedPlans.lean[Lean].
   On 2026-11-25, Verus 0.2026.11.02.8bf68ee verified 12 functions and rejected all five controls at their declared functions, and Lean 4.35.0 proved the ten audited theorems with standard axioms and rejected all four model controls.
-* link:verus/installed_directory_bypass/README.md[Installed directory bypass] checks the installed-UUID ingress guards, node route and move guards, and pressure candidate selection.
-* link:verus/installed_append_binding/README.md[Installed append binding] checks the chosen result guards, exact ciphertext selection, recorded key generation and detached-frame decoder.
+* The archived installed-directory proof checked the installed-UUID ingress guards, node route and move guards, and pressure candidate selection. link:https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/verification/verus/installed_directory_bypass/README.md[Installed directory bypass]
+* The archived installed-append proof checked the chosen result guards, exact ciphertext selection, recorded key generation and detached-frame decoder. link:https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/verification/verus/installed_append_binding/README.md[Installed append binding]
   The link:multi/compose/README.md[Lean composition] relates those decisions to the chosen prefix through the barrier and to a typed replay of the selected checkpoint and suffix.
 * link:verus/owned_flight_decision/area.json[Owned Flight decisions] checks the hosted predecessor stamps, primary and refusal selection, and create-only marker command.
   The resolver uses these decisions for ordinary and prepared hosted publications.
@@ -208,7 +208,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   The link:rtdb/evidence/W2-framing-merged-proof.md[merged framing gate] checks the named functions and the independent decoder and append-projection controls.
   The link:verus/foreign_contracts/prost.md[Prost contract] supplies generated decode behavior, and its authored conformance cases remain unverified by native execution.
   See the link:../dev/doc/rtdb-multi-bijection.md#framing-decoder-evidence[production correspondence and premises].
-* link:verus/guarded_tail_recovery/area.json[Guarded-tail recovery] imports the Rust decisions called by the Logkeeper writer.
+* The archived guarded-tail recovery proof imported the Rust decisions called by the Logkeeper writer. link:https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/verification/verus/guarded_tail_recovery/area.json[Guarded-tail recovery]
   On 2026-11-23 Verus 0.2026.11.20.9da409b checked 12 items, and all 16 production mutations failed at their declared laws.
   The checked decisions correspond to Bijection's `recoverGuardedTail` and `decideFromSealedProbes`, with post-sync clock samples required to be strictly below the cutoff before counting an original.
   Each roster slot contributes at most one vote, and the possible-vote bound includes trim, non-response and missing samples.
@@ -403,7 +403,7 @@ It also exercises the Azure adapter against a loopback provider and separately m
   Its reachability check collects and reuses a physical key.
 * `tla/S3KeyCustody.tla` checks conditional provisioning, withdrawal, and confirmation for one S3 vault key.
   It distinguishes a successful withdrawal from a conditional conflict and separately checks the provider's no-historical-version premise.
-* link:verus/erasure_commit/README.md[Installed erasure commit] checks the shipped slot quorum, exact successor, fixed reservation and completion, and drain decisions.
+* The archived installed erasure proof checked the shipped slot quorum, exact successor, fixed reservation and completion, and drain decisions. link:https://github.com/bijectionhq/rtdb/blob/23cc4ae4a4f4bb3afffc5917e389ca3b23af5855/verification/verus/erasure_commit/README.md[Installed erasure commit]
   Its Lean composition links the checks to Logkeeper's mirrored selection fence and Study 112's recovery theorem.
 * `verus/key_enrollment` checks the production decision to enroll a missing key under current writer authority in a pristine original residence.
   Its single and joint controls cover authority, residence identity, and durable history.
