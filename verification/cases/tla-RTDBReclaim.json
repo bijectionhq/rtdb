@@ -1021,6 +1021,73 @@
       "name": "tlc-rtdb-reclaim-checkpoint-copy-evidence-unversioned-witness",
       "config": "verification/tla/RTDBReclaim-checkpoint-copy-evidence-unversioned-witness.cfg",
       "violation": "NeverPublishesUnversioned"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-stale-admission",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-stale-admission.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-ignore-holds",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-ignore-holds.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-late-release",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-late-release.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-ignore-drain",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-ignore-drain.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-collection-witness",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-collection-witness.cfg",
+      "violation": "ReleasedWhileLatestReaderNeverObserved"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-floor-conservative",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-floor-conservative.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-stale-admission",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-stale-admission.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-ignore-holds",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-ignore-holds.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-late-release",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-late-release.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-ignore-drain",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-ignore-drain.cfg",
+      "violation": "ReaderReadable"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact.cfg"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-collection-witness",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-collection-witness.cfg",
+      "violation": "ReleasedWhileLatestReaderNeverObserved"
+    },
+    {
+      "name": "tlc-rtdb-reclaim-reader-sweep-exact-selective-progress",
+      "config": "verification/tla/RTDBReclaim-reader-sweep-exact-selective-progress.cfg",
+      "violation": "LaterObjectRetainedWithEarlierReader"
     }
   ]
 }

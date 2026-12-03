@@ -133,6 +133,27 @@ CopyIdentities == 0..4
 MissingCopyEvidence == 5
 OpaqueCopyVersion(identity) == IF identity \in {1, 3, 4} THEN 1 ELSE identity
 
+readerSweep == state.readerSweep
+ReaderSweepProfile == Profile \in {"reader-sweep-floor", "reader-sweep-exact"}
+ExactReaderSweep == Profile = "reader-sweep-exact"
+ReaderSweepCuts == 0..2
+ReaderSweepReaders == 1..2
+ReaderSweepIdle == 3
+ReaderSweepNames == {"old", "overlap", "later", "live"}
+ReaderSweepNeeds(cut) == CASE cut = 0 -> {"old", "overlap"}
+                              [] cut = 1 -> {"overlap", "later", "live"}
+                              [] cut = 2 -> {"live"}
+                              [] OTHER -> {}
+ReaderSweepRetired(name) == CASE name = "old" -> 1
+                                 [] name \in {"overlap", "later"} -> 2
+                                 [] OTHER -> ReaderSweepIdle
+NoSweepReader == [catalog |-> ReaderSweepIdle, open |-> FALSE, reading |-> FALSE]
+NoReaderSweep == [head |-> ReaderSweepIdle, floor |-> ReaderSweepIdle, protected |-> {}]
+CurrentSweepReaders == {readerSweep.readers[id].catalog : id \in ReaderSweepReaders} \ {ReaderSweepIdle}
+NominalReaderSweepRoots == UNION {ReaderSweepNeeds(cut) : cut \in CurrentSweepReaders \cup {readerSweep.current}}
+CapturedReaderSweepRoots == IF ExactReaderSweep THEN readerSweep.plan.protected ELSE
+    {name \in ReaderSweepNames : readerSweep.plan.floor < ReaderSweepRetired(name) /\ Mutation # "sweep-trusts-late-release"}
+
 catalog == state.catalog
 CatalogCutProfile == Profile = "catalog-cut"
 CatalogAdmitted == catalog.readState = "admitted"
@@ -149,7 +170,8 @@ MetadataProfile == Profile = "checkpoint-metadata"
 MetadataNames == <<"initial-metadata", "middle-metadata", "current-metadata">>
 MetadataReaders == 1..2
 MetadataIdle == 0
-Names == IF PhysicalOwnersProfile THEN PhysicalOwners
+Names == IF ReaderSweepProfile THEN ReaderSweepNames
+    ELSE IF PhysicalOwnersProfile THEN PhysicalOwners
     ELSE IF MetadataProfile THEN {MetadataNames[g] : g \in 1..3}
     ELSE {"old", "new", "shared"} \cup (IF BaseResidenceReplay THEN {} ELSE {"orphan"})
         \cup (IF ReplicaProfile THEN ReplicaNames ELSE {})
@@ -191,7 +213,8 @@ CurrentReaderNeeds == IF state.currentQuery = "open" \/ state.currentIO = "activ
 OldPrefixHold == prefix.readHeld /\ prefix.captureCut = 0
 OldCutHeld == OldReaderNeeds # {} \/ OldPrefixHold \/ TransportActive
 
-ReachWithoutFork == CASE PhysicalOwnersProfile -> owners.held
+ReachWithoutFork == CASE ReaderSweepProfile -> CapturedReaderSweepRoots
+    [] PhysicalOwnersProfile -> owners.held
     [] MetadataProfile -> MetadataReach
     [] ResetProfile -> (Names \ {"old"}) \cup (IF Mutation = "reset-ignores-reader" THEN {} ELSE ResetReaderRoots)
     [] ReleaseReceiptProfile -> (Names \ {"old", "new", "retained-marker"})
@@ -226,7 +249,8 @@ Reach == ReachWithoutFork \cup
         THEN Needs(ForkCut) \ (IF ResidenceReplay THEN state.forkCopy ELSE {}) ELSE {})
 
 ReaderNeeds == OldReaderNeeds \cup CurrentReaderNeeds
-ActualReach == IF PhysicalOwnersProfile THEN owners.held
+ActualReach == IF ReaderSweepProfile THEN NominalReaderSweepRoots
+    ELSE IF PhysicalOwnersProfile THEN owners.held
     ELSE IF MetadataProfile THEN Reach \cup HeldMetadata
     ELSE Reach \cup ReaderNeeds \cup (IF ResetProfile \/ ReleaseReceiptProfile THEN {} ELSE RecoveryNeeds)
         \cup HandoffNeeds \cup (IF CatalogAdmitted THEN Needs(catalog.capture) ELSE {}) \cup ResetReaderRoots \cup ReleaseReaderRoots
@@ -251,7 +275,8 @@ Init ==
              io |-> "idle",
              fork |-> "none",
              attempt |-> NoAttempt,
-             present |-> (IF RecoveryProfile THEN Names \ ReplacementObjects ELSE Names),
+             present |-> (IF ReaderSweepProfile THEN ReaderSweepNeeds(0)
+                          ELSE IF RecoveryProfile THEN Names \ ReplacementObjects ELSE Names),
              latePut |-> FALSE,
              grantEpoch |-> 0,
              grantUnder |-> 0,
@@ -275,6 +300,8 @@ Init ==
              copyEvidence |-> [source |-> initialCopySource, metadata |-> 1, changed |-> FALSE,
                                 planned |-> MissingCopyEvidence, supplied |-> MissingCopyEvidence,
                                 copied |-> MissingCopyEvidence, copiedMetadata |-> 0, published |-> FALSE],
+             readerSweep |-> [current |-> 0, readers |-> [id \in ReaderSweepReaders |-> NoSweepReader],
+                              released |-> {}, plan |-> NoReaderSweep],
              catalog |-> [received |-> 0, transactionHead |-> 0, floor |-> 0,
                           capture |-> 0, stamp |-> 0, readState |-> "idle"],
              catalogFloor |-> [head |-> 0, receipt |-> 0, floor |-> 0, readPhase |-> "idle", cut |-> OpaqueView,
@@ -492,6 +519,8 @@ Collect(x) ==
     /\ x \notin ledger.granted
     /\ (~ResetProfile \/ ResetCanAuthorize(x))
     /\ (~ReleaseReceiptProfile \/ ReleaseAuthorized(x))
+    /\ (~ReaderSweepProfile \/ (readerSweep.plan # NoReaderSweep /\ x \in readerSweep.released \cap present
+        /\ (~ExactReaderSweep \/ ReaderSweepRetired(x) <= readerSweep.plan.head \/ Mutation = "sweep-trusts-late-release")))
     /\ (~UsesDetachedSteps(x) \/ (x = "orphan" /\ body.phase = "candidate"))
     /\ (~PrefixProfile \/ UsesDetachedSteps(x) \/ (AuthorityComposition /\ ~Serving)
         \/ (x = "old" /\ (prefix.fence \/ Mutation = "grant-without-fence")))
@@ -1771,6 +1800,56 @@ CopyEvidenceNext ==
     \/ PlanCopyEvidence \/ CopyWithEvidence \/ PublishCopyWithEvidence
     \/ \E identity \in CopyIdentities, metadataDigest \in 1..2 : ChangeCopyEvidence(identity, metadataDigest)
 
+AdvanceReaderSweepCatalog ==
+    /\ readerSweep.current < 2
+    /\ state' = [state EXCEPT !.readerSweep.current = @ + 1,
+        !.present = @ \cup (ReaderSweepNeeds(readerSweep.current + 1) \ ReaderSweepNeeds(readerSweep.current))]
+
+AdmitSweepReader(id, cut) ==
+    /\ readerSweep.readers[id] = NoSweepReader
+    /\ cut <= readerSweep.current
+    /\ (cut = readerSweep.current \/ Mutation = "sweep-admits-stale")
+    /\ state' = [state EXCEPT !.readerSweep.readers[id] = [catalog |-> cut, open |-> TRUE, reading |-> FALSE]]
+
+BeginSweepRead(id) ==
+    /\ readerSweep.readers[id].open /\ ~readerSweep.readers[id].reading
+    /\ state' = [state EXCEPT !.readerSweep.readers[id].reading = TRUE]
+
+CloseSweepReader(id) ==
+    /\ readerSweep.readers[id].open
+    /\ state' = [state EXCEPT !.readerSweep.readers[id] =
+        IF @.reading THEN [@ EXCEPT !.open = FALSE] ELSE NoSweepReader]
+
+DrainSweepRead(id) ==
+    /\ readerSweep.readers[id].reading
+    /\ state' = [state EXCEPT !.readerSweep.readers[id] =
+        IF @.open THEN [@ EXCEPT !.reading = FALSE] ELSE NoSweepReader]
+
+PublishSweepRelease(name) ==
+    /\ ReaderSweepRetired(name) <= readerSweep.current
+    /\ name \notin readerSweep.released
+    /\ state' = [state EXCEPT !.readerSweep.released = @ \cup {name}]
+
+CaptureReaderSweep ==
+    /\ readerSweep.plan = NoReaderSweep
+    /\ LET active == IF Mutation = "sweep-ignores-holds" THEN {}
+            ELSE {readerSweep.readers[r].catalog : r \in {id \in ReaderSweepReaders :
+                readerSweep.readers[id].open \/ Mutation # "sweep-ignores-drain"}} \ {ReaderSweepIdle}
+           reachable == active \cup {readerSweep.current}
+       IN state' = [state EXCEPT !.readerSweep.plan = [head |-> readerSweep.current,
+            floor |-> CHOOSE cut \in reachable : \A other \in reachable : cut <= other,
+            protected |-> UNION {ReaderSweepNeeds(cut) : cut \in reachable}]]
+
+EndReaderSweep ==
+    /\ readerSweep.plan # NoReaderSweep
+    /\ state' = [state EXCEPT !.readerSweep.plan = NoReaderSweep]
+
+ReaderSweepNext ==
+    \/ AdvanceReaderSweepCatalog \/ CaptureReaderSweep \/ EndReaderSweep
+    \/ \E id \in ReaderSweepReaders : BeginSweepRead(id) \/ CloseSweepReader(id) \/ DrainSweepRead(id)
+        \/ (\E cut \in ReaderSweepCuts : AdmitSweepReader(id, cut))
+    \/ \E name \in ReaderSweepNames : PublishSweepRelease(name) \/ Collect(name) \/ Delete(name) \/ Settle(name)
+
 Next == CASE Profile = "cache" -> CacheNext
           [] AuthorityComposition -> AuthorityCompositionNext
           [] RetryProfile -> RetryNext
@@ -1795,6 +1874,7 @@ Next == CASE Profile = "cache" -> CacheNext
           [] FragmentProfile -> FragmentNext
           [] UnversionedProfile -> UnversionedNext
           [] CopyEvidenceProfile -> CopyEvidenceNext
+          [] ReaderSweepProfile -> ReaderSweepNext
           [] OTHER -> NextAt(1)
 
 Fair ==
@@ -1809,7 +1889,7 @@ Spec ==
     /\ (Profile \notin {"cache", "dependencies", "certified-prefix", "receipt-clock", "erasure-transport",
                             "ordered-reader", "retry", "catalog-floor", "authority-composition", "replica-reader", "replica-archive", "reference-manifest",
                             "shared-reference-revision", "offloaded-replica", "checkpoint-replay-copy", "reset-retirement", "retained-release-receipt",
-                            "fragment-residence", "unversioned-retirement", "checkpoint-copy-evidence"} => Fair)
+                            "fragment-residence", "unversioned-retirement", "checkpoint-copy-evidence", "reader-sweep-floor", "reader-sweep-exact"} => Fair)
 
 TypeOK ==
     /\ term \in 1..2
@@ -1848,6 +1928,13 @@ TypeOK ==
     /\ replayCopy.copiedTable \in 0..2
     /\ replayCopy.copiedFiles \subseteq ReplayFiles
     /\ replayCopy.published \in BOOLEAN
+    /\ readerSweep.current \in ReaderSweepCuts
+    /\ readerSweep.readers \in [ReaderSweepReaders -> [catalog : ReaderSweepCuts \cup {ReaderSweepIdle},
+                                                   open : BOOLEAN, reading : BOOLEAN]]
+    /\ readerSweep.released \subseteq ReaderSweepNames
+    /\ (ReaderSweepProfile => ledger.granted \cap present \subseteq readerSweep.released)
+    /\ readerSweep.plan \in [head : ReaderSweepCuts \cup {ReaderSweepIdle}, floor : ReaderSweepCuts \cup {ReaderSweepIdle},
+                             protected : SUBSET ReaderSweepNames]
     /\ catalogFloor.head \in CatalogCuts
     /\ catalogFloor.receipt \in 0..catalogFloor.head
     /\ catalogFloor.floor \in 0..catalogFloor.head
@@ -2077,6 +2164,13 @@ AuthenticatedMetadata == copyEvidence.copied # MissingCopyEvidence => copyEviden
 NeverPublishesInherited == ~(copyEvidence.published /\ copyEvidence.copied = 1)
 NeverPublishesArchived == ~(copyEvidence.published /\ copyEvidence.copied = 4)
 NeverPublishesUnversioned == ~(copyEvidence.published /\ copyEvidence.copied = 0)
+
+ReaderReadable == \A cut \in CurrentSweepReaders : ReaderSweepNeeds(cut) \subseteq present
+ServingReadable == ReaderSweepNeeds(readerSweep.current) \subseteq present
+ReleasedWhileLatestReaderNeverObserved == ~("old" \notin present /\ "overlap" \notin present
+    /\ \E id \in ReaderSweepReaders : readerSweep.readers[id].open /\ readerSweep.readers[id].catalog = 2)
+LaterObjectRetainedWithEarlierReader == (readerSweep.current = 2 /\ 0 \in CurrentSweepReaders)
+    => "later" \in present
 
 CatalogReadable == CatalogAdmitted => Needs(catalog.capture) \subseteq present
 NoRefusedStale == catalog.readState # "refused"
