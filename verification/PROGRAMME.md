@@ -252,8 +252,12 @@ Their remaining markers settle from exact absence of the retired version.
 L0-bearing and spill packs remain outside this path. Old path-only pack releases and unversioned stores still need a retirement contract.
 Administrative paths still need verification across old snapshots, overlapping provider effects and live hosted dependencies.
 
-The bounded open reads the newest retained announcement, loads its named root and checks the installed catalog against the announced cut. [Replication open](../rust/crates/replication/src/open.rs)
-The recovery proof binds the selected announcement to its committed frame and the exact installed suffix. [Announcement selection](rtdb/RTDB/Recovery/Select.lean) · [Recovery installation](rtdb/RTDB/System/Execution.lean)
+The bounded open reads the newest retained root publication, loads its named root and checks the installed catalog against the published cut. [Replication open](../rust/crates/replication/src/open.rs)
+The recovery proof binds the selected root publication to its committed frame and the exact installed suffix. [Root publication selection](rtdb/RTDB/Recovery/Select.lean) · [Recovery installation](rtdb/RTDB/System/Execution.lean)
+The earlier typed replay cases checked exact recovery dependencies, exclusion of expired receipt tries from a checkpoint, and adoption of the first publication without an installed checkpoint. [Archived case manifest](https://github.com/bijectionhq/rtdb/blob/f24e2f64f826e3ff2779851684c585771eff11a6/verification/cases/lean-ReplayClosure.json)
+The maintained coverage law identifies the first required physical position.
+The receipt law makes an expired result unavailable to a retry.
+The release controls still need to detect a skipped first retained slot and receipt-only storage retained by the recovery base beyond expiry, after other live dependencies have drained. [First covered position](rtdb/RTDB/Recovery/Cover.lean) · [Expired receipt law](rtdb/RTDB/Core/Resolve.lean)
 The listing and retry studies remain available in `tla/{RecoveryReplay,Checkpoint}.tla` and `mcrl2/CheckpointDiscovery.mcrl2`.
 The installed checkpoint and admitted readers stay reachable through a current-head advance and retirement. [Residence retirement](tla/RTDBReclaim-residence-retirement.cfg)
 
