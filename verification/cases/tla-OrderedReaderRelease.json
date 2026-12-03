@@ -1,62 +1,43 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "verification/tla/OrderedReaderRelease.cfg",
-    "source": "verification/tla/OrderedReaderRelease.tla"
+    "source": "verification/tla/RTDBReclaim.tla"
   },
   "cases": [
     {
       "order": 362,
-      "name": "tlc-ordered-reader-release"
+      "name": "tlc-ordered-reader-release",
+      "config": "verification/tla/RTDBReclaim-ordered-reader.cfg"
     },
     {
       "order": 363,
       "name": "tlc-ordered-reader-without-origin-session",
       "violation": "VacantReleaseUnsupported",
-      "mutation": {
-        "find": "CHECK_DEADLOCK FALSE",
-        "replace": "INVARIANT VacantReleaseUnsupported\nCHECK_DEADLOCK FALSE"
-      }
+      "config": "verification/tla/RTDBReclaim-ordered-reader-vacant-witness.cfg"
     },
     {
       "order": 364,
       "name": "tlc-ordered-reader-route-only-enrollment",
       "violation": "EnrollmentOwnsLease",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"route_only\""
-      },
-      "check_only": "EnrollmentOwnsLease"
+      "config": "verification/tla/RTDBReclaim-ordered-reader-route-only.cfg"
     },
     {
       "order": 365,
       "name": "tlc-ordered-reader-substitutes-history",
       "violation": "OriginalEvidence",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"same_offset\""
-      },
-      "check_only": "OriginalEvidence"
+      "config": "verification/tla/RTDBReclaim-ordered-reader-same-offset.cfg"
     },
     {
       "order": 366,
       "name": "tlc-ordered-reader-releases-after-hold",
       "violation": "ProtectedDelivery",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"drop_delivery_hold\""
-      },
-      "check_only": "ProtectedDelivery"
+      "config": "verification/tla/RTDBReclaim-ordered-reader-drop-delivery-hold.cfg"
     },
     {
       "order": 367,
       "name": "tlc-ordered-reader-ignores-delivery-deadline",
       "violation": "TimelyDelivery",
-      "mutation": {
-        "find": "Mutation = \"none\"",
-        "replace": "Mutation = \"ignore_delivery_cutoff\""
-      },
-      "check_only": "TimelyDelivery"
+      "config": "verification/tla/RTDBReclaim-ordered-reader-ignore-cutoff.cfg"
     }
   ]
 }

@@ -1,0 +1,17 @@
+# W3 ordered-reader-profile-landed
+
+- SHA: `2d9f4ed3901d8a16c986855fbd47d3cd761d0843`
+- Host: `sachas-mini.home`
+- Range: `HEAD..HEAD`
+- Worktree changes: none
+- free_disk_gib: 39.9
+- java: openjdk version "21.0.13" 2026-10-20 LTS OpenJDK Runtime Environment Temurin-21.0.13+9 (build 21.0.13+9-LTS) OpenJDK 64-Bit Server VM Temurin-21.0.13+9 (build 21.0.13+9-LTS, mixed mode, sharing)
+- tlc: release 1.7.4 (sha256 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88)
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /tmp/r-w3-held-area-slot.kEZ9VpPq/check-held /Users/sachaichbiah/.local/share/mise/installs/java/temurin-21/bin/java -cp /Users/sachaichbiah/cycle3/tools/formal/tla-1.7.4/tla2tools.jar tlc2.TLC -workers 2 -metadir /var/folders/87/d8zqgzkn5z33s3s68cnw59zh0000gn/T/rtdb-tlc-v5aqhlrn -config verification/tla/RTDBReclaim-ordered-reader.cfg verification/tla/RTDBReclaim.tla` (.): exit 0
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /tmp/r-w3-held-area-slot.kEZ9VpPq/check-held /Users/sachaichbiah/.local/share/mise/installs/java/temurin-21/bin/java -cp /Users/sachaichbiah/cycle3/tools/formal/tla-1.7.4/tla2tools.jar tlc2.TLC -workers 2 -metadir /var/folders/87/d8zqgzkn5z33s3s68cnw59zh0000gn/T/rtdb-tlc-ic3roro3 -config verification/tla/RTDBReclaim-ordered-reader-drop-delivery-hold.cfg verification/tla/RTDBReclaim.tla` (.): exit 0 (observed Invariant ProtectedDelivery is violated; process exit 12)
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /tmp/r-w3-held-area-slot.kEZ9VpPq/check-held /Users/sachaichbiah/.local/share/mise/installs/java/temurin-21/bin/java -cp /Users/sachaichbiah/cycle3/tools/formal/tla-1.7.4/tla2tools.jar tlc2.TLC -workers 2 -metadir /var/folders/87/d8zqgzkn5z33s3s68cnw59zh0000gn/T/rtdb-tlc-o2zp122w -config verification/tla/RTDBReclaim-ordered-reader-ignore-cutoff.cfg verification/tla/RTDBReclaim.tla` (.): exit 0 (observed Invariant TimelyDelivery is violated; process exit 12)
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /tmp/r-w3-held-area-slot.kEZ9VpPq/check-held /Users/sachaichbiah/.local/share/mise/installs/java/temurin-21/bin/java -cp /Users/sachaichbiah/cycle3/tools/formal/tla-1.7.4/tla2tools.jar tlc2.TLC -workers 2 -metadir /var/folders/87/d8zqgzkn5z33s3s68cnw59zh0000gn/T/rtdb-tlc-m_lxqhpw -config verification/tla/RTDBReclaim-ordered-reader-route-only.cfg verification/tla/RTDBReclaim.tla` (.): exit 0 (observed Invariant EnrollmentOwnsLease is violated; process exit 12)
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /tmp/r-w3-held-area-slot.kEZ9VpPq/check-held /Users/sachaichbiah/.local/share/mise/installs/java/temurin-21/bin/java -cp /Users/sachaichbiah/cycle3/tools/formal/tla-1.7.4/tla2tools.jar tlc2.TLC -workers 2 -metadir /var/folders/87/d8zqgzkn5z33s3s68cnw59zh0000gn/T/rtdb-tlc-8kv_8r9j -config verification/tla/RTDBReclaim-ordered-reader-same-offset.cfg verification/tla/RTDBReclaim.tla` (.): exit 0 (observed Invariant OriginalEvidence is violated; process exit 12)
+- `BIJECTION_LOCAL_EXECUTION=owner-authorized /tmp/r-w3-held-area-slot.kEZ9VpPq/check-held /Users/sachaichbiah/.local/share/mise/installs/java/temurin-21/bin/java -cp /Users/sachaichbiah/cycle3/tools/formal/tla-1.7.4/tla2tools.jar tlc2.TLC -workers 2 -metadir /var/folders/87/d8zqgzkn5z33s3s68cnw59zh0000gn/T/rtdb-tlc-719kr460 -config verification/tla/RTDBReclaim-ordered-reader-vacant-witness.cfg verification/tla/RTDBReclaim.tla` (.): exit 0 (observed Invariant VacantReleaseUnsupported is violated; process exit 12)
+
+Result: PASS
