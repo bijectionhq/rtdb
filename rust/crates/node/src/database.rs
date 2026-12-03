@@ -45,7 +45,8 @@ pub struct Database {
     name: String,
     configuration: DatabaseConfig,
     read_only: bool,
-    /// Set when a fold refusal quarantined this database: it opened read-only, and writes refuse with the quarantine.
+    /// Set when a fold refusal quarantined this database: it serves the state just before the poisoned record, and writes
+    /// refuse with the quarantine.
     quarantine: Option<Anomaly>,
     pub(crate) partition: Arc<PartitionState>,
     pub(crate) storage: Arc<BufferPool>,
@@ -425,6 +426,14 @@ pub(crate) struct OpenedDatabase {
     pub secondaries: BTreeMap<String, DatabaseConfig>,
 }
 
+/// The kernel position just before the record a quarantine names. A poisoned first record leaves `Pos(0)`, the empty
+/// database before any record.
+fn last_good_position(quarantine: &Anomaly) -> Result<rtdb_types::kernel::Pos> {
+    let position = quarantine.context.get("position").and_then(|position| position.as_u64())
+        .ok_or_else(|| Anomaly::fault("rtdb.node/quarantine-position", "A quarantine names no poisoned record"))?;
+    Ok(rtdb_types::kernel::Pos(position.saturating_sub(1)))
+}
+
 impl DatabaseFactory {
     pub(crate) async fn catalog_read_lease(&self, database: &Database) -> Result<Option<Arc<rtdb_storage::ReadLease>>> {
         let objects = database.object_store();
@@ -457,6 +466,7 @@ impl DatabaseFactory {
         placed_serving: Option<PlacedServingAttachment>, catalog: Arc<DatabaseCatalog>, commands: mpsc::Sender<CatalogCommand>, parent: &CancellationToken) -> Result<OpenedDatabase> {
         Box::pin(async move {
         self.validate(&name, &configuration)?;
+        let replay = match &quarantine { None => rtdb_replication::Replay::All, Some(quarantine) => rtdb_replication::Replay::Through(last_good_position(quarantine)?) };
         let read_only = self.options.read_only || configuration.mode.unwrap_or(0) == 1 || quarantine.is_some();
         let cancellation = parent.child_token();
         let log_cancellation = CancellationToken::new();
@@ -533,7 +543,7 @@ impl DatabaseFactory {
             };
             // Open reads the newest Announce at or below the replica head, installs its catalog root and
             // replays at most `U` bytes of log above it, whatever the size of the database.
-            let recovered = rtdb_replication::open_from_root(&logs, incarnation, PageCache::new(memory.scope_with_limit(CATALOG_PAGE_BYTES)), self.options.trie, FoldMetaLimits::default(), rtdb_replication::Replay::All, &cancellation).await?;
+            let recovered = rtdb_replication::open_from_root(&logs, incarnation, PageCache::new(memory.scope_with_limit(CATALOG_PAGE_BYTES)), self.options.trie, FoldMetaLimits::default(), replay, &cancellation).await?;
             #[cfg(feature = "checkpoint-bench")]
             eprintln!("RTDB_CHECKPOINT_RECOVERY_MEMORY {}", serde_json::json!({
                 "database": &name,
