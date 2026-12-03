@@ -7,9 +7,12 @@
 //!                         │            │ ▲  ▲
 //!                         ▼            │ │  └── Moving{i, A, B} ◄─ Live(i) in A; ends Live(i) in B
 //!                      Dropped         ▼ │
-//!                              Restoring{from: i, to: j, cut, lost?} ─► Live(j)
-//!                                        └─► Live(i), retiring j: the abort, before i is ended
+//!                              Salvaging{from: i, to: j, cut, lost} ─► Live(j)
 //! ```
+//!
+//! A restore is not a transition: it happens in place, on the same incarnation and journal, while the name stays
+//! `Live(i)` (its holder appends `Restored`). Only a declared-loss salvage replaces the incarnation, because it builds
+//! a new log from the archive when the old one has lost its majority.
 //!
 //! Intent first (R7): every multi-step operation writes its intent state and arms
 //! `due#…#<inc>#lifecycle` in one atomic batch ([`begin`]), and its last step writes the final state
@@ -24,7 +27,7 @@ use crate::{
     Versioned, Write, Written,
 };
 
-/// The parent root a fork or restore child starts from (SPEC §5.7 step 2, §5.9 step 0): recorded in the intent
+/// The parent root a fork child starts from (SPEC §5.7 step 2): recorded in the intent
 /// before the parent's holder pins it with `fork(child, at)`, so any driver can redo that `fork` with the same `at`
 /// and check that the pin it returns is this one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,17 +64,10 @@ pub enum NameState {
     Live { inc: Incarnation },
     /// Intent to drop `inc`: its holder ends it with `end(dispose)`.
     Dropping { inc: Incarnation },
-    /// Intent to replace `from` by `to`, forked from `from` at `cut`. `basis` is the retained root of `from` that
-    /// step 0 found at or below `cut`, which `to` is forked from. `lost` marks a declared-loss salvage, which has none.
-    Restoring {
-        from: Incarnation,
-        to: Incarnation,
-        cut: Position,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        basis: Option<Basis>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        lost: Option<LossEvidence>,
-    },
+    /// Intent to replace `from`, which lost its majority, by `to`, which the owner's declared-loss salvage built from
+    /// the archive cut `cut` (SPEC §5.9). Unlike a restore, which is in place, a salvage needs a new incarnation and a
+    /// name move: `from`'s log can no longer accept an append, so nothing can be restored in it.
+    Salvaging { from: Incarnation, to: Incarnation, cut: Position, lost: LossEvidence },
     /// Intent to move `inc` from one pool to another in the same storage domain.
     Moving { inc: Incarnation, from_pool: Pool, to_pool: Pool },
     /// No database. The name may be created again.
@@ -83,14 +79,14 @@ impl NameState {
     pub fn subject(&self) -> Option<Incarnation> {
         match self {
             Self::Creating { inc, .. } | Self::Live { inc } | Self::Dropping { inc } | Self::Moving { inc, .. } => Some(*inc),
-            Self::Restoring { from, .. } => Some(*from),
+            Self::Salvaging { from, .. } => Some(*from),
             Self::Dropped => None,
         }
     }
 
     /// Whether this state is an intent that a lifecycle item must cover.
     pub fn is_intent(&self) -> bool {
-        matches!(self, Self::Creating { .. } | Self::Dropping { .. } | Self::Restoring { .. } | Self::Moving { .. })
+        matches!(self, Self::Creating { .. } | Self::Dropping { .. } | Self::Salvaging { .. } | Self::Moving { .. })
     }
 }
 
@@ -106,9 +102,9 @@ pub struct NameItem {
     pub lineage: Vec<Incarnation>,
     /// The fork depth of the name's database (SPEC §8 limit 18): the number of fork edges from it to a root database
     /// with no basis. Fixed when `Creating` is written (0 for a create, the parent's depth plus one for a fork) and kept
-    /// by every later transition, so a fork reads its parent's depth from the parent's item without a walk. A restore
-    /// or salvage keeps it: the successor takes `from`'s place, and `from` is ended. An item written before this field
-    /// reads as depth 0.
+    /// by every later transition, so a fork reads its parent's depth from the parent's item without a walk. A salvage
+    /// keeps it: the successor takes `from`'s place, and `from` is ended. An in-place restore changes no name state.
+    /// An item written before this field reads as depth 0.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub depth: u32,
     /// The database's history window in seconds (O7): how far back a point-in-time restore or an as-of read may reach.
@@ -140,7 +136,7 @@ impl NameItem {
         match &self.state {
             NameState::Live { inc } => Resolution::Serve { inc: *inc, pools: vec![self.pool.clone()] },
             NameState::Moving { inc, from_pool, to_pool } => Resolution::Serve { inc: *inc, pools: vec![to_pool.clone(), from_pool.clone()] },
-            NameState::Creating { .. } | NameState::Dropping { .. } | NameState::Restoring { .. } => Resolution::Retry,
+            NameState::Creating { .. } | NameState::Dropping { .. } | NameState::Salvaging { .. } => Resolution::Retry,
             NameState::Dropped => Resolution::Gone,
         }
     }
@@ -149,7 +145,7 @@ impl NameItem {
     pub fn mentions(&self, inc: Incarnation) -> bool {
         self.lineage.contains(&inc)
             || match &self.state {
-                NameState::Restoring { from, to, .. } => *from == inc || *to == inc,
+                NameState::Salvaging { from, to, .. } => *from == inc || *to == inc,
                 state => state.subject() == Some(inc),
             }
     }
@@ -196,23 +192,17 @@ impl NameItem {
         self.next(NameState::Dropped, Some(inc))
     }
 
-    /// Live(inc) → Restoring{from: inc, to, cut, basis, lost}.
-    pub fn restoring(&self, to: Incarnation, cut: Position, basis: Option<Basis>, lost: Option<LossEvidence>) -> Result<Self> {
-        let NameState::Live { inc } = self.state else { return Err(illegal(self, "restore")) };
-        self.next(NameState::Restoring { from: inc, to, cut, basis, lost }, None)
+    /// Live(inc) → Salvaging{from: inc, to, cut, lost}.
+    pub fn salvaging(&self, to: Incarnation, cut: Position, lost: LossEvidence) -> Result<Self> {
+        let NameState::Live { inc } = self.state else { return Err(illegal(self, "salvage")) };
+        self.next(NameState::Salvaging { from: inc, to, cut, lost }, None)
     }
 
-    /// Restoring{from, to} → Live(to): `from` was ended, or its end is retried by the lifecycle item.
-    pub fn restored(&self) -> Result<Self> {
-        let NameState::Restoring { from, to, .. } = self.state else { return Err(illegal(self, "finish restoring")) };
+    /// Salvaging{from, to} → Live(to): `from` was ended, or its end could not be granted (it has no majority). A
+    /// salvage never aborts: its successor exists before the intent.
+    pub fn salvaged(&self) -> Result<Self> {
+        let NameState::Salvaging { from, to, .. } = self.state else { return Err(illegal(self, "finish salvaging")) };
         self.next(NameState::Live { inc: to }, Some(from))
-    }
-
-    /// Restoring{from, to} → Live(from): the restore aborted before `from` was ended, and `to` is retired. Only a
-    /// restore with a basis aborts; a declared-loss salvage's successor already exists.
-    pub fn reverted(&self) -> Result<Self> {
-        let NameState::Restoring { from, to, lost: None, .. } = self.state else { return Err(illegal(self, "revert restoring")) };
-        self.next(NameState::Live { inc: from }, Some(to))
     }
 
     /// Live(inc) in pool A → Moving{inc, A, to_pool}.
@@ -285,8 +275,8 @@ pub fn admits(previous: Option<&NameItem>, next: &NameItem) -> bool {
         (Creating { inc, .. }, Dropped) => same_place && retires(*inc),
         (Live { inc: was }, Dropping { inc }) => was == inc && same_place && same_lineage,
         (Dropping { inc }, Dropped) => same_place && retires(*inc),
-        (Live { inc }, Restoring { from, to, .. }) => from == inc && !previous.mentions(*to) && same_place && same_lineage,
-        (Restoring { from, to, .. }, Live { inc }) => same_place && ((to == inc && retires(*from)) || (from == inc && retires(*to))),
+        (Live { inc }, Salvaging { from, to, .. }) => from == inc && !previous.mentions(*to) && same_place && same_lineage,
+        (Salvaging { from, to, .. }, Live { inc }) => same_place && to == inc && retires(*from),
         (Live { inc: was }, Moving { inc, from_pool, to_pool }) => {
             was == inc && *from_pool == previous.pool && to_pool != from_pool && same_place && same_lineage
         }

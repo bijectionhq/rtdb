@@ -37,7 +37,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-use crate::application::port::{Activation, Fut, Holding, ReadableFloor, RestorableRange, RestorePoints};
+use crate::application::port::{Activation, Fut, Holding, ReadableFloor, RestorableRange, RestorePoints, Restored};
 use crate::application::{RosterWorkers, worker_client_tls};
 use crate::candidates::{self, Member, node_ref, now_ms};
 use crate::peer::{Dialer, Inc, Verdict, catalog_name, incarnation, parse_inc, stream};
@@ -381,7 +381,7 @@ impl Agent {
             Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
         })?;
         let mut database = self.residences.residence(inc, log.clone(), epoch).await?;
-        // Fork and restore children open like any database: their residence appended `Forked`, and the catalog
+        // Fork children open like any database: their residence appended `Forked`, and the catalog
         // re-incarnates the parent's pages under the child (SPEC §5.7).
         database.open_from_root().await?;
         // Readers of this holding register their roots in the domain's ledger, so collection keeps what they read.
@@ -628,6 +628,44 @@ impl Agent {
         extended.and(released)
     }
 
+    /// SPEC §5.9, in place: under this tenure, restore `inc` on its own journal, with its own keys, as of `as_of`
+    /// (UTC microseconds), then release to nobody so the next activation installs the restored head. The holder seals
+    /// its tenure first: the view closes and the writer stops, so no write lands between the seal and `Restored`. A
+    /// repeat whose head's last `Restored` is already at `as_of` answers that record and leaves the holding serving.
+    async fn restore_log(&self, inc: Inc, epoch: Epoch, as_of: i64, keep_undone: bool) -> Result<Restored> {
+        let turn = self.turn(inc);
+        let _turn = turn.lock().await;
+        {
+            let serving = self.serving(inc, epoch)?;
+            let database = serving.database();
+            let database = database.lock().await;
+            if let Some(done) = last_restored(&database).filter(|done| done.cap == as_of) {
+                return Ok(done);
+            }
+        }
+        let (log, serving) = self.take(inc, epoch).await?;
+        let restored = {
+            let database = serving.database();
+            let mut database = database.lock().await;
+            restore_to(&mut database, as_of, keep_undone).await
+        };
+        // What the database owes is read after the restore, from the head the next holder installs.
+        let owed = self.owed_at_end(inc, &serving, &log).await;
+        drop(serving);
+        let arm = match owed {
+            Ok(owed) => self.arm_owed(inc, &self.pool, &owed, false).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = arm {
+            tracing::error!(%inc, code = %error.code, "Could not arm what the restored database owes; not releasing, so its tenure fails over after q_W");
+            return restored.and(Err(error));
+        }
+        // Released either way: nothing serves under this tenure again, and a retry claims without waiting `q_W`.
+        let released = log.release(epoch, None).await.map_err(log_error);
+        let restored = restored?;
+        released.map(|()| restored)
+    }
+
     /// The database a holding serves, for steps that act on it under the holding's tenure.
     fn serving(&self, inc: Inc, epoch: Epoch) -> Result<Arc<MultiServing>> {
         self.holdings.lock().get(&inc).filter(|tenancy| tenancy.epoch == epoch)
@@ -820,6 +858,46 @@ impl Holding for Held {
             Ok(RestorePoints { readable_floor, restorable })
         })
     }
+
+    fn cut_time(&self, cut: u64) -> Fut<'_, i64> {
+        Box::pin(async move {
+            let serving = self.agent()?.serving(self.inc, self.epoch)?;
+            let database = serving.database();
+            let mut database = database.lock().await;
+            let (at, _) = database.retained_root(Some(cut)).await?;
+            let basis = rtdb_types::rtdb_v1::Basis::new(database.incarnation(), at);
+            Ok(database.basis_time(basis).await?.0)
+        })
+    }
+
+    fn restore_to(&self, as_of_micros: i64, keep_undone: bool) -> Fut<'_, Restored> {
+        Box::pin(async move { self.agent()?.restore_log(self.inc, self.epoch, as_of_micros, keep_undone).await })
+    }
+}
+
+// TODO(storage round 32): confirm signature. These two functions are the only calls into storage's in-place restore,
+// so adopting the landed API is a change here alone. Expected shape:
+// - `MultiDatabase::restore_to(&mut self, as_of: Timestamp, keep_undone: bool) -> Result<rtdb_db::Restored>`, with
+//   `Restored { cap: Timestamp, at: u64, root: Digest, kept: Option<Uuid> }`. It appends `Restored{cap, at, root}`
+//   under the current tenure, with the masking bit set (CONTRACT §5a: it changes answers at older cuts), on the same
+//   journal and keys. With `keep_undone` it first forks the pre-restore head into the incarnation `kept`. If storage
+//   fences the tenure itself, the agent's `take` before it stays as the view close; if it does not, the seal is the
+//   agent's `take`, which closes the view and stops the writer.
+// - `MultiDatabase::last_restored(&self) -> Option<rtdb_db::Restored>`: the head's last `Restored`, from its fold.
+
+/// Storage's in-place restore of the holding's database as of `as_of` (UTC microseconds).
+async fn restore_to(database: &mut MultiDatabase, as_of: i64, keep_undone: bool) -> Result<Restored> {
+    let restored = database.restore_to(rtdb_types::Timestamp(as_of), keep_undone).await?;
+    Ok(restored_answer(&restored))
+}
+
+/// The head's last `Restored`, if any: a repeat at the same time is done.
+fn last_restored(database: &MultiDatabase) -> Option<Restored> {
+    database.last_restored().as_ref().map(restored_answer)
+}
+
+fn restored_answer(restored: &rtdb_db::Restored) -> Restored {
+    Restored { cap: restored.cap.0, at: restored.at, root: restored.root, kept: restored.kept.map(Inc) }
 }
 
 #[async_trait::async_trait]

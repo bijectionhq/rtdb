@@ -5,7 +5,7 @@
 //! incarnation a name means. Its states and legal transitions are
 //! `rtdb_directory::names`; this crate decides the next step. Every
 //! multi-step operation first writes its whole intent as a name state,
-//! `Creating`, `Dropping`, `Restoring` or `Moving`, and in the same atomic
+//! `Creating`, `Dropping`, `Salvaging` or `Moving`, and in the same atomic
 //! batch arms the lifecycle due item of the incarnation whose fate it decides
 //! (`names::begin`). Every later step is idempotent and chosen by [`plan`]
 //! from the name item, read consistently, and fresh log observations alone,
@@ -16,18 +16,20 @@
 //! The laws this crate carries:
 //! - **T7.** At most one incarnation a name mentions is current and un-ended.
 //!   [`may_end`] admits `end` only for an incarnation the name names as
-//!   `Dropping` or `Restoring.from`, or no longer serves at all (R5).
+//!   `Dropping` or `Salvaging.from`, or no longer serves at all (R5).
 //! - **T13.** `Live(inc)` is written only from `Creating(inc)`, and a create's
 //!   orphan abort moves the name out of `Creating(inc)` before anything ends
 //!   `inc`. A slow creator loses the compare-and-set and reports failure.
 //! - **Genesis before binding.** An incarnation id is the stream id of its
 //!   genesis ([`Inc`]), so a name is never bound to a log nobody created, and
 //!   an unbound genesis is unreachable because ids are never reused.
+//!
+//! A restore is not planned here: it is in place, on the same incarnation,
+//! and leaves the name `Live` (the holder appends `Restored`).
 
-use rtdb_directory::{Incarnation, NameItem, NameState, Position};
+use rtdb_directory::{Incarnation, NameItem, NameState};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 pub type Digest = [u8; 32];
@@ -78,24 +80,6 @@ pub fn validate_deployment_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-/// The genesis nonce of a restore's successor: a function of the restore's
-/// intent alone, so any driver of `Restoring{from, to, cut}` rebuilds the same
-/// genesis, and so the same `to`. `attempt` is the length of the name's
-/// lineage when the intent was written. A finished restore retires `from`, so
-/// `from` is never restored again; a reverted restore retires `to` into the
-/// lineage, so the next attempt from `from` derives another successor.
-pub fn restore_nonce(from: Incarnation, cut: Position, attempt: usize) -> u128 {
-    let mut digest = Sha256::new();
-    digest.update(b"rtdb.lineage/restore\0");
-    digest.update(from.0.as_bytes());
-    digest.update(cut.to_be_bytes());
-    digest.update((attempt as u64).to_be_bytes());
-    let digest = digest.finalize();
-    let mut nonce = [0; 16];
-    nonce.copy_from_slice(&digest[..16]);
-    u128::from_be_bytes(nonce)
-}
-
 /// The genesis nonce of a create or fork child: fresh. A create's genesis is
 /// only ever made by the request that chose it; a fired lifecycle item binds
 /// or aborts, never creates (SPEC §5.7).
@@ -105,13 +89,13 @@ pub fn fresh_nonce() -> u128 {
 
 /// R5's precondition for `end` on `inc`, read from the name item with a
 /// consistent read immediately before the call: the name names `inc` as
-/// `Dropping` or `Restoring.from`, or no longer serves it at all (an aborted
+/// `Dropping` or `Salvaging.from`, or no longer serves it at all (an aborted
 /// create, a superseded or lost incarnation, or one the name never bound).
 pub fn may_end(item: Option<&NameItem>, inc: Incarnation) -> bool {
     let Some(item) = item else { return true };
     match &item.state {
         NameState::Dropping { inc: dropping } => *dropping == inc,
-        NameState::Restoring { from, to, .. } => *from == inc || *to != inc,
+        NameState::Salvaging { from, to, .. } => *from == inc || *to != inc,
         NameState::Creating { inc: current, .. } | NameState::Live { inc: current } | NameState::Moving { inc: current, .. } => {
             *current != inc
         }
@@ -147,7 +131,7 @@ pub enum Driver {
 pub struct Seen {
     /// The log of the incarnation the lifecycle item is armed for.
     pub subject: Log,
-    /// For `Restoring`, the log of `to`; otherwise `Absent`.
+    /// For `Salvaging`, the log of `to`; otherwise `Absent`.
     pub successor: Log,
 }
 
@@ -162,12 +146,8 @@ pub enum Finish {
     Abort,
     /// `Dropping(inc) → Dropped`, after `inc` ended.
     Dropped,
-    /// `Restoring{from, to} → Live(to)`.
-    Restored,
-    /// `Restoring{from, to} → Live(from)`: the restore's abort, taken only
-    /// before `end(from)` and only when `to`'s basis cannot be pinned. It
-    /// retires `to`, which never got a genesis.
-    Reverted,
+    /// `Salvaging{from, to} → Live(to)`.
+    Salvaged,
     /// `Moving{inc, A, B} → Live(inc)` in `B`.
     Moved,
 }
@@ -179,8 +159,7 @@ impl Finish {
             Self::Bind => item.bind(),
             Self::Abort => item.abort(),
             Self::Dropped => item.dropped(),
-            Self::Restored => item.restored(),
-            Self::Reverted => item.reverted(),
+            Self::Salvaged => item.salvaged(),
             Self::Moved => item.moved(),
         }
     }
@@ -188,7 +167,7 @@ impl Finish {
     /// Whether the transition retires an incarnation, whose disposal is then
     /// armed in the same batch (SPEC §5.8 step 3).
     pub fn retires(self) -> bool {
-        matches!(self, Self::Abort | Self::Dropped | Self::Restored | Self::Reverted)
+        matches!(self, Self::Abort | Self::Dropped | Self::Salvaged)
     }
 }
 
@@ -199,11 +178,6 @@ pub enum Step {
     /// request that chose the genesis does this. A fork child's recorded
     /// basis is pinned on its parent first.
     Genesis { inc: Incarnation },
-    /// Through `from`'s holder: `fork(to, basis.at)` (idempotent per child),
-    /// checked against the basis the intent recorded, arm the child's
-    /// `detach`, then create `to`'s genesis from its [`restore_nonce`]
-    /// (SPEC §5.9 step 2).
-    Successor { from: Incarnation, to: Incarnation, cut: Position },
     /// Compare-and-set the name item and clear its lifecycle item.
     Finish(Finish),
     /// Through `inc`'s holder: close the view, then `end(dispose = true)`, the
@@ -235,20 +209,15 @@ pub fn plan(item: Option<&NameItem>, subject: Incarnation, driver: Driver, seen:
             Log::Ended | Log::Absent => Step::Finish(Finish::Dropped),
             Log::Open { .. } | Log::Elsewhere | Log::Unknown => Step::End { inc: *inc },
         },
-        // The intent determines the successor's genesis, so any driver may
-        // finish a restore. Its only abort is `Finish::Reverted`, which the
-        // driver takes when the `Successor` step's pin is refused: before
-        // `end(from)`, the one step that commits the restore.
-        NameState::Restoring { from, to, cut, lost, .. } if *from == subject => match (&seen.successor, lost) {
-            (Log::Absent, None) => Step::Successor { from: *from, to: *to, cut: *cut },
-            // A salvage's successor is built by the owner's salvage, before the intent.
-            (Log::Absent, Some(_)) | (Log::Unknown | Log::Ended | Log::Elsewhere, _) => Step::Wait,
-            (Log::Open { .. }, _) => match (&seen.subject, lost) {
-                (Log::Ended | Log::Absent, _) => Step::Finish(Finish::Restored),
+        // A salvage's successor is built by the owner's salvage, before the
+        // intent, so a salvage never aborts: it waits for `to`'s log.
+        NameState::Salvaging { from, .. } if *from == subject => match &seen.successor {
+            Log::Absent | Log::Unknown | Log::Ended | Log::Elsewhere => Step::Wait,
+            Log::Open { .. } => match &seen.subject {
                 // Declared loss: the end on `from` is best effort, because a
                 // log with no majority cannot accept it (SPEC §5.9).
-                (Log::Unknown | Log::Elsewhere, Some(_)) => Step::Finish(Finish::Restored),
-                (Log::Open { .. }, _) | (Log::Unknown | Log::Elsewhere, None) => Step::End { inc: *from },
+                Log::Ended | Log::Absent | Log::Unknown | Log::Elsewhere => Step::Finish(Finish::Salvaged),
+                Log::Open { .. } => Step::End { inc: *from },
             },
         },
         NameState::Moving { inc, to_pool, .. } if *inc == subject => match &seen.subject {

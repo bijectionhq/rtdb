@@ -15,24 +15,18 @@
 //! `activate`. When another node holds it, the answer is `Redirect` and the
 //! caller sends the same request there; the recorded intent resumes.
 //!
-//! A fork or restore child starts from a parent root pinned by content. The
-//! parent's holder finds the root with `retained_root`, the intent records it
-//! as a [`Basis`] `{parent, at, root}`, and only then does a driver call the
-//! parent's `fork(child, at)`. `fork` is idempotent per child and returns its
-//! pin, so any driver redoes it and checks the pin against the record before
-//! the child's genesis or binding.
+//! A fork child starts from a parent root pinned by content. The parent's
+//! holder finds the root with `retained_root` or `fork_point`, the intent
+//! records it as a [`Basis`] `{parent, at, root}`, and only then does a driver
+//! call the parent's `fork(child, at)`. `fork` is idempotent per child and
+//! returns its pin, so any driver redoes it and checks the pin against the
+//! record before the child's genesis or binding.
 //!
-//! A fork or restore aborts while it has had no effect that commits it. A
-//! create (and so a fork) aborts through the orphan abort, `Creating(inc) →
-//! Dropped`, whenever its genesis is absent under a deadline driver or its
-//! basis cannot be pinned: a `basis-retired` or `fork-conflict` refusal, or a
-//! pin other than the recorded one. A restore aborts the same way, by the
-//! conditional transition `Restoring{from, to} → Live(from)`
-//! (`Finish::Reverted`), which clears its lifecycle item and retires `to`.
-//! It may do so only while `from` has not been ended: the `Successor` step,
-//! the only one that pins, runs before `End{from}`, and once `end(from)` is
-//! granted the restore is committed and only finishes. Either abort arms the
-//! retired child's `dispose` item; the parent drops its pin with
+//! A fork aborts while it has had no effect that commits it, through the
+//! orphan abort, `Creating(inc) → Dropped`, whenever its genesis is absent
+//! under a deadline driver or its basis cannot be pinned: a `basis-retired` or
+//! `fork-conflict` refusal, or a pin other than the recorded one. The abort
+//! arms the retired child's `dispose` item; the parent drops its pin with
 //! `ForkReleased{child}` once the child is disposed. `fork` registers the pin
 //! in the parent's own root registry; the child's first residence
 //! (`DomainStorage::residence`) appends `Forked{parent, at, root}` from its
@@ -41,12 +35,16 @@
 //! The child's genesis carries the recorded basis as its `ForkBasis{parent
 //! log, at, image: root}` (SPEC §5.7), and that basis is part of the log id,
 //! so the incarnation id commits to it: two children of the same nonce and
-//! different bases are different logs. Every path that builds a child's
-//! genesis builds it from the recorded [`Basis`]: a fork's request chooses
-//! the nonce and the basis together, and a restore's `Successor` step
-//! rebuilds `restore_nonce(from, cut, lineage)` with the intent's basis, so a
-//! redo lands on the same log. The genesis is the only record of the basis on
-//! the child's side: there is no `forks/` marker.
+//! different bases are different logs. The genesis is the only record of the
+//! basis on the child's side: there is no `forks/` marker.
+//!
+//! A restore (SPEC §5.9) is in place and writes no intent: the name stays
+//! `Live(inc)`, and `inc`'s holder seals its tenure and appends `Restored` to
+//! the same journal, with the same keys ([`Holding::restore_to`]). An erase
+//! after it therefore reaches every file and key the name ever had, which a
+//! successor incarnation could not promise for its ended predecessor before
+//! δ_e. Only a declared-loss salvage still replaces the incarnation
+//! (`Salvaging`), because a log with no majority cannot take the append.
 
 use std::{sync::Arc, time::Duration};
 
@@ -58,13 +56,13 @@ use rtdb_journal_logkeeper::{
     CellId, Durability, ForkBasis, Genesis, JournalError, Keepers, LogSpec, Lsn, PoolId, Scope, StreamConfig, StreamId,
 };
 use rtdb_lineage::{
-    Digest, Driver, Finish, Inc, Log, Seen, Step, fresh_nonce, may_end, plan, restore_nonce, validate_deployment_name,
+    Digest, Driver, Finish, Inc, Log, Seen, Step, fresh_nonce, may_end, plan, validate_deployment_name,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::port::{Activation, Holders, Holding};
+use super::port::{Activation, Holders, Holding, Restored};
 
 /// Steps one drive takes before it leaves the rest to the due item. Every
 /// operation finishes in fewer; the bound stops a livelock under contention.
@@ -107,18 +105,29 @@ pub enum Request {
     },
     /// SPEC §5.8.
     Drop { name: String },
-    /// SPEC §5.9: replace the incarnation by a fork of itself at the retained
-    /// root at `cut`.
-    Restore { name: String, cut: u64 },
-    /// SPEC §5.9 at a time: replace the incarnation by a fork of itself as of
-    /// its system time `as_of`, in microseconds, anywhere in its restorable
-    /// range. The successor pins the newest root, flushed through the head,
-    /// read as of `as_of` when that is below the root's head; the name then
-    /// moves to it as `Restore` moves it.
-    RestoreAt { name: String, as_of: i64 },
+    /// SPEC §5.9, in place: restore the name's incarnation to the system time
+    /// of its newest retained root at or below `cut`, as `RestoreAt` does.
+    Restore {
+        name: String,
+        cut: u64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        keep_undone: bool,
+    },
+    /// SPEC §5.9, in place: restore the name's incarnation, on its own
+    /// journal, as of its system time `as_of`, in microseconds, anywhere in its
+    /// restorable range. The name stays `Live` on the same incarnation. With
+    /// `keep_undone`, the pre-restore head is first forked into a new
+    /// incarnation, which the answer names. A repeat is idempotent.
+    RestoreAt {
+        name: String,
+        as_of: i64,
+        #[serde(default, skip_serializing_if = "is_false")]
+        keep_undone: bool,
+    },
     /// SPEC §5.9, declared-loss salvage, an owner step: the incarnation lost
     /// its majority, and the owner's salvage built `to` from the archive cut
     /// `cut`, with a `Lineage` record of digest `lineage` in its genesis.
+    /// Unlike a restore it moves the name to `to` (`Salvaging`).
     Salvage { name: String, to: Inc, cut: u64, lineage: Digest },
     /// SPEC §5.12: move the writer scope to `to_pool`, in the same storage domain.
     Move { name: String, to_pool: String },
@@ -158,6 +167,10 @@ pub enum Outcome {
     /// The answer to `RestorePoints`: `inc` is the incarnation that holds
     /// `name`.
     RestorePoints { name: String, inc: Inc, points: RestorePoints },
+    /// The answer to `Restore` and `RestoreAt`: `name` is still `Live(inc)`,
+    /// and `inc`'s head is `restored`. With `keep_undone`, `restored.kept` is
+    /// the incarnation that holds the pre-restore head.
+    Restored { name: String, inc: Inc, restored: Restored },
 }
 
 /// The liveness parameters of the lifecycle (SPEC §7: none decides anything).
@@ -188,7 +201,7 @@ pub const HISTORY_WINDOW: Duration = rtdb_db::DEFAULT_HISTORY_WINDOW;
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
     pub timing: Timing,
-    /// `D_fork` (SPEC §8 limit 18): a fork or restore is refused when the
+    /// `D_fork` (SPEC §8 limit 18): a fork is refused when the
     /// parent's fork depth ([`NameItem::depth`]) reaches it. This bounds the
     /// collection walks and the disposal delay across fork edges.
     pub fork_depth: u32,
@@ -247,8 +260,8 @@ impl Lifecycle {
                 self.fork(&parent, &child, point, history_window_secs).await
             }
             Request::Drop { name } => self.drop_name(&name).await,
-            Request::Restore { name, cut } => self.restore(&name, cut).await,
-            Request::RestoreAt { name, as_of } => self.restore_at(&name, as_of).await,
+            Request::Restore { name, cut, keep_undone } => self.restore(&name, cut, keep_undone).await,
+            Request::RestoreAt { name, as_of, keep_undone } => self.restore_at(&name, as_of, keep_undone).await,
             Request::Salvage { name, to, cut, lineage } => self.salvage(&name, to.into(), cut, LossEvidence { lineage }).await,
             Request::Move { name, to_pool } => self.move_pool(&name, Pool::new(to_pool)).await,
             Request::Fire { name, inc } => self.fire(&name, inc.map(Incarnation::from)).await,
@@ -360,110 +373,81 @@ impl Lifecycle {
         self.drive(name, inc, Driver::Request, None).await
     }
 
-    /// SPEC §5.9 restore: step 0 through the holder, then `Restoring{from, to,
-    /// cut, basis}` with `to` fixed by the intent, then the fork, the
-    /// successor's genesis, `end` on `from` and `Live(to)`.
-    async fn restore(&self, name: &str, cut: u64) -> Result<Outcome> {
-        let observed = self.read(name).await?.ok_or_else(|| unknown(name))?;
-        if observed.value.pool != self.pool {
-            return Ok(Outcome::Elsewhere { pool: observed.value.pool.to_string() });
-        }
-        let from = match observed.value.state {
-            NameState::Restoring { from, cut: recorded, lost: None, .. } if recorded == cut => from,
-            NameState::Live { inc: from } => {
-                // SPEC §8 limit 18, before any write. The successor keeps
-                // `from`'s depth (`NameItem::restoring` keeps the item's): it
-                // takes `from`'s place, and `from` is ended at step 3 and can
-                // gain no other child, so its edge to the successor lasts only
-                // until the successor detaches and `from`'s disposal completes.
-                // Counting it would grow the depth by one per restore for
-                // good and lock out a database that was restored `D_fork`
-                // times. The check stays: while `from` is disposing, the walks
-                // still cross that one extra edge, so a parent already at
-                // `D_fork` would put them at `D_fork + 1`.
-                self.within_fork_depth(name, &observed.value)?;
-                // Step 0 keeps `retained_root`, although `fork` pins: it
-                // refuses `basis-retired` before any write, so a retired cut
-                // costs no intent and no revert, it finds the newest
-                // retained root at or below `cut`, the only `at` `fork`
-                // accepts, and it holds that root until the intent's `fork`
-                // runs (`BASIS_HOLD`).
-                let (at, root) = match self.holders.activate(from.into()).await? {
-                    Activation::Held(holding) => match holding.retained_root(Some(cut)).await {
-                        Err(error) if error.code == "rtdb/basis-retired" => {
-                            return Err(basis_retired(holding.as_ref(), cut, error).await);
-                        }
-                        found => found?,
-                    },
-                    Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
-                    Activation::Gone => return Err(unknown(name)),
-                };
-                // `to` commits to the basis (its genesis carries it): the
-                // `Successor` step rebuilds this genesis from the recorded
-                // basis and the same nonce, and checks it is `to`.
-                let basis = Basis { parent: from, at, root, cap: None };
-                let to = incarnation(&self.genesis(
-                    restore_nonce(from, cut, observed.value.lineage.len()), &observed.value.pool, Some(&basis),
-                )?);
-                let next = observed.value.restoring(to, cut, Some(basis), None)?;
-                self.begin(name, Some(&observed), next, self.timing.lifecycle.min(BASIS_HOLD)).await?;
-                from
-            }
-            _ => return Err(busy(name)),
+    /// SPEC §5.9 at a cut: the holder maps `cut` to the system time of its
+    /// newest retained root at or below it, then restores in place as
+    /// `restore_at` does. A retired cut refuses before any effect.
+    async fn restore(&self, name: &str, cut: u64, keep_undone: bool) -> Result<Outcome> {
+        let inc = match self.live(name).await? {
+            Ok(inc) => inc,
+            Err(outcome) => return Ok(outcome),
         };
-        self.drive(name, from, Driver::Request, None).await
+        let holding = match self.holders.activate(inc.into()).await? {
+            Activation::Held(holding) => holding,
+            Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
+            Activation::Gone => return Err(unknown(name)),
+        };
+        let as_of = match holding.cut_time(cut).await {
+            Err(error) if error.code == "rtdb/basis-retired" => return Err(basis_retired(holding.as_ref(), cut, error).await),
+            found => found?,
+        };
+        self.restore_in_place(name, inc, holding.as_ref(), as_of, keep_undone).await
     }
 
-    /// SPEC §5.9 at a time: step 0 is `fork_point(as_of)` through the holder,
-    /// whose root and cap the intent records with the root's position as its
-    /// `cut`; the rest is `restore`'s. A repeat finds the intent by its cap, so
-    /// a restore at the head, which records none, is not resumed by a repeat
-    /// and answers busy until it completes.
-    async fn restore_at(&self, name: &str, as_of: i64) -> Result<Outcome> {
-        let observed = self.read(name).await?.ok_or_else(|| unknown(name))?;
-        if observed.value.pool != self.pool {
-            return Ok(Outcome::Elsewhere { pool: observed.value.pool.to_string() });
-        }
-        let from = match observed.value.state {
-            NameState::Restoring { from, basis: Some(Basis { cap: Some(cap), .. }), lost: None, .. } if cap == as_of => from,
-            NameState::Live { inc: from } => {
-                // The depth check and the refusal before any write are
-                // `restore`'s, for the same reasons.
-                self.within_fork_depth(name, &observed.value)?;
-                let (at, root, cap) = match self.holders.activate(from.into()).await? {
-                    Activation::Held(holding) => holding.fork_point(as_of).await?,
-                    Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
-                    Activation::Gone => return Err(unknown(name)),
-                };
-                if cap.is_some() && !GENESIS_CARRIES_CAP {
-                    return Err(Anomaly::unsupported(
-                        "rtdb.multi/fork-cap", "A restore below the newest root waits for the journal's fork basis to carry a cap",
-                    ));
-                }
-                let basis = Basis { parent: from, at, root, cap };
-                let to = incarnation(&self.genesis(
-                    restore_nonce(from, at, observed.value.lineage.len()), &observed.value.pool, Some(&basis),
-                )?);
-                let next = observed.value.restoring(to, at, Some(basis), None)?;
-                self.begin(name, Some(&observed), next, self.timing.lifecycle.min(BASIS_HOLD)).await?;
-                from
-            }
-            _ => return Err(busy(name)),
+    /// SPEC §5.9 at a time, in place: no intent and no name transition. The
+    /// name must be `Live(inc)` and stays so; `inc`'s holder seals its tenure
+    /// and appends `Restored` on the same journal ([`Holding::restore_to`]).
+    /// A repeat with the same `as_of` finds that record and answers it again.
+    async fn restore_at(&self, name: &str, as_of: i64, keep_undone: bool) -> Result<Outcome> {
+        let inc = match self.live(name).await? {
+            Ok(inc) => inc,
+            Err(outcome) => return Ok(outcome),
         };
-        self.drive(name, from, Driver::Request, None).await
+        let holding = match self.holders.activate(inc.into()).await? {
+            Activation::Held(holding) => holding,
+            Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
+            Activation::Gone => return Err(unknown(name)),
+        };
+        self.restore_in_place(name, inc, holding.as_ref(), as_of, keep_undone).await
     }
 
-    /// SPEC §5.9 declared-loss salvage: the same state with `lost`, whose
-    /// precondition is the salvaged successor's log. It is not bounded by
-    /// `D_fork`: the successor is built from the archive, not forked, and
-    /// keeps `from`'s depth.
+    async fn restore_in_place(
+        &self, name: &str, inc: Incarnation, holding: &dyn Holding, as_of: i64, keep_undone: bool,
+    ) -> Result<Outcome> {
+        let restored = holding.restore_to(as_of, keep_undone).await?;
+        // TODO(keep_as): bind `restored.kept` to a name of the caller's
+        // choice through the create path: `Creating{kept, basis}` at this
+        // name's depth plus one, then `Finish::Bind` once its log is open.
+        // That needs the kept fork's basis `{parent: inc, at, root, cap}` in
+        // storage's answer, which round 32 has not fixed yet. Until then the
+        // kept incarnation has no name, and only `kept` finds it.
+        Ok(Outcome::Restored { name: name.to_owned(), inc: inc.into(), restored })
+    }
+
+    /// The incarnation of `name` when it is `Live` in this pool (`Ok`), or the
+    /// outcome that sends the request elsewhere (`Err`). Any other state is busy.
+    async fn live(&self, name: &str) -> Result<std::result::Result<Incarnation, Outcome>> {
+        let observed = self.read(name).await?.ok_or_else(|| unknown(name))?;
+        if observed.value.pool != self.pool {
+            return Ok(Err(Outcome::Elsewhere { pool: observed.value.pool.to_string() }));
+        }
+        let NameState::Live { inc } = observed.value.state else { return Err(busy(name)) };
+        Ok(Ok(inc))
+    }
+
+    /// SPEC §5.9 declared-loss salvage: `Salvaging{from, to, cut, lost}`,
+    /// whose precondition is the salvaged successor's log. Salvage differs
+    /// from restore because `from` has lost its majority and can take no
+    /// `Restored` append: the owner built `to` from the archive, so the name
+    /// must move to it and `from` be ended. It is not bounded by `D_fork`:
+    /// the successor is built from the archive, not forked, and keeps
+    /// `from`'s depth.
     async fn salvage(&self, name: &str, to: Incarnation, cut: u64, lost: LossEvidence) -> Result<Outcome> {
         let observed = self.read(name).await?.ok_or_else(|| unknown(name))?;
         if observed.value.pool != self.pool {
             return Ok(Outcome::Elsewhere { pool: observed.value.pool.to_string() });
         }
         let from = match &observed.value.state {
-            NameState::Restoring { from, to: recorded, lost: Some(_), .. } if *recorded == to => *from,
+            NameState::Salvaging { from, to: recorded, .. } if *recorded == to => *from,
             NameState::Live { inc: from } => {
                 let from = *from;
                 if !matches!(self.observe(to).await, Log::Open { .. }) {
@@ -472,7 +456,7 @@ impl Lifecycle {
                         "The salvaged incarnation's log does not exist in this pool",
                     ));
                 }
-                self.begin(name, Some(&observed), observed.value.restoring(to, cut, None, Some(lost))?, self.timing.lifecycle).await?;
+                self.begin(name, Some(&observed), observed.value.salvaging(to, cut, lost)?, self.timing.lifecycle).await?;
                 from
             }
             _ => return Err(busy(name)),
@@ -623,15 +607,15 @@ impl Lifecycle {
             // history window. The window is a folded fact of the log
             // (`Record::HistoryWindow`), so every later wake and failover keeps
             // it with no table read; it is written here, before `Creating →
-            // Live` and `Restoring → Live(to)`, and by `SetHistoryWindow`.
+            // Live` and `Salvaging → Live(to)`, and by `SetHistoryWindow`.
             // Until the apply succeeds the binding step is retried like any
             // other: a redirect sends the request to the new database's holder.
-            if let Step::Finish(finish @ (Finish::Bind | Finish::Restored)) = &step
+            if let Step::Finish(finish @ (Finish::Bind | Finish::Salvaged)) = &step
                 && let Some(observed) = observed.as_ref()
             {
                 let target = match (finish, &observed.value.state) {
                     (Finish::Bind, NameState::Creating { inc, .. }) => Some(*inc),
-                    (Finish::Restored, NameState::Restoring { to, .. }) => Some(*to),
+                    (Finish::Salvaged, NameState::Salvaging { to, .. }) => Some(*to),
                     _ => None,
                 };
                 if let Some(target) = target {
@@ -648,45 +632,6 @@ impl Lifecycle {
                     let Some(genesis) = genesis.clone().filter(|genesis| incarnation(genesis) == inc) else {
                         return Ok(self.pending(name, observed.as_ref()));
                     };
-                    match self.keepers.create(genesis).await {
-                        Ok(_) | Err(JournalError::Ended { .. }) => {}
-                        Err(error) => return Err(journal(error)),
-                    }
-                }
-                Step::Successor { from, to, cut } => {
-                    let holding = match self.holders.activate(from.into()).await? {
-                        Activation::Held(holding) => holding,
-                        Activation::Redirect(node) => return Ok(Outcome::Redirect { node }),
-                        Activation::Gone => return self.wait(name, &key, driver, observed.as_ref()).await,
-                    };
-                    let item = &observed.as_ref().ok_or_else(|| unknown(name))?.value;
-                    // Step 0 found and held the basis; `fork` pins it. The
-                    // successor's genesis carries it, so `to` is rebuilt
-                    // from the same nonce and the recorded basis.
-                    let NameState::Restoring { basis: Some(basis), .. } = &item.state else {
-                        return Err(Anomaly::fault("rtdb.multi/restore-basis", "The restore's intent records no basis"));
-                    };
-                    let basis = *basis;
-                    let genesis = self.genesis(restore_nonce(from, cut, item.lineage.len()), &item.pool, Some(&basis))?;
-                    if incarnation(&genesis) != to {
-                        return Err(Anomaly::fault(
-                            "rtdb.multi/restore-successor",
-                            "The restore's successor is not the genesis its intent determines",
-                        ));
-                    }
-                    if basis.parent != from || !self.pinned(holding.as_ref(), to, &basis).await? {
-                        // Before `end(from)`, so the restore may still abort:
-                        // `from` serves again and `to` is retired.
-                        let observed = observed.ok_or_else(|| unknown(name))?;
-                        if !self.finish(name, &observed, Finish::Reverted).await? {
-                            continue;
-                        }
-                        return Err(Anomaly::new(
-                            AnomalyCategory::NotFound,
-                            "rtdb.multi/restore-reverted",
-                            format!("The root the restore of {name} to {cut} recorded can no longer be pinned; {name} serves its previous database"),
-                        ));
-                    }
                     match self.keepers.create(genesis).await {
                         Ok(_) | Err(JournalError::Ended { .. }) => {}
                         Err(error) => return Err(journal(error)),
@@ -827,7 +772,7 @@ impl Lifecycle {
 
     async fn seen(&self, observed: Option<&Versioned<NameItem>>, subject: Incarnation) -> Seen {
         let successor = match observed.map(|observed| &observed.value.state) {
-            Some(NameState::Restoring { from, to, .. }) if *from == subject => self.observe(*to).await,
+            Some(NameState::Salvaging { from, to, .. }) if *from == subject => self.observe(*to).await,
             _ => Log::Absent,
         };
         Seen { subject: self.observe(subject).await, successor }
@@ -846,7 +791,7 @@ impl Lifecycle {
     }
 
     /// The genesis of a new incarnation written and read by `pool`, with the
-    /// fork basis `basis` for a fork or restore child. The incarnation id is
+    /// fork basis `basis` for a fork child. The incarnation id is
     /// its stream id, known before any I/O, and it commits to the basis.
     fn genesis(&self, nonce: u128, pool: &Pool, basis: Option<&Basis>) -> Result<Genesis> {
         let invalid = || Anomaly::incorrect("rtdb.multi/lifecycle-scope", "Invalid cell or pool name");
@@ -933,7 +878,7 @@ impl Lifecycle {
         Err(Anomaly::incorrect(
             "rtdb.multi/fork-depth",
             format!(
-                "{parent} is {} fork edges from its root, and a fork or restore is refused at depth {} (D_fork)",
+                "{parent} is {} fork edges from its root, and a fork is refused at depth {} (D_fork)",
                 item.depth, self.fork_depth,
             ),
         ))
@@ -953,7 +898,7 @@ fn within_history_limit(history_window_secs: Option<u64>) -> Result<()> {
     }
 }
 
-/// Restore step 0's `rtdb/basis-retired` refusal (`retained`), its message
+/// A restore's `rtdb/basis-retired` refusal (`retained`), its message
 /// naming the restorable range and the readable floor (SPEC §5.9). The code,
 /// category and context stay the holder's; a failure to read them keeps its
 /// message.
@@ -966,6 +911,10 @@ async fn basis_retired(holding: &dyn Holding, cut: u64, mut retained: Anomaly) -
         range.from_micros, range.through_micros, floor.system_time_micros, floor.history_window_secs,
     ));
     retained
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn unknown(name: &str) -> Anomaly {
@@ -993,7 +942,10 @@ mod request_tests {
     #[test]
     fn a_restore_at_a_time_and_a_fork_as_of_one_travel_as_the_control_plane_writes_them() {
         let restore: Request = serde_json::from_value(serde_json::json!({"operation": "restore_at", "name": "orders", "as_of": 150})).unwrap();
-        assert_eq!(restore, Request::RestoreAt { name: "orders".into(), as_of: 150 });
+        assert_eq!(restore, Request::RestoreAt { name: "orders".into(), as_of: 150, keep_undone: false });
+        let kept: Request = serde_json::from_value(serde_json::json!({"operation": "restore", "name": "orders", "cut": 9, "keep_undone": true})).unwrap();
+        assert_eq!(kept, Request::Restore { name: "orders".into(), cut: 9, keep_undone: true });
+        assert!(serde_json::to_value(&restore).unwrap().get("keep_undone").is_none(), "keep_undone is omitted when false");
         let fork: Request = serde_json::from_value(serde_json::json!({"operation": "fork", "parent": "orders", "child": "copy", "at": null, "as_of": 150})).unwrap();
         assert_eq!(fork, Request::Fork { parent: "orders".into(), child: "copy".into(), at: None, as_of: Some(150), history_window_secs: None });
         let old: Request = serde_json::from_value(serde_json::json!({"operation": "fork", "parent": "orders", "child": "copy", "at": 7})).unwrap();

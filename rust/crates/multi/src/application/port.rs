@@ -59,6 +59,34 @@ pub trait Holding: Send + Sync {
     /// `history_floor()`, restore and fork land only on a retained `Announce`
     /// with `through ≤ cut`. The window is never a restore range.
     fn restore_points(&self) -> Fut<'_, RestorePoints>;
+    /// The system time, in microseconds, of the newest retained root at or
+    /// below the position `cut`: what `Request::Restore{cut}` restores to.
+    /// Refuses `rtdb/basis-retired` as `retained_root` does.
+    fn cut_time(&self, cut: u64) -> Fut<'_, i64>;
+    /// SPEC §5.9, in place: seals this holding's tenure, then restores the
+    /// same incarnation, on the same journal with the same keys, as of its
+    /// system time `as_of_micros`, appending `Restored{cap, at, root}` with
+    /// the masking bit (CONTRACT §5a). With `keep_undone`, storage first
+    /// forks the pre-restore head into a new incarnation, reported as
+    /// `kept`. Idempotent: when the head's last `Restored` is already at
+    /// `as_of_micros`, it answers that record and changes nothing. The
+    /// holding ends: the next activation installs the restored head.
+    fn restore_to(&self, as_of_micros: i64, keep_undone: bool) -> Fut<'_, Restored>;
+}
+
+/// The answer to an in-place restore: the head's `Restored` record.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Restored {
+    /// The system time, in microseconds, the database now reads as of.
+    pub cap: i64,
+    /// The `through` of the root the restore starts from.
+    pub at: u64,
+    /// That root's top-page digest.
+    pub root: Digest,
+    /// With `keep_undone`, the new incarnation that holds the pre-restore
+    /// head. No name is bound to it yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<Inc>,
 }
 
 /// The answer to `Request::RestorePoints`: the readable floor and the

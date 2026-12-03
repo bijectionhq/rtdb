@@ -130,7 +130,7 @@ impl Ingress {
         }))
     }
 
-    /// A1: SNI name to incarnation and pools. `Creating`, `Dropping` and `Restoring` are refused retryably; `Moving`
+    /// A1: SNI name to incarnation and pools. `Creating`, `Dropping` and `Salvaging` are refused retryably; `Moving`
     /// tries the target pool first. A cached name is an eventual read; a re-resolve after `Gone` is consistent.
     pub async fn resolve(&self, name: &str, fresh: bool) -> Result<Resolved> {
         let cached = if fresh { None } else { self.names.get(&name.to_owned()) };

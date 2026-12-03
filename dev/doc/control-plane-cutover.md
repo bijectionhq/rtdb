@@ -54,23 +54,19 @@ The integration pass made these changes:
 This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf4fe4..cb96929919`):
 
 - **Fork pins.** `Holding::fork` and `Held::fork` return the pin `(at, root)` that `MultiDatabase::fork` returns.
-  `NameState::Creating` and `NameState::Restoring` carry an optional `rtdb_directory::Basis {parent, at, root}`.
+  `NameState::Creating` carries an optional `rtdb_directory::Basis {parent, at, root}`.
   A fork finds the root with `retained_root`, records the basis in the `Creating` intent, and only then calls `fork`.
   The drive pins the basis before the child's genesis and again before binding, so a deadline driver that finds the intent after a crash redoes `fork` with the same `at`.
   When the returned pin differs from the recorded basis, or the parent refuses `rtdb/basis-retired` or `rtdb/fork-conflict`, the create aborts, as an orphan create does.
-  Restore records the same basis in `Restoring`, and `Step::Successor` forks at `basis.at`, not at `cut`.
-- **Abort before effect.** A restore aborts like a create, as long as `end(from)` has not been granted.
-  If the `Successor` step's pin is refused (`basis-retired`, `fork-conflict` or a different pin), the driver applies `Restoring{from, to} → Live(from)` (`Finish::Reverted`) as a conditional transition.
-  That transition clears the lifecycle item, retires `to` into the lineage and arms `to`'s `dispose`.
-  Once `end(from)` is granted the restore is committed and only finishes.
-  `restore_nonce` takes the lineage length as its attempt, so a restore retried after a revert derives a new successor.
+  (This pass also had restore fork a successor; the in-place restore pass below replaced that.)
+- **Abort before effect.** A fork aborts through the orphan abort, `Creating(inc) → Dropped`.
   Every aborted child gets a `dispose`; the parent drops its pin with `ForkReleased{child}` once the child is disposed.
   One race is left for storage: a driver that read the intent before the abort can run `fork` after the child's disposal and write the marker again.
   That marker keeps the parent's root from collection for good. It is a leak, not a safety problem.
   Storage should refuse `fork` for a child that has a `disposed/<child>` tombstone, or `collect` should ignore such markers.
 - **`retained_root` stays.** `fork` pins only a root announced exactly at its `at`.
   Only `retained_root` makes that root at the head (it flushes) or finds the newest retained one at or below `cut`.
-  It also refuses `rtdb/basis-retired` before any write, which restore step 0 needs because a restore cannot abort once its intent is written.
+  It also refuses `rtdb/basis-retired` before any write, which `Restore{cut}` uses (through `Holding::cut_time`) to refuse a retired cut before any effect.
   Its hold lasts 15 minutes. An intent that records a basis therefore arms its lifecycle item within `BASIS_HOLD`, which is 12 minutes (15 minutes less a 3-minute margin).
 - **Who writes `Forked`.** Storage does.
   The parent's `fork(child, at)` registers the pin in the parent's own root registry (no `forks/` marker).
@@ -107,11 +103,8 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   It is fixed when `Creating` is written: 0 for a create, and the parent's `depth + 1` for a fork.
   Every later transition keeps it, and `names::admits` refuses a transition that changes it or a `Creating` whose depth disagrees with its basis.
   A fork therefore reads its parent's depth from the parent's `Live` item and never walks the lineage.
-  A fork, or a restore of `from`, is refused with `rtdb.multi/fork-depth` (category incorrect) when the parent's depth has reached `D_fork`; the check runs before any intent is written.
-  A restore's successor keeps `from`'s depth instead of adding one.
-  It takes `from`'s place, and `from` is ended at step 3 and can gain no other child, so the extra edge lasts only until the successor detaches and `from`'s disposal completes.
-  Adding one per restore would lock out a database that was restored `D_fork` times.
-  The check stays for restores because, while `from` is disposing, the walks still cross that extra edge.
+  A fork is refused with `rtdb.multi/fork-depth` (category incorrect) when the parent's depth has reached `D_fork`; the check runs before any intent is written.
+  A restore is in place and creates no fork edge, so it is not checked and changes no depth.
   A declared-loss salvage forks nothing and is not checked; its successor keeps `from`'s depth.
   `D_fork` is `application::LifecycleOptions.fork_depth` (default `FORK_DEPTH = 8`), carried by `NodeSettings.lifecycle` and set by `rtdb-multi node --fork-depth N`.
   The lifecycle timings (`Timing`) now travel in the same options but keep their defaults; no flag sets them yet.
@@ -123,9 +116,9 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
   - **Default.** `rtdb-multi node --history-window SECONDS` (default `HISTORY_WINDOW` = 7 days, refused over 35 days at startup) sets `LifecycleOptions.history_window`.
     It is only the value a create, fork or window change uses when its request gives none. The resolved value is always written to the item, so only an item written before the field reads `None` (and takes the default).
   - **Create, fork and restore.** `Request::Create` and `Request::Fork` take an optional `history_window_secs`.
-    A fork uses the request's window, else its parent's, else the default. A restore or salvage keeps the item's window, so the successor keeps `from`'s: every transition but `Creating` and `Live → Live` keeps it (`names::admits`).
+    A fork uses the request's window, else its parent's, else the default. A restore keeps the log's own window. A salvage keeps the item's window, so the successor keeps `from`'s: every transition but `Creating` and `Live → Live` keeps it (`names::admits`).
   - **Validated before any intent.** A window over `rtdb_db::MAX_HISTORY_WINDOW` (35 days) is refused with `rtdb.multi/history-window`, the code `MultiDatabase::set_history_window` uses.
-  - **Applied before `Live`.** The drive runs `Finish::Bind` (`Creating → Live`, create and fork) and `Finish::Restored` (`Restoring → Live(to)`, restore and salvage) only once it has applied the item's window to the new incarnation.
+  - **Applied before `Live`.** The drive runs `Finish::Bind` (`Creating → Live`, create and fork) and `Finish::Salvaged` (`Salvaging → Live(to)`) only once it has applied the item's window to the new incarnation.
     To apply it, the drive activates the incarnation and calls `Holding::set_history_window`, which appends only when `history_window()` differs.
     A redirect sends the request to the new incarnation's holder. `Gone` waits on the lifecycle item, and a failure fails the step, which is retried like the others.
     So a `Live` name always has its window in its log, and the install path does no per-name work.
@@ -135,7 +128,7 @@ This pass adopts the storage names rtdb-3c landed on `main` (holder lane `8c45bf
 - **Restore points (SPEC §5.9, limit 12; EG-W4).** A fork or restore can land on any system time in the restorable range, as a fork of the current root capped at that time (storage `0ca17b9e60`…`8a15a2bc6e`). The readable floor and the restorable range are reported apart.
   - **Query.** `Request::RestorePoints{name}` (role `Reconcile`, read only) resolves like any name request and is answered by the holder through `Holding::restore_points`. Activating wakes a parked database, which is acceptable for a query.
   - **Answer.** `port::RestorePoints { readable_floor: {system_time_micros, history_window_secs}, restorable: {from_micros, through_micros} }`, from `history_floor()`, `history_window()` and `MultiDatabase::restorable_range()` (read only, no flush or hold).
-  - **Step 0 refusal.** A `rtdb/basis-retired` refusal keeps its code, category and context, and its message names the restorable range and the readable floor.
+  - **Restore refusal.** A `rtdb/basis-retired` refusal of `Restore{cut}` keeps its code, category and context, and its message names the restorable range and the readable floor.
 - **Disposal completes through collection (SPEC §5.8 steps 4–7).** Storage no longer deletes a disposed incarnation's root registry: `DomainStorage::dispose` tombstones its roots, and its files go only once the tombstones have lapsed (`c86d75fd21`, `9af7022bcc`).
   - **The `dispose` item drives it.** When the item fires, the deadlines class sends `Dispose{inc}` to a node of the pool, and `Agent::dispose` runs there. No node needs to hold `inc`. The agent first reads the item's version, then runs `DomainStorage::dispose` (step 5, idempotent) and `DomainStorage::collect_disposed(inc)`, and acts on the answer:
     - `Remaining{until}`: it re-arms the item at `until`, which is about one collection grace ahead. `until` is a `rtdb_types::Timestamp` in microseconds, and the item's `due_at` is `Millis`, so the agent divides by 1000 and fires no sooner than one second from now.
@@ -160,16 +153,39 @@ This pass adopts Logkeeper main `7d93a78` (fork basis in the root genesis), `bb6
 - **Fork basis in the child's genesis (SPEC §5.7).** `GenesisSpec.fork: Option<ForkBasis{parent, at, image}>` is part of the root bytes, so of the log id.
   The adapter's `LogSpec` gains `fork: Option<ForkBasis>`; `Keepers::genesis` passes it through and refuses a malformed basis (`parent == 0` or `at == 0`) with `InvalidInput` before any I/O.
   `HeadLin.fork` exposes `View.fork`: a reader of a child learns its basis from the log.
-  A fork or restore child's genesis carries `ForkBasis{parent: StreamId(parent inc), at: basis.at, image: basis.root}`, built from the recorded `Basis` (`lifecycle::fork_basis`). A create carries `None`.
+  A fork child's genesis carries `ForkBasis{parent: StreamId(parent inc), at: basis.at, image: basis.root}`, built from the recorded `Basis` (`lifecycle::fork_basis`). A create carries `None`.
 - **The incarnation id covers the basis.** `incarnation(&genesis)` is the stream id, so two children with the same nonce and different bases are different logs. Every genesis of a child is built from the basis its intent records:
   - A fork's request builds the basis first, then the genesis from a fresh nonce and that basis, and records both in `Creating`. Only that request holds the nonce, so only it creates the log; a deadline driver that finds the intent without it takes the orphan abort, as before.
-  - A restore's step 0 builds the basis first, then `to = incarnation(genesis(restore_nonce(from, cut, lineage), basis))`. The `Successor` step reads the recorded basis from `Restoring`, rebuilds the genesis from the same nonce and that basis, and refuses `rtdb.multi/restore-successor` unless it is `to`. A redo after a crash therefore lands on the same log.
 - **The genesis is the child's only record of its basis.** The `forks/<child>` marker is deleted (storage seams lane). The first residence builds `Forked{parent, at, root}` from `HeadLin.fork` alone, with parent = `Uuid::from_u128(fork.parent.0)`. The parent's pins live in its root registry and are released by `ForkReleased{child}` once the child has its own registered root or is disposed.
 - **Renewal in place (SPEC P6).** `rtdb_journal_logkeeper::Keepers::renew(&rtdb_identity::NodeIdentity) -> io::Result<()>` converts to Logkeeper's `transport::NodeIdentity` and calls Logkeeper's `Keepers::renew`. It refuses another key or other names, and keeps the current chain on any refusal. A handle built with `Keepers::over` has no certificate and returns `Ok`.
   `rtdb_identity::Renewal::on_renew(InstallHook)` registers a consumer of the chain; `InstallHook = Arc<dyn Fn(&NodeIdentity) -> Result<()> + Send + Sync>`.
   A renewal counts only once every hook has installed it, and the standing follows the validity the consumers present. If a hook fails, the renewal loop retries the hooks (not the CA) every `Policy.retry`, and the standing stays on the old chain.
   `rtdb-multi node` registers the keepers' hook right after `Keepers::connect`. Holders therefore never release because of a renewal. `Standing::Release` before expiry stays only as the fallback when renewal, or its install, has failed until `release_lead` before the presented chain expires.
 - **Archive roots.** Since `7d907fd`, keepers write a log's archive root on `Create`. RTDB's create path calls `Keepers::create` and needs no archive bucket access for it.
+
+### The in-place restore pass
+
+Restore no longer forks a successor incarnation, ends the old one and moves the name.
+That design broke erasure: an erase in the successor never reached the ended predecessor's files and keys before δ_e.
+A restore now happens in place, on the same incarnation, journal, keys and name (SPEC §5.9).
+
+- **Requests.** `Request::RestoreAt{name, as_of, keep_undone}` and `Request::Restore{name, cut, keep_undone}` (`keep_undone` is serde default `false` and omitted when false).
+  Both resolve the name item, which must be `Live(inc)`, activate `inc`'s holder, and call `Holding::restore_to(as_of_micros, keep_undone) -> Restored`.
+  `Restore{cut}` first maps the cut to the system time of the newest retained root at or below it (`Holding::cut_time`: `retained_root(Some(cut))`, then `MultiDatabase::basis_time`).
+  The answer is `Outcome::Restored{name, inc, restored: {cap, at, root, kept}}`.
+- **No intent, no transition.** The name item is only read as `Live(inc)` and stays `Live(inc)`; there is no CAS, no lifecycle item and nothing for `reconcile.rs` to resume.
+  A concurrent drop or move is decided by the log: the holder's tenure is fenced or the log is ended, and the restore's append is refused.
+- **Holder side (`Agent::restore_log`).** Under the holding's tenure and its turn lock, the holder:
+  1. answers the head's last `Restored` when it is already at `as_of`, and changes nothing (idempotent repeat);
+  2. seals its tenure: the view closes and the writer stops (`take`), so no write lands between the seal and `Restored`;
+  3. calls storage's `MultiDatabase::restore_to`, which appends `Restored{cap, at, root}` on the same journal;
+  4. arms what the restored head owes, then releases to nobody, so the next activation installs the restored head.
+  The storage calls sit in two functions behind one `TODO(storage round 32): confirm signature` in `agent.rs`, so adopting the landed API is a one-spot change. If `restore_to` fences the tenure itself, step 2 stays as the view close.
+- **Masking.** A `Restored` record changes answers at older cuts, so it is appended with the masking bit (CONTRACT §5a). Storage sets it; the control plane only calls `restore_to`.
+- **`keep_undone`.** Storage first forks the pre-restore head into a new incarnation and reports it as `kept`, which the answer carries so the caller can find it. Binding it to a name of the caller's choice (`keep_as`) is not done yet (see the gaps).
+- **Salvage still moves the name.** A declared-loss salvage builds a new incarnation from the archive because the old log has lost its majority and cannot take an append. It keeps its own minimal state, `Salvaging{from, to, cut, lost}`, and its existing steps: wait for `to`'s log, `End{from}` (best effort), then `Finish::Salvaged` (`Salvaging → Live(to)`). `End{successor}` otherwise remains only for drop and pool moves.
+- **Deleted.** `NameState::Restoring` and its `admits` rules, `NameItem::{restoring, restored, reverted}`, `rtdb_lineage::{restore_nonce, Step::Successor, Finish::{Restored, Reverted}}`, the `Successor` step, the revert path and the rule that a restore keeps the fork depth.
+- **Name states** (`rtdb_directory::names`): `Creating{inc, basis?}`, `Live{inc}`, `Dropping{inc}`, `Salvaging{from, to, cut, lost}`, `Moving{inc, from_pool, to_pool}` and `Dropped`. A restore is not among them.
 
 ### Cell-scoped roles
 
@@ -355,6 +371,10 @@ pub async fn fork(&mut self, child: rtdb_lineage::Inc, at: u64) -> Result<(u64, 
 pub async fn set_history_window(&mut self, window: Duration) -> Result<()>;   // landed: holder only; rtdb.multi/history-window past 35 d
 pub fn history_window(&self) -> Duration;                                     // landed: the head's fold
 pub fn history_floor(&self) -> Timestamp;                                     // landed: the readable floor
+pub async fn basis_time(&self, basis: rtdb_types::rtdb_v1::Basis) -> Result<Timestamp>;   // landed: Restore{cut} maps its root's through to a time
+pub async fn restore_to(&mut self, as_of: Timestamp, keep_undone: bool) -> Result<Restored>;   // new (seams round 32): in place, appends Restored with the masking bit
+pub fn last_restored(&self) -> Option<Restored>;                              // new (seams round 32): the head's last Restored, for idempotence
+pub struct Restored { pub cap: Timestamp, pub at: u64, pub root: rtdb_lineage::Digest, pub kept: Option<Uuid> }   // new: kept = the keep_undone fork
 pub fn retained_roots(&self) -> Vec<RetainedRoot>;                            // new: read only, newest first, the set newest_retained_announce chooses from
 pub struct RetainedRoot { pub through: u64, pub root: rtdb_lineage::Digest, pub t_through: Timestamp, pub kind: RetainedKind }   // new
 pub enum RetainedKind { Head, Recovery, Held }                                // new: the newest Announce, a recovery root, kept only by a Hold
@@ -441,7 +461,10 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 ## Known functional gaps
 
 - **Renewal of other chain copies.** Only the keepers' transport registers an install hook. Any other consumer that copies the chain at startup, rather than reading `NodeIdentity` at each handshake, keeps the old chain until it reconnects.
-- **A restore past the root's hold.** A restore's basis is held for 15 minutes only. If no driver reaches `fork` within that time, the restore reverts to `Live(from)`, and the owner must ask again at a cut that is still retained.
+- **In-place restore waits for storage round 32.** `MultiDatabase::restore_to` and `last_restored` are not on `main`; `agent.rs` is written against the expected shape behind one `TODO(storage round 32)`.
+- **`keep_undone` forks have no name.** The kept incarnation is reported in `Outcome::Restored` only. Binding it to a caller-chosen name (`keep_as`) through the create path needs its basis in storage's answer; until then nothing arms its `detach` or `dispose`, so an unwanted kept fork is a storage leak (`TODO(keep_as)` in `lifecycle.rs`).
+- **A restore drops the holding.** The holder releases after `Restored`, so open sessions reconnect and the next activation reinstalls the restored head.
+- **Items written as `restoring`.** A name item left in the old `Restoring` state no longer deserializes. None should exist before the cutover runs.
 - **History windows of names bound before O7.** The window is written to the log only before a name goes `Live` and by `SetHistoryWindow`. A name that was already `Live` before this change has `history_window_secs = None` and a log window of zero, which keeps no history, until someone sends it `SetHistoryWindow`. A one-off sweep over the existing names would close this gap. Fork children that were woken first by their `detach` item are no longer a gap: they are bound only after their window is applied.
 - **Erasure deadlines after a crash.** The commit-time arm closes the window in which an obligation could arise after the last tend and be lost to a crash. The gap remains only when that arm fails. Storage then raises `rtdb_obligation_arm_failed` and still acknowledges the commit, and `tend` (every `TEND_EVERY`) is the backstop. A crash before the next tend leaves the obligation unarmed until something next activates the database. Overlapping arms (two commit-time arms, or one beside `tend` or a park) no longer leave an older set's times in the table: each write is conditioned on its fold's `through`, so the newest fold wins whichever lands last.
 - **Pool moves.** A move does not check that both pools share a storage domain. The lifecycle cannot map a pool to its domain.
