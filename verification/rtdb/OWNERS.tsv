@@ -795,6 +795,9 @@ verification/rtdb/evidence/W2-position-offset-allium.md	r-w2-replication
 verification/rtdb/evidence/W2-positional-db-control.md	r-w2-replication
 verification/rtdb/evidence/W2-fact-history-retirement.md	r-w2-replication
 verification/rtdb/evidence/W2-ordinary-frame-buffer.md	r-w2-replication
+verification/rtdb/evidence/W2-protobuf-wire-port-inventory-scoped.md	r-w2-replication
+verification/rtdb/evidence/W2-protobuf-wire-port-inventory.md	r-w2-replication
+verification/rtdb/evidence/W2-protobuf-wire-port-landed.md	r-w2-replication
 verification/rtdb/evidence/W2-ranged-artefact-id-landed.md	r-w2-replication
 verification/rtdb/evidence/W2-stored-append-receipts.md	r-w2-replication
 verification/rtdb/evidence/W2-chained-buffer-offload.md	r-w2-replication
