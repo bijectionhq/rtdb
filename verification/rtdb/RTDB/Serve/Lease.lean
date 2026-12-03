@@ -104,6 +104,67 @@ theorem completed_renewal_permits_iff {requestedAt completedAt now window : Nat}
 
 example : completeRenewal 0 defaultWindow defaultWindow true = none := rfl
 
+inductive ServingView where
+  | held (epoch : Nat) (lease : Option ServingLease)
+  | closed (epoch : Nat)
+
+def ServingView.epoch : ServingView → Nat
+  | .held epoch _ | .closed epoch => epoch
+
+def ServingView.admits (view : ServingView) (epoch now : Nat) : Prop :=
+  match view with
+  | .held current lease => current = epoch ∧ permits lease now
+  | .closed _ => False
+
+/-- The transition label records the epoch of an outbound release. -/
+inductive ViewStep : ServingView → Option Nat → ServingView → Prop where
+  | renew {epoch lease renewed requested completed window authorized} :
+      completeRenewal requested completed window authorized = some renewed →
+      ViewStep (.held epoch lease) none (.held epoch (some renewed))
+  | close {epoch lease} : ViewStep (.held epoch lease) none (.closed epoch)
+  | send {epoch} : ViewStep (.closed epoch) (some epoch) (.closed epoch)
+  | begin {old next} : old < next →
+      ViewStep (.closed old) none (.held next none)
+
+theorem ViewStep.epoch_nondecreasing {before sent after} (step : ViewStep before sent after) :
+    before.epoch ≤ after.epoch := by
+  cases step <;> simp [ServingView.epoch] <;> omega
+
+inductive ViewTrace (start : ServingView) : ServingView → Prop where
+  | initial : ViewTrace start start
+  | step {before sent after} : ViewTrace start before → ViewStep before sent after →
+      ViewTrace start after
+
+theorem after_closure {epoch view} (trace : ViewTrace (.closed epoch) view) :
+    view = .closed epoch ∨ epoch < view.epoch := by
+  induction trace with
+  | initial => exact Or.inl rfl
+  | step _ transition previous =>
+    rcases previous with same | advanced
+    · subst_vars
+      cases transition
+      · exact Or.inl rfl
+      · exact Or.inr (by assumption)
+    · exact Or.inr (Nat.lt_of_lt_of_le advanced transition.epoch_nondecreasing)
+
+theorem release_closes_view {before after view : ServingView} {released serving now : Nat}
+    (sent : ViewStep before (some released) after) (later : ViewTrace after view)
+    (admitted : view.admits serving now) : before = .closed released ∧ released < serving := by
+  cases sent
+  refine ⟨rfl, ?_⟩
+  rcases after_closure later with closed | advanced
+  · subst view
+    exact False.elim admitted
+  · cases view with
+    | closed _ => exact False.elim admitted
+    | held current _ =>
+      change released < current at advanced
+      exact admitted.1 ▸ advanced
+
+example : ¬ ViewStep (.held 7 (some ⟨0, 30⟩)) (some 7) (.closed 7) := by
+  intro sent
+  cases sent
+
 theorem restart_never_extends (now : Nat) : ¬ permits restart now := by
   simp [permits, restart]
 
