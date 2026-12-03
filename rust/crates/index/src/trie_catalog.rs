@@ -196,7 +196,8 @@ impl TableTries {
     /// Moves `trie`'s entity-directory and search-run records into the table's manifests, keeping its other artefacts.
     /// A published trie's search runs carry the object names its descriptor holds them under, and every one is active:
     /// the bounded catalog has already retired the runs a merge replaced.
-    fn install_derived(&mut self, trie: &mut CatalogTrie, as_of: Timestamp) -> Result<()> {
+    /// Their term directories go to `directories`, for [`crate::search_manifest::SearchManifest::install_published_directories`] once every trie is in.
+    fn install_derived(&mut self, trie: &mut CatalogTrie, directories: &mut Vec<log_pb::TermDirectoryRoot>, as_of: Timestamp) -> Result<()> {
         if let TrieObjects::Published { derived, .. } = &trie.objects {
             let runs = derived.iter().filter(|(record, _)| record.kind() == rtdb_format::search_manifest::RECORD_KIND)
                 .map(|(record, name)| -> Result<_> {
@@ -207,7 +208,10 @@ impl TableTries {
                 }).collect::<Result<Vec<_>>>()?;
             trie.artefacts.retain(|record| record.kind() != rtdb_format::search_manifest::RECORD_KIND);
             let search = std::sync::Arc::make_mut(&mut self.search);
-            for (run, root) in runs { search.install_published(run, root, as_of); }
+            for (run, root) in runs {
+                search.install_published(run);
+                directories.extend(root);
+            }
         }
         let (mut directory, mut search) = (Vec::new(), Vec::new());
         let mut held = Vec::with_capacity(trie.artefacts.len());
@@ -347,8 +351,9 @@ impl TrieCatalog {
         let mut state = TableTries::default();
         let mut tries: Vec<_> = tries.into_iter().collect();
         tries.sort_by(|left, right| left.key.cmp(&right.key));
+        let mut directories = Vec::new();
         for mut trie in tries {
-            state.install_derived(&mut trie, as_of)?;
+            state.install_derived(&mut trie, &mut directories, as_of)?;
             trie.state = TrieState::Live;
             let shard = state.shards.entry(Shard::of(&trie.key)).or_default();
             if shard.tries.contains_key(&trie.key.through()) {
@@ -356,6 +361,7 @@ impl TrieCatalog {
             }
             shard.insert(trie);
         }
+        if !directories.is_empty() { Arc::make_mut(&mut state.search).install_published_directories(directories, as_of); }
         let mut next = self.clone();
         next.tables.insert(table, Arc::new(state));
         Ok(next)
@@ -495,10 +501,12 @@ impl TrieCatalog {
         let mut next = self.clone();
         let expiring_metadata = table.stores_expiring_transaction_metadata();
         let state = next.table_or_default(table);
+        let mut directories = Vec::new();
         for mut trie in tries {
-            state.install_derived(&mut trie, as_of)?;
+            state.install_derived(&mut trie, &mut directories, as_of)?;
             state.apply(trie, self.file_size_target, as_of, expiring_metadata)?;
         }
+        if !directories.is_empty() { Arc::make_mut(&mut state.search).install_published_directories(directories, as_of); }
         Ok(next)
     }
     pub fn without_tries(&self, table: &TableRef, keys: &BTreeSet<TrieKey>) -> Self {

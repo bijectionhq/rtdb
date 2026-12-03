@@ -139,18 +139,31 @@ impl SearchManifest {
         }
     }
 
-    /// Installs a run a live published trie's descriptor holds as active, with its term directory if it carries one.
+    /// Installs a run a live published trie's descriptor holds as active.
     /// The bounded catalog decides which runs are live, so no replacement or extent check applies, and two runs over one
     /// trie, told apart by their digests, are both active.
-    pub fn install_published(&mut self, run: SearchRun, term_directory: Option<TermDirectoryRoot>, as_of: Timestamp) {
+    pub fn install_published(&mut self, run: SearchRun) {
         let Ok(id) = run.identity() else { return; };
-        if let Some(root) = term_directory {
-            let key = (run.definition_id().to_owned(), run.definition_version());
+        self.active.insert(id, run);
+    }
+
+    /// Installs, per generation, the published term directory that covers the generation's active runs, and retires the rest.
+    /// Each run's file carries the directory as of its own publication, so which one is current is known only once every
+    /// published run is installed, whatever order the files arrive in.
+    /// Where none covers the active runs, the generation is still building and the last one given stands.
+    pub fn install_published_directories(&mut self, roots: Vec<TermDirectoryRoot>, as_of: Timestamp) {
+        let mut generations: BTreeMap<(String, i64), Vec<TermDirectoryRoot>> = BTreeMap::new();
+        for root in roots {
+            generations.entry((root.definition_id().to_owned(), root.definition_version())).or_default().push(root);
+        }
+        for (key, mut candidates) in generations {
+            let chosen = candidates.iter().rposition(|root| root.covers(self.generation(&key))).unwrap_or(candidates.len() - 1);
+            let root = candidates.swap_remove(chosen);
             if let Some(replaced) = self.term_directories.insert(key, root.clone()).filter(|replaced| *replaced != root) {
                 self.retire_term_directory(replaced, as_of);
             }
+            for other in candidates { self.retire_term_directory(other, as_of); }
         }
-        self.active.insert(id, run);
     }
 
     pub fn apply_uploaded(&mut self, change: SearchRunChange, as_of: Timestamp) {
@@ -284,6 +297,23 @@ mod tests {
         let mut recovered = SearchManifest::load(&[merged], &retired).unwrap();
         recovered.forget(&a, None, None);
         assert_eq!(recovered.retired().count(), 1);
+    }
+
+    #[test]
+    fn published_runs_keep_the_directory_covering_them_whatever_order_their_files_arrive_in() {
+        let directory = |runs: &[u8]| TermDirectoryRoot { definition_id: Some("searchf16".into()), definition_version: Some(20),
+            root: Some(Vec::new()), runs: Some(runs.len() as i64),
+            run_set: Some(term_directory::run_set(runs.iter().map(|&id| [id; 32])).to_vec()) };
+        for later_first in [false, true] {
+            let mut search = SearchManifest::default();
+            search.install_published(run(1, &[0]));
+            search.install_published(run(2, &[1]));
+            let (stale, current) = (directory(&[1]), directory(&[1, 2]));
+            let roots = if later_first { vec![current.clone(), stale] } else { vec![stale, current.clone()] };
+            search.install_published_directories(roots, Timestamp(1));
+            assert_eq!(search.active().count(), 2);
+            assert_eq!(search.term_directory("searchf16", 20), Some(&current));
+        }
     }
 
     #[test]
