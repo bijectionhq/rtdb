@@ -166,7 +166,9 @@ fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Pos) -> Result<Optio
 }
 
 fn scan_tries(tries: &TableTries) -> Result<Vec<CatalogTrie>> {
-    tries.descriptors().iter().map(|descriptor| CatalogTrie::published(descriptor)).collect()
+    tries.descriptors().iter().zip(tries.firsts())
+        .map(|(descriptor, first)| Ok(CatalogTrie::published(descriptor)?.with_first(*first)))
+        .collect()
 }
 
 #[cfg(test)]
@@ -239,6 +241,17 @@ mod tests {
         assert_eq!(both.snapshot.trie_entries(&other()).len(), 1);
         assert_eq!(both.live().row_count(), 0);
         assert_eq!(both.live().flushed().map(|key| key.tx_id), Some(TxId(2)));
+    }
+
+    #[test]
+    fn a_scanned_file_carries_its_first_position_so_a_change_feed_skips_files_ending_before_it() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let (first, _) = flushed_head(&store);
+        let [trie] = first.snapshot.trie_entries(&docs())[..] else { panic!("one flushed file") };
+        assert_eq!(trie.first, Some(Pos(1)), "the file holds the rows of its tail, (0, 2]");
+        assert_eq!(first.snapshot.trie_entries_covering(&docs(), Pos(0), Pos(2)).len(), 1);
+        assert!(first.snapshot.trie_entries_covering(&docs(), Pos(2), Pos(9)).is_empty(), "the file ends at the feed's start");
+        assert!(!trie.covers(Pos(0), Pos(0)), "nor does it start at or below an upper bound under its first position");
     }
 
     #[tokio::test]

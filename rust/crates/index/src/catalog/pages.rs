@@ -192,18 +192,23 @@ pub struct TableTries {
     files: Vec<FileMeta>,
     /// The descriptor each of `files` was published with, in the same order.
     descriptors: Vec<Arc<publication::File>>,
+    /// The lowest position each of `files` holds rows of, in the same order.
+    firsts: Vec<Pos>,
 }
 
 impl TableTries {
     fn of(table: &TableRef, body: Option<&TableBody>) -> Self {
         let live = || body.into_iter().flat_map(|body| body.cat.live_files());
+        let first = |file: &LiveFile| body.and_then(|body| body.cat.life_of(&file.meta().object.name)).map_or(Pos(0), |life| life.first);
         Self { table: table.clone(), files: live().map(|file| file.meta().clone()).collect(),
-            descriptors: live().map(|file| Arc::clone(file.descriptor())).collect() }
+            descriptors: live().map(|file| Arc::clone(file.descriptor())).collect(), firsts: live().map(first).collect() }
     }
     pub fn table(&self) -> &TableRef { &self.table }
     pub fn files(&self) -> &[FileMeta] { &self.files }
     /// The descriptor of each of [`TableTries::files`], in the same order.
     pub fn descriptors(&self) -> &[Arc<publication::File>] { &self.descriptors }
+    /// The lowest position each of [`TableTries::files`] holds rows of, in the same order.
+    pub fn firsts(&self) -> &[Pos] { &self.firsts }
     /// The files a point read of `iid` probes under `class`.
     pub fn select_point(&self, iid: Iid, class: ClassMask) -> Vec<&FileMeta> { select_point(&self.files, iid, class) }
 }

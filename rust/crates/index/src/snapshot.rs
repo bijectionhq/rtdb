@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::any::{Any, TypeId};
 
-use rtdb_types::{Anomaly, CatalogCut, LogicalType, OwnedRelation, Result, TableRef, Timestamp, TransactionKey};
+use rtdb_types::{Anomaly, CatalogCut, LogicalType, OwnedRelation, Result, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
 use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TableCatalog, TableEntry, TrieCatalog, absent_type};
 
@@ -218,6 +218,13 @@ impl Snapshot {
     pub fn table_catalog(&self) -> &TableCatalog { &self.visible.table_catalog }
     pub fn table_entry(&self, table: &TableRef) -> Option<&TableEntry> { self.visible.table_catalog.entry(table) }
     pub fn trie_entries(&self, table: &TableRef) -> Vec<&CatalogTrie> { self.visible.trie_catalog.current_tries(table) }
+    /// The files of `table` that may hold rows of a position in `(after, upper]`, the one starting lowest first, so a
+    /// change feed from an old position reads no file that ends before it.
+    pub fn trie_entries_covering(&self, table: &TableRef, after: Pos, upper: Pos) -> Vec<&CatalogTrie> {
+        let mut tries = self.trie_entries(table).into_iter().filter(|trie| trie.covers(after, upper)).collect::<Vec<_>>();
+        tries.sort_by_key(|trie| (trie.first.unwrap_or(Pos(0)), trie.key.through()));
+        tries
+    }
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.table_names().cloned().collect()
     }

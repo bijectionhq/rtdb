@@ -28,6 +28,10 @@ pub struct CatalogTrie {
     pub metadata_file_size: Option<u64>,
     pub run_index: Option<RunIndexRef>,
     pub objects: TrieObjects,
+    /// The lowest position whose rows the file holds, as the bounded catalog records it; with `key.through()`, the
+    /// file's position range. `None` for a trie the catalog did not record one for, which covers every position below
+    /// its `through`.
+    pub first: Option<Pos>,
 }
 
 /// Where a trie's data, metadata and derived files are stored.
@@ -43,7 +47,7 @@ impl CatalogTrie {
     pub fn notification(key: TrieKey, data_file_size: i64, metadata: Option<log_pb::TrieMetadata>) -> Result<Self> {
         if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
         Ok(Self { key, data_file_size, metadata, state: TrieState::Nascent, artefacts: Vec::new(),
-            published_files: None, metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed })
+            published_files: None, metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None })
     }
 
     pub fn from_proto(value: &log_pb::TrieDetails) -> Result<Self> {
@@ -61,7 +65,7 @@ impl CatalogTrie {
         if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
         Ok(Self { key, data_file_size, metadata: value.trie_metadata.clone(), state, artefacts: value.artefacts.clone(),
             published_files: value.published_files.clone(),
-            metadata_file_size, run_index, objects: TrieObjects::Keyed })
+            metadata_file_size, run_index, objects: TrieObjects::Keyed, first: None })
     }
 
     /// The scan view of a file the bounded catalog holds live, from the descriptor it was published with: its files are
@@ -85,7 +89,19 @@ impl CatalogTrie {
         let objects = TrieObjects::Published { data: name(&descriptor.data, "data")?, metadata: name(&descriptor.metadata, "metadata")?, derived };
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
             state: TrieState::Live, artefacts: descriptor.artefacts.iter().filter_map(|file| file.metadata.clone()).collect(),
-            published_files: None, metadata_file_size, run_index, objects })
+            published_files: None, metadata_file_size, run_index, objects, first: None })
+    }
+
+    /// This trie with the lowest position whose rows it holds.
+    pub fn with_first(mut self, first: Pos) -> Self {
+        self.first = Some(first);
+        self
+    }
+
+    /// Whether the file may hold rows of a position in `(after, upper]`: it ends after `after` and starts at or below
+    /// `upper`.
+    pub fn covers(&self, after: Pos, upper: Pos) -> bool {
+        self.key.through() > after && self.first.is_none_or(|first| first <= upper)
     }
 
     /// The store key of this trie's data file.
