@@ -3192,7 +3192,7 @@ impl PartitionScan {
             // without a recency, the selection prunes nothing by time.
             let trie_recency = if trie.fork_cap.is_some() { None } else { Some(recency(trie.key.recency())?) };
             combined.push(PageSummary { page_index: u32::try_from(index).map_err(|error| invalid("file-count", error))?, temporal,
-                recency: trie_recency, iid_range: Some(path_range(trie.key.part())?), iid_filter: None });
+                recency: trie_recency, iid_range: Some(file_iid_range(trie)?), iid_filter: None });
         }
         let slug = self.snapshot.table_entry(table).map(|entry| entry.slug.clone());
         let mut pages = PageDescriptors::default();
@@ -4251,6 +4251,14 @@ impl CachedPage {
 impl Cached for CachedPage { fn in_use(&self) -> bool { Arc::strong_count(&self.batch) > 1 } }
 
 fn invalid_iid_path() -> Anomaly { invalid("iid-path", "Trie path exceeds 64 base-four buckets") }
+/// The `iid`s a file may hold: its partition's range, narrowed to the prefixes its summary records.
+fn file_iid_range(trie: &CatalogTrie) -> Result<(Iid, Iid)> {
+    let (lower, upper) = path_range(trie.key.part())?;
+    let Some(prefixes) = trie.iids else { return Ok((lower, upper)) };
+    let (first, last) = prefixes.bounds();
+    Ok((lower.max(first), upper.min(last)))
+}
+
 fn path_range(path: &[u8]) -> Result<(Iid, Iid)> {
     if path.len() > MAX_IID_DEPTH || path.iter().any(|bucket| *bucket > 3) { return Err(invalid_iid_path()); }
     let mut lower = [0u8; 16];
@@ -4316,6 +4324,38 @@ mod tests {
     mod basis;
     mod erased_under_view;
     mod recency;
+
+    #[test]
+    fn a_point_read_selects_files_by_the_iid_prefixes_their_summaries_record() {
+        use rtdb_format::IidPrefixRange;
+        use rtdb_trie::select_point_pages;
+        use rtdb_types::kernel::Pos;
+
+        let iid = |prefix: [u8; 4], rest: u8| {
+            let mut bytes = [rest; 16];
+            bytes[..4].copy_from_slice(&prefix);
+            Iid(bytes)
+        };
+        let file = |seq: u64, part: Vec<u8>, iids: Option<IidPrefixRange>| {
+            let key = if part.is_empty() { TrieKey::l0(Pos(seq)).unwrap() } else { TrieKey::new(1, None, part, Pos(seq)).unwrap() };
+            CatalogTrie { iids, ..CatalogTrie::notification(key, 1, None).unwrap() }
+        };
+        let files = [
+            file(1, Vec::new(), Some(IidPrefixRange::covering(iid([0, 0, 0, 1], 0), iid([0, 0, 0, 9], 0)))),
+            file(2, Vec::new(), Some(IidPrefixRange::covering(iid([0x80, 0, 0, 0], 7), iid([0x90, 0, 0, 0], 7)))),
+            file(3, Vec::new(), None),
+            file(4, vec![0], Some(IidPrefixRange::covering(iid([0, 0, 0, 0], 0), iid([0x3f, 0xff, 0xff, 0xff], 0)))),
+            file(5, vec![2], None),
+        ];
+        let pages: Vec<PageSummary> = files.iter().enumerate().map(|(index, trie)| PageSummary {
+            page_index: index as u32, temporal: None, recency: None, iid_range: Some(file_iid_range(trie).unwrap()), iid_filter: None,
+        }).collect();
+        let selected = |probe: Iid| select_point_pages(&pages, probe).into_iter().map(|page| page.page_index).collect::<Vec<_>>();
+        assert_eq!(selected(iid([0, 0, 0, 9], 0x42)), [0, 2, 3],
+            "a file whose last prefix is the probe's is read whatever the rest of the iid, as is one recording no prefixes");
+        assert_eq!(selected(iid([0, 0, 0, 10], 0)), [2, 3]);
+        assert_eq!(selected(iid([0x85, 0, 0, 0], 0)), [1, 2, 4], "the partition of a file recording no prefixes still prunes it");
+    }
 
     struct SemanticPages {
         batches: crate::columnar::BoxBatchCursor,

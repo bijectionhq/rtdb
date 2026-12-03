@@ -46,7 +46,7 @@ impl SegmentCompactor {
             .with_epoch(job.output.epoch());
             let data_path = directory.join(format!("output-{index}.arrow"));
             let meta_path = directory.join(format!("output-{index}.meta.arrow"));
-            let (_, metadata, run_index) = output.normalize(
+            let (_, summary, run_index) = output.normalize(
                 &self.config,
                 &self.memory,
                 &data_path,
@@ -67,7 +67,7 @@ impl SegmentCompactor {
                 data: Some(data),
                 metadata: Some(meta),
                 trie_key: Some(key.to_string()),
-                summary: Some(publication::Summary { metadata: Some(metadata), ..Default::default() }),
+                summary: Some(summary),
                 run_index: Some(run_index.into()),
                 ..Default::default()
             });

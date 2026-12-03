@@ -267,7 +267,7 @@ impl StreamingTrie {
 }
 
 pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<MemoryBudget>,
-    data_path: &Path, meta_path: &Path, cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::TrieMetadata, RunIndexRef)> {
+    data_path: &Path, meta_path: &Path, cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::publication::Summary, RunIndexRef)> {
     if cancellation.is_cancelled() { return Err(crate::closed()); }
     match &input.pages {
         MergePages::Retained(retained) => normalize_to_files(&input.schema, config, memory, data_path, meta_path, cancellation, |output| {
@@ -286,7 +286,7 @@ pub(super) fn normalize(input: &MergeOutput, config: &MergeConfig, memory: &Arc<
 
 fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<MemoryBudget>, data_path: &Path,
     meta_path: &Path, cancellation: &CancellationToken, pages: impl FnOnce(&mut FinalWriter<'_>) -> Result<()>,
-) -> Result<(u64, rtdb_format::log::proto::TrieMetadata, RunIndexRef)> {
+) -> Result<(u64, rtdb_format::log::proto::publication::Summary, RunIndexRef)> {
     let directory = data_path.parent().ok_or_else(|| crate::invalid("Output path has no parent"))?;
     let arrow_schema = schema.schema()?;
     let mut output = FinalWriter { data: ArrowFileWriter::new_bounded_reserved(create_file(data_path)?, &arrow_schema, disk_remaining(directory, config.temporary_byte_limit)?, memory)?, metadata: MetadataBuilder::new(schema.recency, true), schema, arrow_schema, memory, metadata_charges: Vec::new(), cancellation, directory, disk_limit: config.temporary_byte_limit };
@@ -298,7 +298,9 @@ fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<
     let serialization = output.metadata.serialization_bound()?.checked_add(directory_pages.serialization_bound()?)
         .ok_or_else(|| crate::invalid("Compaction metadata allocation exceeds addressable memory"))?;
     let _metadata_serialization = memory.reserve(serialization)?;
+    let iids = output.metadata.iid_prefixes();
     let (metadata, details) = output.metadata.finish()?;
+    let summary = rtdb_format::log::proto::publication::Summary { metadata: Some(details), ..Default::default() }.with_iid_prefixes(iids);
     let remaining = disk_remaining(directory, config.temporary_byte_limit)?;
     let (file, temporary) = tempfile::NamedTempFile::new_in(directory).map_err(crate::invalid)?.into_parts();
     let mut sink = MetadataSink { file: BufWriter::with_capacity(8 * 1024, file), remaining, exhausted: false };
@@ -311,7 +313,7 @@ fn normalize_to_files(schema: &OutputSchema, config: &MergeConfig, memory: &Arc<
     sink.flush().map_err(crate::invalid)?;
     drop(sink);
     temporary.persist_noclobber(meta_path).map_err(crate::invalid)?;
-    Ok((size, details, run_index))
+    Ok((size, summary, run_index))
 }
 
 struct MetadataSink {

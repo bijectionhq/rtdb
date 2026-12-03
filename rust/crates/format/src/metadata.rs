@@ -12,7 +12,7 @@ use arrow_data::{
 };
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef, TimeUnit as ArrowTimeUnit, UnionFields, UnionMode};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
-use rtdb_types::{Anomaly, Interval, LogicalType, Result, TimeUnit, Timestamp, Value};
+use rtdb_types::{Anomaly, Iid, Interval, LogicalType, Result, TimeUnit, Timestamp, Value};
 
 use crate::{
     ipc::{ArrowFile, PageDecoder, inspect_file_reserved},
@@ -221,6 +221,7 @@ pub struct MetadataBuilder {
     page_count: usize,
     row_count: i64,
     temporal: crate::log::proto::TemporalMetadata,
+    iids: Option<crate::IidPrefixRange>,
     recency_branches: bool,
     calculate_blooms: bool,
 }
@@ -229,6 +230,7 @@ struct LeafMetadata {
     columns: LeafColumns,
     rows: usize,
     temporal: crate::log::proto::TemporalMetadata,
+    iids: Option<crate::IidPrefixRange>,
 }
 
 /// L0 page statistics with page-relative child offsets and a retained allocation.
@@ -291,7 +293,7 @@ fn metadata_size() -> Anomaly { invalid("Metadata allocation exceeds addressable
 impl MetadataBuilder {
     pub fn new(recency_branches: bool, calculate_blooms: bool) -> Self {
         Self { nodes: Vec::new(), column_count: 0, page_count: 0, row_count: 0,
-            temporal: crate::log::proto::TemporalMetadata::default(), recency_branches, calculate_blooms }
+            temporal: crate::log::proto::TemporalMetadata::default(), iids: None, recency_branches, calculate_blooms }
     }
 
     pub fn write_nil(&mut self) -> Result<usize> { self.push(MetadataNode::Nil) }
@@ -344,6 +346,7 @@ impl MetadataBuilder {
         self.page_count += 1;
         self.row_count = row_count;
         self.temporal = merge_temporal(&self.temporal, &page.temporal);
+        self.iids = match (self.iids, page.iids) { (Some(left), Some(right)) => Some(left.join(right)), (left, right) => left.or(right) };
         Ok(index)
     }
 
@@ -364,6 +367,9 @@ impl MetadataBuilder {
         })
     }
 
+    /// The `iid` prefixes of every leaf written so far, `None` before any row: what the file's summary records.
+    pub fn iid_prefixes(&self) -> Option<crate::IidPrefixRange> { self.iids }
+
     pub fn finish(self) -> Result<(MetadataFile, crate::log::proto::TrieMetadata)> {
         let metadata = crate::log::proto::TrieMetadata {
             temporal_metadata: (self.row_count > 0).then_some(self.temporal), row_count: Some(self.row_count),
@@ -382,7 +388,14 @@ impl MetadataBuilder {
 impl LeafMetadata {
     fn measure(batch: &RecordBatch, recency: bool, blooms: bool, base: i32) -> Result<Self> {
         if batch.schema().index_of("_recency").is_ok() != recency { return Err(invalid("Data recency column does not match metadata schema")); }
-        crate::data::EventBatch::new(batch.clone())?;
+        let events = crate::data::EventBatch::new(batch.clone())?;
+        let iids = events.iids()?;
+        let mut range: Option<(Iid, Iid)> = None;
+        for row in 0..events.len() {
+            let iid = iids.get(row)?;
+            range = Some(range.map_or((iid, iid), |(lowest, highest)| (lowest.min(iid), highest.max(iid))));
+        }
+        let iids = range.map(|(lowest, highest)| crate::IidPrefixRange::covering(lowest, highest));
         let times = |name: &str| -> Result<&[i64]> {
             let index = batch.schema().index_of(name).map_err(invalid)?;
             batch.column(index).as_any().downcast_ref::<TimestampMicrosecondArray>()
@@ -400,7 +413,7 @@ impl LeafMetadata {
             temporal.max_system_from = Some(temporal.max_system_from.unwrap_or(i64::MIN).max(system));
         }
         let columns = crate::statistics::page_statistics(batch, blooms, base)?;
-        Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns))), rows: batch.num_rows(), temporal })
+        Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns))), rows: batch.num_rows(), temporal, iids })
     }
 }
 
@@ -1142,6 +1155,23 @@ mod metadata_wave_tests {
     use super::*;
     use crate::data::{StoredEvent, StoredOperation};
     use rtdb_types::Iid;
+
+    #[test]
+    fn a_file_records_the_iid_prefixes_of_its_lowest_and_highest_rows_across_pages() {
+        let page = |iids: &[[u8; 16]]| {
+            let events: Vec<_> = iids.iter().map(|iid| StoredEvent {
+                position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid(*iid),
+                system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
+            }).collect();
+            crate::data::build_event_batch(&events, None, None).unwrap()
+        };
+        let mut builder = MetadataBuilder::new(false, true);
+        assert_eq!(builder.iid_prefixes(), None);
+        builder.write_leaf(&page(&[[5; 16], [7; 16]])).unwrap();
+        builder.write_leaf(&page(&[[1; 16], [3; 16]])).unwrap();
+        builder.write_leaf(&page(&[[6; 16]])).unwrap();
+        assert_eq!(builder.iid_prefixes(), Some(crate::IidPrefixRange::covering(Iid([1; 16]), Iid([7; 16]))));
+    }
 
     #[test]
     fn metadata_schema_keeps_first_field_and_union_leg_order_with_repeated_page_layouts() {

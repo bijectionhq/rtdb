@@ -1062,7 +1062,7 @@ impl MergeOutput {
     }
 
     fn normalize(&mut self, config: &MergeConfig, memory: &Arc<MemoryBudget>, data: &Path, meta: &Path,
-        cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::TrieMetadata, RunIndexRef)> {
+        cancellation: &CancellationToken) -> Result<(u64, rtdb_format::log::proto::publication::Summary, RunIndexRef)> {
         let result = layout::normalize(self, config, memory, data, meta, cancellation);
         if !matches!(self.pages, MergePages::Retained(_)) || !result.as_ref().is_err_and(|error| error.is(AnomalyKind::ResourceExhausted)) {
             return result;

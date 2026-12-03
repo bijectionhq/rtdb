@@ -1,6 +1,6 @@
 use prost::Message;
 use rtdb_trie::{FileClass, FileMeta};
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{self, Digest, Incarnation, ObjectRef, Pos}};
+use rtdb_types::{Anomaly, Iid, Result, TableRef, Timestamp, kernel::{self, Digest, Incarnation, ObjectRef, Pos}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{keys::TrieKey, log::proto::{self, publication}};
@@ -24,7 +24,7 @@ impl publication::File {
                 "Noncanonical publication file descriptor",
             ));
         }
-        file.check_seals().map_err(invalid_descriptor)?;
+        file.check().map_err(invalid_descriptor)?;
         Ok(file)
     }
 
@@ -57,8 +57,65 @@ impl publication::File {
             .chain(self.artefacts.iter().filter_map(|artefact| artefact.object.as_ref()))
     }
 
-    fn check_seals(&self) -> Result<()> {
-        self.objects().try_for_each(publication::PhysicalObject::check_seal)
+    fn check(&self) -> Result<()> {
+        self.objects().try_for_each(publication::PhysicalObject::check_seal)?;
+        if let Some(summary) = &self.summary { summary.iid_prefixes()?; }
+        Ok(())
+    }
+}
+
+/// How many leading bytes of an `iid` a file's summary records.
+pub const IID_PREFIX_BYTES: usize = 4;
+
+/// The `iid` range a file's summary records, each end cut to its first [`IID_PREFIX_BYTES`].
+/// The catalog holds a file's descriptor, so it holds only these prefixes; the full `iid`s stay in the sealed meta file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IidPrefixRange {
+    first: [u8; IID_PREFIX_BYTES],
+    last: [u8; IID_PREFIX_BYTES],
+}
+
+fn iid_prefix(iid: Iid) -> [u8; IID_PREFIX_BYTES] {
+    iid.0[..IID_PREFIX_BYTES].try_into().expect("an iid is longer than its prefix")
+}
+
+impl IidPrefixRange {
+    /// The range of a file holding the `iid`s `a` and `b` and none outside them.
+    pub fn covering(a: Iid, b: Iid) -> Self { Self { first: iid_prefix(a.min(b)), last: iid_prefix(a.max(b)) } }
+
+    pub fn join(self, other: Self) -> Self { Self { first: self.first.min(other.first), last: self.last.max(other.last) } }
+
+    /// Whether a file of this range may hold `iid`.
+    pub fn may_hold(self, iid: Iid) -> bool { (self.first..=self.last).contains(&iid_prefix(iid)) }
+
+    /// The widest inclusive `iid` bounds the prefixes admit.
+    pub fn bounds(self) -> (Iid, Iid) {
+        let (mut lower, mut upper) = ([0; 16], [u8::MAX; 16]);
+        lower[..IID_PREFIX_BYTES].copy_from_slice(&self.first);
+        upper[..IID_PREFIX_BYTES].copy_from_slice(&self.last);
+        (Iid(lower), Iid(upper))
+    }
+}
+
+impl publication::Summary {
+    /// The `iid` prefixes the summary records, `None` when it records none.
+    pub fn iid_prefixes(&self) -> Result<Option<IidPrefixRange>> {
+        match (self.first_iid.as_deref(), self.last_iid.as_deref()) {
+            (None, None) => Ok(None),
+            (Some(first), Some(last)) => {
+                let prefix = |bytes: &[u8]| <[u8; IID_PREFIX_BYTES]>::try_from(bytes).map_err(|_| {
+                    invalid_publication(format!("A file summary records an iid prefix other than {IID_PREFIX_BYTES} bytes"))
+                });
+                let (first, last) = (prefix(first)?, prefix(last)?);
+                if first > last { return Err(invalid_publication("A file summary's first iid prefix is above its last")); }
+                Ok(Some(IidPrefixRange { first, last }))
+            }
+            _ => Err(invalid_publication("A file summary records one end of its iid range")),
+        }
+    }
+
+    pub fn with_iid_prefixes(self, range: Option<IidPrefixRange>) -> Self {
+        Self { first_iid: range.map(|range| range.first.to_vec()), last_iid: range.map(|range| range.last.to_vec()), ..self }
     }
 }
 
@@ -114,7 +171,7 @@ impl TryFrom<publication::File> for ObjectRef {
 
 /// The catalog's view of a published file: its data object, and the level, partition and class its trie key names.
 pub fn file_meta(file: &publication::File) -> Result<FileMeta> {
-    file.check_seals()?;
+    file.check()?;
     let key: TrieKey = file.trie_key.as_deref().ok_or_else(|| missing("output trie key"))?.parse()?;
     let class = match (key.level(), key.recency()) {
         (0, _) => FileClass::L0,
@@ -540,6 +597,39 @@ mod tests {
             object: Some(publication::PhysicalObject { sealed: None, name: Some(name(seq).into()), sha256: Some(vec![9; 32]), length: Some(16), version: None }),
             metadata: Some(proto::ArtefactRecord { kind: Some("spatial".into()), definition_id: Some("geo".into()), definition_version: Some(1),
                 ..Default::default() }),
+        }
+    }
+
+    #[test]
+    fn a_file_summary_records_only_iid_prefixes_and_a_descriptor_with_more_is_refused() {
+        let iid = |prefix: u8, rest: u8| {
+            let mut bytes = [rest; 16];
+            bytes[..IID_PREFIX_BYTES].fill(prefix);
+            Iid(bytes)
+        };
+        let range = IidPrefixRange::covering(iid(9, 0x11), iid(2, 0x22));
+        let summary = publication::Summary::default().with_iid_prefixes(Some(range));
+        assert_eq!(summary.first_iid.as_deref(), Some([2; IID_PREFIX_BYTES].as_slice()));
+        assert_eq!(summary.last_iid.as_deref(), Some([9; IID_PREFIX_BYTES].as_slice()));
+        assert_eq!(summary.iid_prefixes().unwrap(), Some(range));
+        assert!(range.may_hold(iid(9, 0xff)) && range.may_hold(iid(2, 0)), "a prefix match holds whatever the rest of the iid");
+        assert!(!range.may_hold(iid(10, 0)) && !range.may_hold(iid(1, 0xff)));
+        assert_eq!(range.bounds(), (iid(2, 0), iid(9, 0xff)));
+
+        let with = |first: Option<Vec<u8>>, last: Option<Vec<u8>>| publication::File {
+            summary: Some(publication::Summary { first_iid: first, last_iid: last, ..Default::default() }),
+            ..descriptor(1, TrieKey::l0(Pos(1)).unwrap())
+        };
+        assert!(file_meta(&with(summary.first_iid.clone(), summary.last_iid.clone())).is_ok());
+        assert!(file_meta(&with(None, None)).is_ok(), "a summary may record no iid range");
+        for (first, last) in [
+            (Some(iid(2, 0x22).0.to_vec()), Some(iid(9, 0x11).0.to_vec())),
+            (Some(vec![2; IID_PREFIX_BYTES]), None),
+            (Some(vec![9; IID_PREFIX_BYTES]), Some(vec![2; IID_PREFIX_BYTES])),
+        ] {
+            let file = with(first, last);
+            assert!(file_meta(&file).is_err(), "{:?}", file.summary);
+            assert!(publication::File::decode_descriptor_body(&file.descriptor_body()).is_err());
         }
     }
 

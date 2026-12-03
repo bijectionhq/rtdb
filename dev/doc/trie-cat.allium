@@ -217,6 +217,7 @@ entity TrieCatalog {
     -- Each live file's lifetime records the lowest position it holds rows of, and with its trie key's `through` that is the file's position range.
     -- A change feed from an old position reads only the files whose range meets the positions it asks for, starting with the one that starts lowest, so it reads no file that ends before it.
     -- Its leaf entries retain the data, metadata and derived object digests of the files live at that cut.
+    -- A file's summary records only the first four bytes of its lowest and highest `iid`, and a point read skips a file whose prefixes exclude its `iid`'s; the full `iid`s, their range and their filter stay in the sealed meta file.
     -- An object's digest covers its sealed bytes, and its entry records its plaintext length and the `(incarnation, generation)` that sealed it.
     -- A page reference's digest covers the page's plaintext encoding, so replay re-derives it; a page is verified twice, by its envelope's AEAD bound to its object key and then by that digest.
     -- Page names are create-only, so a page re-sealed under another generation takes a new name.

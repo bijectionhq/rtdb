@@ -225,6 +225,7 @@ async fn write_l0(
         .await?;
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
+    let iids = metadata.iid_prefixes();
     let (metadata_file, summary) = metadata.finish()?;
     let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
     let metadata_name = names.next();
@@ -239,10 +240,13 @@ async fn write_l0(
         data: Some(physical(data_name, data)),
         metadata: Some(physical(metadata_name, metadata)),
         trie_key: Some(trie.to_string()),
-        summary: Some(publication::Summary {
-            metadata: Some(summary),
-            ..Default::default()
-        }),
+        summary: Some(
+            publication::Summary {
+                metadata: Some(summary),
+                ..Default::default()
+            }
+            .with_iid_prefixes(iids),
+        ),
         run_index: Some(run_index.into()),
         ..Default::default()
     })

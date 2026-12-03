@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound::{Excluded, Included}, sync::Arc};
 
 use rtdb_types::CivilDate;
-use rtdb_format::{keys::{BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key}, log::proto as log_pb, run_index::RunIndexRef};
+use rtdb_format::{IidPrefixRange, keys::{BRANCH_FACTOR, PartGroup, TableSlug, TrieKey, published_object_key}, log::proto as log_pb, run_index::RunIndexRef};
 use rtdb_storage::{ExpectedObject, ObjectKey};
 use rtdb_types::kernel::ObjectName;
 use rtdb_types::{kernel::Pos, Anomaly, Result, TableRef, Timestamp};
@@ -35,6 +35,8 @@ pub struct CatalogTrie {
     /// For a fork ancestor's file, the fork's cap: its events above this system time belong to no state of the fork, and
     /// every read and merge skips them, its erases apart.
     pub fork_cap: Option<Timestamp>,
+    /// The `iid` prefixes the file's published summary records, `None` when it records none.
+    pub iids: Option<IidPrefixRange>,
 }
 
 /// Where a trie's data, metadata and derived files are stored.
@@ -68,7 +70,7 @@ impl CatalogTrie {
     pub fn notification(key: TrieKey, data_file_size: i64, metadata: Option<log_pb::TrieMetadata>) -> Result<Self> {
         if data_file_size < 0 { return Err(invalid("Trie file size is negative")); }
         Ok(Self { key, data_file_size, metadata, state: TrieState::Nascent, artefacts: Vec::new(),
-            published_files: None, metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None, fork_cap: None })
+            published_files: None, metadata_file_size: None, run_index: None, objects: TrieObjects::Keyed, first: None, fork_cap: None, iids: None })
     }
 
     pub fn from_proto(value: &log_pb::TrieDetails) -> Result<Self> {
@@ -86,7 +88,7 @@ impl CatalogTrie {
         if let Some(index) = &run_index { index.validate_length(metadata_file_size.unwrap_or_default())?; }
         Ok(Self { key, data_file_size, metadata: value.trie_metadata.clone(), state, artefacts: value.artefacts.clone(),
             published_files: value.published_files.clone(),
-            metadata_file_size, run_index, objects: TrieObjects::Keyed, first: None, fork_cap: None })
+            metadata_file_size, run_index, objects: TrieObjects::Keyed, first: None, fork_cap: None, iids: None })
     }
 
     /// The scan view of a file the bounded catalog holds live, from the descriptor it was published with: its files are
@@ -106,9 +108,10 @@ impl CatalogTrie {
         let objects = TrieObjects::Published {
             data: PublishedObject::of(&descriptor.data, "data")?, metadata: PublishedObject::of(&descriptor.metadata, "metadata")?, derived,
         };
+        let iids = descriptor.summary.as_ref().map(log_pb::publication::Summary::iid_prefixes).transpose()?.flatten();
         Ok(Self { key, data_file_size, metadata: descriptor.summary.as_ref().and_then(|summary| summary.metadata.clone()),
             state: TrieState::Live, artefacts: descriptor.artefacts.iter().filter_map(|file| file.metadata.clone()).collect(),
-            published_files: None, metadata_file_size, run_index, objects, first: None, fork_cap: None })
+            published_files: None, metadata_file_size, run_index, objects, first: None, fork_cap: None, iids })
     }
 
     /// This trie with the lowest position whose rows it holds.

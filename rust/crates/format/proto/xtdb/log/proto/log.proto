@@ -110,6 +110,7 @@ message Publication {
 
     message Summary {
         TrieMetadata metadata = 1;
+        // The first `rtdb_format::IID_PREFIX_BYTES` of the file's lowest and highest iid: a catalog holds no full iid.
         bytes first_iid = 2;
         bytes last_iid = 3;
         int64 recency_upper = 4;
