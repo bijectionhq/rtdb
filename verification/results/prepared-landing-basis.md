@@ -23,4 +23,6 @@ No RTDB build or test suite was run.
 
 `LandingBasis` and `same_stage_order` no longer carry a block coordinate: one position space names the landing basis by its predecessor and replica coordinates.
 The `attach-other-block` control is removed and `attach-other-revision` mutates the two-coordinate comparison.
-The area has not been re-run since; its baseline and controls are unverified at the current source.
+The clean Verus 0.2026.11.20.9da409b run at `e2c58dc2cc` verified all nine named functions and matched all nine expected control diagnostics.
+The bounded-order witness accepts the assigned revision and rejects a different revision at the same position.
+The metadata and assertion controls separately check foreign transaction admission, ordinal overlap and ordinal reuse. [Clean bounded-order gate](../rtdb/evidence/W9-prepared-landing-named.md).
