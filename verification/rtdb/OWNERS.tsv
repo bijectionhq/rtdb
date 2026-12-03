@@ -733,6 +733,7 @@ verification/rtdb/evidence/EG-W1-*	eg-multi-agent
 verification/rtdb/evidence/EG-W1-1.md	r-w0-infra
 verification/rtdb/evidence/EG-W1-11.md	eg-w2-sim
 verification/rtdb/evidence/EG-W1-2-serve-compile.md	eg-multi-serve
+verification/rtdb/evidence/EG-W1-2-serve.md	eg-multi-serve
 verification/rtdb/evidence/EG-W1-4-config.md	r-w0-infra
 verification/rtdb/evidence/EG-W1-7.md	r-w6-tenure
 verification/rtdb/evidence/EG-W10-*	eg-w2-sim
