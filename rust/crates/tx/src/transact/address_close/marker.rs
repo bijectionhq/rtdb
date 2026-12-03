@@ -126,7 +126,7 @@ impl<'a> ContributionKey<'a> {
         }
         let event_owner = value.starts_with(&[8]);
         let presence = matches!(value.first(), Some(6 | 7 | 8));
-        let (carrier, compact_paths) = if let Some((tag @ (5 | 7 | 8), indexed)) = value.split_first() {
+        let (carrier, compact_paths) = if let Some((tag @ (&5 | &7 | &8), indexed)) = value.split_first() {
             let (width, rest) = indexed.split_first_chunk::<2>()?;
             let (id, rest) = rest.split_at_checked(usize::from(u16::from_be_bytes(*width)))?;
             if self.kind != ContributionKind::Epoch || self.input[..32] != self.route.queue_source()[..32]
