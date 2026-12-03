@@ -763,6 +763,8 @@ verification/rtdb/evidence/W2-G1-allium-W2.md	r-w2-replication
 verification/rtdb/evidence/W2-format-floor-landed.md	r-w2-replication
 verification/rtdb/evidence/W2-positional-acceptance-stage-proof.md	r-w2-replication
 verification/rtdb/evidence/W2-positional-allium.md	r-w2-replication
+verification/rtdb/evidence/W2-position-offset.md	r-w2-replication
+verification/rtdb/evidence/W2-position-offset-allium.md	r-w2-replication
 verification/rtdb/evidence/W2-positional-db-control.md	r-w2-replication
 verification/rtdb/evidence/W2-positional-table-drop.md	r-w2-replication
 verification/rtdb/evidence/W2-simulation-dst-graph.md	r-w2-replication
