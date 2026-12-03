@@ -251,6 +251,20 @@ impl BoundedCatalog {
             fold_meta, schema: Arc::new(schema), tables, cache })
     }
 
+    /// Every page `root` reaches: the top page, its fold-metadata pages, and each table page with its leaf pages.
+    /// Leaf pages are named by their table page and never fetched, and a table page is read from `cache` when resident,
+    /// so the walk holds one table page's references at a time.
+    pub fn reachable_pages(root: ObjectRef, store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>)
+        -> impl futures::Stream<Item = Result<ObjectName>> + Send + 'static
+    {
+        let store = Arc::clone(store);
+        let walk = ReachWalk { root: Some(root), ready: Vec::new(), tables: Vec::new().into_iter() };
+        futures::stream::try_unfold(walk, move |walk| {
+            let (store, cache) = (Arc::clone(&store), Arc::clone(&cache));
+            async move { walk.step(&store, &cache).await }
+        })
+    }
+
     pub fn incarnation(&self) -> Incarnation { self.incarnation }
     /// The position of the last event folded.
     pub fn at(&self) -> Pos { self.at }
@@ -503,6 +517,44 @@ impl BoundedCatalog {
         self.next_page += 1;
         let digest = sha256(&encode(page).expect("catalog pages are plain data and always encode"));
         PageRef { name, digest }
+    }
+}
+
+struct ReachWalk {
+    root: Option<ObjectRef>,
+    ready: Vec<ObjectName>,
+    tables: std::vec::IntoIter<PageRef>,
+}
+
+impl ReachWalk {
+    async fn step(mut self, store: &Arc<dyn ObjectStore>, cache: &PageCache) -> Result<Option<(ObjectName, Self)>> {
+        loop {
+            if let Some(name) = self.ready.pop() { return Ok(Some((name, self))); }
+            if let Some(root) = self.root.take() {
+                if root.name.seq & TOP_PAGE_SEQ != TOP_PAGE_SEQ {
+                    return Err(Anomaly::incorrect("rtdb.catalog/root-name", "A catalog root is named in the top-page subspace"));
+                }
+                let top: TopPage = decode(&fetch(store, PageRef { name: root.name, digest: root.digest }).await?)?;
+                if top.format != PAGE_FORMAT || top.incarnation != root.name.incarnation.0 {
+                    return Err(corrupt("The catalog root belongs to another incarnation or page format"));
+                }
+                if let TopMeta::Paged(pages) = top.fold_meta {
+                    self.ready.extend(pages.into_iter().map(|page| page.into_ref().name));
+                }
+                self.ready.push(root.name);
+                self.tables = top.tables.into_iter().map(|table| table.page.into_ref()).collect::<Vec<_>>().into_iter();
+                continue;
+            }
+            let Some(table) = self.tables.next() else { return Ok(None); };
+            self.ready = match cache.table(&table) {
+                Some(body) => body.leaves.values().map(|page| page.name).collect(),
+                None => {
+                    let page: TablePage = decode(&fetch(store, table).await?)?;
+                    page.leaves.into_iter().map(|(_, leaf)| leaf.into_ref().name).collect()
+                }
+            };
+            self.ready.push(table.name);
+        }
     }
 }
 
@@ -844,6 +896,31 @@ mod tests {
         assert_eq!(delta.pages.len(), 3, "one changed leaf, its table page and the top page");
         assert!(second.image_complete(Pos(4)));
         assert!(!second.step(Pos(5), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(5) }).unwrap().image_complete(Pos(5)));
+    }
+
+    #[tokio::test]
+    async fn reachable_pages_name_every_page_of_a_root_and_none_of_a_superseded_top() {
+        use futures::TryStreamExt as _;
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let empty = BoundedCatalog::empty(incarnation(), TableCatalog::default(), &store, PageCache::new(1 << 20));
+        let first = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(1) }).unwrap()
+            .step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let first_delta = first.write_delta(&empty, first.at()).unwrap();
+        let root = written(&first, &empty, &store).await;
+        let reach = |root, cache| BoundedCatalog::reachable_pages(root, &store, cache).try_collect::<std::collections::BTreeSet<_>>();
+        let pages: std::collections::BTreeSet<_> = first_delta.pages.iter().map(|(name, _)| *name).collect();
+        assert_eq!(reach(root, PageCache::new(0)).await.unwrap(), pages, "a fresh walk reads table pages from the store");
+
+        let installed = BoundedCatalog::install(root, &store, PageCache::new(1 << 20)).await.unwrap();
+        let cache = PageCache::new(1 << 20);
+        let installed = BoundedCatalog { cache: Arc::clone(&cache), ..installed };
+        installed.tries(&table()).await.unwrap();
+        let second = installed.step(Pos(3), &CatalogEvent::BatchTouch { tables: vec![table()], at: Pos(3) }).unwrap()
+            .step(Pos(4), &flush(1, 3, 101)).unwrap();
+        let next = written(&second, &installed, &store).await;
+        let reached = reach(next, cache).await.unwrap();
+        assert!(reached.contains(&next.name) && !reached.contains(&root.name), "a superseded top page is not reached");
+        for name in &reached { assert!(store.get(&page_key(name).unwrap()).await.is_ok(), "every reached page is stored"); }
     }
 
     #[test]
