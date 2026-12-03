@@ -5331,6 +5331,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-identity-issuer"
+version = "0.1.0"
+dependencies = [
+ "aws-config",
+ "aws-sdk-acmpca",
+ "reqwest 0.13.4",
+ "rtdb-identity",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "rtdb-index"
 version = "0.1.0"
 dependencies = [
