@@ -125,7 +125,7 @@ theorem suffix_keeps_earlier_files (catalog : TableCat) (history : List (Pos × 
 theorem life_edges_exact (earlier later : List (Pos × Record)) (cut : Pos) (file : File)
     (beforeCut : ∀ entry ∈ earlier, entry.1 ≤ cut) (afterCut : ∀ entry ∈ later, cut < entry.1) :
     HasFileAt (foldCatalog {} (earlier ++ later)) cut file ↔ file ∈ (foldCatalog {} earlier).live := by
-  rw [← catalog_fold_det {}, checkpoint_roundtrip, suffix_keeps_earlier_files _ _ cut afterCut file]
+  rw [← catalog_fold_det {}, resumeCatalog, checkpoint_roundtrip, suffix_keeps_earlier_files _ _ cut afterCut file]
   exact (folded_catalog_matches_lifetimes earlier cut beforeCut file).symm
 
 theorem held_catalog_file_stays_open {state : State} {id : RootId} {root : Root}

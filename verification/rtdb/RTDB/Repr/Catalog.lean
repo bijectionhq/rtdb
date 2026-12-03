@@ -1,5 +1,13 @@
 import Std
 
+/-!
+| Legacy catalog recovery law | Ordered publication law |
+| --- | --- |
+| Exact recovered pending set | `checkpoint_roundtrip` preserves the entire installed catalog. |
+| Current and suffix replay agree with a scan of the catalog | `catalog_fold_det` preserves the result of the ordered suffix. |
+| Exact promotion includes both recencies | `publication_has_every_output` installs all outputs of a publication. |
+-/
+
 namespace RTDB.Repr.Catalog
 
 abbrev Name := Nat
@@ -337,6 +345,9 @@ def restore (image : Checkpoint) : TableCat :=
 def foldCatalog (start : TableCat) (history : List (Pos × Record)) : TableCat :=
   history.foldl (fun catalog entry => (step catalog entry.1 entry.2).1) start
 
+def resumeCatalog (image : Checkpoint) (suffix : List (Pos × Record)) : TableCat :=
+  foldCatalog (restore image) suffix
+
 def OpenLifeMatches (catalog : TableCat) : Prop :=
   ∀ file, file ∈ catalog.live ↔ ∃ life ∈ catalog.life, life.file = file ∧ life.removed = none
 
@@ -457,9 +468,9 @@ theorem checkpoint_roundtrip (catalog : TableCat) : restore (checkpoint catalog)
   rfl
 
 theorem catalog_fold_det (start : TableCat) (earlier suffix : List (Pos × Record)) :
-    foldCatalog (restore (checkpoint (foldCatalog start earlier))) suffix =
+    resumeCatalog (checkpoint (foldCatalog start earlier)) suffix =
       foldCatalog start (earlier ++ suffix) := by
-  simp [checkpoint_roundtrip, foldCatalog, List.foldl_append]
+  simp [resumeCatalog, checkpoint_roundtrip, foldCatalog, List.foldl_append]
 
 theorem retirement_closes_lifetimes (catalog : TableCat) (position : Pos) (entry : Life)
     (openTable : catalog.retired = none) (openLife : entry.removed = none)
