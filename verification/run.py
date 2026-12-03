@@ -13,7 +13,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from rtdb.gate import gate_result, tool_environment, wait_for_disk
+from rtdb.gate import gate_result
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -776,155 +776,29 @@ def verify_replica_boundary(args, source):
     driver.write_bytes(original)
 
 
-def verify_checkpoint_replay(args, source):
+def verify_recovery_conformance(args, source):
     env = os.environ | {
         "CARGO_TARGET_DIR": str(ROOT / "target"),
         "CARGO_PROFILE_DEV_DEBUG": "0",
         "CARGO_PROFILE_TEST_DEBUG": "0",
         "CARGO_INCREMENTAL": "0",
     }
-    command = ["cargo", "test", "--locked", "-p", "rtdb-conformance", "--test", "node_faults"]
-    baseline = run_case(
-        [*command, "--test", "recovery"], source / "rust", args.evidence, "rust-checkpoint-baseline", env,
+    command = [
+        "cargo", "test", "--locked", "-p", "rtdb-conformance", "--features=", "--test", "node_faults",
+        "--test", "recovery",
+    ]
+    tests = (
+        "lost_source_acknowledgement_recovers_the_original_write_exactly_once",
+        "recovery_replays_the_log_if_interrupted_before_putting_the_checkpoint_root",
+        "recovery_reads_the_complete_checkpoint_if_interrupted_after_putting_the_root",
+        "recovery_preserves_queries_through_tiered_publication",
+        "a_follower_cursor_keeps_its_files_while_the_window_keeps_them",
+        "a_follower_cursor_on_a_catalog_older_than_the_window_finds_its_files_gone",
+        "isolated_closed_history_recovery_checks_exact_manifest_before_opening",
     )
-    overlapping_collection = (
-        "recovery_advances_after_collection_of_the_listed_checkpoint",
-        "recovery_advances_after_collection_of_a_selected_table_block",
-    )
-    follower_leases = (
-        "a_follower_cursor_keeps_its_files_while_its_lease_lasts",
-        "a_follower_cursor_past_its_lease_is_refused_before_reading_collected_files",
-    )
-    if (
-        baseline.returncode
-        or not all(f"{count} passed; 0 failed" in baseline.stdout for count in (1, 8))
-        or not all(f"{test} ... ok" in baseline.stdout for test in
-                   ("recovery_preserves_queries_through_tiered_publication", *overlapping_collection, *follower_leases))
-    ):
-        raise ValueError("checkpoint replay baseline failed")
-    blocks = source / "rust/crates/replication/src/blocks.rs"
-    original = blocks.read_bytes()
-    table_write = "            self.store.put(&ObjectKey::new(entry.slug.block_key(index)?)?, bytes).await?;\n"
-    table_writes = """        for entry in table_catalog.entries() {
-            check_cancelled(cancellation)?;
-            let block = table_blocks.get(&entry.table).ok_or_else(|| invalid("Recorded table has no block metadata"))?;
-            self.store.put(&ObjectKey::new(entry.slug.block_key(index)?)?, Bytes::from(block.encode())).await?;
-        }
-"""
-    root_write = "        self.store.put(&key, Bytes::from(catalog.encode_for_publication())).await?;\n"
-    test = "recovery_reads_the_complete_checkpoint_if_interrupted_after_putting_the_root"
-    try:
-        replace_once(blocks, table_write, "")
-        replace_once(blocks, root_write, root_write + table_writes)
-        checked = run_case(
-            [*command, test, "--", "--exact"], source / "rust", args.evidence, "rust-checkpoint-root-first", env,
-        )
-    finally:
-        blocks.write_bytes(original)
-    if (
-        checked.returncode != 101
-        or f"{test} ... FAILED" not in checked.stdout
-        or "checkpoint could not open after After interruption: rtdb.storage/missing-object" not in checked.stdout
-        or "0 passed; 1 failed" not in checked.stdout
-    ):
-        raise ValueError("root-first mutation did not fail at checkpoint startup")
-    missing = 'Err(error) if refresh && error.code == "rtdb.storage/missing-object" => {'
-    try:
-        replace_once(blocks, missing, missing.replace("if ", "if false && ", 1))
-        collected = run_case(
-            [*command, "recovery_advances_after_collection"], source / "rust",
-            args.evidence, "rust-checkpoint-no-discovery-refresh", env,
-        )
-        if (
-            collected.returncode != 101
-            or not all(f"{test} ... FAILED" in collected.stdout for test in overlapping_collection)
-            or collected.stdout.count("recovery could not use the newer checkpoint: rtdb.storage/missing-object") != 2
-            or "0 passed; 2 failed" not in collected.stdout
-        ):
-            raise ValueError("disabling refresh did not fail both collection replay cases")
-    finally:
-        blocks.write_bytes(original)
-    print("rust-checkpoint-replay: nine tests passed, root-first and fail-fast mutations rejected")
-
-
-def verify_checkpoint_table_manifest_replay(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    exact = ["cargo", "test", "--locked", "-p"]
-    registry = "a_table_block_manifest_covers_exactly_the_recorded_oids"
-    table = "driver::tests::a_checkpoint_manifest_refuses_a_different_tables_valid_metadata"
-    format_command = [*exact, "rtdb-format", "--test", "catalog_retention", registry, "--", "--exact"]
-    read_command = [*exact, "rtdb-replication", "--lib", table, "--", "--exact"]
-    format_path = "rust/crates/format/src/catalog.rs"
-    read_path = "rust/crates/replication/src/blocks.rs"
-    cases = {
-        "registry": (format_command, registry, None),
-        "recovery": (read_command, table, None),
-        "bound-by-count-only": (format_command, registry, (
-            format_path, "|| entries.iter().any(|entry| digests.get(&entry.oid).is_none_or(|digest| digest.len() != 32))", "",
-            "the manifest must cover exactly the table OIDs with SHA-256 digests",
-        )),
-        "write-unbound-digest": (read_command, table, (
-            read_path, "sha256_by_oid.insert(entry.oid, Sha256::digest(&bytes).to_vec());",
-            "sha256_by_oid.insert(entry.oid, vec![0; 32]);",
-            "a newly published root commits to the bytes written for each table OID",
-        )),
-        "accept-substituted-table": (read_command, table, (
-            read_path, "if !block.matches_table_block(entry.oid, &rtdb_format::catalog::publication_digest(lease.as_slice())) {",
-            "if false && !block.matches_table_block(entry.oid, &rtdb_format::catalog::publication_digest(lease.as_slice())) {",
-            "recovery must refuse mismatched table metadata even when it decodes",
-        )),
-    }
-    for name, (command, test, control) in cases.items():
-        if control:
-            relative, before, after, failure = control
-            path = source / relative
-            original = path.read_bytes()
-            try:
-                replace_once(path, before, after)
-                checked = run_case(command, source / "rust", args.evidence, f"rust-table-manifest-{name}", env)
-            finally:
-                path.write_bytes(original)
-            if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-                or failure not in checked.stdout or "0 passed; 1 failed" not in checked.stdout):
-                raise ValueError(f"table manifest control {name} missed its declared assertion")
-        else:
-            checked = run_case(command, source / "rust", args.evidence, f"rust-table-manifest-{name}", env)
-            if checked.returncode or f"{test} ... ok" not in checked.stdout or "1 passed; 0 failed" not in checked.stdout:
-                raise ValueError(f"table manifest baseline {name} failed")
-    print("rust-table-manifest: both replays passed and three manifest controls failed")
-
-
-def prepare_reclaim_checker(args, source, label, entrypoint, modules):
-    description = label.replace("-", " ")
-    env = tool_environment()
-    package = source / "verification/rtdb"
-    toolchain = (package / "lean-toolchain").read_text().strip()
-    wait_for_disk()
-    launcher = source / "rust/crates/reclaim/qualification" / entrypoint
-    selected = run_case([env["RTDB_LAKE"], f"+{toolchain}", "env", "which", "lean", "lake"],
-                        package, args.evidence, f"lean-{label}-tools", env)
-    paths = selected.stdout.splitlines()
-    if selected.returncode or len(paths) != 2 or not all(Path(path).is_absolute() for path in paths):
-        raise ValueError(f"{description} toolchain resolution failed: {selected.stdout}{selected.stderr}")
-    lean, lake = (Path(path).resolve(strict=True) for path in paths)
-    inputs = [launcher, package / "lean-toolchain", package / "lakefile.lean",
-              *sorted((package / "RTDB").rglob("*.lean"))]
-    (args.evidence / f"lean-{label}-inputs.json").write_text(json.dumps({
-        "toolchain": toolchain,
-        "tools": {tool: {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
-                  for tool, path in (("lean", lean), ("lake", lake))},
-        "inputs": {str(path.relative_to(source)): hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs},
-    }, indent=2) + "\n")
-    checked = run_case_with_timeout(
-        [str(lake), "build", *modules],
-        package, args.evidence, f"lean-{label}-build", env, 3600,
-    )
-    if checked.returncode:
-        raise ValueError(f"{description} checker build failed: {checked.stdout}{checked.stderr}")
-    return [str(lake), "env", str(lean), "--run", str(launcher)]
+    baseline = run_case(command, source / "rust", args.evidence, "rust-recovery-conformance", env)
+    if baseline.returncode or any(f"{test} ... ok" not in baseline.stdout for test in tests):
+        raise ValueError("native recovery conformance replay failed")
 
 
 def prepare_residence_projector(args, scratch):
@@ -946,198 +820,6 @@ def prepare_residence_projector(args, scratch):
                    for path in (package / module, launcher)},
     }, indent=2) + "\n")
     return [args.lean, "--run", str(source / launcher)]
-
-
-def prepare_repair_checker(args, source):
-    launcher = prepare_reclaim_checker(args, source, "native-repair", "TraceMain.lean",
-                                        ("RTDB.Reclaim.NativeRepair", "RTDB.Reclaim.Native", "RTDB.Reclaim.Trace"))
-    return [*launcher, "--repair-join"]
-
-
-def verify_inventory_captures(args, source, checker, label, captures, refusal=None):
-    with tempfile.TemporaryDirectory(prefix="rtdb-repair-trace-") as temporary:
-        paths = []
-        for index, capture in enumerate(captures):
-            path = Path(temporary) / f"capture-{index}.jsonl"
-            path.write_text("".join(json.dumps(event) + "\n" for event in capture))
-            paths.append(str(path))
-        checked = run_case([*checker, *paths], source / "verification/rtdb", args.evidence, label)
-    if refusal is None and checked.returncode:
-        raise ValueError(f"{label}: native checker rejected the repair: {checked.stdout}{checked.stderr}")
-    if refusal is not None and (checked.returncode != 1 or checked.stderr.strip() != refusal):
-        raise ValueError(f"{label}: expected {refusal}, saw {checked.stdout}{checked.stderr}")
-
-
-def capture_retained_inventory(args, source, checker, label, command, test, env):
-    import copy
-
-    with tempfile.TemporaryDirectory(prefix="rtdb-inventory-replay-") as temporary:
-        path = Path(temporary) / "inventory.jsonl"
-        result = run_case(command, source / "rust", args.evidence, label, env | {"RTDB_RESIDENCE_TRACE_PATH": str(path)})
-        if result.returncode or f"{test} ... ok" not in result.stdout:
-            raise ValueError(f"{label}: native fixture did not complete")
-        events = [json.loads(line) for line in path.read_text().splitlines()]
-        shutil.copyfile(path, args.evidence / f"{label}.jsonl")
-
-    kinds = ("repair-inventory-enrolled", "repair-inventory-verified", "repair-replayed")
-    captures = [[event for event in events if event["event"] == kind] for kind in kinds]
-    if not all(captures):
-        raise ValueError(f"{label}: capture needs repair enrollment, verification and replay")
-    verify_inventory_captures(args, source, checker, f"{label}-ordered", [
-        [event for event in events if event["event"] in kinds],
-    ])
-    verify_inventory_captures(args, source, checker, f"{label}-joined", captures)
-
-    repaired = copy.deepcopy(captures)
-    event = next(event for capture in repaired for event in capture if event["event"] == "repair-inventory-verified")
-    event["inventory"][0] ^= 1
-    event["observed_inventory"][0] ^= 1
-    verify_inventory_captures(args, source, checker, f"{label}-different-inventory", repaired,
-                              "repair verification lacks its durable enrollment")
-    verify_inventory_captures(args, source, checker, f"{label}-without-verification",
-                              [capture for capture in captures if capture[0]["event"] != "repair-inventory-verified"],
-                              "repair replay lacks its verified staged inventory")
-
-
-def verify_retained_repair(args, source, checker):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    test = "an_installed_repair_base_keeps_older_targets_and_offloaded_replay_through_collection"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-node", "--features=", "--test", "native", test, "--", "--exact"]
-    capture_retained_inventory(args, source, checker, "rust-retained-repair-baseline", command, test, env)
-    guard = source / "rust/crates/replication/src/repair.rs"
-    original = guard.read_bytes()
-    try:
-        replace_once(guard, "if !repair_decision::matches_retained_boundary(retained_anchor.map(|anchor| anchor.boundary.0), after.0) {",
-                     "if false && !repair_decision::matches_retained_boundary(retained_anchor.map(|anchor| anchor.boundary.0), after.0) {")
-        weakened = run_case(command, source / "rust", args.evidence, "rust-retained-repair-ignore-boundary", env)
-    finally:
-        guard.write_bytes(original)
-    if (weakened.returncode != 101 or f"{test} ... FAILED" not in weakened.stdout
-        or "a retained base must bind the boundary of the detached export" not in weakened.stdout):
-        raise ValueError("the retained repair replay accepted the weakened boundary check")
-    print("rust-retained-repair: replay passed and bypassing the boundary check failed")
-
-
-def verify_replayed_reset(args, source, checker):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    test = "retained_reset_recovers_compacted_base_and_missing_l0_suffix_in_place"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-node", "--features=", "--test", "native", test, "--", "--exact"]
-    capture_retained_inventory(args, source, checker, "rust-replayed-reset-baseline", command, test, env)
-    path = source / "rust/crates/replication/src/repair.rs"
-    original = path.read_bytes()
-    try:
-        replace_once(path, "for entry in self.tables.entries() {",
-                     "for entry in self.tables.entries().take(0) {")
-        weakened = run_case(command, source / "rust", args.evidence, "rust-replayed-reset-unpublished-files", env)
-    finally:
-        path.write_bytes(original)
-    if (weakened.returncode != 101 or f"{test} ... FAILED" not in weakened.stdout
-        or "assertion failed: missing_data.is_file()" not in weakened.stdout):
-        raise ValueError("the retained-base reset did not detect missing replacement files")
-    print("rust-replayed-reset: replay passed and missing replacement files failed")
-
-
-def verify_reset_retirement(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    test = "compactor_reset_preserves_l0_history_and_resumes_retirement_after_reader_drain"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-node", "--test", "native", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-reset-retirement-baseline", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-        raise ValueError("the reset retirement replay did not pass")
-    path = source / "rust/crates/node/src/operations.rs"
-    original = path.read_bytes()
-    try:
-        replace_once(path, "if store.defers_trie_releases() {", "if false && store.defers_trie_releases() {")
-        weakened = run_case(command, source / "rust", args.evidence, "rust-reset-retirement-bypass-ledger", env)
-    finally:
-        path.write_bytes(original)
-    if (weakened.returncode != 101 or f"{test} ... FAILED" not in weakened.stdout
-        or "assertion failed: storage_root.join(key.as_str()).is_file()" not in weakened.stdout):
-        raise ValueError("the reset retirement replay did not detect direct deletion under a held catalog")
-    print("rust-reset-retirement: replay passed and direct deletion under a held catalog failed")
-
-
-def verify_checkpoint_replay_closure(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    cargo = ["cargo", "test", "--locked", "-p"]
-    catalog = [*cargo, "rtdb-format", "--test", "catalog_retention"]
-    inventory = "replay_closure_preserves_l0_inputs_and_usable_artefacts"
-    catalog_path = "rust/crates/format/src/catalog.rs"
-    inventory_failure = "replay closure must include retained L0 and one copy per usable artefact"
-    cases = (
-        ("inventory", catalog, inventory, None),
-        ("omit-retained-source", catalog, inventory, (
-            catalog_path, "if state == TrieState::Garbage && (contents == CheckpointContents::Primary || trie.level() != 0) { continue; }",
-            "if state == TrieState::Garbage { continue; }", inventory_failure,
-        )),
-        ("omit-artefact", catalog, inventory, (
-            catalog_path, "files.insert(slug.recorded_artefact_key(&trie, record)?);", "",
-            inventory_failure,
-        )),
-    )
-    for name, command, test, control in cases:
-        invocation = [*command, test, "--", "--exact"]
-        label = f"rust-checkpoint-replay-closure-{name}"
-        if not control:
-            checked = run_case(invocation, source / "rust", args.evidence, label, env)
-            if checked.returncode or f"{test} ... ok" not in checked.stdout or "1 passed; 0 failed" not in checked.stdout:
-                raise ValueError(f"checkpoint replay closure baseline {name} failed")
-            continue
-        relative, before, after, failure = control
-        path = source / relative
-        original = path.read_bytes()
-        try:
-            replace_once(path, before, after)
-            checked = run_case(invocation, source / "rust", args.evidence, label, env)
-        finally:
-            path.write_bytes(original)
-        if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-            or failure not in checked.stdout or "0 passed; 1 failed" not in checked.stdout):
-            raise ValueError(f"checkpoint replay closure control {name} missed its declared assertion")
-    print("rust-checkpoint-replay-closure: three replays passed and four controls failed")
-
-
-def verify_checkpoint_trie_retention(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": str(ROOT / "target"),
-        "CARGO_PROFILE_DEV_DEBUG": "0",
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-        "CARGO_INCREMENTAL": "0",
-    }
-    test = "collection_preserves_live_and_pending_tries_of_the_installed_checkpoint_until_replaced"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-maintenance", "--test", "gc", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-checkpoint-trie-retention-baseline", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-        raise ValueError("native retention of the installed checkpoint's tries failed")
-
-    partition = source / "rust/crates/index/src/partition.rs"
-    original = partition.read_bytes()
-    try:
-        replace_once(partition, "self.current.checkpoint_tries.as_ref().is_some_and(|checkpoint| checkpoint.requires(table, key))",
-                     "false")
-        checked = run_case(command, source / "rust", args.evidence, "rust-checkpoint-trie-retention-ignore-checkpoint", env)
-        if (
-            checked.returncode != 101
-            or f"{test} ... FAILED" not in checked.stdout
-            or "an installed checkpoint still needs both tries" not in checked.stdout
-            or "0 passed; 1 failed" not in checked.stdout
-        ):
-            raise ValueError("omitting the installed checkpoint did not fail the collection test")
-    finally:
-        partition.write_bytes(original)
-    print("rust-checkpoint-trie-retention: native dependency test passed, ignoring the checkpoint failed")
 
 
 def verify_trie_removal_readback(args, source):
@@ -1943,14 +1625,7 @@ def main():
         if args.native_replay:
             replay_rank_witness(args, directory)
             replay_rust_trace(args)
-            verify_checkpoint_replay(args, source)
-            repair_checker = prepare_repair_checker(args, source)
-            verify_retained_repair(args, source, repair_checker)
-            verify_replayed_reset(args, source, repair_checker)
-            verify_reset_retirement(args, source)
-            verify_checkpoint_table_manifest_replay(args, source)
-            verify_checkpoint_replay_closure(args, source)
-            verify_checkpoint_trie_retention(args, source)
+            verify_recovery_conformance(args, source)
             verify_trie_removal_readback(args, source)
             verify_durable_trie_retirement(args, source)
             verify_trie_naming_epoch(args, source)

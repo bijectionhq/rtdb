@@ -155,6 +155,7 @@ The unmodified proof checks all branches for arbitrary ordered input runs. https
 The pinned Verus release replaces the earlier proposed source build of 31e44e6.
 The optional Rust boundary check compiles an unchanged copy and two mutated copies of the replica driver imported from the current Git commit.
 The following optional native replay observations describe the historical runner.
+The archived runner records the block discovery, table manifest, replay closure, repair and reset checks at their original source paths. https://github.com/bijectionhq/rtdb/blob/4cf7f49c6c8c28afdeafc6c30a72e34f7761b9d0/verification/run.py[Block-era replay runner]
 Use the targeted kernel replay commands below for the tracked temporal fixture and the recovery trace.
 The optional native replay compiles the unmodified and unpadded text scorer to replay the binary64 boundary witness.
 The same option runs the local checkpoint interruption, partial compaction, overlapping collection and manifest-recovery tests.

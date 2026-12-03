@@ -96,7 +96,7 @@ Production cutover requires checkpoint enumeration and collection to use the all
 2. Unify the Multi recovery and checkpoint-metadata holds with the R4 ledger instead of keeping a third retention mechanism.
 3. Define the root manifest once (dependency closure plus first required replica record) and make discovery select only complete roots.
 4. Remove the L0 guard and the retained identities in the same change that makes recovery root-based, so no window exists where L0 is collectable but still relied on.
-5. Re-run the checkpoint replays and their controls (`verify_checkpoint_replay` in `verification/run.py`); the runner's node-faults test count must be updated if tests are added.
+5. Exercise the live recovery fixtures for root installation, interruption and follower reads in the conformance runner. [Active runner](../run.py)
 
 ## Tests and proofs
 
@@ -144,6 +144,8 @@ Startup checks fresh root and table bytes and verifies the required primary exte
 Snapshot export verifies the retained primary inventory under a catalog hold. The plan carries that hold into every copy and publishes the root after its members.
 
 ## Retained checkpoint reset
+
+The following describes the block-era maintenance path and its checked evidence before the native repair and reset commands retired. [Native repair archive](../rtdb/evidence/W3-native-repair-real-join-landed.md)
 
 Native local maintenance can replay from a detached retained anchor to its adopted checkpoint and install the resulting primary catalog in place.
 It holds the source recovery gate through the selected journal interval and every detached payload read. Replay applies ordered relation retirements before publishing staged checkpoints. It uses the maintenance writer's existing journal authority and synchronizes its rebuilt file pairs before requesting the catalog replacement.
