@@ -542,14 +542,8 @@ impl Committed {
             return Err(ReplayError::failed(invalid("The retained journal names no announced catalog root"), None));
         }
         let head = match &root {
-            Some(root) => {
-                let catalog = BoundedCatalog::install(root.root, &catalogs.store, Arc::clone(&catalogs.cache))
-                    .await.map_err(|error| ReplayError::failed(error, None))?;
-                if catalog.top_digest() != root.announce.root {
-                    return Err(ReplayError::failed(invalid("The installed catalog does not match its announcement"), None));
-                }
-                crate::head::open(stream.database, catalog, &root.announce).map_err(|error| ReplayError::failed(error, None))?
-            }
+            Some(root) => crate::head::open(root.root, &root.announce, catalogs).await
+                .map_err(|error| ReplayError::failed(error, None))?,
             None => crate::head::empty(stream.database, catalogs),
         };
         let mut state = Self::over(head, catalogs, floor, root);
@@ -771,7 +765,8 @@ impl Committed {
             }
             Record::Announce(announce) => {
                 if !self.rooted_catalog(lsn) {
-                    if self.transactions.head().catalog.top_digest() != announce.root {
+                    let image = self.transactions.head().image()?;
+                    if image.top_digest() != announce.root || image.fold_digest() != announce.fold {
                         return Err(invalid("The announcement names a catalog root other than the applied one"));
                     }
                     if entry.generation != self.generation {
@@ -786,13 +781,12 @@ impl Committed {
                             retirement_armed: false,
                         });
                     }
-                    let catalog = Arc::clone(&self.transactions.head().catalog);
                     let newest = Announced {
                         at: lsn,
                         announce: announce.clone(),
-                        root: ObjectRef { name: catalog.top_name(), digest: announce.root },
+                        root: ObjectRef { name: image.top_name(), digest: announce.root },
                     };
-                    self.root_catalog = Some(catalog);
+                    self.root_catalog = Some(Arc::new(image));
                     self.announces = Some(match self.announces.take() {
                         Some((_, current)) => (Some(current), newest),
                         None => (None, newest),

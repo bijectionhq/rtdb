@@ -82,12 +82,12 @@ impl FlushCut {
         Ok((!records.is_empty()).then_some((hi, records)))
     }
 
-    /// Writes the catalog pages named since the previous root and returns the `Announce` that names the new one.
+    /// Writes the pages of `catalog`, the head's image, named since the previous root, and returns the `Announce` that names the new one.
     pub(crate) async fn announce(
         &self, catalog: &BoundedCatalog, since: &BoundedCatalog, keys: Vec<KeyName>, chain: Digest, t_through: Timestamp,
     ) -> Result<Announce> {
         let root = write_root(catalog, since, &self.store).await?;
-        Ok(Announce { through: catalog.at(), root: root.digest, codec: CATALOG_CODEC, keys, chain, fold: root.digest, t_through })
+        Ok(Announce { through: catalog.at(), root: root.digest, codec: CATALOG_CODEC, keys, chain, fold: catalog.fold_digest(), t_through })
     }
 }
 
@@ -131,7 +131,7 @@ impl MultiDatabase {
 
     async fn announce_root(&mut self, lease: Lease, t_through: Timestamp) -> Result<Lsn> {
         let state = self.state();
-        let catalog = Arc::clone(&state.transactions.head().catalog);
+        let catalog = state.transactions.head().image()?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
@@ -162,7 +162,7 @@ impl MultiDatabase {
         }
         let (announce, root) = state.announces.as_ref().map(|(_, newest)| (newest.announce.clone(), newest.root))
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The database has no announced root to park on"))?;
-        if !head.catalog.image_complete(announce.through) || head.catalog.top_digest() != announce.root {
+        if !head.catalog.image_complete(announce.through) || head.image()?.top_digest() != announce.root {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking", "The catalog moved past its newest root"));
         }
         let through = announce.through;

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_format::journal::Record;
-use rtdb_index::{LiveIndex, catalog::{BoundedCatalog, CatalogEvent, pages::TOP_PAGE_SEQ}, fold_meta::FoldMeta, head::HeadState};
+use rtdb_index::{LiveIndex, catalog::{CatalogEvent, pages::TOP_PAGE_SEQ}, fold_meta::FoldMeta, head::HeadState};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, Result, TransactionKey, TxId,
@@ -28,13 +28,17 @@ pub(crate) fn empty(database: Uuid, catalogs: &Catalogs) -> HeadState {
         Arc::clone(&catalogs.cache), TrieConfig::default())
 }
 
-/// The head opened from an installed root: an empty live index above the root's `through`.
-pub(crate) fn open(database: Uuid, catalog: BoundedCatalog, announce: &Announce) -> Result<HeadState> {
-    let meta = catalog.fold_meta()?.unwrap_or_else(|| FoldMeta::new(*database.as_bytes()));
+/// The head opened from an announced root: the catalog and fold metadata `HeadState::install` restores, with an empty live index above `through`.
+pub(crate) async fn open(root: ObjectRef, announce: &Announce, catalogs: &Catalogs) -> Result<HeadState> {
     let tx_id = i64::try_from(announce.through.0).map(TxId)
         .map_err(|_| Anomaly::fault("rtdb/head-open", "An announced position exceeds the transaction id range"))?;
     let flushed = TransactionKey { tx_id, system_time: announce.t_through };
-    HeadState::from_parts(catalog, Arc::new(meta), LiveIndex::new(Some(flushed), TrieConfig::default()))
+    let head = HeadState::install(root, &catalogs.store, Arc::clone(&catalogs.cache),
+        LiveIndex::new(Some(flushed), TrieConfig::default())).await?;
+    if head.catalog.top_digest() != announce.root || head.catalog.fold_digest() != announce.fold {
+        return Err(Anomaly::fault("rtdb/head-open", "The installed catalog does not match its announcement"));
+    }
+    Ok(head)
 }
 
 /// The root an `Announce` names.
