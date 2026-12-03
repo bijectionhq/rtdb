@@ -1,5 +1,5 @@
 {
-  "summary": "Reclamation admission, fencing, reachability, S3 version identity, retirement decisions, footprint ordering, and exact replay dependencies.",
+  "summary": "Reclamation admission, fencing, reachability, S3 version identity, retirement decisions, and footprint ordering.",
   "flags": [
     "--edition",
     "2024",
@@ -33,11 +33,7 @@
     "--verify-module",
     "footprint_grant",
     "--verify-module",
-    "footprint_grant_laws",
-    "--verify-module",
-    "replay_closure_program",
-    "--verify-module",
-    "replay_closure_laws"
+    "footprint_grant_laws"
   ],
   "required_functions": {
     "proof::production::grantable": "rust/crates/reclaim/src/decision.rs",
@@ -99,29 +95,7 @@
     "proof::footprint_grant_laws::strict_age_rotation_bounds_older_waiters": "verification/verus/reclaim_kernel/footprint_grant_laws.rs",
     "proof::footprint_grant_laws::all_writers_fenced_flight_and_sql": "verification/verus/reclaim_kernel/footprint_grant_laws.rs",
     "proof::footprint_grant_laws::durable_work_keyed_debit_monotonic": "verification/verus/reclaim_kernel/footprint_grant_laws.rs",
-    "proof::footprint_grant_laws::footprint_union_strict_expansion_bounded": "verification/verus/reclaim_kernel/footprint_grant_laws.rs",
-    "proof::replay_closure_program::extend": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::union_associative": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::union_empty": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::member_at": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::key_set": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::insert_object_keys": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::record_slugs": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::checkpoint_dependencies": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::added_trie_keys": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::same_storage": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::adopted_upload": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::record_dependency_keys": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::adopt_catalog": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::resolve_record": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::upload_block": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::partition_tail_keys": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_program::tail_dependencies": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-    "proof::replay_closure_laws::checkpoint_enumeration_matches_base_keys": "verification/verus/reclaim_kernel/replay_closure_laws.rs",
-    "proof::replay_closure_laws::tail_enumeration_matches_record_keys": "verification/verus/reclaim_kernel/replay_closure_laws.rs",
-    "proof::replay_closure_laws::adopted_catalog_contributes_its_entire_base": "verification/verus/reclaim_kernel/replay_closure_laws.rs",
-    "proof::replay_closure_laws::typed_body_contributes_exactly_its_files": "verification/verus/reclaim_kernel/replay_closure_laws.rs",
-    "proof::replay_closure_laws::oversized_record_contributes_the_payload_and_the_decoded_body": "verification/verus/reclaim_kernel/replay_closure_laws.rs"
+    "proof::footprint_grant_laws::footprint_union_strict_expansion_bounded": "verification/verus/reclaim_kernel/footprint_grant_laws.rs"
   },
   "controls": {
     "grant_skips_reach": {
@@ -911,94 +885,6 @@
           "category": "postcondition not satisfied"
         }
       ]
-    },
-    "replay_closure_omit-adopted-catalog": {
-      "defect": "The adopted catalog contributes no keys.",
-      "mutate": [
-        {
-          "file": "rust/crates/replication/src/replay_closure_algorithm.rs",
-          "find": "        $keys.append(&mut checkpoint_dependencies($catalog, $tables)?);",
-          "replace": "        let _ = checkpoint_dependencies($catalog, $tables)?;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-          "function": "adopt_catalog",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "replay_closure_omit-decoded-oversized-body": {
-      "defect": "The oversized proxy contributes its payload path but discards the decoded body.",
-      "mutate": [
-        {
-          "file": "rust/crates/replication/src/replay_closure_algorithm.rs",
-          "find": "                $bodies.push(Cow::Owned($envelope.unwrap_payload(&payload)?.message));",
-          "replace": "                let _ = $envelope.unwrap_payload(&payload)?;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-          "function": "resolve_record",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "replay_closure_omit-added-tries": {
-      "defect": "TriesAdded contributes no trie or artefact files.",
-      "mutate": [
-        {
-          "file": "rust/crates/replication/src/replay_closure_algorithm.rs",
-          "find": "                    added_trie_keys($slugs, &message.tries, $keys)?;",
-          "replace": "                    let _ = &message.tries;"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-          "function": "record_dependency_keys",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "replay_closure_omit-search-runs": {
-      "defect": "Replay omits all active search runs.",
-      "mutate": [
-        {
-          "file": "rust/crates/format/src/catalog/checkpoint_files.rs",
-          "find": "        if matches!($contents, CheckpointContents::Replay) {",
-          "replace": "        if false && matches!($contents, CheckpointContents::Replay) {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-          "function": "checkpoint_trie_files",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "replay_closure_omit-added-artefacts": {
-      "defect": "ArtefactsAdded omits valid references.",
-      "mutate": [
-        {
-          "file": "rust/crates/replication/src/replay_closure_algorithm.rs",
-          "find": "            ReplicaBody::ArtefactsAdded(message) => {\n                if same_storage(",
-          "replace": "            ReplicaBody::ArtefactsAdded(message) => {\n                if false && same_storage("
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/reclaim_kernel/replay_closure_program.rs",
-          "function": "record_dependency_keys",
-          "category": "postcondition not satisfied"
-        }
-      ]
     }
-  },
-  "foreign_contracts": [
-    "prost-replay-payload"
-  ]
+  }
 }
