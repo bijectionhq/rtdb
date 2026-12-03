@@ -326,9 +326,9 @@ verification/lean/PartitionedTopK.lean	-	lean	keep	r-w4-query	RTDB.Query	inferre
 verification/lean/PrivateReplay.lean	-	lean	move	r-w9-retire-docs	Bijection funding / hosted staging	design	active
 verification/lean/ProgressWait.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/PublishedCheckpoint.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-verification/lean/QueuedReadBack.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	design	active
+verification/lean/QueuedReadBack.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	design	retired
 verification/lean/ReadBackIdentity.lean	-	lean	port	r-w2-fold	RTDB.Recovery / RTDB.Read.Ack	inferred	active
-verification/lean/ReadBackInterleaving.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	design	active
+verification/lean/ReadBackInterleaving.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve / RTDB.Read.Ack	design	retired
 verification/lean/ReadCurrencyAnchor.lean	-	lean	port	r-w2-fold	RTDB.Read.Fresh	inferred	active
 verification/lean/ReadIndexFrontiers.lean	-	lean	port	r-w4-temporal	RTDB.Core.Temporal.Basis	inferred	active
 verification/lean/ReaderReclamationMinimality.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Minimality / Safety	design	active
